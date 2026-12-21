@@ -7,13 +7,13 @@ use crate::{
 };
 
 impl EditorSession {
-    fn current_beat(&self) -> Option<&Beat> {
+    pub(super) fn current_beat(&self) -> Option<&Beat> {
         let index = self.beat_index()?;
         let bar = self.bar()?;
         bar.voices.get(self.cursor.voice)?.beats.get(index)
     }
 
-    fn cursor_note(&self) -> Option<Note> {
+    pub(super) fn cursor_note(&self) -> Option<Note> {
         let index = self.beat_index()?;
         let bar = self.bar()?;
         bar.voices
@@ -284,7 +284,7 @@ fn set_duration(at: BeatPosition, value: Option<NoteValue>) -> Vec<Command> {
 }
 
 /// The command position of the beat at `address`.
-fn beat_position(bars: &[Bar], address: Address) -> BeatPosition {
+pub(super) fn beat_position(bars: &[Bar], address: Address) -> BeatPosition {
     let pos = bars[address.bar].voices[address.voice].starts()[address.beat];
     Cursor {
         track: address.track,
@@ -296,7 +296,7 @@ fn beat_position(bars: &[Bar], address: Address) -> BeatPosition {
     .beat_position()
 }
 
-fn beat_at(song: &Song, at: BeatPosition) -> Option<Beat> {
+pub(super) fn beat_at(song: &Song, at: BeatPosition) -> Option<Beat> {
     let bar = song
         .tracks
         .get(usize::try_from(at.track).ok()? - 1)?

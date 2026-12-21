@@ -2,7 +2,8 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    Author, Command, DeleteBars, Document, EditorKey, EditorSession, InsertBars, sample_song,
+    Attack, Author, Command, DeleteBars, Document, EditorKey, EditorSession, InsertBars, Toggle,
+    decode_song, encode_song, sample_song,
 };
 
 #[derive(Clone, Debug)]
@@ -39,7 +40,28 @@ fn key() -> impl Strategy<Value = EditorKey> {
             EditorKey::SelectAll,
             EditorKey::ClearSelection,
         ]),
+        technique_key(),
     ]
+}
+
+fn technique_key() -> impl Strategy<Value = EditorKey> {
+    prop::sample::select(vec![
+        Toggle::HammerPull,
+        Toggle::Vibrato,
+        Toggle::Trill,
+        Toggle::Attack(Attack::Tap),
+        Toggle::PalmMute,
+        Toggle::LetRing,
+        Toggle::Dead,
+        Toggle::Ghost,
+        Toggle::Accent,
+        Toggle::Staccato,
+        Toggle::TremoloPicking,
+        Toggle::Strum,
+        Toggle::Hairpin,
+        Toggle::Fermata,
+    ])
+    .prop_map(EditorKey::Toggle)
 }
 
 fn point() -> impl Strategy<Value = (usize, usize)> {
@@ -100,5 +122,15 @@ proptest! {
             prop_assert_eq!((selection.focus.bar, selection.focus.pos), (cursor.bar, cursor.pos));
             prop_assert!(session.selected_beats().next().is_some());
         }
+    }
+
+    #[test]
+    fn whatever_the_keys_made_saves_and_loads(ops in prop::collection::vec(op(), 1..60)) {
+        let mut session = EditorSession::new(Document::new(sample_song()));
+        for op in &ops {
+            run(&mut session, op);
+        }
+        let song = session.document().song();
+        prop_assert_eq!(&decode_song(&encode_song(song)), &Ok(song.clone()));
     }
 }

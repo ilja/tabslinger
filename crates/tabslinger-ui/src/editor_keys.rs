@@ -1,7 +1,7 @@
 //! Mapping platform key events to the editor's keys.
 
 use rune::Key;
-use tabslinger_core::EditorKey;
+use tabslinger_core::{Attack, EditorKey, LensKind, Toggle};
 
 /// The editor key for a Rune key event, or None to let Rune handle it.
 pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
@@ -59,12 +59,49 @@ fn text_key(text: &str, shift: bool) -> Option<EditorKey> {
         "[" => Some(EditorKey::Halve),
         "]" => Some(EditorKey::Double),
         "." => Some(EditorKey::Dot),
-        "t" | "T" => Some(EditorKey::Tie),
-        "r" | "R" => Some(EditorKey::Rest),
         " " => Some(EditorKey::Pad),
-        _ if !shift => single_digit(text).map(|digit| EditorKey::Digit(digit as u8 - b'0')),
-        _ => None,
+        "/" => Some(EditorKey::Lens(LensKind::Tuplet)),
+        ">" => Some(EditorKey::Toggle(Toggle::Accent)),
+        "<" => Some(EditorKey::Toggle(Toggle::Hairpin)),
+        "'" => Some(EditorKey::Toggle(Toggle::Staccato)),
+        _ => letter_key(&text.to_ascii_lowercase(), shift).or_else(|| {
+            let digit = single_digit(text).filter(|_| !shift)?;
+            Some(EditorKey::Digit(digit as u8 - b'0'))
+        }),
     }
+}
+
+/// The key of a letter. An upper case letter without Shift (Caps Lock) counts as unshifted.
+fn letter_key(letter: &str, shift: bool) -> Option<EditorKey> {
+    let key = match (letter, shift) {
+        ("t", true) => EditorKey::Toggle(Toggle::Trill),
+        ("r", true) => EditorKey::Toggle(Toggle::TremoloPicking),
+        ("k", true) => EditorKey::Toggle(Toggle::Attack(Attack::Pop)),
+        ("u", true) => EditorKey::Lens(LensKind::Rasgueado),
+        ("f", true) => EditorKey::Lens(LensKind::RightFinger),
+        (_, true) => return None,
+        ("t", false) => EditorKey::Tie,
+        ("r", false) => EditorKey::Rest,
+        ("k", false) => EditorKey::Toggle(Toggle::Attack(Attack::Slap)),
+        ("u", false) => EditorKey::Toggle(Toggle::Strum),
+        ("f", false) => EditorKey::Lens(LensKind::LeftFinger),
+        ("a", false) => EditorKey::Toggle(Toggle::Attack(Attack::Tap)),
+        ("b", false) => EditorKey::Lens(LensKind::Bend),
+        ("d", false) => EditorKey::Lens(LensKind::Dynamic),
+        ("g", false) => EditorKey::Lens(LensKind::Grace),
+        ("h", false) => EditorKey::Toggle(Toggle::HammerPull),
+        ("l", false) => EditorKey::Toggle(Toggle::LetRing),
+        ("m", false) => EditorKey::Toggle(Toggle::Fermata),
+        ("n", false) => EditorKey::Lens(LensKind::Harmonic),
+        ("o", false) => EditorKey::Toggle(Toggle::Ghost),
+        ("p", false) => EditorKey::Toggle(Toggle::PalmMute),
+        ("s", false) => EditorKey::Lens(LensKind::Slide),
+        ("v", false) => EditorKey::Toggle(Toggle::Vibrato),
+        ("w", false) => EditorKey::Lens(LensKind::Whammy),
+        ("x", false) => EditorKey::Toggle(Toggle::Dead),
+        _ => return None,
+    };
+    Some(key)
 }
 
 #[cfg(test)]
@@ -170,6 +207,57 @@ mod tests {
     }
 
     #[test]
+    fn technique_keys_toggle_or_open_a_lens() {
+        use LensKind as Lens;
+        let unshifted = [
+            ("h", EditorKey::Toggle(Toggle::HammerPull)),
+            ("s", EditorKey::Lens(Lens::Slide)),
+            ("b", EditorKey::Lens(Lens::Bend)),
+            ("w", EditorKey::Lens(Lens::Whammy)),
+            ("v", EditorKey::Toggle(Toggle::Vibrato)),
+            ("g", EditorKey::Lens(Lens::Grace)),
+            ("n", EditorKey::Lens(Lens::Harmonic)),
+            ("a", EditorKey::Toggle(Toggle::Attack(Attack::Tap))),
+            ("p", EditorKey::Toggle(Toggle::PalmMute)),
+            ("l", EditorKey::Toggle(Toggle::LetRing)),
+            ("x", EditorKey::Toggle(Toggle::Dead)),
+            ("o", EditorKey::Toggle(Toggle::Ghost)),
+            ("k", EditorKey::Toggle(Toggle::Attack(Attack::Slap))),
+            ("u", EditorKey::Toggle(Toggle::Strum)),
+            ("f", EditorKey::Lens(Lens::LeftFinger)),
+            ("d", EditorKey::Lens(Lens::Dynamic)),
+            ("m", EditorKey::Toggle(Toggle::Fermata)),
+        ];
+        for (letter, expected) in unshifted {
+            assert_eq!(editor_key(&text(letter)), Some(expected), "{letter}");
+            let caps_lock = text(&letter.to_uppercase());
+            assert_eq!(editor_key(&caps_lock), Some(expected), "{letter}");
+        }
+        for (letter, expected) in [
+            ("T", EditorKey::Toggle(Toggle::Trill)),
+            ("K", EditorKey::Toggle(Toggle::Attack(Attack::Pop))),
+            ("U", EditorKey::Lens(Lens::Rasgueado)),
+            ("R", EditorKey::Toggle(Toggle::TremoloPicking)),
+            ("F", EditorKey::Lens(Lens::RightFinger)),
+        ] {
+            let shifted = event(Key::Text(letter.into()), Mods::SHIFT);
+            assert_eq!(editor_key(&shifted), Some(expected), "Shift+{letter}");
+        }
+        // Shift changes which symbol a key types, so symbols count with or without it.
+        for (symbol, expected) in [
+            (">", EditorKey::Toggle(Toggle::Accent)),
+            ("<", EditorKey::Toggle(Toggle::Hairpin)),
+            ("'", EditorKey::Toggle(Toggle::Staccato)),
+            ("/", EditorKey::Lens(Lens::Tuplet)),
+        ] {
+            assert_eq!(editor_key(&text(symbol)), Some(expected), "{symbol}");
+            let shifted = event(Key::Text(symbol.into()), Mods::SHIFT);
+            assert_eq!(editor_key(&shifted), Some(expected), "{symbol}");
+        }
+        assert_eq!(editor_key(&event(Key::Command('h'), Mods::CMD)), None);
+    }
+
+    #[test]
     fn text_keys_drive_the_editor() {
         for digit in 0..=9 {
             let key = event(Key::Text(digit.to_string()), Mods::NONE);
@@ -191,12 +279,12 @@ mod tests {
         assert_eq!(editor_key(&text("T")), Some(EditorKey::Tie));
         assert_eq!(
             editor_key(&event(Key::Text("T".into()), Mods::SHIFT)),
-            Some(EditorKey::Tie)
+            Some(EditorKey::Toggle(Toggle::Trill))
         );
         assert_eq!(editor_key(&text("r")), Some(EditorKey::Rest));
         assert_eq!(editor_key(&text("R")), Some(EditorKey::Rest));
         assert_eq!(editor_key(&text(" ")), Some(EditorKey::Pad));
-        assert_eq!(editor_key(&text("x")), None);
+        assert_eq!(editor_key(&text("q")), None);
         assert_eq!(editor_key(&text("12")), None);
         assert_eq!(editor_key(&Key::Enter.into()), None);
     }

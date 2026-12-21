@@ -3,8 +3,10 @@
 mod digits;
 mod edits;
 mod selection;
+mod toggles;
 
 pub use selection::{BeatRef, Selection};
+pub use toggles::{LensKind, Toggle};
 
 use digits::DigitRun;
 
@@ -48,6 +50,10 @@ pub enum EditorKey {
     ClearSelection,
     Undo,
     Redo,
+    /// A technique key that changes the song.
+    Toggle(Toggle),
+    /// A technique key that opens a lens.
+    Lens(LensKind),
 }
 
 /// The keyboard cursor: zero-based track, bar and voice, a beat start or the bar's append
@@ -121,6 +127,8 @@ pub enum KeyEffect {
     Cursor,
     /// The key does nothing here.
     Nothing,
+    /// Show the lens for the note or beat at `at`; the song did not change.
+    OpenLens { lens: LensKind, at: NotePosition },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
@@ -139,6 +147,8 @@ pub struct EditorSession {
     value: NoteValue,
     digit: Option<DigitRun>,
     selection: Option<Selection>,
+    /// The frets X muted, to give them back.
+    muted: Vec<(NotePosition, u8)>,
 }
 
 impl EditorSession {
@@ -150,6 +160,7 @@ impl EditorSession {
             value: NoteValue::plain(4),
             digit: None,
             selection: None,
+            muted: Vec::new(),
         };
         session.normalize_cursor();
         session
@@ -243,6 +254,8 @@ impl EditorSession {
             EditorKey::Rest => self.press_rest(),
             EditorKey::Delete => self.press_delete(),
             EditorKey::Pad => self.press_pad(),
+            EditorKey::Toggle(toggle) => self.press_toggle(toggle),
+            EditorKey::Lens(lens) => Ok(self.open_lens(lens)),
             EditorKey::Undo => {
                 let outcome = self.document.undo()?;
                 self.normalize_cursor();

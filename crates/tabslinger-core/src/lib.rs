@@ -46,7 +46,9 @@ pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};
 pub use document::{
     AgentHistoryError, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,
 };
-pub use editor::{BeatRef, Cursor, EditError, EditorKey, EditorSession, KeyEffect, Selection};
+pub use editor::{
+    BeatRef, Cursor, EditError, EditorKey, EditorSession, KeyEffect, LensKind, Selection, Toggle,
+};
 pub use execute::{Applied, Replaced, execute};
 pub use file_format::{
     FORMAT_VERSION, SongFileError, decode_song, encode_song, looks_like_document,
