@@ -2,14 +2,17 @@
 //! audio samples. Everything is computed. No audio device, files or clock.
 
 mod events;
+mod export;
 mod feel;
 mod instrument;
 mod play_order;
 mod player;
 mod schedule;
 mod time_map;
+mod wav;
 
 pub use events::{Event, EventKind, Harmonic, Pick, PickStyle, STRINGS, TrackEvents};
+pub use export::{Export, ExportSource};
 pub use instrument::{AmpSound, Carried, Guitar, GuitarOptions, MAX_TRACKS, MixTrack, Mixer, Take};
 pub use play_order::{MAX_PLAYED_BARS, PlayedBar, play_order};
 pub use player::{
@@ -18,3 +21,4 @@ pub use player::{
 };
 pub use schedule::{ScheduleOptions, schedule};
 pub use time_map::{Place, SongPos, Speed, TimeMap};
+pub use wav::{BitDepth, WAV_HEADER, wav_header, wav_samples};
