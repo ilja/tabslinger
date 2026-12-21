@@ -2,9 +2,35 @@
 //! the note and beat under the cursor.
 
 use crate::{
-    Address, Bar, Beat, BeatContent, BeatPosition, Cursor, EditorSession, Fraction, Fret, Note,
-    Song, next_note, tuplet_groups,
+    Address, Bar, BarId, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
+    Fraction, Fret, Note, Song, TrackId, next_note, tuplet_groups,
 };
+
+/// The track and bar of a target, by id: numbers name other music after an edit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Home {
+    track: TrackId,
+    bar: BarId,
+}
+
+impl Home {
+    fn of(document: &Document, address: Address) -> Option<Self> {
+        Some(Self {
+            track: document.track_id(address.track)?,
+            bar: document.bar_id(address.bar)?,
+        })
+    }
+
+    /// `at` with the numbers its track and bar have now; None when one is gone.
+    fn now(self, document: &Document, at: BeatPosition) -> Option<BeatPosition> {
+        let number = |index: usize| u32::try_from(index + 1).expect("index fits u32");
+        Some(BeatPosition {
+            track: number(document.track_index(self.track)?),
+            bar: number(document.bar_index(self.bar)?),
+            ..at
+        })
+    }
+}
 
 /// A note to work on.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -13,6 +39,7 @@ pub struct TargetNote {
     pub note: Note,
     /// A later note on the same string follows in the voice.
     pub next_note: bool,
+    home: Home,
 }
 
 impl TargetNote {
@@ -30,6 +57,7 @@ pub struct TargetBeat {
     pub later: Vec<Fraction>,
     /// Where the innermost tuplet group of the beat starts.
     pub tuplet_start: Option<Fraction>,
+    home: Home,
 }
 
 impl TargetBeat {
@@ -49,7 +77,7 @@ pub struct LensTargets {
 
 impl LensTargets {
     pub fn of(session: &EditorSession) -> Self {
-        let song = session.document().song();
+        let document = session.document();
         let cursor = session.cursor();
         let selection = session.selection().is_some();
         let addresses: Vec<Address> = if selection {
@@ -64,12 +92,16 @@ impl LensTargets {
             cursor: Some((cursor.beat_position(), cursor.string)),
         };
         for address in addresses {
-            targets.take(song, address, cursor.string);
+            targets.take(document, address, cursor.string);
         }
         targets
     }
 
-    fn take(&mut self, song: &Song, address: Address, cursor_string: u8) {
+    fn take(&mut self, document: &Document, address: Address, cursor_string: u8) {
+        let song = document.song();
+        let Some(home) = Home::of(document, address) else {
+            return;
+        };
         let Some(bars) = song.tracks.get(address.track).map(|track| &track.bars) else {
             return;
         };
@@ -89,10 +121,11 @@ impl LensTargets {
                     at,
                     note,
                     next_note: has_next(bars, address, note.string),
+                    home,
                 });
             }
         }
-        self.beats.push(target_beat(bars, address, at));
+        self.beats.push(target_beat(bars, address, at, home));
     }
 
     /// The note the lens shows: the one under the cursor, else the first.
@@ -118,24 +151,32 @@ impl LensTargets {
         under.or_else(|| self.beats.first())
     }
 
-    /// The same notes and beats as `song` has them now. A note that lost its fret or its
-    /// place drops out; None when the one the lens shows is gone.
-    pub fn reread(&self, song: &Song) -> Option<Self> {
-        let shown_note = self.note().map(|target| (target.at, target.note.string));
-        let shown_beat = self.beat()?.at;
+    /// The same notes and beats as `document` has them now, followed to the track and bar
+    /// they moved to. A note that lost its fret or its place drops out, and so does a beat
+    /// that plays other notes or lasts another time; None when the one the lens shows is
+    /// gone.
+    pub fn reread(&self, document: &Document) -> Option<Self> {
+        let song = document.song();
+        let shown_note = self
+            .note()
+            .map(|target| (target.home, target.at.pos, target.note.string));
+        let shown_beat = self.beat().map(|target| (target.home, target.at.pos))?;
         let beats: Vec<TargetBeat> = self
             .beats
             .iter()
             .filter_map(|target| {
-                let (address, bars) = locate(song, target.at)?;
-                Some(target_beat(bars, address, target.at))
+                let at = target.home.now(document, target.at)?;
+                let (address, bars) = locate(song, at)?;
+                let now = target_beat(bars, address, at, target.home);
+                same_beat(&target.beat, &now.beat).then_some(now)
             })
             .collect();
         let notes: Vec<TargetNote> = self
             .notes
             .iter()
             .filter_map(|target| {
-                let (address, bars) = locate(song, target.at)?;
+                let at = target.home.now(document, target.at)?;
+                let (address, bars) = locate(song, at)?;
                 let beat = &bars[address.bar].voices[address.voice].beats[address.beat];
                 let string = target.note.string;
                 let note = beat
@@ -143,28 +184,47 @@ impl LensTargets {
                     .notes()
                     .find(|note| note.string == string && note.fret == target.note.fret)?;
                 Some(TargetNote {
-                    at: target.at,
+                    at,
                     note,
                     next_note: has_next(bars, address, string),
+                    home: target.home,
                 })
             })
             .collect();
-        let has_beat = beats.iter().any(|target| target.at == shown_beat);
+        let has_beat = beats
+            .iter()
+            .any(|target| (target.home, target.at.pos) == shown_beat);
         let has_note = shown_note.is_none_or(|shown| {
             notes
                 .iter()
-                .any(|target| (target.at, target.note.string) == shown)
+                .any(|target| (target.home, target.at.pos, target.note.string) == shown)
+        });
+        let cursor = self.cursor.and_then(|(at, string)| {
+            let under = self.beats.iter().find(|target| target.at == at)?;
+            Some((under.home.now(document, at)?, string))
         });
         (has_beat && has_note).then_some(Self {
             notes,
             beats,
             selection: self.selection,
-            cursor: self.cursor,
+            cursor,
         })
     }
 }
 
-fn target_beat(bars: &[Bar], address: Address, at: BeatPosition) -> TargetBeat {
+/// `now` still plays the notes of `before`, for as long. Marks and added notes may differ.
+fn same_beat(before: &Beat, now: &Beat) -> bool {
+    let rest = |beat: &Beat| beat.content == BeatContent::Rest;
+    before.duration == now.duration
+        && rest(before) == rest(now)
+        && before.content.notes().all(|note| {
+            now.content
+                .notes()
+                .any(|other| (other.string, other.fret) == (note.string, note.fret))
+        })
+}
+
+fn target_beat(bars: &[Bar], address: Address, at: BeatPosition, home: Home) -> TargetBeat {
     let voice = &bars[address.bar].voices[address.voice];
     let starts = voice.starts();
     let tuplet_start = tuplet_groups(voice)
@@ -177,6 +237,7 @@ fn target_beat(bars: &[Bar], address: Address, at: BeatPosition) -> TargetBeat {
         beat: voice.beats[address.beat].clone(),
         later: starts[address.beat + 1..].to_vec(),
         tuplet_start,
+        home,
     }
 }
 
@@ -216,7 +277,7 @@ fn locate(song: &Song, at: BeatPosition) -> Option<(Address, &[Bar])> {
 mod tests {
     use super::*;
     use crate::{
-        Command, DeleteNote, Document, Fraction, NotePosition, SetNote, execute, sample_song,
+        Author, Command, DeleteNote, Document, Fraction, NotePosition, SetNote, sample_song,
     };
 
     fn session(bar: usize, pos: Fraction, string: u8) -> EditorSession {
@@ -255,8 +316,16 @@ mod tests {
     fn rereading_follows_marks_and_ends_when_the_note_goes() {
         let session = session(5, Fraction::new(1, 4), 2);
         let targets = LensTargets::of(&session);
-        let mut song = sample_song();
-        assert_eq!(targets.reread(&song), Some(targets.clone()));
+        let reread = |command: Option<&Command>| {
+            let mut document = Document::new(sample_song());
+            if let Some(command) = command {
+                document
+                    .apply(Author::Agent, "Agent", command)
+                    .expect("the command applies");
+            }
+            targets.reread(&document)
+        };
+        assert_eq!(reread(None), Some(targets.clone()));
 
         let at = NotePosition {
             beat: targets.beats[0].at,
@@ -266,11 +335,8 @@ mod tests {
             at,
             fret: Fret::Number(3),
         });
-        execute(&mut song, &replaced).expect("a fret");
-        assert_eq!(targets.reread(&song), None);
-
-        let mut song = sample_song();
-        execute(&mut song, &Command::DeleteNote(DeleteNote { at })).expect("a delete");
-        assert_eq!(targets.reread(&song), None);
+        assert_eq!(reread(Some(&replaced)), None);
+        let deleted = Command::DeleteNote(DeleteNote { at });
+        assert_eq!(reread(Some(&deleted)), None);
     }
 }

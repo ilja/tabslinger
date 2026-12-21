@@ -65,6 +65,11 @@ impl BarOrigins {
         }
     }
 
+    /// Each bar's index in the song that was edited, in the new order.
+    pub(crate) fn bars(&self) -> &[Option<usize>] {
+        &self.bars
+    }
+
     /// Each track's index in the song that was edited, in the new order.
     pub(crate) fn tracks(&self) -> &[Option<usize>] {
         &self.tracks

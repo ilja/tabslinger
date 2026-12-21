@@ -34,7 +34,7 @@ pub use key_sheet::key_sheet;
 pub use playability::{Playability, playability_list};
 pub use popup::Popup;
 pub use status_bar::{LensStatus, StatusBar, status_bar};
-pub use strip::{ScorePlace, Strip, StripData, strip};
+pub use strip::{Edge, ScorePlace, Strip, StripData, strip};
 pub use technique_palette::{PALETTE_WIDTH, Palette, technique_palette};
 pub use tool_bar::{ToolBar, tool_bar};
 pub use top_bar::{TOP_BAR_HEIGHT, TopBar, top_bar};

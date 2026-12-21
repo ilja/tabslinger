@@ -174,6 +174,8 @@ pub struct ChooserDraft {
     /// The song's value on the shown note or beat.
     initial: Option<usize>,
     choice: usize,
+    /// The user picked or stepped a value.
+    picked: bool,
 }
 
 impl ChooserDraft {
@@ -193,6 +195,7 @@ impl ChooserDraft {
             kind,
             initial,
             choice: initial.unwrap_or_else(|| kind.first()),
+            picked: false,
         })
     }
 
@@ -215,16 +218,12 @@ impl ChooserDraft {
     pub fn pick(&mut self, index: usize) {
         if index < self.kind.options().len() {
             self.choice = index;
+            self.picked = true;
         }
     }
 
     fn step(&mut self, by: usize) {
-        self.choice = (self.choice + by) % self.kind.options().len();
-    }
-
-    /// The song already has this choice where the lens looks.
-    fn unchanged(&self) -> bool {
-        self.initial == Some(self.choice)
+        self.pick((self.choice + by) % self.kind.options().len());
     }
 
     fn technique(&self) -> Option<Technique> {
@@ -316,7 +315,7 @@ impl LensDraft for ChooserDraft {
     }
 
     fn commands(&self) -> Vec<Command> {
-        if self.unchanged() {
+        if !self.picked && self.initial.is_some() {
             Vec::new()
         } else if self.kind.on_notes() {
             self.set_on_notes()
@@ -361,7 +360,7 @@ impl LensDraft for ChooserDraft {
     }
 
     fn edited(&self) -> bool {
-        self.initial.is_some_and(|initial| initial != self.choice)
+        self.picked
     }
 
     fn retarget(&mut self, targets: LensTargets) {

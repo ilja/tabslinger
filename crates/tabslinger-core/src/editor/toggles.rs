@@ -11,6 +11,7 @@ use crate::{
 
 mod beats;
 mod dead;
+pub(super) use dead::Muted;
 
 /// A technique key that changes the song at once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -84,6 +85,9 @@ struct Target<T> {
     value: T,
 }
 
+/// A trill goes this many frets above the note.
+const TRILL_STEP: u8 = 2;
+
 impl EditorSession {
     pub(super) fn open_lens(&self, lens: LensKind) -> KeyEffect {
         let Some(beat) = self.current_beat() else {
@@ -112,7 +116,7 @@ impl EditorSession {
         let (label, commands) = match toggle {
             Toggle::HammerPull => ("Hammer-on or pull-off", self.hammer_pull()),
             Toggle::Vibrato => ("Vibrato", self.vibrato()),
-            Toggle::Trill => ("Trill", self.trill()),
+            Toggle::Trill => ("Trill", self.trill()?),
             Toggle::Attack(attack) => (attack_label(attack), self.attack(attack)),
             Toggle::PalmMute => (
                 "Palm mute",
@@ -236,25 +240,33 @@ impl EditorSession {
         }
     }
 
-    fn trill(&self) -> Vec<Command> {
+    fn trill(&self) -> Result<Vec<Command>, EditError> {
         let notes = self.eligible_notes(|_, note| note.fret != Fret::Muted);
         if notes.iter().all(|note| note.value.marks.trill.is_some()) {
-            return clear_all(&notes, TechniqueKind::Trill);
+            return Ok(clear_all(&notes, TechniqueKind::Trill));
         }
-        set_all(&notes, |note| {
+        let commands = set_all(&notes, |note| {
             if note.marks.trill.is_some() {
                 return None;
             }
-            // Two frets up; a muted string gets the command's refusal.
+            // A muted string gets the command's refusal.
             let fret = match note.fret {
-                Fret::Number(fret) => fret.saturating_add(2).min(MAX_FRET),
+                Fret::Number(fret) => fret.saturating_add(TRILL_STEP),
                 Fret::Muted => 0,
             };
             Some(Technique::Trill {
                 fret: FretNumber::new(fret)?,
                 speed: TrillSpeed::default(),
             })
-        })
+        });
+        let too_high = notes.iter().find_map(|note| match note.value.fret {
+            Fret::Number(fret) if fret.saturating_add(TRILL_STEP) > MAX_FRET => Some(fret),
+            _ => None,
+        });
+        match too_high {
+            Some(fret) if commands.is_empty() => Err(EditError::NoTrillRoom { fret }),
+            _ => Ok(commands),
+        }
     }
 
     fn attack(&self, attack: Attack) -> Vec<Command> {

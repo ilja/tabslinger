@@ -154,9 +154,11 @@ impl SongDraft {
     /// True when OK would retune a track of `song` that has notes, so the user chooses what
     /// the notes keep.
     pub fn asks_what_to_keep(&self, before: &Self, song: &Song) -> bool {
-        let has_notes = song.tracks[self.track]
-            .bars
-            .iter()
+        let has_notes = song
+            .tracks
+            .get(self.track)
+            .into_iter()
+            .flat_map(|track| &track.bars)
             .flat_map(|bar| &bar.voices)
             .flat_map(|voice| &voice.beats)
             .any(|beat| beat.content.notes().next().is_some());

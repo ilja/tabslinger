@@ -54,7 +54,5 @@ impl EditorSession {
         }
         self.cursor.track = followed.unwrap_or(0);
         self.tracks = ids.to_vec();
-        // Muted frets are remembered by track number.
-        self.muted.clear();
     }
 }

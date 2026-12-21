@@ -20,6 +20,8 @@
 mod chooser;
 mod curve;
 mod curve_plot;
+#[cfg(test)]
+mod follow_tests;
 mod frame;
 mod grace;
 mod harmonic;
@@ -198,18 +200,19 @@ impl AppState {
         used
     }
 
-    /// Keep the lens true to a song that changed under it: close it when its note is gone,
-    /// else start an untouched draft again from the song.
+    /// Keep the lens true to a song that changed under it: follow its note, close it when
+    /// that is gone, else start an untouched draft again from the song.
     pub(crate) fn follow_lens(&mut self) {
         let now = (self.open.id(), self.open.document().revision());
         let Some(open) = self.lens.as_mut().filter(|open| open.seen != now) else {
             return;
         };
-        let targets = (open.seen.0 == now.0)
-            .then(|| open.targets.reread(self.open.document().song()))
-            .flatten();
-        let Some(targets) = targets else {
+        if open.seen.0 != now.0 {
             self.lens = None;
+            return;
+        }
+        let Some(targets) = open.targets.reread(self.open.document()) else {
+            self.close_lost_lens();
             return;
         };
         open.seen = now;
@@ -219,12 +222,17 @@ impl AppState {
             return;
         }
         let Some(lens) = opener(open.lens.kind())(targets) else {
-            self.lens = None;
+            self.close_lost_lens();
             return;
         };
         let text = lens.field_text().map(str::to_string);
         open.lens = lens;
         self.fill_field(text.as_deref());
+    }
+
+    fn close_lost_lens(&mut self) {
+        self.lens = None;
+        self.report_until_a_key("The lens closed: what it was editing is gone.".into());
     }
 
     /// Give a lens with a field its text, selected, and the keyboard.

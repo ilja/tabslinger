@@ -180,7 +180,7 @@ fn tile(action: &Action, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         Some(reason) => disabled_unless(button, false).help(reason),
         None => button
             .help(tooltip(action))
-            .on_press(move |s: &mut AppState, tx: &mut Tx| s.press_key(command, tx)),
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.run_key_command(command, tx)),
     }
 }
 

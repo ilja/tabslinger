@@ -3,7 +3,7 @@
 use rune::{El, Key, KeyEvent, Tx};
 use rune_kit::TextInput;
 use tabslinger_core::{
-    LensDraft, LensKind, LensTargets, MarkText, Song, TextDraft, TextKind, beat_place,
+    LensDraft, LensKind, LensTargets, MarkText, Song, TextDraft, TextKind, shown_beat_place,
 };
 use tabslinger_ui::{SPACE_4, SPACE_8, frame_text};
 
@@ -52,7 +52,10 @@ impl Lens for TextLens {
     fn subtitle(&self, song: &Song) -> (String, String) {
         let value = self.draft.value();
         let shown = value.as_ref().map_or("none", |text| text.as_str());
-        (beat_place(self.draft.targets(), song), shown.to_string())
+        (
+            shown_beat_place(self.draft.targets(), song),
+            shown.to_string(),
+        )
     }
 
     fn body(&self, context: &LensContext) -> El {

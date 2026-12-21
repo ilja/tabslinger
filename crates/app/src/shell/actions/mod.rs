@@ -204,7 +204,7 @@ impl AppState {
     pub fn run_action(&mut self, run: &Run, tx: &mut Tx) {
         self.popup = None;
         match run {
-            Run::Key(key) if !self.has_modal() => self.press_key(*key, tx),
+            Run::Key(key) if !self.has_modal() => self.run_key_command(*key, tx),
             Run::Key(_) => {}
             Run::Call(call) => call(self, tx),
         }

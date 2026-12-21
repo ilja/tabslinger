@@ -6,6 +6,7 @@ use tabslinger_ui::{LENS_ANCHOR_KEY, SPACE_8, SPACE_12, bar_button, frame_text, 
 
 use crate::app_state::AppState;
 use crate::lens::{LensContext, OpenLens};
+use crate::shell::Edge;
 
 const PANEL_KEY: &str = "lens";
 const PANEL_GAP: f32 = 9.0;
@@ -31,6 +32,7 @@ pub fn lens_overlay(state: &AppState, cx: &mut Cx<AppState>) -> Option<El> {
         scale: cx.env().scale,
     };
     let width = open.lens.width();
+    let pinned = pinned_rect(state, cx);
     let above = matches!(cx.anchor_placement(PANEL_KEY), Some((Side::Top, _)));
     let pointer = pointer_offset(cx, width);
     let shadow = Shadow {
@@ -53,11 +55,28 @@ pub fn lens_overlay(state: &AppState, cx: &mut Cx<AppState>) -> Option<El> {
         .box_shadow(shadow)
         // A press on the panel is not a press elsewhere.
         .on_background_press(|_: &mut AppState, _: &mut Tx| {})
-        .anchored(LENS_ANCHOR_KEY, Side::Bottom, Align::Center, PANEL_GAP)
         .child(title_row(open, &context))
-        .child(open.lens.body(&context))
-        .child(arrow(pointer, above, &context));
-    Some(panel)
+        .child(open.lens.body(&context));
+    Some(match pinned {
+        // The note is scrolled away: the panel waits at that edge, pointing at nothing.
+        Some((rect, side)) => panel.anchored_rect(rect, side, Align::Center, PANEL_GAP),
+        None => panel
+            .anchored(LENS_ANCHOR_KEY, Side::Bottom, Align::Center, PANEL_GAP)
+            .child(arrow(pointer, above, &context)),
+    })
+}
+
+/// The edge of the score that the lens pins to while the cursor note is scrolled out of
+/// view, as the line it hangs from and the side it goes to.
+fn pinned_rect(state: &AppState, cx: &mut Cx<AppState>) -> Option<([f32; 4], Side)> {
+    let (top, height) = state.score.cursor_span()?;
+    let place = state.score_place.get()?;
+    let edge = place.edge_beyond(top as f32, height as f32, state.score_scroll)?;
+    let [x, y, width, view_height] = cx.window_layout("score-scroll")?;
+    Some(match edge {
+        Edge::Top => ([x, y, width, 0.0], Side::Bottom),
+        Edge::Bottom => ([x, y + view_height, width, 0.0], Side::Top),
+    })
 }
 
 /// Where the pointer goes along the panel: over the anchor's middle, else in the middle.

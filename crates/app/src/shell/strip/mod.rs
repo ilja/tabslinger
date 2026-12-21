@@ -16,7 +16,7 @@ use crate::app_state::AppState;
 use crate::shell::Popup;
 
 pub use data::StripData;
-pub use geometry::{ScorePlace, SectionSpan, StripBars, section_spans};
+pub use geometry::{Edge, ScorePlace, SectionSpan, StripBars, section_spans};
 
 pub const STRIP_HEIGHT: f32 = 50.0;
 /// The track block is the anchor of the track picker.

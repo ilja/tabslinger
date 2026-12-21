@@ -86,6 +86,12 @@ pub fn section_spans(overview: &[OverviewBar]) -> Vec<SectionSpan<'_>> {
     spans
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
+}
+
 /// Where the score's systems are in its scroll viewport, in logical points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScorePlace {
@@ -115,6 +121,19 @@ impl ScorePlace {
             top += height;
         }
         visible.unwrap_or(0..0)
+    }
+
+    /// The viewport edge that a part of the score is beyond at scroll offset `scroll`; None
+    /// while some of it shows. `top` and `height` are in staff spaces from the first system.
+    pub fn edge_beyond(self, top: f32, height: f32, scroll: f32) -> Option<Edge> {
+        let shown = self.rows_top + top * self.points_per_space - scroll;
+        if shown + height * self.points_per_space <= 0.0 {
+            Some(Edge::Top)
+        } else if shown >= self.viewport_height {
+            Some(Edge::Bottom)
+        } else {
+            None
+        }
     }
 
     /// The scroll offset that puts the system of `bar` `margin` below the viewport's top; the

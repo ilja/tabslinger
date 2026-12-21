@@ -1,5 +1,7 @@
 //! The one popup that can be over the frame. It takes the keys from the song.
 
+use tabslinger_core::{DocumentId, TrackId};
+
 use crate::app_state::AppState;
 use crate::shell::command_palette::CommandSearch;
 
@@ -7,7 +9,7 @@ use crate::shell::command_palette::CommandSearch;
 pub enum Popup {
     /// The track picker, with the track whose name is being typed.
     Tracks {
-        renaming: Option<usize>,
+        renaming: Option<(DocumentId, TrackId)>,
     },
     Commands(CommandSearch),
     /// The key sheet.

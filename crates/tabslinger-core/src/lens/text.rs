@@ -26,6 +26,11 @@ pub fn beat_place(targets: &LensTargets, song: &Song) -> String {
     if targets.selection {
         return counted(targets.beats.len(), "beat");
     }
+    shown_beat_place(targets, song)
+}
+
+/// "bar 6 · beat 2" of the beat the lens shows, for a lens that changes only that one.
+pub fn shown_beat_place(targets: &LensTargets, song: &Song) -> String {
     let Some(TargetBeat { at, .. }) = targets.beat() else {
         return String::new();
     };
@@ -164,6 +169,16 @@ mod tests {
         let half = BendCurve::half();
         let path = curve_path(CurveTab::Bend, half.points(), &targets, &sample_song());
         assert_eq!(path, "A4 → B♭4");
+    }
+
+    #[test]
+    fn a_one_beat_lens_names_its_beat_within_a_selection() {
+        let mut session = session_at(5, Fraction::ZERO, 3);
+        let anchor = session.cursor();
+        session.select_range(anchor, session.cursor_at(5, 1, None));
+        let targets = LensTargets::of(&session);
+        assert_eq!(beat_place(&targets, &sample_song()), "2 beats");
+        assert_eq!(shown_beat_place(&targets, &sample_song()), "bar 6 · beat 2");
     }
 
     #[test]

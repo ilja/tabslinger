@@ -226,3 +226,72 @@ fn return_applies_with_a_select_focused_and_reports_notes_that_did_not_fit() {
     press(&mut rt, Key::Enter);
     assert!(!rt.state.song_dialogs.is_open());
 }
+
+fn agent_call(rt: &mut Runtime<AppState>, tool: &str, mut arguments: serde_json::Value) {
+    arguments["document"] = rt.state.open.id().to_string().into();
+    arguments["expected_revision"] = rt.state.open.document().revision().into();
+    let request = tabslinger_mcp::Request {
+        v: tabslinger_mcp::WIRE_VERSION,
+        tool: tool.into(),
+        arguments: arguments.as_object().expect("an object").clone(),
+    };
+    let reply = rt.state.agent_call(request, 0.0);
+    assert!(!reply.is_error, "{}", reply.result);
+    rt.invalidate();
+    settle(rt);
+}
+
+/// Two tracks, the dialog open on the second.
+fn second_track_settings() -> Runtime<AppState> {
+    let mut rt = runtime();
+    agent_call(&mut rt, "add_track", serde_json::json!({"name": "Bass"}));
+    rt.update(|state, tx| state.go_to_track(1, tx));
+    rt.update(|state, _| state.show_track_settings());
+    settle(&mut rt);
+    rt
+}
+
+#[test]
+fn a_dialog_closes_when_an_agent_deletes_its_track() {
+    let mut rt = second_track_settings();
+    agent_call(&mut rt, "delete_track", serde_json::json!({"track": 2}));
+    assert!(!rt.state.song_dialogs.is_open());
+    let error = rt.state.status_error.as_ref().expect("a message");
+    assert!(
+        error.message.contains("settings closed"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_dialog_follows_its_track_when_an_agent_moves_it() {
+    let mut rt = second_track_settings();
+    agent_call(
+        &mut rt,
+        "move_track",
+        serde_json::json!({"track": 2, "to": 1}),
+    );
+    type_text(&mut rt, "Low end");
+    press(&mut rt, Key::Enter);
+    let tracks = &rt.state.open.document().song().tracks;
+    assert_eq!(tracks[0].name, "Low end");
+    assert_ne!(tracks[1].name, "Low end");
+}
+
+#[test]
+fn bar_settings_follow_their_bar_past_an_inserted_one() {
+    let mut rt = runtime();
+    rt.update(|state, _| state.show_bar_settings());
+    settle(&mut rt);
+    agent_call(
+        &mut rt,
+        "insert_bars",
+        serde_json::json!({"bar": 1, "count": 1}),
+    );
+    rt.state.song_dialogs.form.section = rune::TextEdit::new("Intro");
+    rt.update(|state, _| state.accept_song_dialog());
+    settle(&mut rt);
+    let bars = &rt.state.open.document().song().bars;
+    assert_eq!(bars[1].section.as_deref(), Some("Intro"));
+}

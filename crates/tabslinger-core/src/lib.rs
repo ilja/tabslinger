@@ -49,7 +49,8 @@ pub use command::{
 pub use command_error::CommandError;
 pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};
 pub use document::{
-    AgentHistoryError, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,
+    AgentHistoryError, BarId, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,
+    TrackId,
 };
 pub use editor::{
     BeatRef, Cursor, EditError, EditorKey, EditorSession, KeyEffect, LensKind, Selection, Toggle,
@@ -70,7 +71,8 @@ pub use lens::{
     CurvePreset, CurveSegment, CurveTab, GraceDraft, GraceSlot, HarmonicDraft, HarmonicKind,
     LensDraft, LensKey, LensTargets, SegmentKind, SlideChoice, SlideDraft, TUPLET_PRESETS,
     TargetBeat, TargetNote, TechniqueStatus, TextDraft, TextKind, TimeAxis, TupletDraft,
-    beat_place, curve_path, draft_song, note_place, pitch_label, technique_status,
+    beat_place, curve_path, draft_song, note_place, pitch_label, shown_beat_place,
+    technique_status,
 };
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};

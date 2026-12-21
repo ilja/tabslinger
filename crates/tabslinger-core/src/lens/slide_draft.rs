@@ -84,6 +84,8 @@ pub struct SlideDraft {
     /// The song's slide on the shown note.
     initial: Option<SlideChoice>,
     choice: SlideChoice,
+    /// The user picked or stepped a value.
+    picked: bool,
 }
 
 impl SlideDraft {
@@ -94,6 +96,7 @@ impl SlideDraft {
             targets,
             initial,
             choice: SlideChoice::InBelow,
+            picked: false,
         };
         draft.choice = initial
             .or_else(|| {
@@ -124,6 +127,7 @@ impl SlideDraft {
     pub fn pick(&mut self, choice: SlideChoice) {
         if self.blocked(choice).is_none() {
             self.choice = choice;
+            self.picked = true;
         }
     }
 
@@ -141,10 +145,15 @@ impl SlideDraft {
             }
         }
         self.choice = SlideChoice::ALL[index];
+        self.picked = true;
     }
 
+    /// The note can take the choice and does not slide just that way already.
     fn takes(&self, note: &TargetNote) -> bool {
-        !self.choice.needs_next_note() || note.next_note
+        let marks = note.note.marks;
+        let both = marks.slide_in.is_some() && marks.slide_out.is_some();
+        let has = SlideChoice::of(marks) == Some(self.choice) && !both;
+        !has && (!self.choice.needs_next_note() || note.next_note)
     }
 }
 
@@ -168,7 +177,7 @@ impl LensDraft for SlideDraft {
     }
 
     fn commands(&self) -> Vec<Command> {
-        if self.initial == Some(self.choice) {
+        if !self.picked && self.initial.is_some() {
             return Vec::new();
         }
         let technique = self.choice.technique();
@@ -211,7 +220,7 @@ impl LensDraft for SlideDraft {
     }
 
     fn edited(&self) -> bool {
-        self.initial.is_some_and(|initial| initial != self.choice)
+        self.picked
     }
 
     fn retarget(&mut self, targets: LensTargets) {

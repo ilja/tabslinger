@@ -44,8 +44,8 @@ pub(super) fn is_common_meter(sig: TimeSignature) -> bool {
 pub fn song_dialog_view(state: &AppState, layer: &mut Vec<El>) {
     let kit = state.appearance.kit();
     match &state.song_dialogs.form.opened {
-        Some((_, Opened::Song(_))) => song_dialog(state, kit, layer),
-        Some((_, Opened::Track(before))) => track_dialog(state, kit, before, layer),
+        Some((_, Opened::Song(..))) => song_dialog(state, kit, layer),
+        Some((_, Opened::Track(before, _))) => track_dialog(state, kit, before, layer),
         Some((_, Opened::Bar { bar, .. })) => bar_dialog(state, kit, *bar, layer),
         None => {}
     }
@@ -375,7 +375,7 @@ fn string_entries(form: &Form, kit: &Kit) -> El {
 
 fn asks_what_to_keep(state: &AppState) -> bool {
     let form = &state.song_dialogs.form;
-    let Some((_, Opened::Song(before) | Opened::Track(before))) = &form.opened else {
+    let Some((_, Opened::Song(before, _) | Opened::Track(before, _))) = &form.opened else {
         return false;
     };
     form.song_draft(before)

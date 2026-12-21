@@ -169,3 +169,32 @@ fn the_voice_switch_shows_only_with_voices_on_and_switches_by_click_and_chord() 
     assert!(rt.find("voice-switch").is_none());
     assert_eq!(rt.state.open.session().cursor().voice, 0);
 }
+
+#[test]
+fn a_rename_follows_its_track_when_an_agent_moves_it() {
+    let mut rt = runtime();
+    pick(&mut rt, "add-track");
+    let added = names(&rt)[1].clone();
+    rt.update(|state, tx| state.rename_track(0, tx));
+    settle(&mut rt);
+    for character in ["L", "e", "a", "d"] {
+        key(&mut rt, Key::Text(character.into()), Mods::NONE);
+    }
+    let arguments = json!({
+        "document": "d1",
+        "expected_revision": rt.state.open.document().revision(),
+        "track": 1,
+        "to": 2
+    });
+    let request = tabslinger_mcp::Request {
+        v: tabslinger_mcp::WIRE_VERSION,
+        tool: "move_track".into(),
+        arguments: arguments.as_object().expect("an object").clone(),
+    };
+    let reply = rt.state.agent_call(request, 0.0);
+    assert!(!reply.is_error, "{}", reply.result);
+    rt.invalidate();
+    settle(&mut rt);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(names(&rt), [added, "Lead".to_string()]);
+}

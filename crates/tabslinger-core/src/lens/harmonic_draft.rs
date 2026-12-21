@@ -63,6 +63,8 @@ pub struct HarmonicDraft {
     targets: LensTargets,
     initial: Option<Harmonic>,
     kind: HarmonicKind,
+    /// The user picked or stepped a value.
+    picked: bool,
     /// Semitones above the fret, for an artificial harmonic.
     touch: Touch,
     /// The fret a tapped harmonic is tapped at.
@@ -96,6 +98,7 @@ impl HarmonicDraft {
             targets,
             initial,
             kind: initial.map_or(HarmonicKind::Natural, HarmonicKind::of),
+            picked: false,
             touch,
             tapped,
             fret,
@@ -112,6 +115,7 @@ impl HarmonicDraft {
 
     pub fn pick(&mut self, kind: HarmonicKind) {
         self.kind = kind;
+        self.picked = true;
     }
 
     /// The fret that is touched or tapped, for the kinds that have one.
@@ -125,6 +129,7 @@ impl HarmonicDraft {
 
     /// The stepper beside an artificial or tapped harmonic.
     pub fn step(&mut self, step: i8) {
+        self.picked |= self.kind.has_fret();
         match self.kind {
             HarmonicKind::Artificial => {
                 let touch = self.touch.get().saturating_add_signed(step);
@@ -156,7 +161,7 @@ impl HarmonicDraft {
             .iter()
             .position(|&kind| kind == self.kind)
             .expect("a listed harmonic");
-        self.kind = HarmonicKind::ALL[(index + step) % HarmonicKind::ALL.len()];
+        self.pick(HarmonicKind::ALL[(index + step) % HarmonicKind::ALL.len()]);
     }
 }
 
@@ -182,10 +187,14 @@ impl LensDraft for HarmonicDraft {
 
     fn commands(&self) -> Vec<Command> {
         let harmonic = self.harmonic();
-        if self.initial == Some(harmonic) {
+        if !self.picked && self.initial.is_some() {
             return Vec::new();
         }
-        let notes = self.targets.notes.iter().filter(|note| note.pitched());
+        let notes = self
+            .targets
+            .notes
+            .iter()
+            .filter(|note| note.pitched() && note.note.marks.harmonic != Some(harmonic));
         notes
             .map(|note| {
                 Command::SetTechnique(SetTechnique {
@@ -215,8 +224,7 @@ impl LensDraft for HarmonicDraft {
     }
 
     fn edited(&self) -> bool {
-        self.initial
-            .is_some_and(|initial| initial != self.harmonic())
+        self.picked
     }
 
     fn retarget(&mut self, targets: LensTargets) {

@@ -69,10 +69,17 @@ struct Slot {
     start: Vec<CurvePoint>,
     /// The song had no curve.
     new: bool,
+    /// The user chose a preset or changed a point.
+    picked: bool,
     preset: Option<usize>,
 }
 
 impl Slot {
+    /// The user picked something, by a key or by dragging the graph.
+    fn changed(&self) -> bool {
+        self.picked || self.draft.points() != self.start
+    }
+
     fn open(tab: CurveTab, curve: Option<CurveDraft>) -> Self {
         let presets = tab.presets();
         let new = curve.is_none();
@@ -84,6 +91,7 @@ impl Slot {
             start: draft.points().to_vec(),
             draft,
             new,
+            picked: false,
             preset,
         }
     }
@@ -145,6 +153,14 @@ impl CurveLensDraft {
         &mut self.open_slot_mut().draft
     }
 
+    /// Change the open curve; a change of its points counts as the user's pick.
+    fn change_curve(&mut self, change: impl FnOnce(&mut CurveDraft)) {
+        let slot = self.open_slot_mut();
+        let before = slot.draft.points().to_vec();
+        change(&mut slot.draft);
+        slot.picked |= slot.draft.points() != before;
+    }
+
     /// The preset the open curve started from.
     pub fn preset(&self) -> Option<usize> {
         self.open_slot().preset
@@ -164,6 +180,7 @@ impl CurveLensDraft {
         let slot = self.open_slot_mut();
         slot.draft = preset.draft;
         slot.preset = Some(index);
+        slot.picked = true;
     }
 
     fn slot(&self, tab: CurveTab) -> Option<&Slot> {
@@ -185,19 +202,22 @@ impl CurveLensDraft {
         .expect("the open tab has a curve")
     }
 
-    /// A tab is applied when the user changed it, or when it is the open one and adds a
+    /// A tab is applied when the user picked on it, or when it is the open one and adds a
     /// curve the song does not have.
     fn applies(&self, tab: CurveTab) -> Option<&Slot> {
         let slot = self.slot(tab)?;
-        let changed = slot.draft.points() != slot.start;
-        (changed || (slot.new && tab == self.tab)).then_some(slot)
+        (slot.changed() || (slot.new && tab == self.tab)).then_some(slot)
     }
 
     fn set_commands(&self, tab: CurveTab, slot: &Slot) -> Vec<Command> {
         match tab {
             CurveTab::Bend => {
                 let points = slot.draft.curve();
-                let notes = self.targets.notes.iter().filter(|note| note.pitched());
+                let notes = self
+                    .targets
+                    .notes
+                    .iter()
+                    .filter(|note| note.pitched() && note.note.marks.bend != Some(points));
                 notes
                     .map(|note| {
                         Command::SetTechnique(SetTechnique {
@@ -211,7 +231,11 @@ impl CurveLensDraft {
             }
             CurveTab::Whammy => {
                 let points = slot.draft.curve();
-                let beats = self.targets.beats.iter().filter(|beat| beat.plays());
+                let beats = self
+                    .targets
+                    .beats
+                    .iter()
+                    .filter(|beat| beat.plays() && beat.beat.marks.whammy != Some(points));
                 beats
                     .map(|beat| {
                         Command::SetTechnique(SetTechnique {
@@ -227,14 +251,12 @@ impl CurveLensDraft {
     }
 
     fn nudge(&mut self, time: i16, pitch: i16) -> bool {
-        self.curve_mut().nudge(time, pitch);
+        self.change_curve(|curve| curve.nudge(time, pitch));
         true
     }
 
     fn move_segment(&mut self, time: i16) -> bool {
-        let curve = self.curve_mut();
-        let segment = curve.selected_segment();
-        curve.move_segment(segment, time);
+        self.change_curve(|curve| curve.move_segment(curve.selected_segment(), time));
         true
     }
 
@@ -278,7 +300,9 @@ impl LensDraft for CurveLensDraft {
                 true
             }
             LensKey::Delete => {
-                self.curve_mut().delete_selected();
+                self.change_curve(|curve| {
+                    curve.delete_selected();
+                });
                 true
             }
             LensKey::Char(typed) => self.press_char(typed),
@@ -324,7 +348,7 @@ impl LensDraft for CurveLensDraft {
         [&self.bend, &self.whammy]
             .into_iter()
             .flatten()
-            .any(|slot| slot.draft.points() != slot.start)
+            .any(Slot::changed)
     }
 
     fn retarget(&mut self, targets: LensTargets) {

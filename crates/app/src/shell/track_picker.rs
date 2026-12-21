@@ -25,10 +25,12 @@ pub fn track_picker(state: &AppState, layer: &mut Vec<El>) {
     let kit = state.appearance.kit();
     let chrome = state.appearance.chrome();
     let tracks = &state.open.document().song().tracks;
-    let rows = tracks
-        .iter()
-        .enumerate()
-        .map(|(index, track)| track_row(state, index, track, *renaming == Some(index)));
+    let rows = tracks.iter().enumerate().map(|(index, track)| {
+        let id = state.open.document().track_id(index);
+        let renamed = renaming
+            .is_some_and(|(document, track)| document == state.open.id() && Some(track) == id);
+        track_row(state, index, track, renamed)
+    });
     let footer = rune::row()
         .w_full()
         .pt(SPACE_4)

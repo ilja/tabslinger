@@ -150,6 +150,8 @@ pub enum EditError {
     Step(#[from] StepError),
     #[error(transparent)]
     History(#[from] HistoryError),
+    #[error("A trill goes two frets up; fret {fret} has none that high above it.")]
+    NoTrillRoom { fret: u8 },
 }
 
 pub struct EditorSession {
@@ -161,7 +163,7 @@ pub struct EditorSession {
     /// The bar count and the bars up to the selection's end, to see when they shift.
     selection_bars: (usize, Vec<Bar>),
     /// The frets X muted, to give them back.
-    muted: Vec<(NotePosition, u8)>,
+    muted: Vec<toggles::Muted>,
     /// The document's track ids as the cursor last saw them.
     tracks: Vec<u64>,
     /// A S D F G H after a fret number move it to string 1 to 6.
@@ -189,9 +191,17 @@ impl EditorSession {
     /// Run `f` on the document (agent calls), end any digit run, keep the cursor valid.
     pub fn edit_document<T>(&mut self, f: impl FnOnce(&mut Document) -> T) -> T {
         self.digit = None;
+        let muted_beats = self.muted_beats();
         let result = f(&mut self.document);
+        self.forget_changed_mutes(&muted_beats);
         self.normalize_cursor();
         result
+    }
+
+    /// Stop joining typed digits, as before a command from the pointer or a menu: its key
+    /// is then not taken for a string key.
+    pub fn end_digit_run(&mut self) {
+        self.digit = None;
     }
 
     pub fn document(&self) -> &Document {

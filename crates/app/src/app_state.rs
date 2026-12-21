@@ -300,6 +300,7 @@ impl AppState {
     /// Re-engrave when the document, revision or draft changed, then sync cursor and flash.
     pub(crate) fn refresh_score(&mut self) {
         self.follow_lens();
+        self.follow_song_dialog();
         let shown = (
             self.open.id(),
             self.open.document().revision(),

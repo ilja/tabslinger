@@ -9,8 +9,9 @@ pub use view::song_dialog_view;
 use rune::TextEdit;
 use rune_kit::SelectState;
 use tabslinger_core::{
-    Author, BarDraft, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key, MeterDraft,
-    SongDraft, TimeSignature, TuningDraft, TuningPreset, pitch_name, unfit_message,
+    Author, BarDraft, BarId, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key,
+    MeterDraft, SongDraft, TimeSignature, TrackId, TuningDraft, TuningPreset, pitch_name,
+    unfit_message,
 };
 
 use crate::app_state::AppState;
@@ -33,12 +34,13 @@ impl SongDialogs {
 /// The values the dialog opened with; OK sends what differs from them.
 #[derive(Debug)]
 enum Opened {
-    Song(Box<SongDraft>),
+    Song(Box<SongDraft>, TrackId),
     /// The current track's part of the song settings.
-    Track(Box<SongDraft>),
+    Track(Box<SongDraft>, TrackId),
     Bar {
         draft: BarDraft,
         bar: u32,
+        id: BarId,
     },
 }
 
@@ -140,13 +142,13 @@ impl Form {
     /// The commands for what the user changed, with the undo step's label.
     fn commands(&self) -> Result<(&'static str, Vec<Command>), InvalidEntry> {
         match &self.opened {
-            Some((_, Opened::Song(before))) => {
+            Some((_, Opened::Song(before, _))) => {
                 Ok(("Song settings", self.song_draft(before).commands(before)?))
             }
-            Some((_, Opened::Track(before))) => {
+            Some((_, Opened::Track(before, _))) => {
                 Ok(("Track settings", self.song_draft(before).commands(before)?))
             }
-            Some((_, Opened::Bar { draft, bar })) => {
+            Some((_, Opened::Bar { draft, bar, .. })) => {
                 Ok(("Bar settings", self.bar_draft().commands(draft, *bar)?))
             }
             None => Ok(("", Vec::new())),
@@ -165,11 +167,16 @@ impl AppState {
         self.show_settings_form(Opened::Track);
     }
 
-    fn show_settings_form(&mut self, opened: fn(Box<SongDraft>) -> Opened) {
+    fn show_settings_form(&mut self, opened: fn(Box<SongDraft>, TrackId) -> Opened) {
         if self.has_dialog() {
             return;
         }
         let index = self.open.session().cursor().track;
+        let id = self
+            .open
+            .document()
+            .track_id(index)
+            .expect("the cursor is on a track");
         let song = self.open.document().song();
         let draft = SongDraft::of(song, index);
         let track = &song.tracks[index];
@@ -185,7 +192,7 @@ impl AppState {
         };
         form.set_bar_values(&draft.opening);
         form.set_strings(track.tuning.open_midi);
-        form.opened = Some((self.open.id(), opened(Box::new(draft))));
+        form.opened = Some((self.open.id(), opened(Box::new(draft), id)));
         self.song_dialogs.form = form;
     }
 
@@ -196,14 +203,43 @@ impl AppState {
         }
         let index = self.open.session().cursor().bar;
         let draft = BarDraft::of(self.open.document().song(), index);
-        let bar = u32::try_from(index).expect("bar index fits u32") + 1;
+        let id = self
+            .open
+            .document()
+            .bar_id(index)
+            .expect("the cursor is on a bar");
+        let bar = bar_number(index);
         let mut form = Form {
             section: TextEdit::new(&draft.section),
             ..Form::default()
         };
         form.set_bar_values(&draft.values);
-        form.opened = Some((self.open.id(), Opened::Bar { draft, bar }));
+        form.opened = Some((self.open.id(), Opened::Bar { draft, bar, id }));
         self.song_dialogs.form = form;
+    }
+
+    /// Keep the open dialog on its track or bar after the song changed under it, and close
+    /// it when that is gone. A dialog of another song says so on OK.
+    pub(crate) fn follow_song_dialog(&mut self) {
+        let document = self.open.document();
+        let Some((opened_on, opened)) = &mut self.song_dialogs.form.opened else {
+            return;
+        };
+        if *opened_on != self.open.id() {
+            return;
+        }
+        let found = match opened {
+            Opened::Song(draft, id) | Opened::Track(draft, id) => {
+                document.track_index(*id).map(|index| draft.track = index)
+            }
+            Opened::Bar { bar, id, .. } => document
+                .bar_index(*id)
+                .map(|index| *bar = bar_number(index)),
+        };
+        if found.is_none() {
+            self.close_song_dialog();
+            self.report_until_a_key("The settings closed: what they were for is gone.".into());
+        }
     }
 
     fn close_song_dialog(&mut self) {
@@ -240,4 +276,9 @@ impl AppState {
         self.refresh_score();
         Ok(())
     }
+}
+
+/// A bar number as commands count it, from 1.
+fn bar_number(index: usize) -> u32 {
+    u32::try_from(index).expect("bar index fits u32") + 1
 }

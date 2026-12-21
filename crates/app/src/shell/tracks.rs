@@ -37,9 +37,12 @@ impl AppState {
             return;
         };
         self.track_name_edit = TextEdit::new(&track.name);
-        self.show_popup(Popup::Tracks {
-            renaming: Some(index),
-        });
+        let renaming = self
+            .open
+            .document()
+            .track_id(index)
+            .map(|track| (self.open.id(), track));
+        self.show_popup(Popup::Tracks { renaming });
         tx.focus_when_shown(RENAME_KEY, false);
     }
 
@@ -48,7 +51,14 @@ impl AppState {
         let Some(Popup::Tracks { renaming }) = &mut self.popup else {
             return;
         };
-        let Some(index) = renaming.take() else {
+        let Some((document, track)) = renaming.take() else {
+            return;
+        };
+        // The track is gone, or another song is open: the name is for neither.
+        let found = (document == self.open.id())
+            .then(|| self.open.document().track_index(track))
+            .flatten();
+        let Some(index) = found else {
             return;
         };
         let name = self.track_name_edit.text.trim().to_string();

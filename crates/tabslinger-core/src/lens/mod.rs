@@ -26,7 +26,7 @@ pub use grace_draft::{GraceDraft, GraceSlot};
 pub use harmonic_draft::{HarmonicDraft, HarmonicKind};
 pub use slide_draft::{SlideChoice, SlideDraft};
 pub use targets::{LensTargets, TargetBeat, TargetNote};
-pub use text::{TimeAxis, beat_place, curve_path, note_place, pitch_label};
+pub use text::{TimeAxis, beat_place, curve_path, note_place, pitch_label, shown_beat_place};
 pub use text_draft::{TextDraft, TextKind};
 pub use tuplet_draft::{TUPLET_PRESETS, TupletDraft};
 

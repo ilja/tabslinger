@@ -64,6 +64,18 @@ impl ScoreView {
         self.flash = bars;
     }
 
+    /// The top and height of the cursor's column, in staff spaces from the first system's
+    /// top.
+    pub fn cursor_span(&self) -> Option<(f64, f64)> {
+        let geometry = self.layout.locate_cursor(self.cursor?)?;
+        let first = self.layout.systems.first()?.y;
+        let system = self.layout.systems.get(geometry.system)?.y;
+        Some((
+            system - first + geometry.column.at.y,
+            geometry.column.height,
+        ))
+    }
+
     /// What to scroll into view for the cursor: the cursor's column in its system row, or the
     /// row when the cursor has no column.
     pub fn cursor_reveal_key(&self) -> Option<String> {

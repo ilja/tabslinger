@@ -1,8 +1,11 @@
 //! The open song with revisions and undo/redo history.
 
 mod agent_history;
+mod part_ids;
 
 pub use agent_history::{AgentHistoryError, HistoryOutcome};
+use part_ids::PartIds;
+pub use part_ids::{BarId, TrackId};
 
 use crate::changed_bars::BarOrigins;
 use crate::history::{Patch, Step};
@@ -21,9 +24,9 @@ pub struct Document {
     applied: usize,
     /// One entry per revision bump, oldest first, at most HISTORY_LIMIT: (new revision, touched).
     changes: Vec<(Revision, Touched)>,
-    /// One id per track, so that a track can be followed when tracks are added or reordered.
-    track_ids: Vec<u64>,
-    next_track_id: u64,
+    /// Follow tracks and bars when others are added, removed or reordered.
+    track_ids: PartIds,
+    bar_ids: PartIds,
 }
 
 /// A working copy of the song at one revision, with what its commands did so far.
@@ -101,10 +104,9 @@ impl Document {
 
     /// Revision 0, empty history.
     pub fn new(song: Song) -> Self {
-        let tracks = song.tracks.len() as u64;
         Self {
-            track_ids: (0..tracks).collect(),
-            next_track_id: tracks,
+            track_ids: PartIds::new(song.tracks.len()),
+            bar_ids: PartIds::new(song.bars.len()),
             song,
             revision: 0,
             steps: Vec::new(),
@@ -117,21 +119,14 @@ impl Document {
         &self.song
     }
 
-    /// An id per track, in track order. A track keeps its id when others are added, removed
-    /// or reordered.
+    /// An id per track, in track order.
     pub(crate) fn track_ids(&self) -> &[u64] {
-        &self.track_ids
+        self.track_ids.all()
     }
 
-    fn follow_tracks(&mut self, origins: &BarOrigins) {
-        let ids = origins.tracks().iter().map(|origin| match origin {
-            Some(origin) => self.track_ids[*origin],
-            None => {
-                self.next_track_id += 1;
-                self.next_track_id - 1
-            }
-        });
-        self.track_ids = ids.collect();
+    fn follow_parts(&mut self, origins: &BarOrigins) {
+        self.track_ids.follow(origins.tracks());
+        self.bar_ids.follow(origins.bars());
     }
 
     pub fn revision(&self) -> Revision {
@@ -349,7 +344,7 @@ impl Document {
         let edited = self.song.clone();
         before.apply(&mut self.song);
         let origins = origins.inverted(&self.song);
-        self.follow_tracks(&origins);
+        self.follow_parts(&origins);
         self.applied = index;
         self.revision += 1;
         self.record_change(&touched);
@@ -379,7 +374,7 @@ impl Document {
         let touched = step.touched.clone();
         let previous = self.song.clone();
         after.apply(&mut self.song);
-        self.follow_tracks(&origins);
+        self.follow_parts(&origins);
         self.applied = index + 1;
         self.revision += 1;
         self.record_change(&touched);
@@ -513,7 +508,7 @@ impl Document {
             };
         }
         let touched = touched_by(&self.song, &working, &origins);
-        self.follow_tracks(&origins);
+        self.follow_parts(&origins);
         let (before, after) = patches_for(&self.song, &working, &touched);
         let warnings = fill_warnings(&working, &origins.changed(&self.song, &working));
         self.revision += 1;

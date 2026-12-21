@@ -36,6 +36,13 @@ impl AppState {
         self.reveal_cursor(tx);
     }
 
+    /// Run a technique or editing command from a tile or a menu: it is never read as a key
+    /// typed after a fret number.
+    pub fn run_key_command(&mut self, key: EditorKey, tx: &mut Tx) {
+        self.open.session_mut().end_digit_run();
+        self.press_key(key, tx);
+    }
+
     /// Scroll the score so that the cursor shows.
     pub fn reveal_cursor(&self, tx: &mut Tx) {
         if let Some(target) = self.score.cursor_reveal_key() {
@@ -65,11 +72,16 @@ impl AppState {
     /// it: the error stays until a key.
     pub fn apply_lens_or_report(&mut self) {
         if let Err(error) = self.apply_lens() {
-            self.status_error = Some(StatusError {
-                message: error.to_string(),
-                until: f64::INFINITY,
-            });
+            self.report_until_a_key(error.to_string());
         }
+    }
+
+    /// Show `message` until a key, where no clock is at hand to time it.
+    pub(crate) fn report_until_a_key(&mut self, message: String) {
+        self.status_error = Some(StatusError {
+            message,
+            until: f64::INFINITY,
+        });
     }
 
     fn press_and_open(&mut self, key: EditorKey) -> Result<(), String> {

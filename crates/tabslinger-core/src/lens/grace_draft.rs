@@ -52,6 +52,8 @@ pub struct GraceDraft {
     slots: Vec<GraceSlot>,
     selected: usize,
     on_beat: bool,
+    /// The user wrote or changed something.
+    picked: bool,
     /// The next digit adds to the fret just typed.
     typing: bool,
 }
@@ -75,6 +77,7 @@ impl GraceDraft {
             initial,
             slots,
             selected: 0,
+            picked: false,
             typing: false,
         })
     }
@@ -149,6 +152,7 @@ impl GraceDraft {
             Some(Fret::Number(before)) if self.typing => u16::from(before) * 10 + u16::from(digit),
             _ => u16::from(digit),
         };
+        self.picked = true;
         let fret = u8::try_from(joined).ok().filter(|&fret| fret <= MAX_FRET);
         self.current_mut().fret = Some(Fret::Number(fret.unwrap_or(digit)));
         // A two-digit fret is complete.
@@ -156,11 +160,13 @@ impl GraceDraft {
     }
 
     pub fn set_transition(&mut self, transition: GraceTransition) {
+        self.picked = true;
         let slot = self.current_mut();
         slot.transition = (slot.transition != Some(transition)).then_some(transition);
     }
 
     pub fn set_length(&mut self, length: GraceLength) {
+        self.picked = true;
         self.current_mut().length = length;
     }
 
@@ -175,11 +181,13 @@ impl GraceDraft {
     }
 
     pub fn toggle_on_beat(&mut self) {
+        self.picked = true;
         self.on_beat = !self.on_beat;
     }
 
     /// Take the slot out; the last one empties instead.
     fn delete_slot(&mut self) {
+        self.picked = true;
         if self.slots.len() == 1 {
             let slot = self.current();
             self.slots[0] = GraceSlot::empty(slot.string.get(), slot.length);
@@ -202,6 +210,7 @@ impl GraceDraft {
         }
         match typed {
             'x' => {
+                self.picked = true;
                 self.current_mut().fret = Some(Fret::Muted);
                 self.typing = false;
             }
@@ -238,7 +247,7 @@ impl LensDraft for GraceDraft {
     fn commands(&self) -> Vec<Command> {
         let notes = self.notes();
         let on_beat = self.on_beat && !notes.is_empty();
-        if (&notes, on_beat) == (&self.initial.0, self.initial.1) {
+        if !self.edited() {
             return Vec::new();
         }
         self.targets
@@ -280,7 +289,8 @@ impl LensDraft for GraceDraft {
     }
 
     fn edited(&self) -> bool {
-        (self.notes(), self.on_beat) != self.initial
+        // An empty chain where there was none takes nothing off the other beats.
+        self.picked && !(self.notes().is_empty() && self.initial.0.is_empty())
     }
 
     fn retarget(&mut self, targets: LensTargets) {

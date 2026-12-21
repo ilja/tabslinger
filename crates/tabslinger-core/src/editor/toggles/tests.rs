@@ -223,3 +223,50 @@ fn a_lens_needs_something_to_work_on() {
     let mut session = at(4, (7, 8), 1);
     assert_eq!(lens(&mut session, LensKind::Tuplet), KeyEffect::Nothing);
 }
+
+#[test]
+fn a_trill_two_frets_above_the_neck_is_refused() {
+    let mut session = EditorSession::new(Document::new(new_document_song()));
+    for digit in [2, 3] {
+        session.press(EditorKey::Digit(digit)).unwrap();
+    }
+    let error = session.press(EditorKey::Toggle(Toggle::Trill)).unwrap_err();
+    assert!(error.to_string().contains("fret 23"), "{error}");
+    assert_eq!(text(&session, 1, 0), "length 1/4 notes 1:23");
+}
+
+fn agent(session: &mut EditorSession, command: serde_json::Value) {
+    let command: crate::Command = serde_json::from_value(command).expect("a command");
+    session
+        .edit_document(|document| document.apply(crate::Author::Agent, "Agent", &command))
+        .expect("the command applies");
+}
+
+#[test]
+fn a_muted_fret_follows_its_bar_and_is_forgotten_when_its_beat_changes() {
+    let mut session = at(2, (0, 1), 5);
+    press(&mut session, Toggle::Dead);
+    agent(
+        &mut session,
+        serde_json::json!({"tool": "insert_bars", "bar": 1, "count": 1}),
+    );
+    session.set_cursor(Cursor {
+        bar: 2,
+        ..session.cursor()
+    });
+    press(&mut session, Toggle::Dead);
+    assert_eq!(text(&session, 3, 0), "length 1/2 notes 2:8 3:9 4:9 5:7");
+
+    press(&mut session, Toggle::Dead);
+    let note = |tool| serde_json::json!({"tool": tool, "bar": 3, "pos": "0", "string": 5});
+    agent(&mut session, note("delete_note"));
+    let mut muted = note("set_note");
+    muted["fret"] = "x".into();
+    agent(&mut session, muted);
+    press(&mut session, Toggle::Dead);
+    assert!(
+        text(&session, 3, 0).contains("5:0"),
+        "{}",
+        text(&session, 3, 0)
+    );
+}
