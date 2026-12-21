@@ -243,7 +243,10 @@ pos 3/4 length 1/8 notes 2:8\n"
         );
         let view = bars_view(&sample_song(), 1, 5, Some(5)).unwrap();
         let text = bars_text(&view);
-        assert!(text.contains("pos 3/8 length 1/8 notes 5:x\n"), "{text}");
+        assert!(
+            text.contains("pos 3/8 length 1/8 notes 5:x{pm}\n"),
+            "{text}"
+        );
     }
 
     #[test]

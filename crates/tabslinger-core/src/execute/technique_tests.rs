@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{Warning, new_document_song, sample_song, validate};
+use crate::{Warning, new_document_song, plain_sample_song, validate};
 
 fn run(song: &mut Song, command: Value) -> Result<Applied, CommandError> {
     let command: Command = serde_json::from_value(command).expect("a command");
@@ -87,20 +87,20 @@ fn every_note_technique_prints_its_mark_and_clears_again() {
     ];
     for (technique, kind, mark) in cases {
         // Bar 1 beat 2 is fret 7 on string 4; the next beat has a note on that string.
-        let mut song = sample_song();
+        let mut song = plain_sample_song();
         ok(&mut song, set(1, "1/8", 4, technique));
         assert_eq!(text(&song, 1, 1), format!("length 1/8 notes 4:7{{{mark}}}"));
         ok(
             &mut song,
             json!({"tool": "clear_technique", "bar": 1, "pos": "1/8", "string": 4, "type": kind}),
         );
-        assert_eq!(song, sample_song(), "{kind}");
+        assert_eq!(song, plain_sample_song(), "{kind}");
     }
 }
 
 #[test]
 fn a_hammer_on_and_a_slide_to_the_next_note_exclude_each_other() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
     ok(
         &mut song,
@@ -121,7 +121,7 @@ fn a_hammer_on_and_a_slide_to_the_next_note_exclude_each_other() {
 
 #[test]
 fn leading_into_the_next_note_needs_one_on_the_string() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     // String 5 has a later note in bar 2; string 1 has none after bar 7.
     ok(&mut song, set(1, "0", 5, json!({"type": "legato"})));
     for technique in [
@@ -138,7 +138,7 @@ fn leading_into_the_next_note_needs_one_on_the_string() {
 
 #[test]
 fn a_muted_note_refuses_marks_that_need_a_pitch_and_muting_drops_them() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     for technique in [
         json!({"type": "harmonic", "kind": "natural"}),
         json!({"type": "trill", "fret": 2}),
@@ -164,7 +164,7 @@ fn a_muted_note_refuses_marks_that_need_a_pitch_and_muting_drops_them() {
 
 #[test]
 fn a_new_fret_keeps_the_marks_and_a_new_beat_has_none() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, set(1, "0", 5, json!({"type": "ghost"})));
     ok(
         &mut song,
@@ -225,7 +225,7 @@ fn a_range_marks_every_note_in_it_or_one_string() {
         }
         command
     };
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, range(json!({"type": "palm_mute"}), None));
     assert_eq!(text(&song, 5, 1), "length 1/8 notes 5:7");
     assert_eq!(text(&song, 5, 2), "length 1/8 notes 5:10{pm}");
@@ -234,7 +234,7 @@ fn a_range_marks_every_note_in_it_or_one_string() {
     assert_eq!(text(&song, 6, 2), "length 1/4 notes 2:8");
 
     // Vibrato passes over the muted note.
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, range(json!({"type": "vibrato"}), Some(5)));
     assert_eq!(text(&song, 5, 2), "length 1/8 notes 5:10{vib slight}");
     assert_eq!(text(&song, 5, 3), "length 1/8 notes 5:x");
@@ -244,7 +244,7 @@ fn a_range_marks_every_note_in_it_or_one_string() {
         json!({"tool": "clear_technique", "bar": 5, "pos": "0", "to": {"bar": 6, "pos": "3/4"},
             "type": "vibrato"}),
     );
-    assert_eq!(song, sample_song());
+    assert_eq!(song, plain_sample_song());
 
     assert_eq!(
         code(&mut song, range(json!({"type": "legato"}), None)),
@@ -254,7 +254,7 @@ fn a_range_marks_every_note_in_it_or_one_string() {
 
 #[test]
 fn a_note_technique_needs_its_note() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let technique = json!({"type": "palm_mute"});
     let whole_beat = json!({"tool": "set_technique", "bar": 1, "pos": "0", "technique": technique});
     assert_eq!(code(&mut song, whole_beat), "string_required");
@@ -267,12 +267,12 @@ fn a_note_technique_needs_its_note() {
         "invalid_string"
     );
     assert_eq!(code(&mut song, set(1, "1/16", 5, technique)), "no_beat_at");
-    assert_eq!(song, sample_song());
+    assert_eq!(song, plain_sample_song());
 }
 
 #[test]
 fn validate_reports_a_hammer_on_whose_target_was_removed() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
     for (bar, pos) in [(1, "1/4"), (1, "5/8")] {
         ok(
@@ -302,7 +302,7 @@ fn validate_reports_a_hammer_on_whose_target_was_removed() {
 
 #[test]
 fn marks_survive_the_file_and_hostile_marks_are_refused() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(
         &mut song,
         set(
@@ -337,7 +337,7 @@ fn points(values: &[(u8, i8)]) -> Value {
 
 #[test]
 fn a_bend_goes_on_a_note_and_a_whammy_on_the_beat() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let bend = json!({"type": "bend", "points": points(&[(0, 0), (4, 4), (8, 4), (12, 0)])});
     ok(&mut song, set(6, "1/4", 2, bend));
     let whammy = json!({"type": "whammy", "points": points(&[(0, 0), (6, -4), (12, 0)])});
@@ -371,7 +371,7 @@ fn a_bend_goes_on_a_note_and_a_whammy_on_the_beat() {
 
 #[test]
 fn a_muted_note_takes_no_bend() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let bend = json!({"type": "bend", "points": points(&[(0, 0), (12, 4)])});
     assert_eq!(code(&mut song, set(5, "3/8", 5, bend)), "muted_note");
 }
@@ -413,7 +413,7 @@ fn beat_techniques_print_after_the_notes_and_clear_again() {
         ),
     ];
     for (technique, kind, mark) in cases {
-        let mut song = sample_song();
+        let mut song = plain_sample_song();
         ok(&mut song, set_beat(1, "0", technique));
         assert_eq!(
             text(&song, 1, 0),
@@ -427,13 +427,13 @@ fn beat_techniques_print_after_the_notes_and_clear_again() {
             &mut song,
             json!({"tool": "clear_technique", "bar": 1, "pos": "0", "type": kind}),
         );
-        assert_eq!(song, sample_song(), "{kind}");
+        assert_eq!(song, plain_sample_song(), "{kind}");
     }
 }
 
 #[test]
 fn a_strum_covers_a_range_and_a_grace_note_is_checked() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(
         &mut song,
         json!({"tool": "set_technique", "bar": 2, "pos": "0", "to": {"bar": 2, "pos": "1/2"},

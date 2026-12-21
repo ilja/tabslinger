@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{bars_text, bars_view, decode_song, encode_song, sample_song};
+use crate::{bars_text, bars_view, decode_song, encode_song, plain_sample_song};
 
 fn run(song: &mut Song, command: Value) -> Result<Applied, CommandError> {
     let command: Command = serde_json::from_value(command).expect("a command");
@@ -55,7 +55,7 @@ fn every_mark_prints_after_the_beat_and_clears_again() {
         ),
     ];
     for (mark, kind, printed) in cases {
-        let mut song = sample_song();
+        let mut song = plain_sample_song();
         let before = song.clone();
         ok(&mut song, set("0", mark));
         assert_eq!(
@@ -73,7 +73,7 @@ fn every_mark_prints_after_the_beat_and_clears_again() {
 
 #[test]
 fn a_hairpin_takes_a_range_and_other_marks_do_not() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let hairpin = json!({"tool": "set_mark", "bar": 1, "pos": "3/4",
         "to": {"bar": 2, "pos": "1/2"}, "mark": {"type": "hairpin", "direction": "crescendo"}});
     ok(&mut song, hairpin);
@@ -94,7 +94,7 @@ fn a_hairpin_takes_a_range_and_other_marks_do_not() {
 
 #[test]
 fn delete_beat_leaves_the_score_marks_on_the_rest() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, set("0", json!({"type": "fermata"})));
     ok(
         &mut song,
@@ -110,7 +110,7 @@ fn delete_beat_leaves_the_score_marks_on_the_rest() {
 
 #[test]
 fn repeat_signs_and_endings_print_on_the_bar_line() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(
         &mut song,
         json!({"tool": "set_repeat", "bar": 2, "start": true}),
@@ -165,12 +165,12 @@ fn repeat_signs_and_endings_print_on_the_bar_line() {
         &mut song,
         json!({"tool": "delete_bars", "bar": 5, "count": 1}),
     );
-    assert_eq!(song, sample_song());
+    assert_eq!(song, plain_sample_song());
 }
 
 #[test]
 fn repeats_and_endings_check_their_bars_and_numbers() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     for command in [
         json!({"tool": "set_repeat", "bar": 9, "start": true}),
         json!({"tool": "set_ending", "bar": 0, "numbers": [1]}),

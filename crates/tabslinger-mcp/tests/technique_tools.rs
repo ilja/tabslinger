@@ -1,15 +1,32 @@
 //! The technique, mark, tuplet and time tools, one family at a time.
 
 use serde_json::{Value, json};
-use tabslinger_core::{OpenDocument, sample_song};
+use tabslinger_core::{BeatContent, OpenDocument, Song, sample_song};
 use tabslinger_mcp::{ToolReply, call_tool};
 
-/// The sample song and calls that keep its revision.
+/// The sample with every mark taken off.
+fn plain_sample() -> Song {
+    let mut song = sample_song();
+    for bar in &mut song.tracks[0].bars {
+        for beat in bar.voices.iter_mut().flat_map(|voice| &mut voice.beats) {
+            beat.marks = Default::default();
+            if let BeatContent::Notes { first, others } = &mut beat.content {
+                first.marks = Default::default();
+                others
+                    .iter_mut()
+                    .for_each(|note| note.marks = Default::default());
+            }
+        }
+    }
+    song
+}
+
+/// The plain sample song and calls that keep its revision.
 struct Agent(OpenDocument);
 
 impl Agent {
     fn new() -> Self {
-        Self(OpenDocument::new(sample_song()))
+        Self(OpenDocument::new(plain_sample()))
     }
 
     fn call(&mut self, tool: &str, args: Value) -> ToolReply {

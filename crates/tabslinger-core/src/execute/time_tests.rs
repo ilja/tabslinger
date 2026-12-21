@@ -1,7 +1,7 @@
 //! Tuplet and time commands.
 
 use super::*;
-use crate::{Document, new_document_song, sample_song, tuplet_groups};
+use crate::{Document, new_document_song, plain_sample_song, tuplet_groups};
 
 fn run(song: &mut Song, command: serde_json::Value) -> Result<Applied, CommandError> {
     let command: Command = serde_json::from_value(command).expect("a command");
@@ -65,7 +65,7 @@ fn writing_triplet_members_fills_the_rest_of_the_group_with_triplet_rests() {
 
 #[test]
 fn make_tuplet_wraps_the_range_and_fills_the_freed_time_with_rests() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let applied = ok(
         &mut song,
         serde_json::json!({"tool": "make_tuplet", "bar": 1, "pos": "0", "to_pos": "1/4", "tuplet": "3:2"}),
@@ -86,7 +86,7 @@ fn make_tuplet_wraps_the_range_and_fills_the_freed_time_with_rests() {
 
 #[test]
 fn make_tuplet_completes_a_short_group_with_a_tuplet_rest() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(
         &mut song,
         serde_json::json!({"tool": "make_tuplet", "bar": 1, "pos": "0", "to_pos": "1/8", "tuplet": "3:2"}),
@@ -97,7 +97,7 @@ fn make_tuplet_completes_a_short_group_with_a_tuplet_rest() {
 
 #[test]
 fn make_tuplet_nests_inside_one_group_and_around_a_wider_range() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let make = |pos: &str, to_pos: &str| serde_json::json!({"tool": "make_tuplet", "bar": 3, "pos": pos, "to_pos": to_pos, "tuplet": "3:2"});
     ok(&mut song, make("1/3", "1/3"));
     assert_eq!(
@@ -106,7 +106,7 @@ fn make_tuplet_nests_inside_one_group_and_around_a_wider_range() {
     );
     assert_eq!(groups(&song, 3), [(0, 1, 4), (1, 2, 3)]);
 
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     ok(&mut song, make("0", "1/4"));
     assert_eq!(
         beats(&song, 3)[1],
@@ -116,7 +116,7 @@ fn make_tuplet_nests_inside_one_group_and_around_a_wider_range() {
 
 #[test]
 fn make_tuplet_refuses_a_backward_range_and_a_fourth_level() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let error = run(
         &mut song,
         serde_json::json!({"tool": "make_tuplet", "bar": 1, "pos": "1/4", "to_pos": "0", "tuplet": "3:2"}),
@@ -131,7 +131,7 @@ fn make_tuplet_refuses_a_backward_range_and_a_fourth_level() {
 
 #[test]
 fn remove_tuplet_lengthens_the_group_over_later_beats() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let applied = ok(
         &mut song,
         serde_json::json!({"tool": "remove_tuplet", "bar": 3, "pos": "1/3"}),
@@ -172,7 +172,7 @@ fn remove_tuplet_at_the_end_of_a_bar_splits_and_ties_across_the_barline() {
 
 #[test]
 fn insert_time_shifts_later_beats_and_drops_what_passes_the_barline() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let applied = ok(
         &mut song,
         serde_json::json!({"tool": "insert_time", "bar": 1, "pos": "1/8", "length": "1/4"}),
@@ -193,12 +193,15 @@ fn insert_time_shifts_later_beats_and_drops_what_passes_the_barline() {
         .map(|replaced| serde_json::to_value(replaced).unwrap()["at"]["pos"].to_string())
         .collect();
     assert_eq!(dropped, ["\"3/4\"", "\"7/8\""]);
-    assert_eq!(song.tracks[0].bars[1], sample_song().tracks[0].bars[1]);
+    assert_eq!(
+        song.tracks[0].bars[1],
+        plain_sample_song().tracks[0].bars[1]
+    );
 }
 
 #[test]
 fn delete_time_pulls_later_beats_earlier_and_keeps_the_cut_off_rest() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     let applied = ok(
         &mut song,
         serde_json::json!({"tool": "delete_time", "bar": 2, "pos": "0", "length": "1/4"}),
@@ -226,7 +229,7 @@ fn delete_time_pulls_later_beats_earlier_and_keeps_the_cut_off_rest() {
 
 #[test]
 fn time_commands_need_a_beat_and_a_positive_length() {
-    let mut song = sample_song();
+    let mut song = plain_sample_song();
     for tool in ["insert_time", "delete_time"] {
         let error = run(
             &mut song,
@@ -247,7 +250,7 @@ fn time_commands_need_a_beat_and_a_positive_length() {
 
 #[test]
 fn a_command_on_a_document_is_one_undo_step() {
-    let mut document = Document::new(sample_song());
+    let mut document = Document::new(plain_sample_song());
     let command: Command = serde_json::from_value(serde_json::json!(
         {"tool": "remove_tuplet", "bar": 3, "pos": "1/4"}
     ))
@@ -256,5 +259,5 @@ fn a_command_on_a_document_is_one_undo_step() {
         .apply(crate::Author::User, "Remove tuplet", &command)
         .unwrap();
     document.undo().unwrap();
-    assert_eq!(document.song(), &sample_song());
+    assert_eq!(document.song(), &plain_sample_song());
 }

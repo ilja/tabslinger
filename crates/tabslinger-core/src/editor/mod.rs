@@ -440,6 +440,10 @@ mod tests {
         press(&mut session, EditorKey::Right);
         press(&mut session, EditorKey::Digit(1));
         press(&mut session, EditorKey::Digit(0));
+        // Hammer on from the 7 to the 10.
+        press(&mut session, EditorKey::Left);
+        press(&mut session, EditorKey::Toggle(Toggle::HammerPull));
+        press(&mut session, EditorKey::Right);
         press(&mut session, EditorKey::Right);
         press(&mut session, EditorKey::Up);
         press(&mut session, EditorKey::Digit(1));
@@ -462,7 +466,7 @@ mod tests {
             session.document().song().tracks[0].bars[0],
             sample_song().tracks[0].bars[0]
         );
-        assert_eq!(session.document().history().len(), 8);
+        assert_eq!(session.document().history().len(), 9);
         assert_eq!(
             session.cursor(),
             Cursor {

@@ -186,6 +186,10 @@ mod tests {
         press(&mut rt, Key::Right.into());
         press(&mut rt, text("1"));
         press(&mut rt, text("0"));
+        // Hammer on from the 7 to the 10.
+        press(&mut rt, Key::Left.into());
+        press(&mut rt, text("h"));
+        press(&mut rt, Key::Right.into());
         press(&mut rt, Key::Right.into());
         press(&mut rt, Key::Up.into());
         press(&mut rt, text("1"));

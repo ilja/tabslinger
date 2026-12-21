@@ -4,6 +4,7 @@ use crate::{
     Bar, Beat, BeatContent, Duration, Fret, Key, MasterBar, Mode, Note, Song, TimeSignature, Track,
     Tuning, Tuplet, Voice,
 };
+use crate::{BendCurve, NoteMarks, SlideOut, Vibrato};
 
 /// What `new_document` creates: one track "Guitar", standard tuning, 120 bpm, C major, empty
 /// title, subtitle and artist, 4 bars of 4/4 each holding one empty voice.
@@ -23,7 +24,7 @@ pub fn new_document_song() -> Song {
     }
 }
 
-/// "Night Signal": the eight bars of the design mockup, notes only.
+/// "Night Signal": the eight bars of the design mockup.
 pub fn sample_song() -> Song {
     let mut bars = vec![master_bar(96, Key::E_MINOR); 8];
     bars[0].section = Some("Intro".into());
@@ -40,6 +41,19 @@ pub fn sample_song() -> Song {
             bars: sample_bars(),
         }],
     }
+}
+
+/// The sample with every mark taken off, for tests of what adds them.
+#[cfg(test)]
+pub(crate) fn plain_sample_song() -> Song {
+    let mut song = sample_song();
+    for bar in &mut song.tracks[0].bars {
+        for beat in bar.voices.iter_mut().flat_map(|voice| &mut voice.beats) {
+            beat.marks = Default::default();
+            *beat = marked(beat.clone(), |marks| *marks = NoteMarks::NONE);
+        }
+    }
+    song
 }
 
 /// A song of exactly `bars` bars: the sample's eight bars, repeated in order, in four sections.
@@ -91,7 +105,7 @@ fn sample_bars() -> Vec<Bar> {
         // Bar 1: eight eighths.
         bar(vec![
             note(8, &[(5, 9)]),
-            note(8, &[(4, 7)]),
+            hammered(note(8, &[(4, 7)])),
             note(8, &[(4, 10)]),
             note(8, &[(3, 10)]),
             note(8, &[(5, 10)]),
@@ -102,9 +116,9 @@ fn sample_bars() -> Vec<Bar> {
         // Bar 2: a chord half, an eighth, an eighth, a quarter.
         bar(vec![
             note(2, &[(5, 7), (4, 9), (3, 9), (2, 8)]),
-            note(8, &[(3, 7)]),
+            slid(note(8, &[(3, 7)])),
             note(8, &[(3, 9)]),
-            note(4, &[(2, 8)]),
+            with_vibrato(note(4, &[(2, 8)])),
         ]),
         // Bar 3: a quarter, three triplet eighths, a quarter, two eighths.
         bar(vec![
@@ -123,36 +137,42 @@ fn sample_bars() -> Vec<Bar> {
             note(4, &[(3, 9)]),
             note(8, &[(2, 8)]),
         ]),
-        // Bar 5: eight eighths, with one muted string.
-        bar(vec![
-            note(8, &[(5, 7)]),
-            note(8, &[(5, 7)]),
-            note(8, &[(5, 10)]),
-            muted(8, 5),
-            note(8, &[(4, 7)]),
-            note(8, &[(5, 7)]),
-            note(8, &[(4, 9)]),
-            note(8, &[(4, 7)]),
-        ]),
-        // Bar 6: a quarter, a half, a quarter.
+        // Bar 5: eight palm muted eighths, with one muted string.
+        all_notes(
+            bar(vec![
+                note(8, &[(5, 7)]),
+                note(8, &[(5, 7)]),
+                note(8, &[(5, 10)]),
+                muted(8, 5),
+                note(8, &[(4, 7)]),
+                note(8, &[(5, 7)]),
+                note(8, &[(4, 9)]),
+                note(8, &[(4, 7)]),
+            ]),
+            |marks| marks.palm_mute = true,
+        ),
+        // Bar 6: a quarter, a half that bends up a whole tone and back, a quarter.
         bar(vec![
             note(4, &[(3, 9)]),
-            note(2, &[(2, 10)]),
+            bent(note(2, &[(2, 10)])),
             note(4, &[(2, 8)]),
         ]),
-        // Bar 7: eight eighths walking down and back up.
-        bar(vec![
-            note(8, &[(5, 7)]),
-            note(8, &[(4, 9)]),
-            note(8, &[(3, 9)]),
-            note(8, &[(2, 8)]),
-            note(8, &[(1, 7)]),
-            note(8, &[(2, 8)]),
-            note(8, &[(3, 9)]),
-            note(8, &[(4, 9)]),
-        ]),
-        // Bar 8: a whole-note chord.
-        bar(vec![note(1, &[(5, 7), (4, 9), (3, 9)])]),
+        // Bar 7: eight eighths walking down and back up, left ringing.
+        all_notes(
+            bar(vec![
+                note(8, &[(5, 7)]),
+                note(8, &[(4, 9)]),
+                note(8, &[(3, 9)]),
+                note(8, &[(2, 8)]),
+                note(8, &[(1, 7)]),
+                note(8, &[(2, 8)]),
+                note(8, &[(3, 9)]),
+                note(8, &[(4, 9)]),
+            ]),
+            |marks| marks.let_ring = true,
+        ),
+        // Bar 8: a whole-note chord with a fermata.
+        bar(vec![held(note(1, &[(5, 7), (4, 9), (3, 9)]))]),
     ]
 }
 
@@ -160,6 +180,49 @@ fn bar(beats: Vec<Beat>) -> Bar {
     Bar {
         voices: vec![Voice { beats }],
     }
+}
+
+/// Change the marks of every note of the beat.
+fn marked(mut beat: Beat, mark: impl Fn(&mut NoteMarks)) -> Beat {
+    if let BeatContent::Notes { first, others } = &mut beat.content {
+        mark(&mut first.marks);
+        for note in others {
+            mark(&mut note.marks);
+        }
+    }
+    beat
+}
+
+fn all_notes(mut bar: Bar, mark: impl Fn(&mut NoteMarks)) -> Bar {
+    for voice in &mut bar.voices {
+        voice.beats = voice
+            .beats
+            .drain(..)
+            .map(|beat| marked(beat, &mark))
+            .collect();
+    }
+    bar
+}
+
+fn hammered(beat: Beat) -> Beat {
+    marked(beat, |marks| marks.legato = true)
+}
+
+fn slid(beat: Beat) -> Beat {
+    marked(beat, |marks| marks.slide_out = Some(SlideOut::Legato))
+}
+
+fn with_vibrato(beat: Beat) -> Beat {
+    marked(beat, |marks| marks.vibrato = Some(Vibrato::Slight))
+}
+
+fn bent(beat: Beat) -> Beat {
+    marked(beat, |marks| marks.bend = Some(BendCurve::bend_release()))
+}
+
+fn held(mut beat: Beat) -> Beat {
+    beat.marks.fermata = true;
+    beat
 }
 
 /// One beat holding the given `(string, fret)` pairs at `denominator` of a whole note.
@@ -425,7 +488,8 @@ mod tests {
             .flat_map(|beat| beat.content.notes())
             .filter(|note| note.fret == Fret::Muted)
             .collect();
-        assert_eq!(muted, vec![Note::new(5, Fret::Muted)]);
+        let strings: Vec<u8> = muted.iter().map(|note| note.string).collect();
+        assert_eq!(strings, vec![5]);
         // Only bar 5 has a mute.
         let count: usize = song.tracks[0]
             .bars
@@ -435,6 +499,36 @@ mod tests {
             .filter(|note| note.fret == Fret::Muted)
             .count();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn the_sample_carries_the_techniques_of_the_mockup() {
+        let song = sample_song();
+        let text = |bar: usize, beat: usize| {
+            crate::beat_text(&song.tracks[0].bars[bar].voices[0].beats[beat])
+        };
+        assert_eq!(text(0, 1), "length 1/8 notes 4:7{legato}");
+        assert_eq!(text(1, 1), "length 1/8 notes 3:7{slide legato}");
+        assert_eq!(text(1, 3), "length 1/4 notes 2:8{vib slight}");
+        assert_eq!(text(2, 1), "length 1/8 tuplet 3:2 notes 2:8");
+        assert!(
+            song.tracks[0].bars[4].voices[0]
+                .beats
+                .iter()
+                .all(|beat| { beat.content.notes().all(|note| note.marks.palm_mute) })
+        );
+        assert_eq!(text(5, 1), "length 1/2 notes 2:10{bend 0@0 4@4 4@8 0@12}");
+        assert!(
+            song.tracks[0].bars[6].voices[0]
+                .beats
+                .iter()
+                .all(|beat| { beat.content.notes().all(|note| note.marks.let_ring) })
+        );
+        assert_eq!(text(7, 0), "length 1 notes 3:9 4:9 5:7 beat{fermata}");
+        assert!(
+            crate::validate(&song).warnings.len() == 1,
+            "only bar 4 is short"
+        );
     }
 
     #[test]

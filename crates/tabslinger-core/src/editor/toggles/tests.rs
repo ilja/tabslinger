@@ -1,8 +1,10 @@
 use super::*;
-use crate::{Cursor, Document, EditorKey, Fraction, beat_text, new_document_song, sample_song};
+use crate::{
+    Cursor, Document, EditorKey, Fraction, beat_text, new_document_song, plain_sample_song,
+};
 
 fn session() -> EditorSession {
-    EditorSession::new(Document::new(sample_song()))
+    EditorSession::new(Document::new(plain_sample_song()))
 }
 
 /// The sample with the cursor on bar `bar` (1-based), `pos` and `string`.
