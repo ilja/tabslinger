@@ -1,7 +1,10 @@
 //! Lenses driven headlessly, with real key and pointer events.
 
 use rune::{App, AppSpec, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-use tabslinger_core::{Cursor, Fraction, LensKind, Note, SlideOut, encode_song, sample_song};
+use tabslinger_core::{
+    BendCurve, Cursor, CurvePoint, Fraction, LensKind, Note, SlideOut, Song, WhammyCurve,
+    draft_song, encode_song, sample_song,
+};
 use tabslinger_mcp::Request;
 
 use crate::app_spec;
@@ -269,4 +272,166 @@ fn a_press_on_the_desk_or_the_palette_applies_too() {
         assert_eq!(rt.state.lens_kind(), None, "{key}");
         assert_eq!(rt.state.open.document().revision(), 1, "{key}");
     }
+}
+
+/// The bent half note of bar 6.
+fn bent_note() -> Runtime<AppState> {
+    runtime_at(5, Fraction::new(1, 4), 2)
+}
+
+fn bend_of(song: &Song) -> Vec<(u8, i8)> {
+    let beat = &song.tracks[0].bars[5].voices[0].beats[1];
+    let note = beat.content.notes().next().expect("a note");
+    shape(note.marks.bend.expect("a bend").points())
+}
+
+fn shape(points: &[CurvePoint]) -> Vec<(u8, i8)> {
+    points
+        .iter()
+        .map(|point| (point.time, point.quarter_tones))
+        .collect()
+}
+
+/// The points the open lens's draft would put on the note.
+fn drafted_bend(rt: &Runtime<AppState>) -> Vec<(u8, i8)> {
+    let song = draft_song(rt.state.open.document().song(), &rt.state.draft_commands());
+    bend_of(&song)
+}
+
+fn drag_from(rt: &mut Runtime<AppState>, (x, y): (f32, f32), (dx, dy): (f32, f32)) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    settle(rt);
+    rt.pointer_move(x + dx / 2.0, y + dy / 2.0);
+    settle(rt);
+    rt.pointer_move(x + dx, y + dy);
+    settle(rt);
+    rt.pointer_up(x + dx, y + dy);
+    settle(rt);
+}
+
+/// A time step is 24 points wide and a quarter tone 14 high.
+const STEP: f32 = 24.0;
+const QUARTER: f32 = 14.0;
+
+#[test]
+fn dragging_a_bend_point_snaps_it_to_the_grid() {
+    let mut rt = bent_note();
+    typed(&mut rt, "b");
+    let point = rt.find("curve-point-2").expect("the end of the hold");
+    drag_from(&mut rt, point, (-STEP - 4.0, -QUARTER - 3.0));
+    assert_eq!(drafted_bend(&rt), [(0, 0), (4, 4), (7, 5), (12, 0)]);
+    assert_eq!(rt.state.open.document().revision(), 0);
+    assert!(element(&rt, "preset-edited").is_some());
+
+    press(&mut rt, Key::Enter);
+    assert_eq!(
+        bend_of(rt.state.open.document().song()),
+        [(0, 0), (4, 4), (7, 5), (12, 0)]
+    );
+    assert_eq!(rt.state.open.document().history().len(), 1);
+    send(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(
+        bend_of(rt.state.open.document().song()),
+        [(0, 0), (4, 4), (8, 4), (12, 0)]
+    );
+}
+
+#[test]
+fn the_value_chip_shows_while_a_point_is_held() {
+    let mut rt = bent_note();
+    typed(&mut rt, "b");
+    assert!(element(&rt, "curve-chip").is_none());
+    let (x, y) = rt.find("curve-point-1").expect("a point");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    settle(&mut rt);
+    assert!(element(&rt, "curve-chip").is_some());
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(element(&rt, "curve-chip").is_none());
+    assert_eq!(drafted_bend(&rt), [(0, 0), (4, 4), (8, 4), (12, 0)]);
+}
+
+#[test]
+fn a_press_on_the_line_adds_a_point_and_delete_takes_it_away() {
+    let mut rt = bent_note();
+    typed(&mut rt, "b");
+    let (x, y) = rt.find("curve-point-1").expect("the start of the hold");
+    click_at(&mut rt, x + 2.0 * STEP, y);
+    assert_eq!(drafted_bend(&rt), [(0, 0), (4, 4), (6, 4), (8, 4), (12, 0)]);
+    press(&mut rt, Key::Down);
+    assert_eq!(drafted_bend(&rt)[2], (6, 3));
+    press(&mut rt, Key::Delete);
+    assert_eq!(drafted_bend(&rt), [(0, 0), (4, 4), (8, 4), (12, 0)]);
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Bend));
+}
+
+#[test]
+fn a_bar_under_the_graph_moves_its_stretch() {
+    let mut rt = bent_note();
+    typed(&mut rt, "b");
+    let [x, y, _, height] = element(&rt, "curve-strip").expect("the strip").rect;
+    // The hold runs from step 4 to step 8, and the graph's time 0 is 36 points in.
+    let hold = (x + 36.0 + 6.0 * STEP, y + height / 2.0);
+    drag_from(&mut rt, hold, (2.0 * STEP, 0.0));
+    assert_eq!(drafted_bend(&rt), [(0, 0), (6, 4), (10, 4), (12, 0)]);
+    send(&mut rt, Key::Left, Mods::SHIFT);
+    assert_eq!(drafted_bend(&rt), [(0, 0), (5, 4), (9, 4), (12, 0)]);
+}
+
+#[test]
+fn tab_and_arrows_edit_points_without_the_pointer() {
+    let mut rt = bent_note();
+    typed(&mut rt, "b");
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Up);
+    assert_eq!(drafted_bend(&rt), [(0, 0), (4, 4), (8, 4), (12, 1)]);
+    send(&mut rt, Key::Tab, Mods::SHIFT);
+    press(&mut rt, Key::Left);
+    assert_eq!(drafted_bend(&rt), [(0, 0), (4, 4), (7, 4), (12, 1)]);
+}
+
+#[test]
+fn presets_answer_to_keys_and_clicks_and_escape_drops_them() {
+    let mut rt = bent_note();
+    typed(&mut rt, "b");
+    typed(&mut rt, "1");
+    assert_eq!(drafted_bend(&rt), [(0, 0), (6, 4), (12, 4)]);
+    click(&mut rt, "preset-4");
+    assert_eq!(drafted_bend(&rt), [(0, 4), (12, 4)]);
+    press(&mut rt, Key::Escape);
+    assert_eq!(rt.state.open.document().revision(), 0);
+    assert_eq!(rt.state.open.document().song(), &sample_song());
+}
+
+#[test]
+fn a_new_bend_applies_with_its_own_key() {
+    let mut rt = first_note();
+    typed(&mut rt, "b");
+    typed(&mut rt, "b");
+    assert_eq!(rt.state.lens_kind(), None);
+    assert_eq!(note(&rt, 0, 0).marks.bend, Some(BendCurve::full()));
+}
+
+#[test]
+fn the_title_switches_to_the_whammy_bar() {
+    let mut rt = first_note();
+    typed(&mut rt, "b");
+    click(&mut rt, "curve-tab-Whammy");
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Whammy));
+    typed(&mut rt, "2");
+    press(&mut rt, Key::Enter);
+    let beat = &rt.state.open.document().song().tracks[0].bars[0].voices[0].beats[0];
+    assert_eq!(beat.marks.whammy, Some(WhammyCurve::dive()));
+    assert_eq!(note(&rt, 0, 0).marks.bend, None, "the unused bend");
+}
+
+#[test]
+fn a_dead_note_gets_no_bend_lens_and_says_why() {
+    let mut rt = runtime_at(4, Fraction::new(3, 8), 5);
+    typed(&mut rt, "b");
+    assert_eq!(rt.state.lens_kind(), None);
+    let error = rt.state.status_error.as_ref().expect("a message");
+    assert_eq!(error.message, "A dead note takes no bend");
 }

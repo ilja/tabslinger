@@ -1,12 +1,13 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{
-    Cursor, EditorKey, Fraction, LensKind, Pending, long_sample_song, sample_song,
+    Cursor, EditorKey, Fraction, LensKey, LensKind, Pending, long_sample_song, sample_song,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
 use crate::app_settings::ThemeChoice;
+use crate::lens::{CurveLens, Lens};
 
 /// A named scene: a changed score installed on the app state.
 pub type Scene = (&'static str, fn(&mut AppState));
@@ -46,6 +47,17 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     ("unsaved", unsaved_sample),
+    ("lens-bend", |s| {
+        // The bent half note of bar 6, with the end of its hold being dragged earlier.
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Bend);
+        s.change_lens(|lens: &mut CurveLens| lens.grab_point(2));
+        s.change_lens(|lens: &mut CurveLens| {
+            lens.draft_mut().press(LensKey::Left);
+        });
+    }),
+    ("lens-whammy", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Whammy);
+    }),
     ("lens-slide", |s| {
         // The eighth of bar 2 slides into the next note.
         lens_sample(s, 1, Fraction::new(1, 2), 3, LensKind::Slide);

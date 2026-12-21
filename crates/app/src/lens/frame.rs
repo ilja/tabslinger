@@ -116,7 +116,7 @@ fn title_row(open: &OpenLens, context: &LensContext) -> El {
             400.0,
             kit.c.text_muted,
         ))
-        .child(mono_text(detail, 10.5, 500.0, chrome.accent_weak).ml(-SPACE_8))
+        .child(mono_text(detail, 10.5, 500.0, chrome.accent_text).ml(-SPACE_8))
         .child(rune::spacer());
     if let Some(controls) = lens.header(context) {
         row = row.child(controls);

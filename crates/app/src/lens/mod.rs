@@ -15,6 +15,8 @@
 //! Enter, Escape and the lens's own key, apply and cancel, and the status bar. A control in a
 //! lens changes its draft through [`AppState::change_lens`].
 
+mod curve;
+mod curve_plot;
 mod frame;
 mod keys;
 mod slide;
@@ -33,6 +35,7 @@ use tabslinger_ui::ChromeColors;
 
 use crate::app_state::AppState;
 
+pub use curve::CurveLens;
 pub use frame::lens_overlay;
 pub use keys::on_key;
 
@@ -76,6 +79,8 @@ type Opener = fn(LensTargets) -> Option<Box<dyn Lens>>;
 fn opener(kind: LensKind) -> Option<Opener> {
     match kind {
         LensKind::Slide => Some(slide::open),
+        LensKind::Bend => Some(curve::open_bend),
+        LensKind::Whammy => Some(curve::open_whammy),
         _ => None,
     }
 }
