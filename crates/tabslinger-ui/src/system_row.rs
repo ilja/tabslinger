@@ -3,8 +3,12 @@
 use rune::El;
 use rune::tok::TextStyle;
 use rune_kit::Kit;
+use tabslinger_core::Address;
 use tabslinger_engrave::{DrawItem, LineRole, Point, TextRole};
 
+use crate::score_marks::{
+    cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_tie,
+};
 use crate::score_text::{centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
 
@@ -23,6 +27,10 @@ pub(crate) fn system_row(
     let system = &doc.layout.systems[index];
     let height = system.height as f32 * points_per_space;
     let mut row = rune::el().w_full().h(height).shrink_by(0.0);
+    let cursor = doc.cursor;
+    let cursor_geometry = cursor
+        .and_then(|address| doc.layout.locate_cursor(address))
+        .filter(|geometry| geometry.system == index);
 
     let mut shape = rune::Shape::with_capacity(system.items.len());
     for item in &system.items {
@@ -50,8 +58,26 @@ pub(crate) fn system_row(
             DrawItem::Beam { corners, .. } => {
                 shape = shape.fill(beam_points(*corners, points_per_space), kit.c.black);
             }
+            DrawItem::Tie { outline, .. } => {
+                shape = paint_tie(shape, outline, kit, points_per_space);
+            }
+            DrawItem::GhostRest { staff, tab, .. } => {
+                shape = paint_ghost(shape, *staff, *tab, kit, points_per_space);
+            }
+            DrawItem::BarPill {
+                at,
+                width,
+                tone,
+                label,
+                ..
+            } => {
+                shape = paint_pill(shape, *at, *width, *tone, label, kit, points_per_space);
+            }
             DrawItem::Glyph { .. } | DrawItem::Text { .. } => {}
         }
+    }
+    if let Some(geometry) = &cursor_geometry {
+        shape = paint_cursor(shape, geometry, kit, points_per_space);
     }
     row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
 
@@ -63,15 +89,20 @@ pub(crate) fn system_row(
                 origin,
                 codepoint,
                 em,
-                ..
+                address,
             } => {
+                let color = if paints_as_cursor(*address, cursor) {
+                    kit.c.bg_accent
+                } else {
+                    ink
+                };
                 row = row.child(music_glyph(
                     *codepoint,
                     origin.x as f32 * points_per_space,
                     origin.y as f32 * points_per_space,
                     *em as f32 * points_per_space,
                     scale,
-                    ink,
+                    color,
                 ));
             }
             DrawItem::Text {
@@ -79,9 +110,12 @@ pub(crate) fn system_row(
                 role,
                 value,
                 size,
-                ..
+                address,
             } => {
                 if value.is_empty() {
+                    continue;
+                }
+                if *role == TextRole::Fret && paints_as_cursor(*address, cursor) {
                     continue;
                 }
                 let size_pts = *size as f32 * points_per_space;
@@ -101,10 +135,25 @@ pub(crate) fn system_row(
                 };
                 row = row.child(leaf);
             }
-            DrawItem::Line { .. } | DrawItem::Rect { .. } | DrawItem::Beam { .. } => {}
+            DrawItem::GhostRest { .. } | DrawItem::BarPill { .. } => {
+                row = mark_leaves(row, item, kit, points_per_space, scale);
+            }
+            DrawItem::Line { .. }
+            | DrawItem::Rect { .. }
+            | DrawItem::Beam { .. }
+            | DrawItem::Tie { .. } => {}
         }
     }
+    if let Some(geometry) = &cursor_geometry
+        && let Some(leaf) = cursor_fret_leaf(geometry, kit, points_per_space, scale)
+    {
+        row = row.child(leaf);
+    }
     row
+}
+
+fn paints_as_cursor(address: Option<Address>, cursor: Option<Address>) -> bool {
+    address.is_some() && address == cursor
 }
 
 /// Axis-aligned box for a line, in logical points, with its short axis snapped to device pixels.
@@ -229,5 +278,26 @@ mod tests {
         let at = Point { x: 1.5, y: 2.0 };
         let box_ = rect_box(at, 1.7, 1.5, 8.0);
         assert!(close(box_, [12.0, 16.0, 13.6, 12.0]), "{box_:?}");
+    }
+
+    #[test]
+    fn cursor_address_matches_only_some_addresses() {
+        let address = Address {
+            track: 0,
+            bar: 5,
+            voice: 0,
+            beat: 1,
+            string: Some(2),
+        };
+        assert!(paints_as_cursor(Some(address), Some(address)));
+        assert!(!paints_as_cursor(None, None));
+        assert!(!paints_as_cursor(None, Some(address)));
+        assert!(!paints_as_cursor(
+            Some(Address {
+                string: Some(3),
+                ..address
+            }),
+            Some(address)
+        ));
     }
 }

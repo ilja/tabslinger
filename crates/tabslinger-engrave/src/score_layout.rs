@@ -1,9 +1,10 @@
 //! The page: a song's bars wrapped into systems, top to bottom.
 
-use tabslinger_core::Song;
+use tabslinger_core::{Address, Song};
 
 use crate::DrawItem;
 use crate::beat_spacing::{BarSpacing, space_bar};
+use crate::draw_item::{Bounds, Point};
 use crate::notation::{PreparedBar, prepare_bar};
 use crate::prefix;
 use crate::system_breaks::{justify, split_systems};
@@ -43,6 +44,27 @@ pub struct ScoreLayout {
     pub systems: Vec<SystemLayout>,
 }
 
+impl ScoreLayout {
+    /// The system holding bar `bar`.
+    pub fn system_of_bar(&self, bar: usize) -> Option<usize> {
+        crate::cursor::system_of_bar(self, bar)
+    }
+
+    /// The overlay for a cursor address (track 0, voice 0, `string: Some`); None otherwise or
+    /// when the beat or append column does not exist.
+    pub fn locate_cursor(&self, cursor: Address) -> Option<CursorGeometry> {
+        crate::cursor::locate_cursor(self, cursor)
+    }
+}
+
+/// Where a beat, or the append point of a short bar (`beat` = beat count), sits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeatColumn {
+    pub bar: usize,
+    pub beat: usize,
+    pub x: f64,
+}
+
 /// One system: a row of bars and its drawing list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemLayout {
@@ -57,7 +79,28 @@ pub struct SystemLayout {
     /// True when a single bar is wider than the page allows.
     pub overfull: bool,
     pub items: Vec<DrawItem>,
+    /// Every column of voice 1 in bar/beat order, then nothing else.
+    pub columns: Vec<BeatColumn>,
 }
+
+/// Cursor overlay geometry, row-local, for the system it is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CursorGeometry {
+    pub system: usize,
+    /// Rounded column over both staves; radius `CURSOR_COLUMN_RADIUS`.
+    pub column: Bounds,
+    /// Box on the cursor string; radius `CURSOR_FRET_RADIUS`.
+    pub fret_box: Bounds,
+    /// The fret on the cursor string ("10", "x"), or None for an empty string.
+    pub fret: Option<String>,
+    /// Centre of the fret text baseline.
+    pub fret_baseline: Point,
+}
+
+pub const PILL_HEIGHT: f64 = 2.25;
+pub const CURSOR_COLUMN_RADIUS: f64 = 0.625;
+pub const CURSOR_FRET_RADIUS: f64 = 0.5625;
+pub const GHOST_RADIUS: f64 = 0.5;
 
 /// Lay out the first voice of the first track. A song without bars gives a page with only the
 /// header and the bottom margin.
@@ -105,7 +148,8 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
             prepared: &prepared,
             key: song.key,
         };
-        let items = emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
+        let (items, columns) =
+            emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
         systems.push(SystemLayout {
             bars: range.clone(),
             y,
@@ -113,6 +157,7 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
             width: fit.width,
             overfull: fit.overfull,
             items,
+            columns,
         });
         y += height;
     }
@@ -172,10 +217,7 @@ mod tests {
         Beat {
             duration: Duration::plain(denominator),
             content: BeatContent::Notes {
-                first: Note {
-                    string: 1,
-                    fret: Fret::Number(fret),
-                },
+                first: Note::new(1, Fret::Number(fret)),
                 others: Vec::new(),
             },
         }
@@ -548,6 +590,119 @@ mod tests {
                 "{address:?}: head {centre}, tab {tab_x}"
             );
         }
+    }
+
+    #[test]
+    fn sample_pills_ghosts_columns_and_ties_match_the_oracle() {
+        let layout = layout_score(&tabslinger_core::sample_song(), LayoutOptions::default());
+        let expected_x = [
+            [6.375, 53.787, 78.493, 111.899],
+            [6.375, 48.875, 69.775, 104.275],
+        ];
+        let mut pills = Vec::new();
+        let mut ghosts = Vec::new();
+        let mut columns = Vec::new();
+        let mut ties = 0;
+        for (system_index, system) in layout.systems.iter().enumerate() {
+            let last_fret = system
+                .items
+                .iter()
+                .rposition(|item| {
+                    matches!(
+                        item,
+                        DrawItem::Text {
+                            role: TextRole::Fret,
+                            ..
+                        }
+                    )
+                })
+                .unwrap();
+            let first_overlay = system
+                .items
+                .iter()
+                .position(|item| {
+                    matches!(item, DrawItem::GhostRest { .. } | DrawItem::BarPill { .. })
+                })
+                .unwrap();
+            assert!(last_fret < first_overlay);
+            let mut seen_pill = false;
+            for item in &system.items {
+                match item {
+                    DrawItem::BarPill { .. } => seen_pill = true,
+                    DrawItem::GhostRest { .. } => {
+                        assert!(!seen_pill, "ghost rests paint before pills");
+                        ghosts.push(item);
+                    }
+                    DrawItem::Tie { .. } => ties += 1,
+                    _ => {}
+                }
+                if let DrawItem::BarPill {
+                    at,
+                    width,
+                    tone,
+                    label,
+                    bar,
+                } = item
+                {
+                    pills.push((system_index, *bar, *at, *width, *tone, label.clone()));
+                }
+            }
+            columns.extend_from_slice(&system.columns);
+        }
+        assert_eq!(pills.len(), 8);
+        for (index, (system, bar, at, width, tone, label)) in pills.iter().enumerate() {
+            let system_index = index / 4;
+            let position = index % 4;
+            assert_eq!(*system, system_index);
+            assert_eq!(*bar, index);
+            assert!((at.x - expected_x[system_index][position]).abs() < 1e-3);
+            assert!((at.y + 0.125).abs() < 1e-3);
+            if bar == &3 {
+                assert_eq!(*tone, crate::PillTone::Short);
+                assert_eq!(label, "\u{2212}1/8");
+                assert!((width - 13.425).abs() < 1e-3);
+            } else {
+                assert_eq!(*tone, crate::PillTone::Full);
+                assert_eq!(label, "4/4");
+                assert!((width - 5.5375).abs() < 1e-3);
+            }
+        }
+
+        assert_eq!(ghosts.len(), 1);
+        let DrawItem::GhostRest {
+            origin,
+            codepoint,
+            em,
+            staff,
+            tab,
+            bar,
+        } = ghosts[0]
+        else {
+            panic!("expected a ghost rest");
+        };
+        assert_eq!(*bar, 3);
+        assert_eq!(*codepoint, '\u{E4E6}');
+        assert_eq!(*em, 4.0);
+        assert!((origin.x - 133.736).abs() < 1e-3);
+        assert!((origin.y - 7.750).abs() < 1e-3);
+        assert!((staff.at.x - 132.980).abs() < 1e-3);
+        assert!((staff.at.y - 5.250).abs() < 1e-3);
+        assert!((staff.width - 2.5).abs() < 1e-9);
+        assert!((staff.height - 5.0).abs() < 1e-9);
+        assert!((tab.at.x - 133.230).abs() < 1e-3);
+        assert!((tab.at.y - 16.625).abs() < 1e-3);
+        assert!((tab.width - 2.0).abs() < 1e-9);
+        assert!((tab.height - 8.125).abs() < 1e-9);
+
+        assert_eq!(columns.len(), 44);
+        assert_eq!(layout.systems[0].columns.len(), 24);
+        assert_eq!(layout.systems[1].columns.len(), 20);
+        let append = columns
+            .iter()
+            .find(|column| column.bar == 3 && column.beat == 4)
+            .expect("append column of bar 4");
+        assert!((append.x - 134.230).abs() < 1e-3);
+        assert_eq!(ties, 0);
     }
 
     #[test]

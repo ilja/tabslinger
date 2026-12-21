@@ -35,7 +35,7 @@ mod tests {
     const ZERO_TUNING: Tuning = Tuning { open_midi: [0; 6] };
 
     fn note(string: u8, fret: Fret) -> Note {
-        Note { string, fret }
+        Note::new(string, fret)
     }
 
     #[test]

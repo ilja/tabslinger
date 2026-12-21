@@ -141,10 +141,7 @@ mod tests {
                 beats: vec![Beat {
                     duration: Duration::plain(4),
                     content: BeatContent::Notes {
-                        first: Note {
-                            string: 1,
-                            fret: Fret::Number(0),
-                        },
+                        first: Note::new(1, Fret::Number(0)),
                         others: Vec::new(),
                     },
                 }],

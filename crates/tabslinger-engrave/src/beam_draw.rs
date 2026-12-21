@@ -246,10 +246,7 @@ mod tests {
         beat(
             denominator,
             BeatContent::Notes {
-                first: Note {
-                    string,
-                    fret: Fret::Number(fret),
-                },
+                first: Note::new(string, Fret::Number(fret)),
                 others: Vec::new(),
             },
         )

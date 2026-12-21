@@ -3,7 +3,7 @@
 use tabslinger_core::Address;
 
 use crate::ScoreLayout;
-use crate::draw_item::{DrawItem, LineRole, TextRole};
+use crate::draw_item::{DrawItem, LineRole, PillTone, TextRole};
 
 /// The whole layout as text: one line per page, system and drawing item.
 pub fn dump_layout(layout: &ScoreLayout) -> String {
@@ -96,9 +96,63 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     value,
                     fmt_address(*address),
                 ),
+                DrawItem::Tie { outline, address } => {
+                    let mut parts = vec![format!("tie {}", outline.len())];
+                    for point in outline {
+                        parts.push(format!("{} {}", fmt_len(point.x), fmt_len(point.y)));
+                    }
+                    parts.push(fmt_address(*address));
+                    parts.join(" ")
+                }
+                DrawItem::GhostRest {
+                    origin,
+                    codepoint,
+                    em,
+                    staff,
+                    tab,
+                    bar,
+                } => format!(
+                    "ghost {} {} {} {} {} {} {} {} {} {} {} {} {}",
+                    fmt_code(*codepoint),
+                    fmt_len(origin.x),
+                    fmt_len(origin.y),
+                    fmt_len(*em),
+                    fmt_len(staff.at.x),
+                    fmt_len(staff.at.y),
+                    fmt_len(staff.width),
+                    fmt_len(staff.height),
+                    fmt_len(tab.at.x),
+                    fmt_len(tab.at.y),
+                    fmt_len(tab.width),
+                    fmt_len(tab.height),
+                    bar,
+                ),
+                DrawItem::BarPill {
+                    at,
+                    width,
+                    tone,
+                    label,
+                    bar,
+                } => format!(
+                    "pill {} {} {} {} {:?} {}",
+                    pill_tone(*tone),
+                    fmt_len(at.x),
+                    fmt_len(at.y),
+                    fmt_len(*width),
+                    label,
+                    bar,
+                ),
             };
             out.push_str(&line);
             out.push('\n');
+        }
+        for column in &system.columns {
+            out.push_str(&format!(
+                "column {} {} {}\n",
+                column.bar,
+                column.beat,
+                fmt_len(column.x),
+            ));
         }
     }
     out
@@ -150,11 +204,110 @@ fn text_role(role: TextRole) -> &'static str {
     }
 }
 
+fn pill_tone(tone: PillTone) -> &'static str {
+    match tone {
+        PillTone::Full => "Full",
+        PillTone::Short => "Short",
+        PillTone::Long => "Long",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{LayoutOptions, LineRole, Point, ScoreLayout, SystemLayout, TextRole};
     use tabslinger_core::Address;
+
+    fn overlay_layout(items: Vec<DrawItem>, columns: Vec<crate::BeatColumn>) -> ScoreLayout {
+        ScoreLayout {
+            options: LayoutOptions::default(),
+            height: 26.0,
+            systems: vec![SystemLayout {
+                bars: 0..1,
+                y: 10.0,
+                height: 12.0,
+                width: 100.0,
+                overfull: false,
+                items,
+                columns,
+            }],
+        }
+    }
+
+    #[test]
+    fn overlay_dump_productions_follow_the_grammar() {
+        use crate::{BeatColumn, Bounds, PillTone};
+
+        let layout = overlay_layout(
+            vec![
+                DrawItem::Tie {
+                    outline: vec![Point { x: 10.0, y: 12.0 }, Point { x: 15.0, y: 12.5 }],
+                    address: Some(address(0, 1, Some(3))),
+                },
+                DrawItem::GhostRest {
+                    origin: Point { x: 10.0, y: 5.75 },
+                    codepoint: '\u{E4E6}',
+                    em: 4.0,
+                    staff: Bounds {
+                        at: Point { x: 8.75, y: 5.25 },
+                        width: 2.5,
+                        height: 5.0,
+                    },
+                    tab: Bounds {
+                        at: Point { x: 9.0, y: 16.625 },
+                        width: 2.0,
+                        height: 8.125,
+                    },
+                    bar: 0,
+                },
+                DrawItem::BarPill {
+                    at: Point {
+                        x: 6.375,
+                        y: -0.125,
+                    },
+                    width: 13.425,
+                    tone: PillTone::Short,
+                    label: "\u{2212}1/8".to_string(),
+                    bar: 0,
+                },
+            ],
+            vec![
+                BeatColumn {
+                    bar: 0,
+                    beat: 0,
+                    x: 12.0,
+                },
+                BeatColumn {
+                    bar: 0,
+                    beat: 1,
+                    x: 20.5,
+                },
+            ],
+        );
+        let expected = "\
+page 142.500 4.000 10.000 1.000 4.000 26.000
+system 0 1 10.000 12.000 100.000 false
+tie 2 10.000 12.000 15.000 12.500 0/0/0/1/3
+ghost U+E4E6 10.000 5.750 4.000 8.750 5.250 2.500 5.000 9.000 16.625 2.000 8.125 0
+pill Short 6.375 -0.125 13.425 \"\u{2212}1/8\" 0
+column 0 0 12.000
+column 0 1 20.500
+";
+        assert_eq!(dump_layout(&layout), expected);
+
+        let mut full = layout.clone();
+        if let DrawItem::BarPill { tone, label, .. } = &mut full.systems[0].items[2] {
+            *tone = PillTone::Full;
+            *label = "4/4".to_string();
+        }
+        assert!(dump_layout(&full).contains("pill Full 6.375 -0.125 13.425 \"4/4\" 0\n"));
+
+        let mut long = layout;
+        if let DrawItem::BarPill { tone, .. } = &mut long.systems[0].items[2] {
+            *tone = PillTone::Long;
+        }
+        assert!(dump_layout(&long).contains("pill Long 6.375 -0.125 13.425 \"\u{2212}1/8\" 0\n"));
+    }
 
     fn address(bar: usize, beat: usize, string: Option<u8>) -> Address {
         Address {
@@ -241,6 +394,7 @@ mod tests {
                         address: Some(address(0, 0, Some(6))),
                     },
                 ],
+                columns: Vec::new(),
             }],
         };
         let expected = "\
@@ -268,6 +422,7 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
                 width: 200.0,
                 overfull: true,
                 items: Vec::new(),
+                columns: Vec::new(),
             }],
         };
         let text = dump_layout(&layout);
@@ -320,6 +475,7 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
                         address: Some(address(1, 3, Some(2))),
                     },
                 ],
+                columns: Vec::new(),
             }],
         };
         let expected = "\

@@ -149,10 +149,7 @@ mod tests {
     }
 
     fn note(string: u8, fret: u8) -> Note {
-        Note {
-            string,
-            fret: Fret::Number(fret),
-        }
+        Note::new(string, Fret::Number(fret))
     }
 
     fn chord(notes: &[(u8, u8)]) -> BeatContent {

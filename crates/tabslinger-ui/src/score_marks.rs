@@ -1,0 +1,336 @@
+//! Drawing for the editing marks: ties, ghost rests, bar pills and the cursor overlay.
+
+use rune::tok::TextStyle;
+use rune::{El, LineCap, Path, Shape, StrokeStyle};
+use rune_kit::Kit;
+use tabslinger_engrave::{
+    Bounds, CURSOR_COLUMN_RADIUS, CURSOR_FRET_RADIUS, CursorGeometry, DrawItem, GHOST_RADIUS,
+    PILL_HEIGHT, PillTone, Point,
+};
+
+use crate::score_text::{centred_text, music_glyph, placed_text};
+
+const LINE_HEIGHT_FACTOR: f32 = 1.25;
+
+/// A box in staff spaces scaled to logical points.
+pub(crate) fn scaled_box(at: Point, width: f64, height: f64, p: f32) -> [f32; 4] {
+    [
+        at.x as f32 * p,
+        at.y as f32 * p,
+        width as f32 * p,
+        height as f32 * p,
+    ]
+}
+
+/// A box in staff spaces scaled to logical points.
+pub(crate) fn scaled_bounds(bounds: Bounds, p: f32) -> [f32; 4] {
+    scaled_box(bounds.at, bounds.width, bounds.height, p)
+}
+
+/// A closed rounded rectangle path in logical points.
+pub(crate) fn rounded_path(bounds: [f32; 4], radius: f32) -> Path {
+    let [x, y, width, height] = bounds;
+    let radius = radius
+        .max(0.0)
+        .min(width.abs() * 0.5)
+        .min(height.abs() * 0.5);
+    let right = x + width;
+    let bottom = y + height;
+    Path::new()
+        .move_to([x + radius, y])
+        .line_to([right - radius, y])
+        .quad_to([right, y], [right, y + radius])
+        .line_to([right, bottom - radius])
+        .quad_to([right, bottom], [right - radius, bottom])
+        .line_to([x + radius, bottom])
+        .quad_to([x, bottom], [x, bottom - radius])
+        .line_to([x, y + radius])
+        .quad_to([x, y], [x + radius, y])
+        .close()
+}
+
+/// Tie outline points scaled to logical points, in outline order.
+pub(crate) fn tie_points(outline: &[Point], p: f32) -> Vec<[f32; 2]> {
+    outline
+        .iter()
+        .map(|point| [point.x as f32 * p, point.y as f32 * p])
+        .collect()
+}
+
+/// Points of the full-pill check mark in logical points.
+pub(crate) fn check_points(at: Point, label_len: usize, p: f32) -> [[f32; 2]; 3] {
+    let ax = at.x + 1.0 + 0.7875 * label_len as f64 + 0.425;
+    let ay = at.y + 1.1875;
+    let local = [(0.0, 0.0), (0.375, 0.375), (1.0625, -0.4375)];
+    local.map(|(dx, dy)| [(ax + dx) as f32 * p, (ay + dy) as f32 * p])
+}
+
+/// X of the pill's divider and "Space: pad" label in staff spaces.
+fn divider_x(at: Point, label_len: usize) -> f64 {
+    at.x + 1.0 + 0.7875 * label_len as f64 + 0.776
+}
+
+/// End points of the short-pill divider in logical points.
+pub(crate) fn divider_points(at: Point, label_len: usize, p: f32) -> ([f32; 2], [f32; 2]) {
+    let x = divider_x(at, label_len) as f32 * p;
+    let from = [x, (at.y + 0.5) as f32 * p];
+    let to = [x, (at.y + 1.75) as f32 * p];
+    (from, to)
+}
+
+/// Paint a tie's filled outline.
+pub(crate) fn paint_tie(shape: Shape, outline: &[Point], kit: &Kit, p: f32) -> Shape {
+    shape.fill(tie_points(outline, p), kit.c.black)
+}
+
+/// Paint a ghost rest's dashed boxes over both staves.
+pub(crate) fn paint_ghost(shape: Shape, staff: Bounds, tab: Bounds, kit: &Kit, p: f32) -> Shape {
+    let color = kit.c.warning.fg;
+    let radius = GHOST_RADIUS as f32 * p;
+    let style = StrokeStyle::new()
+        .with_dash_array([0.375 * p, 0.3125 * p])
+        .with_cap(LineCap::Butt);
+    let mut shape = shape;
+    for (bounds, fill_alpha, stroke_alpha) in [(staff, 0.06, 0.7), (tab, 0.04, 0.4)] {
+        let box_ = scaled_bounds(bounds, p);
+        let path = rounded_path(box_, radius);
+        shape = shape
+            .rounded_rect(box_, radius, color.alpha(fill_alpha))
+            .stroke_path_styled(&path, 0.125 * p, &style, color.alpha(stroke_alpha));
+    }
+    shape
+}
+
+/// Paint a bar length pill, its outline and its tone mark.
+pub(crate) fn paint_pill(
+    shape: Shape,
+    at: Point,
+    width: f64,
+    tone: PillTone,
+    label: &str,
+    kit: &Kit,
+    p: f32,
+) -> Shape {
+    let (state, is_full) = match tone {
+        PillTone::Full => (kit.c.success, true),
+        PillTone::Short | PillTone::Long => (kit.c.warning, false),
+    };
+    let box_ = scaled_box(at, width, PILL_HEIGHT, p);
+    let radius = 1.125 * p;
+    let label_len = label.chars().count();
+    let mut shape = shape.rounded_rect(box_, radius, state.bg).stroke_path(
+        &rounded_path(box_, radius),
+        0.125 * p,
+        LineCap::Butt,
+        state.border,
+    );
+    if is_full {
+        let points = check_points(at, label_len, p);
+        shape = shape.stroke_with(points, false, 0.2 * p, LineCap::Round, state.fg);
+    } else if tone == PillTone::Short {
+        let (from, to) = divider_points(at, label_len, p);
+        shape = shape.line(from, to, 0.125 * p, LineCap::Butt, kit.c.warning.border);
+    }
+    shape
+}
+
+/// Paint the cursor column and fret box.
+pub(crate) fn paint_cursor(shape: Shape, geometry: &CursorGeometry, kit: &Kit, p: f32) -> Shape {
+    let accent = kit.c.bg_accent;
+    let column = scaled_bounds(geometry.column, p);
+    let column_radius = CURSOR_COLUMN_RADIUS as f32 * p;
+    let mut shape = shape
+        .rounded_rect(column, column_radius, accent.alpha(0.15))
+        .stroke_path(
+            &rounded_path(column, column_radius),
+            0.125 * p,
+            LineCap::Butt,
+            accent.alpha(0.45),
+        );
+    let fret_box = scaled_bounds(geometry.fret_box, p);
+    let fret_radius = CURSOR_FRET_RADIUS as f32 * p;
+    if geometry.fret.is_some() {
+        shape = shape.rounded_rect(fret_box, fret_radius, accent);
+    } else {
+        shape = shape.stroke_path(
+            &rounded_path(fret_box, fret_radius),
+            0.125 * p,
+            LineCap::Butt,
+            accent,
+        );
+    }
+    shape
+}
+
+/// Text leaves for a ghost rest or bar pill.
+pub(crate) fn mark_leaves(row: El, item: &DrawItem, kit: &Kit, p: f32, scale: f32) -> El {
+    match item {
+        DrawItem::GhostRest {
+            origin,
+            codepoint,
+            em,
+            ..
+        } => row.child(music_glyph(
+            *codepoint,
+            origin.x as f32 * p,
+            origin.y as f32 * p,
+            *em as f32 * p,
+            scale,
+            kit.c.warning.fg.alpha(0.5),
+        )),
+        DrawItem::BarPill {
+            at, tone, label, ..
+        } => pill_leaves(row, *at, *tone, label, kit, p, scale),
+        _ => row,
+    }
+}
+
+fn pill_leaves(
+    mut row: El,
+    at: Point,
+    tone: PillTone,
+    label: &str,
+    kit: &Kit,
+    p: f32,
+    scale: f32,
+) -> El {
+    let state = match tone {
+        PillTone::Full => kit.c.success,
+        PillTone::Short | PillTone::Long => kit.c.warning,
+    };
+    let label_size = 1.3125 * p;
+    let label_style = TextStyle::new(label_size, 700.0)
+        .family(kit.ty.mono.family)
+        .lh(label_size * LINE_HEIGHT_FACTOR);
+    row = row.child(placed_text(
+        label,
+        (at.x + 1.0) as f32 * p,
+        (at.y + 1.6) as f32 * p,
+        label_style,
+        scale,
+        state.fg,
+    ));
+    if tone == PillTone::Short {
+        let dx = divider_x(at, label.chars().count());
+        let pad_size = 1.25 * p;
+        let pad_style = TextStyle::new(pad_size, 600.0)
+            .family(kit.ty.ui.family)
+            .lh(pad_size * LINE_HEIGHT_FACTOR);
+        row = row.child(placed_text(
+            "Space: pad",
+            (dx + 0.875) as f32 * p,
+            (at.y + 1.575) as f32 * p,
+            pad_style,
+            scale,
+            kit.c.warning.fg,
+        ));
+    }
+    row
+}
+
+/// The accent fret number for a cursor with a note on its string.
+pub(crate) fn cursor_fret_leaf(
+    geometry: &CursorGeometry,
+    kit: &Kit,
+    p: f32,
+    scale: f32,
+) -> Option<El> {
+    let fret = geometry.fret.as_deref()?;
+    let size = 1.625 * p;
+    let style = TextStyle::new(size, 800.0)
+        .family(kit.ty.ui.family)
+        .lh(size * LINE_HEIGHT_FACTOR);
+    Some(centred_text(
+        fret,
+        geometry.fret_baseline.x as f32 * p,
+        geometry.fret_baseline.y as f32 * p,
+        style,
+        scale,
+        kit.c.submit_fg,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn boxes_scale_by_a_fractional_points_per_space() {
+        let at = Point { x: 1.5, y: -0.125 };
+        let box_ = scaled_box(at, 3.75, 22.125, 7.5);
+        assert!(close(box_[0], 11.25));
+        assert!(close(box_[1], -0.9375));
+        assert!(close(box_[2], 28.125));
+        assert!(close(box_[3], 165.9375));
+    }
+
+    #[test]
+    fn rounded_path_walks_clockwise_from_the_top_edge() {
+        let path = rounded_path([0.0, 0.0, 20.0, 10.0], 2.0);
+        assert_eq!(path.subpaths.len(), 1);
+        let subpath = &path.subpaths[0];
+        assert!(subpath.closed);
+        assert!(close(subpath.points[0][0], 2.0));
+        assert!(close(subpath.points[0][1], 0.0));
+        assert!(close(subpath.points[1][0], 18.0));
+        assert!(close(subpath.points[1][1], 0.0));
+        let last = subpath.points.last().unwrap();
+        assert!(close(last[0], 2.0));
+        assert!(close(last[1], 0.0));
+    }
+
+    #[test]
+    fn rounded_path_clamps_large_radii() {
+        let path = rounded_path([0.0, 0.0, 4.0, 2.0], 10.0);
+        let subpath = &path.subpaths[0];
+        assert!(close(subpath.points[0][0], 1.0));
+        assert!(close(subpath.points[0][1], 0.0));
+    }
+
+    #[test]
+    fn tie_points_keep_outline_order_at_fractional_scale() {
+        let outline = [
+            Point { x: 1.0, y: 2.0 },
+            Point { x: 3.5, y: 4.25 },
+            Point { x: -0.5, y: 0.75 },
+        ];
+        let points = tie_points(&outline, 7.5);
+        assert_eq!(points.len(), 3);
+        assert!(close(points[0][0], 7.5));
+        assert!(close(points[0][1], 15.0));
+        assert!(close(points[1][0], 26.25));
+        assert!(close(points[1][1], 31.875));
+        assert!(close(points[2][0], -3.75));
+        assert!(close(points[2][1], 5.625));
+    }
+
+    #[test]
+    fn check_mark_follows_the_label_width() {
+        let at = Point { x: 2.0, y: -0.125 };
+        let points = check_points(at, 3, 8.0);
+        let ax = 2.0 + 1.0 + 0.7875 * 3.0 + 0.425;
+        let ay = -0.125 + 1.1875;
+        assert!(close(points[0][0], ax as f32 * 8.0));
+        assert!(close(points[0][1], ay as f32 * 8.0));
+        assert!(close(points[1][0], (ax + 0.375) as f32 * 8.0));
+        assert!(close(points[1][1], (ay + 0.375) as f32 * 8.0));
+        assert!(close(points[2][0], (ax + 1.0625) as f32 * 8.0));
+        assert!(close(points[2][1], (ay - 0.4375) as f32 * 8.0));
+    }
+
+    #[test]
+    fn short_pill_divider_sits_after_the_label() {
+        let at = Point { x: 10.0, y: -0.125 };
+        let (from, to) = divider_points(at, 4, 8.0);
+        let x = (10.0 + 1.0 + 0.7875 * 4.0 + 0.776) as f32 * 8.0;
+        assert!(close(from[0], x));
+        assert!(close(from[1], (-0.125 + 0.5) as f32 * 8.0));
+        assert!(close(to[0], x));
+        assert!(close(to[1], (-0.125 + 1.75) as f32 * 8.0));
+        assert!(from[1] < to[1]);
+    }
+}

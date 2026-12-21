@@ -4,6 +4,27 @@ use crate::{
     Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Track, Tuning, Voice,
 };
 
+/// What `new_document` creates: one track "Guitar", standard tuning, 120 bpm, C major, empty
+/// title and subtitle, 4 bars of 4/4 each holding one empty voice.
+pub fn new_document_song() -> Song {
+    Song {
+        title: String::new(),
+        subtitle: String::new(),
+        tempo_bpm: 120,
+        key: Key::C_MAJOR,
+        tracks: vec![Track {
+            name: "Guitar".into(),
+            tuning: Tuning::STANDARD,
+            bars: (0..4)
+                .map(|_| Bar {
+                    meter: TimeSignature::COMMON,
+                    voices: vec![Voice { beats: Vec::new() }],
+                })
+                .collect(),
+        }],
+    }
+}
+
 /// "Night Signal": the eight bars of the design mockup, notes only.
 pub fn sample_song() -> Song {
     Song {
@@ -106,10 +127,9 @@ fn bar(beats: Vec<Beat>) -> Bar {
 
 /// One beat holding the given `(string, fret)` pairs at `denominator` of a whole note.
 fn note(denominator: i64, strings: &[(u8, u8)]) -> Beat {
-    let mut notes = strings.iter().map(|&(string, fret)| Note {
-        string,
-        fret: Fret::Number(fret),
-    });
+    let mut notes = strings
+        .iter()
+        .map(|&(string, fret)| Note::new(string, Fret::Number(fret)));
     let first = notes.next().expect("a beat needs at least one note");
     Beat {
         duration: Duration::plain(denominator),
@@ -125,10 +145,7 @@ fn muted(denominator: i64, string: u8) -> Beat {
     Beat {
         duration: Duration::plain(denominator),
         content: BeatContent::Notes {
-            first: Note {
-                string,
-                fret: Fret::Muted,
-            },
+            first: Note::new(string, Fret::Muted),
             others: Vec::new(),
         },
     }
@@ -140,6 +157,26 @@ mod tests {
 
     use super::*;
     use crate::Fraction;
+
+    #[test]
+    fn new_document_song_is_a_blank_four_bar_guitar_part() {
+        let song = new_document_song();
+        assert_eq!(song.title, "");
+        assert_eq!(song.subtitle, "");
+        assert_eq!(song.tempo_bpm, 120);
+        assert_eq!(song.key, Key::C_MAJOR);
+        assert_eq!(song.tracks.len(), 1);
+        let track = &song.tracks[0];
+        assert_eq!(track.name, "Guitar");
+        assert_eq!(track.tuning, Tuning::STANDARD);
+        assert_eq!(track.bars.len(), 4);
+        for bar in &track.bars {
+            assert_eq!(bar.meter, TimeSignature::COMMON);
+            assert_eq!(bar.voices.len(), 1);
+            assert!(bar.voices[0].beats.is_empty());
+            assert_eq!(bar.fill(0), crate::BarFill::Short(Fraction::new(1, 1)));
+        }
+    }
 
     fn bar_total(bar: &Bar) -> Fraction {
         bar.voices[0]
@@ -338,13 +375,7 @@ mod tests {
             .flat_map(|beat| beat.content.notes())
             .filter(|note| note.fret == Fret::Muted)
             .collect();
-        assert_eq!(
-            muted,
-            vec![Note {
-                string: 5,
-                fret: Fret::Muted
-            }]
-        );
+        assert_eq!(muted, vec![Note::new(5, Fret::Muted)]);
         // Only bar 5 has a mute.
         let count: usize = song.tracks[0]
             .bars

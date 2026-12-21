@@ -19,6 +19,19 @@ impl Fraction {
     pub fn as_f64(self) -> f64 {
         *self.0.numer() as f64 / *self.0.denom() as f64
     }
+
+    pub fn numer(self) -> i64 {
+        *self.0.numer()
+    }
+
+    pub fn denom(self) -> i64 {
+        *self.0.denom()
+    }
+
+    /// True for 1, 1/2, 1/4, ... 1/128: the lengths a plain note value can have.
+    pub fn is_note_value(self) -> bool {
+        self.numer() == 1 && self.denom() <= 128 && self.denom().count_ones() == 1
+    }
 }
 
 impl std::ops::Add for Fraction {
@@ -34,6 +47,55 @@ impl std::ops::Sub for Fraction {
 
     fn sub(self, rhs: Self) -> Self {
         Self(self.0 - rhs.0)
+    }
+}
+
+impl std::ops::Mul for Fraction {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        Self(self.0 * rhs.0)
+    }
+}
+
+impl std::ops::Div for Fraction {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self {
+        Self(self.0 / rhs.0)
+    }
+}
+
+impl std::fmt::Display for Fraction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.denom() == 1 {
+            write!(f, "{}", self.numer())
+        } else {
+            write!(f, "{}/{}", self.numer(), self.denom())
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{0:?} is not a fraction such as 3/8")]
+pub struct ParseFractionError(pub String);
+
+impl std::str::FromStr for Fraction {
+    type Err = ParseFractionError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        let error = || ParseFractionError(input.to_string());
+        if let Some((numer, denom)) = input.split_once('/') {
+            let numer: i64 = numer.parse().map_err(|_| error())?;
+            let denom: i64 = denom.parse().map_err(|_| error())?;
+            if denom <= 0 {
+                return Err(error());
+            }
+            Ok(Self::new(numer, denom))
+        } else {
+            let numer: i64 = input.parse().map_err(|_| error())?;
+            Ok(Self::new(numer, 1))
+        }
     }
 }
 
@@ -116,5 +178,68 @@ mod tests {
         let triplet = Duration::plain(12).length();
         assert_eq!(triplet, Fraction::new(1, 12));
         assert_eq!(triplet + triplet + triplet, Fraction::new(1, 4));
+    }
+
+    #[test]
+    fn numerators_and_denominators_are_reduced() {
+        assert_eq!(Fraction::new(3, 8).numer(), 3);
+        assert_eq!(Fraction::new(3, 8).denom(), 8);
+        assert_eq!(Fraction::new(6, 16).numer(), 3);
+        assert_eq!(Fraction::new(6, 16).denom(), 8);
+    }
+
+    #[test]
+    fn fractions_display_in_the_mcp_form() {
+        assert_eq!(Fraction::ZERO.to_string(), "0");
+        assert_eq!(Fraction::new(1, 1).to_string(), "1");
+        assert_eq!(Fraction::new(3, 8).to_string(), "3/8");
+        assert_eq!(Fraction::new(-1, 8).to_string(), "-1/8");
+    }
+
+    #[test]
+    fn fractions_parse_whole_numbers_and_ratios() {
+        use std::str::FromStr;
+
+        assert_eq!(Fraction::from_str("3/8").unwrap(), Fraction::new(3, 8));
+        assert_eq!(Fraction::from_str("6/16").unwrap(), Fraction::new(3, 8));
+        assert_eq!(Fraction::from_str("2").unwrap(), Fraction::new(2, 1));
+        assert_eq!(Fraction::from_str("-1/8").unwrap(), Fraction::new(-1, 8));
+        assert_eq!(Fraction::from_str("0").unwrap(), Fraction::ZERO);
+        for bad in ["1/0", "x", "1/"] {
+            assert!(Fraction::from_str(bad).is_err(), "{bad}");
+        }
+        let error = Fraction::from_str("x").unwrap_err();
+        assert_eq!(error, ParseFractionError("x".to_string()));
+        assert_eq!(error.to_string(), "\"x\" is not a fraction such as 3/8");
+    }
+
+    #[test]
+    fn note_values_are_plain_powers_of_two() {
+        for denominator in [1, 2, 4, 8, 16, 32, 64, 128] {
+            assert!(
+                Fraction::new(1, denominator).is_note_value(),
+                "1/{denominator}"
+            );
+        }
+        for value in [
+            Fraction::new(1, 12),
+            Fraction::new(3, 8),
+            Fraction::new(1, 256),
+            Fraction::new(2, 1),
+        ] {
+            assert!(!value.is_note_value(), "{value}");
+        }
+    }
+
+    #[test]
+    fn multiply_and_divide_are_exact() {
+        assert_eq!(
+            Fraction::new(3, 8) * Fraction::new(2, 3),
+            Fraction::new(1, 4)
+        );
+        assert_eq!(
+            Fraction::new(1, 8) / Fraction::new(3, 2),
+            Fraction::new(1, 12)
+        );
     }
 }

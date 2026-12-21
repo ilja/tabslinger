@@ -9,7 +9,10 @@ use crate::beat_spacing::{BarSpacing, fret_token, mask_width};
 use crate::bravura;
 use crate::draw_item::{DrawItem, LineRole, Point, TextRole};
 use crate::notation::PreparedBar;
+use crate::overlays;
 use crate::prefix;
+use crate::score_layout::BeatColumn;
+use crate::ties;
 
 /// Vertical distance between two strings.
 pub(crate) const TAB_STEP: f64 = 1.375;
@@ -69,7 +72,7 @@ pub(crate) fn emit_system(
     left: f64,
     width: f64,
     factor: f64,
-) -> Vec<DrawItem> {
+) -> (Vec<DrawItem>, Vec<BeatColumn>) {
     let SystemInput {
         bars,
         spacings,
@@ -95,6 +98,9 @@ pub(crate) fn emit_system(
     let mut frets = Vec::new();
     let mut meter = Vec::new();
     let mut beat_glyphs = Vec::new();
+    let mut columns = Vec::new();
+    let mut ghosts = Vec::new();
+    let mut pills = Vec::new();
     let mut cursor = left + prefix::reserve(key);
 
     for bar_index in range.clone() {
@@ -127,9 +133,15 @@ pub(crate) fn emit_system(
         }
         cursor += spacing.fixed();
         let mut beat_x = vec![0.0; bar_beats.len()];
+        let mut fill_x = None;
         for column in &spacing.columns {
             if let Some(beat_index) = column.beat {
                 beat_x[beat_index] = cursor;
+                columns.push(BeatColumn {
+                    bar: bar_index,
+                    beat: beat_index,
+                    x: cursor,
+                });
                 emit_notes(
                     bar_beats[beat_index].content.notes(),
                     bar_index,
@@ -142,8 +154,23 @@ pub(crate) fn emit_system(
                     beat.push_ledgers(bar_index, beat_index, cursor, &mut ledgers);
                     beat.push_glyphs(bar_index, beat_index, cursor, &mut beat_glyphs);
                 }
+            } else {
+                fill_x = Some(cursor);
+                columns.push(BeatColumn {
+                    bar: bar_index,
+                    beat: bar_beats.len(),
+                    x: cursor,
+                });
             }
             cursor += factor * column.step;
+        }
+        if let Some(x) = fill_x
+            && let Some(ghost) = overlays::ghost_rest(bar_index, bar, x)
+        {
+            ghosts.push(ghost);
+        }
+        if let Some(pill) = overlays::pill(bar_index, number_x, bar) {
+            pills.push(pill);
         }
         if let Some(prepared_bar) = prepared.get(bar_index) {
             let drawing = beam_draw::draw_bar(bar_index, prepared_bar, &beat_x);
@@ -174,11 +201,13 @@ pub(crate) fn emit_system(
         }
     }
 
+    let tie_items = ties::tie_items(bars, prepared, range.clone(), &columns, right);
     items.extend(barlines);
     items.extend(ledgers);
     items.extend(primary_beams);
     items.extend(secondary_beams);
     items.extend(stems);
+    items.extend(tie_items);
     items.extend(masks);
     items.push(guitar_clef(left));
     items.extend(prefix::key_signature(left, T, key));
@@ -187,7 +216,9 @@ pub(crate) fn emit_system(
     items.extend(beat_glyphs);
     items.extend(numbers);
     items.extend(frets);
-    items
+    items.extend(ghosts);
+    items.extend(pills);
+    (items, columns)
 }
 
 /// The five staff rules of the notation staff.
@@ -326,7 +357,7 @@ mod tests {
     const KEY: Key = Key::E_MINOR;
 
     fn note(string: u8, fret: Fret) -> Note {
-        Note { string, fret }
+        Note::new(string, fret)
     }
 
     fn chord(notes: &[(u8, Fret)]) -> BeatContent {
@@ -388,7 +419,7 @@ mod tests {
             prepared: &prepared,
             key: KEY,
         };
-        emit_system(&input, 0..bars.len(), left, width, 1.0)
+        emit_system(&input, 0..bars.len(), left, width, 1.0).0
     }
 
     fn emit_range(bars: &[Bar], range: Range<usize>, left: f64) -> Vec<DrawItem> {
@@ -405,7 +436,7 @@ mod tests {
             prepared: &prepared,
             key: KEY,
         };
-        emit_system(&input, range, left, width, 1.0)
+        emit_system(&input, range, left, width, 1.0).0
     }
 
     fn string_y(string: u8) -> f64 {

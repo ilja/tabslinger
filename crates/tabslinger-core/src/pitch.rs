@@ -198,10 +198,7 @@ mod tests {
     const OPEN_ZERO: Tuning = Tuning { open_midi: [0; 6] };
 
     fn numbered(string: u8, midi: u8) -> Note {
-        Note {
-            string,
-            fret: Fret::Number(midi),
-        }
+        Note::new(string, Fret::Number(midi))
     }
 
     fn beat(notes: &[Note]) -> Beat {
@@ -485,10 +482,7 @@ mod tests {
 
     #[test]
     fn rests_and_mutes_leave_active_and_ambiguous_state_intact() {
-        let muted = Note {
-            string: 3,
-            fret: Fret::Muted,
-        };
+        let muted = Note::new(3, Fret::Muted);
         let notes = voice(vec![
             single_beat(53),
             rest_beat(),
@@ -521,10 +515,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn invalid_numbered_note_panics_instead_of_becoming_muted() {
-        let bad = Note {
-            string: 7,
-            fret: Fret::Number(0),
-        };
+        let bad = Note::new(7, Fret::Number(0));
         let _ = notate_voice(&voice(vec![beat(&[bad])]), Tuning::STANDARD, Key::E_MINOR);
     }
 }

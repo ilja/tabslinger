@@ -17,6 +17,11 @@ pub struct Key {
 }
 
 impl Key {
+    pub const C_MAJOR: Self = Self {
+        fifths: 0,
+        mode: Mode::Major,
+    };
+
     /// One sharp, relative minor of G major.
     pub const E_MINOR: Self = Self {
         fifths: 1,
@@ -141,6 +146,17 @@ mod tests {
 
     fn alteration_semitones(alteration: Accidental) -> i16 {
         i16::from(alteration as i8)
+    }
+
+    #[test]
+    fn c_major_is_empty_and_labels_as_expected() {
+        let key = Key::C_MAJOR;
+        assert_eq!(key.fifths(), 0);
+        assert_eq!(key.mode(), Major);
+        assert_eq!(key.label(), "C major");
+        for letter in LETTERS {
+            assert_eq!(key.alteration(letter), Natural);
+        }
     }
 
     #[test]

@@ -429,10 +429,7 @@ mod tests {
     };
 
     fn note(string: u8, fret: u8) -> Note {
-        Note {
-            string,
-            fret: Fret::Number(fret),
-        }
+        Note::new(string, Fret::Number(fret))
     }
 
     fn beat(duration: Duration, content: BeatContent) -> Beat {
@@ -512,10 +509,7 @@ mod tests {
                 beat(
                     Duration::plain(8),
                     BeatContent::Notes {
-                        first: Note {
-                            string: 6,
-                            fret: Fret::Muted,
-                        },
+                        first: Note::new(6, Fret::Muted),
                         others: Vec::new(),
                     },
                 ),

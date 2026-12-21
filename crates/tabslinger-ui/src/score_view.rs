@@ -1,7 +1,7 @@
 //! The score page view: one paper sheet in a virtualized vertical scroll.
 
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col};
-use tabslinger_core::Song;
+use tabslinger_core::{Address, Song};
 use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
 
 use crate::system_row::system_row;
@@ -18,9 +18,10 @@ const MIN_VIEWPORT_WIDTH: f32 = 1.0;
 /// One document ready for lazy row construction.
 pub struct ScoreView {
     pub(crate) song: Song,
-    pub(crate) layout: ScoreLayout,
+    pub layout: ScoreLayout,
     /// Paper width in staff spaces: the page width, or more when a system is wider.
     pub(crate) paper_width: f64,
+    pub(crate) cursor: Option<Address>,
 }
 
 impl ScoreView {
@@ -33,7 +34,21 @@ impl ScoreView {
             song,
             layout,
             paper_width,
+            cursor: None,
         }
+    }
+
+    /// Place or clear the editing cursor.
+    pub fn set_cursor(&mut self, cursor: Option<Address>) {
+        self.cursor = cursor;
+    }
+
+    /// The row key of the system the cursor is on, for scrolling it into view.
+    pub fn cursor_row_key(&self) -> Option<String> {
+        let cursor = self.cursor?;
+        let geometry = self.layout.locate_cursor(cursor)?;
+        let system = self.layout.systems.get(geometry.system)?;
+        Some(format!("system-{}", system.bars.start))
     }
 }
 
@@ -106,6 +121,7 @@ mod tests {
             width,
             overfull: false,
             items: Vec::new(),
+            columns: Vec::new(),
         }
     }
 

@@ -315,10 +315,7 @@ mod tests {
         beat(
             denominator,
             BeatContent::Notes {
-                first: Note {
-                    string: 1,
-                    fret: Fret::Number(0),
-                },
+                first: Note::new(1, Fret::Number(0)),
                 others: Vec::new(),
             },
         )
@@ -350,10 +347,7 @@ mod tests {
         beat(
             denominator,
             BeatContent::Notes {
-                first: Note {
-                    string,
-                    fret: Fret::Number(fret),
-                },
+                first: Note::new(string, Fret::Number(fret)),
                 others: Vec::new(),
             },
         )
@@ -567,10 +561,7 @@ mod tests {
                 dots: 1,
             },
             content: BeatContent::Notes {
-                first: Note {
-                    string: 6,
-                    fret: Fret::Number(0),
-                },
+                first: Note::new(6, Fret::Number(0)),
                 others: Vec::new(),
             },
         }]);

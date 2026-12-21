@@ -1,0 +1,180 @@
+//! Errors from validating and running an editing command.
+
+use crate::Fraction;
+
+/// A command that cannot run; Display text is the MCP `message`.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum CommandError {
+    #[error("There is no track {track}.")]
+    NoTrack { track: u32 },
+    #[error("There is no bar {bar}; the song has {bars} bars.")]
+    NoBar { bar: u32, bars: usize },
+    #[error("There is no voice {voice}; voices are 1 to 4.")]
+    NoVoice { voice: u32 },
+    #[error("Position {pos} is outside bar {bar}, which lasts {length}.")]
+    PosOutsideBar {
+        bar: u32,
+        pos: Fraction,
+        length: Fraction,
+    },
+    #[error("No beat at bar {bar} pos {pos} voice {voice}. Beats there: {}.", list(.starts))]
+    NoBeatAt {
+        bar: u32,
+        pos: Fraction,
+        voice: u32,
+        starts: Vec<Fraction>,
+    },
+    #[error("No note on string {string} at bar {bar} pos {pos} voice {voice}.")]
+    NoNoteAt {
+        bar: u32,
+        pos: Fraction,
+        voice: u32,
+        string: u8,
+    },
+    #[error("There is no string {string}; strings are 1 to 6.")]
+    InvalidString { string: u8 },
+    #[error("Fret {fret} is out of range; frets are 0 to 24.")]
+    InvalidFret { fret: u8 },
+    #[error("String {string} appears twice in one beat.")]
+    DuplicateString { string: u8 },
+    #[error("Length {length} is not a note value; use 1, 1/2, 1/4 ... 1/128.")]
+    InvalidLength { length: Fraction },
+    #[error("{dots} dots; a note takes at most 3.")]
+    InvalidDots { dots: u8 },
+    #[error("Tuplet {n}:{m} is invalid; both numbers are 1 to 32.")]
+    InvalidTuplet { n: u8, m: u8 },
+    #[error("The beat crosses the end of bar {bar} and there is no next bar.")]
+    NoNextBar { bar: u32 },
+    #[error(
+        "Nothing to tie from: the beat before bar {bar} pos {pos} voice {voice} has no fret {fret} on string {string}."
+    )]
+    NoTieSource {
+        bar: u32,
+        pos: Fraction,
+        voice: u32,
+        string: u8,
+        fret: String,
+    },
+    #[error("Bars {first} to {last} do not exist; the song has {bars} bars.")]
+    InvalidBarRange { first: u32, last: u32, bars: usize },
+    #[error("A song keeps at least one bar.")]
+    CannotDeleteAllBars,
+}
+
+impl CommandError {
+    /// MCP code: no_track, no_bar, no_voice, pos_outside_bar, no_beat_at, no_note_at,
+    /// invalid_string, invalid_fret, duplicate_string, invalid_length, invalid_dots,
+    /// invalid_tuplet, no_next_bar, no_tie_source, invalid_bar_range, cannot_delete_all_bars.
+    pub fn code(&self) -> &'static str {
+        match self {
+            CommandError::NoTrack { .. } => "no_track",
+            CommandError::NoBar { .. } => "no_bar",
+            CommandError::NoVoice { .. } => "no_voice",
+            CommandError::PosOutsideBar { .. } => "pos_outside_bar",
+            CommandError::NoBeatAt { .. } => "no_beat_at",
+            CommandError::NoNoteAt { .. } => "no_note_at",
+            CommandError::InvalidString { .. } => "invalid_string",
+            CommandError::InvalidFret { .. } => "invalid_fret",
+            CommandError::DuplicateString { .. } => "duplicate_string",
+            CommandError::InvalidLength { .. } => "invalid_length",
+            CommandError::InvalidDots { .. } => "invalid_dots",
+            CommandError::InvalidTuplet { .. } => "invalid_tuplet",
+            CommandError::NoNextBar { .. } => "no_next_bar",
+            CommandError::NoTieSource { .. } => "no_tie_source",
+            CommandError::InvalidBarRange { .. } => "invalid_bar_range",
+            CommandError::CannotDeleteAllBars => "cannot_delete_all_bars",
+        }
+    }
+}
+
+fn list(values: &[Fraction]) -> String {
+    values
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_codes_and_no_beat_message_match_mcp() {
+        let errors = [
+            (CommandError::NoTrack { track: 2 }, "no_track"),
+            (CommandError::NoBar { bar: 9, bars: 8 }, "no_bar"),
+            (CommandError::NoVoice { voice: 5 }, "no_voice"),
+            (
+                CommandError::PosOutsideBar {
+                    bar: 1,
+                    pos: Fraction::new(1, 1),
+                    length: Fraction::new(1, 1),
+                },
+                "pos_outside_bar",
+            ),
+            (
+                CommandError::NoNoteAt {
+                    bar: 1,
+                    pos: Fraction::ZERO,
+                    voice: 1,
+                    string: 1,
+                },
+                "no_note_at",
+            ),
+            (CommandError::InvalidString { string: 7 }, "invalid_string"),
+            (CommandError::InvalidFret { fret: 25 }, "invalid_fret"),
+            (
+                CommandError::DuplicateString { string: 1 },
+                "duplicate_string",
+            ),
+            (
+                CommandError::InvalidLength {
+                    length: Fraction::new(3, 8),
+                },
+                "invalid_length",
+            ),
+            (CommandError::InvalidDots { dots: 4 }, "invalid_dots"),
+            (CommandError::InvalidTuplet { n: 0, m: 2 }, "invalid_tuplet"),
+            (CommandError::NoNextBar { bar: 8 }, "no_next_bar"),
+            (
+                CommandError::NoTieSource {
+                    bar: 1,
+                    pos: Fraction::new(1, 4),
+                    voice: 1,
+                    string: 4,
+                    fret: "10".into(),
+                },
+                "no_tie_source",
+            ),
+            (
+                CommandError::InvalidBarRange {
+                    first: 10,
+                    last: 10,
+                    bars: 8,
+                },
+                "invalid_bar_range",
+            ),
+            (CommandError::CannotDeleteAllBars, "cannot_delete_all_bars"),
+        ];
+        for (error, code) in errors {
+            assert_eq!(error.code(), code, "{error}");
+        }
+        let no_beat = CommandError::NoBeatAt {
+            bar: 2,
+            pos: Fraction::new(3, 8),
+            voice: 1,
+            starts: vec![
+                Fraction::ZERO,
+                Fraction::new(1, 2),
+                Fraction::new(5, 8),
+                Fraction::new(3, 4),
+            ],
+        };
+        assert_eq!(no_beat.code(), "no_beat_at");
+        assert_eq!(
+            no_beat.to_string(),
+            "No beat at bar 2 pos 3/8 voice 1. Beats there: 0, 1/2, 5/8, 3/4."
+        );
+    }
+}

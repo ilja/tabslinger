@@ -10,6 +10,22 @@ pub struct Point {
     pub y: f64,
 }
 
+/// An axis-aligned box: top-left corner and size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub at: Point,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// How a bar fills its meter, as its pill shows it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PillTone {
+    Full,
+    Short,
+    Long,
+}
+
 /// What a piece of text is. A fret is anchored at the centre of its baseline, a bar number at
 /// the left end of its baseline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -65,5 +81,30 @@ pub enum DrawItem {
     Beam {
         corners: [Point; 4],
         address: Option<Address>,
+    },
+    /// A tie in the notation staff: a closed polygon to fill, outer curve left to right then
+    /// inner curve right to left. Address: the tied (second) note.
+    Tie {
+        outline: Vec<Point>,
+        address: Option<Address>,
+    },
+    /// The time a short bar is missing: dashed boxes over both staves and a faint rest glyph
+    /// for the first rest Space would write. `bar` is the zero-based bar index.
+    GhostRest {
+        origin: Point,
+        codepoint: char,
+        em: f64,
+        staff: Bounds,
+        tab: Bounds,
+        bar: usize,
+    },
+    /// The bar length pill: rounded box at `at` (top left), `width` wide, `PILL_HEIGHT` high.
+    /// `label` is "4/4" (full), "−1/8" (U+2212) or "+1/16".
+    BarPill {
+        at: Point,
+        width: f64,
+        tone: PillTone,
+        label: String,
+        bar: usize,
     },
 }
