@@ -3,7 +3,7 @@
 use tabslinger_core::{
     Author, BeatPosition, Command, Cursor, EditorKey, Fraction, Fret, LensKey, LensKind, NoteInput,
     NotePosition, NoteValue, Pending, SetNote, SetVoicesEnabled, WriteBeat, long_sample_song,
-    sample_song, tuning_preset, technique_song,
+    sample_song, technique_song, tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
