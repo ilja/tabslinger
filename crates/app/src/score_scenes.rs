@@ -1,6 +1,6 @@
 //! Named score states for `--scene`.
 
-use tabslinger_core::{Cursor, Fraction, long_sample_song, sample_song};
+use tabslinger_core::{Cursor, EditorKey, Fraction, Pending, long_sample_song, sample_song};
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
@@ -43,7 +43,18 @@ pub const SCENES: &[Scene] = &[
             focus: hit(1, 1),
         });
     }),
+    ("unsaved", unsaved_sample),
 ];
+
+/// The sample with one edit and a request for a new song.
+fn unsaved_sample(state: &mut AppState) {
+    *state = AppState::with_song(sample_song());
+    let _ = state.press(EditorKey::Digit(3));
+    state
+        .files
+        .guard
+        .request(Pending::NewSong, state.open.is_dirty());
+}
 
 /// Headless renders report a light system, so the scene chooses dark.
 fn dark_sample(state: &mut AppState) {

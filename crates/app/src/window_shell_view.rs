@@ -4,6 +4,7 @@ use rune::{Cx, El};
 
 use crate::app_state::AppState;
 use crate::settings_dialog::settings_dialog_view;
+use crate::unsaved_prompt::file_dialogs_view;
 
 pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // Controls never take focus from the editor keys on a pointer press.
@@ -34,5 +35,6 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     let mut layer = Vec::new();
     settings_dialog_view(state, &mut layer);
+    file_dialogs_view(state, &mut layer);
     rune_kit::root(body, layer)
 }

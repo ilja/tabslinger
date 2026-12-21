@@ -1,7 +1,7 @@
 //! The window state: the open document, the score currently shown, the appearance and the
 //! agent-edit marks.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rune::Tx;
 use rune::prefs::{Prefs, PrefsError};
@@ -15,6 +15,8 @@ use tabslinger_ui::{ScoreGesture, ScoreView, SystemHit, ThemeRegistry};
 use crate::app_appearance::{AppAppearance, window_color_scheme};
 use crate::app_menu::app_menu_items;
 use crate::app_settings::AppSettings;
+use crate::file_actions::FileState;
+use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
 
 pub const APP_ID: &str = "dev.ilja.tabslinger";
@@ -38,7 +40,8 @@ pub struct AppState {
     pub settings_dialog: SettingsDialogState,
     /// The native chrome has not taken the theme choice yet.
     color_scheme_dirty: bool,
-    prefs: Prefs,
+    pub(crate) prefs: Prefs,
+    pub files: FileState,
     pub(crate) menu: Option<rune::AppHandle<AppState>>,
     // Set from main after launch.
     /// Poll-clock deadlines.
@@ -69,6 +72,7 @@ impl AppState {
             settings_dialog: SettingsDialogState::default(),
             color_scheme_dirty: true,
             prefs: Prefs::memory(),
+            files: FileState::default(),
             menu: None,
             badge_until: None,
             flash_until: None,
@@ -81,12 +85,13 @@ impl AppState {
         Self::with_song(new_document_song())
     }
 
-    /// The launched app: sample song, settings read from `prefs`, user themes from `themes_dir`.
+    /// The launched app: a new song, settings read from `prefs`, user themes from `themes_dir`.
     pub fn launch(prefs: Prefs, themes_dir: Option<PathBuf>) -> Self {
         let allow_agent_edits = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
-        let mut state = Self::with_song(sample_song());
+        let mut state = Self::blank();
         state.allow_agent_edits = allow_agent_edits;
         state.settings = AppSettings::load(&prefs);
+        state.files.recent = RecentSongs::load(&prefs);
         state.prefs = prefs;
         if let Some(dir) = &themes_dir {
             let (themes, errors) = ThemeRegistry::load_with_user_dir(dir);
@@ -148,6 +153,12 @@ impl AppState {
             }
         }
         self.refresh_score();
+        if !reply.is_error
+            && matches!(request.tool.as_str(), "open" | "save" | "save_as")
+            && let Some(path) = self.open.path().map(Path::to_path_buf)
+        {
+            self.remember_file(&path);
+        }
         Response::from(reply)
     }
 
@@ -177,6 +188,13 @@ impl AppState {
         }
     }
 
+    /// Drop the badge and flash of a song that is no longer shown.
+    pub(crate) fn clear_agent_marks(&mut self) {
+        self.badge_until = None;
+        self.flash_until = None;
+        self.flash_bars.clear();
+    }
+
     /// Flip and persist the setting (prefs.set; a failed write keeps the new value in memory).
     pub fn toggle_agent_edits(&mut self) {
         self.allow_agent_edits = !self.allow_agent_edits;
@@ -202,15 +220,19 @@ impl AppState {
         }
     }
 
-    /// Refresh the menu checkmarks after a setting changed.
-    fn refresh_menu(&self) {
+    /// Rebuild the menu after a checkmark or the recent songs changed.
+    pub(crate) fn refresh_menu(&self) {
         if let Some(handle) = &self.menu {
-            let _ = handle.set_menu(app_menu_items(self.allow_agent_edits, self.settings.theme));
+            let _ = handle.set_menu(app_menu_items(
+                self.allow_agent_edits,
+                self.settings.theme,
+                &self.files.recent.existing(),
+            ));
         }
     }
 
     /// Re-engrave when the document or revision changed, then sync cursor and flash.
-    fn refresh_score(&mut self) {
+    pub(crate) fn refresh_score(&mut self) {
         let shown = (self.open.id(), self.open.document().revision());
         if shown != self.shown {
             self.shown = shown;

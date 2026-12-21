@@ -1,21 +1,85 @@
 //! TabSlinger's own menu items. `set_menu` replaces every custom item, so they are all built
 //! here.
 
-use rune::{MenuItem, Shortcut};
+use std::path::{Path, PathBuf};
+
+use rune::{MenuItem, Shortcut, Tx};
+use tabslinger_core::Pending;
 
 use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
 
 const SETTINGS_SHORTCUT: &str = "mod+,";
 
-/// Every custom item: Settings in the app menu, the appearance choices under View and the agent
-/// switch under Edit.
-pub fn app_menu_items(allow_agent_edits: bool, theme: ThemeChoice) -> Vec<MenuItem<AppState>> {
-    vec![
-        settings_item(),
-        appearance_menu(theme),
-        agent_edits_item(allow_agent_edits),
+/// Every custom item: Settings in the app menu, the file commands under File, the appearance
+/// choices under View and the agent switch under Edit. `recent` are the files to offer under
+/// Open Recent.
+pub fn app_menu_items(
+    allow_agent_edits: bool,
+    theme: ThemeChoice,
+    recent: &[PathBuf],
+) -> Vec<MenuItem<AppState>> {
+    let mut items = vec![settings_item()];
+    items.extend(file_items(recent));
+    items.push(appearance_menu(theme));
+    items.push(agent_edits_item(allow_agent_edits));
+    items
+}
+
+fn file_items(recent: &[PathBuf]) -> [MenuItem<AppState>; 6] {
+    [
+        file_item("New", "file-new", "mod+n", |state, tx| {
+            state.request(Pending::NewSong, tx);
+        }),
+        file_item("Open…", "file-open", "mod+o", |state, tx| {
+            state.request(Pending::Browse, tx);
+        }),
+        recent_menu(recent),
+        MenuItem::separator().menu("File"),
+        file_item("Save", "file-save", "mod+s", AppState::save),
+        file_item("Save As…", "file-save-as", "mod+shift+s", AppState::save_as),
     ]
+}
+
+fn file_item(
+    title: &str,
+    id: &str,
+    shortcut: &str,
+    action: fn(&mut AppState, &mut Tx),
+) -> MenuItem<AppState> {
+    let shortcut: Shortcut = shortcut.parse().expect("a valid shortcut");
+    MenuItem::new(title, action)
+        .id(id)
+        .menu("File")
+        .key_equivalent(shortcut)
+}
+
+fn recent_menu(recent: &[PathBuf]) -> MenuItem<AppState> {
+    let mut items: Vec<MenuItem<AppState>> = recent
+        .iter()
+        .enumerate()
+        .map(|(index, path)| recent_item(index, path))
+        .collect();
+    if !items.is_empty() {
+        items.push(MenuItem::separator());
+    }
+    items.push(
+        MenuItem::new("Clear Menu", |state: &mut AppState, _| state.clear_recent())
+            .id("recent-clear")
+            .enabled(!recent.is_empty()),
+    );
+    MenuItem::submenu("Open Recent", items)
+        .id("file-recent")
+        .menu("File")
+}
+
+fn recent_item(index: usize, path: &Path) -> MenuItem<AppState> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let path = path.to_path_buf();
+    MenuItem::with_action(name.to_string_lossy(), move |state: &mut AppState, tx| {
+        state.request(Pending::OpenFile(path.clone()), tx);
+    })
+    .id(format!("recent-{index}"))
 }
 
 fn settings_item() -> MenuItem<AppState> {

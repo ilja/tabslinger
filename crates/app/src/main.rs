@@ -8,7 +8,9 @@ mod app_appearance;
 mod app_menu;
 mod app_settings;
 mod app_state;
+mod file_actions;
 mod key_routing;
+mod recent_songs;
 mod score_scenes;
 #[cfg(test)]
 mod selection_tests;
@@ -16,8 +18,10 @@ mod settings_dialog;
 #[cfg(test)]
 mod test_dir;
 mod theme_import;
+mod unsaved_prompt;
 mod window_shell_view;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rune::dirs::AppDirs;
@@ -28,6 +32,8 @@ use tabslinger_mcp::SocketServer;
 use crate::app_menu::app_menu_items;
 use crate::app_settings::AppSettings;
 use crate::app_state::{ALLOW_AGENT_EDITS_KEY, APP_ID, AppState};
+use crate::file_actions::{close_requested, files_opened, quit_requested};
+use crate::recent_songs::RecentSongs;
 use crate::score_scenes::SCENES;
 use crate::window_shell_view::app_view;
 
@@ -50,9 +56,11 @@ pub fn app_spec() -> AppSpec<AppState> {
     }
 }
 
-/// `AppSpec::poll`: keep the native chrome in step with the theme choice, then expire agent marks.
+/// `AppSpec::poll`: keep the native chrome in step with the theme and the song, then expire agent
+/// marks.
 fn poll(state: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     state.sync_color_scheme(tx);
+    state.sync_window_chrome(tx);
     agent_link::poll(state, t, tx)
 }
 
@@ -68,11 +76,24 @@ fn main() -> ExitCode {
     let prefs = Prefs::open(APP_ID);
     let allowed = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
     let theme = AppSettings::load(&prefs).theme;
-    let themes_dir = AppDirs::new(APP_ID).map(|dirs| dirs.data().join("themes"));
+    let data_dir = AppDirs::new(APP_ID).map(|dirs| dirs.data().to_path_buf());
+    let recent = RecentSongs::load(&prefs).existing();
+    let launch_file = launch_file(rune::extra_args());
     let app = App::new(app_spec())
-        .init(move || AppState::launch(prefs, themes_dir))
-        .standard_menus();
-    let app = app_menu_items(allowed, theme)
+        .init(move || {
+            let themes_dir = data_dir.as_ref().map(|dir| dir.join("themes"));
+            let mut state = AppState::launch(prefs, themes_dir);
+            state.files.recovery_dir = data_dir.map(|dir| dir.join("Recovered"));
+            if let Some(path) = launch_file {
+                state.open_path(path);
+            }
+            state
+        })
+        .standard_menus()
+        .on_close_request(close_requested)
+        .on_quit_request_with_reason(quit_requested)
+        .on_open_files(files_opened);
+    let app = app_menu_items(allowed, theme, &recent)
         .into_iter()
         .fold(app, App::menu_item);
     let handle = app.handle();
@@ -83,6 +104,12 @@ fn main() -> ExitCode {
         .flatten();
     app.run();
     ExitCode::SUCCESS
+}
+
+/// The song named on the command line, as an absolute path.
+fn launch_file(args: &[String]) -> Option<PathBuf> {
+    let named = args.iter().find(|arg| !arg.starts_with('-'))?;
+    std::path::absolute(named).ok()
 }
 
 /// Listen on the agent socket; errors leave the app running without agent access.
@@ -259,6 +286,14 @@ mod tests {
         rt.frame(0.0);
         press(&mut rt, text("3"));
         assert_eq!(rt.state.open.document().revision(), 0);
+    }
+
+    #[test]
+    fn the_launch_file_is_the_first_argument_that_is_not_a_flag() {
+        let args = ["-psn_0_1".to_owned(), "song.tabslinger".to_owned()];
+        let folder = std::env::current_dir().expect("a current folder");
+        assert_eq!(launch_file(&args), Some(folder.join("song.tabslinger")));
+        assert_eq!(launch_file(&args[..1]), None);
     }
 
     #[test]

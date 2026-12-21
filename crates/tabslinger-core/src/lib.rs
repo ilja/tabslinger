@@ -20,6 +20,7 @@ mod sample_song;
 mod song;
 mod time_signature;
 mod tuning;
+mod unsaved_guard;
 
 pub use address::Address;
 pub use command::{
@@ -55,3 +56,4 @@ pub use song::{
 };
 pub use time_signature::TimeSignature;
 pub use tuning::{Tuning, parse_pitch_name, pitch_name};
+pub use unsaved_guard::{Answer, Pending, Step, UnsavedGuard};

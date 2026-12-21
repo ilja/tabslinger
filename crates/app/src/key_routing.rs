@@ -8,8 +8,9 @@ use crate::app_state::AppState;
 /// `AppSpec::on_key`: editor keys are consumed, even when they do nothing, except while a
 /// text field has focus, and Escape without a selection.
 pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    // Dialog controls and text fields take the keys, not the song.
-    if state.settings_dialog.open || tx.text_focused() {
+    // A dialog or a text field takes the keys, not the song. The Edit menu's Undo and Redo
+    // arrive here as keys too.
+    if state.settings_dialog.open || state.files.blocks_keys() || tx.text_focused() {
         return false;
     }
     let Some(key) = tabslinger_ui::editor_key(event) else {
@@ -23,4 +24,55 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         tx.scroll_into_view_in("score-scroll", row);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{App, AppSpec, El, Env, Key, KeyEvent, Mods, TextEdit};
+    use rune_kit::{Kit, TextInput};
+    use tabslinger_core::EditorKey;
+
+    struct FieldWindow {
+        app: AppState,
+        field: TextEdit,
+    }
+
+    fn view(state: &FieldWindow, _: &mut rune::Cx<FieldWindow>) -> El {
+        TextInput::new(&state.field)
+            .on_edit(|state: &mut FieldWindow| &mut state.field)
+            .autofocus()
+            .build(&Kit::neutral(false))
+    }
+
+    #[test]
+    fn undo_in_a_text_field_leaves_the_song_alone() {
+        let mut app = AppState::blank();
+        let _ = app.press(EditorKey::Digit(3));
+        let spec = AppSpec::new(
+            "Field",
+            (400.0, 200.0),
+            move || unreachable!("the state is installed below"),
+            view,
+        );
+        let mut field = TextEdit::new("");
+        field.focused = true;
+        let spec = AppSpec {
+            on_key: Some(|state: &mut FieldWindow, event, tx| on_key(&mut state.app, event, tx)),
+            ..spec
+        };
+        let mut rt = App::new(spec)
+            .init(move || FieldWindow { app, field })
+            .headless_runtime((400.0, 200.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+
+        rt.key(KeyEvent {
+            key: Key::Command('z'),
+            mods: Mods::CMD,
+        });
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.app.open.document().revision(), 1);
+    }
 }

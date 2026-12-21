@@ -63,6 +63,18 @@ impl OpenDocument {
         self.path.as_deref()
     }
 
+    /// What the window and its questions call the song: its title, else its file name.
+    pub fn name(&self) -> String {
+        let title = self.document().song().title.trim();
+        if !title.is_empty() {
+            return title.to_owned();
+        }
+        self.path.as_deref().and_then(Path::file_stem).map_or_else(
+            || "Untitled".to_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        )
+    }
+
     /// Revision differs from the clean revision.
     pub fn is_dirty(&self) -> bool {
         self.document().revision() != self.clean_revision
@@ -96,6 +108,16 @@ mod tests {
     use crate::{
         Author, BeatPosition, Command, Fraction, NoteInput, NoteValue, WriteBeat, new_document_song,
     };
+
+    #[test]
+    fn the_name_is_the_title_else_the_file_else_untitled() {
+        let mut open = OpenDocument::new(new_document_song());
+        assert_eq!(open.name(), "Untitled");
+        open.mark_saved(PathBuf::from("/tmp/riff.tabslinger"));
+        assert_eq!(open.name(), "riff");
+        open.replace(crate::sample_song(), None);
+        assert_eq!(open.name(), "Night Signal");
+    }
 
     #[test]
     fn new_document_ids_dirty_state_and_save_tracking() {
