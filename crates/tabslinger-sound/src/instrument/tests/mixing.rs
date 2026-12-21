@@ -62,7 +62,7 @@ fn busy(seconds: f64) -> TrackEvents {
     track(events)
 }
 
-fn part(events: &TrackEvents, sound: AmpSound) -> MixTrack<'_> {
+pub(super) fn part(events: &TrackEvents, sound: AmpSound) -> MixTrack<'_> {
     MixTrack {
         events,
         sound,
@@ -74,7 +74,7 @@ fn part(events: &TrackEvents, sound: AmpSound) -> MixTrack<'_> {
 }
 
 /// Renders in blocks of the given sizes, over and over.
-fn render(mixer: &mut Mixer, len: usize, blocks: &[usize]) -> Vec<[f32; 2]> {
+pub(super) fn render(mixer: &mut Mixer, len: usize, blocks: &[usize]) -> Vec<[f32; 2]> {
     let mut out = vec![[0.0; 2]; len];
     let mut rest = out.as_mut_slice();
     for &block in blocks.iter().cycle() {
@@ -95,7 +95,7 @@ fn mono(frames: &[[f32; 2]]) -> Vec<f64> {
         .collect()
 }
 
-fn peak(frames: &[[f32; 2]]) -> f32 {
+pub(super) fn peak(frames: &[[f32; 2]]) -> f32 {
     frames
         .iter()
         .flatten()

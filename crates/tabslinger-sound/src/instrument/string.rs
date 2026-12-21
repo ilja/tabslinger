@@ -115,6 +115,9 @@ pub(super) struct GuitarString {
     period: f64,
     /// Where the pickup sits, as a share of the string.
     pickup: f64,
+    /// Where it sits from the next pick on: a voice that becomes another take moves it then,
+    /// so that a ringing note does not click.
+    pickup_to_be: f64,
     shaped: Option<Shaped>,
     /// Samples in a row the loops have been quiet.
     quiet: usize,
@@ -144,6 +147,7 @@ impl GuitarString {
             wound,
             period: 400.0,
             pickup,
+            pickup_to_be: pickup,
             shaped: None,
             quiet: 0,
             awake: false,
@@ -153,6 +157,14 @@ impl GuitarString {
                 rate.smoothing(v::BEND_GLIDE),
             ),
         }
+    }
+
+    pub fn pickup_to_be(&self) -> f64 {
+        self.pickup_to_be
+    }
+
+    pub fn move_pickup_at_next_pick(&mut self, pickup: f64) {
+        self.pickup_to_be = pickup;
     }
 
     pub fn apply(&mut self, kind: EventKind, variation: &Variation) {
@@ -176,6 +188,7 @@ impl GuitarString {
     fn pick(&mut self, pick: &Pick, variation: &Variation) {
         let velocity = pick.velocity * (1.0 + v::VELOCITY_SPREAD * variation.velocity);
         let mute = (pick.mute * (1.0 + v::MUTE_SPREAD * variation.mute)).min(v::DEEPEST_MUTE);
+        self.pickup = self.pickup_to_be;
         self.finger = Finger::at(pick.pitch);
         self.hands = Hands {
             held: true,

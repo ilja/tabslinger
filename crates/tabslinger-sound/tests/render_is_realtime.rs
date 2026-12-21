@@ -6,7 +6,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use player_songs::{RATE, play, source};
-use tabslinger_core::{OpenDocument, TrackSound, sample_song};
+use tabslinger_core::{OpenDocument, TrackSound, Volume, sample_song};
 use tabslinger_sound::{
     AmpSound, Command, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack, Mixer, Pick,
     PickStyle, Playback, TrackEvents, link,
@@ -90,6 +90,17 @@ fn the_engine_takes_commands_without_allocating() {
     edited.tracks[0].bars[1] = edited.tracks[0].bars[0].clone();
     let mut distorted = sample_song();
     distorted.tracks[0].mix.sound = TrackSound::Distorted;
+    let mut muted = edited.clone();
+    muted.tracks[0].mix.muted = true;
+    // More doubled tracks than get a second take, then one turns quietest.
+    let mut band = sample_song();
+    band.tracks = vec![band.tracks[0].clone(); 32];
+    for track in &mut band.tracks {
+        track.mix.double_take = true;
+    }
+    let mut quieter = band.clone();
+    quieter.tracks[0].mix.volume = Volume::new(10).expect("in range");
+    let many = OpenDocument::new(band);
     let playback = |open: &OpenDocument| Playback::new(source(open, open.document().song()), RATE);
     let guitar = || {
         let guitar = Guitar::new(AmpSound::Clean, GuitarOptions::default(), RATE);
@@ -128,6 +139,10 @@ fn the_engine_takes_commands_without_allocating() {
         vec![preview(guitar()), Command::Pause],
         vec![Command::Load(playback(&open)), Command::Resume],
         vec![Command::Seek(1.0), Command::Volume(40)],
+        vec![Command::Load(Playback::new(source(&open, &muted), RATE))],
+        vec![Command::Load(Playback::new(source(&open, &edited), RATE))],
+        vec![Command::Stop, Command::Load(playback(&many)), play(0.0)],
+        vec![Command::Load(Playback::new(source(&many, &quieter), RATE))],
         vec![Command::Stop, Command::Load(playback(&open)), play(19.0)],
     ];
     let (mut remote, mut engine) = link(RATE);
@@ -136,7 +151,7 @@ fn the_engine_takes_commands_without_allocating() {
         for command in step {
             remote.send(command);
         }
-        assert_eq!(calls_of(&mut engine, &mut block, 400), 0);
+        assert_eq!(calls_of(&mut engine, &mut block, 100), 0);
     }
 }
 

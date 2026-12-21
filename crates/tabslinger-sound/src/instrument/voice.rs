@@ -170,20 +170,50 @@ impl Voice {
     }
 
     /// Keeps the sounding strings and amp, and plays the events of `fresh` from output sample
-    /// `frame` on; `fresh` gets the old events. A string whose note the new events do not hold
-    /// there is let go. Never allocates.
+    /// `frame` on, as the take `fresh` is; `fresh` gets the old events. A string whose note the
+    /// new events do not hold there stops. Never allocates.
     pub fn take_events(&mut self, fresh: &mut Voice, frame: u64) {
         let clock = frame * self.rate.oversample;
         let next = fresh.cues.partition_point(|cue| cue.at < clock);
-        for string in 0..STRINGS {
-            let held = held_note(&self.cues[..self.next_cue], string);
-            if held.is_some() && held != held_note(&fresh.cues[..next], string) {
-                self.strings[string].apply(EventKind::Release, &Variation::default());
+        match self.skipped_from {
+            Some(from) => {
+                self.silence_changed(&fresh.cues[..next], from);
+                self.skipped_from = Some(next);
             }
+            None => self.release_changed(&fresh.cues[..next]),
         }
         std::mem::swap(&mut self.cues, &mut fresh.cues);
         self.next_cue = next;
         self.clock = clock;
+        self.options = fresh.options;
+        for (string, fresh) in self.strings.iter_mut().zip(&fresh.strings) {
+            string.move_pickup_at_next_pick(fresh.pickup_to_be());
+        }
+    }
+
+    /// Lets go of the strings whose note is not in `new`, which leads up to now.
+    fn release_changed(&mut self, new: &[Cue]) {
+        for (index, string) in self.strings.iter_mut().enumerate() {
+            let held = held_note(&self.cues[..self.next_cue], index);
+            if held.is_some() && held != held_note(new, index) {
+                string.apply(EventKind::Release, &Variation::default());
+            }
+        }
+    }
+
+    /// While skipped the strings stand as they were before cue `from`. Those the track has
+    /// played since, or holds another note in `new`, are no longer right; nothing hears them
+    /// stop.
+    fn silence_changed(&mut self, new: &[Cue], from: usize) {
+        let passed = self.cues.partition_point(|cue| cue.at < self.clock);
+        for (index, string) in self.strings.iter_mut().enumerate() {
+            let played = self.cues[..passed]
+                .last()
+                .is_some_and(|last| last.played[index] > from);
+            if played || held_note(&self.cues[..from], index) != held_note(new, index) {
+                string.clear();
+            }
+        }
     }
 
     /// Plays an event now, outside the track.
@@ -303,8 +333,13 @@ impl Voice {
 
 /// The note a string holds after `cues`: its pick and the pitch the hand has moved it to.
 fn held_note(cues: &[Cue], string: usize) -> Option<(f64, Option<Harmonic>, bool)> {
+    // Back from the last cue that played the string, not through the whole song.
+    let played = cues.last()?.played[string];
     let mut moved = None;
-    for cue in cues.iter().rev().filter(|cue| cue.string == string) {
+    for cue in cues[..played].iter().rev() {
+        if cue.string != string {
+            continue;
+        }
         match cue.kind {
             EventKind::Pick(pick) => {
                 return Some((moved.unwrap_or(pick.pitch), pick.harmonic, pick.dead));

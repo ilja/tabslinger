@@ -197,7 +197,7 @@ impl Engine {
             same_song
                 && next
                     .mixer
-                    .carries_all(&deck.mixer, &next.carried_from(deck))
+                    .is_seamless_after(&deck.mixer, &next.carried_from(deck))
         });
         let moving = self.state.is_running() && same_song;
         if !(silent || (moving && carries)) {

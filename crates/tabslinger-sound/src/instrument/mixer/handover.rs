@@ -9,13 +9,17 @@ use super::{Channel, MAX_TRACKS, Mixer};
 pub type Carried = [Option<usize>; MAX_TRACKS];
 
 impl Mixer {
-    /// True when every channel of `old` can go on sounding in this mix.
-    pub fn carries_all(&self, old: &Mixer, carried: &Carried) -> bool {
-        (0..old.channels.len()).all(|before| {
-            self.channels
-                .iter()
-                .zip(carried)
-                .any(|(channel, &from)| from == Some(before) && channel.fits(&old.channels[before]))
+    /// True when this mix can take over from `old` without a fade: every channel of `old` that
+    /// is heard goes on with the same amp and takes. A change of takes moves a take from one
+    /// side to both or back, which would click.
+    pub fn is_seamless_after(&self, old: &Mixer, carried: &Carried) -> bool {
+        old.channels.iter().enumerate().all(|(before, old)| {
+            old.gain.is_silent()
+                || self.channels.iter().zip(carried).any(|(channel, &from)| {
+                    from == Some(before)
+                        && channel.sound == old.sound
+                        && channel.takes.len() == old.takes.len()
+                })
         })
     }
 
@@ -27,12 +31,13 @@ impl Mixer {
         mem::swap(&mut self.transport, &mut old.transport);
         self.transport.set_frame(frame);
         for (channel, &from) in self.channels.iter_mut().zip(carried) {
-            let Some(before) = from.and_then(|from| old.channels.get_mut(from)) else {
-                channel.gain.set(0.0);
-                continue;
-            };
-            if channel.fits(before) {
-                channel.take_over(before, frame);
+            let before = from
+                .and_then(|from| old.channels.get_mut(from))
+                .filter(|before| before.sound == channel.sound);
+            match before {
+                Some(before) => channel.take_over(before, frame),
+                // It comes in from silence.
+                None => channel.gain.set(0.0),
             }
         }
         for channel in &mut self.channels {
@@ -47,11 +52,7 @@ impl Mixer {
 }
 
 impl Channel {
-    /// The same amp and number of takes, so the sound of one can go on in the other.
-    fn fits(&self, other: &Channel) -> bool {
-        self.sound == other.sound && self.takes.len() == other.takes.len()
-    }
-
+    /// Goes on from `old`'s sound. A take that only one of the two has starts or ends.
     fn take_over(&mut self, old: &mut Channel, frame: u64) {
         self.gain.set(old.gain.now());
         for (take, before) in self.takes.iter_mut().zip(&mut old.takes) {
