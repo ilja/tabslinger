@@ -1,6 +1,7 @@
 //! MCP bridge, socket transport and tool dispatch for the running TabSlinger app.
 
 mod args;
+mod arguments;
 mod batch;
 mod bridge;
 mod call_tool;

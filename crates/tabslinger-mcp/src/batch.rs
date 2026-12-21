@@ -6,6 +6,7 @@ use tabslinger_core::{
 };
 
 use crate::args::{BatchArgs, ReadStep};
+use crate::arguments::unknown_in_step;
 use crate::call_tool::{Effect, ToolReply, check_guard, parse};
 use crate::read_tools::bars_payload;
 use crate::replies::{
@@ -55,7 +56,23 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
                 None,
             );
         };
-        if tool_name == "get_bars" || tool_name == "validate" {
+        let is_read = tool_name == "get_bars" || tool_name == "validate";
+        let batchable =
+            tool(tool_name).filter(|definition| is_read || matches!(definition.run, Run::Edit(_)));
+        let unknown = batchable
+            .zip(step.as_object())
+            .and_then(|(definition, step)| unknown_in_step(definition, step));
+        if let Some(message) = unknown {
+            return batch_failure(
+                open,
+                "invalid_arguments",
+                &message,
+                Some(INVALID_ARGUMENTS_HINT),
+                step_number,
+                Some(tool_name),
+            );
+        }
+        if is_read {
             let read_step: ReadStep = match serde_json::from_value(step.clone()) {
                 Ok(read_step) => read_step,
                 Err(error) => {

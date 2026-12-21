@@ -276,7 +276,11 @@ fn an_agent_edit_keeps_the_lens_and_one_that_removes_the_note_closes_it() {
     let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "2");
-    let seen = agent(&mut rt, "get_bars", serde_json::json!({"from": 5, "to": 5}));
+    let seen = agent(
+        &mut rt,
+        "get_bars",
+        serde_json::json!({"first_bar": 5, "last_bar": 5}),
+    );
     let text = seen["text"].as_str().expect("bars as text");
     assert!(text.contains("pos 0 length 1/8 notes 5:7"), "{text}");
 

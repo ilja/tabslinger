@@ -109,7 +109,12 @@ impl Session {
         arguments
     }
 
-    fn edit(&mut self, tool: &str, arguments: Value) -> Value {
+    /// A single call of `tool`; a batch step given as `arguments` loses its tool name.
+    fn edit(&mut self, tool: &str, mut arguments: Value) -> Value {
+        arguments
+            .as_object_mut()
+            .expect("object arguments")
+            .remove("tool");
         let arguments = self.guarded(arguments);
         self.ok(tool, arguments)
     }

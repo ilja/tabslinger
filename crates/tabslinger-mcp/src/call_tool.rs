@@ -8,6 +8,7 @@ use tabslinger_core::{
 };
 
 use crate::args::{EditArgs, Guard, HistoryArgs, OpenArgs, SaveAsArgs};
+use crate::arguments::unknown_in_call;
 use crate::files;
 use crate::replies::{
     agent_edits_disabled, command_at, command_hint, conflict_hint, edit_success_map, error_map,
@@ -53,6 +54,9 @@ pub fn call_tool(
     };
     if definition.kind == ToolKind::Write && !allow_agent_edits {
         return agent_edits_disabled(open);
+    }
+    if let Some(message) = unknown_in_call(definition, &arguments) {
+        return invalid_arguments(open, &message);
     }
     match definition.run {
         Run::Call(call) => call(open, arguments),
@@ -640,6 +644,60 @@ pos 3/4 length 1/8 notes 2:8\n"
         assert_eq!(reply.result["truncated"], 0);
         let reply = call(&mut open, "validate", json!({"first_bar": 99}));
         assert!(reply.is_error);
+    }
+
+    #[test]
+    fn an_unknown_argument_is_refused_with_the_valid_ones() {
+        let mut open = OpenDocument::new(sample_song());
+        let reply = call(&mut open, "get_bars", json!({"from": 2, "to": 3}));
+        assert!(reply.is_error);
+        assert_eq!(reply.result["code"], "invalid_arguments");
+        assert_eq!(
+            reply.result["message"],
+            "get_bars has no argument from, to. Its arguments are document, first_bar, format, last_bar, track."
+        );
+
+        let reply = call(
+            &mut open,
+            "set_tempo",
+            json!({"document": "d1", "expected_revision": 0, "bpm": 90, "tempo": 90}),
+        );
+        assert_eq!(
+            reply.result["code"], "invalid_arguments",
+            "{}",
+            reply.result
+        );
+        assert_eq!(open.document().revision(), 0);
+    }
+
+    #[test]
+    fn an_unknown_argument_in_a_batch_step_rolls_the_batch_back() {
+        let mut open = OpenDocument::new(sample_song());
+        for (tool_name, bad) in [("set_tempo", "beats"), ("get_bars", "from")] {
+            let mut step = json!({"tool": tool_name});
+            step[bad] = json!(1);
+            if tool_name == "set_tempo" {
+                step["bpm"] = json!(90);
+            }
+            let reply = call(
+                &mut open,
+                "batch",
+                json!({"document": "d1", "expected_revision": 0,
+                    "steps": [{"tool": "set_tempo", "bpm": 80}, step]}),
+            );
+            assert_eq!(
+                reply.result["code"], "invalid_arguments",
+                "{}",
+                reply.result
+            );
+            assert_eq!(reply.result["failed_step"], 2);
+            let message = reply.result["message"].as_str().unwrap();
+            assert!(
+                message.starts_with(&format!("{tool_name} has no argument {bad}.")),
+                "{message}"
+            );
+        }
+        assert_eq!(open.document().revision(), 0);
     }
 
     #[test]
