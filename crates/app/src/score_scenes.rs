@@ -1,10 +1,10 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{
-    Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, EditorKey, Fraction, Fret,
-    LensKey, LensKind, Note, NoteInput, NotePosition, NoteValue, Pending, SetNote,
-    SetVoicesEnabled, Voice, WriteBeat, long_sample_song, sample_song, technique_song,
-    tuning_preset,
+    Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, EditorKey, Endings,
+    Fraction, Fret, LensKey, LensKind, Note, NoteInput, NotePosition, NoteValue, Pending,
+    PlayCount, SetEnding, SetNote, SetRepeat, SetVoicesEnabled, Voice, WriteBeat, long_sample_song,
+    sample_song, technique_song, tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -156,9 +156,31 @@ pub const SCENES: &[Scene] = &[
     }),
     ("bar-settings", |s| {
         dark_sample(s);
+        repeated_first_bar(s);
         s.show_bar_settings();
     }),
 ];
+
+/// Repeat signs and a first ending on the cursor's bar.
+fn repeated_first_bar(state: &mut AppState) {
+    let repeat = Command::SetRepeat(SetRepeat {
+        bar: 1,
+        start: Some(true),
+        end: Some(Some(true)),
+        count: PlayCount::new(3),
+    });
+    let ending = Command::SetEnding(SetEnding {
+        bar: 1,
+        last_bar: None,
+        numbers: Endings::new([1, 2]).expect("ending numbers"),
+    });
+    state
+        .open
+        .session_mut()
+        .edit_document(|document| document.apply_all(Author::User, "Repeat", &[repeat, ending]))
+        .expect("the sample takes a repeat");
+    state.refresh_score();
+}
 
 /// A long dark song in four sections with the cursor in the second.
 fn sectioned_song(bars: usize) -> AppState {

@@ -36,6 +36,16 @@ pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
             _ => {}
         }
     }
+    if event.mods.cmd && !event.mods.ctrl && !event.mods.alt {
+        let shift = event.mods.shift;
+        match event.key {
+            Key::Enter if shift => return Some(EditorKey::InsertBarBefore),
+            Key::Enter => return Some(EditorKey::InsertBarAfter),
+            Key::Delete | Key::Backspace if shift => return Some(EditorKey::DeleteBar),
+            Key::Delete | Key::Backspace => return Some(EditorKey::ClearBar),
+            _ => {}
+        }
+    }
     if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo {
         return None;
     }

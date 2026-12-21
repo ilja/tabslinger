@@ -2,6 +2,8 @@
 
 mod about;
 mod actions;
+#[cfg(test)]
+mod bar_tests;
 mod command_palette;
 #[cfg(test)]
 mod command_tests;

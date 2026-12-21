@@ -184,9 +184,57 @@ fn bar_dialog(state: &AppState, kit: &Kit, bar: u32, layer: &mut Vec<El>) {
             "Section name",
             input("Section name", &form.section, |f| &mut f.section),
         ));
+    let body = repeat_entries(body, form, kit);
     let title = format!("Bar Settings — Bar {bar}");
     mount(kit, &title, BAR_WIDTH, body, form, layer);
     layer.append(&mut menus);
+}
+
+/// The repeat signs and the ending of the bar.
+fn repeat_entries(mut body: El, form: &Form, kit: &Kit) -> El {
+    let start = sign_switch("Repeat start", form.repeat_start, kit, |f| {
+        &mut f.repeat_start
+    });
+    let end = sign_switch("Repeat end", form.repeat_end, kit, |f| &mut f.repeat_end);
+    body.push_child(
+        row()
+            .w_full()
+            .gap(SPACE_16)
+            .child(column().child(labelled(kit, "Repeat start", start)))
+            .child(column().child(labelled(kit, "Repeat end", end))),
+    );
+    if form.repeat_end {
+        body.push_child(entry(
+            kit,
+            "Times played",
+            input("Times played", &form.times, |f| &mut f.times),
+        ));
+    }
+    body.child(entry(
+        kit,
+        "Ending numbers",
+        input("Ending numbers", &form.ending, |f| &mut f.ending).placeholder("1, 2"),
+    ))
+    .child(entry(
+        kit,
+        "Ending's last bar",
+        input("Ending's last bar", &form.ending_last_bar, |f| {
+            &mut f.ending_last_bar
+        }),
+    ))
+}
+
+/// A switch of the form, named for tests and screen readers.
+fn sign_switch(label: &'static str, on: bool, kit: &Kit, lens: fn(&mut Form) -> &mut bool) -> El {
+    Switch::new(on)
+        .label(label)
+        .hide_label()
+        .on_toggle(move |state: &mut AppState| {
+            let value = lens(&mut state.song_dialogs.form);
+            *value = !*value;
+        })
+        .build(kit)
+        .key(label)
 }
 
 fn mount(kit: &Kit, title: &str, width: f32, body: El, form: &Form, layer: &mut Vec<El>) {

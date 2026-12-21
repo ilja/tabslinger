@@ -60,6 +60,7 @@ fn columns() -> [Vec<Block>; 4] {
             Block::of("File", &[Group::File]),
             Block::of("Edit", &[Group::History, Group::Edit]),
             Block::of("Song and track", &[Group::Song, Group::Track]),
+            Block::of("Bar", &[Group::Bar]),
             Block::of("View", &[Group::View, Group::Help]),
         ],
         vec![

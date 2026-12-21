@@ -25,6 +25,7 @@ pub enum Group {
     Edit,
     Song,
     Track,
+    Bar,
     Length,
     Rhythm,
     LeftHand,
@@ -44,6 +45,7 @@ impl Group {
             Self::History | Self::Edit => "Edit",
             Self::Song => "Song",
             Self::Track => "Track",
+            Self::Bar => "Bar",
             Self::Length => "Note length",
             Self::Rhythm => "Rhythm",
             Self::LeftHand => "Left hand",
@@ -65,6 +67,7 @@ impl Group {
             | Self::Edit
             | Self::Song
             | Self::Track
+            | Self::Bar
             | Self::Play
             | Self::View
             | Self::Help => (self.name(), None),
@@ -102,6 +105,8 @@ pub enum Rule {
     SeveralTracks,
     RoomForTrack,
     VoicesOn,
+    /// The song has a bar to spare.
+    SeveralBars,
 }
 
 /// What the rules about tracks and voices look at.
@@ -110,6 +115,7 @@ pub struct SongPlace {
     /// The current track, from 0, and how many there are.
     pub track: usize,
     pub tracks: usize,
+    pub bars: usize,
     pub voices_enabled: bool,
 }
 
@@ -133,6 +139,7 @@ impl Rule {
                 "The song has as many tracks as it can",
             ),
             Self::VoicesOn => (place.voices_enabled, "Enable Multiple Voices first"),
+            Self::SeveralBars => (place.bars > 1, "A song keeps at least one bar"),
             Self::Always | Self::Technique | Self::Halve | Self::Double | Self::OnBeat => {
                 return None;
             }
@@ -196,6 +203,7 @@ impl AppState {
         SongPlace {
             track: session.cursor().track,
             tracks: song.tracks.len(),
+            bars: song.bars.len(),
             voices_enabled: song.voices_enabled,
         }
     }

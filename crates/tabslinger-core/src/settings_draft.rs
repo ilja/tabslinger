@@ -9,6 +9,10 @@ use crate::{
     Tuning, Volume, parse_pitch_name,
 };
 
+mod repeat;
+
+pub use repeat::RepeatDraft;
+
 /// An entry that is not a value; the text says what to type.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum InvalidEntry {
@@ -22,6 +26,12 @@ pub enum InvalidEntry {
     Capo,
     #[error("Volume is a number from 0 to 100.")]
     Volume,
+    #[error("A repeat is played 2 to 16 times.")]
+    Times,
+    #[error("Ending numbers are from 1 to 8, such as 1, 2.")]
+    Ending,
+    #[error("The ending's last bar is this bar or a later one.")]
+    EndingLastBar,
 }
 
 /// A time signature picked from a list, or typed.
@@ -231,6 +241,7 @@ impl SongDraft {
 pub struct BarDraft {
     pub values: BarValues,
     pub section: String,
+    pub repeats: RepeatDraft,
 }
 
 impl BarDraft {
@@ -239,6 +250,7 @@ impl BarDraft {
         Self {
             values: BarValues::of(song, index),
             section: song.bars[index].section.clone().unwrap_or_default(),
+            repeats: RepeatDraft::of(song, index),
         }
     }
 
@@ -252,6 +264,7 @@ impl BarDraft {
                 name: (!name.is_empty()).then(|| name.to_string()),
             }));
         }
+        commands.extend(self.repeats.commands(&before.repeats, bar)?);
         Ok(commands)
     }
 }
@@ -315,6 +328,7 @@ fn parse_capo(text: &str) -> Result<u8, InvalidEntry> {
 mod tests {
     use super::*;
     use crate::{BeatPosition, Fraction, Mode, new_document_song, sample_song, tuning_preset};
+    use crate::{Endings, PlayCount, SetEnding, SetRepeat};
 
     fn typed_strings(names: [&str; 6]) -> TuningDraft {
         TuningDraft::Typed(names.map(String::from))
@@ -508,5 +522,109 @@ mod tests {
         );
         draft.volume = "101".into();
         assert_eq!(draft.commands(&before), Err(InvalidEntry::Volume));
+    }
+
+    #[test]
+    fn repeats_and_endings_go_into_their_commands() {
+        let before = BarDraft::of(&sample_song(), 2);
+        let mut draft = before.clone();
+        draft.repeats.start = true;
+        draft.repeats.end = true;
+        draft.repeats.times = "3".into();
+        draft.repeats.ending = "1, 2".into();
+        draft.repeats.ending_last_bar = "4".into();
+        assert_eq!(
+            draft.commands(&before, 3).unwrap(),
+            [
+                Command::SetRepeat(SetRepeat {
+                    bar: 3,
+                    start: Some(true),
+                    end: Some(Some(true)),
+                    count: PlayCount::new(3),
+                }),
+                Command::SetEnding(SetEnding {
+                    bar: 3,
+                    last_bar: Some(4),
+                    numbers: Endings::new([1, 2]).unwrap(),
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shorter_or_removed_ending_clears_the_bars_it_leaves() {
+        let mut song = sample_song();
+        for bar in &mut song.bars[2..5] {
+            bar.ending = Endings::new([1]).unwrap();
+        }
+        song.bars[2].repeat_end = PlayCount::new(4);
+        let before = BarDraft::of(&song, 2);
+        assert_eq!(
+            (
+                before.repeats.ending.as_str(),
+                before.repeats.ending_last_bar.as_str()
+            ),
+            ("1", "5")
+        );
+        assert_eq!(before.repeats.times, "4");
+
+        let mut draft = before.clone();
+        draft.repeats.ending_last_bar = "3".into();
+        draft.repeats.end = false;
+        assert_eq!(
+            draft.commands(&before, 3).unwrap(),
+            [
+                Command::SetRepeat(SetRepeat {
+                    bar: 3,
+                    start: None,
+                    end: Some(Some(false)),
+                    count: None,
+                }),
+                Command::SetEnding(SetEnding {
+                    bar: 4,
+                    last_bar: Some(5),
+                    numbers: Endings::default(),
+                }),
+            ]
+        );
+
+        let mut draft = before.clone();
+        draft.repeats.ending = " ".into();
+        assert_eq!(
+            draft.commands(&before, 3).unwrap(),
+            [Command::SetEnding(SetEnding {
+                bar: 3,
+                last_bar: Some(5),
+                numbers: Endings::default(),
+            })]
+        );
+    }
+
+    #[test]
+    fn repeat_and_ending_entries_that_are_no_value_are_refused() {
+        let before = BarDraft::of(&sample_song(), 2);
+        let refused = |change: fn(&mut BarDraft)| {
+            let mut draft = before.clone();
+            change(&mut draft);
+            draft.commands(&before, 3).unwrap_err()
+        };
+        assert_eq!(
+            refused(|d| {
+                d.repeats.end = true;
+                d.repeats.times = "17".into();
+            }),
+            InvalidEntry::Times
+        );
+        assert_eq!(
+            refused(|d| d.repeats.ending = "9".into()),
+            InvalidEntry::Ending
+        );
+        assert_eq!(
+            refused(|d| {
+                d.repeats.ending = "1".into();
+                d.repeats.ending_last_bar = "2".into();
+            }),
+            InvalidEntry::EndingLastBar
+        );
     }
 }

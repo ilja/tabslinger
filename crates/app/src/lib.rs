@@ -124,6 +124,7 @@ pub fn run() -> ExitCode {
         place: SongPlace {
             track: 0,
             tracks: 1,
+            bars: 1,
             voices_enabled: false,
         },
         looping: settings.looping,

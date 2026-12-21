@@ -10,8 +10,8 @@ use rune::TextEdit;
 use rune_kit::SelectState;
 use tabslinger_core::{
     Author, BarDraft, BarId, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key,
-    MeterDraft, Song, SongDraft, TimeSignature, TrackId, TrackSound, TuningDraft, TuningPreset,
-    pitch_name, unfit_message,
+    MeterDraft, RepeatDraft, Song, SongDraft, TimeSignature, TrackId, TrackSound, TuningDraft,
+    TuningPreset, pitch_name, unfit_message,
 };
 
 use crate::app_state::AppState;
@@ -58,6 +58,11 @@ struct Form {
     numerator: TextEdit,
     denominator: TextEdit,
     section: TextEdit,
+    repeat_start: bool,
+    repeat_end: bool,
+    times: TextEdit,
+    ending: TextEdit,
+    ending_last_bar: TextEdit,
     track_name: TextEdit,
     instrument: TextEdit,
     /// None while the tuning is typed.
@@ -173,7 +178,38 @@ impl Form {
         BarDraft {
             values: self.bar_values(),
             section: self.section.text.clone(),
+            repeats: RepeatDraft {
+                start: self.repeat_start,
+                end: self.repeat_end,
+                times: self.times.text.clone(),
+                ending: self.ending.text.clone(),
+                ending_last_bar: self.ending_last_bar.text.clone(),
+            },
         }
+    }
+
+    fn set_repeats(&mut self, repeats: &RepeatDraft) {
+        self.repeat_start = repeats.start;
+        self.repeat_end = repeats.end;
+        self.times = TextEdit::new(&repeats.times);
+        self.ending = TextEdit::new(&repeats.ending);
+        self.ending_last_bar = TextEdit::new(&repeats.ending_last_bar);
+    }
+
+    /// Keep the dialog's bar numbers on their bars when its bar moved to `bar`.
+    fn move_to_bar(&mut self, bar: u32) {
+        let mut typed = self.bar_draft().repeats;
+        let Some((_, Opened::Bar { draft, bar: at, .. })) = &mut self.opened else {
+            return;
+        };
+        let by = i64::from(bar) - i64::from(*at);
+        *at = bar;
+        if by == 0 {
+            return;
+        }
+        draft.repeats.move_bars(by);
+        typed.move_bars(by);
+        self.ending_last_bar = TextEdit::new(typed.ending_last_bar);
     }
 
     /// The commands for what the user changed, with the undo step's label.
@@ -246,6 +282,7 @@ impl AppState {
             ..Form::default()
         };
         form.set_bar_values(&draft.values);
+        form.set_repeats(&draft.repeats);
         form.opened = Some((self.open.id(), Opened::Bar { draft, bar, id }));
         self.song_dialogs.form = form;
     }
@@ -270,14 +307,20 @@ impl AppState {
                 .repoint_track(document.song(), index, id);
             return;
         }
+        let mut moved_to = None;
         let found = match opened {
             Opened::Song(draft, id) | Opened::Track(draft, id) => {
                 document.track_index(*id).map(|index| draft.track = index)
             }
-            Opened::Bar { bar, id, .. } => document
-                .bar_index(*id)
-                .map(|index| *bar = bar_number(index)),
+            Opened::Bar { id, .. } => {
+                let index = document.bar_index(*id);
+                moved_to = index.map(bar_number);
+                index.map(|_| ())
+            }
         };
+        if let Some(bar) = moved_to {
+            self.song_dialogs.form.move_to_bar(bar);
+        }
         if found.is_none() {
             self.close_song_dialog();
             self.report_until_a_key("The settings closed: what they were for is gone.".into());

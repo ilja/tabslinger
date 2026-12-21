@@ -30,7 +30,11 @@ impl EditorSession {
             .map_or(self.value, |beat| value_of(beat, self.value))
     }
 
-    fn apply_edit(&mut self, label: &str, command: &Command) -> Result<KeyEffect, EditError> {
+    pub(super) fn apply_edit(
+        &mut self,
+        label: &str,
+        command: &Command,
+    ) -> Result<KeyEffect, EditError> {
         let outcome = self.document.apply(Author::User, label, command)?;
         self.normalize_cursor();
         Ok(KeyEffect::Edited(outcome))

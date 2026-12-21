@@ -12,11 +12,13 @@ use crate::app_state::AppState;
 use crate::shell::Popup;
 
 /// The custom menus in the order the menu bar lists them.
-const MENUS: [&str; 8] = [
-    "File", "Edit", "Song", "Track", "Note", "Play", "View", "Help",
+const MENUS: [&str; 9] = [
+    "File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help",
 ];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 8] = [
+const AFTER_SEPARATOR: [&str; 10] = [
+    "insert-time",
+    "bar-settings",
     "file-save",
     "export-audio",
     "previous-track",

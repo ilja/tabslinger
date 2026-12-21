@@ -1,9 +1,9 @@
 //! Both dialogs through a headless window.
 
-use rune::{App, AppSpec, Env, Key, KeyEvent, Runtime};
+use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use tabslinger_core::{
-    Author, Command, Cursor, Document, EditorKey, KeepOnRetune, SetSongInfo, SetTempo, TrackSound,
-    sample_song,
+    Author, Command, Cursor, Document, EditorKey, InsertBars, KeepOnRetune, SetSongInfo, SetTempo,
+    TrackSound, sample_song,
 };
 
 use crate::app_state::AppState;
@@ -325,4 +325,58 @@ fn sound_and_double_take_clicked_in_the_dialog_reach_the_track() {
     let mix = rt.state.open.document().song().tracks[0].mix;
     assert_eq!((mix.sound, mix.double_take), (TrackSound::Distorted, true));
     assert_eq!(history(&rt.state), ["Song settings"]);
+}
+
+fn open_bar_settings(rt: &mut Runtime<AppState>) {
+    rt.update(|state, _| state.show_bar_settings());
+    settle(rt);
+}
+
+/// Replace what the field labelled `field` holds.
+fn retype(rt: &mut Runtime<AppState>, field: &str, text: &str) {
+    click(rt, field);
+    rt.key(KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods::CMD,
+    });
+    type_text(rt, text);
+}
+
+#[test]
+fn repeats_and_endings_set_in_bar_settings_are_one_undo_step() {
+    let mut rt = runtime();
+    open_bar_settings(&mut rt);
+    click(&mut rt, "Repeat start");
+    click(&mut rt, "Repeat end");
+    retype(&mut rt, "Times played", "3");
+    retype(&mut rt, "Ending numbers", "1, 2");
+    retype(&mut rt, "Ending's last bar", "2");
+    press(&mut rt, Key::Enter);
+
+    assert!(!rt.state.song_dialogs.is_open());
+    assert_eq!(history(&rt.state), ["Bar settings"]);
+    let bars = &rt.state.open.document().song().bars;
+    assert!(bars[0].repeat_start);
+    assert_eq!(bars[0].repeat_end.map(|count| count.get()), Some(3));
+    for bar in &bars[..2] {
+        assert_eq!(bar.ending.numbers().collect::<Vec<_>>(), [1, 2]);
+    }
+    assert!(bars[2].ending.is_empty());
+}
+
+#[test]
+fn the_ending_stays_with_its_bar_when_an_agent_inserts_one_before() {
+    let mut rt = runtime();
+    open_bar_settings(&mut rt);
+    retype(&mut rt, "Ending numbers", "1");
+    rt.update(|state, _| {
+        agent_edit(state, &Command::InsertBars(InsertBars { bar: 1, count: 1 }));
+        state.follow_song_dialog();
+    });
+    settle(&mut rt);
+    press(&mut rt, Key::Enter);
+
+    let bars = &rt.state.open.document().song().bars;
+    assert!(bars[0].ending.is_empty());
+    assert_eq!(bars[1].ending.numbers().collect::<Vec<_>>(), [1]);
 }

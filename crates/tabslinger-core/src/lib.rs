@@ -95,7 +95,8 @@ pub use readout::{CursorReadout, counter_at, cursor_readout, song_summary, tunin
 pub(crate) use sample_song::plain_sample_song;
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
 pub use settings_draft::{
-    BarDraft, BarValues, InvalidEntry, MeterDraft, SongDraft, TuningDraft, note_midi, unfit_message,
+    BarDraft, BarValues, InvalidEntry, MeterDraft, RepeatDraft, SongDraft, TuningDraft, note_midi,
+    unfit_message,
 };
 pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,

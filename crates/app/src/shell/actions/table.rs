@@ -189,15 +189,6 @@ pub const ACTIONS: &[Action] = &[
         ),
         "mod+shift+,",
     ),
-    call(
-        "bar-settings",
-        "Bar Settings…",
-        Group::Song,
-        "",
-        |s, _| {
-            s.show_bar_settings();
-        },
-    ),
     when(
         call(
             "add-track",
@@ -304,6 +295,66 @@ pub const ACTIONS: &[Action] = &[
         "",
         AppState::toggle_voices,
     ),
+    shortcut(
+        key(
+            "insert-bar-before",
+            "Insert Bar Before",
+            Group::Bar,
+            "⇧⌘↩",
+            EditorKey::InsertBarBefore,
+        ),
+        "mod+shift+enter",
+    ),
+    shortcut(
+        key(
+            "insert-bar-after",
+            "Insert Bar After",
+            Group::Bar,
+            "⌘↩",
+            EditorKey::InsertBarAfter,
+        ),
+        "mod+enter",
+    ),
+    shortcut(
+        when(
+            key(
+                "delete-bar",
+                "Delete Bar",
+                Group::Bar,
+                "⇧⌘⌫",
+                EditorKey::DeleteBar,
+            ),
+            Rule::SeveralBars,
+        ),
+        "mod+shift+backspace",
+    ),
+    shortcut(
+        key(
+            "clear-bar",
+            "Clear Bar",
+            Group::Bar,
+            "⌘⌫",
+            EditorKey::ClearBar,
+        ),
+        "mod+backspace",
+    ),
+    key(
+        "insert-time",
+        "Insert Time",
+        Group::Bar,
+        "",
+        EditorKey::InsertTime,
+    ),
+    key(
+        "delete-time",
+        "Delete Time",
+        Group::Bar,
+        "",
+        EditorKey::DeleteTime,
+    ),
+    call("bar-settings", "Bar Settings…", Group::Bar, "", |s, _| {
+        s.show_bar_settings();
+    }),
     length("length-1", "Whole note", "⌃1", "ctrl+1", 1),
     length("length-2", "Half note", "⌃2", "ctrl+2", 2),
     length("length-3", "Quarter note", "⌃3", "ctrl+3", 3),

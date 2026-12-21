@@ -21,6 +21,7 @@ fn pressed(cap: &str) -> KeyEvent {
     }
     let key = match name {
         "⌫" => Key::Backspace,
+        "↩" => Key::Enter,
         "↑" => Key::Up,
         "↓" => Key::Down,
         "Space" => Key::Text(" ".into()),
@@ -87,6 +88,7 @@ fn menu_state() -> MenuState {
         place: SongPlace {
             track: 0,
             tracks: 1,
+            bars: 4,
             voices_enabled: false,
         },
     }
@@ -129,6 +131,7 @@ fn track_items_dim_at_the_ends_and_voices_until_enabled() {
         place: SongPlace {
             track: 1,
             tracks: 3,
+            bars: 4,
             voices_enabled: true,
         },
         ..menu_state()

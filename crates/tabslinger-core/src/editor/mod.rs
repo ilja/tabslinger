@@ -1,5 +1,6 @@
 //! The keyboard cursor, editor keys and the editing session that maps keys to commands.
 
+mod bars;
 mod digits;
 mod edits;
 mod listening;
@@ -37,6 +38,15 @@ pub enum EditorKey {
     Double,
     /// `.`: cycle 0, 1, 2 dots.
     Dot,
+    /// Cmd+Shift+Return and Cmd+Return.
+    InsertBarBefore,
+    InsertBarAfter,
+    /// Cmd+Shift+Delete and Cmd+Delete, on every bar the selection touches.
+    DeleteBar,
+    ClearBar,
+    /// Make room in, or take time out of, the cursor's bar.
+    InsertTime,
+    DeleteTime,
     /// `T`.
     Tie,
     /// `R`.
@@ -292,6 +302,12 @@ impl EditorSession {
             EditorKey::Rest => self.press_rest(),
             EditorKey::Delete => self.press_delete(),
             EditorKey::Pad => self.press_pad(),
+            EditorKey::InsertBarBefore => self.insert_bar_before(),
+            EditorKey::InsertBarAfter => self.insert_bar_after(),
+            EditorKey::DeleteBar => self.delete_bar(),
+            EditorKey::ClearBar => self.clear_bar(),
+            EditorKey::InsertTime => self.insert_time(),
+            EditorKey::DeleteTime => self.delete_time(),
             EditorKey::Toggle(toggle) => self.press_toggle(toggle),
             EditorKey::Lens(lens) => Ok(self.open_lens(lens)),
             EditorKey::StringChord(_) => Ok(KeyEffect::Nothing),
@@ -394,7 +410,7 @@ impl EditorSession {
             self.normalize_cursor();
             Ok(KeyEffect::Cursor)
         } else {
-            Ok(KeyEffect::Nothing)
+            self.append_bar()
         }
     }
 
@@ -445,6 +461,8 @@ impl EditorSession {
     }
 }
 
+#[cfg(test)]
+mod bar_tests;
 #[cfg(test)]
 mod track_tests;
 
