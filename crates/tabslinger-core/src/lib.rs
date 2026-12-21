@@ -30,7 +30,9 @@ mod tuplets;
 mod unsaved_guard;
 
 pub use address::Address;
-pub use beat_marks::BeatMarks;
+pub use beat_marks::{
+    BeatMarks, GraceLength, GraceNote, GraceTransition, Rasgueado, StringNumber, Strum, Tremolo,
+};
 pub use command::{
     ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
     InsertBars, InsertTime, KeepOnRetune, MakeTuplet, RangeEnd, RemoveTuplet, SetDuration, SetKey,

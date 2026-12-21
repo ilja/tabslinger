@@ -1,15 +1,113 @@
 //! What a whole beat carries, beside its notes.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::WhammyCurve;
+use crate::bounded::bounded_u8;
+use crate::{Fret, WhammyCurve};
+
+bounded_u8!(
+    /// A string: 1 (highest) to 6.
+    StringNumber,
+    1,
+    6
+);
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum GraceLength {
+    #[serde(rename = "1/16")]
+    Sixteenth,
+    #[default]
+    #[serde(rename = "1/32")]
+    ThirtySecond,
+    #[serde(rename = "1/64")]
+    SixtyFourth,
+}
+
+/// How a grace note leads to the next one, or to the beat's note.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GraceTransition {
+    Legato,
+    Slide,
+    Bend,
+}
+
+/// A short note played just before a beat, or right on it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GraceNote {
+    pub string: StringNumber,
+    /// 0 to 24, or "x".
+    pub fret: Fret,
+    /// Default 1/32.
+    #[serde(default)]
+    pub length: GraceLength,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<GraceTransition>,
+}
+
+/// Tremolo picking speed: one to three strokes through the stem.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum Tremolo {
+    #[serde(rename = "1/8")]
+    Eighth,
+    #[serde(rename = "1/16")]
+    Sixteenth,
+    #[default]
+    #[serde(rename = "1/32")]
+    ThirtySecond,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Strum {
+    Down,
+    Up,
+}
+
+/// A rasgueado finger pattern, with its rhythm where two exist.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Rasgueado {
+    Ii,
+    Mi,
+    MiiTriplet,
+    MiiAnapaest,
+    PmpTriplet,
+    PmpAnapaest,
+    PeiTriplet,
+    PeiAnapaest,
+    PaiTriplet,
+    PaiAnapaest,
+    AmiTriplet,
+    AmiAnapaest,
+    Ppp,
+    Amii,
+    Amip,
+    Eami,
+    Eamii,
+    Peami,
+}
 
 /// The marks of one beat; the default has none.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BeatMarks {
+    /// Chained grace notes in playing order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grace: Vec<GraceNote>,
+    /// The grace notes take time from this beat instead of the one before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub grace_on_beat: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub whammy: Option<WhammyCurve>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tremolo: Option<Tremolo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strum: Option<Strum>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rasgueado: Option<Rasgueado>,
 }
 
 impl BeatMarks {
@@ -20,6 +118,6 @@ impl BeatMarks {
 
     /// What a beat keeps when it becomes a rest: a rest plays nothing.
     pub(crate) fn without_playing(self) -> Self {
-        Self { whammy: None }
+        Self::default()
     }
 }

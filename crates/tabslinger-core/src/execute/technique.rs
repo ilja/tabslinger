@@ -1,7 +1,7 @@
 //! set_technique and clear_technique on notes.
 
 use super::range::{range_beats, target};
-use super::{Applied, validate_string};
+use super::{Applied, validate_fret, validate_string};
 use crate::{
     Bar, Beat, BeatContent, BeatMarks, BeatPosition, ClearTechnique, CommandError, Fret, Note,
     NoteMarks, RangeEnd, SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
@@ -27,6 +27,11 @@ pub(super) fn execute_set_technique(
     song: &mut Song,
     command: &SetTechnique,
 ) -> Result<Applied, CommandError> {
+    if let Technique::Grace { notes, .. } = &command.technique {
+        for note in notes {
+            validate_fret(note.fret)?;
+        }
+    }
     let change = Change::Set(&command.technique);
     apply(song, command.at, command.string, command.to, change)
 }
@@ -133,14 +138,30 @@ fn change_beat(beat: &mut Beat, change: Change) {
 }
 
 fn set_beat_mark(marks: &mut BeatMarks, technique: &Technique) {
-    if let Technique::Whammy { points } = technique {
-        marks.whammy = Some(*points);
+    match technique {
+        Technique::Whammy { points } => marks.whammy = Some(*points),
+        Technique::Grace { notes, on_beat } => {
+            marks.grace.clone_from(notes);
+            marks.grace_on_beat = *on_beat && !notes.is_empty();
+        }
+        Technique::TremoloPicking { speed } => marks.tremolo = Some(*speed),
+        Technique::Strum { direction } => marks.strum = Some(*direction),
+        Technique::Rasgueado { pattern } => marks.rasgueado = Some(*pattern),
+        _ => {}
     }
 }
 
 fn clear_beat_mark(marks: &mut BeatMarks, kind: TechniqueKind) {
-    if kind == TechniqueKind::Whammy {
-        marks.whammy = None;
+    match kind {
+        TechniqueKind::Whammy => marks.whammy = None,
+        TechniqueKind::Grace => {
+            marks.grace.clear();
+            marks.grace_on_beat = false;
+        }
+        TechniqueKind::TremoloPicking => marks.tremolo = None,
+        TechniqueKind::Strum => marks.strum = None,
+        TechniqueKind::Rasgueado => marks.rasgueado = None,
+        _ => {}
     }
 }
 
@@ -203,7 +224,12 @@ fn set_mark(marks: &mut NoteMarks, technique: &Technique) {
         Technique::Trill { fret, speed } => marks.trill = Some(crate::Trill { fret, speed }),
         Technique::Harmonic(harmonic) => marks.harmonic = Some(harmonic),
         Technique::Bend { points } => marks.bend = Some(points),
-        Technique::Whammy { .. } => {}
+        // The beat techniques leave the notes alone.
+        Technique::Whammy { .. }
+        | Technique::Grace { .. }
+        | Technique::TremoloPicking { .. }
+        | Technique::Strum { .. }
+        | Technique::Rasgueado { .. } => {}
         Technique::LeftFinger { finger } => marks.left_finger = Some(finger),
         Technique::RightFinger { finger } => marks.right_finger = Some(finger),
     }
@@ -224,7 +250,11 @@ fn clear_mark(marks: &mut NoteMarks, kind: TechniqueKind) {
         TechniqueKind::Trill => marks.trill = None,
         TechniqueKind::Harmonic => marks.harmonic = None,
         TechniqueKind::Bend => marks.bend = None,
-        TechniqueKind::Whammy => {}
+        TechniqueKind::Whammy
+        | TechniqueKind::Grace
+        | TechniqueKind::TremoloPicking
+        | TechniqueKind::Strum
+        | TechniqueKind::Rasgueado => {}
         TechniqueKind::LeftFinger => marks.left_finger = None,
         TechniqueKind::RightFinger => marks.right_finger = None,
     }

@@ -375,3 +375,84 @@ fn a_muted_note_takes_no_bend() {
     let bend = json!({"type": "bend", "points": points(&[(0, 0), (12, 4)])});
     assert_eq!(code(&mut song, set(5, "3/8", 5, bend)), "muted_note");
 }
+
+fn set_beat(bar: u32, pos: &str, technique: Value) -> Value {
+    json!({"tool": "set_technique", "bar": bar, "pos": pos, "technique": technique})
+}
+
+#[test]
+fn beat_techniques_print_after_the_notes_and_clear_again() {
+    let cases = [
+        (
+            json!({"type": "grace", "notes": [
+                {"string": 5, "fret": 7, "transition": "legato"},
+                {"string": 5, "fret": "x", "length": "1/16"}
+            ]}),
+            "grace",
+            "grace 5:7 1/32 legato, 5:x 1/16",
+        ),
+        (
+            json!({"type": "grace", "on_beat": true, "notes": [{"string": 1, "fret": 3}]}),
+            "grace",
+            "grace 1:3 1/32 on-beat",
+        ),
+        (
+            json!({"type": "tremolo_picking"}),
+            "tremolo_picking",
+            "trem 1/32",
+        ),
+        (
+            json!({"type": "strum", "direction": "up"}),
+            "strum",
+            "strum up",
+        ),
+        (
+            json!({"type": "rasgueado", "pattern": "ami_triplet"}),
+            "rasgueado",
+            "rasg ami_triplet",
+        ),
+    ];
+    for (technique, kind, mark) in cases {
+        let mut song = sample_song();
+        ok(&mut song, set_beat(1, "0", technique));
+        assert_eq!(
+            text(&song, 1, 0),
+            format!("length 1/8 notes 5:9 beat{{{mark}}}")
+        );
+        assert_eq!(
+            crate::decode_song(&crate::encode_song(&song)),
+            Ok(song.clone())
+        );
+        ok(
+            &mut song,
+            json!({"tool": "clear_technique", "bar": 1, "pos": "0", "type": kind}),
+        );
+        assert_eq!(song, sample_song(), "{kind}");
+    }
+}
+
+#[test]
+fn a_strum_covers_a_range_and_a_grace_note_is_checked() {
+    let mut song = sample_song();
+    ok(
+        &mut song,
+        json!({"tool": "set_technique", "bar": 2, "pos": "0", "to": {"bar": 2, "pos": "1/2"},
+            "technique": {"type": "strum", "direction": "down"}}),
+    );
+    assert_eq!(text(&song, 2, 1), "length 1/8 notes 3:7 beat{strum down}");
+    assert_eq!(text(&song, 2, 3), "length 1/4 notes 2:8");
+    let fret = set_beat(
+        1,
+        "0",
+        json!({"type": "grace", "notes": [{"string": 1, "fret": 25}]}),
+    );
+    assert_eq!(code(&mut song, fret), "invalid_fret");
+    let string = set_beat(
+        1,
+        "0",
+        json!({"type": "grace", "notes": [{"string": 7, "fret": 1}]}),
+    );
+    assert!(serde_json::from_value::<Command>(string).is_err());
+    let file = crate::encode_song(&song).replacen("\"down\"", "\"sideways\"", 1);
+    assert!(crate::decode_song(&file).is_err());
+}

@@ -4,8 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Accent, Attack, BeatPosition, BendCurve, Fraction, FretNumber, Harmonic, LeftFinger,
-    RightFinger, SlideIn, SlideOut, TrillSpeed, Vibrato, WhammyCurve,
+    Accent, Attack, BeatPosition, BendCurve, Fraction, FretNumber, GraceNote, Harmonic, LeftFinger,
+    Rasgueado, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato, WhammyCurve,
 };
 
 /// One technique and its settings.
@@ -48,6 +48,25 @@ pub enum Technique {
     Whammy {
         points: WhammyCurve,
     },
+    /// The whole beat: chained grace notes, in playing order. No string.
+    Grace {
+        notes: Vec<GraceNote>,
+        #[serde(default)]
+        on_beat: bool,
+    },
+    /// The whole beat: no string.
+    TremoloPicking {
+        #[serde(default)]
+        speed: Tremolo,
+    },
+    /// The whole beat: no string.
+    Strum {
+        direction: Strum,
+    },
+    /// The whole beat: no string.
+    Rasgueado {
+        pattern: Rasgueado,
+    },
     LeftFinger {
         finger: LeftFinger,
     },
@@ -74,6 +93,10 @@ pub enum TechniqueKind {
     Harmonic,
     Bend,
     Whammy,
+    Grace,
+    TremoloPicking,
+    Strum,
+    Rasgueado,
     LeftFinger,
     RightFinger,
 }
@@ -81,7 +104,14 @@ pub enum TechniqueKind {
 impl TechniqueKind {
     /// True for the techniques of a whole beat, which take no string.
     pub fn is_beat(self) -> bool {
-        matches!(self, TechniqueKind::Whammy)
+        matches!(
+            self,
+            TechniqueKind::Whammy
+                | TechniqueKind::Grace
+                | TechniqueKind::TremoloPicking
+                | TechniqueKind::Strum
+                | TechniqueKind::Rasgueado
+        )
     }
 
     /// True for the techniques a command may put on every beat of a range.
@@ -94,6 +124,8 @@ impl TechniqueKind {
                 | TechniqueKind::Staccato
                 | TechniqueKind::Accent
                 | TechniqueKind::Ghost
+                | TechniqueKind::Strum
+                | TechniqueKind::TremoloPicking
         )
     }
 }
@@ -115,6 +147,10 @@ impl Technique {
             Technique::Harmonic(_) => TechniqueKind::Harmonic,
             Technique::Bend { .. } => TechniqueKind::Bend,
             Technique::Whammy { .. } => TechniqueKind::Whammy,
+            Technique::Grace { .. } => TechniqueKind::Grace,
+            Technique::TremoloPicking { .. } => TechniqueKind::TremoloPicking,
+            Technique::Strum { .. } => TechniqueKind::Strum,
+            Technique::Rasgueado { .. } => TechniqueKind::Rasgueado,
             Technique::LeftFinger { .. } => TechniqueKind::LeftFinger,
             Technique::RightFinger { .. } => TechniqueKind::RightFinger,
         }

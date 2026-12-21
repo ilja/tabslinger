@@ -198,3 +198,34 @@ fn curve_tools_bend_a_note_and_dive_a_beat() {
     );
     assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
 }
+
+#[test]
+fn beat_technique_tools_add_grace_notes_and_strums() {
+    let mut agent = Agent::new();
+    agent.edit(
+        "set_technique",
+        json!({"bar": 8, "pos": "0", "technique": {"type": "grace", "notes": [
+            {"string": 5, "fret": 5, "transition": "slide"}
+        ]}}),
+    );
+    agent.edit(
+        "set_technique",
+        json!({"bar": 8, "pos": "0", "technique": {"type": "strum", "direction": "down"}}),
+    );
+    agent.edit(
+        "set_technique",
+        json!({"bar": 8, "pos": "0", "technique": {"type": "rasgueado", "pattern": "mi"}}),
+    );
+    assert_eq!(
+        agent.bar(8)[0],
+        "pos 0 length 1 notes 3:9 4:9 5:7 beat{grace 5:5 1/32 slide; strum down; rasg mi}"
+    );
+    assert_eq!(
+        agent.refuse(
+            "set_technique",
+            json!({"bar": 8, "pos": "0", "string": 5,
+                "technique": {"type": "tremolo_picking"}})
+        ),
+        "string_not_allowed"
+    );
+}

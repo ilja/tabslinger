@@ -100,6 +100,16 @@ fn check_marks(path: &str, fret: Fret, marks: NoteMarks) -> Result<(), SongFileE
     Ok(())
 }
 
+fn check_fret(path: &str, fret: Fret) -> Result<(), SongFileError> {
+    match fret {
+        Fret::Number(fret) if fret > MAX_FRET => Err(invalid(
+            format!("{path}.fret"),
+            format!("fret {fret} is out of range; frets are 0 to {MAX_FRET}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
     for (track_index, track) in file.tracks.iter().enumerate() {
         for (bar_index, bar) in track.bars.iter().enumerate() {
@@ -130,6 +140,12 @@ fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
                             "duration is not a length the editor can write",
                         ));
                     }
+                    for (grace_index, grace) in beat.marks.grace.iter().enumerate() {
+                        check_fret(
+                            &format!("{beat_path}.marks.grace[{grace_index}]"),
+                            grace.fret,
+                        )?;
+                    }
                     let mut seen = [false; 7];
                     for (note_index, note) in beat.notes.iter().enumerate() {
                         let note_path = format!("{beat_path}.notes[{note_index}]");
@@ -150,14 +166,7 @@ fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
                         }
                         seen[usize::from(note.string)] = true;
                         check_marks(&note_path, note.fret, note.marks)?;
-                        if let Fret::Number(fret) = note.fret
-                            && fret > MAX_FRET
-                        {
-                            return Err(invalid(
-                                format!("{note_path}.fret"),
-                                format!("fret {fret} is out of range; frets are 0 to {MAX_FRET}"),
-                            ));
-                        }
+                        check_fret(&note_path, note.fret)?;
                     }
                 }
             }

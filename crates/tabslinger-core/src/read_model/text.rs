@@ -1,9 +1,11 @@
 //! The get_bars text format: one line per item, every mark after what it belongs to.
 
+use serde::Serialize;
+
 use super::{BarView, BarsView, BeatView, NoteView, beat_view};
 use crate::{
     Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Fret, Harmonic, LeftFinger, NoteMarks,
-    RightFinger, SlideIn, SlideOut, TrillSpeed, Vibrato,
+    RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
 };
 
 /// The get_bars text format, every line ends in "\n".
@@ -85,12 +87,71 @@ fn beat_view_text(beat: &BeatView) -> String {
 }
 
 fn beat_marks(marks: &BeatMarks) -> Vec<String> {
-    [marks
-        .whammy
-        .map(|curve| format!("whammy {}", curve_text(curve.points())))]
+    [
+        grace_text(marks),
+        marks
+            .whammy
+            .map(|curve| format!("whammy {}", curve_text(curve.points()))),
+        marks.tremolo.map(|speed| {
+            let speed = match speed {
+                Tremolo::Eighth => "1/8",
+                Tremolo::Sixteenth => "1/16",
+                Tremolo::ThirtySecond => "1/32",
+            };
+            format!("trem {speed}")
+        }),
+        marks.strum.map(|strum| match strum {
+            Strum::Down => "strum down".to_string(),
+            Strum::Up => "strum up".to_string(),
+        }),
+        marks
+            .rasgueado
+            .map(|pattern| format!("rasg {}", serde_name(&pattern))),
+    ]
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// "grace 3:5 1/32 legato, 3:7 1/32", with " on-beat" when they start on the beat.
+fn grace_text(marks: &BeatMarks) -> Option<String> {
+    if marks.grace.is_empty() {
+        return None;
+    }
+    let notes: Vec<String> = marks
+        .grace
+        .iter()
+        .map(|note| {
+            let mut text = format!(
+                "{}:{} {}",
+                note.string,
+                fret_text(note.fret),
+                serde_name(&note.length)
+            );
+            if let Some(transition) = note.transition {
+                text.push(' ');
+                text.push_str(&serde_name(&transition));
+            }
+            text
+        })
+        .collect();
+    let on_beat = if marks.grace_on_beat { " on-beat" } else { "" };
+    Some(format!("grace {}{on_beat}", notes.join(", ")))
+}
+
+/// The name a plain enum value has in the file and in MCP calls.
+fn serde_name<T: Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .expect("a plain enum serializes to text")
+}
+
+fn fret_text(fret: Fret) -> String {
+    match fret {
+        Fret::Number(fret) => fret.to_string(),
+        Fret::Muted => "x".to_string(),
+    }
 }
 
 /// "0@0 4@6 4@12": quarter tones at twelfths of the note.
@@ -104,10 +165,7 @@ fn curve_text(points: &[CurvePoint]) -> String {
 
 /// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
 fn note_text(note: &NoteView) -> String {
-    let fret = match note.fret {
-        Fret::Number(fret) => fret.to_string(),
-        Fret::Muted => "x".to_string(),
-    };
+    let fret = fret_text(note.fret);
     let tie = if note.tied { "~" } else { "" };
     format!(
         "{}:{fret}{tie}{}",

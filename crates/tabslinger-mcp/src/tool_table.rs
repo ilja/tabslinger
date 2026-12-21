@@ -74,7 +74,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "get_bars",
-        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12. format json returns the same as objects.",
+        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>. format json returns the same as objects.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
         run: Run::Call(read_bars),
@@ -198,7 +198,7 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_technique",
         SetTechnique,
-        "Put a technique on the note on string at pos: legato (hammer-on or pull-off to the next note on the string), slide_out, slide_in, vibrato, palm_mute, let_ring, ghost, staccato, accent, attack (tap, slap, pop), trill, harmonic, bend (points over the note in quarter tones), left_finger or right_finger. whammy belongs to the beat: leave string out. palm_mute, let_ring, vibrato, staccato, accent and ghost also take to {bar, pos} for every beat up to it, on every string when string is left out. A muted note takes no harmonic, bend, trill, legato or vibrato."
+        "Put a technique on the note on string at pos: legato (hammer-on or pull-off to the next note on the string), slide_out, slide_in, vibrato, palm_mute, let_ring, ghost, staccato, accent, attack (tap, slap, pop), trill, harmonic, bend (points over the note in quarter tones), left_finger or right_finger. whammy, grace (chained notes, before or on the beat), tremolo_picking, strum and rasgueado belong to the whole beat: leave string out. strum and tremolo_picking also take to. palm_mute, let_ring, vibrato, staccato, accent and ghost also take to {bar, pos} for every beat up to it, on every string when string is left out. A muted note takes no harmonic, bend, trill, legato or vibrato."
     ),
     edit_tool!(
         "clear_technique",

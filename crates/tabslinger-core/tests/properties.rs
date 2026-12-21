@@ -133,6 +133,11 @@ fn technique_strategy() -> impl Strategy<Value = Command> {
         r#"{"type":"harmonic","kind":"pinch"}"#,
         r#"{"type":"left_finger","finger":"thumb"}"#,
         r#"{"type":"right_finger","finger":"a"}"#,
+        r#"{"type":"grace","on_beat":true,"notes":[{"string":2,"fret":5,"transition":"bend"}]}"#,
+        r#"{"type":"grace","notes":[{"string":6,"fret":25}]}"#,
+        r#"{"type":"tremolo_picking","speed":"1/8"}"#,
+        r#"{"type":"strum","direction":"down"}"#,
+        r#"{"type":"rasgueado","pattern":"peami"}"#,
         r#"{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":12,"quarter_tones":4}]}"#,
         r#"{"type":"whammy","points":[{"time":0,"quarter_tones":-8},{"time":12,"quarter_tones":0}]}"#,
     ]);
