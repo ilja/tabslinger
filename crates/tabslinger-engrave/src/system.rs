@@ -12,10 +12,11 @@ use crate::draw_item::{Bounds, DrawItem, Point};
 use crate::frame::SystemFrame;
 use crate::fret_text::emit_notes;
 use crate::grace::{self, MainNote};
-use crate::ink::ink_of;
+use crate::ink;
 use crate::marks::SectionMark;
 use crate::metrics::T;
 use crate::notation::{PreparedBar, PreparedBeat};
+use crate::note_signs;
 use crate::overlays;
 use crate::prefix;
 use crate::score_layout::BeatColumn;
@@ -214,9 +215,9 @@ impl Layers {
 
     /// What the marks have to stay clear of.
     fn obstacles(&mut self) -> Obstacles {
-        let mut staff = ink_of(self.staff().into_iter().flat_map(|layer| layer.iter()));
+        let mut staff = ink::ink_of(self.staff().into_iter().flat_map(|layer| layer.iter()));
         // The fret digits stay inside their masks.
-        let mut tab = ink_of(self.masks.iter().chain(&self.tab_signs));
+        let mut tab = ink::ink_of(self.masks.iter().chain(&self.tab_signs));
         for item in &self.ghosts {
             if let DrawItem::GhostRest {
                 staff: over_staff,
@@ -329,6 +330,7 @@ fn emit_bar<'a>(
     }
     if let Some(prepared_bar) = input.prepared.get(bar_index) {
         let drawing = beam_draw::draw_bar(bar_index, prepared_bar, &beat_x);
+        emit_tremolos(bar_index, prepared_bar, &beat_x, &drawing.stems, layers);
         layers.primary_beams.extend(drawing.primary);
         layers.secondary_beams.extend(drawing.secondary);
         layers.stems.extend(drawing.stems);
@@ -405,6 +407,7 @@ fn emit_beat(
     if let Some(prepared) = input.prepared[bar_index].beats.get(beat_index) {
         prepared.push_ledgers(bar_index, beat_index, x, &mut layers.ledgers);
         prepared.push_glyphs(bar_index, beat_index, x, &mut layers.beat_glyphs);
+        emit_signs(prepared, x, (bar_index, beat_index), layers);
         emit_grace(beat, prepared, x, (bar_index, beat_index), layers);
     }
 }
@@ -442,20 +445,12 @@ fn emit_grace(
         })
         .collect();
     let ink = grace::draw(&prepared.grace, beat, x, &main, whole_address(bar, index));
-    let sides = [
-        (MarkClass::Grace, grace::room(ink.staff_items())),
-        (MarkClass::GraceTab, grace::room(ink.tab_items())),
-    ];
     layers
         .fixed
-        .extend(sides.into_iter().filter_map(|(class, bounds)| {
-            Some(MarkBox {
-                class,
-                bar,
-                beat: index,
-                bounds: bounds?,
-            })
-        }));
+        .extend(fixed_mark(MarkClass::Grace, bar, index, ink.staff_items()));
+    layers
+        .fixed
+        .extend(fixed_mark(MarkClass::GraceTab, bar, index, ink.tab_items()));
     layers.ledgers.extend(ink.ledgers);
     layers.beat_glyphs.extend(ink.glyphs);
     layers.stems.extend(ink.stems);
@@ -464,6 +459,74 @@ fn emit_grace(
     layers.masks.extend(ink.masks);
     layers.frets.extend(ink.frets);
     layers.tab_signs.extend(ink.tab);
+}
+
+/// The tremolo strokes of one bar, on the stems that its beams settled.
+fn emit_tremolos(
+    bar: usize,
+    prepared: &PreparedBar,
+    beat_x: &[f64],
+    stems: &[DrawItem],
+    layers: &mut Layers,
+) {
+    for (index, beat) in prepared.beats.iter().enumerate() {
+        let stem = stems.iter().find_map(|item| match item {
+            DrawItem::Line { to, address, .. } if address.is_some_and(|at| at.beat == index) => {
+                Some((to.x, to.y))
+            }
+            _ => None,
+        });
+        let address = whole_address(bar, index);
+        let strokes = note_signs::tremolo(beat, beat.strokes, stem, beat_x[index], address);
+        if let Some(strokes) = strokes {
+            layers.fixed.extend(fixed_mark(
+                MarkClass::Tremolo,
+                bar,
+                index,
+                std::iter::once(&strokes),
+            ));
+            layers.staff_signs.push(strokes);
+        }
+    }
+}
+
+/// The box of a mark that stands by its notes, from what it paints.
+fn fixed_mark<'a>(
+    class: MarkClass,
+    bar: usize,
+    beat: usize,
+    items: impl Iterator<Item = &'a DrawItem>,
+) -> Option<MarkBox> {
+    Some(MarkBox {
+        class,
+        bar,
+        beat,
+        bounds: ink::union(&ink::ink_of(items))?,
+    })
+}
+
+/// The signs by a beat's noteheads.
+fn emit_signs(prepared: &PreparedBeat, x: f64, (bar, beat): (usize, usize), layers: &mut Layers) {
+    let address = whole_address(bar, beat);
+    for class in [
+        MarkClass::Articulation,
+        MarkClass::Parentheses,
+        MarkClass::LeftFinger,
+    ] {
+        // Those left and right of the head have a box each.
+        for left in [true, false] {
+            let items: Vec<DrawItem> = prepared
+                .signs
+                .iter()
+                .filter(|sign| sign.class == class && sign.is_left() == left)
+                .map(|sign| sign.item(x, address))
+                .collect();
+            layers
+                .fixed
+                .extend(fixed_mark(class, bar, beat, items.iter()));
+            layers.staff_signs.extend(items);
+        }
+    }
 }
 
 fn beats(bar: &Bar) -> &[Beat] {

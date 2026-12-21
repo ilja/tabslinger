@@ -4,6 +4,7 @@ use crate::beams::{BeamGroupPlan, Direction, normal_tip, whole_address};
 use crate::bravura;
 use crate::draw_item::{DrawItem, LineRole, Point};
 use crate::notation::PreparedBar;
+use crate::note_signs;
 
 /// The beams and stems of one bar, in paint layers.
 pub(crate) struct BarBeams {
@@ -59,6 +60,8 @@ struct Member {
     near_y: f64,
     start_y: f64,
     beam_count: usize,
+    /// How much further the stem reaches to hold tremolo strokes.
+    longer: f64,
 }
 
 fn draw_group(
@@ -82,6 +85,10 @@ fn draw_group(
                 near_y: anchor.near_y,
                 start_y: anchor.start_y,
                 beam_count: beat.beam_count,
+                longer: note_signs::extra_stem(
+                    beat.strokes,
+                    note_signs::beam_depth(beat.beam_count),
+                ),
             }
         })
         .collect();
@@ -103,7 +110,10 @@ fn draw_group(
         q * 0.75 * f64::from(u32::try_from(group.max_beam_count.saturating_sub(2)).unwrap_or(0));
     let candidates: Vec<f64> = members
         .iter()
-        .map(|member| normal_tip(member.near_y, direction) + extra - slope * (member.x - x0))
+        .map(|member| {
+            normal_tip(member.near_y, direction) + extra + q * member.longer
+                - slope * (member.x - x0)
+        })
         .collect();
     let c = match direction {
         Direction::Up => candidates.iter().copied().fold(f64::INFINITY, f64::min),

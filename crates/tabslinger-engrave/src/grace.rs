@@ -6,7 +6,7 @@ use tabslinger_core::{Address, Beat, Fret, GraceLength, GraceNote, GraceTransiti
 use crate::beat_spacing::{fret_token, mask_width};
 use crate::bravura::{self, Glyph};
 use crate::curves::{arrow_head, tapered};
-use crate::draw_item::{Bounds, DrawItem, LineRole, Point, Segment, TextRole};
+use crate::draw_item::{DrawItem, LineRole, Point, Segment, TextRole};
 use crate::metrics::{FRET_SIZE, MASK_HEIGHT, T, string_y};
 use crate::note_layout::{accidental_glyph, ledger_levels};
 use crate::techniques::line;
@@ -501,9 +501,4 @@ fn transition(
         ),
         address,
     });
-}
-
-/// The box around the items of one side.
-pub(crate) fn room<'a>(items: impl Iterator<Item = &'a DrawItem>) -> Option<Bounds> {
-    crate::ink::union(&crate::ink::ink_of(items))
 }

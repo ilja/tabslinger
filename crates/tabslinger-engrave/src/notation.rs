@@ -18,6 +18,7 @@ use crate::note_layout::{
     DOT_WIDTH, RawHead, layout_accidentals, layout_head_dots, layout_ledgers, place_heads,
     rest_dots,
 };
+use crate::note_signs::{self, Sign};
 use crate::techniques::extra_room;
 
 /// Supported note values, from whole down to 128th, as fractions of a whole note.
@@ -51,12 +52,16 @@ pub(crate) struct PreparedBeat {
     pub(crate) left: f64,
     pub(crate) right: f64,
     pub(crate) beam_count: usize,
+    /// Tremolo strokes on the stem.
+    pub(crate) strokes: usize,
     pub(crate) stem: Option<StemLayout>,
     pub(crate) flag: Option<FlagLayout>,
     pub(crate) stem_anchor: Option<StemAnchor>,
     pub(crate) grace: Vec<GraceHead>,
     /// The room the grace notes take left of the column, or zero without any.
     pub(crate) grace_left: f64,
+    /// Staccato, accents, parentheses and fingers.
+    pub(crate) signs: Vec<Sign>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -231,7 +236,13 @@ pub(crate) fn prepare_bar(
         .zip(plan.beats)
         .zip(voice.beats.iter().zip(&mut notated))
         .map(|((raw, beat_plan), (beat, notes))| {
+            let direction = if raw.graphics == 0 {
+                Direction::Up
+            } else {
+                beat_plan.direction.unwrap_or(Direction::Down)
+            };
             let mut prepared = layout_beat(raw, beat_plan);
+            note_signs::add(&mut prepared, beat, direction);
             add_grace(&mut prepared, beat, std::mem::take(&mut notes.grace));
             prepared
         })
@@ -386,7 +397,7 @@ fn layout_beat(raw: RawBeat, plan: BeatBeam) -> PreparedBeat {
             } else if plan.beamed {
                 (None, None, stem_anchor(&placed, direction))
             } else {
-                match single_stem(&placed, direction, plan.beam_count) {
+                match single_stem(&placed, direction, plan.beam_count, plan.strokes) {
                     Some(single) => (Some(single.stem), single.flag, None),
                     None => (None, None, None),
                 }
@@ -430,11 +441,13 @@ fn layout_beat(raw: RawBeat, plan: BeatBeam) -> PreparedBeat {
                 left: extents.left(),
                 right: extents.right(),
                 beam_count: plan.beam_count,
+                strokes: plan.strokes,
                 stem,
                 flag,
                 stem_anchor: prepared_anchor,
                 grace: Vec::new(),
                 grace_left: 0.0,
+                signs: Vec::new(),
             }
         }
     }
@@ -463,11 +476,13 @@ fn layout_rest(graphics: usize, dots: u8) -> PreparedBeat {
         left: extents.left(),
         right: extents.right(),
         beam_count: 0,
+        strokes: 0,
         stem: None,
         flag: None,
         stem_anchor: None,
         grace: Vec::new(),
         grace_left: 0.0,
+        signs: Vec::new(),
     }
 }
 

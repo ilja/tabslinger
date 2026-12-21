@@ -2,9 +2,9 @@
 
 use crate::{
     Accent, Attack, Bar, Beat, BeatContent, BendCurve, Duration, Dynamic, Fret, FretNumber,
-    GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, MasterBar, Mode, Note,
-    NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber, Strum, TimeSignature,
-    Touch, Track, Trill, Tuning, Vibrato, Voice, WhammyCurve,
+    GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, LeftFinger, MasterBar, Mode,
+    Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber, Strum,
+    TimeSignature, Touch, Track, Tremolo, Trill, Tuning, Vibrato, Voice, WhammyCurve,
 };
 
 pub fn technique_song() -> Song {
@@ -22,6 +22,8 @@ pub fn technique_song() -> Song {
         ("Dynamics", dynamics()),
         ("Swells", swells()),
         ("Grace", graces()),
+        ("Accents", accents()),
+        ("Picking", picking()),
     ];
     let master = |name: &str| MasterBar {
         meter: TimeSignature::COMMON,
@@ -308,6 +310,41 @@ fn graces() -> Bar {
             marks.grace = vec![grace(1, 6, None), grace(1, 9, None), grace(2, 8, None)];
             marks.grace_on_beat = true;
         }),
+    ])
+}
+
+fn accents() -> Bar {
+    let short = |m: &mut NoteMarks| m.staccato = true;
+    let accent = |accent| move |m: &mut NoteMarks| m.accent = Some(accent);
+    bar(vec![
+        one(8, 3, 5, short),
+        one(8, 1, 8, short),
+        one(8, 3, 7, accent(Accent::Normal)),
+        one(8, 1, 8, accent(Accent::Heavy)),
+        one(4, 4, 5, |m| {
+            m.staccato = true;
+            m.accent = Some(Accent::Normal);
+        }),
+        beat(
+            4,
+            vec![
+                note(2, 5, |m| m.left_finger = Some(LeftFinger::Index)),
+                note(3, 7, |m| m.left_finger = Some(LeftFinger::Ring)),
+                note(4, 7, |m| m.left_finger = Some(LeftFinger::Little)),
+            ],
+        ),
+    ])
+}
+
+fn picking() -> Bar {
+    let tremolo = |speed| move |marks: &mut crate::BeatMarks| marks.tremolo = Some(speed);
+    bar(vec![
+        with(plain(4, 3, 7), tremolo(Tremolo::Eighth)),
+        with(plain(8, 2, 8), tremolo(Tremolo::Sixteenth)),
+        with(plain(8, 2, 8), tremolo(Tremolo::ThirtySecond)),
+        with(plain(8, 4, 5), tremolo(Tremolo::ThirtySecond)),
+        plain(8, 4, 5),
+        with(plain(4, 1, 5), |marks| marks.fermata = true),
     ])
 }
 

@@ -9,6 +9,7 @@ use tabslinger_core::{
 use crate::bravura;
 use crate::metrics::M;
 use crate::note_layout::PlacedHead;
+use crate::note_signs;
 
 /// The direction a stem points.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +34,8 @@ pub(crate) struct BeatBeam {
     pub(crate) direction: Option<Direction>,
     pub(crate) beam_count: usize,
     pub(crate) beamed: bool,
+    /// Tremolo strokes on the stem.
+    pub(crate) strokes: usize,
 }
 
 /// The beam plan of one bar.
@@ -112,6 +115,7 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
             direction: None,
             beam_count: 0,
             beamed: false,
+            strokes: 0,
         };
         count
     ];
@@ -130,6 +134,7 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
         } else {
             beam_count(beat)
         };
+        plans[index].strokes = note_signs::strokes(beat);
         starts.push(elapsed);
         elapsed = elapsed + beat.duration.length();
     }
@@ -199,9 +204,11 @@ pub(crate) fn single_stem(
     heads: &[PlacedHead],
     direction: Direction,
     beam_count: usize,
+    strokes: usize,
 ) -> Option<SingleStem> {
     let base = stem_anchor(heads, direction)?;
-    let tip = normal_tip(base.near_y, direction);
+    let longer = note_signs::extra_stem(strokes, note_signs::flag_depth(beam_count));
+    let tip = normal_tip(base.near_y, direction) + direction.q() * longer;
     let mut flag = None;
     let to_y = if beam_count > 0 {
         let spec = &bravura::FLAGS[beam_count - 1];
@@ -590,7 +597,7 @@ mod tests {
         let placed = place_heads(&heads, Direction::Up, false);
         assert_close(placed[0].pen_x, -0.59 + 1.06);
         assert_close(placed[1].pen_x, -0.59);
-        let stem = single_stem(&placed, Direction::Up, 0).unwrap();
+        let stem = single_stem(&placed, Direction::Up, 0, 0).unwrap();
         assert_close(stem.stem.x, 0.53);
     }
 

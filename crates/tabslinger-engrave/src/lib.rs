@@ -20,6 +20,7 @@ mod marks;
 mod metrics;
 mod notation;
 mod note_layout;
+mod note_signs;
 mod overlays;
 mod prefix;
 mod score_layout;

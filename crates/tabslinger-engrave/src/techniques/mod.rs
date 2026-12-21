@@ -3,6 +3,7 @@
 mod bends;
 mod labels;
 mod links;
+mod over_staff;
 mod ranges;
 mod slides;
 mod slurs;
@@ -145,6 +146,7 @@ pub(crate) fn draw(system: &System<'_>, links: &[Link]) -> Ink {
     for beat in &system.beats {
         tab_signs::draw(beat, &mut ink);
         labels::draw(system, beat, &mut ink);
+        over_staff::draw(system, beat, &mut ink);
         bends::draw(system, beat, &mut ink);
     }
     whammy::draw(system, &mut ink);

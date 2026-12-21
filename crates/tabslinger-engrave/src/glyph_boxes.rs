@@ -2,7 +2,7 @@
 //! `bravura`: `[left, top, right, bottom]` from the pen position, in staff spaces at the
 //! normal size, y down.
 
-pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 67] = [
+pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 84] = [
     ('\u{E052}', [0.0, -4.392, 2.684, 3.512]),    // gClef8vb
     ('\u{E06D}', [-0.012, -3.056, 1.632, 2.992]), // 6stringTabClef
     ('\u{E080}', [0.08, -1.004, 1.8, 1.0]),       // timeSig0
@@ -66,6 +66,23 @@ pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 67] = [
     ('\u{E888}', [0.04, -1.5, 1.292, 0.032]),     // tuplet8
     ('\u{E889}', [0.04, -1.5, 1.256, 0.032]),     // tuplet9
     ('\u{E88A}', [0.04, -1.072, 0.484, -0.232]),  // tupletColon
+    ('\u{E0F5}', [0.0, -0.724, 0.436, 0.724]),    // noteheadParenthesisLeft
+    ('\u{E0F6}', [-0.144, -0.724, 0.292, 0.724]), // noteheadParenthesisRight
+    ('\u{E220}', [-0.6, -0.376, 0.6, 0.372]),     // tremolo1
+    ('\u{E221}', [-0.604, -0.748, 0.596, 0.748]), // tremolo2
+    ('\u{E222}', [-0.6, -1.112, 0.6, 1.12]),      // tremolo3
+    ('\u{E4A0}', [0.0, -0.98, 1.356, -0.004]),    // articAccentAbove
+    ('\u{E4A1}', [0.0, 0.0, 1.356, 0.976]),       // articAccentBelow
+    ('\u{E4A2}', [0.0, -0.336, 0.336, 0.0]),      // articStaccatoAbove
+    ('\u{E4A3}', [0.0, 0.0, 0.336, 0.336]),       // articStaccatoBelow
+    ('\u{E4AC}', [-0.004, -1.012, 0.94, 0.004]),  // articMarcatoAbove
+    ('\u{E4AD}', [-0.004, 0.0, 0.94, 1.016]),     // articMarcatoBelow
+    ('\u{E4C0}', [0.012, -1.316, 2.42, 0.012]),   // fermataAbove
+    ('\u{ED11}', [0.08, -1.016, 0.548, 0.0]),     // fingering1
+    ('\u{ED12}', [0.08, -1.012, 0.888, 0.012]),   // fingering2
+    ('\u{ED13}', [0.08, -1.008, 0.82, 0.0]),      // fingering3
+    ('\u{ED14}', [0.08, -1.012, 0.864, -0.004]),  // fingering4
+    ('\u{ED16}', [0.08, -1.0, 0.904, 0.0]),       // fingeringTUpper
     ('\u{EAA4}', [-0.144, -0.836, 1.08, -0.392]), // wiggleTrill
     ('\u{EAB2}', [-0.056, -0.476, 0.668, 0.0]),   // guitarVibratoStroke
     ('\u{EAB3}', [-0.096, -0.896, 0.908, 0.0]),   // guitarWideVibratoStroke

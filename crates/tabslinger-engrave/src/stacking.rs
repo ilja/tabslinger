@@ -28,6 +28,7 @@ pub(crate) enum Zone {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum MarkClass {
     // Above the staff, nearest first.
+    Fermata,
     TupletAbove,
     Trill,
     Rasgueado,
@@ -49,16 +50,25 @@ pub enum MarkClass {
     // By their notes, never stacked.
     Grace,
     GraceTab,
+    Articulation,
+    Parentheses,
+    LeftFinger,
+    Tremolo,
 }
 
 impl MarkClass {
     pub(crate) fn zone(self) -> Zone {
         match self {
-            MarkClass::TupletAbove
+            MarkClass::Fermata
+            | MarkClass::TupletAbove
             | MarkClass::Trill
             | MarkClass::BarLine
             | MarkClass::Rasgueado
-            | MarkClass::Grace => Zone::AboveStaff,
+            | MarkClass::Grace
+            | MarkClass::Articulation
+            | MarkClass::Parentheses
+            | MarkClass::LeftFinger
+            | MarkClass::Tremolo => Zone::AboveStaff,
             MarkClass::TupletBelow | MarkClass::Dynamic => Zone::BelowStaff,
             MarkClass::Attack
             | MarkClass::Harmonic
@@ -76,7 +86,10 @@ impl MarkClass {
 impl MarkClass {
     /// Its marks of one system share a line; the others stand each next to their own notes.
     fn is_aligned(self) -> bool {
-        !matches!(self, MarkClass::TupletAbove | MarkClass::TupletBelow)
+        !matches!(
+            self,
+            MarkClass::Fermata | MarkClass::TupletAbove | MarkClass::TupletBelow
+        )
     }
 }
 
