@@ -3,7 +3,7 @@
 use super::{SongFile, SongFileError, TrackFile, invalid, key_of};
 use crate::{
     Duration, Fraction, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS, MAX_VOICES,
-    MIN_TEMPO, STRING_COUNT,
+    MIN_TEMPO, NoteMarks, STRING_COUNT, SlideOut,
 };
 
 pub(super) fn validate_file(file: &SongFile) -> Result<(), SongFileError> {
@@ -83,6 +83,23 @@ fn check_track(index: usize, track: &TrackFile, bars: usize) -> Result<(), SongF
     Ok(())
 }
 
+fn check_marks(path: &str, fret: Fret, marks: NoteMarks) -> Result<(), SongFileError> {
+    let path = format!("{path}.marks");
+    if !marks.fits(fret) {
+        return Err(invalid(
+            path,
+            "a muted string takes no mark that needs a pitch",
+        ));
+    }
+    if marks.legato && marks.slide_out.is_some_and(SlideOut::needs_next_note) {
+        return Err(invalid(
+            path,
+            "a note cannot both hammer and slide to the next",
+        ));
+    }
+    Ok(())
+}
+
 fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
     for (track_index, track) in file.tracks.iter().enumerate() {
         for (bar_index, bar) in track.bars.iter().enumerate() {
@@ -132,6 +149,7 @@ fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
                             ));
                         }
                         seen[usize::from(note.string)] = true;
+                        check_marks(&note_path, note.fret, note.marks)?;
                         if let Fret::Number(fret) = note.fret
                             && fret > MAX_FRET
                         {

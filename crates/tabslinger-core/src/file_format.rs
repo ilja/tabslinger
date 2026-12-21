@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bar, Beat, BeatContent, Duration, Fraction, Fret, Key, MasterBar, Mode, Note, Song,
+    Bar, Beat, BeatContent, Duration, Fraction, Fret, Key, MasterBar, Mode, Note, NoteMarks, Song,
     TimeSignature, Track, Tuning, Tuplets, Voice,
 };
 
@@ -174,6 +174,12 @@ struct NoteFile {
     fret: Fret,
     #[serde(default, skip_serializing_if = "is_false")]
     tied: bool,
+    #[serde(default, skip_serializing_if = "is_unmarked")]
+    marks: NoteMarks,
+}
+
+fn is_unmarked(marks: &NoteMarks) -> bool {
+    *marks == NoteMarks::NONE
 }
 
 fn is_zero(value: &u8) -> bool {
@@ -233,6 +239,7 @@ fn beat_file(beat: &Beat) -> BeatFile {
                 string: note.string,
                 fret: note.fret,
                 tied: note.tied,
+                marks: note.marks,
             })
             .collect(),
     }
@@ -298,6 +305,7 @@ fn into_beat(beat: BeatFile) -> Beat {
         string: note.string,
         fret: note.fret,
         tied: note.tied,
+        marks: note.marks,
     });
     let content = match notes.next() {
         None => BeatContent::Rest,

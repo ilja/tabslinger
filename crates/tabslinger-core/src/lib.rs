@@ -2,6 +2,7 @@
 //! musical time, addresses and the sample songs. It depends on no UI, network or runtime crate.
 
 mod address;
+mod bounded;
 mod command;
 mod command_error;
 mod document;
@@ -20,6 +21,7 @@ mod readout;
 mod sample_song;
 mod settings_draft;
 mod song;
+mod techniques;
 mod time_signature;
 mod tuning;
 mod tuplets;
@@ -27,9 +29,10 @@ mod unsaved_guard;
 
 pub use address::Address;
 pub use command::{
-    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, InsertBars, InsertTime,
-    KeepOnRetune, MakeTuplet, RemoveTuplet, SetDuration, SetKey, SetNote, SetSection, SetSongInfo,
-    SetTempo, SetTie, SetTimeSignature, SetTrack, WriteBeat,
+    ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
+    InsertBars, InsertTime, KeepOnRetune, MakeTuplet, RangeEnd, RemoveTuplet, SetDuration, SetKey,
+    SetNote, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack,
+    Technique, TechniqueKind, WriteBeat,
 };
 pub use command_error::CommandError;
 pub use document::{
@@ -51,9 +54,9 @@ pub use open_document::{DocumentId, OpenDocument};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};
 pub use read_model::{
-    BarView, BarsView, BeatView, KeyChange, MeterChange, NoteView, OutlineView, SectionStart,
-    TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view, beat_text, outline,
-    validate,
+    BarView, BarsView, BeatView, DanglingTechnique, KeyChange, MeterChange, NoteView, OutlineView,
+    SectionStart, TempoChange, TrackOutline, ValidateView, VoiceView, Warning, bars_text,
+    bars_view, beat_text, outline, validate,
 };
 pub use readout::{CursorReadout, cursor_readout, song_summary};
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
@@ -63,6 +66,10 @@ pub use settings_draft::{
 pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,
     MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,
+};
+pub use techniques::{
+    Accent, Attack, FretNumber, Harmonic, LeftFinger, NoteMarks, RightFinger, SlideIn, SlideOut,
+    Touch, Trill, TrillSpeed, Vibrato, next_note,
 };
 pub use time_signature::TimeSignature;
 pub use tuning::{

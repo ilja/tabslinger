@@ -184,19 +184,22 @@ fn tied_beat(beat: &Beat) -> Beat {
     let content = match &beat.content {
         BeatContent::Rest => BeatContent::Rest,
         BeatContent::Notes { first, others } => BeatContent::Notes {
-            first: Note {
-                tied: true,
-                ..*first
-            },
-            others: others
-                .iter()
-                .map(|&note| Note { tied: true, ..note })
-                .collect(),
+            first: tied_note(*first),
+            others: others.iter().map(|&note| tied_note(note)).collect(),
         },
     };
     Beat {
         duration: beat.duration,
         content,
+    }
+}
+
+/// A later piece of a split note.
+fn tied_note(note: Note) -> Note {
+    Note {
+        tied: true,
+        marks: note.marks.sustained(),
+        ..note
     }
 }
 

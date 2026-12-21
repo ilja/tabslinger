@@ -19,7 +19,7 @@ pub(super) fn execute_set_note(
     validate_string(command.at.string)?;
     validate_fret(command.fret)?;
     let beat = &mut bar_data.voices[voice].beats[beat_index];
-    let new_note = Note::new(command.at.string, Fret::Number(command.fret));
+    let new_note = Note::new(command.at.string, command.fret);
     let mut replaced = Vec::new();
     if beat.content == BeatContent::Rest {
         beat.content = BeatContent::Notes {
@@ -33,7 +33,7 @@ pub(super) fn execute_set_note(
                 at: command.at,
                 note: previous,
             });
-            *first = new_note;
+            *first = refretted(previous, command.fret);
         } else if let Some(note) = others
             .iter_mut()
             .find(|note| note.string == command.at.string)
@@ -43,7 +43,7 @@ pub(super) fn execute_set_note(
                 at: command.at,
                 note: previous,
             });
-            *note = new_note;
+            *note = refretted(previous, command.fret);
         } else {
             others.push(new_note);
         }
@@ -100,6 +100,19 @@ pub(super) fn execute_delete_note(
         beat.content = BeatContent::Rest;
     }
     Ok(Applied::default())
+}
+
+/// `note` with a new fret: untied, with the marks the new fret can carry.
+fn refretted(note: Note, fret: Fret) -> Note {
+    let marks = if note.marks.fits(fret) {
+        note.marks
+    } else {
+        note.marks.without_pitch_marks()
+    };
+    Note {
+        marks,
+        ..Note::new(note.string, fret)
+    }
 }
 
 fn fret_token(fret: Fret) -> String {

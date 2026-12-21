@@ -1,0 +1,329 @@
+//! set_technique and clear_technique on notes, and what edits do to the marks.
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::{Warning, new_document_song, sample_song, validate};
+
+fn run(song: &mut Song, command: Value) -> Result<Applied, CommandError> {
+    let command: Command = serde_json::from_value(command).expect("a command");
+    execute(song, &command)
+}
+
+fn ok(song: &mut Song, command: Value) {
+    run(song, command).expect("command succeeds");
+}
+
+fn code(song: &mut Song, command: Value) -> &'static str {
+    run(song, command).expect_err("command fails").code()
+}
+
+fn set(bar: u32, pos: &str, string: u8, technique: Value) -> Value {
+    json!({"tool": "set_technique", "bar": bar, "pos": pos, "string": string, "technique": technique})
+}
+
+/// The text of beat `beat` of bar `bar` (1-based bar).
+fn text(song: &Song, bar: usize, beat: usize) -> String {
+    crate::beat_text(&song.tracks[0].bars[bar - 1].voices[0].beats[beat])
+}
+
+#[test]
+fn every_note_technique_prints_its_mark_and_clears_again() {
+    let cases = [
+        (json!({"type": "legato"}), "legato", "legato"),
+        (
+            json!({"type": "slide_out", "slide": "shift"}),
+            "slide_out",
+            "slide shift",
+        ),
+        (
+            json!({"type": "slide_out", "slide": "up"}),
+            "slide_out",
+            "slide up",
+        ),
+        (
+            json!({"type": "slide_in", "from": "below"}),
+            "slide_in",
+            "slide-in below",
+        ),
+        (json!({"type": "vibrato"}), "vibrato", "vib slight"),
+        (
+            json!({"type": "vibrato", "width": "wide"}),
+            "vibrato",
+            "vib wide",
+        ),
+        (json!({"type": "palm_mute"}), "palm_mute", "pm"),
+        (json!({"type": "let_ring"}), "let_ring", "let-ring"),
+        (json!({"type": "ghost"}), "ghost", "ghost"),
+        (json!({"type": "staccato"}), "staccato", "staccato"),
+        (json!({"type": "accent"}), "accent", "accent"),
+        (
+            json!({"type": "accent", "strength": "heavy"}),
+            "accent",
+            "accent heavy",
+        ),
+        (json!({"type": "attack", "attack": "pop"}), "attack", "pop"),
+        (json!({"type": "trill", "fret": 9}), "trill", "trill 9 1/16"),
+        (
+            json!({"type": "harmonic", "kind": "artificial"}),
+            "harmonic",
+            "harm artificial 12",
+        ),
+        (
+            json!({"type": "harmonic", "kind": "tapped", "fret": 19}),
+            "harmonic",
+            "harm tapped 19",
+        ),
+        (
+            json!({"type": "left_finger", "finger": "ring"}),
+            "left_finger",
+            "lh 3",
+        ),
+        (
+            json!({"type": "right_finger", "finger": "m"}),
+            "right_finger",
+            "rh m",
+        ),
+    ];
+    for (technique, kind, mark) in cases {
+        // Bar 1 beat 2 is fret 7 on string 4; the next beat has a note on that string.
+        let mut song = sample_song();
+        ok(&mut song, set(1, "1/8", 4, technique));
+        assert_eq!(text(&song, 1, 1), format!("length 1/8 notes 4:7{{{mark}}}"));
+        ok(
+            &mut song,
+            json!({"tool": "clear_technique", "bar": 1, "pos": "1/8", "string": 4, "type": kind}),
+        );
+        assert_eq!(song, sample_song(), "{kind}");
+    }
+}
+
+#[test]
+fn a_hammer_on_and_a_slide_to_the_next_note_exclude_each_other() {
+    let mut song = sample_song();
+    ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
+    ok(
+        &mut song,
+        set(1, "1/8", 4, json!({"type": "slide_out", "slide": "legato"})),
+    );
+    assert_eq!(text(&song, 1, 1), "length 1/8 notes 4:7{slide legato}");
+    ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
+    assert_eq!(text(&song, 1, 1), "length 1/8 notes 4:7{legato}");
+    ok(
+        &mut song,
+        set(1, "1/8", 4, json!({"type": "slide_out", "slide": "down"})),
+    );
+    assert_eq!(
+        text(&song, 1, 1),
+        "length 1/8 notes 4:7{legato; slide down}"
+    );
+}
+
+#[test]
+fn leading_into_the_next_note_needs_one_on_the_string() {
+    let mut song = sample_song();
+    // String 5 has a later note in bar 2; string 1 has none after bar 7.
+    ok(&mut song, set(1, "0", 5, json!({"type": "legato"})));
+    for technique in [
+        json!({"type": "legato"}),
+        json!({"type": "slide_out", "slide": "shift"}),
+    ] {
+        assert_eq!(code(&mut song, set(7, "1/2", 1, technique)), "no_next_note");
+    }
+    ok(
+        &mut song,
+        set(7, "1/2", 1, json!({"type": "slide_out", "slide": "down"})),
+    );
+}
+
+#[test]
+fn a_muted_note_refuses_marks_that_need_a_pitch_and_muting_drops_them() {
+    let mut song = sample_song();
+    for technique in [
+        json!({"type": "harmonic", "kind": "natural"}),
+        json!({"type": "trill", "fret": 2}),
+        json!({"type": "legato"}),
+        json!({"type": "vibrato"}),
+    ] {
+        assert_eq!(code(&mut song, set(5, "3/8", 5, technique)), "muted_note");
+    }
+    ok(&mut song, set(5, "3/8", 5, json!({"type": "palm_mute"})));
+    for technique in [
+        json!({"type": "vibrato"}),
+        json!({"type": "accent"}),
+        json!({"type": "legato"}),
+    ] {
+        ok(&mut song, set(5, "0", 5, technique));
+    }
+    ok(
+        &mut song,
+        json!({"tool": "set_note", "bar": 5, "pos": "0", "string": 5, "fret": "x"}),
+    );
+    assert_eq!(text(&song, 5, 0), "length 1/8 notes 5:x{accent}");
+}
+
+#[test]
+fn a_new_fret_keeps_the_marks_and_a_new_beat_has_none() {
+    let mut song = sample_song();
+    ok(&mut song, set(1, "0", 5, json!({"type": "ghost"})));
+    ok(
+        &mut song,
+        json!({"tool": "set_note", "bar": 1, "pos": "0", "string": 5, "fret": 3}),
+    );
+    assert_eq!(text(&song, 1, 0), "length 1/8 notes 5:3{ghost}");
+    ok(
+        &mut song,
+        json!({"tool": "set_duration", "bar": 1, "pos": "0", "length": "1/4"}),
+    );
+    assert_eq!(text(&song, 1, 0), "length 1/4 notes 5:3{ghost}");
+    ok(
+        &mut song,
+        json!({"tool": "write_beat", "bar": 1, "pos": "0", "length": "1/4",
+            "notes": [{"string": 5, "fret": 3}]}),
+    );
+    assert_eq!(text(&song, 1, 0), "length 1/4 notes 5:3");
+}
+
+#[test]
+fn a_split_note_keeps_only_the_sustaining_marks_on_later_pieces() {
+    let mut song = new_document_song();
+    ok(
+        &mut song,
+        json!({"tool": "write_beat", "bar": 1, "pos": "3/4", "length": "1/4",
+            "notes": [{"string": 2, "fret": 5}]}),
+    );
+    for technique in [
+        json!({"type": "palm_mute"}),
+        json!({"type": "let_ring"}),
+        json!({"type": "vibrato"}),
+        json!({"type": "accent"}),
+        json!({"type": "ghost"}),
+    ] {
+        ok(&mut song, set(1, "3/4", 2, technique));
+    }
+    ok(
+        &mut song,
+        json!({"tool": "set_duration", "bar": 1, "pos": "3/4", "length": "1/2"}),
+    );
+    assert_eq!(
+        text(&song, 1, 2),
+        "length 1/4 notes 2:5{vib slight; pm; let-ring; ghost; accent}"
+    );
+    assert_eq!(
+        text(&song, 2, 0),
+        "length 1/4 notes 2:5~{vib slight; pm; let-ring}"
+    );
+}
+
+#[test]
+fn a_range_marks_every_note_in_it_or_one_string() {
+    let range = |technique: Value, string: Option<u8>| {
+        let mut command = json!({"tool": "set_technique", "bar": 5, "pos": "1/4",
+            "to": {"bar": 6, "pos": "1/4"}, "technique": technique});
+        if let Some(string) = string {
+            command["string"] = string.into();
+        }
+        command
+    };
+    let mut song = sample_song();
+    ok(&mut song, range(json!({"type": "palm_mute"}), None));
+    assert_eq!(text(&song, 5, 1), "length 1/8 notes 5:7");
+    assert_eq!(text(&song, 5, 2), "length 1/8 notes 5:10{pm}");
+    assert_eq!(text(&song, 5, 3), "length 1/8 notes 5:x{pm}");
+    assert_eq!(text(&song, 6, 1), "length 1/2 notes 2:10{pm}");
+    assert_eq!(text(&song, 6, 2), "length 1/4 notes 2:8");
+
+    // Vibrato passes over the muted note.
+    let mut song = sample_song();
+    ok(&mut song, range(json!({"type": "vibrato"}), Some(5)));
+    assert_eq!(text(&song, 5, 2), "length 1/8 notes 5:10{vib slight}");
+    assert_eq!(text(&song, 5, 3), "length 1/8 notes 5:x");
+    assert_eq!(text(&song, 5, 4), "length 1/8 notes 4:7");
+    ok(
+        &mut song,
+        json!({"tool": "clear_technique", "bar": 5, "pos": "0", "to": {"bar": 6, "pos": "3/4"},
+            "type": "vibrato"}),
+    );
+    assert_eq!(song, sample_song());
+
+    assert_eq!(
+        code(&mut song, range(json!({"type": "legato"}), None)),
+        "range_not_allowed"
+    );
+}
+
+#[test]
+fn a_note_technique_needs_its_note() {
+    let mut song = sample_song();
+    let technique = json!({"type": "palm_mute"});
+    let whole_beat = json!({"tool": "set_technique", "bar": 1, "pos": "0", "technique": technique});
+    assert_eq!(code(&mut song, whole_beat), "string_required");
+    assert_eq!(
+        code(&mut song, set(1, "0", 1, technique.clone())),
+        "no_note_at"
+    );
+    assert_eq!(
+        code(&mut song, set(1, "0", 7, technique.clone())),
+        "invalid_string"
+    );
+    assert_eq!(code(&mut song, set(1, "1/16", 5, technique)), "no_beat_at");
+    assert_eq!(song, sample_song());
+}
+
+#[test]
+fn validate_reports_a_hammer_on_whose_target_was_removed() {
+    let mut song = sample_song();
+    ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
+    for (bar, pos) in [(1, "1/4"), (1, "5/8")] {
+        ok(
+            &mut song,
+            json!({"tool": "delete_beat", "bar": bar, "pos": pos}),
+        );
+    }
+    ok(
+        &mut song,
+        json!({"tool": "clear_range", "first_bar": 2, "last_bar": 8}),
+    );
+    let dangling: Vec<Value> = validate(&song)
+        .warnings
+        .iter()
+        .filter(|warning| matches!(warning, Warning::Dangling(_)))
+        .map(|warning| serde_json::to_value(warning).unwrap())
+        .collect();
+    assert_eq!(
+        dangling,
+        [
+            json!({"code": "dangling_technique", "track": 1, "bar": 1, "voice": 1,
+            "pos": "1/8", "string": 4})
+        ]
+    );
+    assert_eq!(text(&song, 1, 1), "length 1/8 notes 4:7{legato}");
+}
+
+#[test]
+fn marks_survive_the_file_and_hostile_marks_are_refused() {
+    let mut song = sample_song();
+    ok(
+        &mut song,
+        set(
+            1,
+            "1/8",
+            4,
+            json!({"type": "harmonic", "kind": "tapped", "fret": 19}),
+        ),
+    );
+    ok(
+        &mut song,
+        set(
+            1,
+            "1/8",
+            4,
+            json!({"type": "trill", "fret": 9, "speed": "1/64"}),
+        ),
+    );
+    let text = crate::encode_song(&song);
+    assert_eq!(crate::decode_song(&text), Ok(song));
+    for (from, to) in [("\"fret\": 19", "\"fret\": 25"), ("\"1/64\"", "\"1/3\"")] {
+        assert!(crate::decode_song(&text.replace(from, to)).is_err(), "{to}");
+    }
+}

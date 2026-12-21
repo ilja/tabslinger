@@ -1,36 +1,14 @@
 //! make_tuplet, remove_tuplet, insert_time and delete_time.
 
 use super::place::{Placement, plan_pieces, position, split_beat};
-use super::{Applied, Replaced, find_beat, no_beat_at, resolve_bar_voice, validate_pos};
+use super::range::{Target, target};
+use super::{Applied, Replaced, validate_pos};
 use crate::{
     Beat, BeatContent, BeatPosition, CommandError, DeleteTime, Duration, Fraction, InsertTime,
     MakeTuplet, RemoveTuplet, Song, Tuplets, Voice, gap_durations, tuplet_groups,
 };
 
-/// Where a command's beat is: the indices and its place in the voice.
-#[derive(Clone, Copy)]
-struct Target {
-    track: usize,
-    bar: usize,
-    voice: usize,
-    beat: usize,
-    at: BeatPosition,
-}
-
-fn target(song: &Song, at: BeatPosition) -> Result<Target, CommandError> {
-    let (track, bar, voice) = resolve_bar_voice(song, at)?;
-    validate_pos(&song.bars, bar, at.bar, at.pos)?;
-    let bar_data = &song.tracks[track].bars[bar];
-    let beat = find_beat(bar_data, voice, at.pos).ok_or_else(|| no_beat_at(at, bar_data, voice))?;
-    Ok(Target {
-        track,
-        bar,
-        voice,
-        beat,
-        at,
-    })
-}
-
+/// The time commands' view of the beat's voice.
 impl Target {
     fn voice<'a>(&self, song: &'a Song) -> &'a Voice {
         &song.tracks[self.track].bars[self.bar].voices[self.voice]

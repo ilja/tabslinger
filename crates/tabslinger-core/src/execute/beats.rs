@@ -5,14 +5,13 @@ use super::{
     Applied, Replaced, find_beat, no_beat_at, resolve_bar_voice, validate_notes, validate_pos,
 };
 use crate::{
-    Beat, BeatContent, CommandError, DeleteBeat, Fret, Note, NoteInput, SetDuration, Song,
-    WriteBeat,
+    Beat, BeatContent, CommandError, DeleteBeat, Note, NoteInput, SetDuration, Song, WriteBeat,
 };
 
 fn notes_content(notes: &[NoteInput]) -> BeatContent {
     let mut notes = notes
         .iter()
-        .map(|&input| Note::new(input.string, Fret::Number(input.fret)));
+        .map(|&input| Note::new(input.string, input.fret));
     let Some(first) = notes.next() else {
         return BeatContent::Rest;
     };

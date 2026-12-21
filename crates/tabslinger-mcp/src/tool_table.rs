@@ -6,9 +6,9 @@ use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
-    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, InsertBars, InsertTime,
-    MakeTuplet, OpenDocument, RemoveTuplet, SetDuration, SetKey, SetNote, SetSection, SetSongInfo,
-    SetTempo, SetTie, SetTimeSignature, SetTrack, WriteBeat,
+    ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
+    InsertBars, InsertTime, MakeTuplet, OpenDocument, RemoveTuplet, SetDuration, SetKey, SetNote,
+    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, WriteBeat,
 };
 
 use crate::args::{
@@ -74,7 +74,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "get_bars",
-        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. format json returns the same as objects.",
+        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c. format json returns the same as objects.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
         run: Run::Call(read_bars),
@@ -88,7 +88,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "validate",
-        description: "Bar-fill warnings for the whole song (bar_short, bar_long with delta = filled minus meter).",
+        description: "Warnings for the whole song: bar_short and bar_long (delta = filled minus meter), and dangling_technique for a hammer-on or slide whose next note is gone.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ReadArgs>().expect("object schema"),
         run: Run::Call(read_validate),
@@ -194,6 +194,16 @@ pub static TOOLS: &[ToolDef] = &[
         "delete_time",
         DeleteTime,
         "Cut length out of the bar from the beat at pos; later beats of that bar and voice move left, so the bar gets short."
+    ),
+    edit_tool!(
+        "set_technique",
+        SetTechnique,
+        "Put a technique on the note on string at pos: legato (hammer-on or pull-off to the next note on the string), slide_out, slide_in, vibrato, palm_mute, let_ring, ghost, staccato, accent, attack (tap, slap, pop), trill, harmonic, left_finger or right_finger. palm_mute, let_ring, vibrato, staccato, accent and ghost also take to {bar, pos} for every beat up to it, on every string when string is left out. A muted note takes no harmonic, trill, legato or vibrato."
+    ),
+    edit_tool!(
+        "clear_technique",
+        ClearTechnique,
+        "Remove the technique of this type from the note on string at pos, or from a range with to."
     ),
     ToolDef {
         name: "batch",
@@ -306,6 +316,8 @@ mod tests {
                 "remove_tuplet",
                 "insert_time",
                 "delete_time",
+                "set_technique",
+                "clear_technique",
                 "batch",
                 "undo",
                 "redo",

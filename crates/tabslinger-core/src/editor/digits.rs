@@ -1,7 +1,7 @@
 //! Typing fret numbers, one or two digits.
 
 use super::{Cursor, EditError, EditorSession, KeyEffect};
-use crate::{Author, Command, MAX_FRET, NoteInput, Revision, SetNote, WriteBeat};
+use crate::{Author, Command, Fret, MAX_FRET, NoteInput, Revision, SetNote, WriteBeat};
 
 #[derive(Clone, Debug)]
 pub(super) struct DigitRun {
@@ -20,12 +20,12 @@ fn command_with_fret(command: &Command, fret: u8) -> Command {
                 .notes
                 .first_mut()
                 .expect("digit write has a note")
-                .fret = fret;
+                .fret = Fret::Number(fret);
             Command::WriteBeat(command)
         }
         Command::SetNote(command) => Command::SetNote(SetNote {
             at: command.at,
-            fret,
+            fret: Fret::Number(fret),
         }),
         other => other.clone(),
     }
@@ -61,7 +61,7 @@ impl EditorSession {
         let command = if self.beat_index().is_some() {
             Command::SetNote(SetNote {
                 at: self.cursor.note_position(),
-                fret: digit,
+                fret: Fret::Number(digit),
             })
         } else {
             Command::WriteBeat(WriteBeat {
@@ -69,7 +69,7 @@ impl EditorSession {
                 value: self.value,
                 notes: vec![NoteInput {
                     string: self.cursor.string,
-                    fret: digit,
+                    fret: Fret::Number(digit),
                 }],
             })
         };

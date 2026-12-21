@@ -495,6 +495,7 @@ mod tests {
                 string: 1,
                 fret: Fret::Number(12),
                 tied: true,
+                marks: Default::default(),
             })
         );
         assert_eq!(session.document().history().len(), 1);

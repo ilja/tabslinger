@@ -1,0 +1,187 @@
+//! set_technique and clear_technique on notes.
+
+use super::range::{range_beats, target};
+use super::{Applied, validate_string};
+use crate::{
+    Bar, BeatContent, BeatPosition, ClearTechnique, CommandError, Fret, Note, NoteMarks, RangeEnd,
+    SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
+};
+
+/// What a command does to the marks.
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Set(&'a Technique),
+    Clear(TechniqueKind),
+}
+
+impl Change<'_> {
+    fn kind(self) -> TechniqueKind {
+        match self {
+            Change::Set(technique) => technique.kind(),
+            Change::Clear(kind) => kind,
+        }
+    }
+}
+
+pub(super) fn execute_set_technique(
+    song: &mut Song,
+    command: &SetTechnique,
+) -> Result<Applied, CommandError> {
+    let change = Change::Set(&command.technique);
+    apply(song, command.at, command.string, command.to, change)
+}
+
+pub(super) fn execute_clear_technique(
+    song: &mut Song,
+    command: &ClearTechnique,
+) -> Result<Applied, CommandError> {
+    let change = Change::Clear(command.kind);
+    apply(song, command.at, command.string, command.to, change)
+}
+
+/// Change the note on `string` of the beat at `at`, or every matching note up to `to`.
+fn apply(
+    song: &mut Song,
+    at: BeatPosition,
+    string: Option<u8>,
+    to: Option<RangeEnd>,
+    change: Change,
+) -> Result<Applied, CommandError> {
+    let target = target(song, at)?;
+    string.map(validate_string).transpose()?;
+    if to.is_some() {
+        if !change.kind().takes_range() {
+            return Err(CommandError::RangeNotAllowed);
+        }
+        for (bar, beat) in range_beats(song, &target, to)? {
+            let bar = &mut song.tracks[target.track].bars[bar];
+            for note in notes_mut(&mut bar.voices[target.voice].beats[beat].content) {
+                // A range passes over the notes that cannot take the mark.
+                let wanted = string.is_none_or(|string| string == note.string);
+                if wanted && check_fret(note.fret, change).is_ok() {
+                    change_marks(&mut note.marks, change);
+                }
+            }
+        }
+        return Ok(Applied::default());
+    }
+    let Some(string) = string else {
+        return Err(CommandError::StringRequired);
+    };
+    let bars = &song.tracks[target.track].bars;
+    let note = bars[target.bar].voices[target.voice].beats[target.beat]
+        .content
+        .notes()
+        .find(|note| note.string == string)
+        .ok_or(CommandError::NoNoteAt {
+            bar: at.bar,
+            pos: at.pos,
+            voice: at.voice,
+            string,
+        })?;
+    check_fret(note.fret, change).map_err(|()| CommandError::MutedNote {
+        bar: at.bar,
+        pos: at.pos,
+        string,
+    })?;
+    let mut marks = note.marks;
+    change_marks(&mut marks, change);
+    check_next_note(bars, (target.bar, target.beat), target.voice, note, marks).map_err(|()| {
+        CommandError::NoNextNote {
+            bar: at.bar,
+            pos: at.pos,
+            string,
+        }
+    })?;
+    let content = &mut song.tracks[target.track].bars[target.bar].voices[target.voice].beats
+        [target.beat]
+        .content;
+    for note in notes_mut(content) {
+        if note.string == string {
+            note.marks = marks;
+        }
+    }
+    Ok(Applied::default())
+}
+
+fn notes_mut(content: &mut BeatContent) -> impl Iterator<Item = &mut Note> {
+    let (first, others) = match content {
+        BeatContent::Rest => (None, Default::default()),
+        BeatContent::Notes { first, others } => (Some(first), others.as_mut_slice()),
+    };
+    first.into_iter().chain(others)
+}
+
+/// A muted string takes no mark that needs a pitch.
+fn check_fret(fret: Fret, change: Change) -> Result<(), ()> {
+    let mut marks = NoteMarks::default();
+    change_marks(&mut marks, change);
+    if marks.fits(fret) { Ok(()) } else { Err(()) }
+}
+
+/// A hammer-on or a slide that this change adds needs a note to go to.
+fn check_next_note(
+    bars: &[Bar],
+    (bar, beat): (usize, usize),
+    voice: usize,
+    before: Note,
+    after: NoteMarks,
+) -> Result<(), ()> {
+    let adds = after.needs_next_note() && after != before.marks;
+    if adds && next_note(bars, bar, voice, beat, before.string).is_none() {
+        return Err(());
+    }
+    Ok(())
+}
+
+fn change_marks(marks: &mut NoteMarks, change: Change) {
+    match change {
+        Change::Set(technique) => set_mark(marks, technique),
+        Change::Clear(kind) => clear_mark(marks, kind),
+    }
+}
+
+fn set_mark(marks: &mut NoteMarks, technique: &Technique) {
+    match *technique {
+        Technique::Legato => {
+            marks.legato = true;
+            // A note leads into the next one in one way.
+            marks.slide_out = marks.slide_out.filter(|slide| !slide.needs_next_note());
+        }
+        Technique::SlideOut { slide } => {
+            marks.slide_out = Some(slide);
+            marks.legato &= !SlideOut::needs_next_note(slide);
+        }
+        Technique::SlideIn { from } => marks.slide_in = Some(from),
+        Technique::Vibrato { width } => marks.vibrato = Some(width),
+        Technique::PalmMute => marks.palm_mute = true,
+        Technique::LetRing => marks.let_ring = true,
+        Technique::Ghost => marks.ghost = true,
+        Technique::Staccato => marks.staccato = true,
+        Technique::Accent { strength } => marks.accent = Some(strength),
+        Technique::Attack { attack } => marks.attack = Some(attack),
+        Technique::Trill { fret, speed } => marks.trill = Some(crate::Trill { fret, speed }),
+        Technique::Harmonic(harmonic) => marks.harmonic = Some(harmonic),
+        Technique::LeftFinger { finger } => marks.left_finger = Some(finger),
+        Technique::RightFinger { finger } => marks.right_finger = Some(finger),
+    }
+}
+
+fn clear_mark(marks: &mut NoteMarks, kind: TechniqueKind) {
+    match kind {
+        TechniqueKind::Legato => marks.legato = false,
+        TechniqueKind::SlideOut => marks.slide_out = None,
+        TechniqueKind::SlideIn => marks.slide_in = None,
+        TechniqueKind::Vibrato => marks.vibrato = None,
+        TechniqueKind::PalmMute => marks.palm_mute = false,
+        TechniqueKind::LetRing => marks.let_ring = false,
+        TechniqueKind::Ghost => marks.ghost = false,
+        TechniqueKind::Staccato => marks.staccato = false,
+        TechniqueKind::Accent => marks.accent = None,
+        TechniqueKind::Attack => marks.attack = None,
+        TechniqueKind::Trill => marks.trill = None,
+        TechniqueKind::Harmonic => marks.harmonic = None,
+        TechniqueKind::LeftFinger => marks.left_finger = None,
+        TechniqueKind::RightFinger => marks.right_finger = None,
+    }
+}

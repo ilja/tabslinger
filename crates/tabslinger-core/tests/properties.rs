@@ -2,13 +2,13 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, DeleteBars, DeleteBeat,
-    DeleteNote, DeleteTime, Document, Duration, Fraction, Fret, InsertBars, InsertTime,
+    Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, ClearTechnique, Command, DeleteBars,
+    DeleteBeat, DeleteNote, DeleteTime, Document, Duration, Fraction, Fret, InsertBars, InsertTime,
     KeepOnRetune, Key, MAX_CAPO, MAX_FRET, MAX_TEMPO, MIN_TEMPO, MakeTuplet, MasterBar, Mode, Note,
-    NoteInput, NotePosition, NoteValue, RemoveTuplet, SetDuration, SetKey, SetNote, SetSection,
-    SetSongInfo, SetTempo, SetTie, SetTimeSignature, SetTrack, Song, TUNING_PRESETS, TimeSignature,
-    Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat, decode_song, encode_song, sample_song,
-    tuplet_groups,
+    NoteInput, NotePosition, NoteValue, RangeEnd, RemoveTuplet, SetDuration, SetKey, SetNote,
+    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, Song,
+    TUNING_PRESETS, Technique, TimeSignature, Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat,
+    decode_song, encode_song, sample_song, tuplet_groups,
 };
 
 #[derive(Clone, Debug)]
@@ -59,8 +59,12 @@ fn note_position_strategy() -> impl Strategy<Value = NotePosition> {
     (beat_position_strategy(), 1u8..=7).prop_map(|(beat, string)| NotePosition { beat, string })
 }
 
+fn fret_strategy() -> impl Strategy<Value = Fret> {
+    prop_oneof![8 => (0u8..=25).prop_map(Fret::Number), 1 => Just(Fret::Muted)]
+}
+
 fn note_input_strategy() -> impl Strategy<Value = NoteInput> {
-    (1u8..=7, 0u8..=25).prop_map(|(string, fret)| NoteInput { string, fret })
+    (1u8..=7, fret_strategy()).prop_map(|(string, fret)| NoteInput { string, fret })
 }
 
 fn key_strategy() -> impl Strategy<Value = Key> {
@@ -111,6 +115,54 @@ fn time_strategy() -> impl Strategy<Value = Command> {
     ]
 }
 
+/// Every technique, built from the JSON an agent sends.
+fn technique_strategy() -> impl Strategy<Value = Command> {
+    let technique = prop::sample::select(vec![
+        r#"{"type":"legato"}"#,
+        r#"{"type":"slide_out","slide":"shift"}"#,
+        r#"{"type":"slide_out","slide":"down"}"#,
+        r#"{"type":"slide_in","from":"above"}"#,
+        r#"{"type":"vibrato","width":"wide"}"#,
+        r#"{"type":"palm_mute"}"#,
+        r#"{"type":"let_ring"}"#,
+        r#"{"type":"ghost"}"#,
+        r#"{"type":"staccato"}"#,
+        r#"{"type":"accent","strength":"heavy"}"#,
+        r#"{"type":"attack","attack":"slap"}"#,
+        r#"{"type":"trill","fret":12}"#,
+        r#"{"type":"harmonic","kind":"pinch"}"#,
+        r#"{"type":"left_finger","finger":"thumb"}"#,
+        r#"{"type":"right_finger","finger":"a"}"#,
+    ]);
+    let to = prop::option::weighted(0.3, (1u32..=10, pos_strategy()));
+    (
+        beat_position_strategy(),
+        prop::option::weighted(0.9, 1u8..=7),
+        to,
+        technique,
+        any::<bool>(),
+    )
+        .prop_map(|(at, string, to, technique, clear)| {
+            let technique: Technique = serde_json::from_str(technique).expect("a technique");
+            let to = to.map(|(bar, pos)| RangeEnd { bar, pos });
+            if clear {
+                Command::ClearTechnique(ClearTechnique {
+                    at,
+                    string,
+                    to,
+                    kind: technique.kind(),
+                })
+            } else {
+                Command::SetTechnique(SetTechnique {
+                    at,
+                    string,
+                    to,
+                    technique,
+                })
+            }
+        })
+}
+
 fn setting_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
         prop::option::of(text_strategy()).prop_map(|title| Command::SetSongInfo(SetSongInfo {
@@ -131,6 +183,7 @@ fn command_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
         setting_strategy(),
         time_strategy(),
+        technique_strategy(),
         (
             beat_position_strategy(),
             note_value_strategy(),
@@ -141,7 +194,7 @@ fn command_strategy() -> impl Strategy<Value = Command> {
                 value,
                 notes
             })),
-        (note_position_strategy(), 0u8..=25)
+        (note_position_strategy(), fret_strategy())
             .prop_map(|(at, fret)| Command::SetNote(SetNote { at, fret })),
         note_position_strategy().prop_map(|at| Command::DeleteNote(DeleteNote { at })),
         (beat_position_strategy(), note_value_strategy())
@@ -478,7 +531,12 @@ fn content_strategy() -> impl Strategy<Value = BeatContent> {
                 let mut notes = strings
                     .iter()
                     .zip(attrs)
-                    .map(|(&string, (fret, tied))| Note { string, fret, tied });
+                    .map(|(&string, (fret, tied))| Note {
+                        string,
+                        fret,
+                        tied,
+                        marks: Default::default(),
+                    });
                 match notes.next() {
                     None => BeatContent::Rest,
                     Some(first) => BeatContent::Notes {

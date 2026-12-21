@@ -4,8 +4,12 @@ mod bars;
 mod beats;
 mod notes;
 mod place;
+mod range;
 mod refinger;
 mod settings;
+mod technique;
+#[cfg(test)]
+mod technique_tests;
 #[cfg(test)]
 mod tests;
 mod time;
@@ -82,6 +86,8 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::RemoveTuplet(command) => time::execute_remove_tuplet(song, command),
         Command::InsertTime(command) => time::execute_insert_time(song, command),
         Command::DeleteTime(command) => time::execute_delete_time(song, command),
+        Command::SetTechnique(command) => technique::execute_set_technique(song, command),
+        Command::ClearTechnique(command) => technique::execute_clear_technique(song, command),
     }
 }
 
@@ -137,11 +143,10 @@ pub(super) fn validate_string(string: u8) -> Result<(), CommandError> {
     }
 }
 
-pub(super) fn validate_fret(fret: u8) -> Result<(), CommandError> {
-    if fret <= MAX_FRET {
-        Ok(())
-    } else {
-        Err(CommandError::InvalidFret { fret })
+pub(super) fn validate_fret(fret: Fret) -> Result<(), CommandError> {
+    match fret {
+        Fret::Number(fret) if fret > MAX_FRET => Err(CommandError::InvalidFret { fret }),
+        _ => Ok(()),
     }
 }
 

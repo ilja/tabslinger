@@ -1,16 +1,20 @@
 //! Read models for the MCP read tools.
 
 mod outline;
+mod text;
+mod validate;
 
 pub use outline::{
     KeyChange, MeterChange, OutlineView, SectionStart, TempoChange, TrackOutline, outline,
 };
+pub use text::{bars_text, beat_text};
+pub use validate::{DanglingTechnique, ValidateView, Warning, validate};
 
 use serde::Serialize;
 
 use crate::{
-    BarFill, Beat, CommandError, FillWarning, Fraction, Fret, Key, MAX_VOICES, MasterBar,
-    NoteValue, Song, TimeSignature, Touched, Tuplets, fill_warnings,
+    BarFill, Beat, CommandError, Fraction, Fret, Key, MAX_VOICES, MasterBar, NoteMarks, NoteValue,
+    Song, TimeSignature, Tuplets,
 };
 
 /// get_bars data for one track. Serialize gives the JSON format.
@@ -65,6 +69,8 @@ pub struct NoteView {
     pub string: u8,
     pub fret: Fret,
     pub tied: bool,
+    #[serde(flatten)]
+    pub marks: NoteMarks,
 }
 
 /// Bars `first ..= last` (1-based; `last` None = the last bar) of track `track`. Voice 1 always;
@@ -163,6 +169,7 @@ fn note_views(beat: &Beat) -> Vec<NoteView> {
             string: note.string,
             fret: note.fret,
             tied: note.tied,
+            marks: note.marks,
         })
         .collect();
     notes.sort_by_key(|note| note.string);
@@ -178,113 +185,6 @@ fn beat_view(beat: &Beat, pos: Fraction) -> BeatView {
         tuplet: beat.duration.tuplets,
         duration: beat.duration.length(),
         notes: note_views(beat),
-    }
-}
-
-/// The get_bars text format (grammar below), one line per item, every line ends in "\n".
-pub fn bars_text(view: &BarsView) -> String {
-    let mut text = format!("track {} {}\n", view.track, view.name);
-    for bar in &view.bars {
-        text.push_str(&bar_line(bar));
-        for voice in &bar.voices {
-            text.push_str(&format!("voice {}", voice.voice));
-            if let Some(delta) = voice.fill {
-                if delta < Fraction::ZERO {
-                    text.push_str(&format!(" short {}", Fraction::ZERO - delta));
-                } else if delta > Fraction::ZERO {
-                    text.push_str(&format!(" long {delta}"));
-                }
-            }
-            text.push('\n');
-            for beat in &voice.beats {
-                text.push_str(&format!("pos {} {}\n", beat.pos, beat_view_text(beat)));
-            }
-        }
-    }
-    text
-}
-
-/// "bar 1 meter 4/4 key E minor tempo 96 section Intro", with only what the view holds.
-fn bar_line(bar: &BarView) -> String {
-    let mut line = format!("bar {}", bar.bar);
-    if let Some(meter) = bar.meter {
-        line.push_str(&format!(" meter {}/{}", meter.numerator, meter.denominator));
-    }
-    if let Some(key) = &bar.key {
-        line.push_str(&format!(" key {key}"));
-    }
-    if let Some(tempo) = bar.tempo_bpm {
-        line.push_str(&format!(" tempo {tempo}"));
-    }
-    if let Some(section) = &bar.section {
-        line.push_str(&format!(" section {section}"));
-    }
-    line.push('\n');
-    line
-}
-
-fn fret_text(fret: Fret) -> String {
-    match fret {
-        Fret::Number(fret) => fret.to_string(),
-        Fret::Muted => "x".to_string(),
-    }
-}
-
-fn beat_view_text(beat: &BeatView) -> String {
-    let mut text = match beat.length {
-        Some(length) => {
-            let mut text = format!("length {length}");
-            if beat.dots > 0 {
-                text.push_str(&format!(" dots {}", beat.dots));
-            }
-            if !beat.tuplet.is_empty() {
-                text.push_str(&format!(" tuplet {}", beat.tuplet));
-            }
-            text
-        }
-        None => format!("duration {}", beat.duration),
-    };
-    if beat.notes.is_empty() {
-        text.push_str(" rest");
-    } else {
-        text.push_str(" notes");
-        for note in &beat.notes {
-            text.push_str(&format!(" {}:{}", note.string, fret_text(note.fret)));
-            if note.tied {
-                text.push('~');
-            }
-        }
-    }
-    text
-}
-
-/// One beat after its "pos": "length 1/4 notes 2:8 3:7", "length 1/8 tuplet 3:2 rest",
-/// "duration 1/10 notes 1:0". Also the `was` text of a replaced beat.
-pub fn beat_text(beat: &Beat) -> String {
-    let value = NoteValue::of_duration(beat.duration);
-    let view = BeatView {
-        pos: Fraction::ZERO,
-        length: value.map(|value| value.length),
-        dots: beat.duration.dots,
-        tuplet: beat.duration.tuplets,
-        duration: beat.duration.length(),
-        notes: note_views(beat),
-    };
-    beat_view_text(&view)
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct ValidateView {
-    /// Structural problems; always empty in M4 (commands and the file decoder keep the model valid).
-    pub errors: Vec<String>,
-    /// fill_warnings over every bar of every track.
-    pub warnings: Vec<FillWarning>,
-}
-
-pub fn validate(song: &Song) -> ValidateView {
-    ValidateView {
-        errors: Vec::new(),
-        warnings: fill_warnings(song, &Touched::AllBars),
     }
 }
 
@@ -413,12 +313,12 @@ pos 3/4 length 1/8 notes 2:8\n"
         );
         assert_eq!(
             view.warnings,
-            vec![FillWarning {
+            vec![Warning::Fill(FillWarning {
                 track: 1,
                 bar: 4,
                 voice: 1,
                 delta: Fraction::new(-1, 8),
-            }]
+            })]
         );
     }
 

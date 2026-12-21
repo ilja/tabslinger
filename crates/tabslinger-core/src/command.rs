@@ -4,15 +4,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod settings;
+mod technique;
 mod time;
 
 pub use settings::{
     KeepOnRetune, SetKey, SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack,
 };
+pub use technique::{ClearTechnique, RangeEnd, SetTechnique, Technique, TechniqueKind};
 pub use time::{DeleteTime, InsertTime, MakeTuplet, RemoveTuplet};
 
 use crate::position::one;
-use crate::{BeatPosition, NoteInput, NotePosition, NoteValue};
+use crate::{BeatPosition, Fret, NoteInput, NotePosition, NoteValue};
 
 /// One MCP tool call; also a batch step.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -37,6 +39,8 @@ pub enum Command {
     RemoveTuplet(RemoveTuplet),
     InsertTime(InsertTime),
     DeleteTime(DeleteTime),
+    SetTechnique(SetTechnique),
+    ClearTechnique(ClearTechnique),
 }
 
 impl Command {
@@ -62,6 +66,8 @@ impl Command {
             Command::RemoveTuplet(_) => "remove_tuplet",
             Command::InsertTime(_) => "insert_time",
             Command::DeleteTime(_) => "delete_time",
+            Command::SetTechnique(_) => "set_technique",
+            Command::ClearTechnique(_) => "clear_technique",
         }
     }
 }
@@ -83,8 +89,8 @@ pub struct WriteBeat {
 pub struct SetNote {
     #[serde(flatten)]
     pub at: NotePosition,
-    #[schemars(range(max = 24))]
-    pub fret: u8,
+    /// 0 to 24, or "x" for a muted string.
+    pub fret: Fret,
 }
 
 /// Remove the note; the last note leaves a rest of the same length.
@@ -171,14 +177,17 @@ mod tests {
                 Command::WriteBeat(WriteBeat {
                     at: beat(),
                     value: NoteValue::plain(4),
-                    notes: vec![Input { string: 1, fret: 0 }],
+                    notes: vec![Input {
+                        string: 1,
+                        fret: Fret::Number(0),
+                    }],
                 }),
                 "write_beat",
             ),
             (
                 Command::SetNote(SetNote {
                     at: note(),
-                    fret: 1,
+                    fret: Fret::Number(1),
                 }),
                 "set_note",
             ),
@@ -284,6 +293,27 @@ mod tests {
                 }),
                 "delete_time",
             ),
+            (
+                Command::SetTechnique(SetTechnique {
+                    at: beat(),
+                    string: Some(1),
+                    to: None,
+                    technique: Technique::Harmonic(crate::Harmonic::Natural),
+                }),
+                "set_technique",
+            ),
+            (
+                Command::ClearTechnique(ClearTechnique {
+                    at: beat(),
+                    string: None,
+                    to: Some(RangeEnd {
+                        bar: 2,
+                        pos: Fraction::ZERO,
+                    }),
+                    kind: TechniqueKind::PalmMute,
+                }),
+                "clear_technique",
+            ),
         ]
     }
 
@@ -324,7 +354,10 @@ mod tests {
                     dots: 0,
                     tuplet: crate::Tuplet::TRIPLET.into(),
                 },
-                notes: vec![Input { string: 3, fret: 7 }],
+                notes: vec![Input {
+                    string: 3,
+                    fret: Fret::Number(7)
+                }],
             })
         );
         assert_eq!(
@@ -403,7 +436,7 @@ mod tests {
             "#/$defs/NoteInput"
         );
         assert_eq!(
-            value["$defs"]["NoteInput"]["properties"]["fret"]["maximum"],
+            value["$defs"]["NoteInput"]["properties"]["fret"]["oneOf"][0]["maximum"],
             24
         );
         assert_eq!(
@@ -415,7 +448,7 @@ mod tests {
             6
         );
         assert_eq!(
-            value["$defs"]["SetNote"]["properties"]["fret"]["maximum"],
+            value["$defs"]["SetNote"]["properties"]["fret"]["oneOf"][0]["maximum"],
             24
         );
         assert_eq!(

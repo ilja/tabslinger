@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{CommandError, Duration, Fraction, Tuplets};
+use crate::{CommandError, Duration, Fraction, Fret, Tuplets};
 
 /// Default for 1-based fields that may be omitted.
 pub(crate) fn one() -> u32 {
@@ -91,8 +91,8 @@ impl NoteValue {
 pub struct NoteInput {
     #[schemars(range(min = 1, max = 6))]
     pub string: u8,
-    #[schemars(range(max = 24))]
-    pub fret: u8,
+    /// 0 to 24, or "x" for a muted string.
+    pub fret: Fret,
 }
 
 #[cfg(test)]
@@ -254,7 +254,7 @@ mod tests {
         let input = serde_json::to_value(schemars::schema_for!(NoteInput)).unwrap();
         assert_eq!(input["properties"]["string"]["minimum"], 1);
         assert_eq!(input["properties"]["string"]["maximum"], 6);
-        assert_eq!(input["properties"]["fret"]["maximum"], 24);
+        assert_eq!(input["properties"]["fret"]["oneOf"][0]["maximum"], 24);
 
         let value = serde_json::to_value(schemars::schema_for!(NoteValue)).unwrap();
         assert_eq!(value["properties"]["dots"]["maximum"], 3);

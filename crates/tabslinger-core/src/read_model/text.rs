@@ -1,0 +1,179 @@
+//! The get_bars text format: one line per item, every mark after what it belongs to.
+
+use super::{BarView, BarsView, BeatView, NoteView, beat_view};
+use crate::{
+    Accent, Attack, Beat, Fraction, Fret, Harmonic, LeftFinger, NoteMarks, RightFinger, SlideIn,
+    SlideOut, TrillSpeed, Vibrato,
+};
+
+/// The get_bars text format, every line ends in "\n".
+pub fn bars_text(view: &BarsView) -> String {
+    let mut text = format!("track {} {}\n", view.track, view.name);
+    for bar in &view.bars {
+        text.push_str(&bar_line(bar));
+        for voice in &bar.voices {
+            text.push_str(&format!("voice {}", voice.voice));
+            if let Some(delta) = voice.fill {
+                if delta < Fraction::ZERO {
+                    text.push_str(&format!(" short {}", Fraction::ZERO - delta));
+                } else if delta > Fraction::ZERO {
+                    text.push_str(&format!(" long {delta}"));
+                }
+            }
+            text.push('\n');
+            for beat in &voice.beats {
+                text.push_str(&format!("pos {} {}\n", beat.pos, beat_view_text(beat)));
+            }
+        }
+    }
+    text
+}
+
+/// One beat after its "pos": "length 1/4 notes 2:8 3:7", "length 1/8 tuplet 3:2 rest",
+/// "duration 1/10 notes 1:0{pm}". Also the `was` text of a replaced beat.
+pub fn beat_text(beat: &Beat) -> String {
+    beat_view_text(&beat_view(beat, Fraction::ZERO))
+}
+
+/// "bar 1 meter 4/4 key E minor tempo 96 section Intro", with only what the view holds.
+fn bar_line(bar: &BarView) -> String {
+    let mut line = format!("bar {}", bar.bar);
+    if let Some(meter) = bar.meter {
+        line.push_str(&format!(" meter {}/{}", meter.numerator, meter.denominator));
+    }
+    if let Some(key) = &bar.key {
+        line.push_str(&format!(" key {key}"));
+    }
+    if let Some(tempo) = bar.tempo_bpm {
+        line.push_str(&format!(" tempo {tempo}"));
+    }
+    if let Some(section) = &bar.section {
+        line.push_str(&format!(" section {section}"));
+    }
+    line.push('\n');
+    line
+}
+
+fn beat_view_text(beat: &BeatView) -> String {
+    let mut text = match beat.length {
+        Some(length) => {
+            let mut text = format!("length {length}");
+            if beat.dots > 0 {
+                text.push_str(&format!(" dots {}", beat.dots));
+            }
+            if !beat.tuplet.is_empty() {
+                text.push_str(&format!(" tuplet {}", beat.tuplet));
+            }
+            text
+        }
+        None => format!("duration {}", beat.duration),
+    };
+    if beat.notes.is_empty() {
+        text.push_str(" rest");
+    } else {
+        text.push_str(" notes");
+        for note in &beat.notes {
+            text.push(' ');
+            text.push_str(&note_text(note));
+        }
+    }
+    text
+}
+
+/// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
+fn note_text(note: &NoteView) -> String {
+    let fret = match note.fret {
+        Fret::Number(fret) => fret.to_string(),
+        Fret::Muted => "x".to_string(),
+    };
+    let tie = if note.tied { "~" } else { "" };
+    format!(
+        "{}:{fret}{tie}{}",
+        note.string,
+        braced(&note_marks(note.marks))
+    )
+}
+
+fn braced(marks: &[String]) -> String {
+    if marks.is_empty() {
+        String::new()
+    } else {
+        format!("{{{}}}", marks.join("; "))
+    }
+}
+
+fn note_marks(marks: NoteMarks) -> Vec<String> {
+    let flag = |set: bool, name: &str| set.then(|| name.to_string());
+    [
+        flag(marks.legato, "legato"),
+        marks.slide_out.map(|slide| {
+            let kind = match slide {
+                SlideOut::Shift => "shift",
+                SlideOut::Legato => "legato",
+                SlideOut::Down => "down",
+                SlideOut::Up => "up",
+            };
+            format!("slide {kind}")
+        }),
+        marks.slide_in.map(|slide| match slide {
+            SlideIn::Below => "slide-in below".to_string(),
+            SlideIn::Above => "slide-in above".to_string(),
+        }),
+        marks.vibrato.map(|width| match width {
+            Vibrato::Slight => "vib slight".to_string(),
+            Vibrato::Wide => "vib wide".to_string(),
+        }),
+        flag(marks.palm_mute, "pm"),
+        flag(marks.let_ring, "let-ring"),
+        flag(marks.ghost, "ghost"),
+        flag(marks.staccato, "staccato"),
+        marks.accent.map(|accent| match accent {
+            Accent::Normal => "accent".to_string(),
+            Accent::Heavy => "accent heavy".to_string(),
+        }),
+        marks.attack.map(|attack| match attack {
+            Attack::Tap => "tap".to_string(),
+            Attack::Slap => "slap".to_string(),
+            Attack::Pop => "pop".to_string(),
+        }),
+        marks.trill.map(|trill| {
+            let speed = match trill.speed {
+                TrillSpeed::Sixteenth => "1/16",
+                TrillSpeed::ThirtySecond => "1/32",
+                TrillSpeed::SixtyFourth => "1/64",
+            };
+            format!("trill {} {speed}", trill.fret)
+        }),
+        marks.harmonic.map(|harmonic| match harmonic {
+            Harmonic::Natural => "harm natural".to_string(),
+            Harmonic::Artificial { touch } => format!("harm artificial {touch}"),
+            Harmonic::Pinch => "harm pinch".to_string(),
+            Harmonic::Tapped { fret } => format!("harm tapped {fret}"),
+            Harmonic::Semi => "harm semi".to_string(),
+            Harmonic::Feedback => "harm feedback".to_string(),
+        }),
+        marks.left_finger.map(|finger| {
+            let name = match finger {
+                LeftFinger::Thumb => "T",
+                LeftFinger::Index => "1",
+                LeftFinger::Middle => "2",
+                LeftFinger::Ring => "3",
+                LeftFinger::Little => "4",
+            };
+            format!("lh {name}")
+        }),
+        marks.right_finger.map(|finger| {
+            let name = match finger {
+                RightFinger::P => "p",
+                RightFinger::I => "i",
+                RightFinger::M => "m",
+                RightFinger::A => "a",
+                RightFinger::C => "c",
+            };
+            format!("rh {name}")
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}

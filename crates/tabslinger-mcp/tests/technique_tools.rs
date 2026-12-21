@@ -90,3 +90,67 @@ fn tuplet_and_time_tools_reshape_a_bar() {
         "invalid_arguments"
     );
 }
+
+#[test]
+fn note_technique_tools_mark_notes_and_validate_finds_lost_targets() {
+    let mut agent = Agent::new();
+    agent.edit(
+        "set_technique",
+        json!({"bar": 1, "pos": "1/8", "string": 4, "technique": {"type": "legato"}}),
+    );
+    agent.edit(
+        "set_technique",
+        json!({"bar": 2, "pos": "3/4", "string": 2,
+            "technique": {"type": "harmonic", "kind": "artificial"}}),
+    );
+    agent.edit(
+        "set_technique",
+        json!({"bar": 5, "pos": "0", "to": {"bar": 5, "pos": "7/8"},
+            "technique": {"type": "palm_mute"}}),
+    );
+    assert_eq!(agent.bar(1)[1], "pos 1/8 length 1/8 notes 4:7{legato}");
+    assert_eq!(
+        agent.bar(2)[3],
+        "pos 3/4 length 1/4 notes 2:8{harm artificial 12}"
+    );
+    assert_eq!(agent.bar(5)[3], "pos 3/8 length 1/8 notes 5:x{pm}");
+    agent.edit(
+        "set_note",
+        json!({"bar": 5, "pos": "0", "string": 5, "fret": "x"}),
+    );
+    assert_eq!(agent.bar(5)[0], "pos 0 length 1/8 notes 5:x{pm}");
+
+    agent.edit("delete_beat", json!({"bar": 1, "pos": "1/4"}));
+    agent.edit("clear_range", json!({"first_bar": 2, "last_bar": 8}));
+    agent.edit("delete_beat", json!({"bar": 1, "pos": "5/8"}));
+    let reply = call_tool(&mut agent.0, true, "validate", Default::default());
+    assert!(
+        reply.result["warnings"]
+            .as_array()
+            .expect("warnings")
+            .iter()
+            .any(|warning| warning["code"] == "dangling_technique" && warning["pos"] == "1/8"),
+        "{}",
+        reply.result
+    );
+
+    agent.edit(
+        "clear_technique",
+        json!({"bar": 1, "pos": "1/8", "string": 4, "type": "legato"}),
+    );
+    assert_eq!(agent.bar(1)[1], "pos 1/8 length 1/8 notes 4:7");
+    assert_eq!(
+        agent.refuse(
+            "set_technique",
+            json!({"bar": 1, "pos": "0", "technique": {"type": "ghost"}})
+        ),
+        "string_required"
+    );
+    assert_eq!(
+        agent.refuse(
+            "set_technique",
+            json!({"bar": 1, "pos": "0", "string": 5, "technique": {"type": "trill", "fret": 40}})
+        ),
+        "invalid_arguments"
+    );
+}

@@ -6,10 +6,10 @@ use std::fmt;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{BarFill, Duration, Fraction, Key, TimeSignature, Tuning};
+use crate::{BarFill, Duration, Fraction, Key, NoteMarks, TimeSignature, Tuning};
 
 /// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Fret {
     Number(u8),
     Muted,
@@ -89,15 +89,17 @@ pub struct Note {
     /// Tied from the note on the same string in the beat just before, in this voice, also
     /// across a barline. The tie belongs to the second note.
     pub tied: bool,
+    pub marks: NoteMarks,
 }
 
 impl Note {
-    /// An untied note.
+    /// An untied note without marks.
     pub const fn new(string: u8, fret: Fret) -> Self {
         Self {
             string,
             fret,
             tied: false,
+            marks: NoteMarks::NONE,
         }
     }
 }

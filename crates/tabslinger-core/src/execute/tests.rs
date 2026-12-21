@@ -25,7 +25,10 @@ fn write_cmd(at: BeatPosition, denominator: i64, notes: &[(u8, u8)]) -> Command 
         value: NoteValue::plain(denominator),
         notes: notes
             .iter()
-            .map(|&(string, fret)| NoteInput { string, fret })
+            .map(|&(string, fret)| NoteInput {
+                string,
+                fret: Fret::Number(fret),
+            })
             .collect(),
     })
 }
@@ -237,6 +240,7 @@ fn set_duration_across_a_barline_ties_the_remainder() {
                     string: 2,
                     fret: Fret::Number(8),
                     tied: true,
+                    marks: Default::default(),
                 },
                 others: vec![],
             },
@@ -308,7 +312,10 @@ fn write_beat_errors_leave_the_document_unchanged() {
                 dots: 0,
                 tuplet: Tuplets::NONE,
             },
-            notes: vec![NoteInput { string: 1, fret: 0 }],
+            notes: vec![NoteInput {
+                string: 1,
+                fret: Fret::Number(0)
+            }],
         })),
         CommandError::PosOutsideBar {
             bar: 1,
@@ -336,7 +343,10 @@ fn write_beat_errors_leave_the_document_unchanged() {
                 dots: 0,
                 tuplet: Tuplets::NONE,
             },
-            notes: vec![NoteInput { string: 1, fret: 0 }],
+            notes: vec![NoteInput {
+                string: 1,
+                fret: Fret::Number(0)
+            }],
         })),
         CommandError::InvalidLength {
             length: Fraction::new(3, 8)
@@ -350,7 +360,10 @@ fn write_beat_errors_leave_the_document_unchanged() {
                 dots: 4,
                 tuplet: Tuplets::NONE,
             },
-            notes: vec![NoteInput { string: 1, fret: 0 }],
+            notes: vec![NoteInput {
+                string: 1,
+                fret: Fret::Number(0)
+            }],
         })),
         CommandError::InvalidDots { dots: 4 }
     );
@@ -362,7 +375,10 @@ fn write_beat_errors_leave_the_document_unchanged() {
                 dots: 0,
                 tuplet: crate::Tuplet::new(1, 32).unwrap().into(),
             },
-            notes: vec![NoteInput { string: 1, fret: 0 }],
+            notes: vec![NoteInput {
+                string: 1,
+                fret: Fret::Number(0)
+            }],
         })),
         CommandError::NoNextBar { bar: 8 }
     );
@@ -405,7 +421,7 @@ fn set_note_delete_note_and_delete_rest_beat() {
             "Set note",
             &Command::SetNote(SetNote {
                 at: note_pos,
-                fret: 3,
+                fret: Fret::Number(3),
             }),
         )
         .unwrap();
@@ -424,7 +440,7 @@ fn set_note_delete_note_and_delete_rest_beat() {
             "Set note",
             &Command::SetNote(SetNote {
                 at: note_pos,
-                fret: 5,
+                fret: Fret::Number(5),
             }),
         )
         .unwrap();

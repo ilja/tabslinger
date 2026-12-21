@@ -106,7 +106,8 @@ impl OpenDocument {
 mod tests {
     use super::*;
     use crate::{
-        Author, BeatPosition, Command, Fraction, NoteInput, NoteValue, WriteBeat, new_document_song,
+        Author, BeatPosition, Command, Fraction, Fret, NoteInput, NoteValue, WriteBeat,
+        new_document_song,
     };
 
     #[test]
@@ -137,7 +138,10 @@ mod tests {
                 pos: Fraction::ZERO,
             },
             value: NoteValue::plain(4),
-            notes: vec![NoteInput { string: 1, fret: 3 }],
+            notes: vec![NoteInput {
+                string: 1,
+                fret: Fret::Number(3),
+            }],
         });
         open.session_mut()
             .edit_document(|doc| doc.apply(Author::User, "Write fret 3", &command))

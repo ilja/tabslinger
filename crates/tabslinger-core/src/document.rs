@@ -513,7 +513,10 @@ mod tests {
         Command::WriteBeat(WriteBeat {
             at: at(bar, pos),
             value: NoteValue::plain(4),
-            notes: vec![NoteInput { string: 1, fret }],
+            notes: vec![NoteInput {
+                string: 1,
+                fret: Fret::Number(fret),
+            }],
         })
     }
 
@@ -530,7 +533,7 @@ mod tests {
 
         let command = Command::SetNote(SetNote {
             at: note_pos(1, Fraction::ZERO, 5),
-            fret: 12,
+            fret: Fret::Number(12),
         });
         let outcome = doc.apply(Author::User, "Set fret 12", &command).unwrap();
         assert_eq!(outcome.revision, 1);
@@ -585,7 +588,7 @@ mod tests {
                 "Set fret 7",
                 &Command::SetNote(SetNote {
                     at: note_pos(1, Fraction::ZERO, 5),
-                    fret: 7,
+                    fret: Fret::Number(7),
                 }),
             )
             .unwrap();
@@ -742,7 +745,7 @@ mod tests {
 
         let set_note = Command::SetNote(SetNote {
             at: note_pos(1, Fraction::ZERO, 1),
-            fret: 5,
+            fret: Fret::Number(5),
         });
         assert_eq!(
             doc.apply(Author::User, "u2", &set_note).unwrap().revision,
@@ -876,7 +879,7 @@ mod tests {
 
         let second = Command::SetNote(SetNote {
             at: note_pos(1, Fraction::ZERO, 1),
-            fret: 10,
+            fret: Fret::Number(10),
         });
         let outcome = doc
             .amend_last(Author::User, "Write fret 10", &second)
