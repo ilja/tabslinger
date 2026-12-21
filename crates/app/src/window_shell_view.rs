@@ -1,15 +1,16 @@
 //! The window's root view: the frame around the score page, the agent-editing badge and the
 //! settings dialog.
 
-use rune::{Cx, El};
+use rune::{Cx, El, Tx};
 use tabslinger_core::{LensTargets, song_summary};
 use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
+use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
-    PALETTE_WIDTH, Palette, StatusBar, ToolBar, TopBar, is_compact, status_bar, technique_palette,
-    tool_bar, top_bar,
+    LensStatus, PALETTE_WIDTH, Palette, StatusBar, ToolBar, TopBar, is_compact, status_bar,
+    technique_palette, tool_bar, top_bar,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -25,7 +26,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let palette = Palette {
         readout: &readout,
         targets: &targets,
-        open: None,
+        open: state.lens_kind(),
     };
     let song = state.open.document().song();
     let width = cx.window_size().0;
@@ -44,7 +45,12 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         scale: cx.env().scale,
         compact,
     };
+    let lens = state.lens.as_ref().map(|open| LensStatus {
+        name: open.lens.title(),
+        hints: open.lens.hints(),
+    });
     let status = StatusBar {
+        lens,
         position: readout.position_text(),
         summary: song_summary(song, state.open.session().cursor()),
         error: state.status_error.as_ref().map(|error| &*error.message),
@@ -54,6 +60,8 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .fill(kit.c.page)
+        // A press beside the lens, on nothing else that takes it, applies the draft.
+        .on_background_press(|s: &mut AppState, _: &mut Tx| s.apply_lens_on_press())
         .child(top_bar(&top, kit, chrome))
         .child(tool_bar(&tools, kit, chrome))
         .child(
@@ -66,6 +74,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         )
         .child(status_bar(status, kit, chrome));
     let mut layer = Vec::new();
+    layer.extend(lens_overlay(state, cx));
     settings_dialog_view(state, &mut layer);
     song_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);

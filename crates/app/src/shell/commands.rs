@@ -1,7 +1,9 @@
 //! What the frame's buttons, keys and menu items do to the window state.
 
 use rune::Tx;
-use tabslinger_core::{CursorReadout, EditorKey, cursor_readout};
+use tabslinger_core::{
+    CursorReadout, EditorKey, KeyEffect, LensTargets, cursor_readout, technique_status,
+};
 
 use crate::app_state::AppState;
 use crate::zoom::Zoom;
@@ -18,17 +20,57 @@ pub struct StatusError {
 
 impl AppState {
     /// Press one editing key, as the keyboard and the toolbar do: keep the cursor in view and
-    /// show what went wrong.
+    /// show what went wrong. An open lens is applied first; its own key only closes it, and
+    /// undo and redo drop its draft.
     pub fn press_key(&mut self, key: EditorKey, tx: &mut Tx) {
-        self.status_error = self.press(key).err().map(|error| StatusError {
-            message: error.to_string(),
+        let closes = self.lens_kind().map(EditorKey::Lens) == Some(key);
+        if matches!(key, EditorKey::Undo | EditorKey::Redo) {
+            self.cancel_lens();
+        }
+        let applied = self.apply_lens().map_err(|error| error.to_string());
+        let pressed = match applied {
+            Ok(()) if !closes => self.press_and_open(key),
+            applied => applied,
+        };
+        self.report(pressed.err(), tx);
+        if let Some(target) = self.score.cursor_reveal_key() {
+            tx.scroll_into_view_in("score-scroll", target);
+        }
+    }
+
+    /// Show `message` in the status bar for a while, or clear what it shows.
+    pub fn report(&mut self, message: Option<String>, tx: &mut Tx) {
+        self.status_error = message.map(|message| StatusError {
+            message,
             until: tx.clock() + STATUS_ERROR_SECONDS,
         });
         if let Some(error) = &self.status_error {
             tx.wake_at(error.until);
         }
-        if let Some(target) = self.score.cursor_reveal_key() {
-            tx.scroll_into_view_in("score-scroll", target);
+    }
+
+    /// A press on the score or beside it: the lens applies. An error stays until a key.
+    pub fn apply_lens_on_press(&mut self) {
+        if let Err(error) = self.apply_lens() {
+            self.status_error = Some(StatusError {
+                message: error.to_string(),
+                until: f64::INFINITY,
+            });
+        }
+    }
+
+    fn press_and_open(&mut self, key: EditorKey) -> Result<(), String> {
+        let effect = self.press(key).map_err(|error| error.to_string())?;
+        match (key, effect) {
+            (_, KeyEffect::OpenLens { lens, .. }) => self.open_lens(lens),
+            (EditorKey::Lens(_), _) => {
+                let targets = LensTargets::of(self.open.session());
+                match technique_status(key, &targets).blocked {
+                    Some(reason) => Err(reason.to_string()),
+                    None => Ok(()),
+                }
+            }
+            _ => Ok(()),
         }
     }
 
@@ -47,11 +89,11 @@ impl AppState {
                 self.status_error = None;
                 true
             }
-            Some(error) => {
+            Some(error) if error.until.is_finite() => {
                 tx.wake_at(error.until);
                 false
             }
-            None => false,
+            _ => false,
         }
     }
 

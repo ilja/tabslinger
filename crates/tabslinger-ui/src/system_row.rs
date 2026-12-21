@@ -10,7 +10,7 @@ use tabslinger_engrave::{
 
 use crate::score_marks::{
     cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_section_box,
-    paint_selection, paint_tie,
+    paint_selection, paint_tie, scaled_bounds,
 };
 use crate::score_text::{HEADER_FONT, centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
@@ -22,6 +22,8 @@ const NAME_WEIGHT: f32 = 400.0;
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
 /// Key of the unpainted box over the cursor column that scrolling reveals.
 pub(crate) const CURSOR_KEY: &str = "score-cursor";
+/// Key of the unpainted box over the cursor column itself, which a lens sits beside.
+pub const LENS_ANCHOR_KEY: &str = "score-lens-anchor";
 /// Room kept beside the cursor column when it scrolls into view, in staff spaces.
 const CURSOR_REVEAL_MARGIN_SP: f64 = 4.0;
 
@@ -200,7 +202,15 @@ pub(crate) fn system_row(
         row = row.child(leaf);
     }
     if let Some(geometry) = &cursor_geometry {
-        row = row.child(cursor_target(geometry, height, points_per_space));
+        let [x, y, width, height_of] = scaled_bounds(geometry.column, points_per_space);
+        row = row
+            .child(cursor_target(geometry, height, points_per_space))
+            .child(
+                rune::el()
+                    .key(LENS_ANCHOR_KEY)
+                    .absolute(x, y)
+                    .size(width, height_of),
+            );
     }
     row
 }

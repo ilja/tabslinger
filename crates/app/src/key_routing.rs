@@ -10,11 +10,16 @@ use crate::app_state::AppState;
 pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     // A dialog or a text field takes the keys, not the song. The Edit menu's Undo and Redo
     // arrive here as keys too.
-    if state.settings_dialog.open
-        || state.song_dialogs.is_open()
-        || state.files.blocks_keys()
-        || tx.text_focused()
-    {
+    if state.settings_dialog.open || state.song_dialogs.is_open() || state.files.blocks_keys() {
+        return false;
+    }
+    if state.lens.is_some() {
+        state.dismiss_status(tx);
+        if crate::lens::on_key(state, event, tx) {
+            return true;
+        }
+    }
+    if tx.text_focused() {
         return false;
     }
     state.dismiss_status(tx);

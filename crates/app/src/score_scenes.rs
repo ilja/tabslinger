@@ -1,6 +1,8 @@
 //! Named score states for `--scene`.
 
-use tabslinger_core::{Cursor, EditorKey, Fraction, Pending, long_sample_song, sample_song};
+use tabslinger_core::{
+    Cursor, EditorKey, Fraction, LensKind, Pending, long_sample_song, sample_song,
+};
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
@@ -44,6 +46,10 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     ("unsaved", unsaved_sample),
+    ("lens-slide", |s| {
+        // The eighth of bar 2 slides into the next note.
+        lens_sample(s, 1, Fraction::new(1, 2), 3, LensKind::Slide);
+    }),
     ("song-settings", |s| {
         dark_sample(s);
         s.show_song_settings();
@@ -62,6 +68,22 @@ fn unsaved_sample(state: &mut AppState) {
         .files
         .guard
         .request(Pending::NewSong, state.open.is_dirty());
+}
+
+/// The dark sample with the cursor on a note and a lens open there.
+fn lens_sample(state: &mut AppState, bar: usize, pos: Fraction, string: u8, lens: LensKind) {
+    dark_sample(state);
+    state.open.session_mut().set_cursor(Cursor {
+        track: 0,
+        bar,
+        voice: 0,
+        pos,
+        string,
+    });
+    state.refresh_score();
+    state
+        .open_lens(lens)
+        .expect("the scene's note takes the lens");
 }
 
 /// Headless renders report a light system, so the scene chooses dark.

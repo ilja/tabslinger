@@ -70,4 +70,7 @@ pub trait LensDraft {
 
     /// True once the user changed the draft.
     fn edited(&self) -> bool;
+
+    /// The same notes and beats after the song changed under the lens.
+    fn retarget(&mut self, targets: LensTargets);
 }

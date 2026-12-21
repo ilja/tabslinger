@@ -10,7 +10,7 @@ mod top_bar;
 mod zoom_menu;
 
 pub use commands::StatusError;
-pub use status_bar::{StatusBar, status_bar};
+pub use status_bar::{LensStatus, StatusBar, status_bar};
 pub use technique_palette::{PALETTE_WIDTH, Palette, technique_palette};
 pub use tool_bar::{ToolBar, tool_bar};
 pub use top_bar::{TOP_BAR_HEIGHT, TopBar, top_bar};

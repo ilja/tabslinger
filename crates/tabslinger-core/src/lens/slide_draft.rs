@@ -217,6 +217,10 @@ impl LensDraft for SlideDraft {
     fn edited(&self) -> bool {
         self.initial.is_some_and(|initial| initial != self.choice)
     }
+
+    fn retarget(&mut self, targets: LensTargets) {
+        self.targets = targets;
+    }
 }
 
 fn clear(target: &TargetNote, kind: TechniqueKind) -> Command {

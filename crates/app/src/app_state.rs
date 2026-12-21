@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use rune::Tx;
 use rune::prefs::{Prefs, PrefsError};
 use tabslinger_core::{
-    Cursor, EditError, EditorKey, EditorSession, KeyEffect, OpenDocument, Revision, Song, Touched,
-    new_document_song, sample_song,
+    Command, Cursor, EditError, EditorKey, EditorSession, KeyEffect, OpenDocument, Revision, Song,
+    Touched, draft_song, new_document_song, sample_song,
 };
 use tabslinger_mcp::{Effect, Request, Response, call_tool};
 use tabslinger_ui::{ScoreGesture, ScoreView, SystemHit, ThemeRegistry};
@@ -16,6 +16,7 @@ use crate::app_appearance::{AppAppearance, window_color_scheme};
 use crate::app_menu::app_menu_items;
 use crate::app_settings::AppSettings;
 use crate::file_actions::FileState;
+use crate::lens::OpenLens;
 use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
 use crate::shell::StatusError;
@@ -32,7 +33,9 @@ pub const FLASH_SECONDS: f64 = 1.0;
 pub struct AppState {
     pub open: OpenDocument,
     pub score: ScoreView,
-    shown: (tabslinger_core::DocumentId, Revision),
+    /// What `score` was engraved from: the document, its revision and the lens's draft.
+    shown: (tabslinger_core::DocumentId, Revision, Vec<Command>),
+    pub lens: Option<OpenLens>,
     pub allow_agent_edits: bool,
     pub settings: AppSettings,
     pub themes: ThemeRegistry,
@@ -66,7 +69,8 @@ impl AppState {
         let themes = ThemeRegistry::builtin();
         let appearance = AppAppearance::new(&settings, &themes);
         Self {
-            shown: (open.id(), open.document().revision()),
+            shown: (open.id(), open.document().revision(), Vec::new()),
+            lens: None,
             open,
             score,
             allow_agent_edits: true,
@@ -121,6 +125,7 @@ impl AppState {
 
     /// Place the cursor or select beats as the pointer asked.
     pub fn point(&mut self, gesture: ScoreGesture) {
+        self.apply_lens_on_press();
         if gesture == ScoreGesture::TitleDoubleClick {
             self.show_song_settings();
             return;
@@ -243,12 +248,17 @@ impl AppState {
         }
     }
 
-    /// Re-engrave when the document or revision changed, then sync cursor and flash.
+    /// Re-engrave when the document, revision or draft changed, then sync cursor and flash.
     pub(crate) fn refresh_score(&mut self) {
-        let shown = (self.open.id(), self.open.document().revision());
+        self.follow_lens();
+        let shown = (
+            self.open.id(),
+            self.open.document().revision(),
+            self.draft_commands(),
+        );
         if shown != self.shown {
+            self.score = ScoreView::new(draft_song(self.open.document().song(), &shown.2));
             self.shown = shown;
-            self.score = ScoreView::new(self.open.document().song().clone());
         }
         self.score
             .set_cursor(Some(self.open.session().cursor_address()));

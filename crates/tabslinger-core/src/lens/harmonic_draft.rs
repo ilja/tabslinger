@@ -222,6 +222,10 @@ impl LensDraft for HarmonicDraft {
         self.initial
             .is_some_and(|initial| initial != self.harmonic())
     }
+
+    fn retarget(&mut self, targets: LensTargets) {
+        self.targets = targets;
+    }
 }
 
 #[cfg(test)]

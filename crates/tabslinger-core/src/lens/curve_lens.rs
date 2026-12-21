@@ -330,6 +330,10 @@ impl LensDraft for CurveLensDraft {
             .flatten()
             .any(|slot| slot.draft.points() != slot.start)
     }
+
+    fn retarget(&mut self, targets: LensTargets) {
+        self.targets = targets;
+    }
 }
 
 #[cfg(test)]

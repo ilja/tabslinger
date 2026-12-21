@@ -10,6 +10,7 @@ mod app_settings;
 mod app_state;
 mod file_actions;
 mod key_routing;
+mod lens;
 mod recent_songs;
 mod score_scenes;
 #[cfg(test)]

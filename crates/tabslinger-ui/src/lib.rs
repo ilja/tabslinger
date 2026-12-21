@@ -27,6 +27,7 @@ pub use frame_widgets::{
 };
 pub use score_pointer::ScoreGesture;
 pub use score_view::{ScoreFrame, ScoreView, score_view};
+pub use system_row::LENS_ANCHOR_KEY;
 pub use tabslinger_engrave::{DrawItem, PillTone, SystemHit};
 pub use tabslinger_spacing::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24};
 pub use tabslinger_theme::{MUSIC_FONT, paper_kit, register_bundled_fonts};
