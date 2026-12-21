@@ -343,6 +343,46 @@ mod tests {
     }
 
     #[test]
+    fn song_settings_batch_and_a_retune_reports_notes_that_no_longer_fit() {
+        let mut open = OpenDocument::new(new_document_song());
+        let reply = call(
+            &mut open,
+            "batch",
+            json!({"document": "d1", "expected_revision": 0, "steps": [
+                {"tool": "set_song_info", "title": "Song", "artist": "Me"},
+                {"tool": "set_tempo", "bpm": 90},
+                {"tool": "set_key", "bar": 3, "key": "Bb major"},
+                {"tool": "set_time_signature", "bar": 4, "sig": "3/4"},
+                {"tool": "set_section", "bar": 1, "name": "Intro"},
+                {"tool": "write_beat", "bar": 1, "pos": "0", "length": "1/4",
+                    "notes": [{"string": 5, "fret": 0}, {"string": 6, "fret": 0}]},
+                {"tool": "set_track", "tuning": "open_e", "keep": "pitches"}
+            ]}),
+        );
+        assert!(!reply.is_error, "{}", reply.result);
+        assert_eq!(
+            reply.result["unfit"],
+            json!([{"track": 1, "bar": 1, "voice": 1, "pos": "0", "string": 5}])
+        );
+        let outline = call(&mut open, "get_outline", json!({})).result;
+        assert_eq!(outline["artist"], "Me");
+        assert_eq!(outline["tempo_changes"], json!([{"bar": 1, "bpm": 90}]));
+        assert_eq!(
+            outline["key_changes"],
+            json!([{"bar": 1, "key": "C major"}, {"bar": 3, "key": "B♭ major"}])
+        );
+        assert_eq!(outline["tracks"][0]["tuning_preset"], "Open E");
+        assert_eq!(outline["sections"], json!([{"bar": 1, "name": "Intro"}]));
+
+        let reply = call(
+            &mut open,
+            "set_tempo",
+            json!({"document": "d1", "expected_revision": 1, "bpm": 5}),
+        );
+        assert_eq!(reply.result["code"], "invalid_tempo");
+    }
+
+    #[test]
     fn get_outline_returns_the_document_outline() {
         let mut open = OpenDocument::new(sample_song());
         let reply = call(&mut open, "get_outline", json!({}));
@@ -357,12 +397,20 @@ mod tests {
                 "dirty": false,
                 "title": "Night Signal",
                 "subtitle": "Study for lead guitar",
-                "tempo_bpm": 96,
-                "key": "E minor",
+                "tempo_changes": [{"bar": 1, "bpm": 96}],
+                "artist": "",
+                "key_changes": [{"bar": 1, "key": "E minor"}],
                 "bar_count": 8,
-                "tracks": [{"track": 1, "name": "Lead guitar · clean electric", "tuning": "standard"}],
+                "tracks": [{
+                    "track": 1,
+                    "name": "Lead guitar · clean electric",
+                    "instrument": "Clean electric",
+                    "tuning": "standard",
+                    "tuning_preset": "Standard",
+                    "capo": 0
+                }],
                 "time_signatures": [{"bar": 1, "meter": "4/4"}],
-                "sections": []
+                "sections": [{"bar": 1, "name": "Intro"}]
             })
         );
         assert_eq!(reply.effect, Effect::None);
@@ -381,7 +429,7 @@ mod tests {
         assert_eq!(
             reply.result["text"],
             "track 1 Lead guitar · clean electric\n\
-bar 3 meter 4/4\n\
+bar 3 meter 4/4 key E minor tempo 96\n\
 voice 1\n\
 pos 0 length 1/4 notes 4:9\n\
 pos 1/4 length 1/8 tuplet 3:2 notes 2:8\n\
@@ -390,7 +438,7 @@ pos 5/12 length 1/8 tuplet 3:2 notes 2:8\n\
 pos 1/2 length 1/4 notes 3:9\n\
 pos 3/4 length 1/8 notes 2:7\n\
 pos 7/8 length 1/8 notes 3:9\n\
-bar 4 meter 4/4\n\
+bar 4\n\
 voice 1 short 1/8\n\
 pos 0 length 1/4 notes 4:9\n\
 pos 1/4 length 1/4 notes 3:8\n\

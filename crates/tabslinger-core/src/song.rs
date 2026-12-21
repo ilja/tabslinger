@@ -166,18 +166,24 @@ impl Voice {
     }
 }
 
-/// One bar. Its voices may hold less or more time than the meter allows.
+/// One bar of one track. Its voices may hold less or more time than the meter allows.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Bar {
-    pub meter: TimeSignature,
     pub voices: Vec<Voice>,
 }
 
 impl Bar {
-    /// How voice `voice` (zero-based) fills the meter. A missing voice is empty.
-    pub fn fill(&self, voice: usize) -> BarFill {
+    /// A bar with one empty voice.
+    pub fn empty() -> Self {
+        Self {
+            voices: vec![Voice { beats: Vec::new() }],
+        }
+    }
+
+    /// How voice `voice` (zero-based) fills `meter`. A missing voice is empty.
+    pub fn fill(&self, voice: usize, meter: TimeSignature) -> BarFill {
         let total = self.voices.get(voice).map_or(Fraction::ZERO, Voice::length);
-        let meter = self.meter.length();
+        let meter = meter.length();
         match total.cmp(&meter) {
             std::cmp::Ordering::Equal => BarFill::Full,
             std::cmp::Ordering::Less => BarFill::Short(meter - total),
@@ -186,21 +192,48 @@ impl Bar {
     }
 }
 
+/// What every track shares in one bar. Each value is resolved per bar.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MasterBar {
+    pub meter: TimeSignature,
+    pub key: Key,
+    pub tempo_bpm: u16,
+    /// Name of the section that starts here.
+    pub section: Option<String>,
+}
+
+pub const MIN_TEMPO: u16 = 20;
+pub const MAX_TEMPO: u16 = 400;
+pub const MAX_CAPO: u8 = 12;
+/// Most characters of a title, subtitle, artist, track name, instrument or section name.
+pub const MAX_TEXT_CHARS: usize = 200;
+
 /// One six-string instrument and its bars.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Track {
     pub name: String,
+    /// The sound for later playback.
+    pub instrument: String,
     pub tuning: Tuning,
+    /// Frets count from the capo.
+    pub capo: u8,
     pub bars: Vec<Bar>,
 }
 
-/// A whole song. One key signature applies to every track.
+impl Track {
+    /// The pitches the strings sound at fret 0: the tuning raised by the capo.
+    pub fn sounding_tuning(&self) -> Tuning {
+        self.tuning.with_capo(self.capo)
+    }
+}
+
+/// A whole song. Every track has as many bars as `bars`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Song {
     pub title: String,
     pub subtitle: String,
-    pub tempo_bpm: u16,
-    pub key: Key,
+    pub artist: String,
+    pub bars: Vec<MasterBar>,
     pub tracks: Vec<Track>,
 }
 

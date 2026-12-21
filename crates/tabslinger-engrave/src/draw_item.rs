@@ -26,12 +26,16 @@ pub enum PillTone {
     Long,
 }
 
-/// What a piece of text is. A fret is anchored at the centre of its baseline, a bar number at
-/// the left end of its baseline.
+/// What a piece of text is. A fret and a section letter are anchored at the centre of their
+/// baseline, the others at the left end of it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextRole {
     Fret,
     BarNumber,
+    SectionLetter,
+    SectionName,
+    /// The "= 96" after a tempo mark's note glyph.
+    Tempo,
 }
 
 /// What a line is. Its end points lie on its centre line. Staff, string and ledger lines are
@@ -96,6 +100,13 @@ pub enum DrawItem {
         em: f64,
         staff: Bounds,
         tab: Bounds,
+        bar: usize,
+    },
+    /// The outlined box around a section letter; `at` is its top left corner.
+    SectionBox {
+        at: Point,
+        width: f64,
+        height: f64,
         bar: usize,
     },
     /// The bar length pill: rounded box at `at` (top left), `width` wide, `PILL_HEIGHT` high.

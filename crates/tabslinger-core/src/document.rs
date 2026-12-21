@@ -6,8 +6,8 @@ pub use agent_history::{AgentHistoryError, HistoryOutcome};
 
 use crate::history::{Patch, Step};
 use crate::{
-    Author, BeatPosition, Command, CommandError, FillWarning, Replaced, Revision, Song, StepInfo,
-    StepKind, Touched, diff_touched, execute, fill_warnings,
+    Author, BeatPosition, Command, CommandError, FillWarning, NotePosition, Replaced, Revision,
+    Song, StepInfo, StepKind, Touched, diff_touched, execute, fill_warnings,
 };
 
 /// The open song, its revision and its history. Pure: no clock, no I/O.
@@ -28,6 +28,7 @@ pub struct Plan {
     song: Song,
     created: Vec<BeatPosition>,
     replaced: Vec<Replaced>,
+    unfit: Vec<NotePosition>,
 }
 
 impl Plan {
@@ -47,6 +48,7 @@ impl Plan {
         let applied = execute(&mut self.song, command)?;
         self.created.extend(applied.created);
         self.replaced.extend(applied.replaced);
+        self.unfit.extend(applied.unfit);
         Ok(self)
     }
 }
@@ -60,6 +62,8 @@ pub struct Outcome {
     pub touched: Touched, // Bars(vec![]) when unchanged
     pub created: Vec<BeatPosition>,
     pub replaced: Vec<Replaced>,
+    /// Notes a retune could not keep at their pitch.
+    pub unfit: Vec<NotePosition>,
     /// Fill warnings for the touched bars, on the new song.
     pub warnings: Vec<FillWarning>,
 }
@@ -194,6 +198,7 @@ impl Document {
                 touched: Touched::Bars(Vec::new()),
                 created: applied.created,
                 replaced: applied.replaced,
+                unfit: applied.unfit,
                 warnings: Vec::new(),
             });
         }
@@ -217,6 +222,7 @@ impl Document {
                 touched: old_touched,
                 created: applied.created,
                 replaced: applied.replaced,
+                unfit: applied.unfit,
                 warnings,
             });
         }
@@ -245,6 +251,7 @@ impl Document {
             touched,
             created: applied.created,
             replaced: applied.replaced,
+            unfit: applied.unfit,
             warnings,
         })
     }
@@ -270,6 +277,7 @@ impl Document {
             touched,
             created: Vec::new(),
             replaced: Vec::new(),
+            unfit: Vec::new(),
             warnings,
         })
     }
@@ -295,6 +303,7 @@ impl Document {
             touched,
             created: Vec::new(),
             replaced: Vec::new(),
+            unfit: Vec::new(),
             warnings,
         })
     }
@@ -329,6 +338,7 @@ impl Document {
             song: self.song.clone(),
             created: Vec::new(),
             replaced: Vec::new(),
+            unfit: Vec::new(),
         }
     }
 
@@ -343,6 +353,7 @@ impl Document {
                 touched: Touched::Bars(Vec::new()),
                 created: plan.created.clone(),
                 replaced: plan.replaced.clone(),
+                unfit: plan.unfit.clone(),
                 warnings: Vec::new(),
             };
         }
@@ -354,6 +365,7 @@ impl Document {
             touched,
             created: plan.created.clone(),
             replaced: plan.replaced.clone(),
+            unfit: plan.unfit.clone(),
             warnings,
         }
     }
@@ -365,14 +377,7 @@ impl Document {
             plan.base == self.revision,
             "plan was made at another revision"
         );
-        self.commit(
-            author,
-            label,
-            plan.song,
-            plan.created,
-            plan.replaced,
-            StepKind::Edit,
-        )
+        self.commit(author, label, plan, StepKind::Edit)
     }
 
     fn record_change(&mut self, touched: &Touched) {
@@ -383,15 +388,14 @@ impl Document {
         }
     }
 
-    fn commit(
-        &mut self,
-        author: Author,
-        label: &str,
-        working: Song,
-        created: Vec<BeatPosition>,
-        replaced: Vec<Replaced>,
-        kind: StepKind,
-    ) -> Outcome {
+    fn commit(&mut self, author: Author, label: &str, plan: Plan, kind: StepKind) -> Outcome {
+        let Plan {
+            song: working,
+            created,
+            replaced,
+            unfit,
+            ..
+        } = plan;
         if working == self.song {
             return Outcome {
                 revision: self.revision,
@@ -399,6 +403,7 @@ impl Document {
                 touched: Touched::Bars(Vec::new()),
                 created,
                 replaced,
+                unfit,
                 warnings: Vec::new(),
             };
         }
@@ -432,6 +437,7 @@ impl Document {
             touched,
             created,
             replaced,
+            unfit,
             warnings,
         }
     }
@@ -807,6 +813,7 @@ mod tests {
             touched: Touched::Bars(vec![BarRef { track: 0, bar: 0 }]),
             created: vec![at(1, Fraction::ZERO)],
             replaced: vec![],
+            unfit: vec![],
             warnings: vec![FillWarning {
                 track: 1,
                 bar: 1,

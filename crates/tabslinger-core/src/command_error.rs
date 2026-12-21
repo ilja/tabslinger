@@ -61,13 +61,22 @@ pub enum CommandError {
     InvalidBarRange { first: u32, last: u32, bars: usize },
     #[error("A song keeps at least one bar.")]
     CannotDeleteAllBars,
+    #[error("Tempo {bpm} is out of range; tempo is 20 to 400 bpm.")]
+    InvalidTempo { bpm: u16 },
+    #[error("Capo {capo} is out of range; a capo is on fret 0 to 12.")]
+    InvalidCapo { capo: u8 },
+    #[error("The tuning is too high for capo {capo}: the top fret would sound above G9.")]
+    TuningTooHigh { capo: u8 },
+    #[error("The {field} is longer than 200 characters.")]
+    TextTooLong { field: &'static str },
 }
 
 impl CommandError {
     /// MCP code: no_track, no_bar, no_voice, pos_outside_bar, invalid_pos, no_beat_at,
     /// no_note_at,
     /// invalid_string, invalid_fret, duplicate_string, invalid_length, invalid_dots,
-    /// invalid_tuplet, no_next_bar, no_tie_source, invalid_bar_range, cannot_delete_all_bars.
+    /// invalid_tuplet, no_next_bar, no_tie_source, invalid_bar_range, cannot_delete_all_bars,
+    /// invalid_tempo, invalid_capo, tuning_too_high, text_too_long.
     pub fn code(&self) -> &'static str {
         match self {
             CommandError::NoTrack { .. } => "no_track",
@@ -87,6 +96,10 @@ impl CommandError {
             CommandError::NoTieSource { .. } => "no_tie_source",
             CommandError::InvalidBarRange { .. } => "invalid_bar_range",
             CommandError::CannotDeleteAllBars => "cannot_delete_all_bars",
+            CommandError::InvalidTempo { .. } => "invalid_tempo",
+            CommandError::InvalidCapo { .. } => "invalid_capo",
+            CommandError::TuningTooHigh { .. } => "tuning_too_high",
+            CommandError::TextTooLong { .. } => "text_too_long",
         }
     }
 }

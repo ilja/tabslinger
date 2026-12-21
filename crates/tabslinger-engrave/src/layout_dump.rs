@@ -127,6 +127,19 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     fmt_len(tab.height),
                     bar,
                 ),
+                DrawItem::SectionBox {
+                    at,
+                    width,
+                    height,
+                    bar,
+                } => format!(
+                    "section {} {} {} {} {}",
+                    fmt_len(at.x),
+                    fmt_len(at.y),
+                    fmt_len(*width),
+                    fmt_len(*height),
+                    bar,
+                ),
                 DrawItem::BarPill {
                     at,
                     width,
@@ -201,6 +214,9 @@ fn text_role(role: TextRole) -> &'static str {
     match role {
         TextRole::Fret => "Fret",
         TextRole::BarNumber => "BarNumber",
+        TextRole::SectionLetter => "SectionLetter",
+        TextRole::SectionName => "SectionName",
+        TextRole::Tempo => "Tempo",
     }
 }
 

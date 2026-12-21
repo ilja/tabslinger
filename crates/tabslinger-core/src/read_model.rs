@@ -1,10 +1,16 @@
 //! Read models for the MCP read tools.
 
+mod outline;
+
+pub use outline::{
+    KeyChange, MeterChange, OutlineView, SectionStart, TempoChange, TrackOutline, outline,
+};
+
 use serde::Serialize;
 
 use crate::{
-    BarFill, Beat, CommandError, FillWarning, Fraction, Fret, MAX_VOICES, NoteValue, Song,
-    TimeSignature, Touched, Tuning, Tuplet, fill_warnings,
+    BarFill, Beat, CommandError, FillWarning, Fraction, Fret, Key, MAX_VOICES, MasterBar,
+    NoteValue, Song, TimeSignature, Touched, Tuplet, fill_warnings,
 };
 
 /// get_bars data for one track. Serialize gives the JSON format.
@@ -18,7 +24,16 @@ pub struct BarsView {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct BarView {
     pub bar: u32,
-    pub meter: TimeSignature,
+    /// meter, key, tempo_bpm: set on the first bar read and where they change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meter: Option<TimeSignature>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tempo_bpm: Option<u16>,
+    /// The section that starts here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
     pub voices: Vec<VoiceView>,
 }
 
@@ -80,14 +95,17 @@ pub fn bars_view(
     let voice_count = usize::try_from(MAX_VOICES).expect("voice limit fits usize");
     let bars = (first - 1..=last_bar - 1)
         .map(|bar_number| {
-            let bar = &track_data.bars[usize::try_from(bar_number).expect("bar index fits usize")];
+            let index = usize::try_from(bar_number).expect("bar index fits usize");
+            let bar = &track_data.bars[index];
+            let master = &song.bars[index];
+            let before = (bar_number + 1 > first).then(|| &song.bars[index - 1]);
             let mut voices = Vec::new();
             for voice_index in 0..voice_count {
                 let voice = bar.voices.get(voice_index);
                 if voice_index > 0 && voice.is_none_or(|voice| voice.beats.is_empty()) {
                     continue;
                 }
-                let fill = match bar.fill(voice_index) {
+                let fill = match bar.fill(voice_index, master.meter) {
                     BarFill::Full => None,
                     BarFill::Short(missing) => Some(Fraction::ZERO - missing),
                     BarFill::Long(extra) => Some(extra),
@@ -112,7 +130,10 @@ pub fn bars_view(
             }
             BarView {
                 bar: bar_number + 1,
-                meter: bar.meter,
+                meter: changed(before, master, |bar| bar.meter),
+                key: changed(before, master, |bar| bar.key).map(Key::label),
+                tempo_bpm: changed(before, master, |bar| bar.tempo_bpm),
+                section: master.section.clone(),
                 voices,
             }
         })
@@ -122,6 +143,16 @@ pub fn bars_view(
         name: track_data.name.clone(),
         bars,
     })
+}
+
+/// The bar's value when there is no bar before it or the value differs.
+fn changed<T: PartialEq>(
+    before: Option<&MasterBar>,
+    bar: &MasterBar,
+    value: fn(&MasterBar) -> T,
+) -> Option<T> {
+    let current = value(bar);
+    (before.map(value).as_ref() != Some(&current)).then_some(current)
 }
 
 fn note_views(beat: &Beat) -> Vec<NoteView> {
@@ -154,10 +185,7 @@ fn beat_view(beat: &Beat, pos: Fraction) -> BeatView {
 pub fn bars_text(view: &BarsView) -> String {
     let mut text = format!("track {} {}\n", view.track, view.name);
     for bar in &view.bars {
-        text.push_str(&format!(
-            "bar {} meter {}/{}\n",
-            bar.bar, bar.meter.numerator, bar.meter.denominator
-        ));
+        text.push_str(&bar_line(bar));
         for voice in &bar.voices {
             text.push_str(&format!("voice {}", voice.voice));
             if let Some(delta) = voice.fill {
@@ -174,6 +202,25 @@ pub fn bars_text(view: &BarsView) -> String {
         }
     }
     text
+}
+
+/// "bar 1 meter 4/4 key E minor tempo 96 section Intro", with only what the view holds.
+fn bar_line(bar: &BarView) -> String {
+    let mut line = format!("bar {}", bar.bar);
+    if let Some(meter) = bar.meter {
+        line.push_str(&format!(" meter {}/{}", meter.numerator, meter.denominator));
+    }
+    if let Some(key) = &bar.key {
+        line.push_str(&format!(" key {key}"));
+    }
+    if let Some(tempo) = bar.tempo_bpm {
+        line.push_str(&format!(" tempo {tempo}"));
+    }
+    if let Some(section) = &bar.section {
+        line.push_str(&format!(" section {section}"));
+    }
+    line.push('\n');
+    line
 }
 
 fn fret_text(fret: Fret) -> String {
@@ -227,71 +274,6 @@ pub fn beat_text(beat: &Beat) -> String {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct OutlineView {
-    pub title: String,
-    pub subtitle: String,
-    pub tempo_bpm: u16,
-    /// Key::label(): "E minor".
-    pub key: String,
-    pub bar_count: u32,
-    pub tracks: Vec<TrackOutline>,
-    /// Bar 1, then every bar whose meter differs from the bar before (track 1's bars).
-    pub time_signatures: Vec<MeterChange>,
-    /// Always empty until the model has sections.
-    pub sections: Vec<String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct TrackOutline {
-    pub track: u32,
-    pub name: String,
-    pub tuning: Tuning,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub struct MeterChange {
-    pub bar: u32,
-    pub meter: TimeSignature,
-}
-
-pub fn outline(song: &Song) -> OutlineView {
-    let bars = song
-        .tracks
-        .first()
-        .map_or([].as_slice(), |track| track.bars.as_slice());
-    let mut time_signatures = Vec::new();
-    let mut previous = None;
-    for (index, bar) in bars.iter().enumerate() {
-        if previous != Some(bar.meter) {
-            time_signatures.push(MeterChange {
-                bar: u32::try_from(index).expect("bar index fits u32") + 1,
-                meter: bar.meter,
-            });
-            previous = Some(bar.meter);
-        }
-    }
-    OutlineView {
-        title: song.title.clone(),
-        subtitle: song.subtitle.clone(),
-        tempo_bpm: song.tempo_bpm,
-        key: song.key.label(),
-        bar_count: u32::try_from(bars.len()).expect("bar count fits u32"),
-        tracks: song
-            .tracks
-            .iter()
-            .enumerate()
-            .map(|(index, track)| TrackOutline {
-                track: u32::try_from(index).expect("track index fits u32") + 1,
-                name: track.name.clone(),
-                tuning: track.tuning,
-            })
-            .collect(),
-        time_signatures,
-        sections: Vec::new(),
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ValidateView {
     /// Structural problems; always empty in M4 (commands and the file decoder keep the model valid).
     pub errors: Vec<String>,
@@ -311,7 +293,7 @@ mod tests {
     use super::*;
     use crate::{
         Beat, BeatContent, BeatPosition, Duration, FillWarning, Fraction, NotePosition, Replaced,
-        new_document_song, sample_song,
+        Tuning, new_document_song, sample_song,
     };
 
     #[test]
@@ -320,7 +302,7 @@ mod tests {
         assert_eq!(
             bars_text(&view),
             "track 1 Lead guitar · clean electric\n\
-bar 3 meter 4/4\n\
+bar 3 meter 4/4 key E minor tempo 96\n\
 voice 1\n\
 pos 0 length 1/4 notes 4:9\n\
 pos 1/4 length 1/8 tuplet 3:2 notes 2:8\n\
@@ -329,7 +311,7 @@ pos 5/12 length 1/8 tuplet 3:2 notes 2:8\n\
 pos 1/2 length 1/4 notes 3:9\n\
 pos 3/4 length 1/8 notes 2:7\n\
 pos 7/8 length 1/8 notes 3:9\n\
-bar 4 meter 4/4\n\
+bar 4\n\
 voice 1 short 1/8\n\
 pos 0 length 1/4 notes 4:9\n\
 pos 1/4 length 1/4 notes 3:8\n\
@@ -448,16 +430,20 @@ pos 3/4 length 1/8 notes 2:8\n"
             serde_json::json!({
                 "title": "Night Signal",
                 "subtitle": "Study for lead guitar",
-                "tempo_bpm": 96,
-                "key": "E minor",
+                "artist": "",
                 "bar_count": 8,
                 "tracks": [{
                     "track": 1,
                     "name": "Lead guitar · clean electric",
-                    "tuning": "standard"
+                    "instrument": "Clean electric",
+                    "tuning": "standard",
+                    "tuning_preset": "Standard",
+                    "capo": 0
                 }],
+                "tempo_changes": [{"bar": 1, "bpm": 96}],
+                "key_changes": [{"bar": 1, "key": "E minor"}],
                 "time_signatures": [{"bar": 1, "meter": "4/4"}],
-                "sections": []
+                "sections": [{"bar": 1, "name": "Intro"}]
             })
         );
     }
@@ -465,7 +451,7 @@ pos 3/4 length 1/8 notes 2:8\n"
     #[test]
     fn outline_lists_meter_changes_and_alternate_tunings() {
         let mut song = sample_song();
-        for bar in song.tracks[0].bars.iter_mut().skip(2).take(4) {
+        for bar in song.bars.iter_mut().skip(2).take(4) {
             bar.meter = TimeSignature {
                 numerator: 3,
                 denominator: 4,
@@ -500,6 +486,28 @@ pos 3/4 length 1/8 notes 2:8\n"
             serde_json::json!({
                 "1": "E4", "2": "B3", "3": "G3", "4": "D3", "5": "A2", "6": "D2"
             })
+        );
+    }
+
+    #[test]
+    fn bars_name_their_settings_where_they_change() {
+        let view = bars_view(&crate::long_sample_song(12), 1, 10, Some(12)).unwrap();
+        let text = bars_text(&view);
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("bar "))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "bar 10 meter 4/4 key E minor tempo 96",
+                "bar 11 meter 2/2 key D minor tempo 112 section Chorus",
+                "bar 12",
+            ]
+        );
+        assert_eq!(
+            serde_json::to_value(&view.bars[2]).unwrap()["meter"],
+            serde_json::Value::Null
         );
     }
 

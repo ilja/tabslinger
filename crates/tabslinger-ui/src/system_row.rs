@@ -7,14 +7,16 @@ use tabslinger_core::Address;
 use tabslinger_engrave::{DrawItem, LineRole, Point, SystemLayout, TextRole, bar_spans};
 
 use crate::score_marks::{
-    cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_selection,
-    paint_tie,
+    cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_section_box,
+    paint_selection, paint_tie,
 };
-use crate::score_text::{centred_text, music_glyph, placed_text};
+use crate::score_text::{HEADER_FONT, centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
 
 const FRET_WEIGHT: f32 = 700.0;
 const NUMBER_WEIGHT: f32 = 500.0;
+const LETTER_WEIGHT: f32 = 700.0;
+const NAME_WEIGHT: f32 = 400.0;
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
 /// Build system `index` in logical points at `points_per_space` per staff space.
@@ -64,6 +66,12 @@ pub(crate) fn system_row(
             }
             DrawItem::GhostRest { staff, tab, .. } => {
                 shape = paint_ghost(shape, *staff, *tab, kit, points_per_space);
+            }
+            DrawItem::SectionBox {
+                at, width, height, ..
+            } => {
+                let bounds = rect_box(*at, *width, *height, points_per_space);
+                shape = paint_section_box(shape, bounds, kit, points_per_space);
             }
             DrawItem::BarPill {
                 at,
@@ -147,12 +155,26 @@ pub(crate) fn system_row(
                     TextRole::BarNumber => TextStyle::new(size_pts, NUMBER_WEIGHT)
                         .family(kit.ty.mono.family)
                         .lh(size_pts * LINE_HEIGHT_FACTOR),
+                    TextRole::SectionLetter => TextStyle::new(size_pts, LETTER_WEIGHT)
+                        .family(kit.ty.ui.family)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR),
+                    TextRole::SectionName => TextStyle::new(size_pts, NAME_WEIGHT)
+                        .family(HEADER_FONT)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR)
+                        .italic(),
+                    TextRole::Tempo => TextStyle::new(size_pts, NAME_WEIGHT)
+                        .family(HEADER_FONT)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR),
                 };
                 let x = at.x as f32 * points_per_space;
                 let y = at.y as f32 * points_per_space;
                 let leaf = match role {
                     TextRole::Fret => centred_text(value, x, y, style, scale, ink),
+                    TextRole::SectionLetter => centred_text(value, x, y, style, scale, ink),
                     TextRole::BarNumber => placed_text(value, x, y, style, scale, muted),
+                    TextRole::SectionName | TextRole::Tempo => {
+                        placed_text(value, x, y, style, scale, ink)
+                    }
                 };
                 row = row.child(leaf);
             }
@@ -160,6 +182,7 @@ pub(crate) fn system_row(
                 row = mark_leaves(row, item, kit, points_per_space, scale);
             }
             DrawItem::Line { .. }
+            | DrawItem::SectionBox { .. }
             | DrawItem::Rect { .. }
             | DrawItem::Beam { .. }
             | DrawItem::Tie { .. } => {}

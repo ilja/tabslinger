@@ -7,7 +7,8 @@ use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
     ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, InsertBars, OpenDocument, SetDuration,
-    SetNote, SetTie, WriteBeat,
+    SetKey, SetNote, SetSection, SetSongInfo, SetTempo, SetTie, SetTimeSignature, SetTrack,
+    WriteBeat,
 };
 
 use crate::args::{
@@ -51,14 +52,14 @@ pub(crate) enum Run {
 pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "get_outline",
-        description: "Document id, revision, path, dirty flag, title, tempo, key, tracks with tunings, time signatures and bar count. Call this first.",
+        description: "Document id, revision, path, dirty flag, title, subtitle, artist, bar count, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures and sections, each with the bar where it starts. Call this first.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ReadArgs>().expect("object schema"),
         run: Run::Call(read_outline),
     },
     ToolDef {
         name: "get_bars",
-        description: "Read bars of one track. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. format json returns the same as objects.",
+        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. format json returns the same as objects.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
         run: Run::Call(read_bars),
@@ -166,6 +167,60 @@ pub static TOOLS: &[ToolDef] = &[
         }),
     },
     ToolDef {
+        name: "set_song_info",
+        description: "Set the song's title, subtitle and artist; a field left out stays.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<EditArgs<SetSongInfo>>().expect("object schema"),
+        run: Run::Edit(|open, label, args| {
+            single_edit::<SetSongInfo>(open, label, args, Command::SetSongInfo)
+        }),
+    },
+    ToolDef {
+        name: "set_tempo",
+        description: "Set the tempo (20 to 400 bpm) from bar (default 1) up to the next tempo change: the following bars that had that bar's old tempo change too.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<EditArgs<SetTempo>>().expect("object schema"),
+        run: Run::Edit(|open, label, args| {
+            single_edit::<SetTempo>(open, label, args, Command::SetTempo)
+        }),
+    },
+    ToolDef {
+        name: "set_key",
+        description: "Set the key, such as \"E minor\" or \"Bb major\", from bar (default 1) up to the next key change. Notes keep their frets and are respelled.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<EditArgs<SetKey>>().expect("object schema"),
+        run: Run::Edit(|open, label, args| {
+            single_edit::<SetKey>(open, label, args, Command::SetKey)
+        }),
+    },
+    ToolDef {
+        name: "set_time_signature",
+        description: "Set the time signature from bar (default 1) up to the next change. Beats are never moved or deleted; bars that are now short or long come back as warnings.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<EditArgs<SetTimeSignature>>().expect("object schema"),
+        run: Run::Edit(|open, label, args| {
+            single_edit::<SetTimeSignature>(open, label, args, Command::SetTimeSignature)
+        }),
+    },
+    ToolDef {
+        name: "set_section",
+        description: "Start a section with this name at bar, or remove the one there with name null.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<EditArgs<SetSection>>().expect("object schema"),
+        run: Run::Edit(|open, label, args| {
+            single_edit::<SetSection>(open, label, args, Command::SetSection)
+        }),
+    },
+    ToolDef {
+        name: "set_track",
+        description: "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes to sound the same and lists in unfit the notes it could not.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<EditArgs<SetTrack>>().expect("object schema"),
+        run: Run::Edit(|open, label, args| {
+            single_edit::<SetTrack>(open, label, args, Command::SetTrack)
+        }),
+    },
+    ToolDef {
         name: "batch",
         description: "Run steps in order on a working copy and commit them as one undo step, all or nothing. Steps are edit tools plus get_bars and validate reads. dry_run checks without committing; require_complete rolls back when a touched bar is short or long.",
         kind: ToolKind::Write,
@@ -247,7 +302,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_names_are_the_twenty_one_tools_in_order() {
+    fn tool_names_are_listed_in_order() {
         let names: Vec<&str> = TOOLS.iter().map(|definition| definition.name).collect();
         assert_eq!(
             names,
@@ -266,6 +321,12 @@ mod tests {
                 "insert_bars",
                 "delete_bars",
                 "clear_range",
+                "set_song_info",
+                "set_tempo",
+                "set_key",
+                "set_time_signature",
+                "set_section",
+                "set_track",
                 "batch",
                 "undo",
                 "redo",

@@ -3,6 +3,12 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod settings;
+
+pub use settings::{
+    KeepOnRetune, SetKey, SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack,
+};
+
 use crate::position::one;
 use crate::{BeatPosition, NoteInput, NotePosition, NoteValue};
 
@@ -19,6 +25,12 @@ pub enum Command {
     InsertBars(InsertBars),
     DeleteBars(DeleteBars),
     ClearRange(ClearRange),
+    SetSongInfo(SetSongInfo),
+    SetTempo(SetTempo),
+    SetKey(SetKey),
+    SetTimeSignature(SetTimeSignature),
+    SetSection(SetSection),
+    SetTrack(SetTrack),
 }
 
 impl Command {
@@ -34,6 +46,12 @@ impl Command {
             Command::InsertBars(_) => "insert_bars",
             Command::DeleteBars(_) => "delete_bars",
             Command::ClearRange(_) => "clear_range",
+            Command::SetSongInfo(_) => "set_song_info",
+            Command::SetTempo(_) => "set_tempo",
+            Command::SetKey(_) => "set_key",
+            Command::SetTimeSignature(_) => "set_time_signature",
+            Command::SetSection(_) => "set_section",
+            Command::SetTrack(_) => "set_track",
         }
     }
 }
@@ -192,6 +210,43 @@ mod tests {
                     last_bar: 1,
                 }),
                 "clear_range",
+            ),
+            (
+                Command::SetSongInfo(SetSongInfo {
+                    title: Some("T".into()),
+                    ..SetSongInfo::default()
+                }),
+                "set_song_info",
+            ),
+            (Command::SetTempo(SetTempo { bar: 1, bpm: 96 }), "set_tempo"),
+            (
+                Command::SetKey(SetKey {
+                    bar: 1,
+                    key: crate::Key::E_MINOR,
+                }),
+                "set_key",
+            ),
+            (
+                Command::SetTimeSignature(SetTimeSignature {
+                    bar: 1,
+                    sig: crate::TimeSignature::COMMON,
+                }),
+                "set_time_signature",
+            ),
+            (
+                Command::SetSection(SetSection { bar: 1, name: None }),
+                "set_section",
+            ),
+            (
+                Command::SetTrack(SetTrack {
+                    track: 1,
+                    name: None,
+                    instrument: None,
+                    tuning: Some(crate::Tuning::STANDARD),
+                    capo: Some(2),
+                    keep: KeepOnRetune::Pitches,
+                }),
+                "set_track",
             ),
         ]
     }

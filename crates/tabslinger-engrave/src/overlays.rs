@@ -1,6 +1,6 @@
 //! Bar length pills and ghost rests for short bars.
 
-use tabslinger_core::{Bar, BarFill, fill_durations};
+use tabslinger_core::{Bar, BarFill, TimeSignature, fill_durations};
 
 use crate::bravura;
 use crate::draw_item::{Bounds, DrawItem, PillTone, Point};
@@ -8,12 +8,17 @@ use crate::notation::graphics_index;
 use crate::tab_system::{M, T, TOP};
 
 /// The pill of one bar, or None when the bar has no first voice.
-pub(crate) fn pill(bar_index: usize, number_x: f64, bar: &Bar) -> Option<DrawItem> {
+pub(crate) fn pill(
+    bar_index: usize,
+    number_x: f64,
+    bar: &Bar,
+    meter: TimeSignature,
+) -> Option<DrawItem> {
     bar.voices.first()?;
-    let (tone, label) = match bar.fill(0) {
+    let (tone, label) = match bar.fill(0, meter) {
         BarFill::Full => (
             PillTone::Full,
-            format!("{}/{}", bar.meter.numerator, bar.meter.denominator),
+            format!("{}/{}", meter.numerator, meter.denominator),
         ),
         BarFill::Short(missing) => (PillTone::Short, format!("\u{2212}{missing}")),
         BarFill::Long(extra) => (PillTone::Long, format!("+{extra}")),
@@ -39,9 +44,14 @@ pub(crate) fn pill(bar_index: usize, number_x: f64, bar: &Bar) -> Option<DrawIte
 }
 
 /// The ghost rest of a short first voice, or None otherwise.
-pub(crate) fn ghost_rest(bar_index: usize, bar: &Bar, fill_x: f64) -> Option<DrawItem> {
+pub(crate) fn ghost_rest(
+    bar_index: usize,
+    bar: &Bar,
+    meter: TimeSignature,
+    fill_x: f64,
+) -> Option<DrawItem> {
     let voice = bar.voices.first()?;
-    let BarFill::Short(missing) = bar.fill(0) else {
+    let BarFill::Short(missing) = bar.fill(0, meter) else {
         return None;
     };
     let first = *fill_durations(voice.length(), missing).first()?;
@@ -80,10 +90,7 @@ pub(crate) fn ghost_rest(bar_index: usize, bar: &Bar, fill_x: f64) -> Option<Dra
 #[cfg(test)]
 mod tests {
     use crate::{DrawItem, LayoutOptions, PillTone, layout_score};
-    use tabslinger_core::{
-        Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Track, Tuning,
-        Voice,
-    };
+    use tabslinger_core::{Bar, Beat, BeatContent, Duration, Fret, Note, Song, Voice};
 
     fn assert_close(actual: f64, expected: f64) {
         assert!(
@@ -93,22 +100,11 @@ mod tests {
     }
 
     fn song_with_bar(bar: Bar) -> Song {
-        Song {
-            title: "Test".to_string(),
-            subtitle: String::new(),
-            tempo_bpm: 96,
-            key: Key::E_MINOR,
-            tracks: vec![Track {
-                name: "Guitar".to_string(),
-                tuning: Tuning::STANDARD,
-                bars: vec![bar],
-            }],
-        }
+        crate::test_song::song(vec![bar])
     }
 
     fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         }
     }

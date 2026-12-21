@@ -24,8 +24,9 @@ mod unsaved_guard;
 
 pub use address::Address;
 pub use command::{
-    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, InsertBars, SetDuration, SetNote,
-    SetTie, WriteBeat,
+    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, InsertBars, KeepOnRetune, SetDuration,
+    SetKey, SetNote, SetSection, SetSongInfo, SetTempo, SetTie, SetTimeSignature, SetTrack,
+    WriteBeat,
 };
 pub use command_error::CommandError;
 pub use document::{
@@ -41,19 +42,22 @@ pub use fraction::{Duration, Fraction, ParseFractionError};
 pub use history::{
     Author, BarRef, Revision, StepInfo, StepKind, Touched, TrackBars, diff_touched, touched_bars,
 };
-pub use key::{Key, Mode};
+pub use key::{Key, Mode, ParseKeyError};
 pub use open_document::{DocumentId, OpenDocument};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue, Tuplet};
 pub use read_model::{
-    BarView, BarsView, BeatView, MeterChange, NoteView, OutlineView, TrackOutline, ValidateView,
-    VoiceView, bars_text, bars_view, beat_text, outline, validate,
+    BarView, BarsView, BeatView, KeyChange, MeterChange, NoteView, OutlineView, SectionStart,
+    TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view, beat_text, outline,
+    validate,
 };
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
 pub use song::{
-    Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_FRET, MAX_VOICES, Note, STRING_COUNT, Song, Track,
-    Voice,
+    Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,
+    MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,
 };
 pub use time_signature::TimeSignature;
-pub use tuning::{Tuning, parse_pitch_name, pitch_name};
+pub use tuning::{
+    TUNING_PRESETS, Tuning, TuningPreset, parse_pitch_name, pitch_name, tuning_preset,
+};
 pub use unsaved_guard::{Answer, Pending, Step, UnsavedGuard};

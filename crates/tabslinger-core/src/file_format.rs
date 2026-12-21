@@ -3,9 +3,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bar, Beat, BeatContent, Duration, Fraction, Fret, Key, MAX_BARS, MAX_FRET, MAX_VOICES, Mode,
-    Note, STRING_COUNT, Song, TimeSignature, Track, Tuning, Voice,
+    Bar, Beat, BeatContent, Duration, Fraction, Fret, Key, MasterBar, Mode, Note, Song,
+    TimeSignature, Track, Tuning, Voice,
 };
+
+mod validate;
+
+use validate::validate_file;
 
 pub const FORMAT_VERSION: u32 = 1;
 
@@ -15,14 +19,8 @@ pub fn encode_song(song: &Song) -> String {
         format_version: FORMAT_VERSION,
         title: song.title.clone(),
         subtitle: song.subtitle.clone(),
-        tempo_bpm: song.tempo_bpm,
-        key: KeyFile {
-            fifths: song.key.fifths(),
-            mode: match song.key.mode() {
-                Mode::Major => KeyModeFile::Major,
-                Mode::Minor => KeyModeFile::Minor,
-            },
-        },
+        artist: song.artist.clone(),
+        bars: song.bars.iter().map(master_bar_file).collect(),
         tracks: song.tracks.iter().map(track_file).collect(),
     };
     let mut text = serde_json::to_string_pretty(&file).expect("a song file always serializes");
@@ -103,8 +101,9 @@ struct SongFile {
     title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     subtitle: String,
-    tempo_bpm: u16,
-    key: KeyFile,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    artist: String,
+    bars: Vec<MasterBarFile>,
     tracks: Vec<TrackFile>,
 }
 
@@ -126,14 +125,27 @@ enum KeyModeFile {
 #[serde(deny_unknown_fields)]
 struct TrackFile {
     name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    instrument: String,
     tuning: Tuning,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    capo: u8,
     bars: Vec<BarFile>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BarFile {
+struct MasterBarFile {
     meter: TimeSignature,
+    key: KeyFile,
+    tempo_bpm: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    section: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BarFile {
     voices: Vec<VoiceFile>,
 }
 
@@ -173,14 +185,30 @@ fn is_false(value: &bool) -> bool {
 fn track_file(track: &Track) -> TrackFile {
     TrackFile {
         name: track.name.clone(),
+        instrument: track.instrument.clone(),
         tuning: track.tuning,
+        capo: track.capo,
         bars: track.bars.iter().map(bar_file).collect(),
+    }
+}
+
+fn master_bar_file(bar: &MasterBar) -> MasterBarFile {
+    MasterBarFile {
+        meter: bar.meter,
+        key: KeyFile {
+            fifths: bar.key.fifths(),
+            mode: match bar.key.mode() {
+                Mode::Major => KeyModeFile::Major,
+                Mode::Minor => KeyModeFile::Minor,
+            },
+        },
+        tempo_bpm: bar.tempo_bpm,
+        section: bar.section.clone(),
     }
 }
 
 fn bar_file(bar: &Bar) -> BarFile {
     BarFile {
-        meter: bar.meter,
         voices: bar
             .voices
             .iter()
@@ -207,123 +235,12 @@ fn beat_file(beat: &Beat) -> BeatFile {
     }
 }
 
-fn validate_file(file: &SongFile) -> Result<(), SongFileError> {
-    if file.tempo_bpm == 0 {
-        return Err(invalid("tempo_bpm", "tempo must be at least 1 bpm"));
-    }
-    let mode = match file.key.mode {
+fn key_of(key: &KeyFile) -> Option<Key> {
+    let mode = match key.mode {
         KeyModeFile::Major => Mode::Major,
         KeyModeFile::Minor => Mode::Minor,
     };
-    if Key::new(file.key.fifths, mode).is_none() {
-        return Err(invalid(
-            "key.fifths",
-            format!("fifths {} is outside -7 to 7", file.key.fifths),
-        ));
-    }
-    if file.tracks.is_empty() {
-        return Err(invalid("tracks", "a song needs at least one track"));
-    }
-    for (track_index, track) in file.tracks.iter().enumerate() {
-        if track.bars.is_empty() || track.bars.len() > MAX_BARS as usize {
-            return Err(invalid(
-                format!("tracks[{track_index}].bars"),
-                format!("a track has 1 to {MAX_BARS} bars, not {}", track.bars.len()),
-            ));
-        }
-    }
-    let first_track = &file.tracks[0];
-    for (track_index, track) in file.tracks.iter().enumerate().skip(1) {
-        if track.bars.len() != first_track.bars.len() {
-            return Err(invalid(
-                format!("tracks[{track_index}].bars"),
-                format!(
-                    "track has {} bars; track 1 has {}",
-                    track.bars.len(),
-                    first_track.bars.len()
-                ),
-            ));
-        }
-        for (bar_index, (bar, reference)) in track.bars.iter().zip(&first_track.bars).enumerate() {
-            if bar.meter != reference.meter {
-                return Err(invalid(
-                    format!("tracks[{track_index}].bars[{bar_index}].meter"),
-                    format!("meter must match track 1 bar {}", bar_index + 1),
-                ));
-            }
-        }
-    }
-    for (track_index, track) in file.tracks.iter().enumerate() {
-        for (bar_index, bar) in track.bars.iter().enumerate() {
-            if bar.voices.len() > MAX_VOICES as usize {
-                return Err(invalid(
-                    format!("tracks[{track_index}].bars[{bar_index}].voices"),
-                    format!("a bar has at most {MAX_VOICES} voices"),
-                ));
-            }
-        }
-    }
-    for (track_index, track) in file.tracks.iter().enumerate() {
-        for (bar_index, bar) in track.bars.iter().enumerate() {
-            let bar_path = format!("tracks[{track_index}].bars[{bar_index}]");
-            for (voice_index, voice) in bar.voices.iter().enumerate() {
-                for (beat_index, beat) in voice.beats.iter().enumerate() {
-                    let beat_path = format!("{bar_path}.voices[{voice_index}].beats[{beat_index}]");
-                    if beat.duration <= Fraction::ZERO {
-                        return Err(invalid(
-                            format!("{beat_path}.duration"),
-                            "duration must be greater than 0",
-                        ));
-                    }
-                    if beat.dots > Duration::MAX_DOTS {
-                        return Err(invalid(
-                            format!("{beat_path}.dots"),
-                            format!("dots must be at most {}", Duration::MAX_DOTS),
-                        ));
-                    }
-                    let duration = Duration {
-                        base: beat.duration,
-                        dots: beat.dots,
-                    };
-                    if !duration.is_writable() {
-                        return Err(invalid(
-                            format!("{beat_path}.duration"),
-                            "duration is not a length the editor can write",
-                        ));
-                    }
-                    let mut seen = [false; 7];
-                    for (note_index, note) in beat.notes.iter().enumerate() {
-                        let note_path = format!("{beat_path}.notes[{note_index}]");
-                        if !(1..=STRING_COUNT).contains(&note.string) {
-                            return Err(invalid(
-                                format!("{note_path}.string"),
-                                format!(
-                                    "string {} is out of range; strings are 1 to {STRING_COUNT}",
-                                    note.string
-                                ),
-                            ));
-                        }
-                        if seen[usize::from(note.string)] {
-                            return Err(invalid(
-                                format!("{note_path}.string"),
-                                format!("string {} appears twice in one beat", note.string),
-                            ));
-                        }
-                        seen[usize::from(note.string)] = true;
-                        if let Fret::Number(fret) = note.fret
-                            && fret > MAX_FRET
-                        {
-                            return Err(invalid(
-                                format!("{note_path}.fret"),
-                                format!("fret {fret} is out of range; frets are 0 to {MAX_FRET}"),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
+    Key::new(key.fifths, mode)
 }
 
 fn into_song(file: SongFile) -> Song {
@@ -331,29 +248,34 @@ fn into_song(file: SongFile) -> Song {
         format_version: _,
         title,
         subtitle,
-        tempo_bpm,
-        key,
+        artist,
+        bars,
         tracks,
     } = file;
-    let mode = match key.mode {
-        KeyModeFile::Major => Mode::Major,
-        KeyModeFile::Minor => Mode::Minor,
-    };
     Song {
         title,
         subtitle,
-        tempo_bpm,
-        key: Key::new(key.fifths, mode).expect("key is validated before building the song"),
+        artist,
+        bars: bars
+            .into_iter()
+            .map(|bar| MasterBar {
+                meter: bar.meter,
+                key: key_of(&bar.key).expect("keys are validated before building the song"),
+                tempo_bpm: bar.tempo_bpm,
+                section: bar.section,
+            })
+            .collect(),
         tracks: tracks
             .into_iter()
             .map(|track| Track {
                 name: track.name,
+                instrument: track.instrument,
                 tuning: track.tuning,
+                capo: track.capo,
                 bars: track
                     .bars
                     .into_iter()
                     .map(|bar| Bar {
-                        meter: bar.meter,
                         voices: bar
                             .voices
                             .into_iter()
@@ -400,13 +322,15 @@ mod tests {
     fn valid_file() -> serde_json::Value {
         json!({
             "format_version": 1,
-            "tempo_bpm": 120,
-            "key": {"fifths": 0, "mode": "major"},
+            "bars": [{
+                "meter": "4/4",
+                "key": {"fifths": 0, "mode": "major"},
+                "tempo_bpm": 120
+            }],
             "tracks": [{
                 "name": "Guitar",
                 "tuning": "standard",
                 "bars": [{
-                    "meter": "4/4",
                     "voices": [{
                         "beats": [{
                             "duration": "1/4",
@@ -426,7 +350,7 @@ mod tests {
         assert!(text.ends_with("}\n"), "{text}");
         assert_eq!(decode_song(&text), Ok(sample));
         let blank = encode_song(&new_document_song());
-        assert!(blank.contains("\"tempo_bpm\": 120,"));
+        assert!(blank.contains("\"tempo_bpm\": 120"));
         assert!(!blank.contains("\"title\""));
         assert!(!blank.contains("\"subtitle\""));
     }
@@ -437,8 +361,8 @@ mod tests {
         let song = decode_song(&text).unwrap();
         assert_eq!(song.title, "");
         assert_eq!(song.subtitle, "");
-        assert_eq!(song.tempo_bpm, 120);
-        assert_eq!(song.key, Key::C_MAJOR);
+        assert_eq!(song.bars[0].tempo_bpm, 120);
+        assert_eq!(song.bars[0].key, Key::C_MAJOR);
         assert_eq!(
             song.tracks[0].bars[0].voices[0].beats[0].duration.base,
             crate::Fraction::new(1, 4)
@@ -496,10 +420,10 @@ mod tests {
         ));
 
         let mut value = valid_file();
-        value["tracks"][0]["tuning"] = json!("drop_d");
+        value["tracks"][0]["tuning"] = json!("drop_z");
         let error = decode_song(&value.to_string()).unwrap_err();
         assert!(matches!(error, SongFileError::Json(_)));
-        assert!(error.to_string().contains("unknown tuning preset drop_d"));
+        assert!(error.to_string().contains("unknown tuning preset drop_z"));
     }
 
     #[test]
@@ -542,28 +466,21 @@ mod tests {
         ));
 
         let mut value = valid_file();
-        value["tracks"][0]["bars"][0]["meter"] = json!("4/0");
+        value["bars"][0]["meter"] = json!("4/0");
         assert!(matches!(
             decode_song(&value.to_string()),
             Err(SongFileError::Json(_))
         ));
 
         let mut value = valid_file();
-        value["tracks"] = json!([{
-            "name": "Guitar",
-            "tuning": "standard",
-            "bars": [
-                {"meter": "4/4", "voices": [{"beats": []}]},
-                {"meter": "4/4", "voices": [{"beats": []}]}
-            ]
-        }, {
-            "name": "Other",
-            "tuning": "standard",
-            "bars": [{"meter": "4/4", "voices": [{"beats": []}]}]
-        }]);
+        let extra = value["tracks"][0]["bars"][0].clone();
+        value["tracks"][0]["bars"]
+            .as_array_mut()
+            .unwrap()
+            .push(extra);
         assert!(matches!(
             decode_song(&value.to_string()),
-            Err(SongFileError::Invalid { path, .. }) if path == "tracks[1].bars"
+            Err(SongFileError::Invalid { path, .. }) if path == "tracks[0].bars"
         ));
 
         let mut value = valid_file();
@@ -574,14 +491,14 @@ mod tests {
         ));
 
         let mut value = valid_file();
-        value["tempo_bpm"] = json!(0);
+        value["bars"][0]["tempo_bpm"] = json!(19);
         assert!(matches!(
             decode_song(&value.to_string()),
-            Err(SongFileError::Invalid { path, .. }) if path == "tempo_bpm"
+            Err(SongFileError::Invalid { path, .. }) if path == "bars[0].tempo_bpm"
         ));
 
         let mut value = valid_file();
-        value["key"]["fifths"] = json!(8);
+        value["bars"][0]["key"]["fifths"] = json!(8);
         assert!(matches!(
             decode_song(&value.to_string()),
             Err(SongFileError::Invalid { .. })
@@ -611,10 +528,14 @@ mod tests {
     #[test]
     fn key_mode_serializes_and_decodes() {
         let mut song = new_document_song();
-        song.key = Key::new(-3, Mode::Minor).unwrap();
+        song.bars[1].key = Key::new(-3, Mode::Minor).unwrap();
+        song.bars[1].section = Some("Verse".into());
+        song.artist = "Me".into();
+        song.tracks[0].capo = 3;
+        song.tracks[0].instrument = "Nylon".into();
         let text = encode_song(&song);
-        assert!(text.contains("\"key\": {\n    \"fifths\": -3,\n    \"mode\": \"minor\"\n  }"));
-        assert_eq!(decode_song(&text).unwrap().key, song.key);
+        assert!(text.contains("\"mode\": \"minor\""));
+        assert_eq!(decode_song(&text), Ok(song));
     }
 
     #[test]
@@ -653,13 +574,39 @@ mod tests {
     }
 
     #[test]
+    fn decode_bounds_texts_and_the_capo() {
+        let long = "x".repeat(201);
+        for (field, replacement) in [
+            (
+                "/bars/0",
+                json!({"meter": "4/4", "key": {"fifths": 0, "mode": "major"},
+                "tempo_bpm": 120, "section": long}),
+            ),
+            ("/tracks/0/name", json!(long)),
+            (
+                "/tracks/0",
+                json!({"name": "G", "tuning": "standard", "capo": 13,
+                "bars": [{"voices": []}]}),
+            ),
+        ] {
+            assert!(
+                matches!(
+                    decode_with(field, replacement),
+                    Err(SongFileError::Invalid { .. })
+                ),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
     fn decode_bounds_the_meter() {
         for meter in ["65/4", "4/3", "4/128"] {
             assert!(
-                decode_with("/tracks/0/bars/0/meter", json!(meter)).is_err(),
+                decode_with("/bars/0/meter", json!(meter)).is_err(),
                 "{meter}"
             );
         }
-        assert!(decode_with("/tracks/0/bars/0/meter", json!("64/64")).is_ok());
+        assert!(decode_with("/bars/0/meter", json!("64/64")).is_ok());
     }
 }

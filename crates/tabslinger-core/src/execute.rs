@@ -1,11 +1,14 @@
 //! Running one editing command on a song.
 
+mod refinger;
+mod settings;
+
 use serde::ser::SerializeMap;
 
 use crate::{
     Address, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, CommandError, DeleteBars,
     DeleteBeat, DeleteNote, Duration, Fraction, Fret, InsertBars, MAX_BARS, MAX_FRET, MAX_VOICES,
-    Note, NoteInput, NotePosition, STRING_COUNT, SetDuration, SetNote, SetTie, Song, TimeSignature,
+    MasterBar, Note, NoteInput, NotePosition, STRING_COUNT, SetDuration, SetNote, SetTie, Song,
     Voice, WriteBeat, fill_durations, tie_source,
 };
 
@@ -15,6 +18,9 @@ pub struct Applied {
     /// Beats written, in order, including barline remainders. Gap rests are not listed.
     pub created: Vec<BeatPosition>,
     pub replaced: Vec<Replaced>,
+    /// Notes a retune with `keep: "pitches"` could not place: they kept their fret, so they
+    /// sound different.
+    pub unfit: Vec<NotePosition>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -59,6 +65,12 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::InsertBars(command) => execute_insert_bars(song, command),
         Command::DeleteBars(command) => execute_delete_bars(song, command),
         Command::ClearRange(command) => execute_clear_range(song, command),
+        Command::SetSongInfo(command) => settings::set_song_info(song, command),
+        Command::SetTempo(command) => settings::set_tempo(song, command),
+        Command::SetKey(command) => settings::set_key(song, command),
+        Command::SetTimeSignature(command) => settings::set_time_signature(song, command),
+        Command::SetSection(command) => settings::set_section(song, command),
+        Command::SetTrack(command) => settings::set_track(song, command),
     }
 }
 
@@ -143,7 +155,7 @@ fn validate_notes(notes: &[NoteInput]) -> Result<(), CommandError> {
 }
 
 fn validate_pos(
-    bars: &[Bar],
+    bars: &[MasterBar],
     bar: usize,
     bar_number: u32,
     pos: Fraction,
@@ -218,7 +230,7 @@ fn position(track: u32, bar: usize, voice: u32, pos: Fraction) -> BeatPosition {
 }
 
 fn plan_pieces(
-    bars: &[Bar],
+    bars: &[MasterBar],
     bar: usize,
     pos: Fraction,
     duration: Duration,
@@ -392,15 +404,10 @@ fn apply_pieces(
 
 fn execute_write_beat(song: &mut Song, command: &WriteBeat) -> Result<Applied, CommandError> {
     let (track, bar, voice) = resolve_bar_voice(song, command.at)?;
-    validate_pos(
-        &song.tracks[track].bars,
-        bar,
-        command.at.bar,
-        command.at.pos,
-    )?;
+    validate_pos(&song.bars, bar, command.at.bar, command.at.pos)?;
     validate_notes(&command.notes)?;
     let duration = command.value.duration()?;
-    let pieces = plan_pieces(&song.tracks[track].bars, bar, command.at.pos, duration)?;
+    let pieces = plan_pieces(&song.bars, bar, command.at.pos, duration)?;
     let content = notes_content(&command.notes);
     Ok(apply_pieces(
         song,
@@ -415,17 +422,12 @@ fn execute_write_beat(song: &mut Song, command: &WriteBeat) -> Result<Applied, C
 
 fn execute_set_duration(song: &mut Song, command: &SetDuration) -> Result<Applied, CommandError> {
     let (track, bar, voice) = resolve_bar_voice(song, command.at)?;
-    validate_pos(
-        &song.tracks[track].bars,
-        bar,
-        command.at.bar,
-        command.at.pos,
-    )?;
+    validate_pos(&song.bars, bar, command.at.bar, command.at.pos)?;
     let Some(beat_index) = find_beat(&song.tracks[track].bars[bar], voice, command.at.pos) else {
         return Err(no_beat_at(command.at, &song.tracks[track].bars[bar], voice));
     };
     let duration = command.value.duration()?;
-    let pieces = plan_pieces(&song.tracks[track].bars, bar, command.at.pos, duration)?;
+    let pieces = plan_pieces(&song.bars, bar, command.at.pos, duration)?;
     let content = song.tracks[track].bars[bar].voices[voice].beats[beat_index]
         .content
         .clone();
@@ -458,6 +460,7 @@ fn execute_delete_beat(song: &mut Song, command: &DeleteBeat) -> Result<Applied,
     beat.content = BeatContent::Rest;
     Ok(Applied {
         created: Vec::new(),
+        unfit: Vec::new(),
         replaced: vec![Replaced::Beat {
             at: command.at,
             beat: previous,
@@ -505,6 +508,7 @@ fn execute_set_note(song: &mut Song, command: &SetNote) -> Result<Applied, Comma
     }
     Ok(Applied {
         created: Vec::new(),
+        unfit: Vec::new(),
         replaced,
     })
 }
@@ -613,7 +617,7 @@ fn execute_set_tie(song: &mut Song, command: &SetTie) -> Result<Applied, Command
 }
 
 fn execute_insert_bars(song: &mut Song, command: &InsertBars) -> Result<Applied, CommandError> {
-    let bars = song.tracks.first().map_or(0, |track| track.bars.len());
+    let bars = song.bars.len();
     let last_saturating = command.bar.saturating_add(command.count).saturating_sub(1);
     let Some(last) = command
         .bar
@@ -644,28 +648,23 @@ fn execute_insert_bars(song: &mut Song, command: &InsertBars) -> Result<Applied,
     }
     let index = usize::try_from(command.bar - 1).expect("validated bar index");
     let count = usize::try_from(command.count).expect("count fits usize");
+    // The new bars carry on like the bar before them, or the bar after at the start.
+    let copy = MasterBar {
+        section: None,
+        ..song.bars[index.saturating_sub(1)].clone()
+    };
+    song.bars
+        .splice(index..index, std::iter::repeat_n(copy, count));
     for track in &mut song.tracks {
-        let meter = if index > 0 {
-            track.bars.get(index - 1).map(|bar| bar.meter)
-        } else {
-            None
-        }
-        .or_else(|| track.bars.get(index).map(|bar| bar.meter))
-        .unwrap_or(TimeSignature::COMMON);
-        let insert_at = index.min(track.bars.len());
-        let new_bars: Vec<Bar> = (0..count)
-            .map(|_| Bar {
-                meter,
-                voices: vec![Voice { beats: Vec::new() }],
-            })
-            .collect();
-        track.bars.splice(insert_at..insert_at, new_bars);
+        track
+            .bars
+            .splice(index..index, std::iter::repeat_n(Bar::empty(), count));
     }
     Ok(Applied::default())
 }
 
 fn execute_delete_bars(song: &mut Song, command: &DeleteBars) -> Result<Applied, CommandError> {
-    let bars = song.tracks.first().map_or(0, |track| track.bars.len());
+    let bars = song.bars.len();
     let last_saturating = command.bar.saturating_add(command.count).saturating_sub(1);
     let Some(last) = command
         .bar
@@ -693,10 +692,9 @@ fn execute_delete_bars(song: &mut Song, command: &DeleteBars) -> Result<Applied,
     }
     let start = usize::try_from(command.bar - 1).expect("validated bar index");
     let count = usize::try_from(command.count).expect("count fits usize");
+    song.bars.drain(start..start + count);
     for track in &mut song.tracks {
-        let end = start.saturating_add(count).min(track.bars.len());
-        let start = start.min(end);
-        track.bars.drain(start..end);
+        track.bars.drain(start..start + count);
     }
     Ok(Applied::default())
 }
@@ -1360,7 +1358,7 @@ mod tests {
         let track = &doc.song().tracks[0];
         assert_eq!(track.bars.len(), 10);
         for index in [2, 3] {
-            assert_eq!(track.bars[index].meter, TimeSignature::COMMON);
+            assert_eq!(doc.song().bars[index].meter, TimeSignature::COMMON);
             assert_eq!(track.bars[index].voices.len(), 1);
             assert!(track.bars[index].voices[0].beats.is_empty());
         }
@@ -1380,7 +1378,6 @@ mod tests {
             assert_eq!(
                 doc.song().tracks[0].bars[index],
                 crate::Bar {
-                    meter: TimeSignature::COMMON,
                     voices: vec![Voice { beats: vec![] }],
                 }
             );

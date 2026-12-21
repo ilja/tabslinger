@@ -211,10 +211,7 @@ fn bezier(x0: f64, y0: f64, control: (f64, f64), x2: f64, t: f64) -> Point {
 #[cfg(test)]
 mod tests {
     use crate::{DrawItem, LayoutOptions, LineRole, layout_score};
-    use tabslinger_core::{
-        Address, Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Track,
-        Tuning, Voice,
-    };
+    use tabslinger_core::{Address, Bar, Beat, BeatContent, Duration, Fret, Note, Song, Voice};
 
     fn assert_close(actual: f64, expected: f64) {
         assert!(
@@ -224,22 +221,11 @@ mod tests {
     }
 
     fn song_with_bars(bars: Vec<Bar>) -> Song {
-        Song {
-            title: "Test".to_string(),
-            subtitle: String::new(),
-            tempo_bpm: 96,
-            key: Key::E_MINOR,
-            tracks: vec![Track {
-                name: "Guitar".to_string(),
-                tuning: Tuning::STANDARD,
-                bars,
-            }],
-        }
+        crate::test_song::song(bars)
     }
 
     fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         }
     }

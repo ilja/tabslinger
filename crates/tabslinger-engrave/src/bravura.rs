@@ -89,6 +89,9 @@ pub(crate) const TAB_CLEF: Glyph = Glyph {
     ink_width: 1.644,
 };
 
+/// The quarter note of a metronome mark.
+pub(crate) const METRONOME_QUARTER: char = '\u{ECA5}';
+
 /// An augmentation dot.
 pub(crate) const AUGMENTATION_DOT: Glyph = Glyph {
     codepoint: '\u{E1E7}',

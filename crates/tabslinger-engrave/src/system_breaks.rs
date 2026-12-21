@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::beat_spacing::BarSpacing;
+use crate::prefix::KeyRoom;
 
 /// Tolerance for a bar or system to count as fitting the content width.
 const FIT_EPSILON: f64 = 1e-9;
@@ -19,7 +20,7 @@ pub(crate) struct SystemFit {
 /// the content width forms a system by itself.
 pub(crate) fn split_systems(
     naturals: &[f64],
-    reserve: f64,
+    keys: &[KeyRoom],
     content_width: f64,
 ) -> Vec<Range<usize>> {
     let mut systems = Vec::new();
@@ -27,8 +28,10 @@ pub(crate) fn split_systems(
     while start < naturals.len() {
         let mut used = 0.0;
         let mut end = start;
+        let reserve = keys[start].opening;
         while end < naturals.len() {
-            let next = used + naturals[end];
+            let inline = if end > start { keys[end].inline } else { 0.0 };
+            let next = used + naturals[end] + inline;
             if end > start && reserve + next > content_width + FIT_EPSILON {
                 break;
             }
@@ -45,14 +48,19 @@ pub(crate) fn split_systems(
 pub(crate) fn justify(
     range: Range<usize>,
     spacings: &[BarSpacing],
-    reserve: f64,
+    keys: &[KeyRoom],
     content_width: f64,
 ) -> SystemFit {
     let natural_sum: f64 = spacings[range.clone()]
         .iter()
         .map(BarSpacing::natural)
         .sum();
-    let total = reserve + natural_sum;
+    let reserve = keys[range.start].opening;
+    let changes: f64 = keys[range.start + 1..range.end]
+        .iter()
+        .map(|key| key.inline)
+        .sum();
+    let total = reserve + changes + natural_sum;
     let last = range.end == spacings.len();
     let overfull = total > content_width + FIT_EPSILON;
     let natural = last || overfull;
@@ -65,7 +73,7 @@ pub(crate) fn justify(
             .iter()
             .map(BarSpacing::step_sum)
             .sum();
-        let available = width - reserve - fixed_sum;
+        let available = width - reserve - changes - fixed_sum;
         if step_sum > 0.0 {
             available / step_sum
         } else {
@@ -86,6 +94,17 @@ mod tests {
     use tabslinger_core::Fraction;
 
     const RESERVE: f64 = 8.0;
+
+    /// `count` bars in one key that reserves `RESERVE`.
+    fn keys(count: usize) -> Vec<KeyRoom> {
+        vec![
+            KeyRoom {
+                opening: RESERVE,
+                inline: 0.0
+            };
+            count
+        ]
+    }
 
     fn spacing(steps: &[f64]) -> BarSpacing {
         BarSpacing {
@@ -115,10 +134,13 @@ mod tests {
         // Naturals 2.5+5 = 7.5 and 2.5+8 = 10.5, plus 6.5; with the reserve they total 32.5.
         let (_, naturals) = spacings(&[&[2.5, 2.5], &[4.0, 4.0], &[2.0, 2.0]]);
         assert_eq!(naturals, vec![7.5, 10.5, 6.5]);
-        assert_eq!(split_systems(&naturals, RESERVE, 30.0), vec![0..2, 2..3]);
+        assert_eq!(
+            split_systems(&naturals, &keys(naturals.len()), 30.0),
+            vec![0..2, 2..3]
+        );
         // A sum just inside the tolerance still fits.
         assert_eq!(
-            split_systems(&naturals, RESERVE, 30.0 - 5e-10),
+            split_systems(&naturals, &keys(naturals.len()), 30.0 - 5e-10),
             vec![0..2, 2..3]
         );
     }
@@ -126,7 +148,7 @@ mod tests {
     #[test]
     fn a_system_shares_one_justification_factor() {
         let (bars, _) = spacings(&[&[1.0, 1.0], &[1.0, 1.0, 1.0, 1.0], &[1.0, 1.0]]);
-        let fit = justify(0..2, &bars, RESERVE, 20.0);
+        let fit = justify(0..2, &bars, &keys(bars.len()), 20.0);
         assert_eq!(fit.width, 20.0);
         assert!(!fit.overfull);
         // (20 - 8 - 2*2.5) / (2 + 4) = 7 / 6.
@@ -137,9 +159,9 @@ mod tests {
     fn a_single_oversize_bar_keeps_its_natural_width() {
         let (bars, naturals) = spacings(&[&[1.0], &[40.0], &[1.0]]);
         assert_eq!(naturals, vec![3.5, 42.5, 3.5]);
-        let ranges = split_systems(&naturals, RESERVE, 20.0);
+        let ranges = split_systems(&naturals, &keys(naturals.len()), 20.0);
         assert_eq!(ranges, vec![0..1, 1..2, 2..3]);
-        let fit = justify(1..2, &bars, RESERVE, 20.0);
+        let fit = justify(1..2, &bars, &keys(bars.len()), 20.0);
         assert!(fit.overfull);
         assert_eq!(fit.width, RESERVE + 42.5);
         assert_eq!(fit.factor, 1.0);
@@ -148,12 +170,12 @@ mod tests {
     #[test]
     fn the_last_system_stays_natural() {
         let (bars, _) = spacings(&[&[1.0, 1.0], &[1.0, 1.0]]);
-        let fit = justify(0..2, &bars, RESERVE, 40.0);
+        let fit = justify(0..2, &bars, &keys(bars.len()), 40.0);
         assert_eq!(fit.width, RESERVE + 4.5 + 4.5);
         assert!(!fit.overfull);
         assert_eq!(fit.factor, 1.0);
 
-        let split = justify(1..2, &bars, RESERVE, 40.0);
+        let split = justify(1..2, &bars, &keys(bars.len()), 40.0);
         assert_eq!(split.width, RESERVE + 4.5);
         assert_eq!(split.factor, 1.0);
     }
@@ -163,16 +185,24 @@ mod tests {
         let mut first = spacing(&[5.6; 4]);
         first.prefix = 2.75;
         let bars = vec![first, spacing(&[5.6; 4]), spacing(&[5.6; 4])];
-        let fit = justify(0..2, &bars, RESERVE, 100.0);
+        let fit = justify(0..2, &bars, &keys(bars.len()), 100.0);
         assert_eq!(fit.width, 100.0);
         let available = 100.0 - RESERVE - 2.75 - 2.0 * 2.5;
         assert!((fit.factor - available / (8.0 * 5.6)).abs() < 1e-12);
     }
 
     #[test]
+    fn a_key_change_counts_unless_its_bar_opens_the_system() {
+        let naturals = vec![10.0; 3];
+        let mut rooms = keys(3);
+        rooms[1].inline = 3.0;
+        assert_eq!(split_systems(&naturals, &rooms, 30.0), vec![0..1, 1..3]);
+    }
+
+    #[test]
     fn three_hundred_bars_split_without_gaps() {
         let naturals = vec![12.0; 300];
-        let ranges = split_systems(&naturals, RESERVE, 134.5);
+        let ranges = split_systems(&naturals, &keys(naturals.len()), 134.5);
         assert_eq!(ranges.first().unwrap().start, 0);
         assert_eq!(ranges.last().unwrap().end, 300);
         for pair in ranges.windows(2) {

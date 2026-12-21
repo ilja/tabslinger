@@ -5,6 +5,7 @@ use tabslinger_core::{Address, Song};
 use crate::DrawItem;
 use crate::beat_spacing::{BarSpacing, space_bar};
 use crate::draw_item::{Bounds, Point};
+use crate::marks::section_marks;
 use crate::notation::{PreparedBar, prepare_bar};
 use crate::prefix;
 use crate::system_breaks::{justify, split_systems};
@@ -119,34 +120,44 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
     if track.bars.is_empty() {
         return empty_layout(options);
     }
-    let prefixes = prefix::bar_prefixes(&track.bars);
+    let prefixes = prefix::bar_prefixes(&song.bars);
+    let tuning = track.sounding_tuning();
     let prepared: Vec<PreparedBar> = track
         .bars
         .iter()
-        .map(|bar| prepare_bar(bar, track.tuning, song.key))
+        .zip(&song.bars)
+        .map(|(bar, master)| prepare_bar(bar, master.meter, tuning, master.key))
         .collect();
     let spacings: Vec<BarSpacing> = track
         .bars
         .iter()
         .zip(&prefixes)
         .zip(&prepared)
-        .map(|((bar, prefix), prepared)| space_bar(bar, *prefix, prepared))
+        .zip(&song.bars)
+        .map(|(((bar, prefix), prepared), master)| space_bar(bar, master.meter, *prefix, prepared))
         .collect();
-    let reserve = prefix::reserve(song.key);
+    let keys: Vec<prefix::KeyRoom> = song
+        .bars
+        .iter()
+        .enumerate()
+        .map(|(index, master)| prefix::key_room(prefix::key_before(&song.bars, index), master.key))
+        .collect();
+    let sections = section_marks(&song.bars);
     let naturals: Vec<f64> = spacings.iter().map(BarSpacing::natural).collect();
-    let ranges = split_systems(&naturals, reserve, content_width);
+    let ranges = split_systems(&naturals, &keys, content_width);
     let system_count = ranges.len();
     let mut systems = Vec::with_capacity(system_count);
     let mut y = options.header_height;
     for (index, range) in ranges.iter().enumerate() {
-        let fit = justify(range.clone(), &spacings, reserve, content_width);
+        let fit = justify(range.clone(), &spacings, &keys, content_width);
         let last = index + 1 == system_count;
         let height = BODY + if last { 0.0 } else { options.system_gap };
         let input = SystemInput {
+            masters: &song.bars,
             bars: &track.bars,
             spacings: &spacings,
             prepared: &prepared,
-            key: song.key,
+            sections: &sections,
         };
         let (items, columns) =
             emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
@@ -209,8 +220,7 @@ mod tests {
     use crate::{LineRole, TextRole, dump_layout};
     use std::collections::HashMap;
     use tabslinger_core::{
-        Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Track, Tuning,
-        Voice,
+        Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Voice,
     };
 
     fn beat(denominator: i64, fret: u8) -> Beat {
@@ -225,23 +235,12 @@ mod tests {
 
     fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         }
     }
 
     fn song(bars: Vec<Bar>) -> Song {
-        Song {
-            title: "Test".to_string(),
-            subtitle: String::new(),
-            tempo_bpm: 96,
-            key: Key::E_MINOR,
-            tracks: vec![Track {
-                name: "Guitar".to_string(),
-                tuning: Tuning::STANDARD,
-                bars,
-            }],
-        }
+        crate::test_song::song(bars)
     }
 
     fn eight_eighths() -> Bar {
@@ -347,10 +346,64 @@ mod tests {
     }
 
     #[test]
+    fn a_key_and_meter_change_are_drawn_after_their_barline() {
+        let mut song = song(vec![eight_eighths(), eight_eighths()]);
+        song.bars[1].key = Key::new(-1, tabslinger_core::Mode::Minor).unwrap();
+        song.bars[1].meter = TimeSignature {
+            numerator: 2,
+            denominator: 2,
+        };
+        let layout = layout_score(&song, LayoutOptions::default());
+        let items = &layout.systems[0].items;
+        let barline = items
+            .iter()
+            .filter_map(|item| match item {
+                DrawItem::Line {
+                    from,
+                    role: LineRole::Barline,
+                    ..
+                } => Some(from.x),
+                _ => None,
+            })
+            .nth(1)
+            .unwrap();
+        // The natural that cancels F sharp, the new B flat, then the 2/2.
+        let after: Vec<(char, f64)> = items
+            .iter()
+            .filter_map(|item| match item {
+                DrawItem::Glyph {
+                    origin,
+                    codepoint,
+                    address: None,
+                    ..
+                } if origin.x > barline => Some((*codepoint, origin.x - barline)),
+                DrawItem::Glyph {
+                    origin, codepoint, ..
+                } if ('\u{E080}'..='\u{E089}').contains(codepoint) && origin.x > barline => {
+                    Some((*codepoint, origin.x - barline))
+                }
+                _ => None,
+            })
+            .collect();
+        let expected = [
+            ('\u{E261}', 0.5),
+            ('\u{E260}', 1.75),
+            ('\u{E082}', 3.5),
+            ('\u{E082}', 3.5),
+        ];
+        assert_eq!(after.len(), expected.len(), "{after:?}");
+        for ((codepoint, x), (wanted, wanted_x)) in after.into_iter().zip(expected) {
+            assert_eq!(codepoint, wanted);
+            assert!((x - wanted_x).abs() < 1e-9, "{codepoint:?} at {x}");
+        }
+    }
+
+    #[test]
     fn the_key_width_sets_the_reserve_before_the_first_bar() {
         for (fifths, reserve) in [(0, 6.75), (1, 8.0), (7, 15.5), (-7, 15.5)] {
             let mut song = song(vec![eight_eighths()]);
-            song.key = Key::new(fifths, tabslinger_core::Mode::Major).unwrap();
+            let key = Key::new(fifths, tabslinger_core::Mode::Major).unwrap();
+            song.bars.iter_mut().for_each(|bar| bar.key = key);
             let layout = layout_score(&song, LayoutOptions::default());
             let first_barline_x = layout.systems[0]
                 .items
@@ -435,7 +488,11 @@ mod tests {
         let prepared_beats: usize = track
             .bars
             .iter()
-            .map(|bar| prepare_bar(bar, track.tuning, song.key).beats.len())
+            .map(|bar| {
+                prepare_bar(bar, TimeSignature::COMMON, track.tuning, Key::E_MINOR)
+                    .beats
+                    .len()
+            })
             .sum();
         assert_eq!(prepared_beats, 43);
 
@@ -596,7 +653,8 @@ mod tests {
     fn sample_pills_ghosts_columns_and_ties_match_the_oracle() {
         let layout = layout_score(&tabslinger_core::sample_song(), LayoutOptions::default());
         let expected_x = [
-            [6.375, 53.787, 78.493, 111.899],
+            // Bar 1's pill follows its "Intro" section mark.
+            [14.625, 53.787, 78.493, 111.899],
             [6.375, 48.875, 69.775, 104.275],
         ];
         let mut pills = Vec::new();
@@ -713,7 +771,7 @@ mod tests {
         let prepared: Vec<_> = track
             .bars
             .iter()
-            .map(|bar| prepare_bar(bar, track.tuning, song.key))
+            .map(|bar| prepare_bar(bar, TimeSignature::COMMON, track.tuning, Key::E_MINOR))
             .collect();
         for bar in &prepared {
             assert!(

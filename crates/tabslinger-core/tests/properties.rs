@@ -3,9 +3,11 @@
 use proptest::prelude::*;
 use tabslinger_core::{
     Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, DeleteBars, DeleteBeat,
-    DeleteNote, Document, Duration, Fraction, Fret, InsertBars, Key, MAX_FRET, Mode, Note,
-    NoteInput, NotePosition, NoteValue, SetDuration, SetNote, SetTie, Song, TimeSignature, Track,
-    Tuning, Tuplet, Voice, WriteBeat, decode_song, encode_song, sample_song,
+    DeleteNote, Document, Duration, Fraction, Fret, InsertBars, KeepOnRetune, Key, MAX_CAPO,
+    MAX_FRET, MAX_TEMPO, MIN_TEMPO, MasterBar, Mode, Note, NoteInput, NotePosition, NoteValue,
+    SetDuration, SetKey, SetNote, SetSection, SetSongInfo, SetTempo, SetTie, SetTimeSignature,
+    SetTrack, Song, TUNING_PRESETS, TimeSignature, Track, Tuning, Tuplet, Voice, WriteBeat,
+    decode_song, encode_song, sample_song,
 };
 
 #[derive(Clone, Debug)]
@@ -56,8 +58,58 @@ fn note_input_strategy() -> impl Strategy<Value = NoteInput> {
     (1u8..=7, 0u8..=25).prop_map(|(string, fret)| NoteInput { string, fret })
 }
 
+fn key_strategy() -> impl Strategy<Value = Key> {
+    (-7i8..=7, prop_oneof![Just(Mode::Major), Just(Mode::Minor)])
+        .prop_map(|(fifths, mode)| Key::new(fifths, mode).unwrap())
+}
+
+fn text_strategy() -> impl Strategy<Value = String> {
+    prop::string::string_regex(r"\PC{0,20}").unwrap()
+}
+
+fn retune_strategy() -> impl Strategy<Value = Command> {
+    (
+        1u32..=2,
+        prop::option::of(prop::sample::select(
+            TUNING_PRESETS
+                .iter()
+                .map(|preset| preset.tuning)
+                .collect::<Vec<_>>(),
+        )),
+        prop::option::of(0u8..=MAX_CAPO + 1),
+        prop_oneof![Just(KeepOnRetune::Frets), Just(KeepOnRetune::Pitches)],
+    )
+        .prop_map(|(track, tuning, capo, keep)| {
+            Command::SetTrack(SetTrack {
+                track,
+                name: None,
+                instrument: None,
+                tuning,
+                capo,
+                keep,
+            })
+        })
+}
+
+fn setting_strategy() -> impl Strategy<Value = Command> {
+    prop_oneof![
+        prop::option::of(text_strategy()).prop_map(|title| Command::SetSongInfo(SetSongInfo {
+            title,
+            ..SetSongInfo::default()
+        })),
+        (1u32..=10, 0u16..=500).prop_map(|(bar, bpm)| Command::SetTempo(SetTempo { bar, bpm })),
+        (1u32..=10, key_strategy()).prop_map(|(bar, key)| Command::SetKey(SetKey { bar, key })),
+        (1u32..=10, meter_strategy())
+            .prop_map(|(bar, sig)| Command::SetTimeSignature(SetTimeSignature { bar, sig })),
+        (1u32..=10, prop::option::of(text_strategy()))
+            .prop_map(|(bar, name)| Command::SetSection(SetSection { bar, name })),
+        retune_strategy(),
+    ]
+}
+
 fn command_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
+        setting_strategy(),
         (
             beat_position_strategy(),
             note_value_strategy(),
@@ -114,6 +166,7 @@ fn apply_op(doc: &mut Document, op: &Op) -> Result<(), ()> {
 
 fn check_voices(song: &Song) {
     for track in &song.tracks {
+        assert_eq!(track.bars.len(), song.bars.len(), "track bar count");
         for bar in &track.bars {
             for voice in &bar.voices {
                 let starts = voice.starts();
@@ -164,7 +217,7 @@ fn capture_suffix(song: &Song, command: &Command) -> Option<Suffix> {
     let bar_index = usize::try_from(at.bar.checked_sub(1)?).ok()?;
     let voice_index = usize::try_from(at.voice.checked_sub(1)?).ok()?;
     let bar = song.tracks.get(track_index)?.bars.get(bar_index)?;
-    let meter = bar.meter.length();
+    let meter = song.bars.get(bar_index)?.meter.length();
     let duration = value.duration().ok()?;
     let mut end = at.pos + duration.length();
     if end > meter {
@@ -203,7 +256,50 @@ fn verify_suffix(song: &Song, suffix: &Suffix) {
     }
 }
 
+/// Every numbered note of track 1 as it sounds, in playing order.
+fn sounding(song: &Song) -> Vec<Vec<u8>> {
+    let tuning = song.tracks[0].sounding_tuning();
+    song.tracks[0]
+        .bars
+        .iter()
+        .flat_map(|bar| &bar.voices)
+        .flat_map(|voice| &voice.beats)
+        .map(|beat| {
+            let mut pitches: Vec<u8> = beat
+                .content
+                .notes()
+                .filter_map(|note| tuning.sounding_midi(note))
+                .collect();
+            pitches.sort_unstable();
+            pitches
+        })
+        .collect()
+}
+
 proptest! {
+    #[test]
+    fn keeping_pitches_changes_only_the_reported_notes(command in retune_strategy()) {
+        let Command::SetTrack(mut command) = command else {
+            unreachable!("retune_strategy makes set_track")
+        };
+        command.track = 1;
+        command.keep = KeepOnRetune::Pitches;
+        let mut doc = Document::new(sample_song());
+        let before = sounding(doc.song());
+        if let Ok(outcome) = doc.apply(Author::User, "retune", &Command::SetTrack(command)) {
+            if outcome.unfit.is_empty() {
+                prop_assert_eq!(sounding(doc.song()), before);
+            }
+            for beat in doc.song().tracks[0].bars.iter().flat_map(|bar| &bar.voices[0].beats) {
+                let mut strings: Vec<u8> = beat.content.notes().map(|note| note.string).collect();
+                let count = strings.len();
+                strings.sort_unstable();
+                strings.dedup();
+                prop_assert_eq!(strings.len(), count);
+            }
+        }
+    }
+
     #[test]
     fn no_two_beats_overlap(ops in prop::collection::vec(op_strategy(), 0..=30)) {
         let mut doc = Document::new(sample_song());
@@ -343,53 +439,55 @@ fn tuning_strategy() -> impl Strategy<Value = Tuning> {
     ]
 }
 
-fn song_strategy() -> impl Strategy<Value = Song> {
+fn master_bar_strategy() -> impl Strategy<Value = MasterBar> {
     (
-        prop::string::string_regex(r"\PC{0,20}").unwrap(),
-        prop::string::string_regex(r"\PC{0,20}").unwrap(),
-        1u16..=u16::MAX,
-        (-7i8..=7, prop_oneof![Just(Mode::Major), Just(Mode::Minor)]),
+        meter_strategy(),
+        key_strategy(),
+        MIN_TEMPO..=MAX_TEMPO,
+        prop::option::of(text_strategy()),
     )
-        .prop_flat_map(|(title, subtitle, tempo_bpm, (fifths, mode))| {
-            let key = Key::new(fifths, mode).unwrap();
-            (1usize..=2, 1usize..=6).prop_flat_map(move |(track_count, bar_count)| {
-                let title = title.clone();
-                let subtitle = subtitle.clone();
-                let meters = prop::collection::vec(meter_strategy(), bar_count);
-                let tracks = prop::collection::vec(
-                    (
-                        tuning_strategy(),
-                        prop::collection::vec(
-                            prop::collection::vec(voice_strategy(), 1..=4),
-                            bar_count,
-                        ),
-                    ),
-                    track_count,
-                );
-                (meters, tracks).prop_map(move |(meters, tracks)| {
-                    let tracks = tracks
-                        .into_iter()
-                        .enumerate()
-                        .map(|(track_index, (tuning, bars))| Track {
-                            name: format!("Track {}", track_index + 1),
-                            tuning,
-                            bars: meters
-                                .iter()
-                                .zip(bars)
-                                .map(|(&meter, voices)| Bar { meter, voices })
-                                .collect(),
-                        })
-                        .collect();
-                    Song {
-                        title: title.clone(),
-                        subtitle: subtitle.clone(),
-                        tempo_bpm,
-                        key,
-                        tracks,
-                    }
-                })
-            })
+        .prop_map(|(meter, key, tempo_bpm, section)| MasterBar {
+            meter,
+            key,
+            tempo_bpm,
+            section,
         })
+}
+
+fn track_strategy(bar_count: usize) -> impl Strategy<Value = Track> {
+    (
+        text_strategy(),
+        tuning_strategy(),
+        0u8..=MAX_CAPO,
+        prop::collection::vec(prop::collection::vec(voice_strategy(), 1..=4), bar_count),
+    )
+        .prop_map(|(name, tuning, capo, bars)| Track {
+            instrument: name.clone(),
+            name,
+            tuning,
+            // A capo that would push the top fret past MIDI is not a valid track.
+            capo: if tuning.fits_capo(capo) { capo } else { 0 },
+            bars: bars.into_iter().map(|voices| Bar { voices }).collect(),
+        })
+}
+
+fn song_strategy() -> impl Strategy<Value = Song> {
+    (1usize..=2, 1usize..=6).prop_flat_map(|(track_count, bar_count)| {
+        (
+            text_strategy(),
+            text_strategy(),
+            text_strategy(),
+            prop::collection::vec(master_bar_strategy(), bar_count),
+            prop::collection::vec(track_strategy(bar_count), track_count),
+        )
+            .prop_map(|(title, subtitle, artist, bars, tracks)| Song {
+                title,
+                subtitle,
+                artist,
+                bars,
+                tracks,
+            })
+    })
 }
 
 proptest! {

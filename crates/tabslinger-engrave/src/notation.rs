@@ -1,7 +1,8 @@
 //! Prepared notation for one bar: heads, ledgers, accidentals, dots and rests.
 
 use tabslinger_core::{
-    Address, Bar, Beat, BeatContent, Fraction, Key, NotatedNote, Tuning, notate_voice,
+    Address, Bar, Beat, BeatContent, Fraction, Key, NotatedNote, TimeSignature, Tuning,
+    notate_voice,
 };
 
 use crate::beams::{
@@ -198,7 +199,12 @@ pub(crate) fn graphics_index(base: Fraction) -> usize {
 }
 
 /// Prepare one bar's notation from its first voice. A missing voice has no beats.
-pub(crate) fn prepare_bar(bar: &Bar, tuning: Tuning, key: Key) -> PreparedBar {
+pub(crate) fn prepare_bar(
+    bar: &Bar,
+    meter: TimeSignature,
+    tuning: Tuning,
+    key: Key,
+) -> PreparedBar {
     let Some(voice) = bar.voices.first() else {
         return PreparedBar {
             beats: Vec::new(),
@@ -212,7 +218,7 @@ pub(crate) fn prepare_bar(bar: &Bar, tuning: Tuning, key: Key) -> PreparedBar {
         raw.push(prepare_raw(beat, notes));
     }
     let steps: Vec<Vec<i16>> = raw.iter().map(RawBeat::steps).collect();
-    let plan = plan_bar(bar, &steps);
+    let plan = plan_bar(bar, meter, &steps);
     let beats = raw
         .into_iter()
         .zip(plan.beats)
@@ -448,7 +454,6 @@ mod tests {
 
     fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         }
     }
@@ -479,6 +484,7 @@ mod tests {
     fn open_low_e_needs_three_ledgers_below_the_staff() {
         let prepared = prepare_bar(
             &bar(vec![single(6, 0, Duration::plain(4))]),
+            TimeSignature::COMMON,
             Tuning::STANDARD,
             Key::E_MINOR,
         );
@@ -514,6 +520,7 @@ mod tests {
                     },
                 ),
             ]),
+            TimeSignature::COMMON,
             Tuning::STANDARD,
             Key::E_MINOR,
         );
@@ -533,6 +540,7 @@ mod tests {
     fn accidentals_are_emitted_with_the_head_address() {
         let prepared = prepare_bar(
             &bar(vec![single(3, 8, Duration::plain(4))]),
+            TimeSignature::COMMON,
             Tuning::STANDARD,
             Key::E_MINOR,
         );
@@ -586,7 +594,12 @@ mod tests {
             .iter()
             .map(|&duration| beat(duration, BeatContent::Rest))
             .collect();
-        let prepared = prepare_bar(&bar(beats), Tuning::STANDARD, Key::E_MINOR);
+        let prepared = prepare_bar(
+            &bar(beats),
+            TimeSignature::COMMON,
+            Tuning::STANDARD,
+            Key::E_MINOR,
+        );
         let expected = [0, 1, 2, 3, 4, 5, 6, 7, 3, 2];
         for (index, (&rest_index, prepared)) in expected.iter().zip(&prepared.beats).enumerate() {
             let rest = prepared.rest.as_ref().unwrap();
@@ -612,11 +625,8 @@ mod tests {
 
     #[test]
     fn missing_voice_has_no_prepared_beats() {
-        let bar = Bar {
-            meter: TimeSignature::COMMON,
-            voices: Vec::new(),
-        };
-        let prepared = prepare_bar(&bar, Tuning::STANDARD, Key::E_MINOR);
+        let bar = Bar { voices: Vec::new() };
+        let prepared = prepare_bar(&bar, TimeSignature::COMMON, Tuning::STANDARD, Key::E_MINOR);
         assert!(prepared.beats.is_empty());
     }
 }

@@ -222,7 +222,10 @@ mod tests {
             );
             let bar = &rt.state.open.document().song().tracks[0].bars[0];
             assert_eq!(bar.voices[0].beats.len(), 7);
-            assert_eq!(bar.fill(0), BarFill::Short(Fraction::new(1, 8)));
+            assert_eq!(
+                bar.fill(0, tabslinger_core::TimeSignature::COMMON),
+                BarFill::Short(Fraction::new(1, 8))
+            );
         }
     }
 

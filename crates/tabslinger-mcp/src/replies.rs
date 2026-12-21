@@ -2,7 +2,8 @@
 
 use serde_json::{Map, Value, json};
 use tabslinger_core::{
-    Command, CommandError, OpenDocument, Outcome, Song, Touched, outline, touched_bars,
+    Command, CommandError, NotePosition, OpenDocument, Outcome, Song, Touched, outline,
+    touched_bars,
 };
 
 use crate::call_tool::{Effect, ToolReply};
@@ -154,6 +155,12 @@ pub(crate) fn command_at(command: &Command) -> Value {
             "first_bar": command.first_bar,
             "last_bar": command.last_bar,
         }),
+        Command::SetSongInfo(_) => json!({}),
+        Command::SetTempo(command) => json!({"bar": command.bar}),
+        Command::SetKey(command) => json!({"bar": command.bar}),
+        Command::SetTimeSignature(command) => json!({"bar": command.bar}),
+        Command::SetSection(command) => json!({"bar": command.bar}),
+        Command::SetTrack(command) => json!({"track": command.track}),
     }
 }
 
@@ -185,7 +192,18 @@ pub(crate) fn edit_success_map(
         "warnings".into(),
         serde_json::to_value(&outcome.warnings).expect("warnings serialize"),
     );
+    insert_unfit(&mut map, &outcome.unfit);
     map
+}
+
+/// Notes a retune could not keep at their pitch; left out when there are none.
+pub(crate) fn insert_unfit(map: &mut Map<String, Value>, unfit: &[NotePosition]) {
+    if !unfit.is_empty() {
+        map.insert(
+            "unfit".into(),
+            serde_json::to_value(unfit).expect("note positions serialize"),
+        );
+    }
 }
 
 pub(crate) fn outline_map(open: &OpenDocument) -> Map<String, Value> {

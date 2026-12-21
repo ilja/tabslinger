@@ -160,28 +160,28 @@ pub fn touched_bars(touched: &Touched, song: &Song) -> Vec<TrackBars> {
     }
 }
 
-/// `Bars` when equal title, subtitle, tempo, key, track count, names, tunings, bar counts and
-/// meters; then the bars that differ. Destructure `Song` and `Track` without `..` so a new field
+/// `Bars` when equal title, subtitle, artist, master bars, track count, names, instruments,
+/// tunings, capos and bar counts; then the bars that differ. Destructure `Song` and `Track` without `..` so a new field
 /// fails to compile here.
 pub fn diff_touched(before: &Song, after: &Song) -> Touched {
     let Song {
         title: before_title,
         subtitle: before_subtitle,
-        tempo_bpm: before_tempo,
-        key: before_key,
+        artist: before_artist,
+        bars: before_masters,
         tracks: before_tracks,
     } = before;
     let Song {
         title: after_title,
         subtitle: after_subtitle,
-        tempo_bpm: after_tempo,
-        key: after_key,
+        artist: after_artist,
+        bars: after_masters,
         tracks: after_tracks,
     } = after;
     if before_title != after_title
         || before_subtitle != after_subtitle
-        || before_tempo != after_tempo
-        || before_key != after_key
+        || before_artist != after_artist
+        || before_masters != after_masters
         || before_tracks.len() != after_tracks.len()
     {
         return Touched::AllBars;
@@ -189,24 +189,23 @@ pub fn diff_touched(before: &Song, after: &Song) -> Touched {
     for (before_track, after_track) in before_tracks.iter().zip(after_tracks) {
         let Track {
             name: before_name,
+            instrument: before_instrument,
             tuning: before_tuning,
+            capo: before_capo,
             bars: before_bars,
         } = before_track;
         let Track {
             name: after_name,
+            instrument: after_instrument,
             tuning: after_tuning,
+            capo: after_capo,
             bars: after_bars,
         } = after_track;
         if before_name != after_name
+            || before_instrument != after_instrument
             || before_tuning != after_tuning
+            || before_capo != after_capo
             || before_bars.len() != after_bars.len()
-        {
-            return Touched::AllBars;
-        }
-        if before_bars
-            .iter()
-            .zip(after_bars)
-            .any(|(before_bar, after_bar)| before_bar.meter != after_bar.meter)
         {
             return Touched::AllBars;
         }
@@ -347,10 +346,11 @@ mod tests {
         let mut bars = base.clone();
         let extra = bars.tracks[0].bars[0].clone();
         bars.tracks[0].bars.push(extra);
+        bars.bars.push(bars.bars[0].clone());
         assert_eq!(diff_touched(&base, &bars), Touched::AllBars);
 
         let mut meter = base.clone();
-        meter.tracks[0].bars[0].meter = TimeSignature {
+        meter.bars[0].meter = TimeSignature {
             numerator: 3,
             denominator: 4,
         };

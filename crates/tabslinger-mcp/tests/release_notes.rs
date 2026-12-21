@@ -77,7 +77,7 @@ fn steps() -> Value {
 
 fn expected_batch_text() -> &'static str {
     "track 1 Guitar\n\
-bar 1 meter 4/4\n\
+bar 1 meter 4/4 key C major tempo 120\n\
 voice 1\n\
 pos 0 length 1/4 notes 2:8 3:7\n\
 pos 1/4 length 1/4 rest\n\
@@ -85,7 +85,7 @@ pos 1/2 length 1/8 tuplet 3:2 notes 3:7\n\
 pos 7/12 length 1/8 tuplet 3:2 notes 3:9\n\
 pos 2/3 length 1/8 tuplet 3:2 notes 3:7\n\
 pos 3/4 length 1/4 notes 2:8\n\
-bar 2 meter 4/4\n\
+bar 2\n\
 voice 1 short 1/4\n\
 pos 0 length 1/4 notes 2:8~\n\
 pos 1/4 length 1/2 notes 1:5\n"

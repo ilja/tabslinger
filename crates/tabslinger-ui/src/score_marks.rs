@@ -105,6 +105,16 @@ pub(crate) fn paint_selection(
     )
 }
 
+/// Paint the outlined box around a section letter.
+pub(crate) fn paint_section_box(shape: Shape, bounds: [f32; 4], kit: &Kit, p: f32) -> Shape {
+    shape.stroke_path(
+        &rounded_path(bounds, 0.375 * p),
+        0.1875 * p,
+        LineCap::Butt,
+        kit.c.black,
+    )
+}
+
 /// Paint a tie's filled outline.
 pub(crate) fn paint_tie(shape: Shape, outline: &[Point], kit: &Kit, p: f32) -> Shape {
     shape.fill(tie_points(outline, p), kit.c.black)

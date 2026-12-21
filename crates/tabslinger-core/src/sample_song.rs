@@ -1,51 +1,86 @@
 //! The fixed sample songs that `--scene sample` and `--scene long` show.
 
 use crate::{
-    Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Track, Tuning, Voice,
+    Bar, Beat, BeatContent, Duration, Fret, Key, MasterBar, Mode, Note, Song, TimeSignature, Track,
+    Tuning, Voice,
 };
 
 /// What `new_document` creates: one track "Guitar", standard tuning, 120 bpm, C major, empty
-/// title and subtitle, 4 bars of 4/4 each holding one empty voice.
+/// title, subtitle and artist, 4 bars of 4/4 each holding one empty voice.
 pub fn new_document_song() -> Song {
     Song {
         title: String::new(),
         subtitle: String::new(),
-        tempo_bpm: 120,
-        key: Key::C_MAJOR,
+        artist: String::new(),
+        bars: vec![master_bar(120, Key::C_MAJOR); 4],
         tracks: vec![Track {
             name: "Guitar".into(),
+            instrument: String::new(),
             tuning: Tuning::STANDARD,
-            bars: (0..4)
-                .map(|_| Bar {
-                    meter: TimeSignature::COMMON,
-                    voices: vec![Voice { beats: Vec::new() }],
-                })
-                .collect(),
+            capo: 0,
+            bars: vec![Bar::empty(); 4],
         }],
     }
 }
 
 /// "Night Signal": the eight bars of the design mockup, notes only.
 pub fn sample_song() -> Song {
+    let mut bars = vec![master_bar(96, Key::E_MINOR); 8];
+    bars[0].section = Some("Intro".into());
     Song {
         title: "Night Signal".into(),
         subtitle: "Study for lead guitar".into(),
-        tempo_bpm: 96,
-        key: Key::E_MINOR,
+        artist: String::new(),
+        bars,
         tracks: vec![Track {
             name: "Lead guitar · clean electric".into(),
+            instrument: "Clean electric".into(),
             tuning: Tuning::STANDARD,
+            capo: 0,
             bars: sample_bars(),
         }],
     }
 }
 
-/// A song of exactly `bars` bars: the sample's eight bars, repeated in order.
+/// A song of exactly `bars` bars: the sample's eight bars, repeated in order, in four sections.
+/// The chorus changes key, meter and tempo.
 pub fn long_sample_song(bars: usize) -> Song {
     let mut song = sample_song();
     let track = &mut song.tracks[0];
     track.bars = track.bars.iter().cycle().take(bars).cloned().collect();
+    song.bars = (0..bars).map(long_master_bar).collect();
     song
+}
+
+fn long_master_bar(index: usize) -> MasterBar {
+    let mut bar = master_bar(96, Key::E_MINOR);
+    if index >= 10 {
+        bar.key = Key::new(-1, Mode::Minor).expect("one flat is a key");
+        // Cut time lasts as long as 4/4, so the repeated bars still fill it.
+        bar.meter = TimeSignature {
+            numerator: 2,
+            denominator: 2,
+        };
+        bar.tempo_bpm = 112;
+    }
+    bar.section = match index {
+        0 => Some("Intro".into()),
+        4 => Some("Verse".into()),
+        10 => Some("Chorus".into()),
+        18 => Some("Outro".into()),
+        _ => None,
+    };
+    bar
+}
+
+/// A 4/4 bar without a section.
+fn master_bar(tempo_bpm: u16, key: Key) -> MasterBar {
+    MasterBar {
+        meter: TimeSignature::COMMON,
+        key,
+        tempo_bpm,
+        section: None,
+    }
 }
 
 fn sample_bars() -> Vec<Bar> {
@@ -120,7 +155,6 @@ fn sample_bars() -> Vec<Bar> {
 
 fn bar(beats: Vec<Beat>) -> Bar {
     Bar {
-        meter: TimeSignature::COMMON,
         voices: vec![Voice { beats }],
     }
 }
@@ -163,18 +197,14 @@ mod tests {
         let song = new_document_song();
         assert_eq!(song.title, "");
         assert_eq!(song.subtitle, "");
-        assert_eq!(song.tempo_bpm, 120);
-        assert_eq!(song.key, Key::C_MAJOR);
+        assert_eq!(song.bars, vec![master_bar(120, Key::C_MAJOR); 4]);
         assert_eq!(song.tracks.len(), 1);
         let track = &song.tracks[0];
         assert_eq!(track.name, "Guitar");
         assert_eq!(track.tuning, Tuning::STANDARD);
         assert_eq!(track.bars.len(), 4);
         for bar in &track.bars {
-            assert_eq!(bar.meter, TimeSignature::COMMON);
-            assert_eq!(bar.voices.len(), 1);
-            assert!(bar.voices[0].beats.is_empty());
-            assert_eq!(bar.fill(0), crate::BarFill::Short(Fraction::new(1, 1)));
+            assert_eq!(*bar, Bar::empty());
         }
     }
 
@@ -259,16 +289,20 @@ mod tests {
         let song = sample_song();
         assert_eq!(song.title, "Night Signal");
         assert_eq!(song.subtitle, "Study for lead guitar");
-        assert_eq!(song.tempo_bpm, 96);
-        assert_eq!(song.key, Key::E_MINOR);
-        assert_eq!(song.key.label(), "E minor");
+        assert_eq!(song.bars.len(), 8);
+        assert!(
+            song.bars
+                .iter()
+                .all(|bar| bar.tempo_bpm == 96 && bar.key == Key::E_MINOR)
+        );
+        assert_eq!(song.bars[0].section.as_deref(), Some("Intro"));
         assert_eq!(song.tracks.len(), 1);
         let track = &song.tracks[0];
         assert_eq!(track.name, "Lead guitar · clean electric");
         assert_eq!(track.tuning, Tuning::STANDARD);
         assert_eq!(track.bars.len(), 8);
-        for bar in &track.bars {
-            assert_eq!(bar.meter, TimeSignature::COMMON);
+        for (bar, master) in track.bars.iter().zip(&song.bars) {
+            assert_eq!(master.meter, TimeSignature::COMMON);
             assert_eq!(bar.voices.len(), 1);
         }
     }

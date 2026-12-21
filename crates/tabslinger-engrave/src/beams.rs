@@ -80,7 +80,7 @@ pub(crate) struct SingleStem {
 }
 
 /// Group a bar's beats into beam groups and choose each stem's direction.
-pub(crate) fn plan_bar(bar: &Bar, beat_steps: &[Vec<i16>]) -> BarBeamPlan {
+pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>]) -> BarBeamPlan {
     let beats = bar
         .voices
         .first()
@@ -111,7 +111,7 @@ pub(crate) fn plan_bar(bar: &Bar, beat_steps: &[Vec<i16>]) -> BarBeamPlan {
         starts.push(elapsed);
         elapsed = elapsed + beat.duration.length();
     }
-    let unit = grouping_unit(bar.meter);
+    let unit = grouping_unit(meter);
     let mut unit_keys: Vec<Option<usize>> = vec![None; count];
     for index in 0..count {
         let beat = &beats[index];
@@ -325,9 +325,8 @@ mod tests {
         beat(denominator, BeatContent::Rest)
     }
 
-    fn bar(meter: TimeSignature, beats: Vec<Beat>) -> Bar {
+    fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter,
             voices: vec![Voice { beats }],
         }
     }
@@ -355,7 +354,8 @@ mod tests {
 
     fn prepared(beats: Vec<Beat>) -> PreparedBar {
         prepare_bar(
-            &bar(TimeSignature::COMMON, beats),
+            &bar(beats),
+            TimeSignature::COMMON,
             Tuning::STANDARD,
             Key::E_MINOR,
         )
@@ -379,7 +379,7 @@ mod tests {
     }
 
     fn directions(bar: &Bar, beat_steps: &[Vec<i16>]) -> Vec<Option<Direction>> {
-        plan_bar(bar, beat_steps)
+        plan_bar(bar, TimeSignature::COMMON, beat_steps)
             .beats
             .into_iter()
             .map(|beat| beat.direction)
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn direction_compares_distance_from_the_middle_line() {
         let beats = vec![note_beat(8), note_beat(8)];
-        let bar = bar(TimeSignature::COMMON, beats);
+        let bar = bar(beats);
         // Steps 7 and 5 extend further below the middle than above: up.
         let up = directions(&bar, &steps(&[&[7], &[5]]));
         assert_eq!(up, vec![Some(Direction::Up), Some(Direction::Up)]);
@@ -404,8 +404,12 @@ mod tests {
     #[test]
     fn rests_and_long_notes_break_groups() {
         let beats = vec![note_beat(8), rest_beat(8), note_beat(8), note_beat(8)];
-        let rest_bar = bar(TimeSignature::COMMON, beats);
-        let plan = plan_bar(&rest_bar, &steps(&[&[7], &[], &[7], &[7]]));
+        let rest_bar = bar(beats);
+        let plan = plan_bar(
+            &rest_bar,
+            TimeSignature::COMMON,
+            &steps(&[&[7], &[], &[7], &[7]]),
+        );
         let directions: Vec<Option<Direction>> =
             plan.beats.iter().map(|beat| beat.direction).collect();
         assert_eq!(directions[0], Some(Direction::Up));
@@ -423,8 +427,12 @@ mod tests {
             note_beat(8),
             note_beat(8),
         ];
-        let long_bar = bar(TimeSignature::COMMON, beats);
-        let plan = plan_bar(&long_bar, &steps(&[&[7], &[7], &[7], &[7], &[7]]));
+        let long_bar = bar(beats);
+        let plan = plan_bar(
+            &long_bar,
+            TimeSignature::COMMON,
+            &steps(&[&[7], &[7], &[7], &[7], &[7]]),
+        );
         assert_eq!(plan.groups.len(), 2);
         assert_eq!(plan.groups[0].beats, 0..2);
         assert_eq!(plan.groups[1].beats, 3..5);
@@ -433,9 +441,13 @@ mod tests {
     #[test]
     fn compound_meters_group_by_three() {
         let beats: Vec<Beat> = (0..6).map(|_| note_beat(8)).collect();
-        let compound = bar(meter(6, 8), beats);
+        let compound = bar(beats);
         // First group sits low (up); second group sits high (down).
-        let plan = plan_bar(&compound, &steps(&[&[7], &[7], &[7], &[1], &[1], &[1]]));
+        let plan = plan_bar(
+            &compound,
+            meter(6, 8),
+            &steps(&[&[7], &[7], &[7], &[1], &[1], &[1]]),
+        );
         let directions: Vec<Option<Direction>> =
             plan.beats.iter().map(|beat| beat.direction).collect();
         assert_eq!(directions.len(), 6);
@@ -454,8 +466,12 @@ mod tests {
         assert_eq!(plan.groups[0].beats, 0..3);
         assert_eq!(plan.groups[1].beats, 3..6);
         // In 7/8 each eighth is its own unit, so no pair shares a beam.
-        let seven = bar(meter(7, 8), (0..7).map(|_| note_beat(8)).collect());
-        let plan = plan_bar(&seven, &steps(&[&[7], &[1], &[1], &[1], &[1], &[1], &[1]]));
+        let seven = bar((0..7).map(|_| note_beat(8)).collect());
+        let plan = plan_bar(
+            &seven,
+            meter(7, 8),
+            &steps(&[&[7], &[1], &[1], &[1], &[1], &[1], &[1]]),
+        );
         assert!(plan.groups.is_empty());
         assert_eq!(plan.beats[0].direction, Some(Direction::Up));
         assert_eq!(plan.beats[1].direction, Some(Direction::Down));
@@ -464,9 +480,9 @@ mod tests {
     #[test]
     fn a_crossing_note_stays_isolated() {
         let beats = vec![note_beat(4), note_beat(8), note_beat(8)];
-        let bar = bar(TimeSignature::COMMON, beats);
+        let bar = bar(beats);
         // The quarter crosses no boundary; the two eighths lie in the next beat together.
-        let plan = plan_bar(&bar, &steps(&[&[7], &[1], &[1]]));
+        let plan = plan_bar(&bar, TimeSignature::COMMON, &steps(&[&[7], &[1], &[1]]));
         assert_eq!(plan.beats[0].direction, Some(Direction::Up));
         assert_eq!(plan.beats[1].direction, Some(Direction::Down));
         assert_eq!(plan.beats[2].direction, Some(Direction::Down));

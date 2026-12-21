@@ -1,17 +1,15 @@
 //! The paper header: title, subtitle and the track information row.
 
-use rune::tok::{Family, TextStyle};
+use rune::tok::TextStyle;
 use rune::{Color, El};
 use rune_kit::Kit;
-use tabslinger_core::{Song, Tuning};
+use tabslinger_core::{Song, Track, Tuning};
 
-use crate::score_text::placed_text;
+use crate::score_text::{HEADER_FONT, music_glyph, placed_text};
 use crate::score_view::ScoreView;
 
 /// Design points per staff space in the header mockup.
 const DESIGN_POINTS_PER_SPACE: f32 = 8.0;
-/// Serif face for the title and values, with fallbacks.
-const HEADER_FONT: Family = Family::Named("Iowan Old Style, Palatino, Georgia, serif");
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
 const TITLE_X: f32 = 32.0;
@@ -38,6 +36,12 @@ const LABEL_WEIGHT: f32 = 700.0;
 const VALUE_BASELINE: f32 = 49.0;
 const VALUE_SIZE: f32 = 13.5;
 const VALUE_WEIGHT: f32 = 600.0;
+
+/// Size of the tempo's quarter note glyph, and the room up to the text after it.
+const NOTE_EM: f32 = 17.0;
+const NOTE_ADVANCE: f32 = 9.0;
+/// SMuFL metNoteQuarterUp.
+const METRONOME_QUARTER: char = '\u{ECA5}';
 
 const PITCH_CLASSES: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
@@ -116,9 +120,9 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
         .lh(VALUE_SIZE * unit * LINE_HEIGHT_FACTOR);
     let values = [
         ("TRACK", track.name.clone()),
-        ("TEMPO", tempo_value(song.tempo_bpm)),
+        ("TEMPO", tempo_value(song)),
         ("KEY", key_value(song)),
-        ("TUNING", tuning_label(track.tuning)),
+        ("TUNING", tuning_value(track)),
     ];
     for (divider, (label, value)) in DIVIDERS.into_iter().zip(values) {
         let x = (divider + COLUMN_OFFSET) * unit;
@@ -131,6 +135,18 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
             kit.c.text_faint,
         ));
         if !value.is_empty() {
+            let mut x = x;
+            if label == "TEMPO" {
+                root = root.child(music_glyph(
+                    METRONOME_QUARTER,
+                    x,
+                    VALUE_BASELINE * unit,
+                    NOTE_EM * unit,
+                    scale,
+                    ink,
+                ));
+                x += NOTE_ADVANCE * unit;
+            }
             root = root.child(placed_text(
                 &value,
                 x,
@@ -148,25 +164,35 @@ fn box_el(x: f32, y: f32, width: f32, height: f32, color: Color) -> El {
     rune::el().absolute(x, y).size(width, height).fill(color)
 }
 
-/// Tempo as shown in the header, e.g. `96 BPM`.
-fn tempo_value(bpm: u16) -> String {
-    format!("{bpm} BPM")
+/// Bar 1's tempo as shown after the quarter note, e.g. `= 96`.
+fn tempo_value(song: &Song) -> String {
+    song.bars
+        .first()
+        .map_or_else(String::new, |bar| format!("= {}", bar.tempo_bpm))
 }
 
-/// Key label and the first written meter, e.g. `E minor · 4/4`.
+/// Bar 1's key and meter, e.g. `E minor · 4/4`.
 fn key_value(song: &Song) -> String {
-    let meter = song
-        .tracks
-        .first()
-        .and_then(|track| track.bars.first())
-        .map(|bar| format!("{}/{}", bar.meter.numerator, bar.meter.denominator));
-    match meter {
-        Some(meter) => format!("{} · {meter}", song.key.label()),
-        None => song.key.label(),
+    song.bars.first().map_or_else(String::new, |bar| {
+        format!(
+            "{} · {}/{}",
+            bar.key.label(),
+            bar.meter.numerator,
+            bar.meter.denominator
+        )
+    })
+}
+
+/// The tuning's name and strings, and the capo when there is one.
+fn tuning_value(track: &Track) -> String {
+    let tuning = tuning_label(track.tuning);
+    match track.capo {
+        0 => tuning,
+        capo => format!("{tuning} · Capo {capo}"),
     }
 }
 
-/// Open strings from string 6 up to string 1, with `Standard — ` for standard tuning.
+/// The preset name and the open strings from string 6 up to string 1.
 fn tuning_label(tuning: Tuning) -> String {
     let names = tuning
         .open_midi
@@ -175,81 +201,42 @@ fn tuning_label(tuning: Tuning) -> String {
         .map(|&midi| PITCH_CLASSES[usize::from(midi % 12)])
         .collect::<Vec<_>>()
         .join(" ");
-    if tuning == Tuning::STANDARD {
-        format!("Standard — {names}")
-    } else {
-        names
-    }
+    format!("{} — {names}", tuning.label())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tabslinger_core::{Bar, Key, Mode, TimeSignature, Track};
-
-    fn song(key: Key, bars: Vec<Bar>) -> Song {
-        Song {
-            title: String::new(),
-            subtitle: String::new(),
-            tempo_bpm: 96,
-            key,
-            tracks: vec![Track {
-                name: "Lead".into(),
-                tuning: Tuning::STANDARD,
-                bars,
-            }],
-        }
-    }
-
-    fn bar(meter: TimeSignature) -> Bar {
-        Bar {
-            meter,
-            voices: Vec::new(),
-        }
-    }
+    use tabslinger_core::{Key, Mode, sample_song, tuning_preset};
 
     #[test]
-    fn standard_tuning_lists_high_to_low_named() {
+    fn a_tuning_shows_its_preset_name_and_strings() {
         assert_eq!(tuning_label(Tuning::STANDARD), "Standard — E A D G B E");
-    }
-
-    #[test]
-    fn alternate_tuning_has_no_standard_prefix() {
-        let drop_d = Tuning {
-            open_midi: [64, 59, 55, 50, 45, 38],
-        };
-        assert_eq!(tuning_label(drop_d), "D A D G B E");
-    }
-
-    #[test]
-    fn pitch_classes_use_sharp_names() {
-        let tuning = Tuning {
+        let drop_d = tuning_preset("drop_d").unwrap();
+        assert_eq!(tuning_label(drop_d), "Drop D — D A D G B E");
+        let custom = Tuning {
             open_midi: [65, 60, 56, 51, 46, 41],
         };
-        assert_eq!(tuning_label(tuning), "F A♯ D♯ G♯ C F");
+        assert_eq!(tuning_label(custom), "Custom — F A♯ D♯ G♯ C F");
     }
 
     #[test]
-    fn key_value_adds_first_meter_when_present() {
-        let song = song(Key::E_MINOR, vec![bar(TimeSignature::COMMON)]);
+    fn a_capo_is_named_only_when_set() {
+        let mut track = sample_song().tracks.remove(0);
+        assert_eq!(tuning_value(&track), "Standard — E A D G B E");
+        track.capo = 2;
+        assert_eq!(tuning_value(&track), "Standard — E A D G B E · Capo 2");
+    }
+
+    #[test]
+    fn tempo_key_and_meter_are_bar_ones() {
+        let mut song = sample_song();
+        song.bars[1].tempo_bpm = 140;
+        assert_eq!(tempo_value(&song), "= 96");
         assert_eq!(key_value(&song), "E minor · 4/4");
-        assert_eq!(tempo_value(song.tempo_bpm), "96 BPM");
-    }
-
-    #[test]
-    fn key_value_omits_missing_meter() {
-        let song = song(Key::E_MINOR, Vec::new());
-        assert_eq!(key_value(&song), "E minor");
-    }
-
-    #[test]
-    fn flat_key_uses_flat_tonic_name() {
-        let flat = Key::new(-5, Mode::Major).expect("-5 fifths is a valid signature");
-        assert_eq!(
-            key_value(&song(flat, vec![bar(TimeSignature::COMMON)])),
-            "D♭ major · 4/4"
-        );
-        let natural_minor = Key::new(0, Mode::Minor).expect("0 fifths is a valid signature");
-        assert_eq!(key_value(&song(natural_minor, Vec::new())), "A minor");
+        song.bars[0].key = Key::new(-5, Mode::Major).unwrap();
+        assert_eq!(key_value(&song), "D♭ major · 4/4");
+        song.bars.clear();
+        assert_eq!((tempo_value(&song), key_value(&song)), Default::default());
     }
 }

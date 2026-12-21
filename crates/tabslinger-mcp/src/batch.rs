@@ -8,7 +8,8 @@ use crate::call_tool::{Effect, ToolReply, check_guard, parse};
 use crate::read_tools::bars_payload;
 use crate::replies::{
     INVALID_ARGUMENTS_HINT, command_at, command_error_fields, command_hint, edit_success_map,
-    error_map, error_reply, extend_object, invalid_arguments, ok_map, reply, touched_json,
+    error_map, error_reply, extend_object, insert_unfit, invalid_arguments, ok_map, reply,
+    touched_json,
 };
 use crate::tool_table::{Run, tool};
 
@@ -180,6 +181,7 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
             "warnings".into(),
             serde_json::to_value(&preview.warnings).expect("warnings serialize"),
         );
+        insert_unfit(&mut map, &preview.unfit);
         map.insert("dry_run".into(), json!(true));
         map.insert("reads".into(), Value::Array(reads));
         return reply(false, map, Effect::None);

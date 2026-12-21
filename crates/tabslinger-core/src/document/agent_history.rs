@@ -97,16 +97,9 @@ impl Document {
         }
         let before = self.steps[index].before.clone();
         let label = format!("Undo {}", self.steps[index].label);
-        let mut working = self.song.clone();
-        before.apply(&mut working);
-        let outcome = self.commit(
-            Author::Agent,
-            &label,
-            working,
-            Vec::new(),
-            Vec::new(),
-            StepKind::Undo { of: resolved },
-        );
+        let mut plan = self.plan();
+        before.apply(&mut plan.song);
+        let outcome = self.commit(Author::Agent, &label, plan, StepKind::Undo { of: resolved });
         Ok(HistoryOutcome {
             outcome,
             target: resolved,
@@ -151,16 +144,9 @@ impl Document {
         }
         let after = self.steps[index].after.clone();
         let label = format!("Redo {}", self.steps[index].label);
-        let mut working = self.song.clone();
-        after.apply(&mut working);
-        let outcome = self.commit(
-            Author::Agent,
-            &label,
-            working,
-            Vec::new(),
-            Vec::new(),
-            StepKind::Redo { of: resolved },
-        );
+        let mut plan = self.plan();
+        after.apply(&mut plan.song);
+        let outcome = self.commit(Author::Agent, &label, plan, StepKind::Redo { of: resolved });
         Ok(HistoryOutcome {
             outcome,
             target: resolved,

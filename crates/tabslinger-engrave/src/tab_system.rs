@@ -2,12 +2,13 @@
 
 use std::ops::Range;
 
-use tabslinger_core::{Address, Bar, Beat, Key, Note};
+use tabslinger_core::{Address, Bar, Beat, MasterBar, Note};
 
 use crate::beam_draw;
 use crate::beat_spacing::{BarSpacing, fret_token, mask_width};
 use crate::bravura;
 use crate::draw_item::{DrawItem, LineRole, Point, TextRole};
+use crate::marks::{self, SectionMark};
 use crate::notation::PreparedBar;
 use crate::overlays;
 use crate::prefix;
@@ -44,6 +45,10 @@ pub(crate) const MASK_HEIGHT: f64 = 1.5;
 pub(crate) const FRET_SIZE: f64 = 1.5625;
 /// Baseline offset below a string line for fret text.
 pub(crate) const BASELINE_DELTA: f64 = 0.55;
+/// Room for a bar number that no pill follows.
+const NUMBER_ROOM: f64 = 3.0;
+/// Room between a pill and the mark after it.
+const MARK_GAP: f64 = 1.25;
 /// Size of a bar number.
 pub(crate) const NUMBER_SIZE: f64 = 1.4375;
 /// Number of strings on the instrument.
@@ -57,12 +62,14 @@ const GUITAR_CLEF_LEFT_PAD: f64 = 1.125;
 /// Baseline of the guitar clef, three spaces below the staff top.
 const GUITAR_CLEF_BASELINE: f64 = T + 3.0;
 
-/// The shared inputs of one system: its bars, spacing, prepared notation and key.
+/// The shared inputs of one system: the song's bars and one track's, with their spacing,
+/// prepared notation and section marks.
 pub(crate) struct SystemInput<'a> {
+    pub(crate) masters: &'a [MasterBar],
     pub(crate) bars: &'a [Bar],
     pub(crate) spacings: &'a [BarSpacing],
     pub(crate) prepared: &'a [PreparedBar],
-    pub(crate) key: Key,
+    pub(crate) sections: &'a [Option<SectionMark>],
 }
 
 /// The drawing list of one system, in paint order.
@@ -77,12 +84,13 @@ pub(crate) fn emit_system(
         bars,
         spacings,
         prepared,
-        key,
+        masters,
+        sections,
     } = input;
     let bars = *bars;
     let spacings = *spacings;
     let prepared = *prepared;
-    let key = *key;
+    let masters = *masters;
     let right = left + width;
     let mut items = staff_lines(left, right);
     items.extend(string_lines(left, right));
@@ -101,15 +109,23 @@ pub(crate) fn emit_system(
     let mut columns = Vec::new();
     let mut ghosts = Vec::new();
     let mut pills = Vec::new();
-    let mut cursor = left + prefix::reserve(key);
+    let mut keys = Vec::new();
+    let mut tempos = Vec::new();
+    let first_master = &masters[range.start];
+    let key_before = prefix::key_before(masters, range.start);
+    let opening_signs = prefix::key_signs(key_before, first_master.key);
+    let reserve = prefix::key_room(key_before, first_master.key).opening;
+    let mut cursor = left + reserve;
 
     for bar_index in range.clone() {
         let bar = &bars[bar_index];
-        let number_x = (if bar_index == range.start {
-            left
-        } else {
-            cursor
-        }) + BAR_OFFSET;
+        let master = &masters[bar_index];
+        let opens = bar_index == range.start;
+        let mut number_x = (if opens { left } else { cursor }) + BAR_OFFSET;
+        if let Some(section) = &sections[bar_index] {
+            numbers.extend(section.draw(bar_index, number_x));
+            number_x += section.width();
+        }
         let bar_beats = beats(bar);
         let first_beat = (!bar_beats.is_empty()).then(|| address(bar_index, 0, None));
         numbers.push(DrawItem::Text {
@@ -123,15 +139,25 @@ pub(crate) fn emit_system(
             address: first_beat,
         });
         let spacing = &spacings[bar_index];
-        if spacing.prefix > 0.0 {
-            let box_x = if bar_index == range.start {
-                left + prefix::reserve(key) - 1.25
-            } else {
-                cursor + 0.5
-            };
-            meter.extend(prefix::meter_digits(T, box_x, bar.meter, first_beat));
+        let before = prefix::key_before(masters, bar_index);
+        let inline = if opens {
+            0.0
+        } else {
+            prefix::key_room(before, master.key).inline
+        };
+        if inline > 0.0 {
+            let signs = prefix::key_signs(before, master.key);
+            keys.extend(prefix::draw_signs(cursor + 0.5, T, &signs));
         }
-        cursor += spacing.fixed();
+        if spacing.prefix > 0.0 {
+            let box_x = if opens {
+                left + reserve - 1.25
+            } else {
+                cursor + 0.5 + inline
+            };
+            meter.extend(prefix::meter_digits(T, box_x, master.meter, first_beat));
+        }
+        cursor += inline + spacing.fixed();
         let mut beat_x = vec![0.0; bar_beats.len()];
         let mut fill_x = None;
         for column in &spacing.columns {
@@ -165,12 +191,19 @@ pub(crate) fn emit_system(
             cursor += factor * column.step;
         }
         if let Some(x) = fill_x
-            && let Some(ghost) = overlays::ghost_rest(bar_index, bar, x)
+            && let Some(ghost) = overlays::ghost_rest(bar_index, bar, master.meter, x)
         {
             ghosts.push(ghost);
         }
-        if let Some(pill) = overlays::pill(bar_index, number_x, bar) {
+        let mut after_number = number_x + NUMBER_ROOM;
+        if let Some(pill) = overlays::pill(bar_index, number_x, bar, master.meter) {
+            if let DrawItem::BarPill { at, width, .. } = &pill {
+                after_number = at.x + width + MARK_GAP;
+            }
             pills.push(pill);
+        }
+        if let Some(bpm) = marks::tempo_change(masters, bar_index) {
+            tempos.extend(marks::tempo_mark(after_number, bpm));
         }
         if let Some(prepared_bar) = prepared.get(bar_index) {
             let drawing = beam_draw::draw_bar(bar_index, prepared_bar, &beat_x);
@@ -210,7 +243,8 @@ pub(crate) fn emit_system(
     items.extend(tie_items);
     items.extend(masks);
     items.push(guitar_clef(left));
-    items.extend(prefix::key_signature(left, T, key));
+    items.extend(prefix::opening_key(left, T, &opening_signs));
+    items.extend(keys);
     items.push(tab_clef(left));
     items.extend(meter);
     items.extend(beat_glyphs);
@@ -218,6 +252,7 @@ pub(crate) fn emit_system(
     items.extend(frets);
     items.extend(ghosts);
     items.extend(pills);
+    items.extend(tempos);
     (items, columns)
 }
 
@@ -378,7 +413,6 @@ mod tests {
 
     fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         }
     }
@@ -390,53 +424,62 @@ mod tests {
         }
     }
 
-    fn prepare_all(bars: &[Bar]) -> Vec<PreparedBar> {
-        bars.iter()
-            .map(|bar| prepare_bar(bar, Tuning::STANDARD, KEY))
+    /// Master bars in `KEY` with these meters.
+    fn masters_with(meters: impl IntoIterator<Item = TimeSignature>) -> Vec<MasterBar> {
+        meters
+            .into_iter()
+            .map(|meter| MasterBar {
+                meter,
+                ..crate::test_song::masters(1)[0].clone()
+            })
             .collect()
     }
 
-    fn spacing_for(bars: &[Bar], prepared: &[PreparedBar]) -> Vec<BarSpacing> {
-        let prefixes = bar_prefixes(bars);
-        bars.iter()
-            .zip(&prefixes)
-            .zip(prepared)
-            .map(|((bar, prefix), prepared)| space_bar(bar, *prefix, prepared))
-            .collect()
+    fn common(bars: &[Bar]) -> Vec<MasterBar> {
+        crate::test_song::masters(bars.len())
     }
 
     fn natural_width(spacings: &[BarSpacing]) -> f64 {
-        prefix::reserve(KEY) + spacings.iter().map(BarSpacing::natural).sum::<f64>()
+        reserve() + spacings.iter().map(BarSpacing::natural).sum::<f64>()
+    }
+
+    fn reserve() -> f64 {
+        prefix::key_room(KEY, KEY).opening
+    }
+
+    fn emit_with(
+        masters: &[MasterBar],
+        bars: &[Bar],
+        range: Range<usize>,
+        left: f64,
+    ) -> Vec<DrawItem> {
+        let prepared: Vec<PreparedBar> = bars
+            .iter()
+            .zip(masters)
+            .map(|(bar, master)| prepare_bar(bar, master.meter, Tuning::STANDARD, KEY))
+            .collect();
+        let spacings: Vec<BarSpacing> = bars
+            .iter()
+            .zip(masters)
+            .zip(bar_prefixes(masters))
+            .zip(&prepared)
+            .map(|(((bar, master), prefix), prepared)| {
+                space_bar(bar, master.meter, prefix, prepared)
+            })
+            .collect();
+        let width = natural_width(&spacings[range.clone()]);
+        let input = SystemInput {
+            masters,
+            bars,
+            spacings: &spacings,
+            prepared: &prepared,
+            sections: &vec![None; bars.len()],
+        };
+        emit_system(&input, range, left, width, 1.0).0
     }
 
     fn emit(bars: &[Bar], left: f64) -> Vec<DrawItem> {
-        let prepared = prepare_all(bars);
-        let spacings = spacing_for(bars, &prepared);
-        let width = natural_width(&spacings);
-        let input = SystemInput {
-            bars,
-            spacings: &spacings,
-            prepared: &prepared,
-            key: KEY,
-        };
-        emit_system(&input, 0..bars.len(), left, width, 1.0).0
-    }
-
-    fn emit_range(bars: &[Bar], range: Range<usize>, left: f64) -> Vec<DrawItem> {
-        let prepared = prepare_all(bars);
-        let spacings = spacing_for(bars, &prepared);
-        let width = prefix::reserve(KEY)
-            + spacings[range.clone()]
-                .iter()
-                .map(BarSpacing::natural)
-                .sum::<f64>();
-        let input = SystemInput {
-            bars,
-            spacings: &spacings,
-            prepared: &prepared,
-            key: KEY,
-        };
-        emit_system(&input, range, left, width, 1.0).0
+        emit_with(&common(bars), bars, 0..bars.len(), left)
     }
 
     fn string_y(string: u8) -> f64 {
@@ -612,7 +655,7 @@ mod tests {
             assert_eq!(staff_from.x, tab_from.x);
             assert_eq!(staff_address, tab_address);
         }
-        let first_natural = prefix::reserve(KEY) + 2.75 + LEAD + 8.8;
+        let first_natural = reserve() + 2.75 + LEAD + 8.8;
         assert!((from(closing[0]).x - (left + first_natural)).abs() < 1e-9);
         assert_eq!(from(closing[2]).x, left + 33.35);
         assert_eq!(
@@ -685,7 +728,7 @@ mod tests {
                 glyphs[index],
                 &DrawItem::Glyph {
                     origin: Point {
-                        x: left + prefix::reserve(KEY) - 1.25,
+                        x: left + reserve() - 1.25,
                         y,
                     },
                     codepoint: '\u{E084}',
@@ -709,29 +752,37 @@ mod tests {
     #[test]
     fn a_meter_is_printed_at_its_change_and_at_the_start_of_a_system() {
         let bars = vec![
-            bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
-            bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
-            Bar {
-                meter: meter(3, 4),
-                ..bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))])
-            },
-            Bar {
-                meter: meter(3, 4),
-                ..bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))])
-            },
-            Bar {
-                meter: meter(2, 4),
-                ..bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))])
-            },
+            (
+                TimeSignature::COMMON,
+                bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
+            ),
+            (
+                TimeSignature::COMMON,
+                bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
+            ),
+            (
+                meter(3, 4),
+                bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))]),
+            ),
+            (
+                meter(3, 4),
+                bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))]),
+            ),
+            (
+                meter(2, 4),
+                bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))]),
+            ),
         ];
+        let (meters, bars): (Vec<TimeSignature>, Vec<Bar>) = bars.into_iter().unzip();
+        let masters = masters_with(meters);
         let left = 4.0;
-        let items = emit(&bars, left);
+        let items = emit_with(&masters, &bars, 0..bars.len(), left);
         let closing = closing_xs(&items);
         assert_eq!(closing.len(), 5);
         // The third bar's 3/4 starts half a space after the second barline.
         let change_x = closing[1] + 0.5;
         let last_x = closing[3] + 0.5;
-        let prefix_x = left + prefix::reserve(KEY) - 1.25;
+        let prefix_x = left + reserve() - 1.25;
         // A shorter run is inset so both runs share the wider box: 3 in 3/4 and 2 in 2/4.
         let expected = [
             (prefix_x, T + 1.0),
@@ -749,7 +800,7 @@ mod tests {
         }
 
         // A system that starts with the meter change prints it at the left prefix.
-        let wrapped = emit_range(&bars, 2..5, left);
+        let wrapped = emit_with(&masters, &bars, 2..5, left);
         let wrapped_closing = closing_xs(&wrapped);
         assert_eq!(wrapped_closing.len(), 3);
         let wrapped_last = wrapped_closing[1] + 0.5;
@@ -769,13 +820,10 @@ mod tests {
 
     #[test]
     fn twelve_eight_centres_the_shorter_denominator_run() {
-        let bars = vec![Bar {
-            meter: meter(12, 8),
-            ..bar(vec![beat(4, chord(&[(1, Fret::Number(0))]))])
-        }];
+        let bars = [bar(vec![beat(4, chord(&[(1, Fret::Number(0))]))])];
         let left = 4.0;
-        let items = emit(&bars, left);
-        let box_x = left + prefix::reserve(KEY) - 1.25;
+        let items = emit_with(&masters_with([meter(12, 8)]), &bars, 0..1, left);
+        let box_x = left + reserve() - 1.25;
         assert!((prefix::meter_prefix(meter(12, 8)) - 3.99).abs() < 1e-9);
         let digits: Vec<(f64, f64, char)> = items
             .iter()
@@ -810,7 +858,7 @@ mod tests {
         ])];
         let left = 4.0;
         let items = emit(&bars, left);
-        let x = left + prefix::reserve(KEY) + prefix::meter_prefix(TimeSignature::COMMON) + LEAD;
+        let x = left + reserve() + prefix::meter_prefix(TimeSignature::COMMON) + LEAD;
 
         let rects: Vec<(usize, &DrawItem)> = items
             .iter()
@@ -924,10 +972,7 @@ mod tests {
                 beat(2, BeatContent::Rest),
             ]),
             bar(vec![beat(1, BeatContent::Rest)]),
-            Bar {
-                meter: TimeSignature::COMMON,
-                voices: Vec::new(),
-            },
+            Bar { voices: Vec::new() },
         ];
         let left = 4.0;
         let items = emit(&bars, left);

@@ -9,6 +9,7 @@ mod cursor;
 mod draw_item;
 mod hit;
 mod layout_dump;
+mod marks;
 mod notation;
 mod note_layout;
 mod overlays;
@@ -16,6 +17,8 @@ mod prefix;
 mod score_layout;
 mod system_breaks;
 mod tab_system;
+#[cfg(test)]
+mod test_song;
 mod ties;
 
 pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, TextRole};

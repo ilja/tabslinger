@@ -64,10 +64,11 @@ pub fn fill_warnings(song: &Song, touched: &Touched) -> Vec<FillWarning> {
     refs.dedup();
     let mut warnings = Vec::new();
     for bar_ref in refs {
-        let Some(bar) = song
+        let Some((bar, master)) = song
             .tracks
             .get(bar_ref.track)
             .and_then(|track| track.bars.get(bar_ref.bar))
+            .zip(song.bars.get(bar_ref.bar))
         else {
             continue;
         };
@@ -76,7 +77,7 @@ pub fn fill_warnings(song: &Song, touched: &Touched) -> Vec<FillWarning> {
             if voice > 0 && bar.voices.get(voice).is_none_or(|v| v.beats.is_empty()) {
                 continue;
             }
-            let delta = match bar.fill(voice) {
+            let delta = match bar.fill(voice, master.meter) {
                 BarFill::Full => continue,
                 BarFill::Short(missing) => Fraction::ZERO - missing,
                 BarFill::Long(extra) => extra,
@@ -193,18 +194,21 @@ mod tests {
     fn bar_fill_reports_short_full_and_missing_voices() {
         let song = sample_song();
         let bars = &song.tracks[0].bars;
-        assert_eq!(bars[0].fill(0), BarFill::Full);
-        assert_eq!(bars[3].fill(0), BarFill::Short(Fraction::new(1, 8)));
+        assert_eq!(bars[0].fill(0, TimeSignature::COMMON), BarFill::Full);
         assert_eq!(
-            bars[0].fill(1),
+            bars[3].fill(0, TimeSignature::COMMON),
+            BarFill::Short(Fraction::new(1, 8))
+        );
+        assert_eq!(
+            bars[0].fill(1, TimeSignature::COMMON),
             BarFill::Short(Fraction::new(1, 1)),
             "missing voice"
         );
-        let empty = Bar {
-            meter: TimeSignature::COMMON,
-            voices: Vec::new(),
-        };
-        assert_eq!(empty.fill(0), BarFill::Short(Fraction::new(1, 1)));
+        let empty = Bar { voices: Vec::new() };
+        assert_eq!(
+            empty.fill(0, TimeSignature::COMMON),
+            BarFill::Short(Fraction::new(1, 1))
+        );
     }
 
     #[test]
@@ -228,13 +232,11 @@ mod tests {
         let mut multi = sample_song();
         multi.tracks[0].bars = vec![
             Bar {
-                meter: TimeSignature::COMMON,
                 voices: vec![Voice {
                     beats: vec![rest(1)],
                 }],
             },
             Bar {
-                meter: TimeSignature::COMMON,
                 voices: vec![
                     Voice {
                         beats: vec![rest(1)],
@@ -245,11 +247,9 @@ mod tests {
                     Voice { beats: Vec::new() },
                 ],
             },
-            Bar {
-                meter: TimeSignature::COMMON,
-                voices: Vec::new(),
-            },
+            Bar { voices: Vec::new() },
         ];
+        multi.bars.truncate(multi.tracks[0].bars.len());
         let warnings = fill_warnings(&multi, &Touched::AllBars);
         assert_eq!(
             warnings,
@@ -298,7 +298,6 @@ mod tests {
             },
         };
         let bar = |beats| Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         };
         let bars = vec![bar(vec![beat(9), beat(9), beat(7)]), bar(vec![beat(7)])];
@@ -366,7 +365,6 @@ mod tests {
             None
         );
         let muted_bars = vec![Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice {
                 beats: vec![single_note(
                     Beat {

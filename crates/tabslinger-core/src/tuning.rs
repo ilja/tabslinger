@@ -1,12 +1,18 @@
 //! The open-string pitches of a six-string guitar.
 
+use std::borrow::Cow;
 use std::fmt;
 
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{Fret, MAX_FRET, Note};
+
+mod presets;
+
+pub use presets::{TUNING_PRESETS, TuningPreset, tuning_preset};
 
 /// Open-string MIDI pitches, from string 1 (the highest, drawn on top) to string 6.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +25,23 @@ impl Tuning {
     pub const STANDARD: Self = Self {
         open_midi: [64, 59, 55, 50, 45, 40],
     };
+
+    /// Highest open pitch, capo included, at which the top fret still sounds within MIDI.
+    pub(crate) const MAX_OPEN_MIDI: u8 = 127 - MAX_FRET;
+
+    /// The open pitches with a capo on fret `capo`. Call only when `fits_capo`.
+    pub fn with_capo(self, capo: u8) -> Tuning {
+        Tuning {
+            open_midi: self.open_midi.map(|midi| midi.saturating_add(capo)),
+        }
+    }
+
+    /// True when every fret stays within MIDI with a capo on fret `capo`.
+    pub fn fits_capo(self, capo: u8) -> bool {
+        self.open_midi
+            .iter()
+            .all(|&midi| u16::from(midi) + u16::from(capo) <= u16::from(Self::MAX_OPEN_MIDI))
+    }
 
     /// Sounding MIDI 0..=127. None for a mute, invalid string or out-of-range sum.
     pub fn sounding_midi(self, note: Note) -> Option<u8> {
@@ -93,17 +116,17 @@ impl<'de> Deserialize<'de> for Tuning {
             type Value = Tuning;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("\"standard\" or a map of string numbers to pitch names")
+                f.write_str("a preset id or a map of string numbers to pitch names")
             }
 
             fn visit_str<E: de::Error>(self, value: &str) -> Result<Tuning, E> {
-                if value == "standard" {
-                    Ok(Tuning::STANDARD)
-                } else {
-                    Err(E::custom(format!(
-                        "unknown tuning preset {value}; this version knows standard"
-                    )))
-                }
+                tuning_preset(value).ok_or_else(|| {
+                    let ids: Vec<&str> = TUNING_PRESETS.iter().map(|preset| preset.id).collect();
+                    E::custom(format!(
+                        "unknown tuning preset {value}; presets are {}",
+                        ids.join(", ")
+                    ))
+                })
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Tuning, A::Error> {
@@ -126,7 +149,7 @@ impl<'de> Deserialize<'de> for Tuning {
                     let midi = parse_pitch_name(&pitch).ok_or_else(|| {
                         de::Error::custom(format!("{pitch:?} is not a pitch name such as E4"))
                     })?;
-                    if midi > 127 - MAX_FRET {
+                    if midi > Tuning::MAX_OPEN_MIDI {
                         return Err(de::Error::custom(format!(
                             "{pitch} is too high: fret {MAX_FRET} would sound above G9"
                         )));
@@ -142,6 +165,36 @@ impl<'de> Deserialize<'de> for Tuning {
         }
 
         deserializer.deserialize_any(TuningVisitor)
+    }
+}
+
+impl JsonSchema for Tuning {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Tuning".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        let ids: Vec<&str> = TUNING_PRESETS.iter().map(|preset| preset.id).collect();
+        let pitch =
+            serde_json::json!({"type": "string", "description": "A pitch name such as D2."});
+        json_schema!({
+            "oneOf": [
+                {"type": "string", "enum": ids, "description": "A preset."},
+                {
+                    "type": "object",
+                    "description": "Open pitches by string number, 1 the highest.",
+                    "properties": {
+                        "1": pitch, "2": pitch, "3": pitch, "4": pitch, "5": pitch, "6": pitch
+                    },
+                    "required": ["1", "2", "3", "4", "5", "6"],
+                    "additionalProperties": false
+                }
+            ]
+        })
     }
 }
 
@@ -245,8 +298,12 @@ mod tests {
             })
         );
         assert_eq!(serde_json::from_value::<Tuning>(value).unwrap(), drop_d);
-        let error = serde_json::from_value::<Tuning>(serde_json::json!("drop_d")).unwrap_err();
-        assert!(error.to_string().contains("unknown tuning preset drop_d"));
+        assert_eq!(
+            serde_json::from_value::<Tuning>(serde_json::json!("drop_d")).unwrap(),
+            drop_d
+        );
+        let error = serde_json::from_value::<Tuning>(serde_json::json!("drop_z")).unwrap_err();
+        assert!(error.to_string().contains("unknown tuning preset drop_z"));
         assert!(serde_json::from_value::<Tuning>(serde_json::json!({"1": "E4"})).is_err());
         assert!(
             serde_json::from_value::<Tuning>(serde_json::json!({
@@ -254,6 +311,20 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_capo_raises_every_open_string_and_must_leave_room_for_the_top_fret() {
+        assert_eq!(
+            Tuning::STANDARD.with_capo(2).open_midi,
+            [66, 61, 57, 52, 47, 42]
+        );
+        assert!(Tuning::STANDARD.fits_capo(12));
+        let high = Tuning {
+            open_midi: [100, 59, 55, 50, 45, 40],
+        };
+        assert!(high.fits_capo(3));
+        assert!(!high.fits_capo(4));
     }
 
     #[test]

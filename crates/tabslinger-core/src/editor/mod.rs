@@ -103,7 +103,11 @@ fn positions_for(song: &Song, cursor: Cursor) -> Vec<Fraction> {
         return vec![Fraction::ZERO];
     }
     let mut positions = voice.starts();
-    if voice.length() < bar.meter.length() {
+    let meter = song
+        .bars
+        .get(cursor.bar)
+        .map(|master| master.meter.length());
+    if meter.is_some_and(|meter| voice.length() < meter) {
         positions.push(voice.length());
     }
     positions
@@ -346,7 +350,8 @@ impl EditorSession {
                 .voices
                 .get(self.cursor.voice)
                 .map_or(Fraction::ZERO, |voice| voice.length());
-            (bar.meter.length(), length)
+            let master = &self.document.song().bars[self.cursor.bar];
+            (master.meter.length(), length)
         };
         if length >= meter {
             return Ok(KeyEffect::Nothing);
@@ -590,7 +595,7 @@ mod tests {
             Touched::Bars(vec![BarRef { track: 0, bar: 3 }])
         );
         let bar = &session.document().song().tracks[0].bars[3];
-        assert_eq!(bar.fill(0), BarFill::Full);
+        assert_eq!(bar.fill(0, crate::TimeSignature::COMMON), BarFill::Full);
         assert_eq!(bar.voices[0].beats.len(), 5);
         assert_eq!(
             bar.voices[0].beats.last().unwrap(),

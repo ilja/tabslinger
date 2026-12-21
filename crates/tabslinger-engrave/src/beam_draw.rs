@@ -256,9 +256,8 @@ mod tests {
         beat(denominator, BeatContent::Rest)
     }
 
-    fn bar(meter: TimeSignature, beats: Vec<Beat>) -> Bar {
+    fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter,
             voices: vec![Voice { beats }],
         }
     }
@@ -272,7 +271,8 @@ mod tests {
 
     fn prepared(beats: Vec<Beat>) -> PreparedBar {
         prepare_bar(
-            &bar(TimeSignature::COMMON, beats),
+            &bar(beats),
+            TimeSignature::COMMON,
             Tuning::STANDARD,
             Key::E_MINOR,
         )
@@ -361,8 +361,8 @@ mod tests {
 
     #[test]
     fn compound_groups_beam_three_and_rest_breaks_stop_beams() {
-        let six = bar(meter(6, 8), (0..6).map(|_| note_at(6, 0, 8)).collect());
-        let prepared = prepare_bar(&six, Tuning::STANDARD, Key::E_MINOR);
+        let six = bar((0..6).map(|_| note_at(6, 0, 8)).collect());
+        let prepared = prepare_bar(&six, meter(6, 8), Tuning::STANDARD, Key::E_MINOR);
         assert_eq!(prepared.beam_groups.len(), 2);
         assert_eq!(prepared.beam_groups[0].beats, 0..3);
         assert_eq!(prepared.beam_groups[1].beats, 3..6);
@@ -381,16 +381,18 @@ mod tests {
             assert_close(corners[1].x, last_x + 0.06);
         }
 
-        let resting = bar(
+        let resting = bar(vec![
+            note_at(6, 0, 8),
+            note_at(6, 0, 8),
+            rest_beat(8),
+            note_at(6, 0, 8),
+        ]);
+        let prepared = prepare_bar(
+            &resting,
             TimeSignature::COMMON,
-            vec![
-                note_at(6, 0, 8),
-                note_at(6, 0, 8),
-                rest_beat(8),
-                note_at(6, 0, 8),
-            ],
+            Tuning::STANDARD,
+            Key::E_MINOR,
         );
-        let prepared = prepare_bar(&resting, Tuning::STANDARD, Key::E_MINOR);
         assert_eq!(prepared.beam_groups.len(), 1);
         assert_eq!(prepared.beam_groups[0].beats, 0..2);
         let drawing = draw_bar(0, &prepared, &[10.0, 14.0, 18.0, 22.0]);

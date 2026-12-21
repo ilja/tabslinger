@@ -1,5 +1,9 @@
 //! Song key signatures, labels, and accidental spelling.
 
+mod text;
+
+pub use text::ParseKeyError;
+
 use crate::pitch::{Accidental, Letter, WrittenPitch};
 
 /// Relative major and minor share a signature.

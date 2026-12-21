@@ -275,7 +275,7 @@ mod tests {
         ];
         let mut sign_addresses = Vec::new();
         for (bar_index, bar) in track.bars.iter().enumerate() {
-            let beats = notate_voice(&bar.voices[0], track.tuning, song.key);
+            let beats = notate_voice(&bar.voices[0], track.tuning, song.bars[bar_index].key);
             let mut pitches = Vec::new();
             let mut steps = Vec::new();
             let mut signs = Vec::new();

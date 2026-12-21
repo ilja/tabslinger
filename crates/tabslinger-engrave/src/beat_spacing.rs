@@ -1,6 +1,6 @@
 //! Turning a bar's beats into spaced columns.
 
-use tabslinger_core::{Bar, Beat, Fraction, Fret};
+use tabslinger_core::{Bar, Beat, Fraction, Fret, TimeSignature};
 
 use crate::notation::PreparedBar;
 
@@ -74,12 +74,17 @@ pub(crate) fn mask_width(fret: Fret) -> f64 {
 }
 
 /// Space one bar's beats, appending the silent fill when the voice ends early.
-pub(crate) fn space_bar(bar: &Bar, prefix: f64, prepared: &PreparedBar) -> BarSpacing {
+pub(crate) fn space_bar(
+    bar: &Bar,
+    meter: TimeSignature,
+    prefix: f64,
+    prepared: &PreparedBar,
+) -> BarSpacing {
     let beats: &[Beat] = bar
         .voices
         .first()
         .map_or(&[][..], |voice| voice.beats.as_slice());
-    let meter = bar.meter.length();
+    let meter = meter.length();
     let mut columns = Vec::new();
     let mut elapsed = Fraction::ZERO;
     for (index, beat) in beats.iter().enumerate() {
@@ -144,8 +149,8 @@ mod tests {
     };
 
     fn space(bar: &Bar, prefix: f64) -> BarSpacing {
-        let prepared = prepare_bar(bar, Tuning::STANDARD, Key::E_MINOR);
-        space_bar(bar, prefix, &prepared)
+        let prepared = prepare_bar(bar, TimeSignature::COMMON, Tuning::STANDARD, Key::E_MINOR);
+        space_bar(bar, TimeSignature::COMMON, prefix, &prepared)
     }
 
     fn note(string: u8, fret: u8) -> Note {
@@ -170,7 +175,6 @@ mod tests {
 
     fn bar(beats: Vec<Beat>) -> Bar {
         Bar {
-            meter: TimeSignature::COMMON,
             voices: vec![Voice { beats }],
         }
     }
@@ -248,8 +252,8 @@ mod tests {
             beat(12, chord(&[(1, 100)])),
         ]);
         let high_open = Tuning { open_midi: [27; 6] };
-        let prepared = prepare_bar(&wide_bar, high_open, Key::E_MINOR);
-        let wide = space_bar(&wide_bar, 0.0, &prepared);
+        let prepared = prepare_bar(&wide_bar, TimeSignature::COMMON, high_open, Key::E_MINOR);
+        let wide = space_bar(&wide_bar, TimeSignature::COMMON, 0.0, &prepared);
         assert_close(wide.columns[0].step, (3.5 + 3.5) / 2.0 + 0.6);
     }
 
@@ -341,7 +345,7 @@ mod tests {
             ],
             beam_groups: Vec::new(),
         };
-        let spacing = space_bar(&bar, 0.0, &prepared);
+        let spacing = space_bar(&bar, TimeSignature::COMMON, 0.0, &prepared);
         // The first beat's left ink widens the lead past its floor of 2.5.
         assert_close(spacing.lead(), 4.4);
         // Right ink of the first beat plus left ink of the second, plus .4, exceeds 5.6.
