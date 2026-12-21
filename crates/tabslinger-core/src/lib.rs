@@ -15,6 +15,7 @@ mod fill;
 mod fraction;
 mod history;
 mod key;
+mod marks;
 mod open_document;
 mod pitch;
 mod position;
@@ -34,10 +35,11 @@ pub use beat_marks::{
     BeatMarks, GraceLength, GraceNote, GraceTransition, Rasgueado, StringNumber, Strum, Tremolo,
 };
 pub use command::{
-    ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
-    InsertBars, InsertTime, KeepOnRetune, MakeTuplet, RangeEnd, RemoveTuplet, SetDuration, SetKey,
-    SetNote, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack,
-    Technique, TechniqueKind, WriteBeat,
+    ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
+    InsertBars, InsertTime, KeepOnRetune, MakeTuplet, Mark, MarkKind, RangeEnd, RemoveTuplet,
+    SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat, SetSection, SetSongInfo,
+    SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, Technique, TechniqueKind,
+    WriteBeat,
 };
 pub use command_error::CommandError;
 pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};
@@ -56,6 +58,7 @@ pub use history::{
     Author, BarRef, Revision, StepInfo, StepKind, Touched, TrackBars, diff_touched, touched_bars,
 };
 pub use key::{Key, Mode, ParseKeyError};
+pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};

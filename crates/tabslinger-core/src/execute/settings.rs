@@ -25,7 +25,7 @@ fn replace_text(
     Ok(())
 }
 
-fn master_index(song: &Song, bar: u32) -> Result<usize, CommandError> {
+pub(super) fn master_index(song: &Song, bar: u32) -> Result<usize, CommandError> {
     let bars = song.bars.len();
     bar.checked_sub(1)
         .and_then(|index| usize::try_from(index).ok())

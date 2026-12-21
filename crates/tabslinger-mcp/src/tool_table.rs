@@ -6,9 +6,10 @@ use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
-    ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
-    InsertBars, InsertTime, MakeTuplet, OpenDocument, RemoveTuplet, SetDuration, SetKey, SetNote,
-    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, WriteBeat,
+    ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
+    InsertBars, InsertTime, MakeTuplet, OpenDocument, RemoveTuplet, SetDuration, SetEnding, SetKey,
+    SetMark, SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie,
+    SetTimeSignature, SetTrack, WriteBeat,
 };
 
 use crate::args::{
@@ -74,7 +75,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "get_bars",
-        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>. format json returns the same as objects.",
+        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, ppp..fff, cresc|dim, fermata, chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays> and ending 1,2. format json returns the same as objects.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
         run: Run::Call(read_bars),
@@ -205,6 +206,26 @@ pub static TOOLS: &[ToolDef] = &[
         ClearTechnique,
         "Remove the technique of this type from the note on string at pos, or from a range with to."
     ),
+    edit_tool!(
+        "set_mark",
+        SetMark,
+        "Put a score mark on the beat at pos: dynamic (level ppp to fff), hairpin (direction crescendo or diminuendo; takes to {bar, pos}), fermata, chord_name (name) or text. Names and texts have 1 to 64 characters."
+    ),
+    edit_tool!(
+        "clear_mark",
+        ClearMark,
+        "Remove the mark of this type from the beat at pos (a hairpin also from a range with to)."
+    ),
+    edit_tool!(
+        "set_repeat",
+        SetRepeat,
+        "Repeat signs of bar: start true or false; end true, or false or null to remove; count (2 to 16) is how often the passage plays and also sets the end sign."
+    ),
+    edit_tool!(
+        "set_ending",
+        SetEnding,
+        "Put ending numbers such as [1] over bars bar to last_bar (default bar); [] removes them."
+    ),
     ToolDef {
         name: "batch",
         description: "Run steps in order on a working copy and commit them as one undo step, all or nothing. Steps are edit tools plus get_bars and validate reads. dry_run checks without committing; require_complete rolls back when a touched bar is short or long.",
@@ -318,6 +339,10 @@ mod tests {
                 "delete_time",
                 "set_technique",
                 "clear_technique",
+                "set_mark",
+                "clear_mark",
+                "set_repeat",
+                "set_ending",
                 "batch",
                 "undo",
                 "redo",

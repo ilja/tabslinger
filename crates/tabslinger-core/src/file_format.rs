@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bar, Beat, BeatContent, BeatMarks, Duration, Fraction, Fret, Key, MasterBar, Mode, Note,
-    NoteMarks, Song, TimeSignature, Track, Tuning, Tuplets, Voice,
+    Bar, Beat, BeatContent, BeatMarks, Duration, Endings, Fraction, Fret, Key, MasterBar, Mode,
+    Note, NoteMarks, PlayCount, Song, TimeSignature, Track, Tuning, Tuplets, Voice,
 };
 
 mod validate;
@@ -141,6 +141,12 @@ struct MasterBarFile {
     tempo_bpm: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     section: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    repeat_start: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repeat_end: Option<PlayCount>,
+    #[serde(default, skip_serializing_if = "Endings::is_empty")]
+    ending: Endings,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -218,6 +224,9 @@ fn master_bar_file(bar: &MasterBar) -> MasterBarFile {
         },
         tempo_bpm: bar.tempo_bpm,
         section: bar.section.clone(),
+        repeat_start: bar.repeat_start,
+        repeat_end: bar.repeat_end,
+        ending: bar.ending,
     }
 }
 
@@ -280,6 +289,9 @@ fn into_song(file: SongFile) -> Song {
                 key: key_of(&bar.key).expect("keys are validated before building the song"),
                 tempo_bpm: bar.tempo_bpm,
                 section: bar.section,
+                repeat_start: bar.repeat_start,
+                repeat_end: bar.repeat_end,
+                ending: bar.ending,
             })
             .collect(),
         tracks: tracks

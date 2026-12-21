@@ -170,6 +170,10 @@ pub(crate) fn command_at(command: &Command) -> Value {
         Command::DeleteTime(command) => beat_at(command.at),
         Command::SetTechnique(command) => note_or_beat_at(command.at, command.string),
         Command::ClearTechnique(command) => note_or_beat_at(command.at, command.string),
+        Command::SetMark(command) => beat_at(command.at),
+        Command::ClearMark(command) => beat_at(command.at),
+        Command::SetRepeat(command) => json!({"bar": command.bar}),
+        Command::SetEnding(command) => json!({"bar": command.bar}),
     }
 }
 

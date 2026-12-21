@@ -2,10 +2,11 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, ClearTechnique, Command, DeleteBars,
-    DeleteBeat, DeleteNote, DeleteTime, Document, Duration, Fraction, Fret, InsertBars, InsertTime,
-    KeepOnRetune, Key, MAX_CAPO, MAX_FRET, MAX_TEMPO, MIN_TEMPO, MakeTuplet, MasterBar, Mode, Note,
-    NoteInput, NotePosition, NoteValue, RangeEnd, RemoveTuplet, SetDuration, SetKey, SetNote,
+    Author, Bar, Beat, BeatContent, BeatPosition, ClearMark, ClearRange, ClearTechnique, Command,
+    DeleteBars, DeleteBeat, DeleteNote, DeleteTime, Document, Duration, Endings, Fraction, Fret,
+    InsertBars, InsertTime, KeepOnRetune, Key, MAX_CAPO, MAX_FRET, MAX_TEMPO, MIN_TEMPO,
+    MakeTuplet, Mark, MasterBar, Mode, Note, NoteInput, NotePosition, NoteValue, PlayCount,
+    RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat,
     SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, Song,
     TUNING_PRESETS, Technique, TimeSignature, Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat,
     decode_song, encode_song, sample_song, tuplet_groups,
@@ -170,6 +171,53 @@ fn technique_strategy() -> impl Strategy<Value = Command> {
         })
 }
 
+/// Marks, repeats and endings, built from the JSON an agent sends.
+fn mark_strategy() -> impl Strategy<Value = Command> {
+    let mark = prop::sample::select(vec![
+        r#"{"type":"dynamic","level":"ff"}"#,
+        r#"{"type":"hairpin","direction":"diminuendo"}"#,
+        r#"{"type":"fermata"}"#,
+        r#"{"type":"chord_name","name":"Am"}"#,
+        r#"{"type":"text","text":"rit."}"#,
+    ]);
+    let to = prop::option::weighted(0.3, (1u32..=10, pos_strategy()));
+    let numbers = prop::collection::vec(1u8..=8, 0..3);
+    prop_oneof![
+        (beat_position_strategy(), to, mark, any::<bool>()).prop_map(|(at, to, mark, clear)| {
+            let mark: Mark = serde_json::from_str(mark).expect("a mark");
+            let to = to.map(|(bar, pos)| RangeEnd { bar, pos });
+            if clear {
+                Command::ClearMark(ClearMark {
+                    at,
+                    to,
+                    kind: mark.kind(),
+                })
+            } else {
+                Command::SetMark(SetMark { at, to, mark })
+            }
+        }),
+        (
+            0u32..=10,
+            any::<Option<bool>>(),
+            any::<Option<Option<bool>>>(),
+            0u8..=17
+        )
+            .prop_map(|(bar, start, end, count)| Command::SetRepeat(SetRepeat {
+                bar,
+                start,
+                end,
+                count: PlayCount::new(count),
+            })),
+        (0u32..=10, prop::option::of(0u32..=10), numbers).prop_map(|(bar, last_bar, numbers)| {
+            Command::SetEnding(SetEnding {
+                bar,
+                last_bar,
+                numbers: Endings::new(numbers).expect("numbers in range"),
+            })
+        }),
+    ]
+}
+
 fn setting_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
         prop::option::of(text_strategy()).prop_map(|title| Command::SetSongInfo(SetSongInfo {
@@ -191,6 +239,7 @@ fn command_strategy() -> impl Strategy<Value = Command> {
         setting_strategy(),
         time_strategy(),
         technique_strategy(),
+        mark_strategy(),
         (
             beat_position_strategy(),
             note_value_strategy(),
@@ -588,6 +637,9 @@ fn master_bar_strategy() -> impl Strategy<Value = MasterBar> {
             key,
             tempo_bpm,
             section,
+            repeat_start: meter.numerator == 3,
+            repeat_end: PlayCount::new(meter.numerator),
+            ending: Endings::new([meter.denominator]).unwrap_or_default(),
         })
 }
 

@@ -80,6 +80,9 @@ fn master_bar(tempo_bpm: u16, key: Key) -> MasterBar {
         key,
         tempo_bpm,
         section: None,
+        repeat_start: false,
+        repeat_end: None,
+        ending: Default::default(),
     }
 }
 

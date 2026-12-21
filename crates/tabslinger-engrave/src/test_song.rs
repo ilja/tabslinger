@@ -8,6 +8,9 @@ pub(crate) fn masters(count: usize) -> Vec<MasterBar> {
         key: Key::E_MINOR,
         tempo_bpm: 96,
         section: None,
+        repeat_start: false,
+        repeat_end: None,
+        ending: Default::default(),
     };
     vec![master; count]
 }

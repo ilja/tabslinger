@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::bounded_u8;
-use crate::{Fret, WhammyCurve};
+use crate::{Dynamic, Fret, Hairpin, MarkText, WhammyCurve};
 
 bounded_u8!(
     /// A string: 1 (highest) to 6.
@@ -108,16 +108,36 @@ pub struct BeatMarks {
     pub strum: Option<Strum>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rasgueado: Option<Rasgueado>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dynamic: Option<Dynamic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hairpin: Option<Hairpin>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fermata: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chord_name: Option<MarkText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<MarkText>,
 }
 
 impl BeatMarks {
     /// The marks that go on every piece of a beat split across beats.
     pub(crate) fn sustained(&self) -> Self {
-        Self::default()
+        Self {
+            hairpin: self.hairpin,
+            ..Self::default()
+        }
     }
 
-    /// What a beat keeps when it becomes a rest: a rest plays nothing.
+    /// What a beat keeps when it becomes a rest: the score marks, as a rest plays nothing.
     pub(crate) fn without_playing(self) -> Self {
-        Self::default()
+        Self {
+            dynamic: self.dynamic,
+            hairpin: self.hairpin,
+            fermata: self.fermata,
+            chord_name: self.chord_name,
+            text: self.text,
+            ..Self::default()
+        }
     }
 }

@@ -143,6 +143,9 @@ mod tests {
             key: Key::C_MAJOR,
             tempo_bpm,
             section: section.map(String::from),
+            repeat_start: false,
+            repeat_end: None,
+            ending: Default::default(),
         }
     }
 

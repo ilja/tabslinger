@@ -13,8 +13,8 @@ pub use validate::{DanglingTechnique, ValidateView, Warning, validate};
 use serde::Serialize;
 
 use crate::{
-    BarFill, Beat, BeatMarks, CommandError, Fraction, Fret, Key, MAX_VOICES, MasterBar, NoteMarks,
-    NoteValue, Song, TimeSignature, Tuplets,
+    BarFill, Beat, BeatMarks, CommandError, Endings, Fraction, Fret, Key, MAX_VOICES, MasterBar,
+    NoteMarks, NoteValue, PlayCount, Song, TimeSignature, Tuplets,
 };
 
 /// get_bars data for one track. Serialize gives the JSON format.
@@ -38,6 +38,13 @@ pub struct BarView {
     /// The section that starts here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_start: bool,
+    /// Plays of the passage that ends here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat_end: Option<PlayCount>,
+    #[serde(skip_serializing_if = "Endings::is_empty")]
+    pub ending: Endings,
     pub voices: Vec<VoiceView>,
 }
 
@@ -142,6 +149,9 @@ pub fn bars_view(
                 key: changed(before, master, |bar| bar.key).map(Key::label),
                 tempo_bpm: changed(before, master, |bar| bar.tempo_bpm),
                 section: master.section.clone(),
+                repeat_start: master.repeat_start,
+                repeat_end: master.repeat_end,
+                ending: master.ending,
                 voices,
             }
         })

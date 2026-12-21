@@ -228,6 +228,9 @@ mod tests {
             key: Key::C_MAJOR,
             tempo_bpm: 96,
             section: None,
+            repeat_start: false,
+            repeat_end: None,
+            ending: Default::default(),
         }
     }
 

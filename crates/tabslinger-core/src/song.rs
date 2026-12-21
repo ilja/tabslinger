@@ -6,7 +6,10 @@ use std::fmt;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{BarFill, BeatMarks, Duration, Fraction, Key, NoteMarks, TimeSignature, Tuning};
+use crate::{
+    BarFill, BeatMarks, Duration, Endings, Fraction, Key, NoteMarks, PlayCount, TimeSignature,
+    Tuning,
+};
 
 /// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -214,6 +217,12 @@ pub struct MasterBar {
     pub tempo_bpm: u16,
     /// Name of the section that starts here.
     pub section: Option<String>,
+    /// A repeat sign at the start of the bar.
+    pub repeat_start: bool,
+    /// A repeat sign at the end of the bar, with how often the passage is played.
+    pub repeat_end: Option<PlayCount>,
+    /// The ending numbers over the bar.
+    pub ending: Endings,
 }
 
 pub const MIN_TEMPO: u16 = 20;

@@ -3,10 +3,12 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod mark;
 mod settings;
 mod technique;
 mod time;
 
+pub use mark::{ClearMark, Mark, MarkKind, SetEnding, SetMark, SetRepeat};
 pub use settings::{
     KeepOnRetune, SetKey, SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack,
 };
@@ -41,6 +43,10 @@ pub enum Command {
     DeleteTime(DeleteTime),
     SetTechnique(SetTechnique),
     ClearTechnique(ClearTechnique),
+    SetMark(SetMark),
+    ClearMark(ClearMark),
+    SetRepeat(SetRepeat),
+    SetEnding(SetEnding),
 }
 
 impl Command {
@@ -68,6 +74,10 @@ impl Command {
             Command::DeleteTime(_) => "delete_time",
             Command::SetTechnique(_) => "set_technique",
             Command::ClearTechnique(_) => "clear_technique",
+            Command::SetMark(_) => "set_mark",
+            Command::ClearMark(_) => "clear_mark",
+            Command::SetRepeat(_) => "set_repeat",
+            Command::SetEnding(_) => "set_ending",
         }
     }
 }
@@ -313,6 +323,39 @@ mod tests {
                     kind: TechniqueKind::PalmMute,
                 }),
                 "clear_technique",
+            ),
+            (
+                Command::SetMark(SetMark {
+                    at: beat(),
+                    to: None,
+                    mark: Mark::Fermata,
+                }),
+                "set_mark",
+            ),
+            (
+                Command::ClearMark(ClearMark {
+                    at: beat(),
+                    to: None,
+                    kind: MarkKind::Text,
+                }),
+                "clear_mark",
+            ),
+            (
+                Command::SetRepeat(SetRepeat {
+                    bar: 1,
+                    start: Some(true),
+                    end: Some(None),
+                    count: None,
+                }),
+                "set_repeat",
+            ),
+            (
+                Command::SetEnding(SetEnding {
+                    bar: 1,
+                    last_bar: None,
+                    numbers: crate::Endings::default(),
+                }),
+                "set_ending",
             ),
         ]
     }

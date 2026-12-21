@@ -4,8 +4,8 @@ use serde::Serialize;
 
 use super::{BarView, BarsView, BeatView, NoteView, beat_view};
 use crate::{
-    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Fret, Harmonic, LeftFinger, NoteMarks,
-    RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
+    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Fret, Hairpin, Harmonic, LeftFinger,
+    NoteMarks, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
 };
 
 /// The get_bars text format, every line ends in "\n".
@@ -48,6 +48,16 @@ fn bar_line(bar: &BarView) -> String {
     }
     if let Some(tempo) = bar.tempo_bpm {
         line.push_str(&format!(" tempo {tempo}"));
+    }
+    if bar.repeat_start {
+        line.push_str(" repeat-start");
+    }
+    if let Some(count) = bar.repeat_end {
+        line.push_str(&format!(" repeat-end x{count}"));
+    }
+    if !bar.ending.is_empty() {
+        let numbers: Vec<String> = bar.ending.numbers().map(|n| n.to_string()).collect();
+        line.push_str(&format!(" ending {}", numbers.join(",")));
     }
     if let Some(section) = &bar.section {
         line.push_str(&format!(" section {section}"));
@@ -107,6 +117,20 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
         marks
             .rasgueado
             .map(|pattern| format!("rasg {}", serde_name(&pattern))),
+        marks.dynamic.map(|level| serde_name(&level)),
+        marks.hairpin.map(|hairpin| match hairpin {
+            Hairpin::Crescendo => "cresc".to_string(),
+            Hairpin::Diminuendo => "dim".to_string(),
+        }),
+        marks.fermata.then(|| "fermata".to_string()),
+        marks
+            .chord_name
+            .as_ref()
+            .map(|name| format!("chord {:?}", name.as_str())),
+        marks
+            .text
+            .as_ref()
+            .map(|text| format!("text {:?}", text.as_str())),
     ]
     .into_iter()
     .flatten()

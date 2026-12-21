@@ -41,6 +41,9 @@ pub(super) fn execute_insert_bars(
     // The new bars carry on like the bar before them, or the bar after at the start.
     let copy = MasterBar {
         section: None,
+        repeat_start: false,
+        repeat_end: None,
+        ending: Default::default(),
         ..song.bars[index.saturating_sub(1)].clone()
     };
     song.bars

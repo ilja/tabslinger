@@ -2,6 +2,9 @@
 
 mod bars;
 mod beats;
+mod mark;
+#[cfg(test)]
+mod mark_tests;
 mod notes;
 mod place;
 mod range;
@@ -88,6 +91,10 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::DeleteTime(command) => time::execute_delete_time(song, command),
         Command::SetTechnique(command) => technique::execute_set_technique(song, command),
         Command::ClearTechnique(command) => technique::execute_clear_technique(song, command),
+        Command::SetMark(command) => mark::execute_set_mark(song, command),
+        Command::ClearMark(command) => mark::execute_clear_mark(song, command),
+        Command::SetRepeat(command) => mark::execute_set_repeat(song, command),
+        Command::SetEnding(command) => mark::execute_set_ending(song, command),
     }
 }
 

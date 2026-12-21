@@ -229,3 +229,46 @@ fn beat_technique_tools_add_grace_notes_and_strums() {
         "string_not_allowed"
     );
 }
+
+#[test]
+fn mark_repeat_and_ending_tools_print_on_beats_and_bars() {
+    let mut agent = Agent::new();
+    agent.edit(
+        "set_mark",
+        json!({"bar": 8, "pos": "0", "mark": {"type": "fermata"}}),
+    );
+    agent.edit(
+        "set_mark",
+        json!({"bar": 1, "pos": "0", "to": {"bar": 1, "pos": "1/8"},
+            "mark": {"type": "hairpin", "direction": "crescendo"}}),
+    );
+    agent.edit(
+        "batch",
+        json!({"steps": [
+            {"tool": "set_mark", "bar": 1, "pos": "0", "mark": {"type": "dynamic", "level": "p"}},
+            {"tool": "set_mark", "bar": 1, "pos": "0",
+                "mark": {"type": "chord_name", "name": "Em"}},
+            {"tool": "set_repeat", "bar": 1, "start": true},
+            {"tool": "set_repeat", "bar": 4, "count": 3},
+            {"tool": "set_ending", "bar": 4, "numbers": [1]}
+        ]}),
+    );
+    assert_eq!(
+        agent.bar(1)[0],
+        "pos 0 length 1/8 notes 5:9 beat{p; cresc; chord \"Em\"}"
+    );
+    assert_eq!(agent.bar(1)[1], "pos 1/8 length 1/8 notes 4:7 beat{cresc}");
+    assert_eq!(
+        agent.bar(8)[0],
+        "pos 0 length 1 notes 3:9 4:9 5:7 beat{fermata}"
+    );
+    let song = agent.0.document().song();
+    assert!(song.bars[0].repeat_start);
+    assert_eq!(song.bars[3].repeat_end.map(|count| count.get()), Some(3));
+    assert_eq!(song.bars[3].ending.numbers().collect::<Vec<_>>(), [1]);
+    agent.edit(
+        "clear_mark",
+        json!({"bar": 8, "pos": "0", "type": "fermata"}),
+    );
+    assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
+}
