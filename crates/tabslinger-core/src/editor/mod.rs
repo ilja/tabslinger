@@ -10,7 +10,7 @@ use digits::DigitRun;
 
 use crate::{
     Address, Author, Bar, BeatPosition, Command, CommandError, Document, Fraction, HistoryError,
-    NotePosition, NoteValue, Outcome, STRING_COUNT, Song, StepError, WriteBeat, fill_durations,
+    NotePosition, NoteValue, Outcome, STRING_COUNT, Song, StepError, WriteBeat, gap_durations,
 };
 
 /// A key as the editor understands it. The UI maps platform key events to these.
@@ -358,7 +358,11 @@ impl EditorSession {
         }
         let mut commands = Vec::new();
         let mut pos = length;
-        for duration in fill_durations(length, meter - length) {
+        let beside = self
+            .bar()
+            .and_then(|bar| bar.voices.get(self.cursor.voice)?.beats.last())
+            .map(|beat| beat.duration);
+        for duration in gap_durations(length, meter - length, None, beside) {
             let Some(value) = NoteValue::of_duration(duration) else {
                 return Ok(KeyEffect::Nothing);
             };
@@ -612,6 +616,25 @@ mod tests {
     }
 
     #[test]
+    fn pad_completes_a_triplet_after_its_first_note() {
+        let mut session = EditorSession::new(Document::new(new_document_song()));
+        let write: Command = serde_json::from_value(serde_json::json!(
+            {"tool": "write_beat", "bar": 1, "pos": "0", "length": "1/8", "tuplet": "3:2"}
+        ))
+        .unwrap();
+        session
+            .edit_document(|document| document.apply(Author::User, "write", &write))
+            .unwrap();
+        press(&mut session, EditorKey::Pad);
+        let bar = &session.document().song().tracks[0].bars[0];
+        assert_eq!(bar.fill(0, crate::TimeSignature::COMMON), BarFill::Full);
+        assert_eq!(
+            crate::beat_text(&bar.voices[0].beats[1]),
+            "length 1/4 tuplet 3:2 rest"
+        );
+    }
+
+    #[test]
     fn rest_dot_and_undo_on_a_fresh_session() {
         let mut session = sample_session();
         let outcome = match press(&mut session, EditorKey::Rest) {
@@ -650,6 +673,7 @@ mod tests {
                     duration: Duration {
                         base: Fraction::new(1, 4),
                         dots: 1,
+                        tuplets: Default::default(),
                     },
                     content: BeatContent::Notes {
                         first: Note::new(3, Fret::Number(9)),

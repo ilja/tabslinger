@@ -22,13 +22,14 @@ mod settings_draft;
 mod song;
 mod time_signature;
 mod tuning;
+mod tuplets;
 mod unsaved_guard;
 
 pub use address::Address;
 pub use command::{
-    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, InsertBars, KeepOnRetune, SetDuration,
-    SetKey, SetNote, SetSection, SetSongInfo, SetTempo, SetTie, SetTimeSignature, SetTrack,
-    WriteBeat,
+    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, InsertBars, InsertTime,
+    KeepOnRetune, MakeTuplet, RemoveTuplet, SetDuration, SetKey, SetNote, SetSection, SetSongInfo,
+    SetTempo, SetTie, SetTimeSignature, SetTrack, WriteBeat,
 };
 pub use command_error::CommandError;
 pub use document::{
@@ -39,6 +40,7 @@ pub use execute::{Applied, Replaced, execute};
 pub use file_format::{
     FORMAT_VERSION, SongFileError, decode_song, encode_song, looks_like_document,
 };
+pub(crate) use fill::gap_durations;
 pub use fill::{BarFill, FillWarning, fill_durations, fill_warnings, tie_source};
 pub use fraction::{Duration, Fraction, ParseFractionError};
 pub use history::{
@@ -47,7 +49,7 @@ pub use history::{
 pub use key::{Key, Mode, ParseKeyError};
 pub use open_document::{DocumentId, OpenDocument};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
-pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue, Tuplet};
+pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};
 pub use read_model::{
     BarView, BarsView, BeatView, KeyChange, MeterChange, NoteView, OutlineView, SectionStart,
     TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view, beat_text, outline,
@@ -66,4 +68,5 @@ pub use time_signature::TimeSignature;
 pub use tuning::{
     TUNING_PRESETS, Tuning, TuningPreset, parse_pitch_name, pitch_name, tuning_preset,
 };
+pub use tuplets::{ParseTupletError, Tuplet, TupletGroup, Tuplets, tuplet_groups};
 pub use unsaved_guard::{Answer, Pending, Step, UnsavedGuard};

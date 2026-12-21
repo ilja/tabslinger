@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     BarFill, Beat, CommandError, FillWarning, Fraction, Fret, Key, MAX_VOICES, MasterBar,
-    NoteValue, Song, TimeSignature, Touched, Tuplet, fill_warnings,
+    NoteValue, Song, TimeSignature, Touched, Tuplets, fill_warnings,
 };
 
 /// get_bars data for one track. Serialize gives the JSON format.
@@ -52,8 +52,8 @@ pub struct BeatView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub length: Option<Fraction>,
     pub dots: u8,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tuplet: Option<Tuplet>,
+    #[serde(skip_serializing_if = "Tuplets::is_empty")]
+    pub tuplet: Tuplets,
     /// Exact sounding time, dots included.
     pub duration: Fraction,
     /// Ascending string; empty for a rest.
@@ -175,7 +175,7 @@ fn beat_view(beat: &Beat, pos: Fraction) -> BeatView {
         pos,
         length: value.map(|value| value.length),
         dots: beat.duration.dots,
-        tuplet: value.and_then(|value| value.tuplet),
+        tuplet: beat.duration.tuplets,
         duration: beat.duration.length(),
         notes: note_views(beat),
     }
@@ -237,8 +237,8 @@ fn beat_view_text(beat: &BeatView) -> String {
             if beat.dots > 0 {
                 text.push_str(&format!(" dots {}", beat.dots));
             }
-            if let Some(tuplet) = beat.tuplet {
-                text.push_str(&format!(" tuplet {tuplet}"));
+            if !beat.tuplet.is_empty() {
+                text.push_str(&format!(" tuplet {}", beat.tuplet));
             }
             text
         }
@@ -266,7 +266,7 @@ pub fn beat_text(beat: &Beat) -> String {
         pos: Fraction::ZERO,
         length: value.map(|value| value.length),
         dots: beat.duration.dots,
-        tuplet: value.and_then(|value| value.tuplet),
+        tuplet: beat.duration.tuplets,
         duration: beat.duration.length(),
         notes: note_views(beat),
     };
@@ -527,6 +527,7 @@ pos 3/4 length 1/8 notes 2:8\n"
             duration: Duration {
                 base: Fraction::new(1, 8),
                 dots: 1,
+                tuplets: Default::default(),
             },
             content: BeatContent::Rest,
         };

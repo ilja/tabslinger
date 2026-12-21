@@ -134,6 +134,16 @@ pub struct Beat {
     pub content: BeatContent,
 }
 
+impl Beat {
+    /// A rest of this length.
+    pub fn rest(duration: Duration) -> Self {
+        Self {
+            duration,
+            content: BeatContent::Rest,
+        }
+    }
+}
+
 /// Beats in playing order. A beat starts where the beats before it end; positions are derived,
 /// never stored.
 #[derive(Clone, Debug, Eq, PartialEq)]

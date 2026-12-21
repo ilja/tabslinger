@@ -3,11 +3,12 @@
 use proptest::prelude::*;
 use tabslinger_core::{
     Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, DeleteBars, DeleteBeat,
-    DeleteNote, Document, Duration, Fraction, Fret, InsertBars, KeepOnRetune, Key, MAX_CAPO,
-    MAX_FRET, MAX_TEMPO, MIN_TEMPO, MasterBar, Mode, Note, NoteInput, NotePosition, NoteValue,
-    SetDuration, SetKey, SetNote, SetSection, SetSongInfo, SetTempo, SetTie, SetTimeSignature,
-    SetTrack, Song, TUNING_PRESETS, TimeSignature, Track, Tuning, Tuplet, Voice, WriteBeat,
-    decode_song, encode_song, sample_song,
+    DeleteNote, DeleteTime, Document, Duration, Fraction, Fret, InsertBars, InsertTime,
+    KeepOnRetune, Key, MAX_CAPO, MAX_FRET, MAX_TEMPO, MIN_TEMPO, MakeTuplet, MasterBar, Mode, Note,
+    NoteInput, NotePosition, NoteValue, RemoveTuplet, SetDuration, SetKey, SetNote, SetSection,
+    SetSongInfo, SetTempo, SetTie, SetTimeSignature, SetTrack, Song, TUNING_PRESETS, TimeSignature,
+    Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat, decode_song, encode_song, sample_song,
+    tuplet_groups,
 };
 
 #[derive(Clone, Debug)]
@@ -37,7 +38,11 @@ fn note_value_strategy() -> impl Strategy<Value = NoteValue> {
     (0u8..5, 0u8..=2, any::<bool>()).prop_map(|(power, dots, triplet)| NoteValue {
         length: Fraction::new(1, 1_i64 << power),
         dots,
-        tuplet: triplet.then_some(Tuplet { n: 3, m: 2 }),
+        tuplet: if triplet {
+            Tuplet::TRIPLET.into()
+        } else {
+            Tuplets::NONE
+        },
     })
 }
 
@@ -91,6 +96,21 @@ fn retune_strategy() -> impl Strategy<Value = Command> {
         })
 }
 
+fn time_strategy() -> impl Strategy<Value = Command> {
+    let tuplet = prop::sample::select(vec![(3u8, 2u8), (2, 3), (5, 4), (7, 4), (1, 32)])
+        .prop_map(|(n, m)| Tuplet::new(n, m).unwrap());
+    prop_oneof![
+        (beat_position_strategy(), pos_strategy(), tuplet).prop_map(|(at, to_pos, tuplet)| {
+            Command::MakeTuplet(MakeTuplet { at, to_pos, tuplet })
+        }),
+        beat_position_strategy().prop_map(|at| Command::RemoveTuplet(RemoveTuplet { at })),
+        (beat_position_strategy(), pos_strategy())
+            .prop_map(|(at, length)| Command::InsertTime(InsertTime { at, length })),
+        (beat_position_strategy(), pos_strategy())
+            .prop_map(|(at, length)| Command::DeleteTime(DeleteTime { at, length })),
+    ]
+}
+
 fn setting_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
         prop::option::of(text_strategy()).prop_map(|title| Command::SetSongInfo(SetSongInfo {
@@ -110,6 +130,7 @@ fn setting_strategy() -> impl Strategy<Value = Command> {
 fn command_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
         setting_strategy(),
+        time_strategy(),
         (
             beat_position_strategy(),
             note_value_strategy(),
@@ -180,6 +201,20 @@ fn check_voices(song: &Song) {
                     let length = beat.duration.length();
                     assert!(length > Fraction::ZERO, "beat has zero length");
                     ends.push(length);
+                }
+                let groups = tuplet_groups(voice);
+                for (index, beat) in voice.beats.iter().enumerate() {
+                    for level in 0..3 {
+                        let holding = groups
+                            .iter()
+                            .filter(|group| {
+                                group.level == level
+                                    && (group.first_beat..=group.last_beat).contains(&index)
+                            })
+                            .count();
+                        let expected = usize::from(level < beat.duration.tuplets.depth());
+                        assert_eq!(holding, expected, "beat {index} level {level}");
+                    }
                 }
                 for index in 0..voice.beats.len() {
                     let end = starts[index] + ends[index];
@@ -319,6 +354,15 @@ proptest! {
     }
 
     #[test]
+    fn every_reachable_song_saves_and_loads(ops in prop::collection::vec(op_strategy(), 0..=30)) {
+        let mut doc = Document::new(sample_song());
+        for op in ops {
+            let _ = apply_op(&mut doc, &op);
+        }
+        prop_assert_eq!(&decode_song(&encode_song(doc.song())), &Ok(doc.song().clone()));
+    }
+
+    #[test]
     fn undo_then_redo_restores_the_song(ops in prop::collection::vec(op_strategy(), 0..=30)) {
         let mut doc = Document::new(sample_song());
         for op in ops {
@@ -374,6 +418,16 @@ fn meter_strategy() -> impl Strategy<Value = TimeSignature> {
     ])
 }
 
+fn tuplets_strategy() -> impl Strategy<Value = Tuplets> {
+    prop::sample::select(vec!["", "3:2", "5:4", "3:2/3:2", "7:4/5:4/3:2"]).prop_map(|text| {
+        if text.is_empty() {
+            Tuplets::NONE
+        } else {
+            text.parse().unwrap()
+        }
+    })
+}
+
 fn duration_strategy() -> impl Strategy<Value = Duration> {
     let bases = vec![
         Fraction::new(1, 1),
@@ -381,11 +435,26 @@ fn duration_strategy() -> impl Strategy<Value = Duration> {
         Fraction::new(1, 4),
         Fraction::new(1, 8),
         Fraction::new(1, 16),
+    ];
+    let gaps = vec![
         Fraction::new(1, 12),
         Fraction::new(1, 10),
         Fraction::new(3, 8),
     ];
-    (prop::sample::select(bases), 0u8..=3).prop_map(|(base, dots)| Duration { base, dots })
+    prop_oneof![
+        (prop::sample::select(bases), 0u8..=3, tuplets_strategy()).prop_map(
+            |(base, dots, tuplets)| Duration {
+                base,
+                dots,
+                tuplets
+            }
+        ),
+        prop::sample::select(gaps).prop_map(|base| Duration {
+            base,
+            dots: 0,
+            tuplets: Tuplets::NONE
+        }),
+    ]
 }
 
 fn content_strategy() -> impl Strategy<Value = BeatContent> {

@@ -1103,6 +1103,7 @@ mod tests {
             duration: Duration {
                 base: Fraction::new(1, 4),
                 dots: 1,
+                tuplets: Default::default(),
             },
             content: BeatContent::Rest,
         };
@@ -1110,6 +1111,7 @@ mod tests {
             duration: Duration {
                 base: Fraction::new(1, 4),
                 dots: 1,
+                tuplets: Default::default(),
             },
             content: BeatContent::Notes {
                 first: note(6, Fret::Number(0)),

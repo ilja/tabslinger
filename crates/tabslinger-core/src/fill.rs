@@ -2,7 +2,7 @@
 
 use serde::ser::SerializeStruct;
 
-use crate::{Address, Bar, BarRef, Duration, Fraction, Fret, Song, Touched};
+use crate::{Address, Bar, BarRef, Duration, Fraction, Fret, Song, Touched, Tuplet, Tuplets};
 
 /// How a voice fills its bar.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,10 +100,7 @@ pub fn fill_durations(start: Fraction, span: Fraction) -> Vec<Duration> {
         return Vec::new();
     }
     if span.denom().count_ones() != 1 {
-        return vec![Duration {
-            base: span,
-            dots: 0,
-        }];
+        return vec![gap(span)];
     }
     let mut out = Vec::new();
     let mut pos = start;
@@ -114,17 +111,119 @@ pub fn fill_durations(start: Fraction, span: Fraction) -> Vec<Duration> {
             .map(|denom| Fraction::new(1, denom))
             .find(|&value| value <= rem && (pos / value).denom() == 1);
         let Some(value) = value else {
-            out.push(Duration { base: rem, dots: 0 });
+            out.push(gap(rem));
             break;
         };
-        out.push(Duration {
-            base: value,
-            dots: 0,
-        });
+        out.push(gap(value));
         pos = pos + value;
         rem = rem - value;
     }
     out
+}
+
+/// Rests or split pieces for `span` from `start`. Time that belonged to a tuplet beat
+/// (`inside`) stays in its tuplet. Else the gap is plain, except that a part it shares with a
+/// tuplet group is written in the tuplet of the neighbouring beat (`inside` or `beside`).
+pub(crate) fn gap_durations(
+    start: Fraction,
+    span: Fraction,
+    inside: Option<Duration>,
+    beside: Option<Duration>,
+) -> Vec<Duration> {
+    let in_tuplet = |duration: &Duration| !duration.tuplets.is_empty();
+    if let Some(inside) = inside.filter(in_tuplet)
+        && span <= group_length(inside)
+        && let Some(durations) = written_in(inside.tuplets, span)
+    {
+        return durations;
+    }
+    let end = start + span;
+    if is_binary(start) && is_binary(end) {
+        return fill_durations(start, span);
+    }
+    // A short gap beside a new tuplet beat completes its group.
+    if let Some(beside) = beside.filter(in_tuplet)
+        && span <= group_length(beside)
+        && let Some(durations) = written_in(beside.tuplets, span)
+    {
+        return durations;
+    }
+    let neighbour = inside
+        .filter(in_tuplet)
+        .or_else(|| beside.filter(in_tuplet))
+        .unwrap_or(Duration {
+            tuplets: Tuplet::TRIPLET.into(),
+            ..Duration::plain(8)
+        });
+    let group = group_length(neighbour);
+    // Where the group that `start` is in ends, and where the group that `end` is in starts.
+    let head_end = if is_binary(start) {
+        start
+    } else {
+        end.min(multiple_below(start, group) + group)
+    };
+    let tail_start = if is_binary(end) {
+        end
+    } else {
+        head_end.max(multiple_below(end, group))
+    };
+    let tupled = |from: Fraction, to: Fraction| {
+        written_in(neighbour.tuplets, to - from).unwrap_or_else(|| fill_durations(from, to - from))
+    };
+    let mut durations = tupled(start, head_end);
+    durations.extend(fill_durations(head_end, tail_start - head_end));
+    durations.extend(tupled(tail_start, end));
+    durations
+}
+
+/// True for a whole number of some note value.
+fn is_binary(value: Fraction) -> bool {
+    value.denom().count_ones() == 1
+}
+
+/// The shortest binary length that holds the outermost group of a beat like `duration`.
+fn group_length(duration: Duration) -> Fraction {
+    let in_the_time_of = duration.tuplets.get(0).map_or(1, |tuplet| tuplet.m());
+    let length = Fraction::new(in_the_time_of.into(), 1) * duration.base;
+    let mut group = Fraction::new(1, 128);
+    while group < length {
+        group = group + group;
+    }
+    group
+}
+
+/// The last multiple of `step` at or before `value`.
+fn multiple_below(value: Fraction, step: Fraction) -> Fraction {
+    let steps = value / step;
+    let whole = steps.numer().div_euclid(steps.denom());
+    Fraction::new(i64::try_from(whole).expect("a bar holds few steps"), 1) * step
+}
+
+/// Note values in `tuplets` that last `span`, when there are such values.
+fn written_in(tuplets: Tuplets, span: Fraction) -> Option<Vec<Duration>> {
+    if tuplets.is_empty() || span <= Fraction::ZERO {
+        return None;
+    }
+    let written = span / tuplets.ratio();
+    let fits = written.denom() <= 128 && is_binary(written);
+    fits.then(|| {
+        fill_durations(Fraction::ZERO, written)
+            .into_iter()
+            .map(|duration| Duration {
+                tuplets,
+                ..duration
+            })
+            .collect()
+    })
+}
+
+/// An undotted length outside any tuplet.
+fn gap(base: Fraction) -> Duration {
+    Duration {
+        base,
+        dots: 0,
+        tuplets: Tuplets::NONE,
+    }
 }
 
 /// Where a tie into the note at `note` (string required) would start: the note on the same

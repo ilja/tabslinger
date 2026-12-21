@@ -3,13 +3,13 @@
 use super::{Applied, Replaced};
 use crate::{
     Bar, Beat, BeatContent, BeatPosition, CommandError, Duration, Fraction, MasterBar, Note, Song,
-    Voice, fill_durations,
+    Voice, gap_durations,
 };
 
 #[derive(Clone, Copy)]
 pub(super) struct PieceLocation {
-    bar: usize,
-    start: Fraction,
+    pub(super) bar: usize,
+    pub(super) start: Fraction,
     duration: Duration,
 }
 
@@ -28,9 +28,11 @@ pub(super) fn plan_pieces(
             duration,
         }]);
     }
+    // What crosses the barline is written in plain values, else in the beat's own tuplets.
+    let gaps = |start, span| gap_durations(start, span, None, Some(duration));
     let mut pieces = Vec::new();
     let mut cursor = pos;
-    for piece_duration in fill_durations(pos, meter - pos) {
+    for piece_duration in gaps(pos, meter - pos) {
         pieces.push(PieceLocation {
             bar,
             start: cursor,
@@ -49,7 +51,7 @@ pub(super) fn plan_pieces(
         let next_meter = next.meter.length();
         let chunk = if tail <= next_meter { tail } else { next_meter };
         let mut cursor = Fraction::ZERO;
-        for piece_duration in fill_durations(Fraction::ZERO, chunk) {
+        for piece_duration in gaps(Fraction::ZERO, chunk) {
             pieces.push(PieceLocation {
                 bar: next_bar,
                 start: cursor,
@@ -72,36 +74,64 @@ fn ensure_voice(bar: &mut Bar, voice: usize) {
     }
 }
 
-struct Placement<'a> {
+/// The beats to write for `beat` split into `pieces`: the first keeps what belongs to the
+/// start of the beat, the later ones are tied to it.
+pub(super) fn split_beat(
+    beat: &Beat,
+    pieces: Vec<PieceLocation>,
+) -> impl Iterator<Item = (PieceLocation, Beat)> + '_ {
+    pieces.into_iter().enumerate().map(|(index, piece)| {
+        let mut part = if index == 0 {
+            beat.clone()
+        } else {
+            tied_beat(beat)
+        };
+        part.duration = piece.duration;
+        (piece, part)
+    })
+}
+
+/// Writes beats into one voice of a track, over whatever is there.
+pub(super) struct Placement<'a> {
     song: &'a mut Song,
     track: usize,
     voice: usize,
-    track_number: u32,
-    voice_number: u32,
+    at: BeatPosition,
     applied: Applied,
 }
 
-impl Placement<'_> {
-    fn place(
-        &mut self,
-        bar_index: usize,
-        start: Fraction,
-        duration: Duration,
-        content: BeatContent,
-    ) {
+impl<'a> Placement<'a> {
+    /// `at` gives the track and voice numbers the replies name.
+    pub(super) fn new(song: &'a mut Song, track: usize, voice: usize, at: BeatPosition) -> Self {
+        Self {
+            song,
+            track,
+            voice,
+            at,
+            applied: Applied::default(),
+        }
+    }
+
+    pub(super) fn into_applied(self) -> Applied {
+        self.applied
+    }
+
+    pub(super) fn place(&mut self, bar_index: usize, start: Fraction, new_beat: Beat) {
+        let at = |pos| position(self.at.track, bar_index, self.at.voice, pos);
         let bar = &mut self.song.tracks[self.track].bars[bar_index];
         ensure_voice(bar, self.voice);
         let voice = &mut bar.voices[self.voice];
+        let beside = Some(new_beat.duration);
+        let rests = |start, span, inside| {
+            gap_durations(start, span, inside, beside)
+                .into_iter()
+                .map(Beat::rest)
+        };
         let total = voice.length();
         if start > total {
-            for gap in fill_durations(total, start - total) {
-                voice.beats.push(Beat {
-                    duration: gap,
-                    content: BeatContent::Rest,
-                });
-            }
+            voice.beats.extend(rests(total, start - total, None));
         }
-        let end = start + duration.length();
+        let end = start + new_beat.duration.length();
         let starts = voice.starts();
         let ends: Vec<Fraction> = voice
             .beats
@@ -112,82 +142,46 @@ impl Placement<'_> {
         let overlap: Vec<usize> = (0..voice.beats.len())
             .filter(|&index| starts[index] < end && ends[index] > start)
             .collect();
-        let new_beat = Beat { duration, content };
-        if overlap.is_empty() {
-            voice.beats.push(new_beat);
-        } else {
-            let first = overlap[0];
-            let last = *overlap.last().expect("overlap is non-empty");
-            let left: Vec<Beat> = fill_durations(starts[first], start - starts[first])
-                .into_iter()
-                .map(|gap| Beat {
-                    duration: gap,
-                    content: BeatContent::Rest,
-                })
-                .collect();
-            let right: Vec<Beat> = fill_durations(end, ends[last] - end)
-                .into_iter()
-                .map(|gap| Beat {
-                    duration: gap,
-                    content: BeatContent::Rest,
-                })
-                .collect();
+        if let (Some(&first), Some(&last)) = (overlap.first(), overlap.last()) {
+            let left = rests(
+                starts[first],
+                start - starts[first],
+                Some(voice.beats[first].duration),
+            );
+            let right = rests(end, ends[last] - end, Some(voice.beats[last].duration));
+            let replacement: Vec<Beat> = left.chain([new_beat]).chain(right).collect();
             for &index in &overlap {
                 self.applied.replaced.push(Replaced::Beat {
-                    at: position(
-                        self.track_number,
-                        bar_index,
-                        self.voice_number,
-                        starts[index],
-                    ),
+                    at: at(starts[index]),
                     beat: voice.beats[index].clone(),
                 });
             }
-            let mut replacement = Vec::with_capacity(left.len() + 1 + right.len());
-            replacement.extend(left);
-            replacement.push(new_beat);
-            replacement.extend(right);
             voice.beats.splice(first..=last, replacement);
+        } else {
+            voice.beats.push(new_beat);
         }
-        self.applied.created.push(position(
-            self.track_number,
-            bar_index,
-            self.voice_number,
-            start,
-        ));
+        self.applied.created.push(at(start));
     }
 }
 
+/// Write `beat` over `pieces`; `at` is where the command wrote it.
 pub(super) fn apply_pieces(
     song: &mut Song,
     track: usize,
     voice: usize,
-    track_number: u32,
-    voice_number: u32,
-    pieces: &[PieceLocation],
-    content: &BeatContent,
+    at: BeatPosition,
+    pieces: Vec<PieceLocation>,
+    beat: &Beat,
 ) -> Applied {
-    let mut placement = Placement {
-        song,
-        track,
-        voice,
-        track_number,
-        voice_number,
-        applied: Applied::default(),
-    };
-    for (index, piece) in pieces.iter().enumerate() {
-        let piece_content = if index == 0 {
-            content.clone()
-        } else {
-            tied_content(content)
-        };
-        placement.place(piece.bar, piece.start, piece.duration, piece_content);
+    let mut placement = Placement::new(song, track, voice, at);
+    for (piece, part) in split_beat(beat, pieces) {
+        placement.place(piece.bar, piece.start, part);
     }
-    placement.applied
+    placement.into_applied()
 }
 
-fn tied_content(content: &BeatContent) -> BeatContent {
-    match content {
+fn tied_beat(beat: &Beat) -> Beat {
+    let content = match &beat.content {
         BeatContent::Rest => BeatContent::Rest,
         BeatContent::Notes { first, others } => BeatContent::Notes {
             first: Note {
@@ -199,10 +193,14 @@ fn tied_content(content: &BeatContent) -> BeatContent {
                 .map(|&note| Note { tied: true, ..note })
                 .collect(),
         },
+    };
+    Beat {
+        duration: beat.duration,
+        content,
     }
 }
 
-fn position(track: u32, bar: usize, voice: u32, pos: Fraction) -> BeatPosition {
+pub(super) fn position(track: u32, bar: usize, voice: u32, pos: Fraction) -> BeatPosition {
     BeatPosition {
         track,
         bar: u32::try_from(bar).expect("bar index fits u32") + 1,

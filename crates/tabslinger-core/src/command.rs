@@ -4,10 +4,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod settings;
+mod time;
 
 pub use settings::{
     KeepOnRetune, SetKey, SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack,
 };
+pub use time::{DeleteTime, InsertTime, MakeTuplet, RemoveTuplet};
 
 use crate::position::one;
 use crate::{BeatPosition, NoteInput, NotePosition, NoteValue};
@@ -31,6 +33,10 @@ pub enum Command {
     SetTimeSignature(SetTimeSignature),
     SetSection(SetSection),
     SetTrack(SetTrack),
+    MakeTuplet(MakeTuplet),
+    RemoveTuplet(RemoveTuplet),
+    InsertTime(InsertTime),
+    DeleteTime(DeleteTime),
 }
 
 impl Command {
@@ -52,6 +58,10 @@ impl Command {
             Command::SetTimeSignature(_) => "set_time_signature",
             Command::SetSection(_) => "set_section",
             Command::SetTrack(_) => "set_track",
+            Command::MakeTuplet(_) => "make_tuplet",
+            Command::RemoveTuplet(_) => "remove_tuplet",
+            Command::InsertTime(_) => "insert_time",
+            Command::DeleteTime(_) => "delete_time",
         }
     }
 }
@@ -248,6 +258,32 @@ mod tests {
                 }),
                 "set_track",
             ),
+            (
+                Command::MakeTuplet(MakeTuplet {
+                    at: beat(),
+                    to_pos: Fraction::new(1, 4),
+                    tuplet: crate::Tuplet::TRIPLET,
+                }),
+                "make_tuplet",
+            ),
+            (
+                Command::RemoveTuplet(RemoveTuplet { at: beat() }),
+                "remove_tuplet",
+            ),
+            (
+                Command::InsertTime(InsertTime {
+                    at: beat(),
+                    length: Fraction::new(1, 4),
+                }),
+                "insert_time",
+            ),
+            (
+                Command::DeleteTime(DeleteTime {
+                    at: beat(),
+                    length: Fraction::new(1, 4),
+                }),
+                "delete_time",
+            ),
         ]
     }
 
@@ -286,7 +322,7 @@ mod tests {
                 value: NoteValue {
                     length: Fraction::new(1, 8),
                     dots: 0,
-                    tuplet: Some(crate::Tuplet { n: 3, m: 2 }),
+                    tuplet: crate::Tuplet::TRIPLET.into(),
                 },
                 notes: vec![Input { string: 3, fret: 7 }],
             })

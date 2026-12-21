@@ -5,7 +5,8 @@ use super::{
     Applied, Replaced, find_beat, no_beat_at, resolve_bar_voice, validate_notes, validate_pos,
 };
 use crate::{
-    BeatContent, CommandError, DeleteBeat, Fret, Note, NoteInput, SetDuration, Song, WriteBeat,
+    Beat, BeatContent, CommandError, DeleteBeat, Fret, Note, NoteInput, SetDuration, Song,
+    WriteBeat,
 };
 
 fn notes_content(notes: &[NoteInput]) -> BeatContent {
@@ -30,16 +31,11 @@ pub(super) fn execute_write_beat(
     validate_notes(&command.notes)?;
     let duration = command.value.duration()?;
     let pieces = plan_pieces(&song.bars, bar, command.at.pos, duration)?;
-    let content = notes_content(&command.notes);
-    Ok(apply_pieces(
-        song,
-        track,
-        voice,
-        command.at.track,
-        command.at.voice,
-        &pieces,
-        &content,
-    ))
+    let beat = Beat {
+        duration,
+        content: notes_content(&command.notes),
+    };
+    Ok(apply_pieces(song, track, voice, command.at, pieces, &beat))
 }
 
 pub(super) fn execute_set_duration(
@@ -53,18 +49,8 @@ pub(super) fn execute_set_duration(
     };
     let duration = command.value.duration()?;
     let pieces = plan_pieces(&song.bars, bar, command.at.pos, duration)?;
-    let content = song.tracks[track].bars[bar].voices[voice].beats[beat_index]
-        .content
-        .clone();
-    let mut applied = apply_pieces(
-        song,
-        track,
-        voice,
-        command.at.track,
-        command.at.voice,
-        &pieces,
-        &content,
-    );
+    let beat = song.tracks[track].bars[bar].voices[voice].beats[beat_index].clone();
+    let mut applied = apply_pieces(song, track, voice, command.at, pieces, &beat);
     applied
         .replaced
         .retain(|replaced| !matches!(replaced, Replaced::Beat { at, .. } if *at == command.at));

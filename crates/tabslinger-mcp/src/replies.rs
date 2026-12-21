@@ -115,6 +115,7 @@ pub(crate) fn command_hint(code: &str) -> Option<&'static str> {
         "no_beat_at" => Some("Use write_beat to create it."),
         "no_note_at" => Some("Use set_note to add it."),
         "no_next_bar" => Some("Use insert_bars to add a bar first."),
+        "no_tuplet" => Some("get_bars prints the tuplet of each beat that is in one."),
         _ => None,
     }
 }
@@ -161,6 +162,10 @@ pub(crate) fn command_at(command: &Command) -> Value {
         Command::SetTimeSignature(command) => json!({"bar": command.bar}),
         Command::SetSection(command) => json!({"bar": command.bar}),
         Command::SetTrack(command) => json!({"track": command.track}),
+        Command::MakeTuplet(command) => beat_at(command.at),
+        Command::RemoveTuplet(command) => beat_at(command.at),
+        Command::InsertTime(command) => beat_at(command.at),
+        Command::DeleteTime(command) => beat_at(command.at),
     }
 }
 

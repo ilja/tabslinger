@@ -6,9 +6,9 @@ use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
-    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, InsertBars, OpenDocument, SetDuration,
-    SetKey, SetNote, SetSection, SetSongInfo, SetTempo, SetTie, SetTimeSignature, SetTrack,
-    WriteBeat,
+    ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, InsertBars, InsertTime,
+    MakeTuplet, OpenDocument, RemoveTuplet, SetDuration, SetKey, SetNote, SetSection, SetSongInfo,
+    SetTempo, SetTie, SetTimeSignature, SetTrack, WriteBeat,
 };
 
 use crate::args::{
@@ -48,6 +48,21 @@ pub(crate) enum Run {
     Edit(fn(&mut OpenDocument, &'static str, Arguments) -> ToolReply),
 }
 
+/// A tool that runs the editing command `$command`.
+macro_rules! edit_tool {
+    ($name:literal, $command:ident, $description:expr) => {
+        ToolDef {
+            name: $name,
+            description: $description,
+            kind: ToolKind::Write,
+            schema: || schema_for_input::<EditArgs<$command>>().expect("object schema"),
+            run: Run::Edit(|open, label, args| {
+                single_edit::<$command>(open, label, args, Command::$command)
+            }),
+        }
+    };
+}
+
 /// In this order.
 pub static TOOLS: &[ToolDef] = &[
     ToolDef {
@@ -85,141 +100,101 @@ pub static TOOLS: &[ToolDef] = &[
         schema: || schema_for_input::<GetHistoryArgs>().expect("object schema"),
         run: Run::Call(read_history),
     },
-    ToolDef {
-        name: "write_beat",
-        description: "Write a beat at pos with length (1 to 1/128), optional dots and tuplet (\"3:2\") and notes [{string, fret}]; empty notes writes a rest. Replaces beats it overlaps; never moves later beats; a beat crossing the barline is split and tied into the next bar.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<WriteBeat>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<WriteBeat>(open, label, args, Command::WriteBeat)
-        }),
-    },
-    ToolDef {
-        name: "set_note",
-        description: "Put fret on one string of the beat at pos (a rest becomes a note). Replaces a fret already there.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetNote>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetNote>(open, label, args, Command::SetNote)
-        }),
-    },
-    ToolDef {
-        name: "delete_note",
-        description: "Remove the note on one string; the last note leaves a rest of the same length.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<DeleteNote>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<DeleteNote>(open, label, args, Command::DeleteNote)
-        }),
-    },
-    ToolDef {
-        name: "set_duration",
-        description: "Change the length of the beat at pos, keeping its notes. Lengthening replaces overlapped beats; shortening leaves a rest.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetDuration>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetDuration>(open, label, args, Command::SetDuration)
-        }),
-    },
-    ToolDef {
-        name: "delete_beat",
-        description: "Turn the beat at pos into a rest of the same length.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<DeleteBeat>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<DeleteBeat>(open, label, args, Command::DeleteBeat)
-        }),
-    },
-    ToolDef {
-        name: "set_tie",
-        description: "Tie the note at pos and string from the previous note on that string (also across a barline), or untie it with tied false.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetTie>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetTie>(open, label, args, Command::SetTie)
-        }),
-    },
-    ToolDef {
-        name: "insert_bars",
-        description: "Insert count empty bars before bar on every track; bar = bar count + 1 appends.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<InsertBars>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<InsertBars>(open, label, args, Command::InsertBars)
-        }),
-    },
-    ToolDef {
-        name: "delete_bars",
-        description: "Delete count bars starting at bar on every track.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<DeleteBars>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<DeleteBars>(open, label, args, Command::DeleteBars)
-        }),
-    },
-    ToolDef {
-        name: "clear_range",
-        description: "Empty one voice of one track in bars first_bar to last_bar.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<ClearRange>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<ClearRange>(open, label, args, Command::ClearRange)
-        }),
-    },
-    ToolDef {
-        name: "set_song_info",
-        description: "Set the song's title, subtitle and artist; a field left out stays.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetSongInfo>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetSongInfo>(open, label, args, Command::SetSongInfo)
-        }),
-    },
-    ToolDef {
-        name: "set_tempo",
-        description: "Set the tempo (20 to 400 bpm) from bar (default 1) up to the next tempo change: the following bars that had that bar's old tempo change too.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetTempo>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetTempo>(open, label, args, Command::SetTempo)
-        }),
-    },
-    ToolDef {
-        name: "set_key",
-        description: "Set the key, such as \"E minor\" or \"Bb major\", from bar (default 1) up to the next key change. Notes keep their frets and are respelled.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetKey>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetKey>(open, label, args, Command::SetKey)
-        }),
-    },
-    ToolDef {
-        name: "set_time_signature",
-        description: "Set the time signature from bar (default 1) up to the next change. Beats are never moved or deleted; bars that are now short or long come back as warnings.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetTimeSignature>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetTimeSignature>(open, label, args, Command::SetTimeSignature)
-        }),
-    },
-    ToolDef {
-        name: "set_section",
-        description: "Start a section with this name at bar, or remove the one there with name null.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetSection>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetSection>(open, label, args, Command::SetSection)
-        }),
-    },
-    ToolDef {
-        name: "set_track",
-        description: "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes to sound the same and lists in unfit the notes it could not.",
-        kind: ToolKind::Write,
-        schema: || schema_for_input::<EditArgs<SetTrack>>().expect("object schema"),
-        run: Run::Edit(|open, label, args| {
-            single_edit::<SetTrack>(open, label, args, Command::SetTrack)
-        }),
-    },
+    edit_tool!(
+        "write_beat",
+        WriteBeat,
+        "Write a beat at pos with length (1 to 1/128), optional dots and tuplet (\"3:2\", nested outer first \"3:2/5:4\"; length is the written note value) and notes [{string, fret}]; empty notes writes a rest. Replaces beats it overlaps; never moves later beats; a beat crossing the barline is split and tied into the next bar."
+    ),
+    edit_tool!(
+        "set_note",
+        SetNote,
+        "Put fret on one string of the beat at pos (a rest becomes a note). Replaces a fret already there."
+    ),
+    edit_tool!(
+        "delete_note",
+        DeleteNote,
+        "Remove the note on one string; the last note leaves a rest of the same length."
+    ),
+    edit_tool!(
+        "set_duration",
+        SetDuration,
+        "Change the length of the beat at pos, keeping its notes. Lengthening replaces overlapped beats; shortening leaves a rest."
+    ),
+    edit_tool!(
+        "delete_beat",
+        DeleteBeat,
+        "Turn the beat at pos into a rest of the same length."
+    ),
+    edit_tool!(
+        "set_tie",
+        SetTie,
+        "Tie the note at pos and string from the previous note on that string (also across a barline), or untie it with tied false."
+    ),
+    edit_tool!(
+        "insert_bars",
+        InsertBars,
+        "Insert count empty bars before bar on every track; bar = bar count + 1 appends."
+    ),
+    edit_tool!(
+        "delete_bars",
+        DeleteBars,
+        "Delete count bars starting at bar on every track."
+    ),
+    edit_tool!(
+        "clear_range",
+        ClearRange,
+        "Empty one voice of one track in bars first_bar to last_bar."
+    ),
+    edit_tool!(
+        "set_song_info",
+        SetSongInfo,
+        "Set the song's title, subtitle and artist; a field left out stays."
+    ),
+    edit_tool!(
+        "set_tempo",
+        SetTempo,
+        "Set the tempo (20 to 400 bpm) from bar (default 1) up to the next tempo change: the following bars that had that bar's old tempo change too."
+    ),
+    edit_tool!(
+        "set_key",
+        SetKey,
+        "Set the key, such as \"E minor\" or \"Bb major\", from bar (default 1) up to the next key change. Notes keep their frets and are respelled."
+    ),
+    edit_tool!(
+        "set_time_signature",
+        SetTimeSignature,
+        "Set the time signature from bar (default 1) up to the next change. Beats are never moved or deleted; bars that are now short or long come back as warnings."
+    ),
+    edit_tool!(
+        "set_section",
+        SetSection,
+        "Start a section with this name at bar, or remove the one there with name null."
+    ),
+    edit_tool!(
+        "set_track",
+        SetTrack,
+        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes to sound the same and lists in unfit the notes it could not."
+    ),
+    edit_tool!(
+        "make_tuplet",
+        MakeTuplet,
+        "Put the beats of one bar that start from pos to to_pos in a tuplet such as \"3:2\". Inside a tuplet they become a nested one. The beats stay together from the first one; freed time becomes rests, and beats that no longer fit cover later ones."
+    ),
+    edit_tool!(
+        "remove_tuplet",
+        RemoveTuplet,
+        "Take the whole tuplet group of the beat at pos out of its innermost tuplet. Longer beats cover later ones."
+    ),
+    edit_tool!(
+        "insert_time",
+        InsertTime,
+        "Insert rests of length (a fraction such as 1/4) before the beat at pos; later beats of that bar and voice move right, and those that pass the barline are dropped and listed in replaced."
+    ),
+    edit_tool!(
+        "delete_time",
+        DeleteTime,
+        "Cut length out of the bar from the beat at pos; later beats of that bar and voice move left, so the bar gets short."
+    ),
     ToolDef {
         name: "batch",
         description: "Run steps in order on a working copy and commit them as one undo step, all or nothing. Steps are edit tools plus get_bars and validate reads. dry_run checks without committing; require_complete rolls back when a touched bar is short or long.",
@@ -327,6 +302,10 @@ mod tests {
                 "set_time_signature",
                 "set_section",
                 "set_track",
+                "make_tuplet",
+                "remove_tuplet",
+                "insert_time",
+                "delete_time",
                 "batch",
                 "undo",
                 "redo",

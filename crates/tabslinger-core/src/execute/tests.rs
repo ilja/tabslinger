@@ -3,7 +3,7 @@ use crate::{
     Address, Author, BarRef, Beat, BeatContent, BeatPosition, ClearRange, Command, CommandError,
     DeleteBars, DeleteBeat, DeleteNote, Document, Duration, FillWarning, Fraction, Fret,
     InsertBars, MAX_BARS, Note, NoteInput, NotePosition, NoteValue, Replaced, SetDuration, SetNote,
-    SetTie, TimeSignature, Touched, WriteBeat, new_document_song, sample_song, tie_source,
+    SetTie, TimeSignature, Touched, Tuplets, WriteBeat, new_document_song, sample_song, tie_source,
 };
 
 fn at(track: u32, bar: u32, voice: u32, pos: Fraction) -> BeatPosition {
@@ -306,7 +306,7 @@ fn write_beat_errors_leave_the_document_unchanged() {
             value: NoteValue {
                 length: Fraction::new(3, 8),
                 dots: 0,
-                tuplet: None,
+                tuplet: Tuplets::NONE,
             },
             notes: vec![NoteInput { string: 1, fret: 0 }],
         })),
@@ -334,7 +334,7 @@ fn write_beat_errors_leave_the_document_unchanged() {
             value: NoteValue {
                 length: Fraction::new(3, 8),
                 dots: 0,
-                tuplet: None,
+                tuplet: Tuplets::NONE,
             },
             notes: vec![NoteInput { string: 1, fret: 0 }],
         })),
@@ -348,7 +348,7 @@ fn write_beat_errors_leave_the_document_unchanged() {
             value: NoteValue {
                 length: Fraction::new(1, 4),
                 dots: 4,
-                tuplet: None,
+                tuplet: Tuplets::NONE,
             },
             notes: vec![NoteInput { string: 1, fret: 0 }],
         })),
@@ -358,21 +358,9 @@ fn write_beat_errors_leave_the_document_unchanged() {
         error_of(Command::WriteBeat(WriteBeat {
             at: at(1, 1, 1, Fraction::ZERO),
             value: NoteValue {
-                length: Fraction::new(1, 4),
-                dots: 0,
-                tuplet: Some(crate::Tuplet { n: 0, m: 2 }),
-            },
-            notes: vec![NoteInput { string: 1, fret: 0 }],
-        })),
-        CommandError::InvalidTuplet { n: 0, m: 2 }
-    );
-    assert_eq!(
-        error_of(Command::WriteBeat(WriteBeat {
-            at: at(1, 1, 1, Fraction::ZERO),
-            value: NoteValue {
                 length: Fraction::new(1, 1),
                 dots: 0,
-                tuplet: Some(crate::Tuplet { n: 1, m: 32 }),
+                tuplet: crate::Tuplet::new(1, 32).unwrap().into(),
             },
             notes: vec![NoteInput { string: 1, fret: 0 }],
         })),
@@ -808,7 +796,7 @@ fn unrelated_tuplets_add_up_in_one_bar() {
         let value = NoteValue {
             length: Fraction::new(1, 128),
             dots: 3,
-            tuplet: Some(crate::Tuplet { n, m: 1 }),
+            tuplet: crate::Tuplet::new(n, 1).unwrap().into(),
         };
         let command = Command::WriteBeat(WriteBeat {
             at: at(1, 1, 1, pos),

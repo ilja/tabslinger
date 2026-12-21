@@ -2,7 +2,7 @@
 
 use crate::{
     Bar, Beat, BeatContent, Duration, Fret, Key, MasterBar, Mode, Note, Song, TimeSignature, Track,
-    Tuning, Voice,
+    Tuning, Tuplet, Voice,
 };
 
 /// What `new_document` creates: one track "Guitar", standard tuning, 120 bpm, C major, empty
@@ -106,9 +106,9 @@ fn sample_bars() -> Vec<Bar> {
         // Bar 3: a quarter, three triplet eighths, a quarter, two eighths.
         bar(vec![
             note(4, &[(4, 9)]),
-            note(12, &[(2, 8)]),
-            note(12, &[(2, 10)]),
-            note(12, &[(2, 8)]),
+            triplet(8, &[(2, 8)]),
+            triplet(8, &[(2, 10)]),
+            triplet(8, &[(2, 8)]),
             note(4, &[(3, 9)]),
             note(8, &[(2, 7)]),
             note(8, &[(3, 9)]),
@@ -172,6 +172,13 @@ fn note(denominator: i64, strings: &[(u8, u8)]) -> Beat {
             others: notes.collect(),
         },
     }
+}
+
+/// A member of a 3:2 triplet written as `denominator`.
+fn triplet(denominator: i64, strings: &[(u8, u8)]) -> Beat {
+    let mut beat = note(denominator, strings);
+    beat.duration.tuplets = Tuplet::TRIPLET.into();
+    beat
 }
 
 /// One beat with a muted string at `denominator` of a whole note.
@@ -333,11 +340,15 @@ mod tests {
                 .iter()
                 .map(|beat| beat.duration)
                 .collect();
-            let expected_durations: Vec<Duration> = durations[index]
+            let actual_lengths: Vec<Fraction> = actual_durations
                 .iter()
-                .map(|&denominator| Duration::plain(denominator.into()))
+                .map(|duration| duration.length())
                 .collect();
-            assert_eq!(actual_durations, expected_durations, "bar {}", index + 1);
+            let expected_lengths: Vec<Fraction> = durations[index]
+                .iter()
+                .map(|&denominator| Fraction::new(1, denominator.into()))
+                .collect();
+            assert_eq!(actual_lengths, expected_lengths, "bar {}", index + 1);
             for beat in &bar.voices[0].beats {
                 assert_eq!(beat.duration.dots, 0);
             }

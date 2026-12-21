@@ -105,6 +105,7 @@ fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
                     let duration = Duration {
                         base: beat.duration,
                         dots: beat.dots,
+                        tuplets: beat.tuplet,
                     };
                     if !duration.is_writable() {
                         return Err(invalid(

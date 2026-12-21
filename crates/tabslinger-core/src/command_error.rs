@@ -43,8 +43,14 @@ pub enum CommandError {
     InvalidLength { length: Fraction },
     #[error("{dots} dots; a note takes at most 3.")]
     InvalidDots { dots: u8 },
-    #[error("Tuplet {n}:{m} is invalid; both numbers are 1 to 32.")]
+    #[error("Tuplet {n}:{m} cannot be added here; tuplets nest three deep and must stay exact.")]
     InvalidTuplet { n: u8, m: u8 },
+    #[error("The beat at bar {bar} pos {pos} is in no tuplet.")]
+    NoTuplet { bar: u32, pos: Fraction },
+    #[error("The range ends before it starts.")]
+    InvalidRange,
+    #[error("Length {length} is not a time to shift; use more than 0 and at most one bar.")]
+    InvalidTime { length: Fraction },
     #[error("The beat crosses the end of bar {bar} and there is no next bar.")]
     NoNextBar { bar: u32 },
     #[error(
@@ -75,7 +81,8 @@ impl CommandError {
     /// MCP code: no_track, no_bar, no_voice, pos_outside_bar, invalid_pos, no_beat_at,
     /// no_note_at,
     /// invalid_string, invalid_fret, duplicate_string, invalid_length, invalid_dots,
-    /// invalid_tuplet, no_next_bar, no_tie_source, invalid_bar_range, cannot_delete_all_bars,
+    /// invalid_tuplet, no_tuplet, invalid_range, invalid_time, no_next_bar, no_tie_source,
+    /// invalid_bar_range, cannot_delete_all_bars,
     /// invalid_tempo, invalid_capo, tuning_too_high, text_too_long.
     pub fn code(&self) -> &'static str {
         match self {
@@ -92,6 +99,9 @@ impl CommandError {
             CommandError::InvalidLength { .. } => "invalid_length",
             CommandError::InvalidDots { .. } => "invalid_dots",
             CommandError::InvalidTuplet { .. } => "invalid_tuplet",
+            CommandError::NoTuplet { .. } => "no_tuplet",
+            CommandError::InvalidRange => "invalid_range",
+            CommandError::InvalidTime { .. } => "invalid_time",
             CommandError::NoNextBar { .. } => "no_next_bar",
             CommandError::NoTieSource { .. } => "no_tie_source",
             CommandError::InvalidBarRange { .. } => "invalid_bar_range",

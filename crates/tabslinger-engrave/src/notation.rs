@@ -588,6 +588,7 @@ mod tests {
             Duration {
                 base: Fraction::new(3, 16),
                 dots: 2,
+                tuplets: Default::default(),
             },
         ];
         let beats: Vec<Beat> = durations

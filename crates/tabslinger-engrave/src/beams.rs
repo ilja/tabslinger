@@ -575,6 +575,7 @@ mod tests {
             duration: Duration {
                 base: Fraction::new(1, 8),
                 dots: 1,
+                tuplets: Default::default(),
             },
             content: BeatContent::Notes {
                 first: Note::new(6, Fret::Number(0)),

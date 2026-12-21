@@ -3,7 +3,7 @@
 use super::{Cursor, EditError, EditorSession, KeyEffect};
 use crate::{
     Address, Author, Bar, Beat, BeatPosition, Command, DeleteBeat, DeleteNote, Fraction, Note,
-    NotePosition, NoteValue, Replaced, SetDuration, SetTie, Song, WriteBeat, tie_source,
+    NotePosition, NoteValue, Replaced, SetDuration, SetTie, Song, Tuplets, WriteBeat, tie_source,
 };
 
 impl EditorSession {
@@ -249,7 +249,7 @@ fn beats(count: usize) -> String {
 /// The written value of a beat without its tuplet, or `fallback` when it has no note value.
 fn value_of(beat: &Beat, fallback: NoteValue) -> NoteValue {
     NoteValue::of_duration(beat.duration).map_or(fallback, |value| NoteValue {
-        tuplet: None,
+        tuplet: Tuplets::NONE,
         ..value
     })
 }

@@ -8,6 +8,9 @@ mod refinger;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod time;
+#[cfg(test)]
+mod time_tests;
 
 use serde::ser::SerializeMap;
 
@@ -75,6 +78,10 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::SetTimeSignature(command) => settings::set_time_signature(song, command),
         Command::SetSection(command) => settings::set_section(song, command),
         Command::SetTrack(command) => settings::set_track(song, command),
+        Command::MakeTuplet(command) => time::execute_make_tuplet(song, command),
+        Command::RemoveTuplet(command) => time::execute_remove_tuplet(song, command),
+        Command::InsertTime(command) => time::execute_insert_time(song, command),
+        Command::DeleteTime(command) => time::execute_delete_time(song, command),
     }
 }
 

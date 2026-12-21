@@ -6,6 +6,8 @@ use num_rational::Ratio;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::Tuplets;
+
 /// An exact amount of musical time, in whole notes. Always reduced.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Fraction(Ratio<i128>);
@@ -13,9 +15,12 @@ pub struct Fraction(Ratio<i128>);
 /// Every position note values reach is a multiple of 1/TIME_GRID: 2^10 (1/128 with three
 /// dots) times lcm(1..=32) (tuplets). The terms are i128, so sums on this grid cannot
 /// overflow; with i64, one long tuplet beat after a fine position already could.
-const TIME_GRID: i128 = 1024 * 144_403_552_893_600;
+const TIME_GRID: i128 = 1024 * TUPLET_GRID;
 
-/// The longest undotted base: a whole note in a 32:1 tuplet.
+/// lcm(1..=32).
+const TUPLET_GRID: i128 = 144_403_552_893_600;
+
+/// The longest gap: 32 whole notes.
 const MAX_BASE: i128 = 32;
 
 impl Fraction {
@@ -43,6 +48,11 @@ impl Fraction {
     /// True for 1, 1/2, 1/4, ... 1/128: the lengths a plain note value can have.
     pub fn is_note_value(self) -> bool {
         self.numer() == 1 && self.denom() <= 128 && self.denom().count_ones() == 1
+    }
+
+    /// True when a tuplet with this ratio keeps lengths on the time grid.
+    pub(crate) fn divides_tuplet_grid(self) -> bool {
+        TUPLET_GRID % self.denom() == 0
     }
 
     /// True when note values can add up to this. Check outside input before adding it.
@@ -147,12 +157,14 @@ impl std::str::FromStr for Fraction {
     }
 }
 
-/// A note length: the undotted length plus augmentation dots. An eighth-note triplet member
-/// has base 1/12.
+/// A note length: the written note value, augmentation dots and tuplets. An eighth-note
+/// triplet member has base 1/8 and tuplet 3:2. A gap no note value writes has an arbitrary
+/// base and neither dots nor tuplets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Duration {
     pub base: Fraction,
     pub dots: u8,
+    pub tuplets: Tuplets,
 }
 
 impl Duration {
@@ -163,30 +175,32 @@ impl Duration {
         Self {
             base: Fraction::new(1, denominator),
             dots: 0,
+            tuplets: Tuplets::NONE,
         }
     }
 
-    /// The exact sounding length: each dot adds half of the length before it.
+    /// The exact sounding length.
     pub fn length(self) -> Fraction {
+        self.written() * self.tuplets.ratio()
+    }
+
+    /// The length as written, before tuplets: each dot adds half of the length before it.
+    pub(crate) fn written(self) -> Fraction {
         assert!(self.dots <= Self::MAX_DOTS, "at most three dots");
         let halves = 1_i128 << self.dots;
         Fraction(self.base.0 * Ratio::new(2 * halves - 1, halves))
     }
 
-    /// True for a note value (with any tuplet and dots), or an undotted length on the time
-    /// grid, which the editor writes to fill a gap between tuplets.
+    /// True for a note value (with any tuplets and dots), or a plain length on the time grid,
+    /// which the editor writes to fill a gap between tuplets.
     pub(crate) fn is_writable(self) -> bool {
-        let tuplet = 1..=32;
-        let note_value = (0..=7).any(|power| {
-            let ratio = self.base.0 * Ratio::from_integer(1 << power);
-            tuplet.contains(ratio.numer()) && tuplet.contains(ratio.denom())
-        });
         let gap = self.dots == 0
+            && self.tuplets.is_empty()
             && self.base > Fraction::ZERO
             && self.base.0 <= Ratio::from_integer(MAX_BASE)
             && self.base.is_on_time_grid();
 
-        self.dots <= Self::MAX_DOTS && (note_value || gap)
+        self.dots <= Self::MAX_DOTS && (self.base.is_note_value() || gap)
     }
 }
 
@@ -221,16 +235,16 @@ mod tests {
         assert_eq!(quarter.length(), Fraction::new(1, 4));
         assert_eq!(
             Duration {
-                base: Fraction::new(1, 4),
-                dots: 1
+                dots: 1,
+                ..Duration::plain(4)
             }
             .length(),
             Fraction::new(3, 8)
         );
         assert_eq!(
             Duration {
-                base: Fraction::new(1, 4),
-                dots: 2
+                dots: 2,
+                ..Duration::plain(4)
             }
             .length(),
             Fraction::new(7, 16)
