@@ -76,6 +76,12 @@ pub trait LensDraft {
     /// True once the user changed the draft.
     fn edited(&self) -> bool;
 
+    /// True for a draft nobody touched of a technique the song does not have: only Enter and
+    /// the lens's own key put its default in.
+    fn untouched_new(&self) -> bool {
+        !self.edited() && self.removal().is_empty()
+    }
+
     /// The same notes and beats after the song changed under the lens.
     fn retarget(&mut self, targets: LensTargets);
 }

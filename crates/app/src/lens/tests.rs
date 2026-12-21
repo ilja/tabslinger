@@ -208,6 +208,7 @@ fn the_lens_takes_the_keys_from_the_song() {
 fn a_press_on_the_score_or_beside_it_applies() {
     let mut rt = slide_note();
     typed(&mut rt, "s");
+    typed(&mut rt, "1");
     let panel = element(&rt, "lens").expect("the lens").rect;
     click_at(&mut rt, panel[0] + 4.0, panel[1] + 4.0);
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Slide), "on the panel");
@@ -231,11 +232,42 @@ fn a_tile_click_picks_and_the_close_button_cancels() {
 }
 
 #[test]
-fn another_lens_key_applies_and_moves_on() {
+fn another_lens_key_applies_a_changed_draft_and_moves_on() {
     let mut rt = slide_note();
     typed(&mut rt, "s");
+    typed(&mut rt, "2");
     typed(&mut rt, "g");
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Grace));
+    assert_eq!(rt.state.open.document().revision(), 1);
+}
+
+#[test]
+fn an_untouched_new_draft_makes_no_step_when_left() {
+    for leave in ["press beside", "another lens key", "another track"] {
+        let mut rt = slide_note();
+        if leave == "another track" {
+            agent(&mut rt, "add_track", serde_json::json!({"name": "Two"}));
+        }
+        let before = rt.state.open.document().revision();
+        typed(&mut rt, "s");
+        match leave {
+            "press beside" => {
+                let page = element(&rt, "score-page").expect("the page").rect;
+                click_at(&mut rt, page[0] + 10.0, page[1] + page[3] - 20.0);
+            }
+            "another lens key" => typed(&mut rt, "g"),
+            _ => send(&mut rt, Key::Down, Mods::CMD | Mods::SHIFT),
+        }
+        assert_ne!(rt.state.lens_kind(), Some(LensKind::Slide), "{leave}");
+        assert_eq!(rt.state.open.document().revision(), before, "{leave}");
+    }
+}
+
+#[test]
+fn enter_applies_an_untouched_new_draft() {
+    let mut rt = slide_note();
+    typed(&mut rt, "s");
+    press(&mut rt, Key::Enter);
     assert_eq!(rt.state.open.document().revision(), 1);
 }
 
@@ -266,6 +298,7 @@ fn a_press_on_the_desk_or_the_palette_applies_too() {
     for key in ["score-scroll", "palette"] {
         let mut rt = slide_note();
         typed(&mut rt, "s");
+        typed(&mut rt, "1");
         let area = element(&rt, key).expect("the area").rect;
         click_at(&mut rt, area[0] + 3.0, area[1] + area[3] / 2.0);
         assert_eq!(rt.state.lens_kind(), None, "{key}");
@@ -486,6 +519,7 @@ fn a_new_song_applies_the_draft_first_and_asks_about_it() {
         press(&mut rt, Key::Down);
     }
     typed(&mut rt, "s");
+    typed(&mut rt, "3");
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Slide));
     assert!(!rt.state.open.is_dirty());
 

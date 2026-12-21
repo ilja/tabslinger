@@ -157,6 +157,19 @@ impl AppState {
         result
     }
 
+    /// Close the lens because the user went elsewhere: an untouched new draft is dropped.
+    pub fn leave_lens(&mut self) -> Result<(), StepError> {
+        let untouched_new = self
+            .lens
+            .as_ref()
+            .is_some_and(|open| open.lens.draft().untouched_new());
+        if untouched_new {
+            self.cancel_lens();
+            return Ok(());
+        }
+        self.apply_lens()
+    }
+
     /// Close the lens and leave the song as it is.
     pub fn cancel_lens(&mut self) {
         if self.lens.take().is_some() {

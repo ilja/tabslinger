@@ -20,7 +20,7 @@ pub enum Popup {
 
 impl AppState {
     /// Show `popup` over the frame, unless a dialog holds the window. An open lens is
-    /// applied first.
+    /// left first.
     pub fn show_popup(&mut self, popup: Popup) {
         if self.has_modal() {
             return;

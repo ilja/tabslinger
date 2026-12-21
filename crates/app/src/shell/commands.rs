@@ -20,14 +20,19 @@ pub struct StatusError {
 
 impl AppState {
     /// Press one editing key, as the keyboard and the toolbar do: keep the cursor in view and
-    /// show what went wrong. An open lens is applied first; its own key only closes it, and
-    /// undo and redo drop its draft.
+    /// show what went wrong. An open lens is left first; its own key only applies and closes
+    /// it, and undo and redo drop its draft.
     pub fn press_key(&mut self, key: EditorKey, tx: &mut Tx) {
         let closes = self.lens_kind().map(EditorKey::Lens) == Some(key);
         if matches!(key, EditorKey::Undo | EditorKey::Redo) {
             self.cancel_lens();
         }
-        let applied = self.apply_lens().map_err(|error| error.to_string());
+        let applied = if closes {
+            self.apply_lens()
+        } else {
+            self.leave_lens()
+        };
+        let applied = applied.map_err(|error| error.to_string());
         let pressed = match applied {
             Ok(()) if !closes => self.press_and_open(key),
             applied => applied,
@@ -61,17 +66,17 @@ impl AppState {
         }
     }
 
-    /// Apply an open lens, then put the cursor at `cursor`.
+    /// Leave an open lens, then put the cursor at `cursor`.
     pub fn place_cursor(&mut self, cursor: Cursor) {
         self.apply_lens_or_report();
         self.open.session_mut().set_cursor(cursor);
         self.refresh_score();
     }
 
-    /// Apply an open lens where nothing can show an error at once, as for a press beside
+    /// Leave an open lens where nothing can show an error at once, as for a press beside
     /// it: the error stays until a key.
     pub fn apply_lens_or_report(&mut self) {
-        if let Err(error) = self.apply_lens() {
+        if let Err(error) = self.leave_lens() {
             self.report_until_a_key(error.to_string());
         }
     }
