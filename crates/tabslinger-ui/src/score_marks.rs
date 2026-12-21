@@ -1,12 +1,12 @@
 //! Drawing for the editing marks: ties, ghost rests, bar pills and the cursor overlay.
 
 use rune::tok::TextStyle;
-use rune::{El, LineCap, Path, Shape, StrokeStyle};
+use rune::{Color, El, LineCap, LineJoin, Path, Shape, StrokeStyle};
 use rune_kit::Kit;
 use tabslinger_core::Address;
 use tabslinger_engrave::{
     Bounds, CURSOR_COLUMN_RADIUS, CURSOR_FRET_RADIUS, CursorGeometry, DrawItem, GHOST_RADIUS,
-    PILL_HEIGHT, PillTone, Point, SystemLayout, selection_bounds,
+    PILL_HEIGHT, PillTone, Point, Segment, SystemLayout, selection_bounds,
 };
 
 use crate::score_text::{centred_text, music_glyph, placed_text};
@@ -50,12 +50,61 @@ pub(crate) fn rounded_path(bounds: [f32; 4], radius: f32) -> Path {
         .close()
 }
 
-/// Tie outline points scaled to logical points, in outline order.
-pub(crate) fn tie_points(outline: &[Point], p: f32) -> Vec<[f32; 2]> {
-    outline
-        .iter()
-        .map(|point| [point.x as f32 * p, point.y as f32 * p])
-        .collect()
+/// Points scaled to logical points, in their order.
+pub(crate) fn scaled_points(points: &[Point], p: f32) -> Vec<[f32; 2]> {
+    points.iter().map(|&point| scaled_point(point, p)).collect()
+}
+
+fn scaled_point(point: Point, p: f32) -> [f32; 2] {
+    [point.x as f32 * p, point.y as f32 * p]
+}
+
+/// A stroked path in logical points.
+pub(crate) fn scaled_path(start: Point, segments: &[Segment], p: f32) -> Path {
+    let at = |point| scaled_point(point, p);
+    segments.iter().fold(
+        Path::new().move_to(at(start)),
+        |path, segment| match *segment {
+            Segment::Line(end) => path.line_to(at(end)),
+            Segment::Quad(control, end) => path.quad_to(at(control), at(end)),
+            Segment::Cubic(first, second, end) => path.cubic_to(at(first), at(second), at(end)),
+        },
+    )
+}
+
+/// How a path is stroked, with its lengths in staff spaces.
+#[derive(Clone, Copy)]
+pub(crate) struct StrokePen {
+    pub(crate) thickness: f64,
+    pub(crate) dash: Option<(f64, f64)>,
+    pub(crate) color: Color,
+}
+
+/// Stroke a path with round caps and joins.
+pub(crate) fn paint_stroke(
+    shape: Shape,
+    start: Point,
+    segments: &[Segment],
+    pen: StrokePen,
+    p: f32,
+) -> Shape {
+    let mut style = StrokeStyle::new()
+        .with_cap(LineCap::Round)
+        .with_join(LineJoin::Round);
+    if let Some((dash, gap)) = pen.dash {
+        style = style.with_dash_array([dash as f32 * p, gap as f32 * p]);
+    }
+    shape.stroke_path_styled(
+        &scaled_path(start, segments, p),
+        pen.thickness as f32 * p,
+        &style,
+        pen.color,
+    )
+}
+
+/// Fill a polygon.
+pub(crate) fn paint_polygon(shape: Shape, points: &[Point], color: Color, p: f32) -> Shape {
+    shape.fill(scaled_points(points, p), color)
 }
 
 /// Points of the full-pill check mark in logical points.
@@ -113,11 +162,6 @@ pub(crate) fn paint_section_box(shape: Shape, bounds: [f32; 4], kit: &Kit, p: f3
         LineCap::Butt,
         kit.c.black,
     )
-}
-
-/// Paint a tie's filled outline.
-pub(crate) fn paint_tie(shape: Shape, outline: &[Point], kit: &Kit, p: f32) -> Shape {
-    shape.fill(tie_points(outline, p), kit.c.black)
 }
 
 /// Paint a ghost rest's dashed boxes over both staves.
@@ -329,13 +373,13 @@ mod tests {
     }
 
     #[test]
-    fn tie_points_keep_outline_order_at_fractional_scale() {
+    fn polygon_points_keep_their_order_at_fractional_scale() {
         let outline = [
             Point { x: 1.0, y: 2.0 },
             Point { x: 3.5, y: 4.25 },
             Point { x: -0.5, y: 0.75 },
         ];
-        let points = tie_points(&outline, 7.5);
+        let points = scaled_points(&outline, 7.5);
         assert_eq!(points.len(), 3);
         assert!(close(points[0][0], 7.5));
         assert!(close(points[0][1], 15.0));

@@ -2,11 +2,10 @@
 
 use crate::cursor::column_bounds;
 use crate::draw_item::{Bounds, DrawItem, LineRole, Point};
-use crate::metrics::{BODY, STAFF_BOTTOM, TAB_STEP, TOP};
+use crate::frame::SystemFrame;
+use crate::metrics::TAB_STEP;
 use crate::score_layout::SystemLayout;
 
-/// Above this y a point is on the notation staff, from it down on the tab.
-const TAB_SPLIT_Y: f64 = (STAFF_BOTTOM + TOP) / 2.0;
 /// Keeps a clamped point inside the half-open system area.
 const INSIDE: f64 = 1e-6;
 
@@ -20,9 +19,15 @@ pub struct SystemHit {
     pub string: Option<u8>,
 }
 
+/// Above this y a point is on the notation staff, from it down on the tab.
+fn tab_split(frame: &SystemFrame) -> f64 {
+    (frame.staff_bottom() + frame.tab_top) / 2.0
+}
+
 /// The beat column nearest to `at` in the bar under it; None outside the staves.
 pub fn hit_test_system(system: &SystemLayout, at: Point) -> Option<SystemHit> {
-    if !(0.0..BODY).contains(&at.y) {
+    let frame = &system.frame;
+    if !(0.0..frame.body).contains(&at.y) {
         return None;
     }
     let (bar, ..) = bar_spans(system)
@@ -33,8 +38,8 @@ pub fn hit_test_system(system: &SystemLayout, at: Point) -> Option<SystemHit> {
         .iter()
         .filter(|column| column.bar == bar)
         .min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs()))?;
-    let string =
-        (at.y >= TAB_SPLIT_Y).then(|| ((at.y - TOP) / TAB_STEP).round().clamp(0.0, 5.0) as u8 + 1);
+    let string = (at.y >= tab_split(frame))
+        .then(|| ((at.y - frame.tab_top) / TAB_STEP).round().clamp(0.0, 5.0) as u8 + 1);
     Some(SystemHit {
         bar,
         beat: column.beat,
@@ -49,7 +54,7 @@ pub fn clamp_to_system(system: &SystemLayout, at: Point) -> Point {
     let right = spans.last().map_or(at.x, |span| span.2 - INSIDE);
     Point {
         x: at.x.max(left).min(right),
-        y: at.y.clamp(0.0, BODY - INSIDE),
+        y: at.y.clamp(0.0, system.frame.body - INSIDE),
     }
 }
 
@@ -90,7 +95,7 @@ pub fn selection_bounds(
         .columns
         .iter()
         .filter(|column| (first..=last).contains(&(column.bar, column.beat)))
-        .map(|column| column_bounds(column.x));
+        .map(|column| column_bounds(column.x, &system.frame));
     let mut bounds = selected.next()?;
     if let Some(end) = selected.next_back() {
         bounds.width = end.at.x + end.width - bounds.at.x;
@@ -117,6 +122,8 @@ mod tests {
             .x
     }
 
+    use crate::metrics::{BODY, TOP};
+
     fn hit(system: &SystemLayout, x: f64, y: f64) -> Option<(usize, usize, Option<u8>)> {
         hit_test_system(system, Point { x, y }).map(|hit| (hit.bar, hit.beat, hit.string))
     }
@@ -133,8 +140,9 @@ mod tests {
         let midway = TOP + 0.5 * TAB_STEP;
         assert_eq!(hit(system, x, midway - 0.01), Some((0, 1, Some(1))));
         assert_eq!(hit(system, x, midway + 0.01), Some((0, 1, Some(2))));
-        assert_eq!(hit(system, x, TAB_SPLIT_Y - 0.01), Some((0, 1, None)));
-        assert_eq!(hit(system, x, TAB_SPLIT_Y), Some((0, 1, Some(1))));
+        let split = tab_split(&system.frame);
+        assert_eq!(hit(system, x, split - 0.01), Some((0, 1, None)));
+        assert_eq!(hit(system, x, split), Some((0, 1, Some(1))));
         assert_eq!(hit(system, x, BODY - 0.01), Some((0, 1, Some(6))));
         assert_eq!(hit(system, x, BODY), None);
         assert_eq!(hit(system, x, -0.01), None);
@@ -195,10 +203,11 @@ mod tests {
         let layout = layout();
         let system = &layout.systems[0];
         let bounds = selection_bounds(system, (0, 2), (1, 1)).expect("in system 0");
-        let one = column_bounds(column_x(system, 0, 2));
+        let column = |x| column_bounds(x, &system.frame);
+        let one = column(column_x(system, 0, 2));
         assert_eq!(bounds.at, one.at);
         assert_eq!(bounds.height, one.height);
-        let right = column_bounds(column_x(system, 1, 1));
+        let right = column(column_x(system, 1, 1));
         assert!((bounds.at.x + bounds.width - right.at.x - right.width).abs() < 1e-9);
 
         assert_eq!(selection_bounds(system, (0, 2), (0, 2)), Some(one));
@@ -207,7 +216,35 @@ mod tests {
         let rest = selection_bounds(&layout.systems[1], (3, 0), (4, 1)).expect("in system 1");
         assert_eq!(
             rest.at,
-            column_bounds(column_x(&layout.systems[1], 4, 0)).at
+            column_bounds(column_x(&layout.systems[1], 4, 0), &layout.systems[1].frame).at
         );
+    }
+
+    #[test]
+    fn a_click_finds_the_string_on_a_system_whose_tab_moved_down() {
+        let layout = crate::stacking_tests::high_note_layout();
+        let system = &layout.systems[0];
+        let x = column_x(system, 0, 0);
+        assert!(system.frame.tab_top > TOP);
+        assert_eq!(
+            hit(system, x, system.frame.tab_top + 2.0 * TAB_STEP),
+            Some((0, 0, Some(3)))
+        );
+        assert_eq!(
+            hit(system, x, system.frame.body - 0.01),
+            Some((0, 0, Some(6)))
+        );
+        let cursor = layout
+            .locate_cursor(tabslinger_core::Address {
+                track: 0,
+                bar: 0,
+                voice: 0,
+                beat: 0,
+                string: Some(3),
+            })
+            .expect("a cursor on the first beat");
+        let line = system.frame.tab_top + 2.0 * TAB_STEP;
+        assert!((cursor.fret_box.at.y + cursor.fret_box.height / 2.0 - line).abs() < 1e-9);
+        assert!(cursor.column.at.y + cursor.column.height > system.frame.tab_bottom());
     }
 }

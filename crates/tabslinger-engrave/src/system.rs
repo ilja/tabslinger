@@ -8,14 +8,17 @@ use crate::bar_header::bar_header;
 use crate::beam_draw;
 use crate::beams::whole_address;
 use crate::beat_spacing::BarSpacing;
-use crate::draw_item::DrawItem;
+use crate::draw_item::{Bounds, DrawItem};
+use crate::frame::SystemFrame;
 use crate::fret_text::emit_notes;
+use crate::ink::ink_of;
 use crate::marks::SectionMark;
 use crate::metrics::T;
 use crate::notation::PreparedBar;
 use crate::overlays;
 use crate::prefix;
 use crate::score_layout::BeatColumn;
+use crate::stacking::{self, MarkBox, Obstacles};
 use crate::staves;
 use crate::ties;
 
@@ -30,6 +33,15 @@ pub(crate) struct SystemInput<'a> {
     pub(crate) spacings: &'a [BarSpacing],
     pub(crate) prepared: &'a [PreparedBar],
     pub(crate) sections: &'a [Option<SectionMark>],
+}
+
+/// The drawing list of one system and the room it takes.
+pub(crate) struct SystemInk {
+    /// In paint order.
+    pub(crate) items: Vec<DrawItem>,
+    pub(crate) columns: Vec<BeatColumn>,
+    pub(crate) frame: SystemFrame,
+    pub(crate) marks: Vec<MarkBox>,
 }
 
 /// The items of a system by paint layer, bottom first.
@@ -49,6 +61,10 @@ struct Layers {
     ghosts: Vec<DrawItem>,
     pills: Vec<DrawItem>,
     tempos: Vec<DrawItem>,
+    clefs: Vec<DrawItem>,
+    ties: Vec<DrawItem>,
+    /// The room of each bar's number line, by bar.
+    headers: Vec<(usize, Bounds)>,
 }
 
 /// Where the next bar of a system starts.
@@ -59,14 +75,14 @@ struct Placement {
     cursor: f64,
 }
 
-/// The drawing list of one system, in paint order.
+/// Lay out the system of the bars in `range`, `width` wide from `left`.
 pub(crate) fn emit_system(
     input: &SystemInput<'_>,
     range: Range<usize>,
     left: f64,
     width: f64,
     factor: f64,
-) -> (Vec<DrawItem>, Vec<BeatColumn>) {
+) -> SystemInk {
     let right = left + width;
     let first_master = &input.masters[range.start];
     let key_before = prefix::key_before(input.masters, range.start);
@@ -90,25 +106,44 @@ pub(crate) fn emit_system(
             &mut columns,
         );
     }
-    let tie_items = ties::tie_items(input.bars, input.prepared, range.clone(), &columns, right);
-
-    let mut items = staves::staff_lines(left, right);
-    items.extend(staves::string_lines(left, right));
+    layers.ties = ties::tie_items(input.bars, input.prepared, range.clone(), &columns, right);
+    layers.clefs = vec![staves::guitar_clef(left)];
+    layers
+        .clefs
+        .extend(prefix::opening_key(left, T, &opening_signs));
+    let mut tab_clef = vec![staves::tab_clef(left)];
     let opens_on = beats(&input.bars[range.start])
         .first()
         .map(|_| whole_address(range.start, 0));
-    items.push(staves::opening_barline(left, opens_on));
+    let mut opening = staves::opening_barline(left, opens_on);
+
+    let stacked = stacking::stack(layers.obstacles(), Vec::new());
+    let frame = stacked.frame;
+    layers.settle(&frame, stacked.header_rise);
+    let mut staff_lines = staves::staff_lines(left, right);
+    staff_lines
+        .iter_mut()
+        .for_each(|item| item.shift(0.0, frame.staff_shift()));
+    let mut string_lines = staves::string_lines(left, right);
+    string_lines
+        .iter_mut()
+        .chain(&mut tab_clef)
+        .for_each(|item| item.shift(0.0, frame.tab_shift()));
+    staves::stretch(&mut opening, &frame);
+
+    let mut items = staff_lines;
+    items.extend(string_lines);
+    items.push(opening);
     items.extend(layers.barlines);
     items.extend(layers.ledgers);
     items.extend(layers.primary_beams);
     items.extend(layers.secondary_beams);
     items.extend(layers.stems);
-    items.extend(tie_items);
+    items.extend(layers.ties);
     items.extend(layers.masks);
-    items.push(staves::guitar_clef(left));
-    items.extend(prefix::opening_key(left, T, &opening_signs));
+    items.extend(layers.clefs);
     items.extend(layers.keys);
-    items.push(staves::tab_clef(left));
+    items.extend(tab_clef);
     items.extend(layers.meter);
     items.extend(layers.beat_glyphs);
     items.extend(layers.numbers);
@@ -116,7 +151,89 @@ pub(crate) fn emit_system(
     items.extend(layers.ghosts);
     items.extend(layers.pills);
     items.extend(layers.tempos);
-    (items, columns)
+    items.extend(stacked.items);
+    SystemInk {
+        items,
+        columns,
+        frame,
+        marks: stacked.boxes,
+    }
+}
+
+impl Layers {
+    /// What the marks have to stay clear of.
+    fn obstacles(&self) -> Obstacles {
+        let staff = [
+            &self.ledgers,
+            &self.primary_beams,
+            &self.secondary_beams,
+            &self.stems,
+            &self.ties,
+            &self.clefs,
+            &self.keys,
+            &self.meter,
+            &self.beat_glyphs,
+        ];
+        let mut staff = ink_of(staff.into_iter().flatten());
+        let mut tab = ink_of(&self.masks);
+        for item in &self.ghosts {
+            if let DrawItem::GhostRest {
+                staff: over_staff,
+                tab: over_tab,
+                ..
+            } = item
+            {
+                staff.push(*over_staff);
+                tab.push(*over_tab);
+            }
+        }
+        Obstacles {
+            header: self.headers.clone(),
+            staff,
+            tab,
+        }
+    }
+
+    /// Move every layer to the frame's staves.
+    fn settle(&mut self, frame: &SystemFrame, header_rise: f64) {
+        for barline in &mut self.barlines {
+            staves::stretch(barline, frame);
+        }
+        let staff_shift = frame.staff_shift();
+        let staff = [
+            &mut self.ledgers,
+            &mut self.primary_beams,
+            &mut self.secondary_beams,
+            &mut self.stems,
+            &mut self.ties,
+            &mut self.clefs,
+            &mut self.keys,
+            &mut self.meter,
+            &mut self.beat_glyphs,
+        ];
+        for item in staff.into_iter().flatten() {
+            item.shift(0.0, staff_shift);
+        }
+        for item in [&mut self.numbers, &mut self.pills, &mut self.tempos]
+            .into_iter()
+            .flatten()
+        {
+            item.shift(0.0, staff_shift + header_rise);
+        }
+        for item in [&mut self.masks, &mut self.frets].into_iter().flatten() {
+            item.shift(0.0, frame.tab_shift());
+        }
+        for item in &mut self.ghosts {
+            if let DrawItem::GhostRest {
+                origin, staff, tab, ..
+            } = item
+            {
+                origin.y += staff_shift;
+                staff.at.y += staff_shift;
+                tab.at.y += frame.tab_shift();
+            }
+        }
+    }
 }
 
 /// Add one bar to the layers and move the placement past it.
@@ -142,6 +259,9 @@ fn emit_bar(
         input.sections[bar_index].as_ref(),
         first_beat,
     );
+    layers
+        .headers
+        .extend(header.bounds().map(|bounds| (bar_index, bounds)));
     layers.numbers.extend(header.numbers);
     layers.pills.extend(header.pill);
     layers.tempos.extend(header.tempo);

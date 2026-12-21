@@ -94,7 +94,7 @@ fn emit_with(masters: &[MasterBar], bars: &[Bar], range: Range<usize>, left: f64
         prepared: &prepared,
         sections: &vec![None; bars.len()],
     };
-    emit_system(&input, range, left, width, 1.0).0
+    emit_system(&input, range, left, width, 1.0).items
 }
 
 fn emit(bars: &[Bar], left: f64) -> Vec<DrawItem> {

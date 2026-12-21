@@ -3,7 +3,8 @@
 use tabslinger_core::Address;
 
 use crate::draw_item::{Bounds, DrawItem, Point, TextRole};
-use crate::metrics::{T, TAB_STEP, TOP};
+use crate::frame::SystemFrame;
+use crate::metrics::TAB_STEP;
 use crate::score_layout::{CursorGeometry, ScoreLayout};
 
 /// The system holding bar `bar`.
@@ -15,14 +16,15 @@ pub(crate) fn system_of_bar(layout: &ScoreLayout, bar: usize) -> Option<usize> {
 }
 
 /// The box over both staves of the beat column at `x`.
-pub(crate) fn column_bounds(x: f64) -> Bounds {
+pub(crate) fn column_bounds(x: f64, frame: &SystemFrame) -> Bounds {
+    let top = frame.staff_top - 2.75;
     Bounds {
         at: Point {
             x: x - 1.875,
-            y: T - 2.75,
+            y: top,
         },
         width: 3.75,
-        height: 22.125,
+        height: frame.tab_bottom() + 1.0 - top,
     }
 }
 
@@ -39,7 +41,7 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
         .iter()
         .find(|column| column.bar == cursor.bar && column.beat == cursor.beat)?;
     let x = column.x;
-    let ys = TOP + (string as f64 - 1.0) * TAB_STEP;
+    let ys = system_layout.frame.tab_top + (string as f64 - 1.0) * TAB_STEP;
     let fret = system_layout.items.iter().find_map(|item| match item {
         DrawItem::Text {
             role: TextRole::Fret,
@@ -64,7 +66,7 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
     let fret_baseline = Point { x, y: ys + 0.575 };
     Some(CursorGeometry {
         system,
-        column: column_bounds(x),
+        column: column_bounds(x, &system_layout.frame),
         fret_box,
         fret,
         fret_baseline,

@@ -194,8 +194,8 @@ fn tie_item(x0: f64, x2: f64, y: f64, side: f64, address: Address) -> DrawItem {
     for k in (0..=12).rev() {
         outline.push(bezier(x0, y0, inner, x2, k as f64 / 12.0));
     }
-    DrawItem::Tie {
-        outline,
+    DrawItem::Polygon {
+        points: outline,
         address: Some(address),
     }
 }
@@ -265,9 +265,10 @@ mod tests {
         items
             .iter()
             .filter_map(|item| match item {
-                DrawItem::Tie { outline, address } => {
-                    Some((outline.as_slice(), (*address).expect("tie has an address")))
-                }
+                DrawItem::Polygon {
+                    points: outline,
+                    address,
+                } => Some((outline.as_slice(), (*address).expect("tie has an address"))),
                 _ => None,
             })
             .collect()
@@ -315,7 +316,7 @@ mod tests {
         let tie_index = system
             .items
             .iter()
-            .position(|item| matches!(item, DrawItem::Tie { .. }))
+            .position(|item| matches!(item, DrawItem::Polygon { .. }))
             .unwrap();
         assert!(last_stem < tie_index);
         assert!(tie_index < first_rect);

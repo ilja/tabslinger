@@ -5,10 +5,11 @@ use tabslinger_core::{Address, Song};
 use crate::DrawItem;
 use crate::beat_spacing::{BarSpacing, space_bar};
 use crate::draw_item::{Bounds, Point};
+use crate::frame::SystemFrame;
 use crate::marks::section_marks;
-use crate::metrics::BODY;
 use crate::notation::{PreparedBar, prepare_bar};
 use crate::prefix;
+use crate::stacking::MarkBox;
 use crate::system::{SystemInput, emit_system};
 use crate::system_breaks::{justify, split_systems};
 
@@ -80,9 +81,13 @@ pub struct SystemLayout {
     pub width: f64,
     /// True when a single bar is wider than the page allows.
     pub overfull: bool,
+    /// Where the staves sit in the row.
+    pub frame: SystemFrame,
     pub items: Vec<DrawItem>,
     /// Every column of voice 1 in bar/beat order, then nothing else.
     pub columns: Vec<BeatColumn>,
+    /// The room of the bar number line and of every mark.
+    pub marks: Vec<MarkBox>,
 }
 
 /// Cursor overlay geometry, row-local, for the system it is on.
@@ -152,7 +157,6 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
     for (index, range) in ranges.iter().enumerate() {
         let fit = justify(range.clone(), &spacings, &keys, content_width);
         let last = index + 1 == system_count;
-        let height = BODY + if last { 0.0 } else { options.system_gap };
         let input = SystemInput {
             masters: &song.bars,
             bars: &track.bars,
@@ -160,16 +164,18 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
             prepared: &prepared,
             sections: &sections,
         };
-        let (items, columns) =
-            emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
+        let ink = emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
+        let height = ink.frame.body + if last { 0.0 } else { options.system_gap };
         systems.push(SystemLayout {
             bars: range.clone(),
             y,
             height,
             width: fit.width,
             overfull: fit.overfull,
-            items,
-            columns,
+            frame: ink.frame,
+            items: ink.items,
+            columns: ink.columns,
+            marks: ink.marks,
         });
         y += height;
     }
@@ -693,7 +699,7 @@ mod tests {
                         assert!(!seen_pill, "ghost rests paint before pills");
                         ghosts.push(item);
                     }
-                    DrawItem::Tie { .. } => ties += 1,
+                    DrawItem::Polygon { .. } => ties += 1,
                     _ => {}
                 }
                 if let DrawItem::BarPill {

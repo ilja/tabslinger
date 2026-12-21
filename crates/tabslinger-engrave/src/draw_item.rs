@@ -26,8 +26,8 @@ pub enum PillTone {
     Long,
 }
 
-/// What a piece of text is. A fret and a section letter are anchored at the centre of their
-/// baseline, the others at the left end of it.
+/// What a piece of text is. A fret, a section letter and a label are anchored at the centre
+/// of their baseline, the others at the left end of it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextRole {
     Fret,
@@ -36,6 +36,12 @@ pub enum TextRole {
     SectionName,
     /// The "= 96" after a tempo mark's note glyph.
     Tempo,
+    /// A short bold sans letter: "H", "P", "T" or a picking finger.
+    Label,
+    /// Serif italic words: "sl.", "let ring", "N.H.".
+    Italic,
+    /// Serif bold italic words: "P.M.", the size of a bend.
+    BoldItalic,
 }
 
 /// What a line is. Its end points lie on its centre line. Staff, string and ledger lines are
@@ -47,6 +53,16 @@ pub enum LineRole {
     Staff,
     Ledger,
     Stem,
+}
+
+/// One piece of a stroked path, from where the piece before ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Segment {
+    Line(Point),
+    /// Control point, end.
+    Quad(Point, Point),
+    /// First and second control point, end.
+    Cubic(Point, Point, Point),
 }
 
 /// One paint operation. Items paint in list order, so a later item covers an earlier one.
@@ -86,10 +102,20 @@ pub enum DrawItem {
         corners: [Point; 4],
         address: Option<Address>,
     },
-    /// A tie in the notation staff: a closed polygon to fill, outer curve left to right then
-    /// inner curve right to left. Address: the tied (second) note.
-    Tie {
-        outline: Vec<Point>,
+    /// A filled polygon: a tie, a slur, an arrow head or a bracket. A tie's outline runs
+    /// along the outer curve left to right, then back along the inner one. Address: the note
+    /// the shape belongs to; a tie belongs to its second note.
+    Polygon {
+        points: Vec<Point>,
+        address: Option<Address>,
+    },
+    /// An open path, stroked with round caps and joins. `dash` is the length of a dash and of
+    /// the gap after it; None draws a solid line.
+    Stroke {
+        start: Point,
+        segments: Vec<Segment>,
+        thickness: f64,
+        dash: Option<(f64, f64)>,
         address: Option<Address>,
     },
     /// The time a short bar is missing: dashed boxes over both staves and a faint rest glyph
@@ -118,4 +144,46 @@ pub enum DrawItem {
         label: String,
         bar: usize,
     },
+}
+
+impl DrawItem {
+    /// Move everything the item paints.
+    pub(crate) fn shift(&mut self, dx: f64, dy: f64) {
+        let shift = |point: &mut Point| {
+            point.x += dx;
+            point.y += dy;
+        };
+        match self {
+            DrawItem::Glyph { origin, .. } => shift(origin),
+            DrawItem::Text { at, .. }
+            | DrawItem::Rect { at, .. }
+            | DrawItem::SectionBox { at, .. }
+            | DrawItem::BarPill { at, .. } => shift(at),
+            DrawItem::Line { from, to, .. } => {
+                shift(from);
+                shift(to);
+            }
+            DrawItem::Beam { corners, .. } => corners.iter_mut().for_each(shift),
+            DrawItem::Polygon { points, .. } => points.iter_mut().for_each(shift),
+            DrawItem::Stroke {
+                start, segments, ..
+            } => {
+                shift(start);
+                for segment in segments {
+                    match segment {
+                        Segment::Line(end) => shift(end),
+                        Segment::Quad(control, end) => [control, end].into_iter().for_each(shift),
+                        Segment::Cubic(first, second, end) => {
+                            [first, second, end].into_iter().for_each(shift);
+                        }
+                    }
+                }
+            }
+            DrawItem::GhostRest {
+                origin, staff, tab, ..
+            } => [origin, &mut staff.at, &mut tab.at]
+                .into_iter()
+                .for_each(shift),
+        }
+    }
 }

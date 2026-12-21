@@ -2,15 +2,19 @@
 
 use tabslinger_core::{Address, Bar, MasterBar};
 
-use crate::draw_item::{DrawItem, Point, TextRole};
+use crate::draw_item::{Bounds, DrawItem, Point, TextRole};
+use crate::ink::ink_of;
 use crate::marks::{self, SectionMark};
 use crate::metrics::{BAR_NUMBER_Y, BAR_OFFSET, NUMBER_SIZE};
 use crate::overlays;
+use crate::score_layout::PILL_HEIGHT;
 
 /// Room for a bar number that no pill follows.
 const NUMBER_ROOM: f64 = 3.0;
 /// Room between a pill and the mark after it.
 const MARK_GAP: f64 = 1.25;
+/// Top of the line; the pill and the section box have the same top.
+const BOX_TOP: f64 = -0.125;
 
 /// The bar number line of one bar, split by paint layer.
 pub(crate) struct BarHeader {
@@ -18,6 +22,26 @@ pub(crate) struct BarHeader {
     pub(crate) numbers: Vec<DrawItem>,
     pub(crate) pill: Option<DrawItem>,
     pub(crate) tempo: Vec<DrawItem>,
+}
+
+impl BarHeader {
+    /// The room the line takes, one box over all of its items.
+    pub(crate) fn bounds(&self) -> Option<Bounds> {
+        let boxes = ink_of(self.numbers.iter().chain(&self.pill).chain(&self.tempo));
+        let left = boxes.iter().map(|bounds| bounds.at.x).reduce(f64::min)?;
+        let right = boxes
+            .iter()
+            .map(|bounds| bounds.at.x + bounds.width)
+            .reduce(f64::max)?;
+        Some(Bounds {
+            at: Point {
+                x: left,
+                y: BOX_TOP,
+            },
+            width: right - left,
+            height: PILL_HEIGHT,
+        })
+    }
 }
 
 /// Lay out the line of bar `bar_index`, starting at the bar's left edge `x`. `first_beat` is

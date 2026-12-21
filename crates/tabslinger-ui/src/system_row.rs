@@ -1,7 +1,7 @@
 //! One system row: its geometry in a single canvas and its text leaves above it.
 
-use rune::El;
 use rune::tok::TextStyle;
+use rune::{Color, El};
 use rune_kit::Kit;
 use tabslinger_core::Address;
 use tabslinger_engrave::{
@@ -9,8 +9,8 @@ use tabslinger_engrave::{
 };
 
 use crate::score_marks::{
-    cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_section_box,
-    paint_selection, paint_tie, scaled_bounds,
+    StrokePen, cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_polygon,
+    paint_section_box, paint_selection, paint_stroke, scaled_bounds,
 };
 use crate::score_text::{HEADER_FONT, centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
@@ -19,6 +19,7 @@ const FRET_WEIGHT: f32 = 700.0;
 const NUMBER_WEIGHT: f32 = 500.0;
 const LETTER_WEIGHT: f32 = 700.0;
 const NAME_WEIGHT: f32 = 400.0;
+const LABEL_WEIGHT: f32 = 700.0;
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
 /// Key of the unpainted box over the cursor column that scrolling reveals.
 pub(crate) const CURSOR_KEY: &str = "score-cursor";
@@ -69,8 +70,24 @@ pub(crate) fn system_row(
             DrawItem::Beam { corners, .. } => {
                 shape = shape.fill(beam_points(*corners, points_per_space), kit.c.black);
             }
-            DrawItem::Tie { outline, .. } => {
-                shape = paint_tie(shape, outline, kit, points_per_space);
+            DrawItem::Polygon { points, address } => {
+                let color = ink_color(*address, cursor, kit);
+                shape = paint_polygon(shape, points, color, points_per_space);
+            }
+            DrawItem::Stroke {
+                start,
+                segments,
+                thickness,
+                dash,
+                address,
+            } => {
+                let color = ink_color(*address, cursor, kit);
+                let pen = StrokePen {
+                    thickness: *thickness,
+                    dash: *dash,
+                    color,
+                };
+                shape = paint_stroke(shape, *start, segments, pen, points_per_space);
             }
             DrawItem::GhostRest { staff, tab, .. } => {
                 shape = paint_ghost(shape, *staff, *tab, kit, points_per_space);
@@ -118,7 +135,6 @@ pub(crate) fn system_row(
     }
     row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
 
-    let ink = kit.c.black;
     let muted = kit.c.text_weak;
     for item in &system.items {
         match item {
@@ -128,11 +144,7 @@ pub(crate) fn system_row(
                 em,
                 address,
             } => {
-                let color = if paints_as_cursor(*address, cursor) {
-                    kit.c.bg_accent
-                } else {
-                    ink
-                };
+                let color = ink_color(*address, cursor, kit);
                 row = row.child(music_glyph(
                     *codepoint,
                     origin.x as f32 * points_per_space,
@@ -173,16 +185,33 @@ pub(crate) fn system_row(
                     TextRole::Tempo => TextStyle::new(size_pts, NAME_WEIGHT)
                         .family(HEADER_FONT)
                         .lh(size_pts * LINE_HEIGHT_FACTOR),
+                    TextRole::Label => TextStyle::new(size_pts, LABEL_WEIGHT)
+                        .family(kit.ty.ui.family)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR),
+                    TextRole::Italic => TextStyle::new(size_pts, NAME_WEIGHT)
+                        .family(HEADER_FONT)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR)
+                        .italic(),
+                    TextRole::BoldItalic => TextStyle::new(size_pts, LETTER_WEIGHT)
+                        .family(HEADER_FONT)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR)
+                        .italic(),
+                };
+                let color = match role {
+                    TextRole::BarNumber => muted,
+                    _ => ink_color(*address, cursor, kit),
                 };
                 let x = at.x as f32 * points_per_space;
                 let y = at.y as f32 * points_per_space;
                 let leaf = match role {
-                    TextRole::Fret => centred_text(value, x, y, style, scale, ink),
-                    TextRole::SectionLetter => centred_text(value, x, y, style, scale, ink),
-                    TextRole::BarNumber => placed_text(value, x, y, style, scale, muted),
-                    TextRole::SectionName | TextRole::Tempo => {
-                        placed_text(value, x, y, style, scale, ink)
+                    TextRole::Fret | TextRole::SectionLetter | TextRole::Label => {
+                        centred_text(value, x, y, style, scale, color)
                     }
+                    TextRole::BarNumber
+                    | TextRole::SectionName
+                    | TextRole::Tempo
+                    | TextRole::Italic
+                    | TextRole::BoldItalic => placed_text(value, x, y, style, scale, color),
                 };
                 row = row.child(leaf);
             }
@@ -193,7 +222,8 @@ pub(crate) fn system_row(
             | DrawItem::SectionBox { .. }
             | DrawItem::Rect { .. }
             | DrawItem::Beam { .. }
-            | DrawItem::Tie { .. } => {}
+            | DrawItem::Polygon { .. }
+            | DrawItem::Stroke { .. } => {}
         }
     }
     if let Some(geometry) = &cursor_geometry
@@ -228,6 +258,15 @@ fn cursor_target(geometry: &CursorGeometry, height: f32, points_per_space: f32) 
 
 fn paints_as_cursor(address: Option<Address>, cursor: Option<Address>) -> bool {
     address.is_some() && address == cursor
+}
+
+/// Ink, or the accent colour for what belongs to the cursor note.
+fn ink_color(address: Option<Address>, cursor: Option<Address>, kit: &Kit) -> Color {
+    if paints_as_cursor(address, cursor) {
+        kit.c.bg_accent
+    } else {
+        kit.c.black
+    }
 }
 
 /// The barlines' top and bottom y (sp).

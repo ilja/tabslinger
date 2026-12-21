@@ -4,6 +4,7 @@ use tabslinger_core::Address;
 
 use crate::bravura;
 use crate::draw_item::{DrawItem, LineRole, Point};
+use crate::frame::SystemFrame;
 use crate::metrics::{
     BAR_THICKNESS, BOTTOM, STAFF_BOTTOM, STRING_COUNT, STRING_THICKNESS, T, TOP, string_y,
 };
@@ -48,6 +49,19 @@ pub(crate) fn string_lines(left: f64, right: f64) -> Vec<DrawItem> {
             )
         })
         .collect()
+}
+
+/// Move the ends of a barline to the frame's staves.
+pub(crate) fn stretch(barline: &mut DrawItem, frame: &SystemFrame) {
+    if let DrawItem::Line { from, to, .. } = barline {
+        for end in [from, to] {
+            end.y += if end.y < TOP {
+                frame.staff_shift()
+            } else {
+                frame.tab_shift()
+            };
+        }
+    }
 }
 
 /// The one barline that joins the two staves at the left edge.

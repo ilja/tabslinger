@@ -3,7 +3,7 @@
 use tabslinger_core::Address;
 
 use crate::ScoreLayout;
-use crate::draw_item::{DrawItem, LineRole, PillTone, TextRole};
+use crate::draw_item::{DrawItem, LineRole, PillTone, Point, Segment, TextRole};
 
 /// The whole layout as text: one line per page, system and drawing item.
 pub fn dump_layout(layout: &ScoreLayout) -> String {
@@ -96,10 +96,45 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     value,
                     fmt_address(*address),
                 ),
-                DrawItem::Tie { outline, address } => {
-                    let mut parts = vec![format!("tie {}", outline.len())];
+                DrawItem::Polygon {
+                    points: outline,
+                    address,
+                } => {
+                    let mut parts = vec![format!("polygon {}", outline.len())];
                     for point in outline {
                         parts.push(format!("{} {}", fmt_len(point.x), fmt_len(point.y)));
+                    }
+                    parts.push(fmt_address(*address));
+                    parts.join(" ")
+                }
+                DrawItem::Stroke {
+                    start,
+                    segments,
+                    thickness,
+                    dash,
+                    address,
+                } => {
+                    let mut parts = vec![format!(
+                        "stroke {} {} {}",
+                        fmt_len(*thickness),
+                        dash.map_or("solid".to_string(), |(on, off)| {
+                            format!("dash {} {}", fmt_len(on), fmt_len(off))
+                        }),
+                        fmt_point(*start),
+                    )];
+                    for segment in segments {
+                        parts.push(match *segment {
+                            Segment::Line(end) => format!("line {}", fmt_point(end)),
+                            Segment::Quad(control, end) => {
+                                format!("quad {} {}", fmt_point(control), fmt_point(end))
+                            }
+                            Segment::Cubic(first, second, end) => format!(
+                                "cubic {} {} {}",
+                                fmt_point(first),
+                                fmt_point(second),
+                                fmt_point(end)
+                            ),
+                        });
                     }
                     parts.push(fmt_address(*address));
                     parts.join(" ")
@@ -184,6 +219,10 @@ fn fmt_code(codepoint: char) -> String {
     format!("U+{:04X}", codepoint as u32)
 }
 
+fn fmt_point(point: Point) -> String {
+    format!("{} {}", fmt_len(point.x), fmt_len(point.y))
+}
+
 fn fmt_address(address: Option<Address>) -> String {
     match address {
         None => "-".to_string(),
@@ -217,6 +256,9 @@ fn text_role(role: TextRole) -> &'static str {
         TextRole::SectionLetter => "SectionLetter",
         TextRole::SectionName => "SectionName",
         TextRole::Tempo => "Tempo",
+        TextRole::Label => "Label",
+        TextRole::Italic => "Italic",
+        TextRole::BoldItalic => "BoldItalic",
     }
 }
 
@@ -231,6 +273,7 @@ fn pill_tone(tone: PillTone) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::SystemFrame;
     use crate::{LayoutOptions, LineRole, Point, ScoreLayout, SystemLayout, TextRole};
     use tabslinger_core::Address;
 
@@ -245,6 +288,8 @@ mod tests {
                 width: 100.0,
                 overfull: false,
                 items,
+                frame: SystemFrame::PLAIN,
+                marks: Vec::new(),
                 columns,
             }],
         }
@@ -256,8 +301,8 @@ mod tests {
 
         let layout = overlay_layout(
             vec![
-                DrawItem::Tie {
-                    outline: vec![Point { x: 10.0, y: 12.0 }, Point { x: 15.0, y: 12.5 }],
+                DrawItem::Polygon {
+                    points: vec![Point { x: 10.0, y: 12.0 }, Point { x: 15.0, y: 12.5 }],
                     address: Some(address(0, 1, Some(3))),
                 },
                 DrawItem::GhostRest {
@@ -303,7 +348,7 @@ mod tests {
         let expected = "\
 page 142.500 4.000 10.000 1.000 4.000 26.000
 system 0 1 10.000 12.000 100.000 false
-tie 2 10.000 12.000 15.000 12.500 0/0/0/1/3
+polygon 2 10.000 12.000 15.000 12.500 0/0/0/1/3
 ghost U+E4E6 10.000 5.750 4.000 8.750 5.250 2.500 5.000 9.000 16.625 2.000 8.125 0
 pill Short 6.375 -0.125 13.425 \"\u{2212}1/8\" 0
 column 0 0 12.000
@@ -410,6 +455,8 @@ column 0 1 20.500
                         address: Some(address(0, 0, Some(6))),
                     },
                 ],
+                frame: SystemFrame::PLAIN,
+                marks: Vec::new(),
                 columns: Vec::new(),
             }],
         };
@@ -438,6 +485,8 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
                 width: 200.0,
                 overfull: true,
                 items: Vec::new(),
+                frame: SystemFrame::PLAIN,
+                marks: Vec::new(),
                 columns: Vec::new(),
             }],
         };
@@ -491,6 +540,8 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
                         address: Some(address(1, 3, Some(2))),
                     },
                 ],
+                frame: SystemFrame::PLAIN,
+                marks: Vec::new(),
                 columns: Vec::new(),
             }],
         };

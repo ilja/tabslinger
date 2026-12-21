@@ -8,8 +8,11 @@ mod beat_spacing;
 mod bravura;
 mod cursor;
 mod draw_item;
+mod frame;
 mod fret_text;
+mod glyph_boxes;
 mod hit;
+mod ink;
 mod layout_dump;
 mod marks;
 mod metrics;
@@ -18,17 +21,23 @@ mod note_layout;
 mod overlays;
 mod prefix;
 mod score_layout;
+mod stacking;
+#[cfg(test)]
+mod stacking_tests;
 mod staves;
 mod system;
 mod system_breaks;
 #[cfg(test)]
 mod test_song;
+mod text_width;
 mod ties;
 
-pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, TextRole};
+pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, Segment, TextRole};
+pub use frame::SystemFrame;
 pub use hit::{SystemHit, bar_spans, clamp_to_system, hit_test_system, selection_bounds};
 pub use layout_dump::dump_layout;
 pub use score_layout::{
     BeatColumn, CURSOR_COLUMN_RADIUS, CURSOR_FRET_RADIUS, CursorGeometry, GHOST_RADIUS,
     LayoutOptions, PILL_HEIGHT, ScoreLayout, SystemLayout, layout_score,
 };
+pub use stacking::{MarkBox, MarkClass};

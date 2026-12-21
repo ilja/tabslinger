@@ -201,7 +201,7 @@ fn page_shadow() -> Shadow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tabslinger_engrave::SystemLayout;
+    use tabslinger_engrave::{SystemFrame, SystemLayout};
 
     fn row(width: f64) -> SystemLayout {
         SystemLayout {
@@ -210,8 +210,14 @@ mod tests {
             height: 17.0,
             width,
             overfull: false,
+            frame: SystemFrame {
+                staff_top: 5.75,
+                tab_top: 17.25,
+                body: 25.75,
+            },
             items: Vec::new(),
             columns: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
