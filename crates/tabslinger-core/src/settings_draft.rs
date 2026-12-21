@@ -124,6 +124,8 @@ pub struct SongDraft {
     pub artist: String,
     /// Bar 1's values.
     pub opening: BarValues,
+    /// The track that the track values belong to, from 0.
+    pub track: usize,
     pub track_name: String,
     pub instrument: String,
     pub tuning: TuningDraft,
@@ -132,10 +134,11 @@ pub struct SongDraft {
 }
 
 impl SongDraft {
-    /// The settings of the song and its first track.
-    pub fn of(song: &Song) -> Self {
-        let track = &song.tracks[0];
+    /// The settings of the song and of the track at zero-based index `index`.
+    pub fn of(song: &Song, index: usize) -> Self {
+        let track = &song.tracks[index];
         Self {
+            track: index,
             title: song.title.clone(),
             subtitle: song.subtitle.clone(),
             artist: song.artist.clone(),
@@ -151,7 +154,7 @@ impl SongDraft {
     /// True when OK would retune a track of `song` that has notes, so the user chooses what
     /// the notes keep.
     pub fn asks_what_to_keep(&self, before: &Self, song: &Song) -> bool {
-        let has_notes = song.tracks[0]
+        let has_notes = song.tracks[self.track]
             .bars
             .iter()
             .flat_map(|bar| &bar.voices)
@@ -185,7 +188,7 @@ impl SongDraft {
 
     fn track_command(&self, before: &Self) -> Result<Option<Command>, InvalidEntry> {
         let track = SetTrack {
-            track: 1,
+            track: u32::try_from(self.track).expect("track index fits u32") + 1,
             name: new_text(&self.track_name, &before.track_name),
             instrument: new_text(&self.instrument, &before.instrument),
             tuning: changed(self.tuning.parse(), before.tuning.parse())?,
@@ -288,7 +291,7 @@ mod tests {
 
     #[test]
     fn an_untouched_draft_needs_no_command() {
-        let before = SongDraft::of(&sample_song());
+        let before = SongDraft::of(&sample_song(), 0);
         assert_eq!(before.commands(&before), Ok(Vec::new()));
         let bar = BarDraft::of(&sample_song(), 2);
         assert_eq!(bar.commands(&bar, 3), Ok(Vec::new()));
@@ -296,7 +299,7 @@ mod tests {
 
     #[test]
     fn retyping_the_same_values_needs_no_command() {
-        let before = SongDraft::of(&sample_song());
+        let before = SongDraft::of(&sample_song(), 0);
         let mut draft = before.clone();
         draft.opening.tempo = " 096".into();
         draft.opening.meter = MeterDraft::Typed {
@@ -312,7 +315,7 @@ mod tests {
 
     #[test]
     fn each_changed_setting_makes_its_command_with_only_the_changed_fields() {
-        let before = SongDraft::of(&sample_song());
+        let before = SongDraft::of(&sample_song(), 0);
         let mut draft = before.clone();
         let key = Key::new(-1, Mode::Minor).unwrap();
         draft.artist = "Me".into();
@@ -367,7 +370,7 @@ mod tests {
 
     #[test]
     fn entries_that_are_no_value_are_refused() {
-        let before = SongDraft::of(&sample_song());
+        let before = SongDraft::of(&sample_song(), 0);
         let refused = |change: fn(&mut SongDraft)| {
             let mut draft = before.clone();
             change(&mut draft);
@@ -392,6 +395,34 @@ mod tests {
         assert_eq!(
             refused(|d| d.tuning = typed_strings(["E2", "H2", "D3", "G3", "B3", "E4"])),
             InvalidEntry::Note { string: 5 }
+        );
+    }
+
+    #[test]
+    fn the_draft_of_a_later_track_reads_and_changes_that_track() {
+        let mut song = sample_song();
+        let mut bass = song.tracks[0].clone();
+        bass.name = "Bass".into();
+        bass.capo = 2;
+        song.tracks.push(bass);
+        let before = SongDraft::of(&song, 1);
+        assert_eq!(
+            (before.track_name.as_str(), before.capo.as_str()),
+            ("Bass", "2")
+        );
+        let mut draft = before.clone();
+        draft.tuning = typed_strings(["D2", "A2", "D3", "G3", "B3", "E4"]);
+        assert!(draft.asks_what_to_keep(&before, &song));
+        assert_eq!(
+            draft.commands(&before).unwrap(),
+            [Command::SetTrack(SetTrack {
+                track: 2,
+                name: None,
+                instrument: None,
+                tuning: tuning_preset("drop_d"),
+                capo: None,
+                keep: KeepOnRetune::default(),
+            })]
         );
     }
 

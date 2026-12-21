@@ -1,0 +1,368 @@
+//! The actions that are always listed, one line each.
+
+use std::borrow::Cow;
+
+use rune::Tx;
+use tabslinger_core::{Attack, EditorKey, LensKind, Pending, Toggle};
+
+use super::{Action, Group, Rule, Run};
+use crate::app_state::AppState;
+
+const fn action(
+    id: &'static str,
+    label: &'static str,
+    group: Group,
+    keys: &'static str,
+    run: Run,
+) -> Action {
+    Action {
+        id: Cow::Borrowed(id),
+        label: Cow::Borrowed(label),
+        group,
+        keys,
+        accelerator: None,
+        rule: Rule::Always,
+        run,
+    }
+}
+
+const fn call(
+    id: &'static str,
+    label: &'static str,
+    group: Group,
+    keys: &'static str,
+    run: fn(&mut AppState, &mut Tx),
+) -> Action {
+    action(id, label, group, keys, Run::Call(run))
+}
+
+const fn key(
+    id: &'static str,
+    label: &'static str,
+    group: Group,
+    keys: &'static str,
+    key: EditorKey,
+) -> Action {
+    action(id, label, group, keys, Run::Key(key))
+}
+
+const fn shortcut(mut action: Action, accelerator: &'static str) -> Action {
+    action.accelerator = Some(accelerator);
+    action
+}
+
+const fn when(mut action: Action, rule: Rule) -> Action {
+    action.rule = rule;
+    action
+}
+
+const fn toggle(label: &'static str, group: Group, keys: &'static str, toggle: Toggle) -> Action {
+    when(
+        key(label, label, group, keys, EditorKey::Toggle(toggle)),
+        Rule::Technique,
+    )
+}
+
+const fn lens(label: &'static str, group: Group, keys: &'static str, lens: LensKind) -> Action {
+    when(
+        key(label, label, group, keys, EditorKey::Lens(lens)),
+        Rule::Technique,
+    )
+}
+
+const fn length(
+    id: &'static str,
+    label: &'static str,
+    keys: &'static str,
+    accelerator: &'static str,
+    number: u8,
+) -> Action {
+    shortcut(
+        key(
+            id,
+            label,
+            Group::Length,
+            keys,
+            EditorKey::NoteLength(number),
+        ),
+        accelerator,
+    )
+}
+
+const fn voice(
+    id: &'static str,
+    label: &'static str,
+    keys: &'static str,
+    accelerator: &'static str,
+    number: u8,
+) -> Action {
+    when(
+        shortcut(
+            key(id, label, Group::Voice, keys, EditorKey::Voice(number)),
+            accelerator,
+        ),
+        Rule::VoicesOn,
+    )
+}
+
+pub const ACTIONS: &[Action] = &[
+    shortcut(
+        call("file-new", "New", Group::File, "⌘N", |s, tx| {
+            s.request(Pending::NewSong, tx);
+        }),
+        "mod+n",
+    ),
+    shortcut(
+        call("file-open", "Open…", Group::File, "⌘O", |s, tx| {
+            s.request(Pending::Browse, tx);
+        }),
+        "mod+o",
+    ),
+    shortcut(
+        call("file-save", "Save", Group::File, "⌘S", AppState::save),
+        "mod+s",
+    ),
+    shortcut(
+        call(
+            "file-save-as",
+            "Save As…",
+            Group::File,
+            "⇧⌘S",
+            AppState::save_as,
+        ),
+        "mod+shift+s",
+    ),
+    key("undo", "Undo", Group::History, "⌘Z", EditorKey::Undo),
+    key("redo", "Redo", Group::History, "⇧⌘Z", EditorKey::Redo),
+    key(
+        "select-all",
+        "Select all",
+        Group::History,
+        "⌘A",
+        EditorKey::SelectAll,
+    ),
+    key("delete", "Delete note", Group::Edit, "⌫", EditorKey::Delete),
+    key(
+        "pad",
+        "Pad bar with rests",
+        Group::Edit,
+        "Space",
+        EditorKey::Pad,
+    ),
+    call(
+        "allow-agent-edits",
+        "Allow Agent Edits",
+        Group::Edit,
+        "",
+        |s, _| s.toggle_agent_edits(),
+    ),
+    shortcut(
+        call("settings", "Settings…", Group::Edit, "⌘,", |s, _| {
+            s.settings_dialog.show();
+        }),
+        "mod+,",
+    ),
+    shortcut(
+        call(
+            "song-settings",
+            "Song Settings…",
+            Group::Song,
+            "⇧⌘,",
+            |s, _| {
+                s.show_song_settings();
+            },
+        ),
+        "mod+shift+,",
+    ),
+    call(
+        "bar-settings",
+        "Bar Settings…",
+        Group::Song,
+        "",
+        |s, _| {
+            s.show_bar_settings();
+        },
+    ),
+    when(
+        call(
+            "add-track",
+            "Add Track",
+            Group::Track,
+            "",
+            AppState::add_track,
+        ),
+        Rule::RoomForTrack,
+    ),
+    call(
+        "rename-track",
+        "Rename Track…",
+        Group::Track,
+        "",
+        |s, tx| {
+            s.rename_track(s.open.session().cursor().track, tx);
+        },
+    ),
+    when(
+        call("track-up", "Move Track Up", Group::Track, "", |s, tx| {
+            s.move_track(s.open.session().cursor().track, false, tx);
+        }),
+        Rule::TrackAbove,
+    ),
+    when(
+        call(
+            "track-down",
+            "Move Track Down",
+            Group::Track,
+            "",
+            |s, tx| {
+                s.move_track(s.open.session().cursor().track, true, tx);
+            },
+        ),
+        Rule::TrackBelow,
+    ),
+    when(
+        call("delete-track", "Delete Track", Group::Track, "", |s, tx| {
+            s.delete_track(s.open.session().cursor().track, tx);
+        }),
+        Rule::SeveralTracks,
+    ),
+    when(
+        shortcut(
+            key(
+                "previous-track",
+                "Previous Track",
+                Group::Track,
+                "⇧⌘↑",
+                EditorKey::PreviousTrack,
+            ),
+            "mod+shift+up",
+        ),
+        Rule::TrackAbove,
+    ),
+    when(
+        shortcut(
+            key(
+                "next-track",
+                "Next Track",
+                Group::Track,
+                "⇧⌘↓",
+                EditorKey::NextTrack,
+            ),
+            "mod+shift+down",
+        ),
+        Rule::TrackBelow,
+    ),
+    call(
+        "choose-track",
+        "Choose Track…",
+        Group::Track,
+        "",
+        |s, _| {
+            s.show_tracks();
+        },
+    ),
+    call(
+        "track-settings",
+        "Track Settings…",
+        Group::Track,
+        "",
+        |s, _| {
+            s.show_track_settings();
+        },
+    ),
+    call(
+        "enable-voices",
+        "Enable Multiple Voices",
+        Group::Track,
+        "",
+        AppState::toggle_voices,
+    ),
+    length("length-1", "Whole note", "⌃1", "ctrl+1", 1),
+    length("length-2", "Half note", "⌃2", "ctrl+2", 2),
+    length("length-3", "Quarter note", "⌃3", "ctrl+3", 3),
+    length("length-4", "Eighth note", "⌃4", "ctrl+4", 4),
+    length("length-5", "16th note", "⌃5", "ctrl+5", 5),
+    length("length-6", "32nd note", "⌃6", "ctrl+6", 6),
+    length("length-7", "64th note", "⌃7", "ctrl+7", 7),
+    length("length-8", "128th note", "⌃8", "ctrl+8", 8),
+    key("dot", "Dot", Group::Rhythm, ".", EditorKey::Dot),
+    key("tie", "Tie", Group::Rhythm, "T", EditorKey::Tie),
+    key("rest", "Rest", Group::Rhythm, "R", EditorKey::Rest),
+    when(
+        key(
+            "tuplet",
+            "Tuplet…",
+            Group::Rhythm,
+            "/",
+            EditorKey::Lens(LensKind::Tuplet),
+        ),
+        Rule::OnBeat,
+    ),
+    when(
+        key("halve", "Halve", Group::Rhythm, "[", EditorKey::Halve),
+        Rule::Halve,
+    ),
+    when(
+        key("double", "Double", Group::Rhythm, "]", EditorKey::Double),
+        Rule::Double,
+    ),
+    toggle("Hammer / pull", Group::LeftHand, "H", Toggle::HammerPull),
+    lens("Slide…", Group::LeftHand, "S", LensKind::Slide),
+    lens("Bend…", Group::LeftHand, "B", LensKind::Bend),
+    toggle("Vibrato", Group::LeftHand, "V", Toggle::Vibrato),
+    toggle("Trill", Group::LeftHand, "⇧T", Toggle::Trill),
+    lens("Grace…", Group::LeftHand, "G", LensKind::Grace),
+    lens("Harmonic…", Group::LeftHand, "N", LensKind::Harmonic),
+    toggle("Tap", Group::LeftHand, "A", Toggle::Attack(Attack::Tap)),
+    toggle("Palm mute", Group::RightHand, "P", Toggle::PalmMute),
+    toggle("Let ring", Group::RightHand, "L", Toggle::LetRing),
+    toggle("Dead note", Group::RightHand, "X", Toggle::Dead),
+    toggle("Ghost note", Group::RightHand, "O", Toggle::Ghost),
+    toggle("Slap", Group::RightHand, "K", Toggle::Attack(Attack::Slap)),
+    toggle("Pop", Group::RightHand, "⇧K", Toggle::Attack(Attack::Pop)),
+    toggle("Strum", Group::RightHand, "U", Toggle::Strum),
+    lens("Rasgueado", Group::RightHand, "⇧U", LensKind::Rasgueado),
+    toggle("Accent", Group::RightHand, ">", Toggle::Accent),
+    toggle("Staccato", Group::RightHand, "'", Toggle::Staccato),
+    toggle(
+        "Tremolo pick",
+        Group::RightHand,
+        "⇧R",
+        Toggle::TremoloPicking,
+    ),
+    lens("Whammy…", Group::RightHand, "W", LensKind::Whammy),
+    lens("Left 1 2 3 4", Group::Fingering, "F", LensKind::LeftFinger),
+    lens(
+        "Right p i m a",
+        Group::Fingering,
+        "⇧F",
+        LensKind::RightFinger,
+    ),
+    lens("Dynamic…", Group::Marks, "D", LensKind::Dynamic),
+    toggle("Hairpin", Group::Marks, "<", Toggle::Hairpin),
+    toggle("Fermata", Group::Marks, "M", Toggle::Fermata),
+    lens("Chord name…", Group::Marks, "", LensKind::ChordName),
+    lens("Text…", Group::Marks, "", LensKind::Text),
+    voice("voice-1", "Voice 1", "⌃⌥1", "ctrl+alt+1", 1),
+    voice("voice-2", "Voice 2", "⌃⌥2", "ctrl+alt+2", 2),
+    voice("voice-3", "Voice 3", "⌃⌥3", "ctrl+alt+3", 3),
+    voice("voice-4", "Voice 4", "⌃⌥4", "ctrl+alt+4", 4),
+    shortcut(
+        call("zoom-in", "Zoom In", Group::View, "⌘+", |s, _| {
+            s.zoom_in()
+        }),
+        "mod+=",
+    ),
+    shortcut(
+        call("zoom-out", "Zoom Out", Group::View, "⌘−", |s, _| {
+            s.zoom_out()
+        }),
+        "mod+-",
+    ),
+    shortcut(
+        call("zoom-reset", "Actual Size", Group::View, "⌘0", |s, _| {
+            s.zoom_reset()
+        }),
+        "mod+0",
+    ),
+];

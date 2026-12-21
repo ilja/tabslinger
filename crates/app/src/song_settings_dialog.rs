@@ -34,7 +34,12 @@ impl SongDialogs {
 #[derive(Debug)]
 enum Opened {
     Song(Box<SongDraft>),
-    Bar { draft: BarDraft, bar: u32 },
+    /// The current track's part of the song settings.
+    Track(Box<SongDraft>),
+    Bar {
+        draft: BarDraft,
+        bar: u32,
+    },
 }
 
 /// The entries of the open dialog. Bar Settings uses the bar values and the section.
@@ -109,8 +114,10 @@ impl Form {
         )
     }
 
-    fn song_draft(&self) -> SongDraft {
+    /// The entries as a draft for the track of `before`.
+    fn song_draft(&self, before: &SongDraft) -> SongDraft {
         SongDraft {
+            track: before.track,
             title: self.title.text.clone(),
             subtitle: self.subtitle.text.clone(),
             artist: self.artist.text.clone(),
@@ -134,7 +141,10 @@ impl Form {
     fn commands(&self) -> Result<(&'static str, Vec<Command>), InvalidEntry> {
         match &self.opened {
             Some((_, Opened::Song(before))) => {
-                Ok(("Song settings", self.song_draft().commands(before)?))
+                Ok(("Song settings", self.song_draft(before).commands(before)?))
+            }
+            Some((_, Opened::Track(before))) => {
+                Ok(("Track settings", self.song_draft(before).commands(before)?))
             }
             Some((_, Opened::Bar { draft, bar })) => {
                 Ok(("Bar settings", self.bar_draft().commands(draft, *bar)?))
@@ -147,11 +157,22 @@ impl Form {
 impl AppState {
     /// Open Song Settings, unless another dialog has the window.
     pub fn show_song_settings(&mut self) {
-        if self.dialog_open() {
+        self.show_settings_form(Opened::Song);
+    }
+
+    /// Open the settings of the current track.
+    pub fn show_track_settings(&mut self) {
+        self.show_settings_form(Opened::Track);
+    }
+
+    fn show_settings_form(&mut self, opened: fn(Box<SongDraft>) -> Opened) {
+        if self.has_dialog() {
             return;
         }
-        let draft = SongDraft::of(self.open.document().song());
-        let track = &self.open.document().song().tracks[0];
+        let index = self.open.session().cursor().track;
+        let song = self.open.document().song();
+        let draft = SongDraft::of(song, index);
+        let track = &song.tracks[index];
         let mut form = Form {
             title: TextEdit::new(&draft.title),
             subtitle: TextEdit::new(&draft.subtitle),
@@ -164,13 +185,13 @@ impl AppState {
         };
         form.set_bar_values(&draft.opening);
         form.set_strings(track.tuning.open_midi);
-        form.opened = Some((self.open.id(), Opened::Song(Box::new(draft))));
+        form.opened = Some((self.open.id(), opened(Box::new(draft))));
         self.song_dialogs.form = form;
     }
 
     /// Open Bar Settings for the cursor's bar.
     pub fn show_bar_settings(&mut self) {
-        if self.dialog_open() {
+        if self.has_dialog() {
             return;
         }
         let index = self.open.session().cursor().bar;
@@ -183,10 +204,6 @@ impl AppState {
         form.set_bar_values(&draft.values);
         form.opened = Some((self.open.id(), Opened::Bar { draft, bar }));
         self.song_dialogs.form = form;
-    }
-
-    fn dialog_open(&self) -> bool {
-        self.song_dialogs.is_open() || self.settings_dialog.open || self.files.blocks_keys()
     }
 
     fn close_song_dialog(&mut self) {

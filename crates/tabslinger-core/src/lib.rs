@@ -83,7 +83,7 @@ pub use read_model::{
     SectionStart, TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view,
     beat_text, outline, validate,
 };
-pub use readout::{CursorReadout, cursor_readout, song_summary};
+pub use readout::{CursorReadout, cursor_readout, song_summary, tuning_name};
 #[cfg(test)]
 pub(crate) use sample_song::plain_sample_song;
 pub use sample_song::{long_sample_song, new_document_song, sample_song};

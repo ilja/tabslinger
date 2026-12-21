@@ -1,11 +1,13 @@
-//! How the two dialogs look.
+//! How the dialogs look.
 
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, Dialog, Field, Kit, SegmentedControl, Select, SelectAppearance,
     SelectOption, SelectState, TextInput,
 };
-use tabslinger_core::{KeepOnRetune, Key, Mode, TUNING_PRESETS, TimeSignature, note_midi};
+use tabslinger_core::{
+    KeepOnRetune, Key, Mode, SongDraft, TUNING_PRESETS, TimeSignature, note_midi,
+};
 use tabslinger_ui::{SPACE_8, SPACE_12, SPACE_16};
 
 use super::{Form, Opened};
@@ -43,6 +45,7 @@ pub fn song_dialog_view(state: &AppState, layer: &mut Vec<El>) {
     let kit = state.appearance.kit();
     match &state.song_dialogs.form.opened {
         Some((_, Opened::Song(_))) => song_dialog(state, kit, layer),
+        Some((_, Opened::Track(before))) => track_dialog(state, kit, before, layer),
         Some((_, Opened::Bar { bar, .. })) => bar_dialog(state, kit, *bar, layer),
         None => {}
     }
@@ -77,22 +80,50 @@ fn song_dialog(state: &AppState, kit: &Kit, layer: &mut Vec<El>) {
         ))
         .child(labelled(kit, "Key", key_select(form, kit, &mut menus)))
         .child(meter_entry(form, kit, &mut menus));
+    let track = track_column(state, kit, &mut menus, false);
+    let body = row()
+        .w_full()
+        .gap(SPACE_16)
+        .items_start()
+        .child(song)
+        .child(track);
+    mount(kit, "Song Settings", SONG_WIDTH, body, form, layer);
+    // The open list draws above the dialog.
+    layer.append(&mut menus);
+}
+
+fn track_dialog(state: &AppState, kit: &Kit, before: &SongDraft, layer: &mut Vec<El>) {
+    let mut menus = Vec::new();
+    let body = row()
+        .w_full()
+        .child(track_column(state, kit, &mut menus, true));
+    let title = format!("Track Settings — Track {}", before.track + 1);
+    mount(
+        kit,
+        &title,
+        BAR_WIDTH,
+        body,
+        &state.song_dialogs.form,
+        layer,
+    );
+    layer.append(&mut menus);
+}
+
+/// The track's part; `focus_name` puts the keys on its first field.
+fn track_column(state: &AppState, kit: &Kit, menus: &mut Vec<El>, focus_name: bool) -> El {
+    let form = &state.song_dialogs.form;
+    let mut name = input("Track name", &form.track_name, |f| &mut f.track_name);
+    if focus_name {
+        name = name.autofocus();
+    }
     let mut track = column()
-        .child(entry(
-            kit,
-            "Track name",
-            input("Track name", &form.track_name, |f| &mut f.track_name),
-        ))
+        .child(entry(kit, "Track name", name))
         .child(entry(
             kit,
             "Instrument",
             input("Instrument", &form.instrument, |f| &mut f.instrument),
         ))
-        .child(labelled(
-            kit,
-            "Tuning",
-            tuning_select(form, kit, &mut menus),
-        ));
+        .child(labelled(kit, "Tuning", tuning_select(form, kit, menus)));
     if form.preset.is_none() {
         track.push_child(string_entries(form, kit));
     }
@@ -104,15 +135,7 @@ fn song_dialog(state: &AppState, kit: &Kit, layer: &mut Vec<El>) {
     if asks_what_to_keep(state) {
         track.push_child(labelled(kit, "Notes", keep_control(form, kit)));
     }
-    let body = row()
-        .w_full()
-        .gap(SPACE_16)
-        .items_start()
-        .child(song)
-        .child(track);
-    mount(kit, "Song Settings", SONG_WIDTH, body, form, layer);
-    // The open list draws above the dialog.
-    layer.append(&mut menus);
+    track
 }
 
 fn bar_dialog(state: &AppState, kit: &Kit, bar: u32, layer: &mut Vec<El>) {
@@ -352,10 +375,10 @@ fn string_entries(form: &Form, kit: &Kit) -> El {
 
 fn asks_what_to_keep(state: &AppState) -> bool {
     let form = &state.song_dialogs.form;
-    let Some((_, Opened::Song(before))) = &form.opened else {
+    let Some((_, Opened::Song(before) | Opened::Track(before))) = &form.opened else {
         return false;
     };
-    form.song_draft()
+    form.song_draft(before)
         .asks_what_to_keep(before, state.open.document().song())
 }
 

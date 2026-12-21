@@ -107,7 +107,7 @@ pub fn song_summary(song: &Song, cursor: Cursor) -> String {
 }
 
 /// "Drop D tuning", or the open strings from the lowest up.
-fn tuning_name(tuning: Tuning) -> String {
+pub fn tuning_name(tuning: Tuning) -> String {
     if let Some(preset) = tuning.preset() {
         return format!("{} tuning", preset.label);
     }

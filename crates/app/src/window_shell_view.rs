@@ -1,16 +1,16 @@
 //! The window's root view: the frame around the score page, the agent-editing badge and the
 //! settings dialog.
 
-use rune::{Cx, El, Tx};
-use tabslinger_core::{LensTargets, song_summary};
+use rune::{Cx, El, ScrollPos, Tx};
+use tabslinger_core::song_summary;
 use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
 use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
-    LensStatus, PALETTE_WIDTH, Palette, StatusBar, ToolBar, TopBar, is_compact, status_bar,
-    technique_palette, tool_bar, top_bar,
+    LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, is_compact,
+    status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -19,13 +19,14 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // Controls never take focus from the editor keys on a pointer press.
     cx.keyboard_focus_only();
     state.appearance.observe_system_dark(cx.system_dark());
+    // Read before the strip, which frames the bars that show.
+    state.score_place.set(score_place(state, cx));
     let kit = state.appearance.kit();
     let chrome = state.appearance.chrome();
-    let readout = state.readout();
-    let targets = LensTargets::of(state.open.session());
+    let facts = state.facts();
+    let readout = &facts.readout;
     let palette = Palette {
-        readout: &readout,
-        targets: &targets,
+        facts: &facts,
         open: state.lens_kind(),
     };
     let song = state.open.document().song();
@@ -35,13 +36,13 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let top = TopBar {
         title: &name,
         tempo_bpm: song.bars[state.open.session().cursor().bar].tempo_bpm,
-        readout: &readout,
+        readout,
         zoom: state.settings.zoom,
         insets: cx.chrome_insets(),
         compact,
     };
     let tools = ToolBar {
-        readout: &readout,
+        facts: &facts,
         scale: cx.env().scale,
         compact,
     };
@@ -63,6 +64,15 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         // A press beside the lens, on nothing else that takes it, applies the draft.
         .on_background_press(|s: &mut AppState, _: &mut Tx| s.apply_lens_or_report())
         .child(top_bar(&top, kit, chrome))
+        .child(strip(
+            &Strip {
+                state,
+                width,
+                compact,
+            },
+            kit,
+            chrome,
+        ))
         .child(tool_bar(&tools, kit, chrome))
         .child(
             rune::row()
@@ -80,6 +90,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     settings_dialog_view(state, &mut layer);
     song_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);
+    track_picker(state, &mut layer);
     rune_kit::root(body, layer)
 }
 
@@ -91,19 +102,15 @@ fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
         width,
         zoom: state.settings.zoom.factor(),
     };
-    let mut area =
-        rune::el()
-            .w(0.0)
-            .grow(1.0)
-            .h_full()
-            .min_h(0.0)
-            .child(tabslinger_ui::score_view(
-                state,
-                cx,
-                frame,
-                |s| &s.score,
-                AppState::point,
-            ));
+    let score = tabslinger_ui::score_view(state, cx, frame, |s| &s.score, AppState::point)
+        // The strip frames the bars that show.
+        .on_scroll_offset_state(|s: &mut AppState, at: ScrollPos, tx: &mut Tx| {
+            if s.score_scroll == at.offset[1] {
+                tx.live_only();
+            }
+            s.score_scroll = at.offset[1];
+        });
+    let mut area = rune::el().w(0.0).grow(1.0).h_full().min_h(0.0).child(score);
     if state.badge_until.is_some() {
         area = area.child(
             tabslinger_ui::agent_badge(kit)
@@ -117,4 +124,16 @@ fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
         );
     }
     area
+}
+
+/// Where the last layout put the score's systems.
+fn score_place(state: &AppState, cx: &mut Cx<AppState>) -> Option<ScorePlace> {
+    let rows = cx.layout("score-systems")?;
+    let viewport = cx.layout("score-scroll")?;
+    let spaces: f64 = state.score.layout.systems.iter().map(|s| s.height).sum();
+    Some(ScorePlace {
+        rows_top: rows[1] - viewport[1],
+        points_per_space: rows[3] / spaces as f32,
+        viewport_height: viewport[3],
+    })
 }

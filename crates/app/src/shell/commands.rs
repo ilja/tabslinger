@@ -33,6 +33,11 @@ impl AppState {
             applied => applied,
         };
         self.report(pressed.err(), tx);
+        self.reveal_cursor(tx);
+    }
+
+    /// Scroll the score so that the cursor shows.
+    pub fn reveal_cursor(&self, tx: &mut Tx) {
         if let Some(target) = self.score.cursor_reveal_key() {
             tx.scroll_into_view_in("score-scroll", target);
         }

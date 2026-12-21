@@ -1,0 +1,134 @@
+//! Tracks and the Track menu, driven headlessly.
+
+use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+use crate::app_spec;
+use crate::app_state::AppState;
+use crate::shell::action;
+
+const FRAME: f64 = 1.0 / 60.0;
+
+fn runtime() -> Runtime<AppState> {
+    let spec = AppSpec {
+        init: AppState::blank,
+        ..app_spec()
+    };
+    let mut rt = App::new(spec).headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    rt
+}
+
+fn settle(rt: &mut Runtime<AppState>) {
+    for _ in 0..30 {
+        rt.frame(FRAME);
+    }
+}
+
+/// Run a menu action, as picking it in the menu bar does.
+fn pick(rt: &mut Runtime<AppState>, id: &'static str) {
+    rt.update(move |state, tx| state.run_action(&action(id).run, tx));
+    settle(rt);
+}
+
+fn key(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    settle(rt);
+}
+
+fn names(rt: &Runtime<AppState>) -> Vec<String> {
+    let song = rt.state.open.document().song();
+    song.tracks.iter().map(|track| track.name.clone()).collect()
+}
+
+fn current(rt: &Runtime<AppState>) -> usize {
+    rt.state.open.session().cursor().track
+}
+
+#[test]
+fn an_added_track_is_current_and_the_chords_walk_the_tracks() {
+    let mut rt = runtime();
+    pick(&mut rt, "add-track");
+    assert_eq!(names(&rt).len(), 2);
+    assert_eq!(current(&rt), 1);
+    let up = Mods::CMD.union(Mods::SHIFT);
+    key(&mut rt, Key::Up, up);
+    assert_eq!(current(&rt), 0);
+    key(&mut rt, Key::Down, up);
+    assert_eq!(current(&rt), 1);
+}
+
+#[test]
+fn moving_and_deleting_the_current_track_keeps_a_current_track_and_undo_restores_it() {
+    let mut rt = runtime();
+    pick(&mut rt, "add-track");
+    let added = names(&rt);
+    pick(&mut rt, "track-up");
+    assert_eq!(names(&rt), [added[1].clone(), added[0].clone()]);
+    assert_eq!(current(&rt), 0, "the cursor stays on the moved track");
+
+    pick(&mut rt, "delete-track");
+    assert_eq!(names(&rt), [added[0].clone()]);
+    assert_eq!(current(&rt), 0);
+    pick(&mut rt, "delete-track");
+    assert_eq!(names(&rt).len(), 1, "the last track stays");
+
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(names(&rt), [added[1].clone(), added[0].clone()]);
+}
+
+#[test]
+fn track_settings_edit_the_current_track() {
+    let mut rt = runtime();
+    pick(&mut rt, "add-track");
+    pick(&mut rt, "track-settings");
+    for character in ["B", "a", "s", "s"] {
+        key(&mut rt, Key::Text(character.into()), Mods::NONE);
+    }
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(names(&rt)[1], "Bass");
+    assert_eq!(
+        names(&rt)[0],
+        rt.state.open.document().song().tracks[0].name
+    );
+    assert!(!rt.state.has_dialog());
+}
+
+#[test]
+fn enabling_voices_from_the_menu_toggles_the_song() {
+    let mut rt = runtime();
+    pick(&mut rt, "enable-voices");
+    assert!(rt.state.open.document().song().voices_enabled);
+    assert!(rt.state.menu_state().voices_enabled);
+    pick(&mut rt, "enable-voices");
+    assert!(!rt.state.open.document().song().voices_enabled);
+}
+
+fn agent_write(rt: &mut Runtime<AppState>, track: u32) {
+    let arguments: Value = json!({
+        "document": "d1",
+        "expected_revision": rt.state.open.document().revision(),
+        "track": track,
+        "bar": 1,
+        "pos": "0",
+        "length": "1/4",
+        "notes": [{"string": 1, "fret": 3}]
+    });
+    let request = tabslinger_mcp::Request {
+        v: tabslinger_mcp::WIRE_VERSION,
+        tool: "write_beat".into(),
+        arguments: arguments.as_object().expect("an object").clone(),
+    };
+    let reply = rt.state.agent_call(request, 0.0);
+    assert!(!reply.is_error, "{}", reply.result);
+}
+
+#[test]
+fn an_agent_edit_flashes_the_bar_only_when_it_is_in_the_current_track() {
+    let mut rt = runtime();
+    pick(&mut rt, "add-track");
+    agent_write(&mut rt, 1);
+    assert!(rt.state.score.flash.is_empty());
+    agent_write(&mut rt, 2);
+    assert_eq!(rt.state.score.flash, vec![0]);
+}

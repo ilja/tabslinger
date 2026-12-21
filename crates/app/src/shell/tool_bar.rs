@@ -1,15 +1,15 @@
-//! The toolbar: note lengths and the rhythm commands. A click presses the key that the
-//! keyboard would.
+//! The toolbar: note lengths and the rhythm commands. A click runs the action that the key
+//! would.
 
 use rune::{Color, El, LineCap, Path, Shape, Tx};
 use rune_kit::Kit;
-use tabslinger_core::{CursorReadout, EditorKey, LensKind};
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_16, bar_button, disabled_unless, frame_text, glyph_box,
     key_cap, mono_text, section_label,
 };
 
 use crate::app_state::AppState;
+use crate::shell::actions::{Facts, action};
 
 const TOOL_BAR_HEIGHT: f32 = 52.0;
 const LABEL_GAP: f32 = 10.0;
@@ -25,42 +25,31 @@ const CHIP_GAP: f32 = 7.0;
 const CHIP_PADDING: (f32, f32) = (9.0, 7.0);
 const CHIP_MARGIN: f32 = 6.0;
 
-/// Name and Bravura note glyph of the lengths that `⌃1` to `⌃8` write.
-const LENGTHS: [(&str, char); 8] = [
-    ("Whole note", '\u{E1D2}'),
-    ("Half note", '\u{E1D3}'),
-    ("Quarter note", '\u{E1D5}'),
-    ("Eighth note", '\u{E1D7}'),
-    ("16th note", '\u{E1D9}'),
-    ("32nd note", '\u{E1DB}'),
-    ("64th note", '\u{E1DD}'),
-    ("128th note", '\u{E1DF}'),
+/// Bravura note glyph of the lengths that `⌃1` to `⌃8` write.
+const LENGTH_GLYPHS: [char; 8] = [
+    '\u{E1D2}', '\u{E1D3}', '\u{E1D5}', '\u{E1D7}', '\u{E1D9}', '\u{E1DB}', '\u{E1DD}', '\u{E1DF}',
 ];
 
 struct Chip {
-    key: &'static str,
-    label: &'static str,
-    cap: &'static str,
-    command: EditorKey,
+    id: &'static str,
     lit: bool,
-    enabled: bool,
     icon: El,
 }
 
 pub struct ToolBar<'a> {
-    pub readout: &'a CursorReadout,
+    pub facts: &'a Facts,
     pub scale: f32,
     pub compact: bool,
 }
 
 pub fn tool_bar(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {
-    let lengths = LENGTHS
+    let lengths = LENGTH_GLYPHS
         .into_iter()
         .zip(1..)
-        .map(|((name, glyph), number)| length_button(name, glyph, number, bar, kit, chrome));
+        .map(|(glyph, number)| length_button(glyph, number, bar, kit, chrome));
     let chips = chips(bar, kit, chrome)
         .into_iter()
-        .map(|chip| chip_button(chip, bar.compact, kit, chrome));
+        .map(|chip| chip_button(chip, bar, kit, chrome));
     let mut row = rune::row()
         .key("tool-bar")
         .h(TOOL_BAR_HEIGHT)
@@ -91,29 +80,23 @@ pub fn tool_bar(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {
     row.children(chips)
 }
 
-fn length_button(
-    name: &str,
-    glyph: char,
-    number: u8,
-    bar: &ToolBar,
-    kit: &Kit,
-    chrome: &ChromeColors,
-) -> El {
-    let current = bar.readout.length_key() == Some(number);
+fn length_button(glyph: char, number: u8, bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {
+    let id = format!("length-{number}");
+    let length = action(&id);
+    let current = bar.facts.readout.length_key() == Some(number);
     let hint_color = if current {
         kit.c.text_base
     } else {
         kit.c.text_muted
     };
-    let button = bar_button(&format!("length-{number}"), name, kit)
+    let button = bar_button(&id, &length.label, kit)
         .size(LENGTH_SIZE.0, LENGTH_SIZE.1)
         .items_end()
         .justify_center()
         .pb(LENGTH_BOTTOM)
         .checked(current)
-        .on_press(move |s: &mut AppState, tx: &mut Tx| {
-            s.press_key(EditorKey::NoteLength(number), tx)
-        })
+        .help(format!("{} ({})", length.label, length.keys))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| s.run_action(&length.run, tx))
         .child(
             rune::col()
                 .items_center()
@@ -125,7 +108,7 @@ fn length_button(
                     bar.scale,
                     kit.c.text_base,
                 ))
-                .child(mono_text(format!("⌃{number}"), 9.5, 400.0, hint_color)),
+                .child(mono_text(length.keys, 9.5, 400.0, hint_color)),
         );
     if current {
         button
@@ -137,84 +120,53 @@ fn length_button(
 }
 
 fn chips(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> [Chip; 6] {
-    let readout = bar.readout;
+    let readout = &bar.facts.readout;
     let ink = kit.c.text_base;
     let soft = chrome.kbd_text;
     [
         Chip {
-            key: "dot",
-            label: "Dot",
-            cap: ".",
-            command: EditorKey::Dot,
+            id: "dot",
             lit: readout.dotted(),
-            enabled: true,
             icon: rune::canvas(dot_icon(soft, ink)).size(14.0, 14.0),
         },
         Chip {
-            key: "tie",
-            label: "Tie",
-            cap: "T",
-            command: EditorKey::Tie,
+            id: "tie",
             lit: readout.tied(),
-            enabled: true,
             icon: rune::canvas(tie_icon(ink)).size(18.0, 14.0),
         },
         Chip {
-            key: "rest",
-            label: "Rest",
-            cap: "R",
-            command: EditorKey::Rest,
+            id: "rest",
             lit: readout.rest,
-            enabled: true,
             icon: glyph_box('\u{E4E5}', (9.0, 18.0), 20.0, 9.0, bar.scale, ink),
         },
         Chip {
-            key: "tuplet",
-            label: "Tuplet…",
-            cap: "/",
-            command: EditorKey::Lens(LensKind::Tuplet),
+            id: "tuplet",
             lit: readout.in_tuplet(),
-            enabled: readout.on_beat,
             icon: tuplet_icon(soft, bar.scale),
         },
         Chip {
-            key: "halve",
-            label: "Halve",
-            cap: "[",
-            command: EditorKey::Halve,
+            id: "halve",
             lit: false,
-            enabled: readout.can_halve(),
             icon: mono_text("÷2", 11.0, 400.0, soft),
         },
         Chip {
-            key: "double",
-            label: "Double",
-            cap: "]",
-            command: EditorKey::Double,
+            id: "double",
             lit: false,
-            enabled: readout.can_double(),
             icon: mono_text("×2", 11.0, 400.0, soft),
         },
     ]
 }
 
 /// In a compact window a chip shows its icon and key; its name moves to the tooltip.
-fn chip_button(chip: Chip, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
-    let Chip {
-        key,
-        label,
-        cap,
-        command,
-        lit,
-        enabled,
-        icon,
-    } = chip;
+fn chip_button(chip: Chip, bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {
+    let Chip { id, lit, icon } = chip;
+    let entry = action(id);
     let (fill, border) = if lit {
         (chrome.selected_fill, chrome.selected_ring)
     } else {
         (chrome.control_fill, chrome.control_border)
     };
-    let button = bar_button(key, label, kit)
+    let button = bar_button(id, &entry.label, kit)
         .h(CHIP_HEIGHT)
         .items_center()
         .gap(CHIP_GAP)
@@ -225,16 +177,21 @@ fn chip_button(chip: Chip, compact: bool, kit: &Kit, chrome: &ChromeColors) -> E
         .border(1.0, border)
         .hover_border(chrome.strong_border)
         .checked(lit)
-        .on_press(move |s: &mut AppState, tx: &mut Tx| s.press_key(command, tx))
+        .on_press(move |s: &mut AppState, tx: &mut Tx| s.run_action(&entry.run, tx))
         .child(icon);
-    let button = if compact {
-        button.help(label)
+    let button = if bar.compact {
+        button.help(format!("{} ({})", entry.label, entry.keys))
     } else {
-        button.child(frame_text(label, 12.5, 500.0, kit.c.text_base))
+        button.child(frame_text(
+            entry.label.to_string(),
+            12.5,
+            500.0,
+            kit.c.text_base,
+        ))
     };
     disabled_unless(
-        button.child(key_cap(cap, KeyCapColors::of(chrome))),
-        enabled,
+        button.child(key_cap(entry.keys, KeyCapColors::of(chrome))),
+        entry.blocked(bar.facts).is_none(),
     )
 }
 

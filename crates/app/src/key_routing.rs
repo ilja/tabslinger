@@ -1,15 +1,19 @@
 //! Routing window key events to the editing session.
 
-use rune::{KeyEvent, Tx};
+use rune::{Key, KeyEvent, Tx};
 use tabslinger_core::EditorKey;
 
 use crate::app_state::AppState;
+use crate::shell::Popup;
 
 /// `AppSpec::on_key`: editor keys are consumed, even when they do nothing, except while a
 /// text field has focus, and Escape without a selection.
 pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     // A dialog or a text field takes the keys, not the song. The Edit menu's Undo and Redo
     // arrive here as keys too.
+    if popup_takes(state, event, tx) {
+        return true;
+    }
     if state.has_dialog() {
         return false;
     }
@@ -33,10 +37,26 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// Escape closes a popup. Undo and redo reach the song under the track picker, to take a track
+/// change back.
+fn popup_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.popup.is_some() && event.key == Key::Escape {
+        state.close_popup();
+        return true;
+    }
+    let picker = state.popup == Some(Popup::Tracks { renaming: None });
+    let key = tabslinger_ui::editor_key(event);
+    let Some(key @ (EditorKey::Undo | EditorKey::Redo)) = key.filter(|_| picker) else {
+        return false;
+    };
+    state.press_key(key, tx);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{App, AppSpec, El, Env, Key, KeyEvent, Mods, TextEdit};
+    use rune::{App, AppSpec, El, Env, Mods, TextEdit};
     use rune_kit::{Kit, TextInput};
     use tabslinger_core::EditorKey;
 

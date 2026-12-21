@@ -3,15 +3,14 @@
 
 use rune::{El, ScrollSpec, Tx};
 use rune_kit::Kit;
-use tabslinger_core::{
-    Attack, CursorReadout, EditorKey, LensKind, LensTargets, Toggle, technique_status,
-};
+use tabslinger_core::{CursorReadout, EditorKey, LensKind, technique_status};
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_12, bar_button, disabled_unless,
     frame_text, key_cap, section_label,
 };
 
 use crate::app_state::AppState;
+use crate::shell::actions::{Action, Facts, Group, Run, in_group};
 
 pub const PALETTE_WIDTH: f32 = 256.0;
 const TOP_PADDING: f32 = 11.0;
@@ -26,85 +25,17 @@ const TILE_RADIUS: f32 = 5.0;
 const SWATCH: f32 = 9.0;
 const SWATCH_RADIUS: f32 = 2.0;
 
-/// One tile of the palette: a click presses `command`, as the key in `cap` does.
-struct Tile {
-    label: &'static str,
-    /// The key's name; empty for a technique with no key.
-    cap: &'static str,
-    command: EditorKey,
-}
-
-const fn toggle(label: &'static str, cap: &'static str, toggle: Toggle) -> Tile {
-    Tile {
-        label,
-        cap,
-        command: EditorKey::Toggle(toggle),
-    }
-}
-
-const fn lens(label: &'static str, cap: &'static str, lens: LensKind) -> Tile {
-    Tile {
-        label,
-        cap,
-        command: EditorKey::Lens(lens),
-    }
-}
-
-/// The palette's content, one entry a line.
-const GROUPS: &[(&str, &[Tile])] = &[
-    (
-        "Left hand",
-        &[
-            toggle("Hammer / pull", "H", Toggle::HammerPull),
-            lens("Slide…", "S", LensKind::Slide),
-            lens("Bend…", "B", LensKind::Bend),
-            toggle("Vibrato", "V", Toggle::Vibrato),
-            toggle("Trill", "⇧T", Toggle::Trill),
-            lens("Grace…", "G", LensKind::Grace),
-            lens("Harmonic…", "N", LensKind::Harmonic),
-            toggle("Tap", "A", Toggle::Attack(Attack::Tap)),
-        ],
-    ),
-    (
-        "Right hand",
-        &[
-            toggle("Palm mute", "P", Toggle::PalmMute),
-            toggle("Let ring", "L", Toggle::LetRing),
-            toggle("Dead note", "X", Toggle::Dead),
-            toggle("Ghost note", "O", Toggle::Ghost),
-            toggle("Slap", "K", Toggle::Attack(Attack::Slap)),
-            toggle("Pop", "⇧K", Toggle::Attack(Attack::Pop)),
-            toggle("Strum", "U", Toggle::Strum),
-            lens("Rasgueado", "⇧U", LensKind::Rasgueado),
-            toggle("Accent", ">", Toggle::Accent),
-            toggle("Staccato", "'", Toggle::Staccato),
-            toggle("Tremolo pick", "⇧R", Toggle::TremoloPicking),
-            lens("Whammy…", "W", LensKind::Whammy),
-        ],
-    ),
-    (
-        "Fingering",
-        &[
-            lens("Left 1 2 3 4", "F", LensKind::LeftFinger),
-            lens("Right p i m a", "⇧F", LensKind::RightFinger),
-        ],
-    ),
-    (
-        "Marks",
-        &[
-            lens("Dynamic…", "D", LensKind::Dynamic),
-            toggle("Hairpin", "<", Toggle::Hairpin),
-            toggle("Fermata", "M", Toggle::Fermata),
-            lens("Chord name…", "", LensKind::ChordName),
-            lens("Text…", "", LensKind::Text),
-        ],
-    ),
+/// The groups of the palette, in order; their tiles are the actions of the group.
+const GROUPS: [Group; 4] = [
+    Group::LeftHand,
+    Group::RightHand,
+    Group::Fingering,
+    Group::Marks,
 ];
 
 /// What the palette shows.
 pub struct Palette<'a> {
-    pub readout: &'a CursorReadout,
-    pub targets: &'a LensTargets,
+    pub facts: &'a Facts,
     /// The lens that is open.
     pub open: Option<LensKind>,
 }
@@ -129,12 +60,8 @@ pub fn technique_palette(shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         .pt(TOP_PADDING)
         .px(SPACE_12)
         .child(header(kit, chrome))
-        .child(cursor_card(shown.readout, kit, chrome))
-        .children(
-            GROUPS
-                .iter()
-                .map(|&(name, tiles)| technique_group(name, tiles, shown, kit, chrome)),
-        );
+        .child(cursor_card(&shown.facts.readout, kit, chrome))
+        .children(GROUPS.map(|group| technique_group(group, shown, kit, chrome)));
     rune::col()
         .key("palette")
         .w(PALETTE_WIDTH)
@@ -186,13 +113,8 @@ fn cursor_card(readout: &CursorReadout, kit: &Kit, chrome: &ChromeColors) -> El 
         .child(frame_text(readout.detail_text(), 11.5, 400.0, muted).w_full())
 }
 
-fn technique_group(
-    name: &str,
-    tiles: &[Tile],
-    shown: &Palette,
-    kit: &Kit,
-    chrome: &ChromeColors,
-) -> El {
+fn technique_group(group: Group, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
+    let tiles: Vec<&Action> = in_group(group).collect();
     let rows = tiles.chunks(2).map(|pair| {
         let tiles = pair.iter().map(|entry| tile(entry, shown, kit, chrome));
         let row = rune::row().w_full().gap(TILE_GAP).children(tiles);
@@ -206,13 +128,17 @@ fn technique_group(
         .w_full()
         .mt(GROUP_GAP)
         .gap(TILE_GAP)
-        .child(section_label(name, kit.c.text_muted))
+        .child(section_label(group.name(), kit.c.text_muted))
         .children(rows)
 }
 
-fn tile(entry: &Tile, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
-    let status = technique_status(entry.command, shown.targets);
-    let state = if shown.open.map(EditorKey::Lens) == Some(entry.command) {
+fn tile(action: &Action, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
+    let Run::Key(command) = action.run else {
+        unreachable!("a technique is an editor key");
+    };
+    let label: &str = &action.label;
+    let status = technique_status(command, &shown.facts.targets);
+    let state = if shown.open.map(EditorKey::Lens) == Some(command) {
         TileState::Current
     } else if status.lit {
         TileState::Lit
@@ -232,8 +158,7 @@ fn tile(entry: &Tile, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
         },
         TileState::Off | TileState::Lit => KeyCapColors::of(chrome),
     };
-    let command = entry.command;
-    let mut button = bar_button(&format!("technique-{}", entry.label), entry.label, kit)
+    let mut button = bar_button(&format!("technique-{label}"), label, kit)
         .w(0.0)
         .grow(1.0)
         .h(TILE_HEIGHT)
@@ -246,14 +171,25 @@ fn tile(entry: &Tile, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
         .border(1.0, border)
         .hover_border(chrome.strong_border)
         .checked(state != TileState::Off)
-        .child(frame_text(entry.label, 11.8, 400.0, ink));
-    if !entry.cap.is_empty() {
-        button = button.child(key_cap(entry.cap, cap));
+        .child(frame_text(label.to_string(), 11.8, 400.0, ink));
+    if !action.keys.is_empty() {
+        button = button.child(key_cap(action.keys, cap));
     }
     // The open lens's tile stays pressable, to close it.
     match status.blocked.filter(|_| state != TileState::Current) {
         Some(reason) => disabled_unless(button, false).help(reason),
-        None => button.on_press(move |s: &mut AppState, tx: &mut Tx| s.press_key(command, tx)),
+        None => button
+            .help(tooltip(action))
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.press_key(command, tx)),
+    }
+}
+
+/// "Palm mute (P)".
+fn tooltip(action: &Action) -> String {
+    let label = action.label.trim_end_matches('…');
+    match action.keys {
+        "" => label.to_string(),
+        keys => format!("{label} ({keys})"),
     }
 }
 
@@ -283,33 +219,4 @@ fn legend(kit: &Kit, chrome: &ChromeColors) -> El {
             frame_text("…", 10.8, 600.0, strong),
             "opens a lens next to the note.",
         ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::{Key, KeyEvent, Mods};
-
-    #[test]
-    fn every_tile_presses_what_its_key_would() {
-        for tile in GROUPS.iter().flat_map(|(_, tiles)| tiles.iter()) {
-            if tile.cap.is_empty() {
-                continue;
-            }
-            let (text, mods) = match tile.cap.strip_prefix('⇧') {
-                Some(letter) => (letter.to_string(), Mods::SHIFT),
-                None => (tile.cap.to_ascii_lowercase(), Mods::NONE),
-            };
-            let event = KeyEvent {
-                key: Key::Text(text),
-                mods,
-            };
-            assert_eq!(
-                tabslinger_ui::editor_key(&event),
-                Some(tile.command),
-                "{}",
-                tile.label
-            );
-        }
-    }
 }

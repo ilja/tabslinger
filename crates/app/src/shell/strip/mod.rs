@@ -1,0 +1,335 @@
+//! The section strip under the top bar: the current track, and the whole song seen from far
+//! away. Clicking or dragging on the song scrolls the score there; a double click moves the
+//! cursor there.
+
+mod data;
+mod geometry;
+
+use std::hash::{Hash, Hasher};
+
+use rune::{Drag, El, LineCap, Phase, Shape, Tx};
+use rune_kit::Kit;
+use tabslinger_core::{Cursor, Fraction};
+use tabslinger_ui::{ChromeColors, SPACE_4, SPACE_8, SPACE_12, bar_button, frame_text};
+
+use crate::app_state::AppState;
+use crate::shell::Popup;
+
+pub use data::StripData;
+pub use geometry::{ScorePlace, SectionSpan, StripBars, section_spans};
+
+pub const STRIP_HEIGHT: f32 = 50.0;
+/// The track block is the anchor of the track picker.
+pub const TRACK_BLOCK_KEY: &str = "track-block";
+const BLOCK_WIDTH: f32 = 188.0;
+const COMPACT_BLOCK_WIDTH: f32 = 150.0;
+const BLOCK_EDGE: f32 = 3.0;
+const MAP_GAP: f32 = 6.0;
+const MAP_END: f32 = 10.0;
+const HEADER: (f32, f32) = (5.0, 15.0);
+const HEADER_RADIUS: f32 = 2.0;
+/// Narrower header boxes show no text, or only the letter.
+const LETTER_WIDTH: f32 = 14.0;
+const NAME_WIDTH: f32 = 40.0;
+/// The notes of a bar are drawn between these heights.
+const NOTES: (f32, f32) = (24.0, 46.0);
+const TICK_HEIGHT: f32 = 2.5;
+const MIN_TICK_WIDTH: f32 = 1.5;
+const TINT: f32 = 0.14;
+const CURSOR_WIDTH: f32 = 1.5;
+const CURSOR_HEAD: f32 = 5.0;
+const FRAME_RADIUS: f32 = 3.0;
+
+pub struct Strip<'a> {
+    pub state: &'a AppState,
+    pub width: f32,
+    pub compact: bool,
+}
+
+pub fn strip(strip: &Strip, kit: &Kit, chrome: &ChromeColors) -> El {
+    let block_width = if strip.compact {
+        COMPACT_BLOCK_WIDTH
+    } else {
+        BLOCK_WIDTH
+    };
+    let map_width = (strip.width - block_width - MAP_GAP - MAP_END).max(1.0);
+    rune::row()
+        .key("strip")
+        .h(STRIP_HEIGHT)
+        .w_full()
+        .shrink_by(0.0)
+        .fill(chrome.strip)
+        .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
+        .child(track_block(strip.state, block_width, kit, chrome))
+        .child(map(strip.state, map_width, kit, chrome).ml(MAP_GAP))
+}
+
+fn track_block(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
+    let index = state.open.session().cursor().track;
+    let track = &state.open.document().song().tracks[index];
+    let number = format!("Track {}", index + 1);
+    let under = if track.instrument.is_empty() {
+        number
+    } else {
+        format!("{number} · {}", track.instrument)
+    };
+    let chevron = Shape::new()
+        .line(
+            [3.0, 5.0],
+            [7.0, 9.0],
+            1.6,
+            LineCap::Round,
+            kit.c.text_muted,
+        )
+        .line(
+            [7.0, 9.0],
+            [11.0, 5.0],
+            1.6,
+            LineCap::Round,
+            kit.c.text_muted,
+        );
+    let text = rune::col()
+        .grow(1.0)
+        .min_w(0.0)
+        .justify_center()
+        .pl(SPACE_12)
+        .pr(SPACE_8)
+        .gap(SPACE_4)
+        .child(
+            rune::row()
+                .items_center()
+                .gap(SPACE_4)
+                .child(frame_text(track.name.clone(), 13.5, 650.0, kit.c.text_base).truncate())
+                .child(rune::canvas(chevron).size(14.0, 14.0).shrink_by(0.0)),
+        )
+        .child(frame_text(under, 11.5, 400.0, kit.c.text_muted).truncate());
+    bar_button(TRACK_BLOCK_KEY, "Tracks", kit)
+        .w(width)
+        .h_full()
+        .radius(0.0)
+        .fill(chrome.inset_well)
+        .on_press(|s: &mut AppState| {
+            s.toggle_popup(Popup::Tracks { renaming: None });
+        })
+        .child(
+            rune::el()
+                .w(BLOCK_EDGE)
+                .h_full()
+                .shrink_by(0.0)
+                .fill(chrome.link),
+        )
+        .child(text)
+}
+
+/// The whole song: section headers, notes and barlines, with the bars in the score viewport
+/// framed and the cursor marked.
+fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
+    let bars = StripBars::new(state.strip.bars.len(), width);
+    let visible = state.visible_bars();
+    let height = STRIP_HEIGHT - 1.0;
+    let layer = |shape: Shape| rune::canvas(shape).absolute(0.0, 0.0).size(width, height);
+    let mut map = rune::el()
+        .key("strip-map")
+        .role("button")
+        .label("Song overview")
+        .size(width, height)
+        .shrink_by(0.0)
+        .on_drag(move |s: &mut AppState, drag: &mut Drag, tx: &mut Tx| {
+            if drag.cancelled() {
+                return;
+            }
+            let bar = bars.bar_at(drag.x);
+            match drag.phase {
+                Phase::Down if drag.clicks >= 2 => s.go_to_bar(bar, tx),
+                Phase::Down | Phase::Move => s.scroll_to_bar(bar, tx),
+                Phase::Up => {}
+            }
+        })
+        .child(
+            song_picture(state, bars, width, kit, chrome)
+                .absolute(0.0, 0.0)
+                .size(width, height),
+        )
+        .child(layer(ticks(state, bars, visible.clone(), chrome.link)));
+    if !visible.is_empty() {
+        map = map.child(
+            rune::el()
+                .key("strip-frame")
+                .absolute(bars.x(visible.start), 2.0)
+                .size(bars.x(visible.end) - bars.x(visible.start), height - 4.0)
+                .radius(FRAME_RADIUS)
+                .border(2.0, chrome.link),
+        );
+    }
+    map.child(cursor_mark(state, bars, chrome))
+}
+
+/// The parts that only change with the song, the width or the theme.
+fn song_picture(
+    state: &AppState,
+    bars: StripBars,
+    width: f32,
+    kit: &Kit,
+    chrome: &ChromeColors,
+) -> El {
+    let mut version = std::hash::DefaultHasher::new();
+    state.strip.version().hash(&mut version);
+    width.to_bits().hash(&mut version);
+    state.appearance.is_dark().hash(&mut version);
+    state.settings.light_theme.hash(&mut version);
+    state.settings.dark_theme.hash(&mut version);
+    rune::memo("strip-song", version.finish(), || {
+        let height = STRIP_HEIGHT - 1.0;
+        let overview = &state.strip.bars;
+        let spans = section_spans(overview);
+        let all = 0..overview.len();
+        let mut lines = ticks(state, bars, all.clone(), kit.c.text_muted.alpha(0.55));
+        let starts = all
+            .filter(|&bar| bars.has_barlines() || spans.iter().any(|span| span.bars.start == bar));
+        for bar in starts.chain([overview.len()]) {
+            lines = lines.rect(
+                [bars.x(bar), NOTES.0 - 1.0, 1.0, NOTES.1 - NOTES.0],
+                kit.c.border_base,
+            );
+        }
+        rune::el()
+            .size(width, height)
+            .child(rune::canvas(lines).absolute(0.0, 0.0).size(width, height))
+            .children(
+                spans
+                    .iter()
+                    .enumerate()
+                    .map(|(index, span)| header(index, span, bars, kit, chrome)),
+            )
+    })
+}
+
+fn header(
+    index: usize,
+    span: &SectionSpan,
+    bars: StripBars,
+    kit: &Kit,
+    chrome: &ChromeColors,
+) -> El {
+    // Neighbours alternate between two tints.
+    let ink = if index.is_multiple_of(2) {
+        chrome.link
+    } else {
+        kit.c.text_base
+    };
+    let width = (bars.x(span.bars.end) - bars.x(span.bars.start) - 2.0).max(1.0);
+    let mut header = rune::row()
+        .key(format!("strip-section-{index}"))
+        .absolute(bars.x(span.bars.start) + 1.0, HEADER.0)
+        .size(width, HEADER.1)
+        .items_center()
+        .clip_x()
+        .radius(HEADER_RADIUS)
+        .fill(ink.alpha(TINT));
+    if width >= LETTER_WIDTH {
+        header = header.child(
+            frame_text(span.letter.to_string(), 9.5, 700.0, ink)
+                .ml(SPACE_4)
+                .shrink_by(0.0),
+        );
+    }
+    if width >= NAME_WIDTH {
+        header = header.child(
+            frame_text(span.name.to_uppercase(), 9.5, 700.0, ink)
+                .ml(SPACE_8)
+                .min_w(0.0)
+                .truncate(),
+        );
+    }
+    header
+}
+
+/// One dash per note of the bars `shown`, higher for higher notes.
+fn ticks(
+    state: &AppState,
+    bars: StripBars,
+    shown: std::ops::Range<usize>,
+    color: rune::Color,
+) -> Shape {
+    let (top, bottom) = NOTES;
+    let room = bottom - top - TICK_HEIGHT;
+    let mut shape = Shape::new();
+    for bar in shown {
+        let Some(data) = state.strip.bars.get(bar) else {
+            continue;
+        };
+        for tick in bars.thinned(&data.ticks) {
+            let x = bars.x(bar) + 1.0 + tick.x * (bars.bar_width - 2.0).max(0.0);
+            let width = (tick.width * bars.bar_width - 1.0).max(MIN_TICK_WIDTH);
+            let y = top + (1.0 - tick.height) * room;
+            shape = shape.rect([x, y, width, TICK_HEIGHT], color);
+        }
+    }
+    shape
+}
+
+fn cursor_mark(state: &AppState, bars: StripBars, chrome: &ChromeColors) -> El {
+    let cursor = state.open.session().cursor();
+    let meter = state.open.document().song().bars[cursor.bar].meter.length();
+    let part = (cursor.pos.as_f64() / meter.as_f64()).min(1.0) as f32;
+    let x = bars.x(cursor.bar) + part * bars.bar_width;
+    let height = STRIP_HEIGHT - 1.0;
+    let head = Shape::new().fill(
+        [
+            [0.0, 0.0],
+            [CURSOR_HEAD * 2.0, 0.0],
+            [CURSOR_HEAD, CURSOR_HEAD],
+        ],
+        chrome.accent,
+    );
+    let head = head.rect(
+        [
+            CURSOR_HEAD - CURSOR_WIDTH / 2.0,
+            0.0,
+            CURSOR_WIDTH,
+            height - 3.0,
+        ],
+        chrome.accent,
+    );
+    rune::canvas(head)
+        .key("strip-cursor")
+        .absolute(x - CURSOR_HEAD, 0.0)
+        .size(CURSOR_HEAD * 2.0, height)
+}
+
+impl AppState {
+    /// The bars that the score viewport shows.
+    pub fn visible_bars(&self) -> std::ops::Range<usize> {
+        self.score_place.get().map_or(0..0, |place| {
+            place.visible_bars(self.system_heights(), self.score_scroll)
+        })
+    }
+
+    /// Scroll the score to the system of `bar`; the cursor stays.
+    pub fn scroll_to_bar(&self, bar: usize, tx: &mut Tx) {
+        if let Some(place) = self.score_place.get() {
+            let offset = place.offset_of_bar(self.system_heights(), bar, SPACE_12);
+            tx.scroll_to_y("score-scroll", offset.max(0.0));
+        }
+    }
+
+    /// Put the cursor at the start of `bar` and show it.
+    pub fn go_to_bar(&mut self, bar: usize, tx: &mut Tx) {
+        self.apply_lens_or_report();
+        let session = self.open.session_mut();
+        let cursor = Cursor {
+            bar,
+            pos: Fraction::ZERO,
+            ..session.cursor()
+        };
+        session.set_cursor(cursor);
+        self.refresh_score();
+        self.scroll_to_bar(bar, tx);
+    }
+
+    /// Each system's bars and height in staff spaces.
+    fn system_heights(&self) -> impl Iterator<Item = (std::ops::Range<usize>, f32)> {
+        let systems = self.score.layout.systems.iter();
+        systems.map(|system| (system.bars.clone(), system.height as f32))
+    }
+}

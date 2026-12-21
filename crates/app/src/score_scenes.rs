@@ -2,13 +2,14 @@
 
 use tabslinger_core::{
     Cursor, EditorKey, Fraction, LensKey, LensKind, Pending, long_sample_song, sample_song,
-    technique_song,
+    technique_song, tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
 use crate::app_settings::ThemeChoice;
-use crate::lens::{CurveLens, Lens};
+use crate::lens::{CurveLens, HarmonicLens, Lens};
+use crate::shell::Popup;
 
 /// A named scene: a changed score installed on the app state.
 pub type Scene = (&'static str, fn(&mut AppState));
@@ -51,6 +52,12 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     ("unsaved", unsaved_sample),
+    ("strip", |s| *s = sectioned_song(32)),
+    ("strip-long", |s| *s = sectioned_song(300)),
+    ("tracks", |s| {
+        *s = tracks_sample();
+        s.popup = Some(Popup::Tracks { renaming: None });
+    }),
     ("lens-bend", |s| {
         // The bent half note of bar 6, with the end of its hold being dragged earlier.
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Bend);
@@ -110,6 +117,50 @@ pub const SCENES: &[Scene] = &[
         s.show_bar_settings();
     }),
 ];
+
+/// A long dark song in four sections with the cursor in the second.
+fn sectioned_song(bars: usize) -> AppState {
+    let mut song = long_sample_song(bars);
+    for master in &mut song.bars {
+        master.section = None;
+    }
+    for (part, name) in ["Intro", "Verse", "Chorus", "Outro"]
+        .into_iter()
+        .enumerate()
+    {
+        let at = [0, 8, 24, 28][part] * bars / 32;
+        song.bars[at].section = Some(name.into());
+    }
+    let mut state = AppState::with_song(song);
+    state.change_settings(|settings| settings.theme = ThemeChoice::Dark);
+    state.open.session_mut().set_cursor(Cursor {
+        track: 0,
+        bar: 5,
+        voice: 0,
+        pos: Fraction::new(1, 4),
+        string: 2,
+    });
+    state.refresh_score();
+    state
+}
+
+/// The dark sample with a rhythm guitar and a bass beside its lead.
+fn tracks_sample() -> AppState {
+    let mut song = sample_song();
+    for (name, instrument, preset) in [
+        ("Rhythm guitar", "Overdrive", "drop_d"),
+        ("Baritone", "", "standard"),
+    ] {
+        let mut track = song.tracks[0].clone();
+        track.name = name.into();
+        track.instrument = instrument.into();
+        track.tuning = tuning_preset(preset).expect("a preset");
+        song.tracks.push(track);
+    }
+    let mut state = AppState::with_song(song);
+    state.change_settings(|settings| settings.theme = ThemeChoice::Dark);
+    state
+}
 
 /// The sample with one edit and a request for a new song.
 fn unsaved_sample(state: &mut AppState) {

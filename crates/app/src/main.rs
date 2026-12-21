@@ -5,7 +5,6 @@
 
 mod agent_link;
 mod app_appearance;
-mod app_menu;
 mod app_settings;
 mod app_state;
 mod file_actions;
@@ -33,12 +32,12 @@ use rune::prefs::Prefs;
 use rune::{App, AppHandle, AppSpec, Titlebar, Tx};
 use tabslinger_mcp::SocketServer;
 
-use crate::app_menu::app_menu_items;
 use crate::app_settings::AppSettings;
 use crate::app_state::{ALLOW_AGENT_EDITS_KEY, APP_ID, AppState};
 use crate::file_actions::{close_requested, files_opened, quit_requested};
 use crate::recent_songs::RecentSongs;
 use crate::score_scenes::SCENES;
+use crate::shell::{MenuState, menu_items};
 use crate::window_shell_view::app_view;
 
 const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
@@ -99,7 +98,14 @@ fn main() -> ExitCode {
         .on_close_request(close_requested)
         .on_quit_request_with_reason(quit_requested)
         .on_open_files(files_opened);
-    let app = app_menu_items(allowed, theme, &recent)
+    let first_menus = MenuState {
+        allow_agent_edits: allowed,
+        theme,
+        voices_enabled: false,
+        track: 0,
+        tracks: 1,
+    };
+    let app = menu_items(first_menus, &recent)
         .into_iter()
         .fold(app, App::menu_item);
     let handle = app.handle();

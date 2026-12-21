@@ -1,6 +1,7 @@
 //! The window state: the open document, the score currently shown, the appearance and the
 //! agent-edit marks.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use rune::prefs::{Prefs, PrefsError};
@@ -13,13 +14,12 @@ use tabslinger_mcp::{Effect, Request, Response, call_tool};
 use tabslinger_ui::{ScoreGesture, ScoreView, SystemHit, ThemeRegistry};
 
 use crate::app_appearance::{AppAppearance, window_color_scheme};
-use crate::app_menu::app_menu_items;
 use crate::app_settings::AppSettings;
 use crate::file_actions::FileState;
 use crate::lens::OpenLens;
 use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
-use crate::shell::StatusError;
+use crate::shell::{MenuState, Popup, ScorePlace, StatusError, StripData, menu_items};
 use crate::song_settings_dialog::SongDialogs;
 
 pub const APP_ID: &str = "dev.ilja.tabslinger";
@@ -53,6 +53,15 @@ pub struct AppState {
     pub(crate) prefs: Prefs,
     pub files: FileState,
     pub(crate) menu: Option<rune::AppHandle<AppState>>,
+    /// What the menus last showed.
+    menu_state: Option<MenuState>,
+    pub popup: Option<Popup>,
+    pub strip: StripData,
+    /// How far the score is scrolled down, and where its systems are in the viewport.
+    pub score_scroll: f32,
+    pub score_place: Cell<Option<ScorePlace>>,
+    /// The name being typed in the track picker.
+    pub track_name_edit: TextEdit,
     // Set from main after launch.
     /// Poll-clock deadlines.
     pub badge_until: Option<f64>,
@@ -70,7 +79,12 @@ impl AppState {
         let settings = AppSettings::default();
         let themes = ThemeRegistry::builtin();
         let appearance = AppAppearance::new(&settings, &themes);
+        let mut strip = StripData::default();
+        strip.follow(&open);
         Self {
+            strip,
+            score_scroll: 0.0,
+            score_place: Cell::new(None),
             shown: (open.id(), open.document().revision(), Vec::new()),
             lens: None,
             lens_field: TextEdit::new(""),
@@ -88,6 +102,9 @@ impl AppState {
             prefs: Prefs::memory(),
             files: FileState::default(),
             menu: None,
+            menu_state: None,
+            popup: None,
+            track_name_edit: TextEdit::default(),
             badge_until: None,
             flash_until: None,
             flash_bars: Vec::new(),
@@ -126,8 +143,14 @@ impl AppState {
         Ok(effect)
     }
 
-    /// A dialog or a file question is up: it takes the keys, and the lens waits under it.
+    /// A dialog, a popup or a file question is up: it takes the keys, and the lens waits
+    /// under it.
     pub fn has_dialog(&self) -> bool {
+        self.popup.is_some() || self.has_modal()
+    }
+
+    /// A dialog or a file question that holds the window until it is answered.
+    pub fn has_modal(&self) -> bool {
         self.settings_dialog.open || self.song_dialogs.is_open() || self.files.blocks_keys()
     }
 
@@ -164,7 +187,8 @@ impl AppState {
             Effect::None => {}
             Effect::Edited(touched) => {
                 self.badge_until = Some(now + BADGE_SECONDS);
-                self.flash_bars = track_zero_bars(touched, self.open.document().song());
+                let track = self.open.session().cursor().track;
+                self.flash_bars = bars_of_track(touched, self.open.document().song(), track);
                 if self.flash_bars.is_empty() {
                     self.flash_until = None;
                 } else {
@@ -245,14 +269,23 @@ impl AppState {
         }
     }
 
-    /// Rebuild the menu after a checkmark or the recent songs changed.
-    pub(crate) fn refresh_menu(&self) {
+    /// Rebuild the menu after a checkmark, a dimmed item or the recent songs changed.
+    pub(crate) fn refresh_menu(&mut self) {
+        let shown = self.menu_state();
+        self.menu_state = Some(shown);
         if let Some(handle) = &self.menu {
-            let _ = handle.set_menu(app_menu_items(
-                self.allow_agent_edits,
-                self.settings.theme,
-                &self.files.recent.existing(),
-            ));
+            let _ = handle.set_menu(menu_items(shown, &self.files.recent.existing()));
+        }
+    }
+
+    pub(crate) fn menu_state(&self) -> MenuState {
+        let song = self.open.document().song();
+        MenuState {
+            allow_agent_edits: self.allow_agent_edits,
+            theme: self.settings.theme,
+            voices_enabled: song.voices_enabled,
+            track: self.open.session().cursor().track,
+            tracks: song.tracks.len(),
         }
     }
 
@@ -273,6 +306,10 @@ impl AppState {
         self.score
             .set_selection(self.open.session().selected_beats().collect());
         self.score.set_flash(self.flash_bars.clone());
+        self.strip.follow(&self.open);
+        if self.menu_state != Some(self.menu_state()) {
+            self.refresh_menu();
+        }
     }
 }
 
@@ -280,17 +317,17 @@ fn cursor_on(session: &EditorSession, hit: SystemHit) -> Cursor {
     session.cursor_at(hit.bar, hit.beat, hit.string)
 }
 
-/// Track-0 bar indices to flash for a edit's touched bars.
-fn track_zero_bars(touched: &Touched, song: &Song) -> Vec<usize> {
+/// The bars of `track` to flash for an edit's touched bars.
+fn bars_of_track(touched: &Touched, song: &Song, track: usize) -> Vec<usize> {
     match touched {
         Touched::Bars(bars) => bars
             .iter()
-            .filter(|bar| bar.track == 0)
+            .filter(|bar| bar.track == track)
             .map(|bar| bar.bar)
             .collect(),
         Touched::AllBars => song
             .tracks
-            .first()
+            .get(track)
             .map(|track| (0..track.bars.len()).collect())
             .unwrap_or_default(),
     }
