@@ -34,6 +34,8 @@ const FINGER_HEIGHT: f64 = 1.0;
 const STROKE_CLEAR: f64 = 1.0;
 /// Room between the strokes and the flag or beams.
 const STROKE_GAP: f64 = 0.4;
+/// How far strokes reach from the column: the stem and half a stroke.
+const STROKE_REACH: f64 = 1.2;
 /// Height of one, two and three strokes.
 const STROKE_HEIGHTS: [f64; 3] = [0.75, 1.5, 2.23];
 
@@ -115,6 +117,11 @@ pub(crate) fn add(prepared: &mut PreparedBeat, beat: &Beat, direction: Direction
     parentheses(prepared, &notes);
     fingers(prepared, &notes);
     articulations(prepared, &notes, direction);
+    if prepared.strokes > 0 {
+        // Strokes reach out from the stem on either side of the head.
+        prepared.left = prepared.left.max(STROKE_REACH);
+        prepared.right = prepared.right.max(STROKE_REACH);
+    }
 }
 
 fn note_on<'a>(notes: &'a [Note], head: &HeadLayout) -> Option<&'a Note> {

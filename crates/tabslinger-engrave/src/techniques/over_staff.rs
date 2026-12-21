@@ -12,6 +12,8 @@ const CHORD_SIZE: f64 = 1.6;
 const TEXT_SIZE: f64 = 1.35;
 /// The room under a line's baseline, as a share of its size.
 const DESCENT: f64 = 0.22;
+/// Room a line of words keeps free after its end, so that two never read as one.
+const WORD_GAP: f64 = 0.5;
 /// How far left of the column words start, at the left of the notehead.
 const START: f64 = 0.6;
 
@@ -40,7 +42,7 @@ pub(crate) fn draw(system: &System<'_>, beat: &PlacedBeat<'_>, ink: &mut Ink) {
 
 /// `value`, cut short with an ellipsis when the system has no room for all of it.
 fn fitted(system: &System<'_>, value: &str, role: TextRole, size: f64) -> String {
-    let room = system.right - system.left - 2.0 * INSET;
+    let room = system.right - system.left - 2.0 * INSET - WORD_GAP;
     if text_width(role, value, size) <= room {
         return value.to_string();
     }
@@ -58,7 +60,7 @@ fn line_of_words(
     value: String,
     (role, size): (TextRole, f64),
 ) -> Mark {
-    let width = text_width(role, &value, size);
+    let width = text_width(role, &value, size) + WORD_GAP;
     let left = system.fit(beat.x - START, width);
     let address = Some(beat.address());
     Mark {

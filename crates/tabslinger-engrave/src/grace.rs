@@ -82,7 +82,9 @@ pub(crate) fn place(
         })
         .collect();
     heads.reverse();
-    (heads, -(right + BETWEEN))
+    // Ledger lines reach a little past the heads.
+    let ledger = bravura::LEGER_LINE_EXTENSION * SCALE;
+    (heads, ledger - (right + BETWEEN))
 }
 
 /// Half the width of the head or the tab number, whichever is wider.

@@ -3,12 +3,14 @@
 use proptest::option::of;
 use proptest::prelude::*;
 use tabslinger_core::{
-    Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, Fret,
-    FretNumber, Hairpin, Harmonic, Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut,
-    Song, Strum, Touch, Trill, Vibrato, Voice, WhammyCurve, new_document_song,
+    Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, Endings, Fret,
+    FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, LeftFinger, MarkText,
+    Note, NoteMarks, PlayCount, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber,
+    Strum, Touch, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
 };
 use tabslinger_engrave::{
-    Bounds, DrawItem, LayoutOptions, ScoreLayout, SystemLayout, TextRole, layout_score,
+    Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, SystemLayout, TextRole,
+    layout_score,
 };
 
 /// Slack for boxes that only touch.
@@ -25,7 +27,15 @@ fn rare<T: Clone + std::fmt::Debug + 'static>(values: Vec<T>) -> impl Strategy<V
 
 fn note_marks() -> impl Strategy<Value = NoteMarks> {
     let fret = FretNumber::new(19).expect("a fret");
-    let flags = proptest::collection::vec(proptest::bool::weighted(0.16), 4);
+    let flags = proptest::collection::vec(proptest::bool::weighted(0.16), 5);
+    let hands = (
+        rare(vec![Accent::Normal, Accent::Heavy]),
+        rare(vec![
+            LeftFinger::Thumb,
+            LeftFinger::Index,
+            LeftFinger::Little,
+        ]),
+    );
     let slides = (
         rare(vec![
             SlideOut::Shift,
@@ -58,14 +68,16 @@ fn note_marks() -> impl Strategy<Value = NoteMarks> {
         ]),
         rare(vec![RightFinger::P, RightFinger::A]),
     );
-    (flags, slides, sounds).prop_map(|(flags, (slide_out, slide_in), sounds)| {
+    (flags, slides, sounds, hands).prop_map(|(flags, (slide_out, slide_in), sounds, hands)| {
         let (vibrato, attack, trill, harmonic, bend, right_finger) = sounds;
         NoteMarks {
             legato: flags[0] && slide_out.is_none(),
             palm_mute: flags[1],
             let_ring: flags[2],
             ghost: flags[3],
-            accent: Some(Accent::Normal),
+            staccato: flags[4],
+            accent: hands.0,
+            left_finger: hands.1,
             slide_out,
             slide_in,
             vibrato,
@@ -74,37 +86,79 @@ fn note_marks() -> impl Strategy<Value = NoteMarks> {
             harmonic,
             bend,
             right_finger,
-            ..NoteMarks::NONE
         }
     })
 }
 
-fn beat_marks() -> impl Strategy<Value = BeatMarks> {
+fn grace_note() -> impl Strategy<Value = GraceNote> {
     (
+        1u8..=6,
+        0u8..=24,
+        proptest::sample::select(vec![GraceLength::Sixteenth, GraceLength::SixtyFourth]),
+        pick(vec![
+            GraceTransition::Legato,
+            GraceTransition::Slide,
+            GraceTransition::Bend,
+        ]),
+    )
+        .prop_map(|(string, fret, length, transition)| GraceNote {
+            string: StringNumber::new(string).expect("a string"),
+            fret: Fret::Number(fret),
+            length,
+            transition,
+        })
+}
+
+fn beat_marks() -> impl Strategy<Value = BeatMarks> {
+    let played = (
         rare(vec![WhammyCurve::dip(), WhammyCurve::pre_dive_return()]),
         rare(vec![Strum::Down, Strum::Up]),
         rare(vec![Rasgueado::MiiTriplet, Rasgueado::Peami]),
+        rare(vec![Tremolo::Eighth, Tremolo::ThirtySecond]),
+        proptest::collection::vec(grace_note(), 0..3),
+        proptest::bool::weighted(0.16),
+    );
+    let written = (
         rare(vec![Dynamic::Ppp, Dynamic::F, Dynamic::Fff]),
         rare(vec![Hairpin::Crescendo, Hairpin::Diminuendo]),
-    )
-        .prop_map(|(whammy, strum, rasgueado, dynamic, hairpin)| BeatMarks {
+        proptest::bool::weighted(0.1),
+        rare(vec!["C", "F#m7b5"]),
+        rare(vec!["rit.", "let the strings ring out here"]),
+    );
+    (played, written).prop_map(|(played, written)| {
+        let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat) = played;
+        let (dynamic, hairpin, fermata, chord_name, text) = written;
+        BeatMarks {
+            grace,
+            grace_on_beat,
             whammy,
+            tremolo,
             strum,
             rasgueado,
             dynamic,
             hairpin,
-            ..BeatMarks::default()
-        })
+            fermata,
+            chord_name: chord_name.and_then(MarkText::new),
+            text: text.and_then(MarkText::new),
+        }
+    })
 }
 
 fn beat() -> impl Strategy<Value = Beat> {
     let notes = proptest::collection::btree_map(1u8..=6, (0u8..=24, note_marks()), 0..4);
+    let tuplets = prop_oneof![
+        6 => Just(Vec::new()),
+        2 => Just(vec![Tuplet::TRIPLET]),
+        1 => Just(vec![Tuplet::new(5, 3).expect("a tuplet")]),
+        1 => Just(vec![Tuplet::TRIPLET, Tuplet::TRIPLET]),
+    ];
     (
         proptest::sample::select(vec![2i64, 4, 8, 16]),
+        tuplets,
         notes,
         beat_marks(),
     )
-        .prop_map(|(denominator, notes, marks)| {
+        .prop_map(|(denominator, tuplets, notes, marks)| {
             let mut notes = notes.into_iter().map(|(string, (fret, marks))| {
                 let mut note = Note::new(string, Fret::Number(fret));
                 note.marks = marks;
@@ -116,12 +170,23 @@ fn beat() -> impl Strategy<Value = Beat> {
                     first,
                     others: notes.collect(),
                 });
+            let mut duration = Duration::plain(denominator);
+            duration.tuplets = Tuplets::new(tuplets).unwrap_or(Tuplets::NONE);
             Beat {
-                duration: Duration::plain(denominator),
+                duration,
                 content,
                 marks,
             }
         })
+}
+
+/// The repeat signs of one bar: a start, a play count and the ending numbers.
+fn repeats() -> impl Strategy<Value = (bool, Option<u8>, Vec<u8>)> {
+    (
+        proptest::bool::weighted(0.2),
+        rare(vec![2u8, 5]),
+        prop_oneof![4 => Just(Vec::new()), 1 => Just(vec![1u8, 2, 3]), 1 => Just(vec![4u8])],
+    )
 }
 
 fn song() -> impl Strategy<Value = Song> {
@@ -129,16 +194,20 @@ fn song() -> impl Strategy<Value = Song> {
         proptest::collection::vec(beat(), 0..7),
         pick(vec!["Verse", "A rather long section name"]),
         90u16..93,
+        repeats(),
     );
     proptest::collection::vec(bar, 1..8).prop_map(|bars| {
         let mut song = new_document_song();
         let master = song.bars[0].clone();
         song.bars = bars
             .iter()
-            .map(|(_, section, tempo)| {
+            .map(|(_, section, tempo, (start, plays, ending))| {
                 let mut master = master.clone();
                 master.section = section.map(String::from);
                 master.tempo_bpm = *tempo;
+                master.repeat_start = *start;
+                master.repeat_end = plays.and_then(PlayCount::new);
+                master.ending = Endings::new(ending.iter().copied()).expect("ending numbers");
                 master
             })
             .collect();
@@ -223,6 +292,82 @@ fn check_words(system: &SystemLayout) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// Marks that stand by their notes, among the noteheads and stems.
+fn by_its_notes(class: MarkClass) -> bool {
+    matches!(
+        class,
+        MarkClass::Grace
+            | MarkClass::GraceTab
+            | MarkClass::Articulation
+            | MarkClass::Parentheses
+            | MarkClass::LeftFinger
+            | MarkClass::Tremolo
+    )
+}
+
+/// Whether `bounds` covers a part of a notehead, a stem or a beam.
+fn covers(bounds: Bounds, item: &DrawItem) -> bool {
+    match item {
+        DrawItem::Glyph {
+            origin,
+            codepoint: '\u{E0A2}'..='\u{E0DB}',
+            em,
+            ..
+        } => meet(
+            bounds,
+            Bounds {
+                at: tabslinger_engrave::Point {
+                    x: origin.x,
+                    y: origin.y - em / 8.0,
+                },
+                width: em / 4.0,
+                height: em / 4.0,
+            },
+        ),
+        DrawItem::Line {
+            from,
+            to,
+            role: LineRole::Stem,
+            ..
+        } => meet(
+            bounds,
+            Bounds {
+                at: tabslinger_engrave::Point {
+                    x: from.x - 0.05,
+                    y: from.y.min(to.y),
+                },
+                width: 0.1,
+                height: (to.y - from.y).abs(),
+            },
+        ),
+        DrawItem::Beam { corners, .. } => {
+            let [top_left, top_right, _, bottom_left] = corners;
+            let thickness = bottom_left.y - top_left.y;
+            let from = bounds.at.x.max(top_left.x);
+            let to = (bounds.at.x + bounds.width).min(top_right.x);
+            (0..)
+                .map(|step| from + 0.1 * f64::from(step))
+                .take_while(|&x| x < to)
+                .any(|x| {
+                    let share = (x - top_left.x) / (top_right.x - top_left.x);
+                    let top = top_left.y + (top_right.y - top_left.y) * share;
+                    bounds.at.y + TOUCH < top + thickness
+                        && top + TOUCH < bounds.at.y + bounds.height
+                })
+        }
+        _ => false,
+    }
+}
+
+fn check_ink(system: &SystemLayout) -> Result<(), TestCaseError> {
+    for mark in system.marks.iter().filter(|mark| !by_its_notes(mark.class)) {
+        if let Some(item) = system.items.iter().find(|item| covers(mark.bounds, item)) {
+            prop_assert!(false, "{mark:?} covers {item:?}");
+        }
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -232,6 +377,7 @@ proptest! {
         for system in &layout.systems {
             check_marks(&layout, system)?;
             check_words(system)?;
+            check_ink(system)?;
         }
     }
 }
