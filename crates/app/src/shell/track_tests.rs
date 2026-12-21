@@ -99,7 +99,7 @@ fn enabling_voices_from_the_menu_toggles_the_song() {
     let mut rt = runtime();
     pick(&mut rt, "enable-voices");
     assert!(rt.state.open.document().song().voices_enabled);
-    assert!(rt.state.menu_state().voices_enabled);
+    assert!(rt.state.menu_state().place.voices_enabled);
     pick(&mut rt, "enable-voices");
     assert!(!rt.state.open.document().song().voices_enabled);
 }

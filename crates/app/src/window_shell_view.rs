@@ -55,10 +55,10 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let status = StatusBar {
         lens,
         position: readout.position_text(),
-        voices: facts.voices_enabled,
+        voices: facts.place.voices_enabled,
         summary: song_summary(song, state.open.session().cursor()),
         error: state.status_error.as_ref().map(|error| &*error.message),
-        playability: state.playability.count_text(),
+        playability: state.playability.warnings.len(),
         compact,
     };
     let body = rune::col()

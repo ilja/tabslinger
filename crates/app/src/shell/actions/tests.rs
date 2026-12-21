@@ -24,13 +24,6 @@ fn pressed(cap: &str) -> KeyEvent {
         "↑" => Key::Up,
         "↓" => Key::Down,
         "Space" => Key::Text(" ".into()),
-        letter if mods.cmd && !mods.shift && letter.len() == 1 => Key::Command(
-            letter
-                .chars()
-                .next()
-                .expect("a letter")
-                .to_ascii_lowercase(),
-        ),
         letter if mods.cmd => Key::Command(
             letter
                 .chars()
@@ -87,9 +80,11 @@ fn menu_state() -> MenuState {
     MenuState {
         allow_agent_edits: true,
         theme: ThemeChoice::System,
-        voices_enabled: false,
-        track: 0,
-        tracks: 1,
+        place: SongPlace {
+            track: 0,
+            tracks: 1,
+            voices_enabled: false,
+        },
     }
 }
 
@@ -127,9 +122,11 @@ fn track_items_dim_at_the_ends_and_voices_until_enabled() {
         assert!(one_track.contains(&id.to_string()), "{id}: {one_track:?}");
     }
     let middle = dimmed(MenuState {
-        voices_enabled: true,
-        track: 1,
-        tracks: 3,
+        place: SongPlace {
+            track: 1,
+            tracks: 3,
+            voices_enabled: true,
+        },
         ..menu_state()
     });
     assert_eq!(middle, Vec::<String>::new());

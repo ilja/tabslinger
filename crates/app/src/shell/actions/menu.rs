@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use rune::{MenuItem, Shortcut};
 use tabslinger_core::Pending;
 
-use super::{ACTIONS, Action, Rule, Run};
+use super::{ACTIONS, Action, Run, SongPlace};
 use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
 
@@ -20,30 +20,15 @@ const AFTER_SEPARATOR: [&str; 3] = ["file-save", "previous-track", "track-settin
 pub struct MenuState {
     pub allow_agent_edits: bool,
     pub theme: ThemeChoice,
-    pub voices_enabled: bool,
-    pub track: usize,
-    pub tracks: usize,
+    pub place: SongPlace,
 }
 
 impl MenuState {
-    /// Only the rules that do not follow the cursor's note dim a menu item; the others report
-    /// in the status bar, as their keys do.
-    fn enables(self, rule: Rule) -> bool {
-        match rule {
-            Rule::TrackAbove => self.track > 0,
-            Rule::TrackBelow => self.track + 1 < self.tracks,
-            Rule::SeveralTracks => self.tracks > 1,
-            Rule::RoomForTrack => self.tracks < tabslinger_core::MAX_TRACKS,
-            Rule::VoicesOn => self.voices_enabled,
-            Rule::Always | Rule::Technique | Rule::Halve | Rule::Double | Rule::OnBeat => true,
-        }
-    }
-
     /// The checkmark of an action that has one.
     fn checks(self, id: &str) -> Option<bool> {
         match id {
             "allow-agent-edits" => Some(self.allow_agent_edits),
-            "enable-voices" => Some(self.voices_enabled),
+            "enable-voices" => Some(self.place.voices_enabled),
             _ => None,
         }
     }
@@ -111,7 +96,9 @@ fn item(action: &'static Action, state: MenuState) -> MenuItem<AppState> {
         s.run_action(&run, tx);
     })
     .id(action.id.to_string())
-    .enabled(state.enables(action.rule));
+    // Only the rules that do not follow the cursor's note dim an item; the others report in
+    // the status bar, as their keys do.
+    .enabled(action.rule.blocked_by_song(state.place).is_none());
     if let Some(checked) = state.checks(&action.id) {
         item = item.checked(checked);
     }

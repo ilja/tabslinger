@@ -27,7 +27,7 @@ mod voice_switch;
 
 #[cfg(test)]
 pub use actions::action;
-pub use actions::{MenuState, menu_items};
+pub use actions::{MenuState, SongPlace, menu_items};
 pub use command_palette::command_palette;
 pub use commands::StatusError;
 pub use key_sheet::key_sheet;

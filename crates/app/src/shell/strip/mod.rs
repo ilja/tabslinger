@@ -319,15 +319,11 @@ impl AppState {
 
     /// Put the cursor at the start of `bar` and show it.
     pub fn go_to_bar(&mut self, bar: usize, tx: &mut Tx) {
-        self.apply_lens_or_report();
-        let session = self.open.session_mut();
-        let cursor = Cursor {
+        self.place_cursor(Cursor {
             bar,
             pos: Fraction::ZERO,
-            ..session.cursor()
-        };
-        session.set_cursor(cursor);
-        self.refresh_score();
+            ..self.open.session().cursor()
+        });
         self.scroll_to_bar(bar, tx);
     }
 

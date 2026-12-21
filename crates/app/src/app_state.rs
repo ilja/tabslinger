@@ -290,13 +290,10 @@ impl AppState {
     }
 
     pub(crate) fn menu_state(&self) -> MenuState {
-        let song = self.open.document().song();
         MenuState {
             allow_agent_edits: self.allow_agent_edits,
             theme: self.settings.theme,
-            voices_enabled: song.voices_enabled,
-            track: self.open.session().cursor().track,
-            tracks: song.tracks.len(),
+            place: self.song_place(),
         }
     }
 

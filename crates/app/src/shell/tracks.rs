@@ -110,13 +110,10 @@ impl AppState {
 
     /// Put the cursor on track `index`, in the same bar and on the same string.
     pub fn go_to_track(&mut self, index: usize, tx: &mut Tx) {
-        let session = self.open.session_mut();
-        let cursor = Cursor {
+        self.place_cursor(Cursor {
             track: index,
-            ..session.cursor()
-        };
-        session.set_cursor(cursor);
-        self.refresh_score();
+            ..self.open.session().cursor()
+        });
         self.reveal_cursor(tx);
     }
 

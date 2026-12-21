@@ -40,8 +40,8 @@ pub struct StatusBar<'a> {
     pub voices: bool,
     pub summary: String,
     pub error: Option<&'a str>,
-    /// "2 playability notes", when there are any.
-    pub playability: Option<String>,
+    /// How many playability notes the song has.
+    pub playability: usize,
     pub compact: bool,
 }
 
@@ -124,19 +124,27 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
                 .shrink_by(0.0),
         );
     }
-    if let Some(count) = bar.playability {
-        row = row.child(playability_button(count, bar.compact, kit, chrome));
+    if bar.playability > 0 {
+        row = row.child(playability_button(
+            bar.playability,
+            bar.compact,
+            kit,
+            chrome,
+        ));
     }
     row.child(keys_button(kit, chrome))
 }
 
 /// Opens the list of playability notes. A compact bar shows only their number.
-fn playability_button(count: String, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
-    let shown = match compact {
-        true => format!("⚠ {}", count.split(' ').next().unwrap_or_default()),
-        false => count.clone(),
+fn playability_button(count: usize, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
+    let notes = if count == 1 { "note" } else { "notes" };
+    let name = format!("{count} playability {notes}");
+    let shown = if compact {
+        format!("⚠ {count}")
+    } else {
+        name.clone()
     };
-    bar_button(COUNT_KEY, &count, kit)
+    bar_button(COUNT_KEY, &name, kit)
         .h_full()
         .px(CHIP_PADDING)
         .items_center()

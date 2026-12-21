@@ -76,8 +76,8 @@ fn a_stretch_is_counted_and_its_note_takes_the_cursor_there() {
     let mut rt = runtime();
     assert!(rt.find("status-playability").is_none());
     keys(&mut rt, &[text("1"), Key::Down, text("1"), text("2")]);
-    let count = rt.state.playability.count_text();
-    assert_eq!(count.as_deref(), Some("1 playability note"));
+    assert_eq!(rt.state.playability.warnings.len(), 1);
+    labelled(&rt, "1 playability note");
     keys(&mut rt, &[Key::Right, Key::Right]);
 
     rt.click("status-playability");

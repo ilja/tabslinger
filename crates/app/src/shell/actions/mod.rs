@@ -98,15 +98,41 @@ pub enum Rule {
     VoicesOn,
 }
 
+/// What the rules about tracks and voices look at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SongPlace {
+    /// The current track, from 0, and how many there are.
+    pub track: usize,
+    pub tracks: usize,
+    pub voices_enabled: bool,
+}
+
 /// What the rules look at.
 #[derive(Debug)]
 pub struct Facts {
     pub readout: CursorReadout,
     pub targets: LensTargets,
-    /// The current track, from 0, and how many there are.
-    pub track: usize,
-    pub tracks: usize,
-    pub voices_enabled: bool,
+    pub place: SongPlace,
+}
+
+impl Rule {
+    /// Why the song's tracks or voices rule the action out; None for the other rules.
+    fn blocked_by_song(self, place: SongPlace) -> Option<&'static str> {
+        let (allowed, reason) = match self {
+            Self::TrackAbove => (place.track > 0, "This is the first track"),
+            Self::TrackBelow => (place.track + 1 < place.tracks, "This is the last track"),
+            Self::SeveralTracks => (place.tracks > 1, "A song keeps at least one track"),
+            Self::RoomForTrack => (
+                place.tracks < MAX_TRACKS,
+                "The song has as many tracks as it can",
+            ),
+            Self::VoicesOn => (place.voices_enabled, "Enable Multiple Voices first"),
+            Self::Always | Self::Technique | Self::Halve | Self::Double | Self::OnBeat => {
+                return None;
+            }
+        };
+        (!allowed).then_some(reason)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -127,7 +153,6 @@ impl Action {
     pub fn blocked(&self, facts: &Facts) -> Option<String> {
         let allowed = |allowed: bool, reason: &str| (!allowed).then(|| reason.to_string());
         match self.rule {
-            Rule::Always => None,
             Rule::Technique => match self.run {
                 Run::Key(key) => technique_status(key, &facts.targets)
                     .blocked
@@ -137,14 +162,7 @@ impl Action {
             Rule::Halve => allowed(facts.readout.can_halve(), "No shorter note value"),
             Rule::Double => allowed(facts.readout.can_double(), "No longer note value"),
             Rule::OnBeat => allowed(facts.readout.on_beat, "Put the cursor on a beat"),
-            Rule::TrackAbove => allowed(facts.track > 0, "This is the first track"),
-            Rule::TrackBelow => allowed(facts.track + 1 < facts.tracks, "This is the last track"),
-            Rule::SeveralTracks => allowed(facts.tracks > 1, "A song keeps at least one track"),
-            Rule::RoomForTrack => allowed(
-                facts.tracks < MAX_TRACKS,
-                "The song has as many tracks as it can",
-            ),
-            Rule::VoicesOn => allowed(facts.voices_enabled, "Enable Multiple Voices first"),
+            rule => rule.blocked_by_song(facts.place).map(String::from),
         }
     }
 }
@@ -163,15 +181,21 @@ pub fn in_group(group: Group) -> impl Iterator<Item = &'static Action> {
 }
 
 impl AppState {
-    pub fn facts(&self) -> Facts {
+    pub fn song_place(&self) -> SongPlace {
         let session = self.open.session();
         let song = session.document().song();
-        Facts {
-            readout: self.readout(),
-            targets: LensTargets::of(session),
+        SongPlace {
             track: session.cursor().track,
             tracks: song.tracks.len(),
             voices_enabled: song.voices_enabled,
+        }
+    }
+
+    pub fn facts(&self) -> Facts {
+        Facts {
+            readout: self.readout(),
+            targets: LensTargets::of(self.open.session()),
+            place: self.song_place(),
         }
     }
 
@@ -180,7 +204,7 @@ impl AppState {
     pub fn run_action(&mut self, run: &Run, tx: &mut Tx) {
         self.popup = None;
         match run {
-            Run::Key(key) if !self.has_dialog() => self.press_key(*key, tx),
+            Run::Key(key) if !self.has_modal() => self.press_key(*key, tx),
             Run::Key(_) => {}
             Run::Call(call) => call(self, tx),
         }

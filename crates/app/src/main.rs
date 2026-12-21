@@ -37,7 +37,7 @@ use crate::app_state::{ALLOW_AGENT_EDITS_KEY, APP_ID, AppState};
 use crate::file_actions::{close_requested, files_opened, quit_requested};
 use crate::recent_songs::RecentSongs;
 use crate::score_scenes::SCENES;
-use crate::shell::{MenuState, menu_items};
+use crate::shell::{MenuState, SongPlace, menu_items};
 use crate::window_shell_view::app_view;
 
 const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
@@ -101,9 +101,11 @@ fn main() -> ExitCode {
     let first_menus = MenuState {
         allow_agent_edits: allowed,
         theme,
-        voices_enabled: false,
-        track: 0,
-        tracks: 1,
+        place: SongPlace {
+            track: 0,
+            tracks: 1,
+            voices_enabled: false,
+        },
     };
     let app = menu_items(first_menus, &recent)
         .into_iter()

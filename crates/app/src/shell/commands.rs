@@ -2,7 +2,7 @@
 
 use rune::Tx;
 use tabslinger_core::{
-    CursorReadout, EditorKey, KeyEffect, LensTargets, cursor_readout, technique_status,
+    Cursor, CursorReadout, EditorKey, KeyEffect, LensTargets, cursor_readout, technique_status,
 };
 
 use crate::app_state::AppState;
@@ -52,6 +52,13 @@ impl AppState {
         if let Some(error) = &self.status_error {
             tx.wake_at(error.until);
         }
+    }
+
+    /// Apply an open lens, then put the cursor at `cursor`.
+    pub fn place_cursor(&mut self, cursor: Cursor) {
+        self.apply_lens_or_report();
+        self.open.session_mut().set_cursor(cursor);
+        self.refresh_score();
     }
 
     /// Apply an open lens where nothing can show an error at once, as for a press beside

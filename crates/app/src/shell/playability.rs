@@ -35,15 +35,6 @@ impl Playability {
             self.warnings = playability_warnings(song, &Touched::AllBars).into();
         }
     }
-
-    /// "2 playability notes"; None without any.
-    pub fn count_text(&self) -> Option<String> {
-        match self.warnings.len() {
-            0 => None,
-            1 => Some("1 playability note".to_string()),
-            count => Some(format!("{count} playability notes")),
-        }
-    }
 }
 
 /// The warning's place as the list names it; the track only when there are several.
@@ -83,11 +74,9 @@ impl AppState {
     /// Put the cursor where `warning` is and show it.
     pub fn go_to_warning(&mut self, warning: &PlayabilityWarning, tx: &mut Tx) {
         self.close_popup();
-        self.apply_lens_or_report();
         let string = self.open.session().cursor().string;
         let cursor = cursor_at(self.open.document().song(), warning, string);
-        self.open.session_mut().set_cursor(cursor);
-        self.refresh_score();
+        self.place_cursor(cursor);
         self.scroll_to_bar(cursor.bar, tx);
     }
 }

@@ -8,6 +8,7 @@ use rune::prefs::PrefsError;
 use rune::{TextEdit, Tx};
 use tabslinger_core::Pending;
 
+use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
 use crate::shell::Popup;
 
@@ -124,13 +125,13 @@ impl AppState {
 
     fn use_theme(&mut self, dark: bool, name: &str) {
         self.change_settings(|settings| {
-            if dark {
-                settings.theme = crate::app_settings::ThemeChoice::Dark;
-                name.clone_into(&mut settings.dark_theme);
+            let (theme, slot) = if dark {
+                (ThemeChoice::Dark, &mut settings.dark_theme)
             } else {
-                settings.theme = crate::app_settings::ThemeChoice::Light;
-                name.clone_into(&mut settings.light_theme);
-            }
+                (ThemeChoice::Light, &mut settings.light_theme)
+            };
+            settings.theme = theme;
+            name.clone_into(slot);
         });
     }
 
