@@ -440,6 +440,8 @@ fn emit_grace(
                     y: head.y,
                 },
                 head_left: x + left,
+                slur_y: note_signs::reach(prepared, 1.0)
+                    .map_or(head.y + 0.75, |edge| (edge + 0.2).max(head.y + 0.75)),
                 fret: note.fret,
             })
         })
@@ -455,6 +457,7 @@ fn emit_grace(
     layers.beat_glyphs.extend(ink.glyphs);
     layers.stems.extend(ink.stems);
     layers.primary_beams.extend(ink.beams);
+    layers.staff_signs.extend(ink.slash);
     layers.staff_signs.extend(ink.staff);
     layers.masks.extend(ink.masks);
     layers.frets.extend(ink.frets);

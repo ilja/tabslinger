@@ -97,7 +97,9 @@ pub(crate) struct GraceInk {
     pub(crate) glyphs: Vec<DrawItem>,
     pub(crate) stems: Vec<DrawItem>,
     pub(crate) beams: Vec<DrawItem>,
-    /// Slurs, slide lines and the slash, over the staff.
+    /// The slash through a stem.
+    pub(crate) slash: Vec<DrawItem>,
+    /// Slurs and slide lines on the staff, which reach on to the next note.
     pub(crate) staff: Vec<DrawItem>,
     pub(crate) masks: Vec<DrawItem>,
     pub(crate) frets: Vec<DrawItem>,
@@ -111,7 +113,7 @@ impl GraceInk {
             &self.glyphs,
             &self.stems,
             &self.beams,
-            &self.staff,
+            &self.slash,
         ]
         .into_iter()
         .flatten()
@@ -128,6 +130,8 @@ struct Target {
     head: Point,
     /// The left of the head with its accidental.
     head_left: f64,
+    /// Where a slur ends under it.
+    slur_y: f64,
     number: Point,
     number_left: f64,
 }
@@ -137,6 +141,8 @@ pub(crate) struct MainNote {
     pub(crate) string: u8,
     pub(crate) head: Point,
     pub(crate) head_left: f64,
+    /// Where a slur ends under it, past what stands below the head.
+    pub(crate) slur_y: f64,
     pub(crate) fret: Fret,
 }
 
@@ -166,7 +172,7 @@ pub(crate) fn draw(
         && let (Some(first), Some(&tip)) = (centres.first(), tips.first())
     {
         let stem = stem_x(first.x);
-        ink.staff.push(line(
+        ink.slash.push(line(
             Point {
                 x: stem - 0.55,
                 y: tip + 1.55,
@@ -202,6 +208,7 @@ fn grace_target(next: &GraceHead, centre: Point) -> Target {
     Target {
         head: centre,
         head_left: centre.x - HALF_HEAD - sign,
+        slur_y: centre.y + 0.75,
         number: Point {
             x: centre.x,
             y: string_y(next.note.string.get()),
@@ -218,6 +225,7 @@ fn main_target(main: &[MainNote], string: u8, x: f64) -> Option<Target> {
     Some(Target {
         head: note.head,
         head_left: note.head_left,
+        slur_y: note.slur_y,
         number: Point {
             x,
             y: string_y(note.string),
@@ -493,7 +501,7 @@ fn transition(
             },
             Point {
                 x: target.head.x,
-                y: target.head.y + 0.75,
+                y: target.slur_y,
             },
             -0.5,
             0.08,

@@ -124,7 +124,7 @@ pub(crate) struct Obstacles {
     pub(crate) header: Vec<(usize, Bounds)>,
     pub(crate) staff: Vec<Bounds>,
     pub(crate) tab: Vec<Bounds>,
-    /// Marks that stand by their notes; their ink is among `staff` and `tab`.
+    /// Marks that stand by their notes, which the stacked marks keep clear of too.
     pub(crate) fixed: Vec<MarkBox>,
 }
 
@@ -168,6 +168,9 @@ pub(crate) fn stack(obstacles: Obstacles, mut marks: Vec<Mark>) -> Stacked {
         fixed,
     } = obstacles;
     let mut skyline = Skyline { staff, tab };
+    for mark in &fixed {
+        skyline.boxes(mark.class.zone()).push(mark.bounds);
+    }
     marks.sort_by(|a, b| a.class.cmp(&b.class).then(a.left.total_cmp(&b.left)));
     let mut placed = place_all(&mut skyline, marks);
     let header_rise = place_header(&mut skyline, &header);
