@@ -1,8 +1,8 @@
-//! The bars for grace notes, the signs by notes, words over the staff and repeats.
+//! The bars for tuplets, grace notes, the signs by notes, words over the staff and repeats.
 
 use crate::{
     Accent, Bar, Endings, Fret, GraceLength, GraceNote, GraceTransition, LeftFinger, MarkText,
-    MasterBar, NoteMarks, PlayCount, StringNumber, Tremolo,
+    MasterBar, NoteMarks, PlayCount, StringNumber, Tremolo, Tuplet, Tuplets,
 };
 
 use super::{bar, beat, note, one, plain, with};
@@ -117,4 +117,23 @@ pub(super) fn repeated(fret: u8) -> Bar {
         plain(4, 2, fret),
         plain(4, 2, fret + 1),
     ])
+}
+
+/// A bracketed triplet, two beamed triplets, a triplet inside a triplet and a quintuplet.
+pub(super) fn tuplets() -> Bar {
+    let triplet = [Tuplet::TRIPLET];
+    let nested = [Tuplet::TRIPLET, Tuplet::TRIPLET];
+    let quintuplet = [Tuplet::new(5, 4).expect("a tuplet")];
+    let in_tuplet = |denominator, levels: &[Tuplet], string, fret| {
+        let mut beat = plain(denominator, string, fret);
+        beat.duration.tuplets = Tuplets::new(levels.iter().copied()).expect("on the grid");
+        beat
+    };
+    let mut beats = vec![in_tuplet(4, &triplet, 3, 7), in_tuplet(8, &triplet, 3, 9)];
+    beats.extend([5, 7, 8, 7, 5, 7].map(|fret| in_tuplet(16, &triplet, 2, fret)));
+    beats.push(in_tuplet(8, &triplet, 2, 8));
+    beats.extend([10, 8, 7].map(|fret| in_tuplet(16, &nested, 2, fret)));
+    beats.push(in_tuplet(8, &triplet, 2, 5));
+    beats.extend([5, 7, 9, 7, 5].map(|fret| in_tuplet(16, &quintuplet, 3, fret)));
+    bar(beats)
 }

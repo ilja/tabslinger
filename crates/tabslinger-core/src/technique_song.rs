@@ -8,7 +8,7 @@ use crate::{
 
 mod score_marks;
 
-use score_marks::{accents, graces, picking, repeat_signs, repeated, words};
+use score_marks::{accents, graces, picking, repeat_signs, repeated, tuplets, words};
 
 pub fn technique_song() -> Song {
     let groups = [
@@ -24,6 +24,7 @@ pub fn technique_song() -> Song {
         ("Ghost", ghosts()),
         ("Dynamics", dynamics()),
         ("Swells", swells()),
+        ("Tuplets", tuplets()),
         ("Grace", graces()),
         ("Accents", accents()),
         ("Picking", picking()),
