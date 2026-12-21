@@ -4,11 +4,13 @@
 use super::edits::{beat_at, beat_position};
 use super::{EditError, EditorSession, KeyEffect};
 use crate::{
-    Accent, Address, Attack, Author, Beat, BeatContent, BeatPosition, ClearMark, ClearTechnique,
-    Command, Fret, FretNumber, Hairpin, MAX_FRET, Mark, MarkKind, Note, NoteInput, NotePosition,
-    SetMark, SetNote, SetTechnique, Strum, Technique, TechniqueKind, Tremolo, TrillSpeed, Vibrato,
-    WriteBeat, next_note,
+    Accent, Address, Attack, Author, Beat, BeatContent, BeatPosition, ClearTechnique, Command,
+    Fret, FretNumber, MAX_FRET, Note, SetTechnique, Technique, TechniqueKind, TrillSpeed, Vibrato,
+    next_note,
 };
+
+mod beats;
+mod dead;
 
 /// A technique key that changes the song at once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -272,114 +274,6 @@ impl EditorSession {
             None => clear_all(&notes, TechniqueKind::Accent),
         }
     }
-
-    fn tremolo(&self) -> Vec<Command> {
-        let beats = self.beats(false);
-        let next = match uniform(&beats, |beat| beat.marks.tremolo) {
-            Some(Some(Tremolo::ThirtySecond)) => Some(Tremolo::Sixteenth),
-            Some(Some(Tremolo::Sixteenth)) => Some(Tremolo::Eighth),
-            Some(Some(Tremolo::Eighth)) => None,
-            _ => Some(Tremolo::ThirtySecond),
-        };
-        let technique = next.map(|speed| Technique::TremoloPicking { speed });
-        beat_technique(&beats, technique, TechniqueKind::TremoloPicking)
-    }
-
-    fn strum(&self) -> Vec<Command> {
-        let beats = self.beats(false);
-        let next = match uniform(&beats, |beat| beat.marks.strum) {
-            Some(Some(Strum::Down)) => Some(Strum::Up),
-            Some(Some(Strum::Up)) => None,
-            _ => Some(Strum::Down),
-        };
-        let technique = next.map(|direction| Technique::Strum { direction });
-        beat_technique(&beats, technique, TechniqueKind::Strum)
-    }
-
-    fn hairpin(&self) -> Vec<Command> {
-        if self.selection.is_none() {
-            return Vec::new();
-        }
-        let beats = self.beats(true);
-        let next = match uniform(&beats, |beat| beat.marks.hairpin) {
-            Some(Some(Hairpin::Crescendo)) => Some(Hairpin::Diminuendo),
-            Some(Some(Hairpin::Diminuendo)) => None,
-            _ => Some(Hairpin::Crescendo),
-        };
-        let mark = next.map(|direction| Mark::Hairpin { direction });
-        beat_mark(&beats, mark, MarkKind::Hairpin)
-    }
-
-    fn fermata(&self) -> Vec<Command> {
-        let beats = self.beats(true);
-        let mark = (!beats.iter().all(|beat| beat.value.marks.fermata)).then_some(Mark::Fermata);
-        beat_mark(&beats, mark, MarkKind::Fermata)
-    }
-
-    /// Mute the strings, or when they are all muted give them their frets back. An empty
-    /// string gets a muted note.
-    fn dead(&mut self) -> Result<KeyEffect, EditError> {
-        let notes = self.eligible_notes(|_, _| true);
-        if notes.is_empty() {
-            return self.write_muted();
-        }
-        let unmute = notes.iter().all(|note| note.value.fret == Fret::Muted);
-        let mut muted = Vec::new();
-        let commands: Vec<Command> = notes
-            .iter()
-            .filter(|note| unmute || note.value.fret != Fret::Muted)
-            .map(|note| {
-                let at = NotePosition {
-                    beat: note.at,
-                    string: note.value.string,
-                };
-                let fret = match note.value.fret {
-                    Fret::Number(fret) => {
-                        muted.push((at, fret));
-                        Fret::Muted
-                    }
-                    Fret::Muted => Fret::Number(self.muted_fret(at)),
-                };
-                Command::SetNote(SetNote { at, fret })
-            })
-            .collect();
-        let effect = self.apply_commands("Dead note", &commands)?;
-        for (at, fret) in muted {
-            self.muted.retain(|&(known, _)| known != at);
-            self.muted.push((at, fret));
-        }
-        Ok(effect)
-    }
-
-    fn write_muted(&mut self) -> Result<KeyEffect, EditError> {
-        if self.selection.is_some() {
-            return Ok(KeyEffect::Nothing);
-        }
-        let command = if self.current_beat().is_some() {
-            Command::SetNote(SetNote {
-                at: self.cursor.note_position(),
-                fret: Fret::Muted,
-            })
-        } else {
-            Command::WriteBeat(WriteBeat {
-                at: self.cursor.beat_position(),
-                value: self.value,
-                notes: vec![NoteInput {
-                    string: self.cursor.string,
-                    fret: Fret::Muted,
-                }],
-            })
-        };
-        self.apply_commands("Dead note", &[command])
-    }
-
-    /// The fret the note at `at` had before X muted it, else the open string.
-    fn muted_fret(&self, at: NotePosition) -> u8 {
-        self.muted
-            .iter()
-            .find(|&&(known, _)| known == at)
-            .map_or(0, |&(_, fret)| fret)
-    }
 }
 
 fn attack_label(attack: Attack) -> &'static str {
@@ -436,49 +330,6 @@ fn toggled(
     } else {
         set_all(notes, |note| (!has(note)).then(|| technique.clone()))
     }
-}
-
-/// Set `technique` on every beat, or clear `kind` when it is None.
-fn beat_technique(
-    beats: &[Target<Beat>],
-    technique: Option<Technique>,
-    kind: TechniqueKind,
-) -> Vec<Command> {
-    beats
-        .iter()
-        .map(|beat| match &technique {
-            Some(technique) => Command::SetTechnique(SetTechnique {
-                at: beat.at,
-                string: None,
-                to: None,
-                technique: technique.clone(),
-            }),
-            None => Command::ClearTechnique(ClearTechnique {
-                at: beat.at,
-                string: None,
-                to: None,
-                kind,
-            }),
-        })
-        .collect()
-}
-
-fn beat_mark(beats: &[Target<Beat>], mark: Option<Mark>, kind: MarkKind) -> Vec<Command> {
-    beats
-        .iter()
-        .map(|beat| match &mark {
-            Some(mark) => Command::SetMark(SetMark {
-                at: beat.at,
-                to: None,
-                mark: mark.clone(),
-            }),
-            None => Command::ClearMark(ClearMark {
-                at: beat.at,
-                to: None,
-                kind,
-            }),
-        })
-        .collect()
 }
 
 #[cfg(test)]
