@@ -1,0 +1,142 @@
+//! The score page view: one paper sheet in a virtualized vertical scroll.
+
+use rune::{Cx, El, GrowthSpec, ScrollSpec, col};
+use tabslinger_core::Song;
+use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
+
+use crate::system_row::system_row;
+use crate::title_block::title_block;
+
+/// Room kept beside the paper for the scrollbar, in logical points.
+const SCROLL_GUTTER: f32 = 44.0;
+/// Largest logical points per staff space.
+const MAX_POINTS_PER_SPACE: f32 = 8.0;
+/// Estimated system row height in staff spaces before a row mounts.
+const ESTIMATED_ROW_SP: f32 = 17.0;
+const MIN_VIEWPORT_WIDTH: f32 = 1.0;
+
+/// One document ready for lazy row construction.
+pub struct ScoreView {
+    pub(crate) song: Song,
+    pub(crate) layout: ScoreLayout,
+    /// Paper width in staff spaces: the page width, or more when a system is wider.
+    pub(crate) paper_width: f64,
+}
+
+impl ScoreView {
+    /// Engrave once when installing a song.
+    pub fn new(song: Song) -> Self {
+        let options = LayoutOptions::default();
+        let layout = layout_score(&song, options);
+        let paper_width = paper_width(&layout, options);
+        Self {
+            song,
+            layout,
+            paper_width,
+        }
+    }
+}
+
+/// Paper width including margins, widened to fit the widest system.
+fn paper_width(layout: &ScoreLayout, options: LayoutOptions) -> f64 {
+    layout
+        .systems
+        .iter()
+        .map(|row| row.width + 2.0 * options.margin)
+        .fold(options.page_width, f64::max)
+}
+
+/// Logical points per staff space for the current window width.
+fn points_per_space(window_width: f32, paper_width: f64) -> f32 {
+    let available = (window_width - SCROLL_GUTTER).max(MIN_VIEWPORT_WIDTH);
+    (available / paper_width as f32).min(MAX_POINTS_PER_SPACE)
+}
+
+/// A bounded viewport. `read` projects the host's state into the score.
+pub fn score_view<S: 'static>(state: &S, cx: &mut Cx<S>, read: fn(&S) -> &ScoreView) -> El {
+    let doc = read(state);
+    let kit = crate::tabslinger_kit(cx.system_dark());
+    let light = crate::tabslinger_kit(false);
+    let p = points_per_space(cx.window_size().0, doc.paper_width);
+    let scale = cx.env().scale;
+    let paper = light.c.white;
+    let header = title_block(doc, &light, p, scale);
+    let rows = col()
+        .key("score-systems")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows::<S>(
+            doc.layout.systems.len(),
+            ESTIMATED_ROW_SP * p,
+            move |s, i| format!("system-{}", read(s).layout.systems[i].bars.start).into(),
+            move |s, i| system_row(read(s), i, &light, p, scale),
+        )
+        .virtual_row_heights(move |s: &S, i| read(s).layout.systems[i].height as f32 * p)
+        .virtual_overscan(0.0, 0.0);
+    let page = col()
+        .key("score-page")
+        .w(doc.paper_width as f32 * p)
+        .shrink_by(0.0)
+        .fill(paper)
+        .pb(doc.layout.options.bottom_margin as f32 * p)
+        .child(header)
+        .child(rows);
+    col()
+        .key("score-scroll")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .items_center()
+        .fill(kit.c.page)
+        .py(crate::SPACE_12)
+        .child(page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tabslinger_engrave::SystemLayout;
+
+    fn row(width: f64) -> SystemLayout {
+        SystemLayout {
+            bars: 0..4,
+            y: 0.0,
+            height: 17.0,
+            width,
+            overfull: false,
+            items: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn paper_keeps_default_width_when_rows_fit() {
+        let options = LayoutOptions::default();
+        let layout = ScoreLayout {
+            options,
+            height: 0.0,
+            systems: vec![row(134.5)],
+        };
+        assert_eq!(paper_width(&layout, options), 142.5);
+    }
+
+    #[test]
+    fn paper_grows_to_fit_the_widest_overfull_row() {
+        let options = LayoutOptions::default();
+        let layout = ScoreLayout {
+            options,
+            height: 0.0,
+            systems: vec![row(134.5), row(150.0)],
+        };
+        assert_eq!(paper_width(&layout, options), 158.0);
+    }
+
+    #[test]
+    fn scale_caps_at_full_size_and_never_collapses() {
+        assert_eq!(points_per_space(1440.0, 142.5), 8.0);
+        let narrow = points_per_space(960.0, 142.5);
+        assert!((narrow - (916.0 / 142.5)).abs() < 1e-5, "{narrow}");
+        let tiny = points_per_space(0.0, 142.5);
+        assert!(tiny > 0.0 && tiny < 0.01, "{tiny}");
+    }
+}

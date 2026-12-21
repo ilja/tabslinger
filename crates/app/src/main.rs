@@ -2,10 +2,14 @@
 //!
 //! Rune's headless flags work in debug builds: `tabslinger --snap out.png`.
 
+mod app_state;
+mod score_scenes;
 mod window_shell_view;
 
 use rune::{App, AppSpec};
 
+use crate::app_state::AppState;
+use crate::score_scenes::SCENES;
 use crate::window_shell_view::app_view;
 
 const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
@@ -16,10 +20,6 @@ const UI_FONT_FAMILIES: (&str, &str) = (
     "ui-monospace",
 );
 
-/// The window's state. The open document and the cursor will live here.
-#[derive(Default)]
-pub struct AppState;
-
 fn main() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -27,6 +27,7 @@ fn main() {
 
     tabslinger_ui::register_bundled_fonts();
     let spec = AppSpec {
+        scenes: SCENES,
         min_size: Some(MIN_WINDOW_SIZE),
         families: UI_FONT_FAMILIES,
         ..AppSpec::new("TabSlinger", WINDOW_SIZE, AppState::default, app_view)

@@ -1,0 +1,189 @@
+//! One system row: its geometry in a single canvas and its text leaves above it.
+
+use rune::El;
+use rune::tok::TextStyle;
+use rune_kit::Kit;
+use tabslinger_engrave::{DrawItem, LineRole, Point, TextRole};
+
+use crate::score_text::{centred_text, music_glyph, placed_text};
+use crate::score_view::ScoreView;
+
+const FRET_WEIGHT: f32 = 700.0;
+const NUMBER_WEIGHT: f32 = 500.0;
+const LINE_HEIGHT_FACTOR: f32 = 1.25;
+
+/// Build system `index` in logical points at `points_per_space` per staff space.
+pub(crate) fn system_row(
+    doc: &ScoreView,
+    index: usize,
+    kit: &Kit,
+    points_per_space: f32,
+    scale: f32,
+) -> El {
+    let system = &doc.layout.systems[index];
+    let height = system.height as f32 * points_per_space;
+    let mut row = rune::el().w_full().h(height).shrink_by(0.0);
+
+    let mut shape = rune::Shape::with_capacity(system.items.len());
+    for item in &system.items {
+        match item {
+            DrawItem::Line {
+                from,
+                to,
+                role,
+                thickness,
+                ..
+            } => {
+                let color = match role {
+                    LineRole::String => kit.c.text_muted,
+                    LineRole::Barline => kit.c.black,
+                };
+                let rect = line_box(*from, *to, *thickness, points_per_space, scale);
+                shape = shape.rect(rect, color);
+            }
+            DrawItem::Rect {
+                at, width, height, ..
+            } => {
+                let rect = rect_box(*at, *width, *height, points_per_space);
+                shape = shape.rect(rect, kit.c.white);
+            }
+            DrawItem::Glyph { .. } | DrawItem::Text { .. } => {}
+        }
+    }
+    row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
+
+    let ink = kit.c.black;
+    let muted = kit.c.text_muted;
+    for item in &system.items {
+        match item {
+            DrawItem::Glyph {
+                origin,
+                codepoint,
+                em,
+                ..
+            } => {
+                row = row.child(music_glyph(
+                    *codepoint,
+                    origin.x as f32 * points_per_space,
+                    origin.y as f32 * points_per_space,
+                    *em as f32 * points_per_space,
+                    scale,
+                    ink,
+                ));
+            }
+            DrawItem::Text {
+                at,
+                role,
+                value,
+                size,
+                ..
+            } => {
+                if value.is_empty() {
+                    continue;
+                }
+                let size_pts = *size as f32 * points_per_space;
+                let style = match role {
+                    TextRole::Fret => TextStyle::new(size_pts, FRET_WEIGHT)
+                        .family(kit.ty.ui.family)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR),
+                    TextRole::BarNumber => TextStyle::new(size_pts, NUMBER_WEIGHT)
+                        .family(kit.ty.mono.family)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR),
+                };
+                let x = at.x as f32 * points_per_space;
+                let y = at.y as f32 * points_per_space;
+                let leaf = match role {
+                    TextRole::Fret => centred_text(value, x, y, style, scale, ink),
+                    TextRole::BarNumber => placed_text(value, x, y, style, scale, muted),
+                };
+                row = row.child(leaf);
+            }
+            DrawItem::Line { .. } | DrawItem::Rect { .. } => {}
+        }
+    }
+    row
+}
+
+/// Axis-aligned box for a line, in logical points, with its short axis snapped to device pixels.
+pub(crate) fn line_box(
+    from: Point,
+    to: Point,
+    thickness: f64,
+    points_per_space: f32,
+    scale: f32,
+) -> [f32; 4] {
+    let x1 = from.x as f32 * points_per_space;
+    let y1 = from.y as f32 * points_per_space;
+    let x2 = to.x as f32 * points_per_space;
+    let y2 = to.y as f32 * points_per_space;
+    let short = (thickness as f32 * points_per_space * scale)
+        .round()
+        .max(1.0)
+        / scale;
+    let snap = |value: f32| (value * scale).round() / scale;
+    if (y2 - y1).abs() <= (x2 - x1).abs() {
+        let left = x1.min(x2);
+        let width = (x2 - x1).abs();
+        let top = snap(y1.min(y2) - short * 0.5);
+        [left, top, width, short]
+    } else {
+        let top = y1.min(y2);
+        let height = (y2 - y1).abs();
+        let left = snap(x1.min(x2) - short * 0.5);
+        [left, top, short, height]
+    }
+}
+
+/// Box for a paper mask, in logical points, from its top-left corner.
+pub(crate) fn rect_box(at: Point, width: f64, height: f64, points_per_space: f32) -> [f32; 4] {
+    [
+        at.x as f32 * points_per_space,
+        at.y as f32 * points_per_space,
+        width as f32 * points_per_space,
+        height as f32 * points_per_space,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+    }
+
+    #[test]
+    fn string_line_is_a_snapped_one_point_rule() {
+        let from = Point { x: 0.0, y: 10.125 };
+        let to = Point { x: 10.0, y: 10.125 };
+        let box_ = line_box(from, to, 0.125, 8.0, 1.0);
+        assert!(close(box_, [0.0, 81.0, 80.0, 1.0]), "{box_:?}");
+    }
+
+    #[test]
+    fn barline_is_a_snapped_vertical_box() {
+        let from = Point { x: 10.0, y: 3.5 };
+        let to = Point { x: 10.0, y: 10.375 };
+        let box_ = line_box(from, to, 0.15, 8.0, 1.0);
+        assert!(close(box_, [80.0, 28.0, 1.0, 55.0]), "{box_:?}");
+    }
+
+    #[test]
+    fn thickness_rounds_to_whole_device_pixels() {
+        let from = Point { x: 0.0, y: 4.0 };
+        let to = Point { x: 4.0, y: 4.0 };
+        // 0.15 sp at 8 pt/sp is 1.2 pt; at 2x that rounds to 2 device pixels.
+        let box_ = line_box(from, to, 0.15, 8.0, 2.0);
+        assert!((box_[3] - 1.0).abs() < 1e-6, "{box_:?}");
+        // 0.125 sp at 8 pt/sp at 1x is 1 device pixel.
+        let box_1x = line_box(from, to, 0.125, 8.0, 1.0);
+        assert!((box_1x[3] - 1.0).abs() < 1e-6, "{box_1x:?}");
+    }
+
+    #[test]
+    fn mask_box_scales_from_top_left() {
+        let at = Point { x: 1.5, y: 2.0 };
+        let box_ = rect_box(at, 1.7, 1.5, 8.0);
+        assert!(close(box_, [12.0, 16.0, 13.6, 12.0]), "{box_:?}");
+    }
+}
