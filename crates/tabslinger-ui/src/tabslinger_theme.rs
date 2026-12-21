@@ -26,6 +26,12 @@ pub(crate) fn accent() -> Color {
     Color::srgb(0xf28519)
 }
 
+/// The playhead on the paper: the strip's cyan, deep enough to read, apart from the orange of
+/// the cursor.
+pub(crate) fn playhead() -> Color {
+    Color::srgb(0x0b7f9e)
+}
+
 /// The kit the score page draws with, the same in every theme.
 ///
 /// Page: `white`. Ink: `black`. Subtitle: `text_muted`. Header labels: `text_faint`. Bar
