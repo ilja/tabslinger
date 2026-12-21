@@ -163,10 +163,12 @@ impl CursorReadout {
             64 => "64th",
             _ => "128th",
         };
-        let tuplet = match value.tuplet {
-            None => String::new(),
-            Some(Tuplet { n: 3, m: 2 }) => " triplet".to_string(),
-            Some(tuplet) => format!(" in {tuplet}"),
+        let tuplet = if value.tuplet.is_empty() {
+            String::new()
+        } else if value.tuplet == Tuplet::TRIPLET.into() {
+            " triplet".to_string()
+        } else {
+            format!(" in {}", value.tuplet)
         };
         let mut text = format!("{dots}{name} note{tuplet}");
         if let Some(first) = text.get_mut(0..1) {
