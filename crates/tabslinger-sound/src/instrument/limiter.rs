@@ -3,7 +3,7 @@
 use super::voicing as v;
 
 #[inline]
-pub(super) fn limited(x: f64) -> f32 {
+pub(crate) fn limited(x: f64) -> f32 {
     if !x.is_finite() {
         return 0.0;
     }

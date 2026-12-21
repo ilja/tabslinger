@@ -17,6 +17,7 @@ mod limiter;
 mod math;
 mod mixer;
 mod pickup;
+mod ramp;
 mod rate;
 mod rng;
 mod room;
@@ -29,7 +30,9 @@ mod waveguide;
 
 pub use amp::AmpSound;
 pub use guitar::Guitar;
-pub use mixer::{MAX_TRACKS, MixTrack, Mixer};
+pub(crate) use limiter::limited;
+pub use mixer::{Carried, MAX_TRACKS, MixTrack, Mixer};
+pub(crate) use ramp::Ramp;
 pub use voice::{GuitarOptions, Take};
 
 #[cfg(test)]

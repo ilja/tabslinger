@@ -36,6 +36,22 @@ impl Transport {
         self.leaving.map_or(self.frame, |(target, _)| target)
     }
 
+    /// Renames the next sample, for events that moved in time while they sound.
+    pub fn set_frame(&mut self, frame: u64) {
+        match &mut self.leaving {
+            Some((target, _)) => *target = frame,
+            None => self.frame = frame,
+        }
+    }
+
+    /// Goes to `frame` without a fade.
+    pub fn restart(&mut self, frame: u64) {
+        self.frame = frame;
+        self.leaving = None;
+        self.arriving = 0;
+        self.started = false;
+    }
+
     /// Asks for a jump. Before the first sample it needs no fade.
     pub fn seek(&mut self, frame: u64) -> Option<u64> {
         if !self.started {

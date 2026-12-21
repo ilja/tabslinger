@@ -169,6 +169,23 @@ impl Voice {
         self.press_palm();
     }
 
+    /// Keeps the sounding strings and amp, and plays the events of `fresh` from output sample
+    /// `frame` on; `fresh` gets the old events. A string whose note the new events do not hold
+    /// there is let go. Never allocates.
+    pub fn take_events(&mut self, fresh: &mut Voice, frame: u64) {
+        let clock = frame * self.rate.oversample;
+        let next = fresh.cues.partition_point(|cue| cue.at < clock);
+        for string in 0..STRINGS {
+            let held = held_note(&self.cues[..self.next_cue], string);
+            if held.is_some() && held != held_note(&fresh.cues[..next], string) {
+                self.strings[string].apply(EventKind::Release, &Variation::default());
+            }
+        }
+        std::mem::swap(&mut self.cues, &mut fresh.cues);
+        self.next_cue = next;
+        self.clock = clock;
+    }
+
     /// Plays an event now, outside the track.
     pub fn trigger(&mut self, string: usize, kind: EventKind) {
         let Some((string, mut kind)) = playable(string, kind) else {
@@ -182,6 +199,11 @@ impl Voice {
         self.live_notes += 1;
         let variation = Variation::new(self.options.seed, LIVE_SALT + self.live_notes);
         self.strings[string].apply(kind, &variation);
+    }
+
+    /// The next output sample, counted from the start of the track.
+    pub fn position(&self) -> u64 {
+        self.clock / self.rate.oversample
     }
 
     /// True once the strings and the amp have stopped.
@@ -277,4 +299,22 @@ impl Voice {
         self.amp.flush();
         self.decimator.flush();
     }
+}
+
+/// The note a string holds after `cues`: its pick and the pitch the hand has moved it to.
+fn held_note(cues: &[Cue], string: usize) -> Option<(f64, Option<Harmonic>, bool)> {
+    let mut moved = None;
+    for cue in cues.iter().rev().filter(|cue| cue.string == string) {
+        match cue.kind {
+            EventKind::Pick(pick) => {
+                return Some((moved.unwrap_or(pick.pitch), pick.harmonic, pick.dead));
+            }
+            EventKind::Hammer { pitch, .. } | EventKind::Slide { pitch, .. } => {
+                moved = moved.or(Some(pitch));
+            }
+            EventKind::Release => return None,
+            EventKind::Bend { .. } | EventKind::Mute { .. } => {}
+        }
+    }
+    None
 }

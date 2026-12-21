@@ -123,6 +123,17 @@ impl BarShape {
         start + (end - start) * ((pos - from).as_f64() / (to - from).as_f64())
     }
 
+    /// [`Self::seconds_at`] for a position between two written ones.
+    fn seconds_at_f64(&self, pos: f64) -> f64 {
+        let pos = pos.clamp(0.0, self.length.as_f64());
+        let next = self
+            .points
+            .partition_point(|point| point.0.as_f64() < pos)
+            .clamp(1, self.points.len() - 1);
+        let ((from, start), (to, end)) = (self.points[next - 1], self.points[next]);
+        start + (end - start) * ((pos - from.as_f64()) / (to - from).as_f64())
+    }
+
     /// The position `seconds` after the bar start.
     fn pos_at(&self, seconds: f64) -> f64 {
         let next = self
@@ -176,6 +187,11 @@ impl TimeMap {
     /// The time of position `pos` in played bar `played`.
     pub fn seconds(&self, played: usize, pos: Fraction) -> f64 {
         self.starts[played] + self.shape(played).seconds_at(pos)
+    }
+
+    /// The time of a position between two written ones, as [`Self::at`] gives them.
+    pub fn seconds_within(&self, played: usize, pos: f64) -> f64 {
+        self.starts[played] + self.shape(played).seconds_at_f64(pos)
     }
 
     /// The place that sounds at `seconds`; None before the start and from the end on.

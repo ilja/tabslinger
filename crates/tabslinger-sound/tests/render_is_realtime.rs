@@ -1,11 +1,15 @@
 //! Rendering must be safe on an audio thread: no memory is taken or given back.
 
+mod player_songs;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use player_songs::{RATE, play, source};
+use tabslinger_core::{OpenDocument, TrackSound, sample_song};
 use tabslinger_sound::{
-    AmpSound, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack, Mixer, Pick, PickStyle,
-    TrackEvents,
+    AmpSound, Command, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack, Mixer, Pick,
+    PickStyle, Playback, TrackEvents, link,
 };
 
 struct Counting;
@@ -66,6 +70,76 @@ fn events() -> TrackEvents {
 
 /// One test in this binary, so no other test allocates meanwhile.
 #[test]
+fn the_audio_thread_allocates_nothing() {
+    rendering_jumping_and_live_notes_do_not_allocate();
+    the_engine_takes_commands_without_allocating();
+}
+
+/// Memory calls while the engine renders `blocks` blocks of `block`.
+fn calls_of(engine: &mut tabslinger_sound::Engine, block: &mut [[f32; 2]], blocks: usize) -> usize {
+    let before = CALLS.load(Ordering::Relaxed);
+    for _ in 0..blocks {
+        engine.render(block);
+    }
+    CALLS.load(Ordering::Relaxed) - before
+}
+
+fn the_engine_takes_commands_without_allocating() {
+    let open = OpenDocument::new(sample_song());
+    let mut edited = sample_song();
+    edited.tracks[0].bars[1] = edited.tracks[0].bars[0].clone();
+    let mut distorted = sample_song();
+    distorted.tracks[0].mix.sound = TrackSound::Distorted;
+    let playback = |open: &OpenDocument| Playback::new(source(open, open.document().song()), RATE);
+    let guitar = || {
+        let guitar = Guitar::new(AmpSound::Clean, GuitarOptions::default(), RATE);
+        Some(Box::new(guitar))
+    };
+    let preview = |guitar| Command::Preview {
+        guitar,
+        string: 0,
+        pick: Pick {
+            pitch: 64.0,
+            velocity: 0.75,
+            mute: 0.0,
+            style: PickStyle::Pick,
+            dead: false,
+            harmonic: None,
+        },
+    };
+
+    // Everything is built before the counting starts; sending only moves it over.
+    let commands = vec![
+        vec![
+            Command::Metronome(true),
+            Command::Loop(true),
+            Command::Load(playback(&open)),
+            Command::Play {
+                from: 0.0,
+                count_in: true,
+            },
+            preview(guitar()),
+        ],
+        vec![Command::Load(Playback::new(source(&open, &edited), RATE))],
+        vec![Command::Load(Playback::new(
+            source(&open, &distorted),
+            RATE,
+        ))],
+        vec![preview(guitar()), Command::Pause],
+        vec![Command::Load(playback(&open)), Command::Resume],
+        vec![Command::Seek(1.0), Command::Volume(40)],
+        vec![Command::Stop, Command::Load(playback(&open)), play(19.0)],
+    ];
+    let (mut remote, mut engine) = link(RATE);
+    let mut block = vec![[0.0; 2]; 512];
+    for step in commands {
+        for command in step {
+            remote.send(command);
+        }
+        assert_eq!(calls_of(&mut engine, &mut block, 400), 0);
+    }
+}
+
 fn rendering_jumping_and_live_notes_do_not_allocate() {
     let events = events();
     let track = MixTrack {

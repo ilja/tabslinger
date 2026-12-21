@@ -3,12 +3,17 @@
 use super::amp::AmpSound;
 use super::guitar::{BLOCK, room_send};
 use super::limiter::limited;
+use super::ramp::Ramp;
 use super::rate::Rate;
 use super::room::Room;
 use super::transport::Transport;
 use super::voice::{GuitarOptions, Take, Voice};
 use super::voicing as v;
 use crate::events::{EventKind, TrackEvents};
+
+mod handover;
+
+pub use handover::Carried;
 
 pub const MAX_TRACKS: usize = 32;
 /// Most takes that play: one per track, and second takes for as many double takes as still
@@ -27,45 +32,6 @@ pub struct MixTrack<'a> {
     pub solo: bool,
 }
 
-/// A gain that moves to its target in a straight line.
-struct Ramp {
-    now: f64,
-    target: f64,
-    step: f64,
-    length: f64,
-}
-
-impl Ramp {
-    fn new(gain: f64, length: u64) -> Self {
-        Self {
-            now: gain,
-            target: gain,
-            step: 0.0,
-            length: length.max(1) as f64,
-        }
-    }
-
-    fn head_for(&mut self, target: f64) {
-        self.target = target;
-        self.step = (target - self.now) / self.length;
-    }
-
-    /// True when it stays at no gain.
-    fn is_silent(&self) -> bool {
-        self.now == 0.0 && self.target == 0.0
-    }
-
-    #[inline]
-    fn next(&mut self) -> f64 {
-        if self.now != self.target {
-            let next = self.now + self.step;
-            let passed = (self.step >= 0.0) == (next >= self.target);
-            self.now = if passed { self.target } else { next };
-        }
-        self.now
-    }
-}
-
 struct TakeInMix {
     voice: Box<Voice>,
     /// Share of the take in the left and right output.
@@ -73,6 +39,7 @@ struct TakeInMix {
 }
 
 struct Channel {
+    sound: AmpSound,
     takes: Vec<TakeInMix>,
     send: f64,
     volume: u8,
@@ -141,6 +108,7 @@ impl Mixer {
                     })
                     .collect();
                 Channel {
+                    sound: track.sound,
                     takes,
                     send: if doubled {
                         v::DOUBLED_ROOM
@@ -163,7 +131,7 @@ impl Mixer {
         };
         mixer.aim_gains();
         for channel in &mut mixer.channels {
-            channel.gain = Ramp::new(channel.gain.target, ramp);
+            channel.gain = Ramp::new(channel.gain.target(), ramp);
         }
         mixer
     }
@@ -212,6 +180,18 @@ impl Mixer {
     /// Seconds of the next sample.
     pub fn position(&self) -> f64 {
         self.transport.frame() as f64 / self.rate.output
+    }
+
+    /// The next sample, counted from the start of the song.
+    pub fn frame(&self) -> u64 {
+        self.transport.frame()
+    }
+
+    /// Continues at `seconds` at once, with all sound cleared. For a mix that is not heard.
+    pub fn restart(&mut self, seconds: f64) {
+        let frame = self.rate.output_samples(seconds);
+        self.transport.restart(frame);
+        self.jump(frame);
     }
 
     /// Continues at `seconds` after a short fade.
