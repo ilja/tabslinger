@@ -250,9 +250,9 @@ mod tests {
         last.press(LensKey::Char('1'));
         assert_eq!(last.choice(), SlideChoice::InBelow);
 
-        let first = open(0, Fraction::ZERO, 5);
-        assert_eq!(first.choice(), SlideChoice::Shift);
-        assert_eq!(first.commands().len(), 1);
+        let followed = open(4, Fraction::ZERO, 5);
+        assert_eq!(followed.choice(), SlideChoice::Shift);
+        assert_eq!(followed.commands().len(), 1);
     }
 
     #[test]

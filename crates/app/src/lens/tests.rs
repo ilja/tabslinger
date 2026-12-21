@@ -32,9 +32,9 @@ fn runtime_at(bar: usize, pos: Fraction, string: u8) -> Runtime<AppState> {
     rt
 }
 
-/// The quarter of bar 1 on string 5: a note without techniques that a slide can leave.
-fn first_note() -> Runtime<AppState> {
-    runtime_at(0, Fraction::ZERO, 5)
+/// The first eighth of bar 5: a note that a slide can lead to the next one from.
+fn slide_note() -> Runtime<AppState> {
+    runtime_at(4, Fraction::ZERO, 5)
 }
 
 fn settle(rt: &mut Runtime<AppState>) {
@@ -116,7 +116,7 @@ fn agent(
 
 #[test]
 fn a_lens_opens_beside_the_note_and_keeps_the_song_until_applied() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Slide));
     let panel = element(&rt, "lens").expect("the lens").rect;
@@ -128,14 +128,14 @@ fn a_lens_opens_beside_the_note_and_keeps_the_song_until_applied() {
 
     typed(&mut rt, "2");
     assert_eq!(rt.state.open.document().revision(), 0);
-    assert_eq!(note(&rt, 0, 0).marks.slide_out, None);
+    assert_eq!(note(&rt, 4, 0).marks.slide_out, None);
     let saved = encode_song(rt.state.open.document().song());
     assert_eq!(saved, encode_song(&sample_song()));
 }
 
 #[test]
 fn the_lens_follows_a_zoomed_and_scrolled_score() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     rt.state.set_zoom(crate::zoom::Zoom::nearest(200));
     rt.invalidate();
     settle(&mut rt);
@@ -149,22 +149,22 @@ fn the_lens_follows_a_zoomed_and_scrolled_score() {
 
 #[test]
 fn applying_is_one_step_that_undo_takes_back() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "2");
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.lens_kind(), None);
-    assert_eq!(note(&rt, 0, 0).marks.slide_out, Some(SlideOut::Legato));
+    assert_eq!(note(&rt, 4, 0).marks.slide_out, Some(SlideOut::Legato));
     let history = rt.state.open.document().history();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].label, "Slide");
     send(&mut rt, Key::Command('z'), Mods::CMD);
-    assert_eq!(note(&rt, 0, 0).marks.slide_out, None);
+    assert_eq!(note(&rt, 4, 0).marks.slide_out, None);
 }
 
 #[test]
 fn escape_leaves_the_song_as_it_was() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "2");
     press(&mut rt, Key::Escape);
@@ -195,7 +195,7 @@ fn delete_removes_the_slide() {
 
 #[test]
 fn the_lens_takes_the_keys_from_the_song() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "7");
     press(&mut rt, Key::Right);
@@ -206,7 +206,7 @@ fn the_lens_takes_the_keys_from_the_song() {
 
 #[test]
 fn a_press_on_the_score_or_beside_it_applies() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     let panel = element(&rt, "lens").expect("the lens").rect;
     click_at(&mut rt, panel[0] + 4.0, panel[1] + 4.0);
@@ -215,12 +215,12 @@ fn a_press_on_the_score_or_beside_it_applies() {
     let page = element(&rt, "score-page").expect("the page").rect;
     click_at(&mut rt, page[0] + 10.0, page[1] + page[3] - 20.0);
     assert_eq!(rt.state.lens_kind(), None);
-    assert_eq!(note(&rt, 0, 0).marks.slide_out, Some(SlideOut::Shift));
+    assert_eq!(note(&rt, 4, 0).marks.slide_out, Some(SlideOut::Shift));
 }
 
 #[test]
 fn a_tile_click_picks_and_the_close_button_cancels() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     click(&mut rt, "slide-4");
     let choice = element(&rt, "slide-4").expect("the tile");
@@ -232,7 +232,7 @@ fn a_tile_click_picks_and_the_close_button_cancels() {
 
 #[test]
 fn another_lens_key_applies_and_moves_on() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "g");
     assert_eq!(rt.state.lens_kind(), None);
@@ -243,12 +243,12 @@ fn another_lens_key_applies_and_moves_on() {
 
 #[test]
 fn an_agent_edit_keeps_the_lens_and_one_that_removes_the_note_closes_it() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "2");
-    let seen = agent(&mut rt, "get_bars", serde_json::json!({"from": 1, "to": 1}));
+    let seen = agent(&mut rt, "get_bars", serde_json::json!({"from": 5, "to": 5}));
     let text = seen["text"].as_str().expect("bars as text");
-    assert!(text.contains("pos 0 length 1/8 notes 5:9\n"), "{text}");
+    assert!(text.contains("pos 0 length 1/8 notes 5:7"), "{text}");
 
     let elsewhere = serde_json::json!({"bar": 2, "pos": "0", "string": 2, "fret": 3});
     agent(&mut rt, "set_note", elsewhere);
@@ -257,7 +257,7 @@ fn an_agent_edit_keeps_the_lens_and_one_that_removes_the_note_closes_it() {
     agent(
         &mut rt,
         "delete_note",
-        serde_json::json!({"bar": 1, "pos": "0", "string": 5}),
+        serde_json::json!({"bar": 5, "pos": "0", "string": 5}),
     );
     assert_eq!(rt.state.lens_kind(), None);
     assert!(element(&rt, "lens").is_none());
@@ -266,7 +266,7 @@ fn an_agent_edit_keeps_the_lens_and_one_that_removes_the_note_closes_it() {
 #[test]
 fn a_press_on_the_desk_or_the_palette_applies_too() {
     for key in ["score-scroll", "palette"] {
-        let mut rt = first_note();
+        let mut rt = slide_note();
         typed(&mut rt, "s");
         let area = element(&rt, key).expect("the area").rect;
         click_at(&mut rt, area[0] + 3.0, area[1] + area[3] / 2.0);
@@ -408,24 +408,24 @@ fn presets_answer_to_keys_and_clicks_and_escape_drops_them() {
 
 #[test]
 fn a_new_bend_applies_with_its_own_key() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "b");
     typed(&mut rt, "b");
     assert_eq!(rt.state.lens_kind(), None);
-    assert_eq!(note(&rt, 0, 0).marks.bend, Some(BendCurve::full()));
+    assert_eq!(note(&rt, 4, 0).marks.bend, Some(BendCurve::full()));
 }
 
 #[test]
 fn the_title_switches_to_the_whammy_bar() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "b");
     click(&mut rt, "curve-tab-Whammy");
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Whammy));
     typed(&mut rt, "2");
     press(&mut rt, Key::Enter);
-    let beat = &rt.state.open.document().song().tracks[0].bars[0].voices[0].beats[0];
+    let beat = &rt.state.open.document().song().tracks[0].bars[4].voices[0].beats[0];
     assert_eq!(beat.marks.whammy, Some(WhammyCurve::dive()));
-    assert_eq!(note(&rt, 0, 0).marks.bend, None, "the unused bend");
+    assert_eq!(note(&rt, 4, 0).marks.bend, None, "the unused bend");
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn a_new_song_applies_the_draft_first_and_asks_about_it() {
 
 #[test]
 fn a_dialog_covers_the_lens_and_leaves_its_draft() {
-    let mut rt = first_note();
+    let mut rt = slide_note();
     typed(&mut rt, "s");
     rt.state.show_song_settings();
     rt.invalidate();
