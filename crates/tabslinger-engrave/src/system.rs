@@ -8,17 +8,18 @@ use crate::bar_header::bar_header;
 use crate::beam_draw;
 use crate::beams::whole_address;
 use crate::beat_spacing::BarSpacing;
-use crate::draw_item::{Bounds, DrawItem};
+use crate::draw_item::{Bounds, DrawItem, Point};
 use crate::frame::SystemFrame;
 use crate::fret_text::emit_notes;
+use crate::grace::{self, MainNote};
 use crate::ink::ink_of;
 use crate::marks::SectionMark;
 use crate::metrics::T;
-use crate::notation::PreparedBar;
+use crate::notation::{PreparedBar, PreparedBeat};
 use crate::overlays;
 use crate::prefix;
 use crate::score_layout::BeatColumn;
-use crate::stacking::{self, Mark, MarkBox, Obstacles};
+use crate::stacking::{self, Mark, MarkBox, MarkClass, Obstacles};
 use crate::staves;
 use crate::techniques::{self, Link, PlacedBeat, System};
 use crate::ties;
@@ -72,6 +73,8 @@ struct Layers {
     headers: Vec<(usize, Bounds)>,
     /// What stacks outside the staves.
     marks: Vec<Mark>,
+    /// The room of what stands by its notes.
+    fixed: Vec<MarkBox>,
 }
 
 /// Where the next bar of a system starts.
@@ -136,9 +139,9 @@ pub(crate) fn emit_system<'a>(
         },
         input.links,
     );
-    layers.staff_signs = added.staff;
+    layers.staff_signs.extend(added.staff);
     layers.masks.extend(added.masks);
-    layers.tab_signs = added.tab;
+    layers.tab_signs.extend(added.tab);
 
     let mut marks = std::mem::take(&mut layers.marks);
     marks.extend(added.marks);
@@ -226,6 +229,7 @@ impl Layers {
             }
         }
         Obstacles {
+            fixed: std::mem::take(&mut self.fixed),
             header: self.headers.clone(),
             staff,
             tab,
@@ -401,7 +405,65 @@ fn emit_beat(
     if let Some(prepared) = input.prepared[bar_index].beats.get(beat_index) {
         prepared.push_ledgers(bar_index, beat_index, x, &mut layers.ledgers);
         prepared.push_glyphs(bar_index, beat_index, x, &mut layers.beat_glyphs);
+        emit_grace(beat, prepared, x, (bar_index, beat_index), layers);
     }
+}
+
+fn emit_grace(
+    beat: &Beat,
+    prepared: &PreparedBeat,
+    x: f64,
+    (bar, index): (usize, usize),
+    layers: &mut Layers,
+) {
+    if prepared.grace.is_empty() {
+        return;
+    }
+    let main: Vec<MainNote> = beat
+        .content
+        .notes()
+        .filter_map(|note| {
+            let head = prepared
+                .heads
+                .iter()
+                .find(|head| head.string == note.string)?;
+            let left = head
+                .accidental
+                .map_or(head.pen_x, |sign| sign.pen_x.min(head.pen_x));
+            Some(MainNote {
+                string: note.string,
+                head: Point {
+                    x: x + head.pen_x + head.glyph.glyph.ink_width / 2.0,
+                    y: head.y,
+                },
+                head_left: x + left,
+                fret: note.fret,
+            })
+        })
+        .collect();
+    let ink = grace::draw(&prepared.grace, beat, x, &main, whole_address(bar, index));
+    let sides = [
+        (MarkClass::Grace, grace::room(ink.staff_items())),
+        (MarkClass::GraceTab, grace::room(ink.tab_items())),
+    ];
+    layers
+        .fixed
+        .extend(sides.into_iter().filter_map(|(class, bounds)| {
+            Some(MarkBox {
+                class,
+                bar,
+                beat: index,
+                bounds: bounds?,
+            })
+        }));
+    layers.ledgers.extend(ink.ledgers);
+    layers.beat_glyphs.extend(ink.glyphs);
+    layers.stems.extend(ink.stems);
+    layers.primary_beams.extend(ink.beams);
+    layers.staff_signs.extend(ink.staff);
+    layers.masks.extend(ink.masks);
+    layers.frets.extend(ink.frets);
+    layers.tab_signs.extend(ink.tab);
 }
 
 fn beats(bar: &Bar) -> &[Beat] {

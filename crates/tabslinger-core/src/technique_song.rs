@@ -2,8 +2,9 @@
 
 use crate::{
     Accent, Attack, Bar, Beat, BeatContent, BendCurve, Duration, Dynamic, Fret, FretNumber,
-    Hairpin, Harmonic, Key, MasterBar, Mode, Note, NoteMarks, Rasgueado, RightFinger, SlideIn,
-    SlideOut, Song, Strum, TimeSignature, Touch, Track, Trill, Tuning, Vibrato, Voice, WhammyCurve,
+    GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, MasterBar, Mode, Note,
+    NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber, Strum, TimeSignature,
+    Touch, Track, Trill, Tuning, Vibrato, Voice, WhammyCurve,
 };
 
 pub fn technique_song() -> Song {
@@ -20,6 +21,7 @@ pub fn technique_song() -> Song {
         ("Ghost", ghosts()),
         ("Dynamics", dynamics()),
         ("Swells", swells()),
+        ("Grace", graces()),
     ];
     let master = |name: &str| MasterBar {
         meter: TimeSignature::COMMON,
@@ -275,6 +277,37 @@ fn swells() -> Bar {
         with(plain(4, 1, 12), at(Dynamic::Mf)),
         with(plain(4, 6, 1), at(Dynamic::F)),
         with(plain(4, 1, 17), at(Dynamic::Ff)),
+    ])
+}
+
+fn graces() -> Bar {
+    let grace = |string: u8, fret: u8, transition| GraceNote {
+        string: StringNumber::new(string).expect("a string"),
+        fret: Fret::Number(fret),
+        length: GraceLength::default(),
+        transition,
+    };
+    let before = |notes: Vec<GraceNote>| move |marks: &mut crate::BeatMarks| marks.grace = notes;
+    bar(vec![
+        with(
+            plain(4, 3, 7),
+            before(vec![grace(3, 5, Some(GraceTransition::Legato))]),
+        ),
+        with(
+            plain(4, 2, 10),
+            before(vec![
+                grace(2, 7, Some(GraceTransition::Legato)),
+                grace(2, 8, Some(GraceTransition::Slide)),
+            ]),
+        ),
+        with(
+            plain(4, 3, 9),
+            before(vec![grace(3, 7, Some(GraceTransition::Bend))]),
+        ),
+        with(plain(4, 1, 7), |marks| {
+            marks.grace = vec![grace(1, 6, None), grace(1, 9, None), grace(2, 8, None)];
+            marks.grace_on_beat = true;
+        }),
     ])
 }
 

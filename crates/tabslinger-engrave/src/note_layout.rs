@@ -138,7 +138,7 @@ pub(crate) fn place_heads(heads: &[RawHead], direction: Direction, whole: bool) 
     placed
 }
 
-fn ledger_levels(step: i16) -> Vec<i16> {
+pub(crate) fn ledger_levels(step: i16) -> Vec<i16> {
     let mut levels = Vec::new();
     if step <= -2 {
         let mut level = -2;
@@ -357,7 +357,7 @@ pub(crate) fn rest_dots(ink_right: f64, dots: u8) -> Vec<DotLayout> {
         .collect()
 }
 
-fn accidental_glyph(alteration: Accidental) -> Glyph {
+pub(crate) fn accidental_glyph(alteration: Accidental) -> Glyph {
     match alteration {
         Accidental::DoubleFlat => bravura::ACCIDENTAL_DOUBLE_FLAT,
         Accidental::Flat => bravura::ACCIDENTAL_FLAT,

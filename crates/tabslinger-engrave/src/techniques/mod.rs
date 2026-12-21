@@ -76,7 +76,8 @@ impl PlacedBeat<'_> {
 
     /// The x left of which nothing of the beat's numbers and signs stands.
     pub(crate) fn left_edge(&self) -> f64 {
-        self.x - self.reach(|(before, _)| before)
+        let grace = self.prepared.map_or(0.0, |prepared| prepared.grace_left);
+        self.x - self.reach(|(before, _)| before).max(grace)
     }
 
     /// The x right of which nothing of the beat's numbers and signs stands.

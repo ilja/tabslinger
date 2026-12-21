@@ -46,6 +46,9 @@ pub enum MarkClass {
     PalmMute,
     // Below the tab.
     Finger,
+    // By their notes, never stacked.
+    Grace,
+    GraceTab,
 }
 
 impl MarkClass {
@@ -54,7 +57,8 @@ impl MarkClass {
             MarkClass::TupletAbove
             | MarkClass::Trill
             | MarkClass::BarLine
-            | MarkClass::Rasgueado => Zone::AboveStaff,
+            | MarkClass::Rasgueado
+            | MarkClass::Grace => Zone::AboveStaff,
             MarkClass::TupletBelow | MarkClass::Dynamic => Zone::BelowStaff,
             MarkClass::Attack
             | MarkClass::Harmonic
@@ -62,7 +66,8 @@ impl MarkClass {
             | MarkClass::Whammy
             | MarkClass::Vibrato
             | MarkClass::LetRing
-            | MarkClass::PalmMute => Zone::AboveTab,
+            | MarkClass::PalmMute
+            | MarkClass::GraceTab => Zone::AboveTab,
             MarkClass::Finger => Zone::BelowTab,
         }
     }
@@ -106,6 +111,8 @@ pub(crate) struct Obstacles {
     pub(crate) header: Vec<(usize, Bounds)>,
     pub(crate) staff: Vec<Bounds>,
     pub(crate) tab: Vec<Bounds>,
+    /// Marks that stand by their notes; their ink is among `staff` and `tab`.
+    pub(crate) fixed: Vec<MarkBox>,
 }
 
 /// A system with its marks placed.
@@ -141,7 +148,12 @@ struct Placed {
 
 /// Place the marks class by class, the bar number line over all of them, then size the system.
 pub(crate) fn stack(obstacles: Obstacles, mut marks: Vec<Mark>) -> Stacked {
-    let Obstacles { header, staff, tab } = obstacles;
+    let Obstacles {
+        header,
+        staff,
+        tab,
+        fixed,
+    } = obstacles;
     let mut skyline = Skyline { staff, tab };
     marks.sort_by(|a, b| a.class.cmp(&b.class).then(a.left.total_cmp(&b.left)));
     let mut placed = place_all(&mut skyline, marks);
@@ -156,6 +168,10 @@ pub(crate) fn stack(obstacles: Obstacles, mut marks: Vec<Mark>) -> Stacked {
         items: Vec::new(),
     });
     placed.extend(header);
+    placed.extend(fixed.into_iter().map(|mark| Placed {
+        mark,
+        items: Vec::new(),
+    }));
     finish(&skyline, placed, header_rise)
 }
 

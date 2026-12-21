@@ -1,21 +1,24 @@
 //! Prepared notation for one bar: heads, ledgers, accidentals, dots and rests.
 
 use tabslinger_core::{
-    Address, Bar, Beat, BeatContent, Fraction, Key, NotatedNote, TimeSignature, Tuning,
-    notate_voice,
+    Address, Bar, Beat, BeatContent, Duration, Fraction, GraceNote, Key, NotatedNote, Note,
+    TimeSignature, Tuning, Voice, notate_voice,
 };
 
 use crate::beams::{
     BeamGroupPlan, BeatBeam, Direction, FlagLayout, StemAnchor, StemLayout, TupletPlan, plan_bar,
     single_stem, stem_anchor, whole_address,
 };
+use crate::beat_spacing::mask_width;
 use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
+use crate::grace::{self, GraceHead};
 use crate::metrics::{M, T};
 use crate::note_layout::{
     DOT_WIDTH, RawHead, layout_accidentals, layout_head_dots, layout_ledgers, place_heads,
     rest_dots,
 };
+use crate::techniques::extra_room;
 
 /// Supported note values, from whole down to 128th, as fractions of a whole note.
 const VALUES: [(i64, i64); 8] = [
@@ -51,6 +54,9 @@ pub(crate) struct PreparedBeat {
     pub(crate) stem: Option<StemLayout>,
     pub(crate) flag: Option<FlagLayout>,
     pub(crate) stem_anchor: Option<StemAnchor>,
+    pub(crate) grace: Vec<GraceHead>,
+    /// The room the grace notes take left of the column, or zero without any.
+    pub(crate) grace_left: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,24 +219,79 @@ pub(crate) fn prepare_bar(
             tuplets: Vec::new(),
         };
     };
-    let notated = notate_voice(voice, tuning, key);
+    let mut notated = notate_with_grace(voice, tuning, key);
     let mut raw = Vec::with_capacity(voice.beats.len());
-    for (index, beat) in voice.beats.iter().enumerate() {
-        let notes = notated.get(index).map_or(&[][..], Vec::as_slice);
-        raw.push(prepare_raw(beat, notes));
+    for (beat, notes) in voice.beats.iter().zip(&notated) {
+        raw.push(prepare_raw(beat, &notes.main));
     }
     let steps: Vec<Vec<i16>> = raw.iter().map(RawBeat::steps).collect();
     let plan = plan_bar(bar, meter, &steps);
     let beats = raw
         .into_iter()
         .zip(plan.beats)
-        .map(|(raw, beat_plan)| layout_beat(raw, beat_plan))
+        .zip(voice.beats.iter().zip(&mut notated))
+        .map(|((raw, beat_plan), (beat, notes))| {
+            let mut prepared = layout_beat(raw, beat_plan);
+            add_grace(&mut prepared, beat, std::mem::take(&mut notes.grace));
+            prepared
+        })
         .collect();
     PreparedBar {
         beats,
         beam_groups: plan.groups,
         tuplets: plan.tuplets,
     }
+}
+
+/// The notation of one beat's notes and grace notes.
+struct Notated {
+    grace: Vec<(GraceNote, NotatedNote)>,
+    main: Vec<NotatedNote>,
+}
+
+/// Spell the voice with its grace notes in their places, so that the accidentals of the bar
+/// count them.
+fn notate_with_grace(voice: &Voice, tuning: Tuning, key: Key) -> Vec<Notated> {
+    let played = Voice {
+        beats: voice.beats.iter().flat_map(with_grace_beats).collect(),
+    };
+    let mut notated = notate_voice(&played, tuning, key).into_iter();
+    voice
+        .beats
+        .iter()
+        .map(|beat| Notated {
+            grace: beat
+                .marks
+                .grace
+                .iter()
+                .filter_map(|&note| Some((note, notated.next()?.pop()?)))
+                .collect(),
+            main: notated.next().unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// Each grace note of a beat as a beat of its own, then the beat.
+fn with_grace_beats(beat: &Beat) -> impl Iterator<Item = Beat> {
+    let grace = beat.marks.grace.iter().map(|grace| Beat {
+        duration: Duration::plain(32),
+        content: BeatContent::Notes {
+            first: Note::new(grace.string.get(), grace.fret),
+            others: Vec::new(),
+        },
+        marks: Default::default(),
+    });
+    grace.chain([beat.clone()])
+}
+
+fn add_grace(prepared: &mut PreparedBeat, beat: &Beat, notes: Vec<(GraceNote, NotatedNote)>) {
+    let mask = beat
+        .content
+        .notes()
+        .map(|note| mask_width(note.fret))
+        .fold(0.0_f64, f64::max);
+    let before = prepared.left.max(mask / 2.0 + extra_room(beat).0);
+    (prepared.grace, prepared.grace_left) = grace::place(notes, before);
 }
 
 struct RawBeat {
@@ -372,6 +433,8 @@ fn layout_beat(raw: RawBeat, plan: BeatBeam) -> PreparedBeat {
                 stem,
                 flag,
                 stem_anchor: prepared_anchor,
+                grace: Vec::new(),
+                grace_left: 0.0,
             }
         }
     }
@@ -403,6 +466,8 @@ fn layout_rest(graphics: usize, dots: u8) -> PreparedBeat {
         stem: None,
         flag: None,
         stem_anchor: None,
+        grace: Vec::new(),
+        grace_left: 0.0,
     }
 }
 

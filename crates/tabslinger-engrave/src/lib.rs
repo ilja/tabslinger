@@ -12,6 +12,7 @@ mod draw_item;
 mod frame;
 mod fret_text;
 mod glyph_boxes;
+mod grace;
 mod hit;
 mod ink;
 mod layout_dump;

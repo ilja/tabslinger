@@ -26,6 +26,7 @@ fn empty() -> Obstacles {
         header: Vec::new(),
         staff: Vec::new(),
         tab: Vec::new(),
+        fixed: Vec::new(),
     }
 }
 
@@ -111,7 +112,7 @@ fn high_ink_lifts_the_bar_number_line_and_the_row_makes_room() {
     let obstacles = Obstacles {
         header: vec![(0, bounds(4.0, ROW_TOP, 6.0, 2.25))],
         staff: vec![bounds(8.0, 0.0, 1.0, 1.0)],
-        tab: Vec::new(),
+        ..empty()
     };
     let stacked = stack(obstacles, Vec::new());
     assert!((stacked.header_rise - (0.0 - CLEARANCE - 2.125)).abs() < 1e-9);

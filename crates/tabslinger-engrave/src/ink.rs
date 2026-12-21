@@ -22,6 +22,33 @@ pub(crate) fn ink_of<'a>(items: impl IntoIterator<Item = &'a DrawItem>) -> Vec<B
     boxes
 }
 
+/// The box around all `boxes`.
+pub(crate) fn union(boxes: &[Bounds]) -> Option<Bounds> {
+    boxes
+        .iter()
+        .map(|bounds| {
+            box_between(
+                bounds.at,
+                Point {
+                    x: bounds.at.x + bounds.width,
+                    y: bounds.at.y + bounds.height,
+                },
+            )
+        })
+        .reduce(|a, b| {
+            box_between(
+                Point {
+                    x: a.at.x.min(b.at.x),
+                    y: a.at.y.min(b.at.y),
+                },
+                Point {
+                    x: (a.at.x + a.width).max(b.at.x + b.width),
+                    y: (a.at.y + a.height).max(b.at.y + b.height),
+                },
+            )
+        })
+}
+
 /// The box from corner `a` to corner `b`.
 pub(crate) fn box_between(a: Point, b: Point) -> Bounds {
     Bounds {

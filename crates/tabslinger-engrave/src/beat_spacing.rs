@@ -111,7 +111,12 @@ pub(crate) fn space_bar(
         // Techniques stand beside the fret numbers and need their room past them.
         let (before, after) = extra_room(beat);
         let past = |room: f64| if room > 0.0 { mask / 2.0 + room } else { 0.0 };
-        let (left, right) = (ink_left.max(past(before)), ink_right.max(past(after)));
+        let grace = prepared
+            .beats
+            .get(index)
+            .map_or(0.0, |prepared| prepared.grace_left);
+        let left = ink_left.max(past(before)).max(grace);
+        let right = ink_right.max(past(after));
         columns.push(Column {
             beat: Some(index),
             duration,
@@ -345,6 +350,8 @@ mod tests {
                     stem: None,
                     flag: None,
                     stem_anchor: None,
+                    grace: Vec::new(),
+                    grace_left: 0.0,
                 },
                 PreparedBeat {
                     rest: None,
@@ -356,6 +363,8 @@ mod tests {
                     stem: None,
                     flag: None,
                     stem_anchor: None,
+                    grace: Vec::new(),
+                    grace_left: 0.0,
                 },
             ],
             beam_groups: Vec::new(),
