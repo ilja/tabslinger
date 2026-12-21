@@ -16,6 +16,7 @@ mod open_document;
 mod pitch;
 mod position;
 mod read_model;
+mod readout;
 mod sample_song;
 mod song;
 mod time_signature;
@@ -51,6 +52,7 @@ pub use read_model::{
     TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view, beat_text, outline,
     validate,
 };
+pub use readout::{CursorReadout, cursor_readout, song_summary};
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
 pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,
