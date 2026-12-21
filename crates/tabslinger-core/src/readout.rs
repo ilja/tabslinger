@@ -37,7 +37,8 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
     let beat: Option<&Beat> = bar
         .and_then(|bar| bar.voices.get(cursor.voice))
         .and_then(|voice| voice.beats.get(voice.beat_at(cursor.pos)?));
-    let denominator = bar.map_or(4, |bar| i128::from(bar.meter.denominator));
+    let master = song.bars.get(cursor.bar);
+    let denominator = master.map_or(4, |master| i128::from(master.meter.denominator));
     let beats_in = cursor.pos.numer() * denominator / cursor.pos.denom();
     let past_beat = cursor.pos - Fraction::new(beats_in as i64, denominator as i64);
     let tick = past_beat.numer() * 4 * TICKS_PER_QUARTER / past_beat.denom();
@@ -48,8 +49,9 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
     });
     let pitch = note
         .zip(track)
-        .and_then(|(note, track)| track.tuning.sounding_midi(note))
-        .map(|midi| sounding_name(song.key.spell(midi)));
+        .and_then(|(note, track)| track.sounding_tuning().sounding_midi(note))
+        .zip(master)
+        .map(|(midi, master)| sounding_name(master.key.spell(midi)));
 
     CursorReadout {
         bar: cursor.bar + 1,
@@ -66,23 +68,30 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
     }
 }
 
-/// "E minor · 4/4 · Standard tuning": the key, the meter at the cursor and the track's tuning.
+/// "E minor · 4/4 · Standard tuning": the key and meter at the cursor and the track's tuning.
 pub fn song_summary(song: &Song, cursor: Cursor) -> String {
-    let track = song.tracks.get(cursor.track);
-    let meter = track
-        .and_then(|track| track.bars.get(cursor.bar))
-        .map(|bar| format!(" · {}/{}", bar.meter.numerator, bar.meter.denominator))
-        .unwrap_or_default();
-    let tuning = track.map_or_else(String::new, |track| {
-        format!(" · {}", tuning_name(track.tuning))
+    let bar = song.bars.get(cursor.bar).map(|bar| {
+        let meter = bar.meter;
+        format!(
+            "{} · {}/{}",
+            bar.key.label(),
+            meter.numerator,
+            meter.denominator
+        )
     });
-    format!("{}{meter}{tuning}", song.key.label())
+    let track = song.tracks.get(cursor.track);
+    let tuning = track.map(|track| tuning_name(track.tuning));
+    let capo = track
+        .filter(|track| track.capo > 0)
+        .map(|track| format!("Capo {}", track.capo));
+    let parts: Vec<String> = [bar, tuning, capo].into_iter().flatten().collect();
+    parts.join(" · ")
 }
 
-/// "Standard tuning", or the open strings from the lowest up.
+/// "Drop D tuning", or the open strings from the lowest up.
 fn tuning_name(tuning: Tuning) -> String {
-    if tuning == Tuning::STANDARD {
-        return "Standard tuning".to_string();
+    if let Some(preset) = tuning.preset() {
+        return format!("{} tuning", preset.label);
     }
     let strings: Vec<String> = tuning
         .open_midi
@@ -281,6 +290,6 @@ mod tests {
             "E minor · 4/4 · Standard tuning"
         );
         song.tracks[0].tuning.open_midi[5] = 38;
-        assert!(song_summary(&song, Cursor::START).ends_with("D2 A2 D3 G3 B3 E4"));
+        assert!(song_summary(&song, Cursor::START).ends_with("Drop D tuning"));
     }
 }

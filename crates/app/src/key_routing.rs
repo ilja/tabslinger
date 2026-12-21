@@ -13,16 +13,14 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if state.settings_dialog.open || state.files.blocks_keys() || tx.text_focused() {
         return false;
     }
+    state.dismiss_status(tx);
     let Some(key) = tabslinger_ui::editor_key(event) else {
         return false;
     };
     if key == EditorKey::ClearSelection && state.open.session().selection().is_none() {
         return false;
     }
-    let _ = state.press(key); // errors are not shown until the M5 status bar
-    if let Some(row) = state.score.cursor_row_key() {
-        tx.scroll_into_view_in("score-scroll", row);
-    }
+    state.press_key(key, tx);
     true
 }
 

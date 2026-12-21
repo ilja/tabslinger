@@ -1,6 +1,6 @@
 //! The score page view: one paper sheet in a virtualized vertical scroll.
 
-use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Shadow, col};
+use rune::{Color, Cx, El, GrowthSpec, Shadow, col};
 use tabslinger_core::{Address, Song};
 use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
 
@@ -85,24 +85,35 @@ fn paper_width(layout: &ScoreLayout, options: LayoutOptions) -> f64 {
         .fold(options.page_width, f64::max)
 }
 
-/// Logical points per staff space for the current window width.
-fn points_per_space(window_width: f32, paper_width: f64) -> f32 {
-    let available = (window_width - SCROLL_GUTTER).max(MIN_VIEWPORT_WIDTH);
+/// Logical points per staff space that fit the paper into a viewport.
+fn points_per_space(viewport_width: f32, paper_width: f64) -> f32 {
+    let available = (viewport_width - SCROLL_GUTTER).max(MIN_VIEWPORT_WIDTH);
     (available / paper_width as f32).min(MAX_POINTS_PER_SPACE)
 }
 
-/// A bounded viewport: the paper page on the theme's `desk` colour. `read` projects the host's
+/// How the score shows in its viewport.
+#[derive(Debug, Clone, Copy)]
+pub struct ScoreFrame {
+    /// The colour around the paper.
+    pub desk: Color,
+    /// The viewport's width in logical points.
+    pub width: f32,
+    /// 1.0 fits the page to the viewport, up to full size.
+    pub zoom: f32,
+}
+
+/// A bounded viewport: the paper page on the frame's `desk` colour. `read` projects the host's
 /// state into the score; `on_gesture` takes the clicks and drags on it.
 pub fn score_view<S: 'static>(
     state: &S,
     cx: &mut Cx<S>,
-    desk: Color,
+    frame: ScoreFrame,
     read: fn(&S) -> &ScoreView,
     on_gesture: fn(&mut S, ScoreGesture),
 ) -> El {
     let doc = read(state);
     let light = crate::paper_kit();
-    let p = points_per_space(cx.window_size().0, doc.paper_width);
+    let p = points_per_space(frame.width, doc.paper_width) * frame.zoom;
     let scale = cx.env().scale;
     let paper = light.c.white;
     let header = title_block(doc, &light, p, scale);
@@ -137,11 +148,16 @@ pub fn score_view<S: 'static>(
         .w_full()
         .h_full()
         .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .items_center()
-        .fill(desk)
-        .py(crate::SPACE_12)
-        .child(page)
+        .scroll_xy()
+        .fill(frame.desk)
+        // The wrapper is at least as wide as the viewport, so a narrower page is centred.
+        .child(
+            col()
+                .w_full()
+                .items_center()
+                .py(crate::SPACE_12)
+                .child(page),
+        )
 }
 
 fn page_shadow() -> Shadow {

@@ -15,18 +15,20 @@ mod score_scenes;
 #[cfg(test)]
 mod selection_tests;
 mod settings_dialog;
+mod shell;
 #[cfg(test)]
 mod test_dir;
 mod theme_import;
 mod unsaved_prompt;
 mod window_shell_view;
+mod zoom;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rune::dirs::AppDirs;
 use rune::prefs::Prefs;
-use rune::{App, AppHandle, AppSpec, Tx};
+use rune::{App, AppHandle, AppSpec, Titlebar, Tx};
 use tabslinger_mcp::SocketServer;
 
 use crate::app_menu::app_menu_items;
@@ -61,7 +63,8 @@ pub fn app_spec() -> AppSpec<AppState> {
 fn poll(state: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     state.sync_color_scheme(tx);
     state.sync_window_chrome(tx);
-    agent_link::poll(state, t, tx)
+    let expired = state.expire_status(t, tx);
+    agent_link::poll(state, t, tx) || expired
 }
 
 fn main() -> ExitCode {
@@ -90,6 +93,7 @@ fn main() -> ExitCode {
             state
         })
         .standard_menus()
+        .titlebar(Titlebar::new(shell::TOP_BAR_HEIGHT))
         .on_close_request(close_requested)
         .on_quit_request_with_reason(quit_requested)
         .on_open_files(files_opened);

@@ -4,6 +4,7 @@ mod agent_badge;
 mod app_themes;
 mod chrome_colors;
 mod editor_keys;
+mod frame_widgets;
 mod score_marks;
 mod score_pointer;
 mod score_text;
@@ -20,8 +21,12 @@ pub use app_themes::{
 };
 pub use chrome_colors::ChromeColors;
 pub use editor_keys::editor_key;
+pub use frame_widgets::{
+    KeyCapColors, bar_button, disabled_unless, frame_text, glyph_box, key_cap, mono_text,
+    section_label,
+};
 pub use score_pointer::ScoreGesture;
-pub use score_view::{ScoreView, score_view};
+pub use score_view::{ScoreFrame, ScoreView, score_view};
 pub use tabslinger_engrave::{DrawItem, PillTone, SystemHit};
 pub use tabslinger_spacing::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24};
 pub use tabslinger_theme::{MUSIC_FONT, paper_kit, register_bundled_fonts};

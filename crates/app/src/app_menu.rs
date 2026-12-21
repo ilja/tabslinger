@@ -11,8 +11,8 @@ use crate::app_state::AppState;
 
 const SETTINGS_SHORTCUT: &str = "mod+,";
 
-/// Every custom item: Settings in the app menu, the file commands under File, the appearance
-/// choices under View and the agent switch under Edit. `recent` are the files to offer under
+/// Every custom item: Settings in the app menu, the file commands under File, the zoom
+/// and appearance choices under View and the agent switch under Edit. `recent` are the files to offer under
 /// Open Recent.
 pub fn app_menu_items(
     allow_agent_edits: bool,
@@ -22,6 +22,7 @@ pub fn app_menu_items(
     let mut items = vec![settings_item()];
     items.extend(file_items(recent));
     items.push(appearance_menu(theme));
+    items.extend(crate::shell::zoom_menu_items());
     items.push(agent_edits_item(allow_agent_edits));
     items
 }

@@ -18,6 +18,7 @@ use crate::app_settings::AppSettings;
 use crate::file_actions::FileState;
 use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
+use crate::shell::StatusError;
 
 pub const APP_ID: &str = "dev.ilja.tabslinger";
 pub const ALLOW_AGENT_EDITS_KEY: &str = "allow_agent_edits";
@@ -38,6 +39,8 @@ pub struct AppState {
     /// Where imported themes are kept; None without a home folder.
     pub themes_dir: Option<PathBuf>,
     pub settings_dialog: SettingsDialogState,
+    /// The last editing key's error, shown in the status bar.
+    pub status_error: Option<StatusError>,
     /// The native chrome has not taken the theme choice yet.
     color_scheme_dirty: bool,
     pub(crate) prefs: Prefs,
@@ -70,6 +73,7 @@ impl AppState {
             appearance,
             themes_dir: None,
             settings_dialog: SettingsDialogState::default(),
+            status_error: None,
             color_scheme_dirty: true,
             prefs: Prefs::memory(),
             files: FileState::default(),

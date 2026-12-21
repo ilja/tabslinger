@@ -3,9 +3,12 @@
 use rune::prefs::{Prefs, PrefsError};
 use tabslinger_ui::{DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
+use crate::zoom::Zoom;
+
 const THEME_KEY: &str = "theme";
 const LIGHT_THEME_KEY: &str = "light_theme";
 const DARK_THEME_KEY: &str = "dark_theme";
+const ZOOM_KEY: &str = "zoom";
 
 /// Whether the window follows the system appearance or keeps one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,6 +43,7 @@ pub struct AppSettings {
     pub theme: ThemeChoice,
     pub light_theme: String,
     pub dark_theme: String,
+    pub zoom: Zoom,
 }
 
 impl Default for AppSettings {
@@ -48,6 +52,7 @@ impl Default for AppSettings {
             theme: ThemeChoice::default(),
             light_theme: DEFAULT_LIGHT_THEME.to_owned(),
             dark_theme: DEFAULT_DARK_THEME.to_owned(),
+            zoom: Zoom::default(),
         }
     }
 }
@@ -63,6 +68,7 @@ impl AppSettings {
                 .unwrap_or(defaults.theme),
             light_theme: prefs.get(LIGHT_THEME_KEY).unwrap_or(defaults.light_theme),
             dark_theme: prefs.get(DARK_THEME_KEY).unwrap_or(defaults.dark_theme),
+            zoom: prefs.get(ZOOM_KEY).map_or(defaults.zoom, Zoom::nearest),
         }
     }
 
@@ -71,6 +77,7 @@ impl AppSettings {
         let _: Result<(), PrefsError> = prefs.set(THEME_KEY, &self.theme.label().to_lowercase());
         let _: Result<(), PrefsError> = prefs.set(LIGHT_THEME_KEY, &self.light_theme);
         let _: Result<(), PrefsError> = prefs.set(DARK_THEME_KEY, &self.dark_theme);
+        let _: Result<(), PrefsError> = prefs.set(ZOOM_KEY, &self.zoom.percent());
     }
 }
 
@@ -87,6 +94,7 @@ mod tests {
             theme: ThemeChoice::Dark,
             light_theme: "Framer Light".into(),
             dark_theme: "Nord Dark".into(),
+            zoom: Zoom::nearest(150),
         };
         settings.save(&mut prefs);
         assert_eq!(AppSettings::load(&prefs), settings);

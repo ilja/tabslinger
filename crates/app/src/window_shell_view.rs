@@ -1,9 +1,16 @@
-//! The window's root view: the score page, the agent-editing badge and the settings dialog.
+//! The window's root view: the frame around the score page, the agent-editing badge and the
+//! settings dialog.
 
 use rune::{Cx, El};
+use tabslinger_core::song_summary;
+use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
 use crate::settings_dialog::settings_dialog_view;
+use crate::shell::{
+    PALETTE_WIDTH, StatusBar, ToolBar, TopBar, is_compact, status_bar, technique_palette, tool_bar,
+    top_bar,
+};
 use crate::unsaved_prompt::file_dialogs_view;
 
 pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -11,18 +18,74 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
     state.appearance.observe_system_dark(cx.system_dark());
     let kit = state.appearance.kit();
-    let mut body = rune::el()
+    let chrome = state.appearance.chrome();
+    let readout = state.readout();
+    let song = state.open.document().song();
+    let width = cx.window_size().0;
+    let compact = is_compact(width);
+    let top = TopBar {
+        title: &song.title,
+        tempo_bpm: song.bars[state.open.session().cursor().bar].tempo_bpm,
+        readout: &readout,
+        zoom: state.settings.zoom,
+        insets: cx.chrome_insets(),
+        compact,
+    };
+    let tools = ToolBar {
+        readout: &readout,
+        scale: cx.env().scale,
+        compact,
+    };
+    let status = StatusBar {
+        position: readout.position_text(),
+        summary: song_summary(song, state.open.session().cursor()),
+        error: state.status_error.as_ref().map(|error| &*error.message),
+        compact,
+    };
+    let body = rune::col()
         .w_full()
         .h_full()
-        .child(tabslinger_ui::score_view(
-            state,
-            cx,
-            kit.c.page,
-            |s| &s.score,
-            AppState::point,
-        ));
+        .fill(kit.c.page)
+        .child(top_bar(&top, kit, chrome))
+        .child(tool_bar(&tools, kit, chrome))
+        .child(
+            rune::row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(score_area(state, cx, width - PALETTE_WIDTH))
+                .child(technique_palette(&readout, kit, chrome)),
+        )
+        .child(status_bar(status, kit, chrome));
+    let mut layer = Vec::new();
+    settings_dialog_view(state, &mut layer);
+    file_dialogs_view(state, &mut layer);
+    rune_kit::root(body, layer)
+}
+
+/// The score, with the agent badge over its corner.
+fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
+    let kit = state.appearance.kit();
+    let frame = ScoreFrame {
+        desk: kit.c.page,
+        width,
+        zoom: state.settings.zoom.factor(),
+    };
+    let mut area =
+        rune::el()
+            .w(0.0)
+            .grow(1.0)
+            .h_full()
+            .min_h(0.0)
+            .child(tabslinger_ui::score_view(
+                state,
+                cx,
+                frame,
+                |s| &s.score,
+                AppState::point,
+            ));
     if state.badge_until.is_some() {
-        body = body.child(
+        area = area.child(
             tabslinger_ui::agent_badge(kit)
                 .pin(
                     None,
@@ -33,8 +96,5 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .paint_order(10),
         );
     }
-    let mut layer = Vec::new();
-    settings_dialog_view(state, &mut layer);
-    file_dialogs_view(state, &mut layer);
-    rune_kit::root(body, layer)
+    area
 }
