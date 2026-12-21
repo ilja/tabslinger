@@ -22,14 +22,14 @@ const BOX_TOP: f64 = -0.125;
 pub(crate) struct BarHeader {
     /// The section mark and the bar number.
     pub(crate) numbers: Vec<DrawItem>,
-    pub(crate) pill: Option<DrawItem>,
+    pub(crate) pills: Vec<DrawItem>,
     pub(crate) tempo: Vec<DrawItem>,
 }
 
 impl BarHeader {
     /// The room the line takes, one box over all of its items.
     pub(crate) fn bounds(&self) -> Option<Bounds> {
-        let boxes = ink_of(self.numbers.iter().chain(&self.pill).chain(&self.tempo));
+        let boxes = ink_of(self.numbers.iter().chain(&self.pills).chain(&self.tempo));
         let left = boxes.iter().map(|bounds| bounds.at.x).reduce(f64::min)?;
         let right = boxes
             .iter()
@@ -84,8 +84,8 @@ pub(crate) fn bar_header(
         size: NUMBER_SIZE,
         address: first_beat,
     });
-    let pill = overlays::pill(bar_index, number_x, bar, masters[bar_index].meter);
-    let after_number = match &pill {
+    let pills = overlays::pills(bar_index, number_x, bar, masters[bar_index].meter);
+    let after_number = match pills.last() {
         Some(DrawItem::BarPill { at, width, .. }) => at.x + width + MARK_GAP,
         _ => number_x + NUMBER_ROOM,
     };
@@ -94,7 +94,7 @@ pub(crate) fn bar_header(
         .unwrap_or_default();
     BarHeader {
         numbers,
-        pill,
+        pills,
         tempo,
     }
 }

@@ -135,15 +135,16 @@ pub(crate) fn paint_selection(
     kit: &Kit,
     p: f32,
 ) -> Shape {
+    let voice = selected.first().map_or(0, |address| address.voice);
     let mut here = selected
         .iter()
-        .filter(|address| address.voice == 0 && system.bars.contains(&address.bar))
+        .filter(|address| system.bars.contains(&address.bar))
         .map(|address| (address.bar, address.beat));
     let Some(first) = here.next() else {
         return shape;
     };
     let last = here.next_back().unwrap_or(first);
-    let Some(bounds) = selection_bounds(system, first, last) else {
+    let Some(bounds) = selection_bounds(system, voice, first, last) else {
         return shape;
     };
     shape.rounded_rect(
@@ -164,14 +165,21 @@ pub(crate) fn paint_section_box(shape: Shape, bounds: [f32; 4], kit: &Kit, p: f3
 }
 
 /// Paint a ghost rest's dashed boxes over both staves.
-pub(crate) fn paint_ghost(shape: Shape, staff: Bounds, tab: Bounds, kit: &Kit, p: f32) -> Shape {
+pub(crate) fn paint_ghost(
+    shape: Shape,
+    staff: Bounds,
+    tab: Option<Bounds>,
+    kit: &Kit,
+    p: f32,
+) -> Shape {
     let color = kit.c.warning.fg;
     let radius = GHOST_RADIUS as f32 * p;
     let style = StrokeStyle::new()
         .with_dash_array([0.375 * p, 0.3125 * p])
         .with_cap(LineCap::Butt);
     let mut shape = shape;
-    for (bounds, fill_alpha, stroke_alpha) in [(staff, 0.06, 0.7), (tab, 0.04, 0.4)] {
+    let tab = tab.map(|tab| (tab, 0.04, 0.4));
+    for (bounds, fill_alpha, stroke_alpha) in std::iter::once((staff, 0.06, 0.7)).chain(tab) {
         let box_ = scaled_bounds(bounds, p);
         let path = rounded_path(box_, radius);
         shape = shape
@@ -181,35 +189,55 @@ pub(crate) fn paint_ghost(shape: Shape, staff: Bounds, tab: Bounds, kit: &Kit, p
     shape
 }
 
+/// The colours of one pill; a voice other than the cursor's has them faded.
+#[derive(Clone, Copy)]
+pub(crate) struct PillInk {
+    tone: PillTone,
+    bg: Color,
+    border: Color,
+    fg: Color,
+}
+
+impl PillInk {
+    pub(crate) fn of(tone: PillTone, active: bool, kit: &Kit) -> Self {
+        let state = match tone {
+            PillTone::Full => kit.c.success,
+            PillTone::Short | PillTone::Long => kit.c.warning,
+        };
+        let fade = |color: Color| if active { color } else { color.alpha(0.6) };
+        Self {
+            tone,
+            bg: fade(state.bg),
+            border: fade(state.border),
+            fg: fade(state.fg),
+        }
+    }
+}
+
 /// Paint a bar length pill, its outline and its tone mark.
 pub(crate) fn paint_pill(
     shape: Shape,
     at: Point,
     width: f64,
-    tone: PillTone,
+    ink: PillInk,
     label: &str,
-    kit: &Kit,
     p: f32,
 ) -> Shape {
-    let (state, is_full) = match tone {
-        PillTone::Full => (kit.c.success, true),
-        PillTone::Short | PillTone::Long => (kit.c.warning, false),
-    };
     let box_ = scaled_box(at, width, PILL_HEIGHT, p);
     let radius = 1.125 * p;
     let label_len = label.chars().count();
-    let mut shape = shape.rounded_rect(box_, radius, state.bg).stroke_path(
+    let mut shape = shape.rounded_rect(box_, radius, ink.bg).stroke_path(
         &rounded_path(box_, radius),
         0.125 * p,
         LineCap::Butt,
-        state.border,
+        ink.border,
     );
-    if is_full {
+    if ink.tone == PillTone::Full {
         let points = check_points(at, label_len, p);
-        shape = shape.stroke_with(points, false, 0.2 * p, LineCap::Round, state.fg);
-    } else if tone == PillTone::Short {
+        shape = shape.stroke_with(points, false, 0.2 * p, LineCap::Round, ink.fg);
+    } else if ink.tone == PillTone::Short {
         let (from, to) = divider_points(at, label_len, p);
-        shape = shape.line(from, to, 0.125 * p, LineCap::Butt, kit.c.warning.border);
+        shape = shape.line(from, to, 0.125 * p, LineCap::Butt, ink.border);
     }
     shape
 }
@@ -243,12 +271,20 @@ pub(crate) fn paint_cursor(shape: Shape, geometry: &CursorGeometry, kit: &Kit, p
 }
 
 /// Text leaves for a ghost rest or bar pill.
-pub(crate) fn mark_leaves(row: El, item: &DrawItem, kit: &Kit, p: f32, scale: f32) -> El {
+pub(crate) fn mark_leaves(
+    row: El,
+    item: &DrawItem,
+    active: usize,
+    kit: &Kit,
+    p: f32,
+    scale: f32,
+) -> El {
     match item {
         DrawItem::GhostRest {
             origin,
             codepoint,
             em,
+            voice,
             ..
         } => row.child(music_glyph(
             *codepoint,
@@ -256,11 +292,21 @@ pub(crate) fn mark_leaves(row: El, item: &DrawItem, kit: &Kit, p: f32, scale: f3
             origin.y as f32 * p,
             *em as f32 * p,
             scale,
-            kit.c.warning.fg.alpha(0.5),
+            kit.c
+                .warning
+                .fg
+                .alpha(if *voice == active { 0.5 } else { 0.35 }),
         )),
         DrawItem::BarPill {
-            at, tone, label, ..
-        } => pill_leaves(row, *at, *tone, label, kit, p, scale),
+            at,
+            tone,
+            label,
+            voice,
+            ..
+        } => {
+            let ink = PillInk::of(*tone, *voice == active, kit);
+            pill_leaves(row, *at, label, ink, kit, p, scale)
+        }
         _ => row,
     }
 }
@@ -268,16 +314,12 @@ pub(crate) fn mark_leaves(row: El, item: &DrawItem, kit: &Kit, p: f32, scale: f3
 fn pill_leaves(
     mut row: El,
     at: Point,
-    tone: PillTone,
     label: &str,
+    ink: PillInk,
     kit: &Kit,
     p: f32,
     scale: f32,
 ) -> El {
-    let state = match tone {
-        PillTone::Full => kit.c.success,
-        PillTone::Short | PillTone::Long => kit.c.warning,
-    };
     let label_size = 1.3125 * p;
     let label_style = TextStyle::new(label_size, 700.0)
         .family(kit.ty.mono.family)
@@ -288,9 +330,9 @@ fn pill_leaves(
         (at.y + 1.6) as f32 * p,
         label_style,
         scale,
-        state.fg,
+        ink.fg,
     ));
-    if tone == PillTone::Short {
+    if ink.tone == PillTone::Short {
         let dx = divider_x(at, label.chars().count());
         let pad_size = 1.25 * p;
         let pad_style = TextStyle::new(pad_size, 600.0)
@@ -302,7 +344,7 @@ fn pill_leaves(
             (at.y + 1.575) as f32 * p,
             pad_style,
             scale,
-            kit.c.warning.fg,
+            ink.fg,
         ));
     }
     row

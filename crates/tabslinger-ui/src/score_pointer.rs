@@ -1,7 +1,9 @@
 //! Clicking and dragging on the system rows.
 
 use rune::{Drag, El, Phase, Tx};
-use tabslinger_engrave::{Point, SystemHit, clamp_to_system, hit_test_system};
+use tabslinger_engrave::{
+    Point, SystemHit, SystemLayout, clamp_to_system, hit_test_system, voice_at,
+};
 
 use crate::score_view::ScoreView;
 
@@ -36,10 +38,12 @@ pub(crate) fn pointer_row<S: 'static>(
         let Some(press) = tx.press_point() else {
             return;
         };
-        let Some(hit) = click_hit(read(s), first_bar, staff_point(press.x, press.y, p)) else {
+        let extend = tx.mods().shift;
+        let at = staff_point(press.x, press.y, p);
+        let Some(hit) = click_hit(read(s), first_bar, at, !extend) else {
             return;
         };
-        let gesture = if tx.mods().shift {
+        let gesture = if extend {
             ScoreGesture::Extend(hit)
         } else {
             ScoreGesture::Click(hit)
@@ -56,12 +60,17 @@ pub(crate) fn pointer_row<S: 'static>(
         }
         drag.data = 1.0;
         let view = read(s);
-        let anchor = drag_hit(view, first_bar, staff_point(drag.start_x, drag.start_y, p));
-        let focus = drag_hit(view, first_bar, staff_point(drag.x, drag.y, p));
-        let (Some(anchor), Some(focus)) = (anchor, focus) else {
+        let extend = drag.press_mods().shift;
+        let start = staff_point(drag.start_x, drag.start_y, p);
+        let Some(anchor) = drag_hit(view, first_bar, start, None, !extend) else {
             return;
         };
-        let gesture = if drag.press_mods().shift {
+        let end = staff_point(drag.x, drag.y, p);
+        // A range stays in the voice it starts in.
+        let Some(focus) = drag_hit(view, first_bar, end, Some(anchor.voice), false) else {
+            return;
+        };
+        let gesture = if extend {
             ScoreGesture::Extend(focus)
         } else {
             ScoreGesture::Drag { anchor, focus }
@@ -78,14 +87,31 @@ fn staff_point(x: f32, y: f32, points_per_space: f32) -> Point {
     }
 }
 
-fn click_hit(view: &ScoreView, first_bar: usize, at: Point) -> Option<SystemHit> {
+/// The voice a press on `system` works in: the one of the note under it when `switch`,
+/// else the cursor's.
+fn pressed_voice(view: &ScoreView, system: &SystemLayout, at: Point, switch: bool) -> usize {
+    let active = view.active_voice();
+    switch
+        .then(|| voice_at(system, at, active))
+        .flatten()
+        .unwrap_or(active)
+}
+
+fn click_hit(view: &ScoreView, first_bar: usize, at: Point, switch: bool) -> Option<SystemHit> {
     let index = view.layout.system_of_bar(first_bar)?;
-    hit_test_system(view.layout.systems.get(index)?, at)
+    let system = view.layout.systems.get(index)?;
+    hit_test_system(system, at, pressed_voice(view, system, at, switch))
 }
 
 /// The hit of a drag point, which may have left its row: the system at that height, and its
-/// nearest beat.
-fn drag_hit(view: &ScoreView, first_bar: usize, at: Point) -> Option<SystemHit> {
+/// nearest beat in `voice`, or in the voice under the point.
+fn drag_hit(
+    view: &ScoreView,
+    first_bar: usize,
+    at: Point,
+    voice: Option<usize>,
+    switch: bool,
+) -> Option<SystemHit> {
     let systems = &view.layout.systems;
     let row = systems.get(view.layout.system_of_bar(first_bar)?)?;
     let page_y = row.y + at.y;
@@ -97,5 +123,6 @@ fn drag_hit(view: &ScoreView, first_bar: usize, at: Point) -> Option<SystemHit> 
         x: at.x,
         y: page_y - system.y,
     };
-    hit_test_system(system, clamp_to_system(system, local))
+    let voice = voice.unwrap_or_else(|| pressed_voice(view, system, local, switch));
+    hit_test_system(system, clamp_to_system(system, local), voice)
 }

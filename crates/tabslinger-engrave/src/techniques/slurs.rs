@@ -28,6 +28,7 @@ pub(crate) fn draw(system: &System<'_>, links: &[Link], ink: &mut Ink) {
     let mut lettered = Vec::new();
     let mut slurred: Vec<&Link> = links
         .iter()
+        .filter(|link| link.voice == system.voice)
         .filter(|link| link.kind.is_slurred() && touches(system, link))
         .collect();
     slurred.sort_by_key(|link| (link.from.string, link.from.bar, link.from.beat));
@@ -71,11 +72,16 @@ fn tab_span(system: &System<'_>, link: &Link) -> Option<(f64, f64)> {
 
 /// Where the letter of an arc stands: in the gap right after the first number, which stays
 /// clear when the arc passes further beats.
-fn letter_x(system: &System<'_>, link: &Link, (from_x, to_x): (f64, f64)) -> f64 {
-    let gap_end = system
-        .after(link.from.bar, link.from.beat)
-        .map_or(to_x, |next| to_x.min(next.left_edge() + 0.15));
-    (from_x + gap_end) / 2.0
+fn letter_x(system: &System<'_>, link: &Link, (from_x, to_x): (f64, f64), width: f64) -> f64 {
+    let start = system.beat(link.from.bar, link.from.beat);
+    // Past what another voice writes beside the first number.
+    let shared_end = start.and_then(|from| system.shared_column_end(from.x));
+    let gap_start = shared_end.map_or(from_x, |right_edge| from_x.max(right_edge));
+    let gap_end = start
+        .and_then(|from| system.next_column(from.x))
+        .map_or(to_x, |left_edge| to_x.min(left_edge + 0.15));
+    let middle = (gap_start + gap_end) / 2.0;
+    shared_end.map_or(middle, |_| middle.max(gap_start + width / 2.0))
 }
 
 fn tab_arc(system: &System<'_>, link: &Link, lettered: bool, ink: &mut Ink) {
@@ -116,7 +122,7 @@ fn tab_arc(system: &System<'_>, link: &Link, lettered: bool, ink: &mut Ink) {
         LinkKind::LegatoSlide => (TextRole::Italic, 1.5),
         _ => (TextRole::Label, 1.0),
     };
-    let middle = letter_x(system, link, (from_x, to_x));
+    let middle = letter_x(system, link, (from_x, to_x), width);
     let baseline = y - LETTER_LIFT;
     ink.masks.push(DrawItem::Rect {
         at: Point {
@@ -162,12 +168,18 @@ fn staff_slur(system: &System<'_>, run: &[&Link], ink: &mut Ink) {
     };
     let last_head = heads.last().expect("the run has a head");
     let (first_x, last_x) = (first_head.x, last_head.x);
-    // Below the heads only when every stem points up.
-    let side = if heads.iter().all(|head| head.stem == Direction::Up) {
-        1.0
-    } else {
-        -1.0
-    };
+    // A voice that shares its bar takes its own side. Alone, the slur goes below the heads
+    // only when every stem points up.
+    let side = first_head.beat.side.map_or_else(
+        || {
+            if heads.iter().all(|head| head.stem == Direction::Up) {
+                1.0
+            } else {
+                -1.0
+            }
+        },
+        Direction::q,
+    );
     // A run that starts or ends on another system reaches out from the heads drawn here.
     // At an end whose stem stands on the slur's side, the slur starts past the stem.
     let from = Point {

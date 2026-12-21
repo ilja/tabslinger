@@ -290,51 +290,63 @@ pub(crate) fn layout_accidentals(
     out
 }
 
-pub(crate) fn layout_head_dots(
-    heads: &[PlacedHead],
-    dots: u8,
+/// A head that may carry dots, and whether its voice writes them below a line.
+pub(crate) struct DotHead<'a> {
+    pub(crate) head: &'a PlacedHead,
+    pub(crate) dots: u8,
+    pub(crate) below: bool,
+}
+
+/// The dots of the heads of one column, all in one set of columns right of the outermost
+/// head or `extra_right`. A dot on a line moves to the space above, or below for a voice
+/// that writes down; a taken space sends it further down.
+pub(crate) fn layout_voice_dots(
+    heads: &[DotHead<'_>],
     extra_right: Option<f64>,
 ) -> Vec<Vec<DotLayout>> {
     let mut out = vec![Vec::new(); heads.len()];
-    if dots == 0 {
+    if heads.iter().all(|entry| entry.dots == 0) {
         return out;
     }
-    let mut rightmost = heads
+    let rightmost = heads
         .iter()
-        .map(|head| head.pen_x + head.glyph.glyph.ink_width)
+        .map(|entry| entry.head.pen_x + entry.head.glyph.glyph.ink_width)
+        .chain(extra_right)
         .fold(f64::NEG_INFINITY, f64::max);
-    if let Some(right) = extra_right {
-        rightmost = rightmost.max(right);
-    }
-    let columns = dot_columns(rightmost + DOT_GAP, dots);
     let mut rows: Vec<f64> = Vec::new();
-    let mut assigned: Vec<f64> = vec![0.0; heads.len()];
-    for (index, head) in heads.iter().enumerate() {
+    let mut assigned: Vec<Option<f64>> = vec![None; heads.len()];
+    for (index, entry) in heads.iter().enumerate() {
+        if entry.dots == 0 {
+            continue;
+        }
+        let head = entry.head;
         let shared = (0..index).find(|&other| {
-            heads[other].raw.step == head.raw.step && (heads[other].pen_x - head.pen_x).abs() < 1e-9
+            let before = heads[other].head;
+            before.raw.step == head.raw.step && (before.pen_x - head.pen_x).abs() < 1e-9
         });
-        let row = if let Some(other) = shared {
-            assigned[other]
-        } else {
-            let y = if head.raw.step.rem_euclid(2) == 0 {
-                head.y - 0.5
-            } else {
-                head.y
-            };
-            let mut row = y;
-            while rows
-                .iter()
-                .any(|&occupied| (occupied - row).abs() < DOT_ROW_STEP - 1e-9)
-            {
-                row += DOT_ROW_STEP;
+        let row = match shared.and_then(|other| assigned[other]) {
+            Some(row) => row,
+            None => {
+                let on_line = head.raw.step.rem_euclid(2) == 0;
+                let mut row = match (on_line, entry.below) {
+                    (false, _) => head.y,
+                    (true, false) => head.y - 0.5,
+                    (true, true) => head.y + 0.5,
+                };
+                while rows
+                    .iter()
+                    .any(|&occupied| (occupied - row).abs() < DOT_ROW_STEP - 1e-9)
+                {
+                    row += DOT_ROW_STEP;
+                }
+                rows.push(row);
+                row
             }
-            rows.push(row);
-            row
         };
-        assigned[index] = row;
-        out[index] = columns
-            .iter()
-            .map(|&pen_x| DotLayout { pen_x, y: row })
+        assigned[index] = Some(row);
+        out[index] = dot_columns(rightmost + DOT_GAP, entry.dots)
+            .into_iter()
+            .map(|pen_x| DotLayout { pen_x, y: row })
             .collect();
     }
     out
@@ -371,6 +383,22 @@ pub(crate) fn accidental_glyph(alteration: Accidental) -> Glyph {
 mod tests {
     use super::*;
     use crate::bravura;
+
+    fn layout_head_dots(
+        heads: &[PlacedHead],
+        dots: u8,
+        extra_right: Option<f64>,
+    ) -> Vec<Vec<DotLayout>> {
+        let entries: Vec<DotHead<'_>> = heads
+            .iter()
+            .map(|head| DotHead {
+                head,
+                dots,
+                below: false,
+            })
+            .collect();
+        layout_voice_dots(&entries, extra_right)
+    }
 
     fn raw(
         step: i16,

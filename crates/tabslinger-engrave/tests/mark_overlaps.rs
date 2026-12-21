@@ -190,8 +190,14 @@ fn repeats() -> impl Strategy<Value = (bool, Option<u8>, Vec<u8>)> {
 }
 
 fn song() -> impl Strategy<Value = Song> {
+    // Mostly one voice, sometimes up to four that share the bar.
+    let voices = prop_oneof![
+        3 => proptest::collection::vec(proptest::collection::vec(beat(), 0..7), 1),
+        2 => proptest::collection::vec(proptest::collection::vec(beat(), 0..6), 2),
+        1 => proptest::collection::vec(proptest::collection::vec(beat(), 0..4), 3..=4),
+    ];
     let bar = (
-        proptest::collection::vec(beat(), 0..7),
+        voices,
         pick(vec!["Verse", "A rather long section name"]),
         90u16..93,
         repeats(),
@@ -211,10 +217,11 @@ fn song() -> impl Strategy<Value = Song> {
                 master
             })
             .collect();
+        song.voices_enabled = true;
         song.tracks[0].bars = bars
             .into_iter()
-            .map(|(beats, ..)| Bar {
-                voices: vec![Voice { beats }],
+            .map(|(voices, ..)| Bar {
+                voices: voices.into_iter().map(|beats| Voice { beats }).collect(),
             })
             .collect();
         song
@@ -226,6 +233,17 @@ fn meet(a: Bounds, b: Bounds) -> bool {
         && b.at.x + TOUCH < a.at.x + a.width
         && a.at.y + TOUCH < b.at.y + b.height
         && b.at.y + TOUCH < a.at.y + a.height
+}
+
+/// The boxes of these classes are one per beat and voice, and those of two voices at one
+/// time reach into each other: the parentheses of interleaved chords, and the line from one
+/// voice's grace note to its main note past the other voice's grace notes. `check_voices`
+/// holds the parentheses themselves apart from the heads.
+fn boxes_of_voices(system: &SystemLayout, a: MarkClass, b: MarkClass) -> bool {
+    use MarkClass::{Grace, GraceTab, Parentheses, Tremolo};
+    let shared = || system.items.iter().any(|item| item.voice() > Some(0));
+    let parentheses_by_strokes = matches!((a, b), (Parentheses, Tremolo) | (Tremolo, Parentheses));
+    (matches!(a, Grace | GraceTab | Parentheses) && a == b || parentheses_by_strokes) && shared()
 }
 
 fn check_marks(layout: &ScoreLayout, system: &SystemLayout) -> Result<(), TestCaseError> {
@@ -245,7 +263,11 @@ fn check_marks(layout: &ScoreLayout, system: &SystemLayout) -> Result<(), TestCa
             "{mark:?} passes {right}"
         );
         for other in &system.marks[index + 1..] {
-            prop_assert!(!meet(bounds, other.bounds), "{mark:?} meets {other:?}");
+            let crossing = boxes_of_voices(system, mark.class, other.class);
+            prop_assert!(
+                crossing || !meet(bounds, other.bounds),
+                "{mark:?} meets {other:?}"
+            );
         }
     }
     Ok(())
@@ -283,6 +305,12 @@ fn check_words(system: &SystemLayout) -> Result<(), TestCaseError> {
     let words: Vec<(Bounds, &str)> = system.items.iter().filter_map(word_box).collect();
     for (index, (bounds, value)) in words.iter().enumerate() {
         for (other, other_value) in &words[index + 1..] {
+            // Two voices that lead on from one string at once write both letters there,
+            // which no hand can play.
+            let letters = |value: &str| matches!(value, "H" | "P" | "sl.");
+            if letters(value) && letters(other_value) && bounds.at.y == other.at.y {
+                continue;
+            }
             prop_assert!(
                 !meet(*bounds, *other),
                 "{value} at {bounds:?} meets {other_value} at {other:?}"
@@ -368,6 +396,116 @@ fn check_ink(system: &SystemLayout) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// The box of a full-size notehead, rest or accidental, and what it is.
+fn sign_box(item: &DrawItem) -> Option<(Bounds, Sign)> {
+    let DrawItem::Glyph {
+        origin,
+        codepoint,
+        em,
+        address,
+    } = item
+    else {
+        return None;
+    };
+    if (*em - 4.0).abs() > TOUCH {
+        return None;
+    }
+    let (kind, width, above, below): (fn(Beat3) -> Sign, f64, f64, f64) = match codepoint {
+        '\u{E0A2}' => (Sign::Head, 1.68, 0.45, 0.45),
+        '\u{E0A3}' | '\u{E0A4}' => (Sign::Head, 1.18, 0.45, 0.45),
+        '\u{E260}'..='\u{E264}' => (Sign::Accidental, 0.6, 0.6, 0.6),
+        '\u{E0F5}' | '\u{E0F6}' => (Sign::Parenthesis, 0.3, 0.6, 0.6),
+        // A whole rest hangs under its line, a half rest sits on it.
+        '\u{E4E3}' => (Sign::Rest, 1.1, 0.0, 0.5),
+        '\u{E4E4}' => (Sign::Rest, 1.1, 0.5, 0.0),
+        '\u{E4E5}'..='\u{E4EA}' => (Sign::Rest, 0.9, 0.3, 0.3),
+        _ => return None,
+    };
+    let voice = address.map(|address| (address.voice, address.bar, address.beat))?;
+    let bounds = Bounds {
+        at: tabslinger_engrave::Point {
+            x: origin.x,
+            y: origin.y - above,
+        },
+        width,
+        height: above + below,
+    };
+    Some((bounds, kind(voice)))
+}
+
+/// Voice, bar and beat.
+type Beat3 = (usize, usize, usize);
+
+#[derive(Clone, Copy, Debug)]
+enum Sign {
+    Head(Beat3),
+    Accidental(#[expect(dead_code, reason = "shown when the test fails")] Beat3),
+    Rest(#[expect(dead_code, reason = "shown when the test fails")] Beat3),
+    Parenthesis(Beat3),
+}
+
+/// Heads of one kind in one place are one head; chord seconds share a stem's width.
+fn one_head(a: Bounds, b: Bounds) -> bool {
+    (a.at.x - b.at.x).abs() < TOUCH && (a.at.y - b.at.y).abs() < TOUCH
+}
+
+/// Noteheads, rests and accidentals of all voices stay apart.
+fn check_voices(system: &SystemLayout) -> Result<(), TestCaseError> {
+    let signs: Vec<(Bounds, Sign)> = system.items.iter().filter_map(sign_box).collect();
+    for (index, &(bounds, sign)) in signs.iter().enumerate() {
+        for &(other, other_sign) in &signs[index + 1..] {
+            let allowed = match (sign, other_sign) {
+                // The parentheses of a chord's heads stand in one column.
+                (Sign::Parenthesis(_), Sign::Parenthesis(_)) => true,
+                // A dense cluster within one chord is not what this checks.
+                (Sign::Head(a), Sign::Head(b) | Sign::Parenthesis(b)) if a == b => true,
+                (Sign::Parenthesis(a), Sign::Head(b)) if a == b => true,
+                (Sign::Head(_), Sign::Head(_)) => {
+                    let inset = Bounds {
+                        at: tabslinger_engrave::Point {
+                            x: bounds.at.x + 0.14,
+                            y: bounds.at.y,
+                        },
+                        width: bounds.width - 0.28,
+                        ..bounds
+                    };
+                    one_head(bounds, other) || !meet(inset, other)
+                }
+                // Rests of the beats of one voice stand in their own columns.
+                _ => !meet(bounds, other),
+            };
+            prop_assert!(
+                allowed,
+                "{sign:?} at {bounds:?} meets {other_sign:?} at {other:?}"
+            );
+        }
+    }
+    let numbers: Vec<(Bounds, &str)> = system
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                DrawItem::Text {
+                    role: TextRole::Fret,
+                    size,
+                    ..
+                } if *size > 1.5
+            )
+        })
+        .filter_map(word_box)
+        .collect();
+    for (index, (bounds, value)) in numbers.iter().enumerate() {
+        for (other, other_value) in &numbers[index + 1..] {
+            prop_assert!(
+                !meet(*bounds, *other),
+                "fret {value} at {bounds:?} meets {other_value} at {other:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -377,6 +515,7 @@ proptest! {
         for system in &layout.systems {
             check_marks(&layout, system)?;
             check_words(system)?;
+            check_voices(system)?;
             check_ink(system)?;
         }
     }

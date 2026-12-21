@@ -1,90 +1,72 @@
-//! Bar length pills and ghost rests for short bars.
+//! Bar length pills: how each voice fills its bar.
 
-use tabslinger_core::{Bar, BarFill, TimeSignature, fill_durations};
+use tabslinger_core::{Bar, BarFill, TimeSignature};
 
-use crate::bravura;
-use crate::draw_item::{Bounds, DrawItem, PillTone, Point};
-use crate::metrics::{M, T, TOP};
-use crate::notation::graphics_index;
+use crate::draw_item::{DrawItem, PillTone, Point};
 
-/// The pill of one bar, or None when the bar has no first voice.
-pub(crate) fn pill(
+/// Room between two pills.
+const PILL_GAP: f64 = 0.75;
+
+/// The voices a bar's pills and ghost rests speak of: those with beats, else the first.
+pub(crate) fn shown_voices(bar: &Bar) -> Vec<usize> {
+    let voices: Vec<usize> = bar
+        .voices
+        .iter()
+        .enumerate()
+        .filter(|(_, voice)| !voice.beats.is_empty())
+        .map(|(index, _)| index)
+        .collect();
+    if voices.is_empty() && !bar.voices.is_empty() {
+        vec![0]
+    } else {
+        voices
+    }
+}
+
+/// The pills of one bar, one per shown voice, after its number at `number_x`. A voice is
+/// named when the bar does not show the first voice alone.
+pub(crate) fn pills(
     bar_index: usize,
     number_x: f64,
     bar: &Bar,
     meter: TimeSignature,
-) -> Option<DrawItem> {
-    bar.voices.first()?;
-    let (tone, label) = match bar.fill(0, meter) {
-        BarFill::Full => (
-            PillTone::Full,
-            format!("{}/{}", meter.numerator, meter.denominator),
-        ),
-        BarFill::Short(missing) => (PillTone::Short, format!("\u{2212}{missing}")),
-        BarFill::Long(extra) => (PillTone::Long, format!("+{extra}")),
-    };
+) -> Vec<DrawItem> {
+    let voices = shown_voices(bar);
+    let named = voices != [0];
     let digit_count = (bar_index + 1).to_string().len();
-    let n = label.chars().count() as f64;
-    let width = match tone {
-        PillTone::Full => 3.175 + 0.7875 * n,
-        PillTone::Short => 10.275 + 0.7875 * n,
-        PillTone::Long => 2.0 + 0.7875 * n,
-    };
-    let at = Point {
-        x: number_x + 2.0 + 0.875 * (digit_count as f64 - 1.0),
-        y: -0.125,
-    };
-    Some(DrawItem::BarPill {
-        at,
-        width,
-        tone,
-        label,
-        bar: bar_index,
-    })
-}
-
-/// The ghost rest of a short first voice, or None otherwise.
-pub(crate) fn ghost_rest(
-    bar_index: usize,
-    bar: &Bar,
-    meter: TimeSignature,
-    fill_x: f64,
-) -> Option<DrawItem> {
-    let voice = bar.voices.first()?;
-    let BarFill::Short(missing) = bar.fill(0, meter) else {
-        return None;
-    };
-    let first = *fill_durations(voice.length(), missing).first()?;
-    let index = graphics_index(first.base);
-    let rest = bravura::RESTS[index];
-    let staff = Bounds {
-        at: Point {
-            x: fill_x - 1.25,
-            y: T - 0.5,
-        },
-        width: 2.5,
-        height: 5.0,
-    };
-    let tab = Bounds {
-        at: Point {
-            x: fill_x - 1.0,
-            y: TOP - 0.625,
-        },
-        width: 2.0,
-        height: 8.125,
-    };
-    let origin = Point {
-        x: fill_x - rest.ink_centre,
-        y: if index == 0 { T + 1.0 } else { M },
-    };
-    Some(DrawItem::GhostRest {
-        origin,
-        codepoint: rest.codepoint,
-        em: bravura::EM,
-        staff,
-        tab,
-        bar: bar_index,
-    })
+    let mut x = number_x + 2.0 + 0.875 * (digit_count as f64 - 1.0);
+    voices
+        .into_iter()
+        .map(|voice| {
+            let (tone, mut label) = match bar.fill(voice, meter) {
+                BarFill::Full => (
+                    PillTone::Full,
+                    format!("{}/{}", meter.numerator, meter.denominator),
+                ),
+                BarFill::Short(missing) => (PillTone::Short, format!("\u{2212}{missing}")),
+                BarFill::Long(extra) => (PillTone::Long, format!("+{extra}")),
+            };
+            if named {
+                label = format!("V{} {label}", voice + 1);
+            }
+            let n = label.chars().count() as f64;
+            let width = match tone {
+                PillTone::Full => 3.175 + 0.7875 * n,
+                PillTone::Short => 10.275 + 0.7875 * n,
+                PillTone::Long => 2.0 + 0.7875 * n,
+            };
+            let at = Point { x, y: -0.125 };
+            x += width + PILL_GAP;
+            DrawItem::BarPill {
+                at,
+                width,
+                tone,
+                label,
+                bar: bar_index,
+                voice,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -135,8 +117,9 @@ mod tests {
             codepoint,
             em,
             staff,
-            tab,
+            tab: Some(tab),
             bar: ghost_bar,
+            voice: 0,
         } = ghosts[0]
         else {
             panic!("expected a ghost rest");
@@ -169,6 +152,7 @@ mod tests {
             tone,
             label,
             bar: pill_bar,
+            voice: 0,
         } = pills[0]
         else {
             panic!("expected a bar pill");
@@ -204,6 +188,7 @@ mod tests {
                     tone,
                     label,
                     bar,
+                    ..
                 } => Some((at, *width, *tone, label, *bar)),
                 _ => None,
             })

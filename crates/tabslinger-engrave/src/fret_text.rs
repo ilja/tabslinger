@@ -1,16 +1,16 @@
 //! The fret numbers of one beat and the paper masks behind them.
 
-use tabslinger_core::{Address, Note};
+use tabslinger_core::{Address, Note, STRING_COUNT};
 
 use crate::beat_spacing::{fret_token, mask_width};
 use crate::draw_item::{DrawItem, Point, TextRole};
 use crate::metrics::{BASELINE_DELTA, FRET_SIZE, MASK_HEIGHT, string_y};
 
-/// Paper masks and fret text for one beat, centred on `x`.
+/// Paper masks and fret text for one beat, centred on `x` and moved by each string's `dx`.
 pub(crate) fn emit_notes(
     notes: impl Iterator<Item = Note>,
     beat: Address,
-    x: f64,
+    (x, dx): (f64, [f64; STRING_COUNT as usize]),
     masks: &mut Vec<DrawItem>,
     frets: &mut Vec<DrawItem>,
 ) {
@@ -18,6 +18,7 @@ pub(crate) fn emit_notes(
     notes.sort_by_key(|note| note.string);
     for note in notes {
         let y = string_y(note.string);
+        let x = x + dx[usize::from(note.string - 1)];
         let address = Some(Address {
             string: Some(note.string),
             ..beat

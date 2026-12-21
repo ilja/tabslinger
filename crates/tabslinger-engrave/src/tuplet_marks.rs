@@ -1,9 +1,9 @@
 //! The number of each tuplet group, with a bracket when no beam covers exactly the group.
 
-use crate::beams::{Direction, TupletPlan, whole_address};
+use crate::beams::{Direction, TupletPlan, beat_address};
 use crate::bravura;
 use crate::draw_item::{DrawItem, Point};
-use crate::notation::{PreparedBar, PreparedBeat};
+use crate::notation::{PreparedBeat, PreparedVoice};
 use crate::stacking::{Mark, MarkClass};
 use crate::techniques::line;
 
@@ -37,8 +37,8 @@ const OVERHANG: f64 = 0.15;
 /// Shortest half of a bracket.
 const SHORTEST_ARM: f64 = 0.5;
 
-/// The signs of one bar's tuplets, inner groups first. `beat_x` holds the bar's columns.
-pub(crate) fn marks(bar: usize, prepared: &PreparedBar, beat_x: &[f64]) -> Vec<Mark> {
+/// The signs of the tuplets of one voice, inner groups first. `beat_x` holds its beats.
+pub(crate) fn marks(bar: usize, prepared: &PreparedVoice, beat_x: &[f64]) -> Vec<Mark> {
     let mut plans: Vec<&TupletPlan> = prepared.tuplets.iter().collect();
     plans.sort_by_key(|plan| std::cmp::Reverse(plan.group.level));
     plans
@@ -47,7 +47,7 @@ pub(crate) fn marks(bar: usize, prepared: &PreparedBar, beat_x: &[f64]) -> Vec<M
         .collect()
 }
 
-fn sign(bar: usize, plan: &TupletPlan, prepared: &PreparedBar, beat_x: &[f64]) -> Mark {
+fn sign(bar: usize, plan: &TupletPlan, prepared: &PreparedVoice, beat_x: &[f64]) -> Mark {
     let (first, last) = (plan.group.first_beat, plan.group.last_beat);
     let glyphs = ratio_glyphs(plan.group.n, plan.group.m);
     let digits: f64 = glyphs.iter().map(|(_, advance)| advance).sum();
@@ -70,7 +70,7 @@ fn sign(bar: usize, plan: &TupletPlan, prepared: &PreparedBar, beat_x: &[f64]) -
     };
     let upward = plan.direction == Direction::Up;
     let bracketed = !plan.beamed;
-    let address = Some(whole_address(bar, first));
+    let address = Some(beat_address(prepared.voice, bar, first));
     Mark {
         class: if upward {
             MarkClass::TupletAbove

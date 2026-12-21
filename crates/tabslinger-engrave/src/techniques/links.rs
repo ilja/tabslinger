@@ -1,10 +1,8 @@
 //! Which notes lead into which: hammer-ons, pull-offs and slides to a next note.
 
-use std::collections::HashMap;
+use tabslinger_core::{Bar, Fret, MAX_VOICES, Note, SlideOut, next_note};
 
-use tabslinger_core::{Bar, Fret, Note, SlideOut};
-
-/// A note of the first voice.
+/// A note of one voice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct NoteAt {
     pub(crate) bar: usize,
@@ -35,36 +33,53 @@ impl LinkKind {
 /// From a note to the next note on its string.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Link {
+    pub(crate) voice: usize,
     pub(crate) from: NoteAt,
     pub(crate) to: NoteAt,
     pub(crate) kind: LinkKind,
 }
 
-/// Every link of one track, in the order of the target notes. A mark without a next note on
-/// its string gives none.
+/// Every link of one track, voice by voice in the order of the source notes. A mark whose
+/// next note core does not find gives none.
 pub(crate) fn note_links(bars: &[Bar]) -> Vec<Link> {
     let mut links = Vec::new();
-    let mut waiting: HashMap<u8, (NoteAt, Note)> = HashMap::new();
-    for (bar, data) in bars.iter().enumerate() {
-        let beats = data.voices.first().map_or(&[][..], |voice| &voice.beats);
-        for (beat, data) in beats.iter().enumerate() {
-            for note in data.content.notes() {
-                let to = NoteAt {
-                    bar,
-                    beat,
-                    string: note.string,
-                    fret: note.fret,
-                };
-                if let Some((from, source)) = waiting.remove(&note.string)
-                    && let Some(kind) = kind_of(source, note)
-                {
-                    links.push(Link { from, to, kind });
+    for voice in 0..MAX_VOICES as usize {
+        for (bar, data) in bars.iter().enumerate() {
+            let beats = data.voices.get(voice).map_or(&[][..], |voice| &voice.beats);
+            for (beat, data) in beats.iter().enumerate() {
+                for note in data.content.notes() {
+                    let from = NoteAt {
+                        bar,
+                        beat,
+                        string: note.string,
+                        fret: note.fret,
+                    };
+                    links.extend(link_from(bars, voice, from, note));
                 }
-                waiting.insert(note.string, (to, note));
             }
         }
     }
     links
+}
+
+fn link_from(bars: &[Bar], voice: usize, from: NoteAt, note: Note) -> Option<Link> {
+    if !note.marks.legato && note.marks.slide_out.is_none() {
+        return None;
+    }
+    let (bar, beat) = next_note(bars, from.bar, voice, from.beat, from.string)?;
+    let mut notes = bars[bar].voices[voice].beats[beat].content.notes();
+    let to = notes.find(|to| to.string == from.string)?;
+    Some(Link {
+        voice,
+        from,
+        to: NoteAt {
+            bar,
+            beat,
+            string: to.string,
+            fret: to.fret,
+        },
+        kind: kind_of(note, to)?,
+    })
 }
 
 /// How `from` leads into `to`, if it does.
@@ -112,7 +127,8 @@ mod tests {
     }
 
     #[test]
-    fn a_legato_note_joins_the_next_note_on_its_string_also_over_a_barline() {
+    fn a_legato_note_joins_only_the_note_in_the_beat_right_after_it() {
+        // The first note on string 2 has another string's beat before the next one.
         let bars = [
             bar(&[(2, 5, true), (3, 4, true), (2, 7, true)]),
             bar(&[(2, 5, false)]),
@@ -121,7 +137,6 @@ mod tests {
             .iter()
             .map(|link| (link.from.beat, link.to.beat, link.kind))
             .collect();
-        // String 3 has no next note, so it gives no link.
-        assert_eq!(links, [(0, 2, LinkKind::Hammer), (2, 0, LinkKind::Pull)]);
+        assert_eq!(links, [(2, 0, LinkKind::Pull)]);
     }
 }

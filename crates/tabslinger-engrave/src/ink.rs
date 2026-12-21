@@ -104,7 +104,10 @@ fn push_ink(item: &DrawItem, boxes: &mut Vec<Bounds>) {
                 push_edge(pair[0], pair[1], *thickness, boxes);
             }
         }
-        DrawItem::GhostRest { staff, tab, .. } => boxes.extend([*staff, *tab]),
+        DrawItem::GhostRest { staff, tab, .. } => {
+            boxes.push(*staff);
+            boxes.extend(*tab);
+        }
         DrawItem::BarPill { at, width, .. } => boxes.push(Bounds {
             at: *at,
             width: *width,

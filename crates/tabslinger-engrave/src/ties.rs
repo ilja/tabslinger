@@ -5,48 +5,40 @@ use std::ops::Range;
 use tabslinger_core::{Address, Bar, tie_source};
 
 use crate::draw_item::{DrawItem, Point};
-use crate::notation::{HeadLayout, PreparedBar};
+use crate::notation::{HeadLayout, PreparedBar, PreparedBeat};
 use crate::score_layout::BeatColumn;
 
-/// The tie items of one system, in bar and beat order.
-pub(crate) fn tie_items(
-    bars: &[Bar],
-    prepared: &[PreparedBar],
-    range: Range<usize>,
-    columns: &[BeatColumn],
-    right: f64,
-) -> Vec<DrawItem> {
+/// What the ties of one system are drawn from.
+pub(crate) struct Ties<'a> {
+    pub(crate) bars: &'a [Bar],
+    pub(crate) prepared: &'a [PreparedBar],
+    pub(crate) range: Range<usize>,
+    pub(crate) columns: &'a [BeatColumn],
+    pub(crate) right: f64,
+}
+
+/// The tie items of one system, in bar, voice and beat order.
+pub(crate) fn tie_items(system: &Ties<'_>) -> Vec<DrawItem> {
     let mut items = Vec::new();
-    for bar_index in range.clone() {
-        let Some(voice) = bars.get(bar_index).and_then(|bar| bar.voices.first()) else {
+    for bar in system.range.clone() {
+        let Some(prepared) = system.prepared.get(bar) else {
             continue;
         };
-        for (beat_index, beat) in voice.beats.iter().enumerate() {
-            for note in beat.content.notes() {
-                if note.tied
-                    && let Some(item) = target_tie(
-                        bars,
-                        prepared,
-                        &range,
-                        columns,
-                        bar_index,
-                        beat_index,
-                        note.string,
-                    )
-                {
-                    items.push(item);
-                }
-                if let Some(item) = source_stub(
-                    bars,
-                    prepared,
-                    &range,
-                    columns,
-                    right,
-                    bar_index,
-                    beat_index,
-                    note.string,
-                ) {
-                    items.push(item);
+        for voice in prepared.voices.iter().map(|voice| voice.voice) {
+            let beats = &system.bars[bar].voices[voice].beats;
+            for (beat, data) in beats.iter().enumerate() {
+                for note in data.content.notes() {
+                    let address = Address {
+                        track: 0,
+                        bar,
+                        voice,
+                        beat,
+                        string: Some(note.string),
+                    };
+                    if note.tied {
+                        items.extend(system.tie_into(address));
+                    }
+                    items.extend(system.stub_from(address));
                 }
             }
         }
@@ -54,130 +46,87 @@ pub(crate) fn tie_items(
     items
 }
 
-/// The tie into a tied note, either spanning in-system or as the target stub.
-fn target_tie(
-    bars: &[Bar],
-    prepared: &[PreparedBar],
-    range: &Range<usize>,
-    columns: &[BeatColumn],
-    bar: usize,
-    beat: usize,
-    string: u8,
-) -> Option<DrawItem> {
-    let target = Address {
-        track: 0,
-        bar,
-        voice: 0,
-        beat,
-        string: Some(string),
-    };
-    let source = tie_source(bars, target)?;
-    let target_head = head_at(prepared, bar, beat, string)?;
-    let target_x = column_x(columns, bar, beat)?;
-    let c = target_x + target_head.pen_x + target_head.glyph.glyph.ink_width / 2.0;
-    let side = if target_head.step <= 4 { -1.0 } else { 1.0 };
-    let (x0, x2) = if range.contains(&source.bar) {
-        let source_head = head_at(prepared, source.bar, source.beat, source.string?)?;
-        let source_x = column_x(columns, source.bar, source.beat)?;
-        let c_src = source_x + source_head.pen_x + source_head.glyph.glyph.ink_width / 2.0;
-        (c_src + 0.7, c - 0.7)
-    } else {
-        let x2 = c - 0.7;
-        (x2 - 3.0, x2)
-    };
-    Some(tie_item(x0, x2, target_head.y, side, target))
+/// A note's beat and head.
+type Found<'a> = (&'a PreparedBeat, &'a HeadLayout);
+
+impl Ties<'_> {
+    /// The tie into a tied note, either spanning in-system or as the target stub.
+    fn tie_into(&self, target: Address) -> Option<DrawItem> {
+        let source = tie_source(self.bars, target)?;
+        let found = self.head_at(target)?;
+        let c = self.centre(target, found.1)?;
+        let x0 = if self.range.contains(&source.bar) {
+            self.centre(source, self.head_at(source)?.1)? + 0.7
+        } else {
+            c - 0.7 - 3.0
+        };
+        Some(tie_item(x0, c - 0.7, found.1.y, side(found), target))
+    }
+
+    /// The stub in the source's system when the tied note is on a later system.
+    fn stub_from(&self, source: Address) -> Option<DrawItem> {
+        let target = self.next_position(source)?;
+        if target.bar < self.range.end {
+            return None;
+        }
+        let tied = self.note_at(target)?.tied;
+        if !tied || tie_source(self.bars, target) != Some(source) {
+            return None;
+        }
+        let found = self.head_at(target)?;
+        let x0 = self.centre(source, self.head_at(source)?.1)? + 0.7;
+        let x2 = (x0 + 3.0).min(self.right);
+        Some(tie_item(x0, x2, found.1.y, side(found), target))
+    }
+
+    /// The same string in the beat right after `at` in its voice.
+    fn next_position(&self, at: Address) -> Option<Address> {
+        let beats = &self.bars.get(at.bar)?.voices.get(at.voice)?.beats;
+        if at.beat + 1 < beats.len() {
+            return Some(Address {
+                beat: at.beat + 1,
+                ..at
+            });
+        }
+        let next = self.bars.get(at.bar + 1)?.voices.get(at.voice)?;
+        (!next.beats.is_empty()).then_some(Address {
+            bar: at.bar + 1,
+            beat: 0,
+            ..at
+        })
+    }
+
+    fn note_at(&self, at: Address) -> Option<tabslinger_core::Note> {
+        let beats = &self.bars.get(at.bar)?.voices.get(at.voice)?.beats;
+        let mut notes = beats.get(at.beat)?.content.notes();
+        notes.find(|note| Some(note.string) == at.string)
+    }
+
+    fn head_at(&self, at: Address) -> Option<Found<'_>> {
+        let beat = self.prepared.get(at.bar)?.beat(at.voice, at.beat)?;
+        let head = beat
+            .heads
+            .iter()
+            .find(|head| Some(head.string) == at.string)?;
+        Some((beat, head))
+    }
+
+    /// The x of the middle of a head.
+    fn centre(&self, at: Address, head: &HeadLayout) -> Option<f64> {
+        let column = self.columns.iter().find(|column| {
+            (column.bar, column.voice, column.beat) == (at.bar, at.voice, at.beat)
+        })?;
+        Some(column.x + head.pen_x + head.glyph.glyph.ink_width / 2.0)
+    }
 }
 
-/// The stub in the source's system when the tied note is on a later system.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a stub needs the track bars, layout data, system range and source position"
-)]
-fn source_stub(
-    bars: &[Bar],
-    prepared: &[PreparedBar],
-    range: &Range<usize>,
-    columns: &[BeatColumn],
-    right: f64,
-    bar: usize,
-    beat: usize,
-    string: u8,
-) -> Option<DrawItem> {
-    let source = Address {
-        track: 0,
-        bar,
-        voice: 0,
-        beat,
-        string: Some(string),
-    };
-    let voice = bars.get(bar)?.voices.first()?;
-    let (target_bar, target_beat) = next_position(bars, bar, beat, voice)?;
-    if target_bar < range.end {
-        return None;
+/// -1 for a tie over its heads: the voice's side, or away from the middle of the staff.
+fn side((beat, head): Found<'_>) -> f64 {
+    match beat.side {
+        Some(side) => side.q(),
+        None if head.step <= 4 => -1.0,
+        None => 1.0,
     }
-    let target = Address {
-        bar: target_bar,
-        beat: target_beat,
-        ..source
-    };
-    let target_note = bars
-        .get(target_bar)?
-        .voices
-        .get(source.voice)?
-        .beats
-        .get(target_beat)?
-        .content
-        .notes()
-        .find(|note| note.string == string)?;
-    if !target_note.tied {
-        return None;
-    }
-    if tie_source(bars, target) != Some(source) {
-        return None;
-    }
-    let target_head = head_at(prepared, target_bar, target_beat, string)?;
-    let source_head = head_at(prepared, bar, beat, string)?;
-    let source_x = column_x(columns, bar, beat)?;
-    let c_src = source_x + source_head.pen_x + source_head.glyph.glyph.ink_width / 2.0;
-    let x0 = c_src + 0.7;
-    let x2 = (x0 + 3.0).min(right);
-    let side = if target_head.step <= 4 { -1.0 } else { 1.0 };
-    Some(tie_item(x0, x2, target_head.y, side, target))
-}
-
-/// The bar and beat right after `(bar, beat)` in the same voice.
-fn next_position(
-    bars: &[Bar],
-    bar: usize,
-    beat: usize,
-    voice: &tabslinger_core::Voice,
-) -> Option<(usize, usize)> {
-    if beat + 1 < voice.beats.len() {
-        return Some((bar, beat + 1));
-    }
-    let next_bar = bar + 1;
-    let next_voice = bars.get(next_bar)?.voices.first()?;
-    if next_voice.beats.is_empty() {
-        return None;
-    }
-    Some((next_bar, 0))
-}
-
-fn head_at(prepared: &[PreparedBar], bar: usize, beat: usize, string: u8) -> Option<&HeadLayout> {
-    prepared
-        .get(bar)?
-        .beats
-        .get(beat)?
-        .heads
-        .iter()
-        .find(|head| head.string == string)
-}
-
-fn column_x(columns: &[BeatColumn], bar: usize, beat: usize) -> Option<f64> {
-    columns
-        .iter()
-        .find(|column| column.bar == bar && column.beat == beat)
-        .map(|column| column.x)
 }
 
 /// One filled tie outline with 26 points.

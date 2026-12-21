@@ -30,16 +30,15 @@ pub(crate) fn column_bounds(x: f64, frame: &SystemFrame) -> Bounds {
 
 /// The overlay for a cursor address, or None when it has no column.
 pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<CursorGeometry> {
-    if cursor.track != 0 || cursor.voice != 0 {
+    if cursor.track != layout.track {
         return None;
     }
     let string = cursor.string?;
     let system = system_of_bar(layout, cursor.bar)?;
     let system_layout = &layout.systems[system];
-    let column = system_layout
-        .columns
-        .iter()
-        .find(|column| column.bar == cursor.bar && column.beat == cursor.beat)?;
+    let column = system_layout.columns.iter().find(|column| {
+        (column.bar, column.voice, column.beat) == (cursor.bar, cursor.voice, cursor.beat)
+    })?;
     let x = column.x;
     let ys = system_layout.frame.tab_top + (string as f64 - 1.0) * TAB_STEP;
     let fret = system_layout.items.iter().find_map(|item| match item {
@@ -47,10 +46,16 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
             role: TextRole::Fret,
             address,
             value,
+            at,
             ..
-        } if *address == Some(cursor) => Some(value.clone()),
+        } if *address == Some(cursor) => Some((value.clone(), at.x)),
         _ => None,
     });
+    // Beside the number of another voice on the string, the box follows this one.
+    let (fret, x) = match fret {
+        Some((value, at)) => (Some(value), at),
+        None => (None, x),
+    };
     let chars = fret
         .as_ref()
         .map_or(1, |value| value.chars().count().max(1)) as f64;
@@ -66,7 +71,7 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
     let fret_baseline = Point { x, y: ys + 0.575 };
     Some(CursorGeometry {
         system,
-        column: column_bounds(x, &system_layout.frame),
+        column: column_bounds(column.x, &system_layout.frame),
         fret_box,
         fret,
         fret_baseline,

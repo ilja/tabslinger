@@ -2,7 +2,7 @@
 
 use rune::{Color, Cx, El, GrowthSpec, Shadow, col};
 use tabslinger_core::{Address, Song};
-use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
+use tabslinger_engrave::{Engraver, LayoutOptions, ScoreLayout};
 
 use crate::score_pointer::{ScoreGesture, pointer_row};
 use crate::system_row::{CURSOR_KEY, system_row};
@@ -24,29 +24,51 @@ const PAGE_SHADOW_ALPHA: f32 = 0.45;
 pub struct ScoreView {
     pub(crate) song: Song,
     pub layout: ScoreLayout,
+    engraver: Engraver,
     /// Paper width in staff spaces: the page width, or more when a system is wider.
     pub(crate) paper_width: f64,
     pub(crate) cursor: Option<Address>,
     /// The selected beats, in reading order.
     pub(crate) selection: Vec<Address>,
-    /// Bars (zero-based, track 0) to highlight.
+    /// Bars (zero-based, of the shown track) to highlight.
     pub flash: Vec<usize>,
 }
 
 impl ScoreView {
-    /// Engrave once when installing a song.
+    /// Engrave the first track once when installing a song.
     pub fn new(song: Song) -> Self {
         let options = LayoutOptions::default();
-        let layout = layout_score(&song, options);
+        let mut engraver = Engraver::default();
+        let layout = engraver.engrave(&song, 0, options, Vec::new());
         let paper_width = paper_width(&layout, options);
         Self {
             song,
             layout,
+            engraver,
             paper_width,
             cursor: None,
             selection: Vec::new(),
             flash: Vec::new(),
         }
+    }
+
+    /// Show track `track` of `song`, engraving only what differs from what is shown.
+    pub fn engrave(&mut self, song: Song, track: usize) {
+        let options = self.layout.options;
+        let previous = std::mem::take(&mut self.layout.systems);
+        self.layout = self.engraver.engrave(&song, track, options, previous);
+        self.paper_width = paper_width(&self.layout, options);
+        self.song = song;
+    }
+
+    /// The track the page shows.
+    pub fn track(&self) -> usize {
+        self.layout.track
+    }
+
+    /// The voice the cursor works in, which shows in full ink while the others are dimmed.
+    pub(crate) fn active_voice(&self) -> usize {
+        self.cursor.map_or(0, |cursor| cursor.voice)
     }
 
     /// Place or clear the editing cursor.
@@ -59,7 +81,7 @@ impl ScoreView {
         self.selection = beats;
     }
 
-    /// Bars (zero-based, track 0) to highlight; empty clears.
+    /// Bars (zero-based, of the shown track) to highlight; empty clears.
     pub fn set_flash(&mut self, bars: Vec<usize>) {
         self.flash = bars;
     }
@@ -238,6 +260,7 @@ mod tests {
         let options = LayoutOptions::default();
         let layout = ScoreLayout {
             options,
+            track: 0,
             height: 0.0,
             systems: vec![row(134.5)],
         };
@@ -249,6 +272,7 @@ mod tests {
         let options = LayoutOptions::default();
         let layout = ScoreLayout {
             options,
+            track: 0,
             height: 0.0,
             systems: vec![row(134.5), row(150.0)],
         };
@@ -272,6 +296,7 @@ mod tests {
         let mut view = ScoreView::new(tabslinger_core::sample_song());
         view.layout = ScoreLayout {
             options,
+            track: 0,
             height: 0.0,
             systems: vec![row(134.5), second],
         };

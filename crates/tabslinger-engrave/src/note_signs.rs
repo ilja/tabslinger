@@ -21,10 +21,12 @@ const PAREN_LEFT: char = '\u{E0F5}';
 const PAREN_RIGHT: char = '\u{E0F6}';
 const TREMOLO: [char; 3] = ['\u{E220}', '\u{E221}', '\u{E222}'];
 /// Room a parenthesis takes beside its head.
-const PAREN_ROOM: f64 = 0.45;
+pub(crate) const PAREN_ROOM: f64 = 0.45;
 /// From a head to the middle of its staccato dot.
 const DOT_DISTANCE: f64 = 1.0;
 const DOT_HEIGHT: f64 = 0.34;
+/// How far a staccato or accent reaches from the middle of its head.
+const ARTICULATION_REACH: f64 = 0.68;
 /// Room between a sign and what is nearer the head, and between a sign and the staff.
 const SIGN_GAP: f64 = 0.25;
 const FINGER_GAP: f64 = 0.25;
@@ -35,7 +37,7 @@ const STROKE_CLEAR: f64 = 1.0;
 /// Room between the strokes and the flag or beams.
 const STROKE_GAP: f64 = 0.4;
 /// How far strokes reach from the column: the stem and half a stroke.
-const STROKE_REACH: f64 = 1.2;
+pub(crate) const STROKE_REACH: f64 = 1.2;
 /// Height of one, two and three strokes.
 const STROKE_HEIGHTS: [f64; 3] = [0.75, 1.5, 2.23];
 
@@ -116,7 +118,23 @@ pub(crate) fn add(prepared: &mut PreparedBeat, beat: &Beat, direction: Direction
     let notes: Vec<Note> = beat.content.notes().collect();
     parentheses(prepared, &notes);
     fingers(prepared, &notes);
-    articulations(prepared, &notes, direction);
+    if prepared.side.is_none() {
+        // Opposite the stem, next to the head.
+        let side = -direction.q();
+        if let Some(head) = outer_head(prepared, side) {
+            let signs = articulations(&notes, side, head);
+            make_room(prepared, &signs, head.0);
+            prepared.signs.extend(signs);
+        }
+    } else if notes
+        .iter()
+        .any(|note| note.marks.staccato || note.marks.accent.is_some())
+        && let Some((centre, ..)) = outer_head(prepared, -direction.q())
+    {
+        // They go past the stem, whose end the beams decide: only reserve their width.
+        prepared.left = prepared.left.max(ARTICULATION_REACH - centre);
+        prepared.right = prepared.right.max(centre + ARTICULATION_REACH);
+    }
     if prepared.strokes > 0 {
         // Strokes reach out from the stem on either side of the head.
         prepared.left = prepared.left.max(STROKE_REACH);
@@ -141,15 +159,6 @@ fn parentheses(prepared: &mut PreparedBeat, notes: &[Note]) {
     if ghosts.is_empty() {
         return;
     }
-    // Accidentals and dots step out past the parentheses.
-    for head in &mut prepared.heads {
-        if let Some(accidental) = &mut head.accidental {
-            accidental.pen_x -= PAREN_ROOM;
-        }
-        for dot in &mut head.dots {
-            dot.pen_x += PAREN_ROOM;
-        }
-    }
     let dotted = prepared.heads.iter().any(|head| !head.dots.is_empty());
     for (string, left, right, y) in ghosts {
         let sign = |codepoint, dx| Sign {
@@ -166,6 +175,18 @@ fn parentheses(prepared: &mut PreparedBeat, notes: &[Note]) {
     }
     prepared.left += PAREN_ROOM * f64::from(u8::from(has_accidental(prepared)));
     prepared.right += PAREN_ROOM * f64::from(u8::from(dotted));
+}
+
+/// Step the accidentals and dots of a beat out past the parentheses of its column.
+pub(crate) fn make_way_for_parentheses(prepared: &mut PreparedBeat) {
+    for head in &mut prepared.heads {
+        if let Some(accidental) = &mut head.accidental {
+            accidental.pen_x -= PAREN_ROOM;
+        }
+        for dot in &mut head.dots {
+            dot.pen_x += PAREN_ROOM;
+        }
+    }
 }
 
 fn has_accidental(prepared: &PreparedBeat) -> bool {
@@ -225,26 +246,60 @@ fn finger_glyph(finger: LeftFinger) -> (char, f64) {
     }
 }
 
-/// Staccato next to the head away from the stem, the accent beyond it and outside the staff.
-fn articulations(prepared: &mut PreparedBeat, notes: &[Note], direction: Direction) {
+/// The centre, height and string of the head nearest side `side`.
+fn outer_head(prepared: &PreparedBeat, side: f64) -> Option<(f64, f64, u8)> {
+    let head = prepared
+        .heads
+        .iter()
+        .max_by(|a, b| (side * a.y).total_cmp(&(side * b.y)))?;
+    let centre = head.pen_x + head.glyph.glyph.ink_width / 2.0;
+    Some((centre, head.y, head.string))
+}
+
+fn make_room(prepared: &mut PreparedBeat, signs: &[Sign], centre: f64) {
+    if !signs.is_empty() {
+        prepared.left = prepared.left.max(ARTICULATION_REACH - centre);
+        prepared.right = prepared.right.max(centre + ARTICULATION_REACH);
+    }
+}
+
+/// The staccato and accent of a voice that shares its bar: on its side, past the end of the
+/// stem at `tip`, or past the outer head of a whole note, and past the heads and rests of
+/// every voice in the column, which reach to `column`.
+pub(crate) fn at_stem(
+    prepared: &PreparedBeat,
+    beat: &Beat,
+    tip: Option<f64>,
+    column: &[f64],
+) -> Vec<Sign> {
+    let Some(side) = prepared.side.map(Direction::q) else {
+        return Vec::new();
+    };
+    let Some((centre, y, string)) = outer_head(prepared, side) else {
+        return Vec::new();
+    };
+    let notes: Vec<Note> = beat.content.notes().collect();
+    // The tip counts as half a head past the stem's end.
+    let from = tip.map_or(y, |tip| tip - side * 0.4);
+    let from = column.iter().fold(from, |from, &other| {
+        if side * other > side * from {
+            other
+        } else {
+            from
+        }
+    });
+    articulations(&notes, side, (centre, from, string))
+}
+
+/// Staccato next to `y` on side `side` (+1 under, -1 over), the accent beyond it and outside
+/// the staff.
+fn articulations(notes: &[Note], side: f64, (centre, y, string): (f64, f64, u8)) -> Vec<Sign> {
     let staccato = notes.iter().any(|note| note.marks.staccato);
     let accent = notes
         .iter()
         .filter_map(|note| note.marks.accent)
         .max_by_key(|accent| matches!(accent, Accent::Heavy));
-    if !staccato && accent.is_none() {
-        return;
-    }
-    // +1 under the heads, -1 over them.
-    let side = -direction.q();
-    let outer = prepared
-        .heads
-        .iter()
-        .max_by(|a, b| (side * a.y).total_cmp(&(side * b.y)))
-        .expect("the beat has a head");
-    let centre = outer.pen_x + outer.glyph.glyph.ink_width / 2.0;
-    let (head_y, string) = (outer.y, outer.string);
-    let mut edge = head_y + side * 0.5;
+    let mut edge = y + side * 0.5;
     let mut signs = Vec::new();
     let mut place = |codepoints: (char, char), middle_of_ink: f64| {
         let codepoint = if side < 0.0 {
@@ -263,7 +318,7 @@ fn articulations(prepared: &mut PreparedBeat, notes: &[Note], direction: Directi
         });
     };
     if staccato {
-        let mut middle = head_y + side * DOT_DISTANCE;
+        let mut middle = y + side * DOT_DISTANCE;
         let on_line = (T - 0.1..=STAFF_BOTTOM + 0.1).contains(&middle)
             && (middle - T - (middle - T).round()).abs() < 0.1;
         if on_line {
@@ -285,10 +340,7 @@ fn articulations(prepared: &mut PreparedBeat, notes: &[Note], direction: Directi
         };
         place(glyphs, outside + side * 0.5);
     }
-    let width = 0.68;
-    prepared.left = prepared.left.max(width - centre);
-    prepared.right = prepared.right.max(centre + width);
-    prepared.signs.extend(signs);
+    signs
 }
 
 /// How far the staccato and accents of a beat reach on the side `side` (+1 under the heads),

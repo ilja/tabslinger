@@ -3,14 +3,18 @@
 
 use tabslinger_core::Beat;
 
-use crate::beams::whole_address;
+use crate::beams::beat_address;
 use crate::draw_item::{DrawItem, Point};
 use crate::grace::{self, MainNote};
 use crate::ink;
-use crate::notation::{PreparedBar, PreparedBeat};
+use crate::notation::{PreparedBar, PreparedBeat, PreparedVoice};
 use crate::note_signs;
 use crate::stacking::{MarkBox, MarkClass};
 use crate::system::Layers;
+
+/// How far a sign steps to get clear, and how often.
+const CLEAR_STEP: f64 = 0.25;
+const CLEAR_STEPS: u32 = 48;
 
 pub(super) fn emit_grace(
     beat: &Beat,
@@ -46,7 +50,8 @@ pub(super) fn emit_grace(
             })
         })
         .collect();
-    let ink = grace::draw(&prepared.grace, beat, x, &main, whole_address(bar, index));
+    let address = beat_address(prepared.voice, bar, index);
+    let ink = grace::draw(&prepared.grace, beat, x, &main, address);
     layers
         .fixed
         .extend(fixed_mark(MarkClass::Grace, bar, index, ink.staff_items()));
@@ -67,7 +72,7 @@ pub(super) fn emit_grace(
 /// The tremolo strokes of one bar, on the stems that its beams settled.
 pub(super) fn emit_tremolos(
     bar: usize,
-    prepared: &PreparedBar,
+    prepared: &PreparedVoice,
     beat_x: &[f64],
     stems: &[DrawItem],
     layers: &mut Layers,
@@ -79,7 +84,7 @@ pub(super) fn emit_tremolos(
             }
             _ => None,
         });
-        let address = whole_address(bar, index);
+        let address = beat_address(prepared.voice, bar, index);
         let strokes = note_signs::tremolo(beat, beat.strokes, stem, beat_x[index], address);
         if let Some(strokes) = strokes {
             layers.fixed.extend(fixed_mark(
@@ -108,6 +113,84 @@ fn fixed_mark<'a>(
     })
 }
 
+/// The accents and staccato of a voice that shares its bar, past the ends of its stems.
+pub(super) fn emit_stem_signs(
+    bar: usize,
+    (all, prepared): (&PreparedBar, &PreparedVoice),
+    beats: &[Beat],
+    beat_x: &[f64],
+    stems: &[DrawItem],
+    layers: &mut Layers,
+) {
+    for (index, (beat, data)) in prepared.beats.iter().zip(beats).enumerate() {
+        let tip = stems.iter().find_map(|item| match item {
+            DrawItem::Line { to, address, .. } if address.is_some_and(|at| at.beat == index) => {
+                Some(to.y)
+            }
+            _ => None,
+        });
+        let address = beat_address(prepared.voice, bar, index);
+        let column = column_reach(all, prepared.columns[index]);
+        let mut items: Vec<DrawItem> = note_signs::at_stem(beat, data, tip, &column)
+            .iter()
+            .map(|sign| sign.item(beat_x[index], address))
+            .collect();
+        if let Some(side) = beat.side {
+            move_clear(&mut items, side.q(), &layers.fixed);
+        }
+        layers.fixed.extend(fixed_mark(
+            MarkClass::Articulation,
+            bar,
+            index,
+            items.iter(),
+        ));
+        layers.staff_signs.extend(items);
+    }
+}
+
+/// Move `items` outward while they meet a mark that stands by another voice's notes.
+fn move_clear(items: &mut [DrawItem], side: f64, marks: &[MarkBox]) {
+    for _ in 0..CLEAR_STEPS {
+        let Some(own) = ink::union(&ink::ink_of(items.iter())) else {
+            return;
+        };
+        let meets = marks.iter().any(|mark| {
+            let other = mark.bounds;
+            own.at.x < other.at.x + other.width
+                && other.at.x < own.at.x + own.width
+                && own.at.y < other.at.y + other.height
+                && other.at.y < own.at.y + own.height
+        });
+        if !meets {
+            return;
+        }
+        items
+            .iter_mut()
+            .for_each(|item| item.shift(0.0, side * CLEAR_STEP));
+    }
+}
+
+/// The heights of the heads and rests of every voice in the column, with what reaches above
+/// and below them.
+fn column_reach(bar: &PreparedBar, column: usize) -> Vec<f64> {
+    let mut reach = Vec::new();
+    for voice in &bar.voices {
+        let beats = voice.beats.iter().zip(&voice.columns);
+        for (beat, _) in beats.filter(|&(_, &at)| at == column) {
+            // Ghost parentheses stand a little taller than their head.
+            reach.extend(
+                beat.heads
+                    .iter()
+                    .flat_map(|head| [head.y - 0.25, head.y + 0.25]),
+            );
+            if let Some(rest) = &beat.rest {
+                reach.extend([rest.y - 1.0, rest.y + 1.0]);
+            }
+        }
+    }
+    reach
+}
+
 /// The signs by a beat's noteheads.
 pub(super) fn emit_signs(
     prepared: &PreparedBeat,
@@ -115,7 +198,7 @@ pub(super) fn emit_signs(
     (bar, beat): (usize, usize),
     layers: &mut Layers,
 ) {
-    let address = whole_address(bar, beat);
+    let address = beat_address(prepared.voice, bar, beat);
     for class in [
         MarkClass::Articulation,
         MarkClass::Parentheses,

@@ -1,9 +1,9 @@
 //! From a point on a system to the beat and string there, and the box over a run of beats.
 
 use crate::cursor::column_bounds;
-use crate::draw_item::{Bounds, DrawItem, LineRole, Point};
+use crate::draw_item::{Bounds, DrawItem, LineRole, Point, TextRole};
 use crate::frame::SystemFrame;
-use crate::metrics::TAB_STEP;
+use crate::metrics::{BASELINE_DELTA, TAB_STEP};
 use crate::score_layout::SystemLayout;
 
 /// Keeps a clamped point inside the half-open system area.
@@ -13,7 +13,8 @@ const INSIDE: f64 = 1e-6;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SystemHit {
     pub bar: usize,
-    /// The beat in voice 1, or the beat count at a short bar's append point.
+    pub voice: usize,
+    /// The beat in the voice, or the beat count at a short voice's append point.
     pub beat: usize,
     /// 1..=6 on the tab; None on the notation staff, which names no string.
     pub string: Option<u8>,
@@ -24,8 +25,59 @@ fn tab_split(frame: &SystemFrame) -> f64 {
     (frame.staff_bottom() + frame.tab_top) / 2.0
 }
 
-/// The beat column nearest to `at` in the bar under it; None outside the staves.
-pub fn hit_test_system(system: &SystemLayout, at: Point) -> Option<SystemHit> {
+/// Half the width and height of the room a note takes for a click.
+const NOTE_REACH: (f64, f64) = (0.8, 0.6);
+
+/// The voice of the note under `at`: `active` when it has one there, else the first other
+/// voice that does. None where no note is.
+pub fn voice_at(system: &SystemLayout, at: Point, active: usize) -> Option<usize> {
+    let under: Vec<usize> = system
+        .items
+        .iter()
+        .filter_map(|item| {
+            let (centre, address) = match item {
+                // Noteheads.
+                DrawItem::Glyph {
+                    origin,
+                    codepoint: '\u{E0A0}'..='\u{E0FF}',
+                    address,
+                    ..
+                } => (
+                    Point {
+                        x: origin.x + 0.59,
+                        y: origin.y,
+                    },
+                    address,
+                ),
+                DrawItem::Text {
+                    at,
+                    role: TextRole::Fret,
+                    address,
+                    ..
+                } => (
+                    Point {
+                        x: at.x,
+                        y: at.y - BASELINE_DELTA,
+                    },
+                    address,
+                ),
+                _ => return None,
+            };
+            let near =
+                (at.x - centre.x).abs() <= NOTE_REACH.0 && (at.y - centre.y).abs() <= NOTE_REACH.1;
+            address.filter(|_| near).map(|address| address.voice)
+        })
+        .collect();
+    if under.contains(&active) {
+        Some(active)
+    } else {
+        under.first().copied()
+    }
+}
+
+/// The beat column of voice `voice` nearest to `at` in the bar under it; None outside the
+/// staves.
+pub fn hit_test_system(system: &SystemLayout, at: Point, voice: usize) -> Option<SystemHit> {
     let frame = &system.frame;
     if !(0.0..frame.body).contains(&at.y) {
         return None;
@@ -36,12 +88,13 @@ pub fn hit_test_system(system: &SystemLayout, at: Point) -> Option<SystemHit> {
     let column = system
         .columns
         .iter()
-        .filter(|column| column.bar == bar)
+        .filter(|column| (column.bar, column.voice) == (bar, voice))
         .min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs()))?;
     let string = (at.y >= tab_split(frame))
         .then(|| ((at.y - frame.tab_top) / TAB_STEP).round().clamp(0.0, 5.0) as u8 + 1);
     Some(SystemHit {
         bar,
+        voice,
         beat: column.beat,
         string,
     })
@@ -84,17 +137,20 @@ pub fn bar_spans(system: &SystemLayout) -> Vec<(usize, f64, f64)> {
         .collect()
 }
 
-/// One box over the columns of this system from beat `first` to beat `last` (bar, beat),
-/// both included; None when the system holds none of them.
+/// One box over the columns of this system from beat `first` to beat `last` (bar, beat) of
+/// voice `voice`, both included; None when the system holds none of them.
 pub fn selection_bounds(
     system: &SystemLayout,
+    voice: usize,
     first: (usize, usize),
     last: (usize, usize),
 ) -> Option<Bounds> {
     let mut selected = system
         .columns
         .iter()
-        .filter(|column| (first..=last).contains(&(column.bar, column.beat)))
+        .filter(|column| {
+            column.voice == voice && (first..=last).contains(&(column.bar, column.beat))
+        })
         .map(|column| column_bounds(column.x, &system.frame));
     let mut bounds = selected.next()?;
     if let Some(end) = selected.next_back() {
@@ -125,7 +181,7 @@ mod tests {
     use crate::metrics::{BODY, TOP};
 
     fn hit(system: &SystemLayout, x: f64, y: f64) -> Option<(usize, usize, Option<u8>)> {
-        hit_test_system(system, Point { x, y }).map(|hit| (hit.bar, hit.beat, hit.string))
+        hit_test_system(system, Point { x, y }, 0).map(|hit| (hit.bar, hit.beat, hit.string))
     }
 
     #[test]
@@ -173,12 +229,12 @@ mod tests {
         let system = &layout.systems[0];
         let low = clamp_to_system(system, Point { x: -5.0, y: 90.0 });
         assert_eq!(
-            hit_test_system(system, low).map(|hit| (hit.bar, hit.beat, hit.string)),
+            hit_test_system(system, low, 0).map(|hit| (hit.bar, hit.beat, hit.string)),
             Some((0, 0, Some(6)))
         );
         let high = clamp_to_system(system, Point { x: 900.0, y: -3.0 });
         assert_eq!(
-            hit_test_system(system, high).map(|hit| (hit.bar, hit.beat, hit.string)),
+            hit_test_system(system, high, 0).map(|hit| (hit.bar, hit.beat, hit.string)),
             Some((3, 4, None))
         );
     }
@@ -202,7 +258,7 @@ mod tests {
     fn selected_beats_of_one_system_share_one_box() {
         let layout = layout();
         let system = &layout.systems[0];
-        let bounds = selection_bounds(system, (0, 2), (1, 1)).expect("in system 0");
+        let bounds = selection_bounds(system, 0, (0, 2), (1, 1)).expect("in system 0");
         let column = |x| column_bounds(x, &system.frame);
         let one = column(column_x(system, 0, 2));
         assert_eq!(bounds.at, one.at);
@@ -210,10 +266,10 @@ mod tests {
         let right = column(column_x(system, 1, 1));
         assert!((bounds.at.x + bounds.width - right.at.x - right.width).abs() < 1e-9);
 
-        assert_eq!(selection_bounds(system, (0, 2), (0, 2)), Some(one));
-        assert_eq!(selection_bounds(system, (4, 0), (5, 0)), None);
+        assert_eq!(selection_bounds(system, 0, (0, 2), (0, 2)), Some(one));
+        assert_eq!(selection_bounds(system, 0, (4, 0), (5, 0)), None);
         // A range that runs on covers the system to its last selected column.
-        let rest = selection_bounds(&layout.systems[1], (3, 0), (4, 1)).expect("in system 1");
+        let rest = selection_bounds(&layout.systems[1], 0, (3, 0), (4, 1)).expect("in system 1");
         assert_eq!(
             rest.at,
             column_bounds(column_x(&layout.systems[1], 4, 0), &layout.systems[1].frame).at

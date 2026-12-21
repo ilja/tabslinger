@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use tabslinger_core::{
-    Address, Bar, Beat, BeatContent, Fraction, TimeSignature, TupletGroup, tuplet_groups,
+    Address, Beat, BeatContent, Fraction, TimeSignature, TupletGroup, Voice, tuplet_groups,
 };
 
 use crate::bravura;
@@ -104,11 +104,16 @@ pub(crate) struct SingleStem {
     pub(crate) flag: Option<FlagLayout>,
 }
 
-/// Group a bar's beats into beam groups and choose each stem's direction.
-pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>]) -> BarBeamPlan {
-    let voice = bar.voices.first();
-    let beats = voice.map_or(&[][..], |voice| voice.beats.as_slice());
-    let tuplets = voice.map_or_else(Vec::new, tuplet_groups);
+/// Group the beats of one voice of a bar into beam groups and choose each stem's direction.
+/// `side` sets every direction, for a voice that shares its bar.
+pub(crate) fn plan_bar(
+    voice: &Voice,
+    meter: TimeSignature,
+    beat_steps: &[Vec<i16>],
+    side: Option<Direction>,
+) -> BarBeamPlan {
+    let beats = voice.beats.as_slice();
+    let tuplets = tuplet_groups(voice);
     let count = beats.len();
     let mut plans = vec![
         BeatBeam {
@@ -167,7 +172,7 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
         }
         // All beats of a tuplet share their stem direction, so its sign has one side.
         let spanned = outermost(&tuplets, index).unwrap_or(index..end);
-        let direction = group_direction(beat_steps, spanned);
+        let direction = side.unwrap_or_else(|| group_direction(beat_steps, spanned));
         for plan in &mut plans[index..end] {
             plan.direction = Some(direction);
         }
@@ -190,7 +195,7 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
     }
     let tuplets = tuplets
         .iter()
-        .map(|&group| plan_tuplet(group, &tuplets, beat_steps, &groups))
+        .map(|&group| plan_tuplet(group, &tuplets, beat_steps, &groups, side))
         .collect();
     BarBeamPlan {
         beats: plans,
@@ -327,17 +332,20 @@ fn plan_tuplet(
     tuplets: &[TupletGroup],
     beat_steps: &[Vec<i16>],
     beams: &[BeamGroupPlan],
+    side: Option<Direction>,
 ) -> TupletPlan {
     let spanned = outermost(tuplets, group.first_beat).unwrap_or_else(|| beats_of(&group));
     // A group of rests alone has its number above.
     let rests_only = beat_steps
         .get(spanned.clone())
         .is_none_or(|steps| steps.iter().all(Vec::is_empty));
-    let direction = if rests_only {
-        Direction::Up
-    } else {
-        group_direction(beat_steps, spanned)
-    };
+    let direction = side.unwrap_or_else(|| {
+        if rests_only {
+            Direction::Up
+        } else {
+            group_direction(beat_steps, spanned)
+        }
+    });
     TupletPlan {
         group,
         direction,
@@ -366,11 +374,12 @@ fn group_direction(beat_steps: &[Vec<i16>], range: Range<usize>) -> Direction {
     }
 }
 
-pub(crate) fn whole_address(bar: usize, beat: usize) -> Address {
+/// The address of a whole beat. The layout stamps the track on every item at its end.
+pub(crate) fn beat_address(voice: usize, bar: usize, beat: usize) -> Address {
     Address {
         track: 0,
         bar,
-        voice: 0,
+        voice,
         beat,
         string: None,
     }
@@ -380,11 +389,12 @@ pub(crate) fn whole_address(bar: usize, beat: usize) -> Address {
 mod tests {
     use super::*;
     use crate::draw_item::DrawItem;
-    use crate::notation::{PreparedBar, prepare_bar};
+    use crate::notation::PreparedVoice;
+    use crate::notation::prepare_voice;
     use crate::note_layout::{RawHead, place_heads};
     use tabslinger_core::{
-        Accidental, Address, Beat, BeatContent, Duration, Fret, Key, Note, TimeSignature, Tuning,
-        Voice,
+        Accidental, Address, Bar, Beat, BeatContent, Duration, Fret, Key, Note, TimeSignature,
+        Tuning, Voice,
     };
 
     fn beat(denominator: i64, content: BeatContent) -> Beat {
@@ -436,8 +446,8 @@ mod tests {
         )
     }
 
-    fn prepared(beats: Vec<Beat>) -> PreparedBar {
-        prepare_bar(
+    fn prepared(beats: Vec<Beat>) -> PreparedVoice {
+        prepare_voice(
             &bar(beats),
             TimeSignature::COMMON,
             Tuning::STANDARD,
@@ -463,7 +473,7 @@ mod tests {
     }
 
     fn directions(bar: &Bar, beat_steps: &[Vec<i16>]) -> Vec<Option<Direction>> {
-        plan_bar(bar, TimeSignature::COMMON, beat_steps)
+        plan_bar(&bar.voices[0], TimeSignature::COMMON, beat_steps, None)
             .beats
             .into_iter()
             .map(|beat| beat.direction)
@@ -490,9 +500,10 @@ mod tests {
         let beats = vec![note_beat(8), rest_beat(8), note_beat(8), note_beat(8)];
         let rest_bar = bar(beats);
         let plan = plan_bar(
-            &rest_bar,
+            &rest_bar.voices[0],
             TimeSignature::COMMON,
             &steps(&[&[7], &[], &[7], &[7]]),
+            None,
         );
         let directions: Vec<Option<Direction>> =
             plan.beats.iter().map(|beat| beat.direction).collect();
@@ -513,9 +524,10 @@ mod tests {
         ];
         let long_bar = bar(beats);
         let plan = plan_bar(
-            &long_bar,
+            &long_bar.voices[0],
             TimeSignature::COMMON,
             &steps(&[&[7], &[7], &[7], &[7], &[7]]),
+            None,
         );
         assert_eq!(plan.groups.len(), 2);
         assert_eq!(plan.groups[0].beats, 0..2);
@@ -528,9 +540,10 @@ mod tests {
         let compound = bar(beats);
         // First group sits low (up); second group sits high (down).
         let plan = plan_bar(
-            &compound,
+            &compound.voices[0],
             meter(6, 8),
             &steps(&[&[7], &[7], &[7], &[1], &[1], &[1]]),
+            None,
         );
         let directions: Vec<Option<Direction>> =
             plan.beats.iter().map(|beat| beat.direction).collect();
@@ -552,9 +565,10 @@ mod tests {
         // In 7/8 each eighth is its own unit, so no pair shares a beam.
         let seven = bar((0..7).map(|_| note_beat(8)).collect());
         let plan = plan_bar(
-            &seven,
+            &seven.voices[0],
             meter(7, 8),
             &steps(&[&[7], &[1], &[1], &[1], &[1], &[1], &[1]]),
+            None,
         );
         assert!(plan.groups.is_empty());
         assert_eq!(plan.beats[0].direction, Some(Direction::Up));
@@ -566,7 +580,12 @@ mod tests {
         let beats = vec![note_beat(4), note_beat(8), note_beat(8)];
         let bar = bar(beats);
         // The quarter crosses no boundary; the two eighths lie in the next beat together.
-        let plan = plan_bar(&bar, TimeSignature::COMMON, &steps(&[&[7], &[1], &[1]]));
+        let plan = plan_bar(
+            &bar.voices[0],
+            TimeSignature::COMMON,
+            &steps(&[&[7], &[1], &[1]]),
+            None,
+        );
         assert_eq!(plan.beats[0].direction, Some(Direction::Up));
         assert_eq!(plan.beats[1].direction, Some(Direction::Down));
         assert_eq!(plan.beats[2].direction, Some(Direction::Down));

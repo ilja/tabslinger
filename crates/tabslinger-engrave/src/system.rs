@@ -2,11 +2,11 @@
 
 use std::ops::Range;
 
-use tabslinger_core::{Address, Bar, Beat, MasterBar};
+use tabslinger_core::{Address, Bar, Beat, MAX_VOICES, MasterBar, Voice};
 
 use crate::bar_header::bar_header;
 use crate::beam_draw;
-use crate::beams::whole_address;
+use crate::beams::beat_address;
 use crate::beat_spacing::BarSpacing;
 use crate::draw_item::{Bounds, DrawItem};
 use crate::frame::SystemFrame;
@@ -14,15 +14,15 @@ use crate::fret_text::emit_notes;
 use crate::ink;
 use crate::marks::SectionMark;
 use crate::metrics::T;
-use crate::notation::PreparedBar;
-use crate::overlays;
+use crate::notation::{PreparedBar, ghost_rest};
+use crate::overlays::shown_voices;
 use crate::prefix;
 use crate::repeats::{self, BarSpan};
 use crate::score_layout::BeatColumn;
 use crate::stacking::{self, Mark, MarkBox, Obstacles};
 use crate::staves;
 use crate::techniques::{self, Link, PlacedBeat, System};
-use crate::ties;
+use crate::ties::{self, Ties};
 use crate::tuplet_marks;
 
 mod barlines;
@@ -31,11 +31,14 @@ mod by_notes;
 mod tests;
 
 use barlines::{emit_closing, joins_barline};
-use by_notes::{emit_grace, emit_signs, emit_tremolos};
+use by_notes::{emit_grace, emit_signs, emit_stem_signs, emit_tremolos};
 
 /// The shared inputs of one system: the song's bars and one track's, with their spacing,
 /// prepared notation and section marks.
 pub(crate) struct SystemInput<'a> {
+    pub(crate) track: usize,
+    /// Every voice has its columns, for the cursor.
+    pub(crate) voices_enabled: bool,
     pub(crate) masters: &'a [MasterBar],
     pub(crate) bars: &'a [Bar],
     pub(crate) spacings: &'a [BarSpacing],
@@ -125,35 +128,59 @@ pub(crate) fn emit_system<'a>(
             &mut columns,
         );
     }
-    layers.ties = ties::tie_items(input.bars, input.prepared, range.clone(), &columns, right);
+    layers.ties = ties::tie_items(&Ties {
+        bars: input.bars,
+        prepared: input.prepared,
+        range: range.clone(),
+        columns: &columns,
+        right,
+    });
     layers.clefs = vec![staves::guitar_clef(left)];
     layers
         .clefs
         .extend(prefix::opening_key(left, T, &opening_signs));
     let mut tab_clef = vec![staves::tab_clef(left)];
-    let opens_on = beats(&input.bars[range.start])
-        .first()
-        .map(|_| whole_address(range.start, 0));
+    let opens_on = first_beat(input, range.start);
     let mut opening = staves::opening_barline(left, opens_on);
 
-    let added = techniques::draw(
-        &System {
-            stems: &layers.stems,
-            bars: input.bars,
-            range: range.clone(),
-            beats: place.beats,
-            left,
-            right,
-        },
-        input.links,
-    );
-    layers.staff_signs.extend(added.staff);
-    layers.masks.extend(added.masks);
-    layers.tab_signs.extend(added.tab);
+    let mut marks = Vec::new();
+    for voice in 0..MAX_VOICES as usize {
+        let beats: Vec<PlacedBeat<'_>> = place
+            .beats
+            .iter()
+            .filter(|beat| beat.voice == voice)
+            .cloned()
+            .collect();
+        if beats.is_empty() {
+            continue;
+        }
+        let stems: Vec<DrawItem> = layers
+            .stems
+            .iter()
+            .filter(|stem| stem.voice() == Some(voice))
+            .cloned()
+            .collect();
+        let added = techniques::draw(
+            &System {
+                voice,
+                stems: &stems,
+                bars: input.bars,
+                range: range.clone(),
+                beats,
+                all: &place.beats,
+                left,
+                right,
+            },
+            input.links,
+        );
+        layers.staff_signs.extend(added.staff);
+        layers.masks.extend(added.masks);
+        layers.tab_signs.extend(added.tab);
+        marks.extend(added.marks);
+    }
 
-    let mut marks = std::mem::take(&mut layers.marks);
+    marks.extend(std::mem::take(&mut layers.marks));
     marks.extend(repeats::endings(input.masters, &place.spans));
-    marks.extend(added.marks);
     let stacked = stacking::stack(layers.obstacles(), marks);
     let frame = stacked.frame;
     layers.settle(&frame, stacked.header_rise);
@@ -191,6 +218,9 @@ pub(crate) fn emit_system<'a>(
     items.extend(layers.pills);
     items.extend(layers.tempos);
     items.extend(stacked.items);
+    for item in &mut items {
+        item.set_track(input.track);
+    }
     SystemInk {
         items,
         columns,
@@ -240,7 +270,7 @@ impl Layers {
             } = item
             {
                 staff.push(*over_staff);
-                tab.push(*over_tab);
+                tab.extend(*over_tab);
             }
         }
         Obstacles {
@@ -276,7 +306,9 @@ impl Layers {
             {
                 origin.y += staff_shift;
                 staff.at.y += staff_shift;
-                tab.at.y += frame.tab_shift();
+                if let Some(tab) = tab {
+                    tab.at.y += frame.tab_shift();
+                }
             }
         }
     }
@@ -294,8 +326,7 @@ fn emit_bar<'a>(
     let bar = &input.bars[bar_index];
     let master = &input.masters[bar_index];
     let opens = bar_index == range.start;
-    let bar_beats = beats(bar);
-    let first_beat = (!bar_beats.is_empty()).then(|| whole_address(bar_index, 0));
+    let first_beat = first_beat(input, bar_index);
     let header_x = if opens { place.left } else { place.cursor };
     let header = bar_header(
         bar_index,
@@ -309,7 +340,7 @@ fn emit_bar<'a>(
         .headers
         .extend(header.bounds().map(|bounds| (bar_index, bounds)));
     layers.numbers.extend(header.numbers);
-    layers.pills.extend(header.pill);
+    layers.pills.extend(header.pills);
     layers.tempos.extend(header.tempo);
 
     let spacing = &input.spacings[bar_index];
@@ -323,47 +354,56 @@ fn emit_bar<'a>(
         layers.add_repeat(repeats::start_after_prefix(left, first_beat));
     }
     place.cursor += spacing.lead();
-    let mut beat_x = vec![0.0; bar_beats.len()];
+    let mut xs = Vec::with_capacity(spacing.columns.len());
     for column in &spacing.columns {
-        let x = place.cursor;
-        columns.push(BeatColumn {
-            bar: bar_index,
-            beat: column.beat.unwrap_or(bar_beats.len()),
-            x,
-        });
-        match column.beat {
-            Some(beat_index) => {
-                beat_x[beat_index] = x;
-                emit_beat(input, bar_index, beat_index, x, layers);
-                place.beats.push(PlacedBeat {
-                    bar: bar_index,
-                    beat: beat_index,
-                    data: &beats(&input.bars[bar_index])[beat_index],
-                    x,
-                    end: (x + place.factor * column.step).min(place.right),
-                    prepared: input.prepared[bar_index].beats.get(beat_index),
-                });
-            }
-            None => layers
-                .ghosts
-                .extend(overlays::ghost_rest(bar_index, bar, master.meter, x)),
-        }
+        xs.push(place.cursor);
         place.cursor += place.factor * column.step;
     }
-    if let Some(prepared_bar) = input.prepared.get(bar_index) {
-        let drawing = beam_draw::draw_bar(bar_index, prepared_bar, &beat_x);
-        emit_tremolos(bar_index, prepared_bar, &beat_x, &drawing.stems, layers);
+    let bar_end = place.cursor;
+    let prepared = &input.prepared[bar_index];
+    for (column, &x) in spacing.columns.iter().zip(&xs) {
+        for (voice, beat) in column.beats.iter().enumerate() {
+            if let Some(beat) = *beat {
+                emit_beat(input, (bar_index, voice, beat), x, layers);
+            }
+        }
+    }
+    push_columns(input, bar_index, &xs, columns);
+    push_ghosts(input, bar_index, &xs, layers);
+    for voice in &prepared.voices {
+        let data = &bar.voices[voice.voice].beats;
+        let starts = bar.voices[voice.voice].starts();
+        let beat_x: Vec<f64> = voice.columns.iter().map(|&column| xs[column]).collect();
+        for (index, (beat, start)) in data.iter().zip(starts).enumerate() {
+            // Its time ends at the first column at or past its end, else with the bar.
+            let end = start + beat.duration.length();
+            let end = prepared.times.iter().position(|&time| time >= end);
+            place.beats.push(PlacedBeat {
+                bar: bar_index,
+                voice: voice.voice,
+                beat: index,
+                data: beat,
+                x: beat_x[index],
+                end: end.map_or(bar_end, |column| xs[column]).min(place.right),
+                prepared: voice.beats.get(index),
+            });
+        }
+        let drawing = beam_draw::draw_bar(bar_index, voice, &beat_x);
+        emit_tremolos(bar_index, voice, &beat_x, &drawing.stems, layers);
         layers.primary_beams.extend(drawing.primary);
         layers.secondary_beams.extend(drawing.secondary);
         layers.stems.extend(drawing.stems);
         layers
             .marks
-            .extend(tuplet_marks::marks(bar_index, prepared_bar, &beat_x));
+            .extend(tuplet_marks::marks(bar_index, voice, &beat_x));
     }
-    let last_beat = bar_beats
-        .len()
-        .checked_sub(1)
-        .map(|beat| whole_address(bar_index, beat));
+    if prepared.voices.len() > 1 {
+        push_stem_signs(input, bar_index, &xs, layers);
+    }
+    let last_beat = prepared.voices.first().and_then(|voice| {
+        let beat = voice.beats.len().checked_sub(1)?;
+        Some(beat_address(voice.voice, bar_index, beat))
+    });
     place.cursor += spacing.repeat_end;
     emit_closing(
         input,
@@ -373,6 +413,83 @@ fn emit_bar<'a>(
         layers,
         (span_left, last_beat),
     );
+}
+
+/// The accents and staccato of voices that share a bar, once every stem and tremolo of the
+/// bar stands.
+fn push_stem_signs(input: &SystemInput<'_>, bar_index: usize, xs: &[f64], layers: &mut Layers) {
+    let prepared = &input.prepared[bar_index];
+    for voice in &prepared.voices {
+        let beat_x: Vec<f64> = voice.columns.iter().map(|&column| xs[column]).collect();
+        let data = &input.bars[bar_index].voices[voice.voice].beats;
+        let stems: Vec<DrawItem> = layers
+            .stems
+            .iter()
+            .filter(|stem| stem.voice() == Some(voice.voice))
+            .filter(|stem| matches!(stem, DrawItem::Line { address: Some(at), .. } if at.bar == bar_index))
+            .cloned()
+            .collect();
+        emit_stem_signs(bar_index, (prepared, voice), data, &beat_x, &stems, layers);
+    }
+}
+
+/// What the bar's number and signs stand for: the first beat of its first voice with beats.
+fn first_beat(input: &SystemInput<'_>, bar_index: usize) -> Option<Address> {
+    let voice = input.prepared[bar_index].voices.first()?;
+    Some(beat_address(voice.voice, bar_index, 0))
+}
+
+/// Where each beat of each voice stands, and where a short voice takes its next one.
+fn push_columns(
+    input: &SystemInput<'_>,
+    bar_index: usize,
+    xs: &[f64],
+    columns: &mut Vec<BeatColumn>,
+) {
+    let count = if input.voices_enabled {
+        MAX_VOICES as usize
+    } else {
+        1
+    };
+    let prepared = &input.prepared[bar_index];
+    let meter = input.masters[bar_index].meter.length();
+    for voice in 0..count {
+        let data = input.bars[bar_index].voices.get(voice);
+        let length = data.map_or(tabslinger_core::Fraction::ZERO, Voice::length);
+        let mut column = |beat, x| {
+            columns.push(BeatColumn {
+                bar: bar_index,
+                voice,
+                beat,
+                x,
+            });
+        };
+        let placed = prepared.voice(voice);
+        let beats = placed.map_or(&[][..], |placed| &placed.columns);
+        for (beat, &at) in beats.iter().enumerate() {
+            column(beat, xs[at]);
+        }
+        if length < meter {
+            column(beats.len(), xs[prepared.column_at(length)]);
+        }
+    }
+}
+
+fn push_ghosts(input: &SystemInput<'_>, bar_index: usize, xs: &[f64], layers: &mut Layers) {
+    let bar = &input.bars[bar_index];
+    let meter = input.masters[bar_index].meter;
+    let prepared = &input.prepared[bar_index];
+    for voice in shown_voices(bar) {
+        let column = prepared.column_at(bar.voices[voice].length());
+        layers.ghosts.extend(ghost_rest(
+            bar_index,
+            (voice, column),
+            bar,
+            meter,
+            prepared,
+            xs[column],
+        ));
+    }
 }
 
 /// The key signature and meter before a bar's first column. Returns the width a key change
@@ -414,29 +531,23 @@ fn emit_bar_prefix(
 /// The fret numbers, ledger lines and glyphs of one beat in the column at `x`.
 fn emit_beat(
     input: &SystemInput<'_>,
-    bar_index: usize,
-    beat_index: usize,
+    (bar_index, voice, beat_index): (usize, usize, usize),
     x: f64,
     layers: &mut Layers,
 ) {
-    let beat = &beats(&input.bars[bar_index])[beat_index];
+    let beat: &Beat = &input.bars[bar_index].voices[voice].beats[beat_index];
+    let Some(prepared) = input.prepared[bar_index].beat(voice, beat_index) else {
+        return;
+    };
     emit_notes(
         beat.content.notes(),
-        whole_address(bar_index, beat_index),
-        x,
+        beat_address(voice, bar_index, beat_index),
+        (x, prepared.tab_dx),
         &mut layers.masks,
         &mut layers.frets,
     );
-    if let Some(prepared) = input.prepared[bar_index].beats.get(beat_index) {
-        prepared.push_ledgers(bar_index, beat_index, x, &mut layers.ledgers);
-        prepared.push_glyphs(bar_index, beat_index, x, &mut layers.beat_glyphs);
-        emit_signs(prepared, x, (bar_index, beat_index), layers);
-        emit_grace(beat, prepared, x, (bar_index, beat_index), layers);
-    }
-}
-
-fn beats(bar: &Bar) -> &[Beat] {
-    bar.voices
-        .first()
-        .map_or(&[][..], |voice| voice.beats.as_slice())
+    prepared.push_ledgers(bar_index, beat_index, x, &mut layers.ledgers);
+    prepared.push_glyphs(bar_index, beat_index, x, &mut layers.beat_glyphs);
+    emit_signs(prepared, x, (bar_index, beat_index), layers);
+    emit_grace(beat, prepared, x, (bar_index, beat_index), layers);
 }

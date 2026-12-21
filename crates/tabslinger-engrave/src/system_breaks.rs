@@ -114,7 +114,7 @@ mod tests {
             columns: steps
                 .iter()
                 .map(|&step| Column {
-                    beat: None,
+                    beats: Default::default(),
                     duration: Fraction::ZERO,
                     mask: 0.0,
                     left: 0.0,

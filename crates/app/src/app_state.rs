@@ -34,8 +34,9 @@ pub const FLASH_SECONDS: f64 = 1.0;
 pub struct AppState {
     pub open: OpenDocument,
     pub score: ScoreView,
-    /// What `score` was engraved from: the document, its revision and the lens's draft.
-    shown: (tabslinger_core::DocumentId, Revision, Vec<Command>),
+    /// What `score` was engraved from: the document, its revision, the track and the lens's
+    /// draft.
+    shown: (tabslinger_core::DocumentId, Revision, usize, Vec<Command>),
     pub lens: Option<OpenLens>,
     /// The text field of the open lens.
     pub lens_field: TextEdit,
@@ -72,8 +73,9 @@ pub struct AppState {
     /// Poll-clock deadlines.
     pub badge_until: Option<f64>,
     pub flash_until: Option<f64>,
-    /// Bars currently highlighted by an agent edit.
+    /// Bars currently highlighted by an agent edit, and the track they were edited in.
     flash_bars: Vec<usize>,
+    flash_track: usize,
 }
 
 impl AppState {
@@ -94,7 +96,7 @@ impl AppState {
             strip,
             score_scroll: 0.0,
             score_place: Cell::new(None),
-            shown: (open.id(), open.document().revision(), Vec::new()),
+            shown: (open.id(), open.document().revision(), 0, Vec::new()),
             lens: None,
             lens_field: TextEdit::new(""),
             open,
@@ -119,6 +121,7 @@ impl AppState {
             badge_until: None,
             flash_until: None,
             flash_bars: Vec::new(),
+            flash_track: 0,
         }
     }
 
@@ -201,6 +204,7 @@ impl AppState {
             Effect::Edited(touched) => {
                 self.badge_until = Some(now + BADGE_SECONDS);
                 let track = self.open.session().cursor().track;
+                self.flash_track = track;
                 self.flash_bars = bars_of_track(touched, self.open.document().song(), track);
                 if self.flash_bars.is_empty() {
                     self.flash_until = None;
@@ -301,24 +305,33 @@ impl AppState {
         }
     }
 
-    /// Re-engrave when the document, revision or draft changed, then sync cursor and flash.
+    /// Re-engrave when the document, revision, track or draft changed, then sync cursor and
+    /// flash.
     pub(crate) fn refresh_score(&mut self) {
         self.follow_lens();
         self.follow_song_dialog();
+        let track = self.open.session().cursor().track;
         let shown = (
             self.open.id(),
             self.open.document().revision(),
+            track,
             self.draft_commands(),
         );
         if shown != self.shown {
-            self.score = ScoreView::new(draft_song(self.open.document().song(), &shown.2));
+            let song = draft_song(self.open.document().song(), &shown.3);
+            self.score.engrave(song, track);
             self.shown = shown;
         }
         self.score
             .set_cursor(Some(self.open.session().cursor_address()));
         self.score
             .set_selection(self.open.session().selected_beats().collect());
-        self.score.set_flash(self.flash_bars.clone());
+        let flash = if self.flash_track == track {
+            self.flash_bars.clone()
+        } else {
+            Vec::new()
+        };
+        self.score.set_flash(flash);
         self.strip.follow(&self.open);
         self.playability.follow(&self.open);
         if self.menu_state != Some(self.menu_state()) {
@@ -328,7 +341,7 @@ impl AppState {
 }
 
 fn cursor_on(session: &EditorSession, hit: SystemHit) -> Cursor {
-    session.cursor_at(hit.bar, hit.beat, hit.string)
+    session.cursor_in(hit.voice, hit.bar, hit.beat, hit.string)
 }
 
 /// The bars of `track` to flash for an edit's touched bars.

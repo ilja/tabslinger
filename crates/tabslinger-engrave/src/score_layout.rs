@@ -3,18 +3,9 @@
 use tabslinger_core::{Address, Song};
 
 use crate::DrawItem;
-use crate::bar_header::header_room;
-use crate::beat_spacing::{BarSpacing, space_bar};
 use crate::draw_item::{Bounds, Point};
 use crate::frame::SystemFrame;
-use crate::marks::section_marks;
-use crate::notation::{PreparedBar, prepare_bar};
-use crate::prefix;
-use crate::repeats;
 use crate::stacking::MarkBox;
-use crate::system::{SystemInput, emit_system};
-use crate::system_breaks::{justify, split_systems};
-use crate::techniques::note_links;
 
 /// Page measures, in staff spaces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +36,8 @@ impl Default for LayoutOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScoreLayout {
     pub options: LayoutOptions,
+    /// The track the page shows.
+    pub track: usize,
     /// Page height: header, systems and bottom margin.
     pub height: f64,
     pub systems: Vec<SystemLayout>,
@@ -56,8 +49,8 @@ impl ScoreLayout {
         crate::cursor::system_of_bar(self, bar)
     }
 
-    /// The overlay for a cursor address (track 0, voice 0, `string: Some`); None otherwise or
-    /// when the beat or append column does not exist.
+    /// The overlay for a cursor address on the shown track with `string: Some`; None
+    /// otherwise or when the beat or append column does not exist.
     pub fn locate_cursor(&self, cursor: Address) -> Option<CursorGeometry> {
         crate::cursor::locate_cursor(self, cursor)
     }
@@ -67,6 +60,7 @@ impl ScoreLayout {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BeatColumn {
     pub bar: usize,
+    pub voice: usize,
     pub beat: usize,
     pub x: f64,
 }
@@ -87,7 +81,7 @@ pub struct SystemLayout {
     /// Where the staves sit in the row.
     pub frame: SystemFrame,
     pub items: Vec<DrawItem>,
-    /// Every column of voice 1 in bar/beat order, then nothing else.
+    /// Every beat and append point, in bar, voice and beat order.
     pub columns: Vec<BeatColumn>,
     /// The room of the bar number line and of every mark.
     pub marks: Vec<MarkBox>,
@@ -112,8 +106,8 @@ pub const CURSOR_COLUMN_RADIUS: f64 = 0.625;
 pub const CURSOR_FRET_RADIUS: f64 = 0.5625;
 pub const GHOST_RADIUS: f64 = 0.5;
 
-/// Lay out the first voice of the first track. A song without bars gives a page with only the
-/// header and the bottom margin.
+/// Lay out the first track. A song without bars gives a page with only the header and the
+/// bottom margin. `Engraver` lays out any track, and again after an edit.
 ///
 /// # Panics
 ///
@@ -121,89 +115,10 @@ pub const GHOST_RADIUS: f64 = 0.5;
 /// positive content width. Also panics if a numbered note has an invalid string or a
 /// sounding pitch outside MIDI `0..=127`.
 pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
-    validate(options);
-    let content_width = options.page_width - 2.0 * options.margin;
-    let Some(track) = song.tracks.first() else {
-        return empty_layout(options);
-    };
-    if track.bars.is_empty() {
-        return empty_layout(options);
-    }
-    let prefixes = prefix::bar_prefixes(&song.bars);
-    let tuning = track.sounding_tuning();
-    let prepared: Vec<PreparedBar> = track
-        .bars
-        .iter()
-        .zip(&song.bars)
-        .map(|(bar, master)| prepare_bar(bar, master.meter, tuning, master.key))
-        .collect();
-    let keys: Vec<prefix::KeyRoom> = song
-        .bars
-        .iter()
-        .enumerate()
-        .map(|(index, master)| prefix::key_room(prefix::key_before(&song.bars, index), master.key))
-        .collect();
-    let sections = section_marks(&song.bars);
-    let spacings: Vec<BarSpacing> = track
-        .bars
-        .iter()
-        .zip(&prefixes)
-        .zip(&prepared)
-        .zip(&song.bars)
-        .enumerate()
-        .map(|(index, (((bar, prefix), prepared), master))| {
-            let mut spacing = space_bar(bar, master.meter, *prefix, prepared);
-            if master.repeat_start {
-                spacing.repeat_start = repeats::START_ROOM;
-            }
-            if master.repeat_end.is_some() {
-                spacing.repeat_end = repeats::END_ROOM;
-            }
-            let section = sections[index].as_ref();
-            spacing.widen_to(header_room(index, bar, &song.bars, section));
-            spacing
-        })
-        .collect();
-    let naturals: Vec<f64> = spacings.iter().map(BarSpacing::natural).collect();
-    let ranges = split_systems(&naturals, &keys, content_width);
-    let links = note_links(&track.bars);
-    let system_count = ranges.len();
-    let mut systems = Vec::with_capacity(system_count);
-    let mut y = options.header_height;
-    for (index, range) in ranges.iter().enumerate() {
-        let fit = justify(range.clone(), &spacings, &keys, content_width);
-        let last = index + 1 == system_count;
-        let input = SystemInput {
-            masters: &song.bars,
-            bars: &track.bars,
-            spacings: &spacings,
-            prepared: &prepared,
-            sections: &sections,
-            links: &links,
-        };
-        let ink = emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
-        let height = ink.frame.body + if last { 0.0 } else { options.system_gap };
-        systems.push(SystemLayout {
-            bars: range.clone(),
-            y,
-            height,
-            width: fit.width,
-            overfull: fit.overfull,
-            frame: ink.frame,
-            items: ink.items,
-            columns: ink.columns,
-            marks: ink.marks,
-        });
-        y += height;
-    }
-    ScoreLayout {
-        options,
-        height: y + options.bottom_margin,
-        systems,
-    }
+    crate::engraver::Engraver::default().engrave(song, 0, options, Vec::new())
 }
 
-fn validate(options: LayoutOptions) {
+pub(crate) fn validate(options: LayoutOptions) {
     let values = [
         options.page_width,
         options.margin,
@@ -228,9 +143,10 @@ fn validate(options: LayoutOptions) {
     );
 }
 
-fn empty_layout(options: LayoutOptions) -> ScoreLayout {
+pub(crate) fn empty_layout(track: usize, options: LayoutOptions) -> ScoreLayout {
     ScoreLayout {
         options,
+        track,
         height: options.header_height + options.bottom_margin,
         systems: Vec::new(),
     }
@@ -240,7 +156,7 @@ fn empty_layout(options: LayoutOptions) -> ScoreLayout {
 mod tests {
     use super::*;
     use crate::metrics::T;
-    use crate::notation::prepare_bar;
+    use crate::notation::prepare_voice;
     use crate::test_song::plain_sample;
     use crate::{LineRole, TextRole, dump_layout};
     use std::collections::HashMap;
@@ -515,7 +431,7 @@ mod tests {
             .bars
             .iter()
             .map(|bar| {
-                prepare_bar(bar, TimeSignature::COMMON, track.tuning, Key::E_MINOR)
+                prepare_voice(bar, TimeSignature::COMMON, track.tuning, Key::E_MINOR)
                     .beats
                     .len()
             })
@@ -726,6 +642,7 @@ mod tests {
                     tone,
                     label,
                     bar,
+                    ..
                 } = item
                 {
                     pills.push((system_index, *bar, *at, *width, *tone, label.clone()));
@@ -758,8 +675,9 @@ mod tests {
             codepoint,
             em,
             staff,
-            tab,
+            tab: Some(tab),
             bar,
+            ..
         } = ghosts[0]
         else {
             panic!("expected a ghost rest");
@@ -797,7 +715,7 @@ mod tests {
         let prepared: Vec<_> = track
             .bars
             .iter()
-            .map(|bar| prepare_bar(bar, TimeSignature::COMMON, track.tuning, Key::E_MINOR))
+            .map(|bar| prepare_voice(bar, TimeSignature::COMMON, track.tuning, Key::E_MINOR))
             .collect();
         for bar in &prepared {
             assert!(

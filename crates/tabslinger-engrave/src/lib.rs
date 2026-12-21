@@ -9,6 +9,7 @@ mod bravura;
 mod cursor;
 mod curves;
 mod draw_item;
+mod engraver;
 mod frame;
 mod fret_text;
 mod glyph_boxes;
@@ -39,8 +40,9 @@ mod ties;
 mod tuplet_marks;
 
 pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, Segment, TextRole};
+pub use engraver::Engraver;
 pub use frame::SystemFrame;
-pub use hit::{SystemHit, bar_spans, clamp_to_system, hit_test_system, selection_bounds};
+pub use hit::{SystemHit, bar_spans, clamp_to_system, hit_test_system, selection_bounds, voice_at};
 pub use layout_dump::dump_layout;
 pub use score_layout::{
     BeatColumn, CURSOR_COLUMN_RADIUS, CURSOR_FRET_RADIUS, CursorGeometry, GHOST_RADIUS,

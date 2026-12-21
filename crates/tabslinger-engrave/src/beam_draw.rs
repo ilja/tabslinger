@@ -1,9 +1,9 @@
 //! Beam and stem geometry for one bar, placed at known column x positions.
 
-use crate::beams::{BeamGroupPlan, Direction, normal_tip, whole_address};
+use crate::beams::{BeamGroupPlan, Direction, beat_address, normal_tip};
 use crate::bravura;
 use crate::draw_item::{DrawItem, LineRole, Point};
-use crate::notation::PreparedBar;
+use crate::notation::PreparedVoice;
 use crate::note_signs;
 
 /// The beams and stems of one bar, in paint layers.
@@ -13,8 +13,8 @@ pub(crate) struct BarBeams {
     pub(crate) stems: Vec<DrawItem>,
 }
 
-/// Build the beams and stems of one bar from its column x positions.
-pub(crate) fn draw_bar(bar_index: usize, bar: &PreparedBar, beat_x: &[f64]) -> BarBeams {
+/// Build the beams and stems of one voice of a bar from the x of each of its beats.
+pub(crate) fn draw_bar(bar_index: usize, bar: &PreparedVoice, beat_x: &[f64]) -> BarBeams {
     let count = bar.beats.len();
     let mut stem_lines: Vec<Option<(f64, f64, f64)>> = vec![None; count];
     for (index, beat) in bar.beats.iter().enumerate() {
@@ -43,7 +43,7 @@ pub(crate) fn draw_bar(bar_index: usize, bar: &PreparedBar, beat_x: &[f64]) -> B
                 to: Point { x, y: to_y },
                 role: LineRole::Stem,
                 thickness: bravura::STEM_THICKNESS,
-                address: Some(whole_address(bar_index, index)),
+                address: Some(beat_address(bar.voice, bar_index, index)),
             });
         }
     }
@@ -66,7 +66,7 @@ struct Member {
 
 fn draw_group(
     bar_index: usize,
-    bar: &PreparedBar,
+    bar: &PreparedVoice,
     beat_x: &[f64],
     group: &BeamGroupPlan,
     stem_lines: &mut [Option<(f64, f64, f64)>],
@@ -127,6 +127,7 @@ fn draw_group(
     let x_left = x0 - half_stem;
     let x_right = xn + half_stem;
     primary.push(beam_item(
+        bar.voice,
         bar_index,
         members[0].beat,
         c,
@@ -153,6 +154,7 @@ fn draw_group(
                 let x_left = members[start].x - half_stem;
                 let x_right = members[end].x + half_stem;
                 secondary.push(beam_item(
+                    bar.voice,
                     bar_index,
                     members[start].beat,
                     c,
@@ -180,7 +182,8 @@ fn draw_group(
                     (outer, outer + length)
                 };
                 secondary.push(beam_item(
-                    bar_index, owner.beat, c, slope, x0, x_left, x_right, level, direction,
+                    bar.voice, bar_index, owner.beat, c, slope, x0, x_left, x_right, level,
+                    direction,
                 ));
             }
             pos = end + 1;
@@ -193,6 +196,7 @@ fn draw_group(
     reason = "one beam polygon is defined by its group line, span, level and direction"
 )]
 fn beam_item(
+    voice: usize,
     bar_index: usize,
     beat: usize,
     c: f64,
@@ -233,14 +237,14 @@ fn beam_item(
     ];
     DrawItem::Beam {
         corners,
-        address: Some(whole_address(bar_index, beat)),
+        address: Some(beat_address(voice, bar_index, beat)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::notation::prepare_bar;
+    use crate::notation::{PreparedVoice, prepare_voice};
     use tabslinger_core::{
         Address, Bar, Beat, BeatContent, Duration, Fret, Key, Note, TimeSignature, Tuning, Voice,
     };
@@ -280,8 +284,8 @@ mod tests {
         }
     }
 
-    fn prepared(beats: Vec<Beat>) -> PreparedBar {
-        prepare_bar(
+    fn prepared(beats: Vec<Beat>) -> PreparedVoice {
+        prepare_voice(
             &bar(beats),
             TimeSignature::COMMON,
             Tuning::STANDARD,
@@ -373,7 +377,7 @@ mod tests {
     #[test]
     fn compound_groups_beam_three_and_rest_breaks_stop_beams() {
         let six = bar((0..6).map(|_| note_at(6, 0, 8)).collect());
-        let prepared = prepare_bar(&six, meter(6, 8), Tuning::STANDARD, Key::E_MINOR);
+        let prepared = prepare_voice(&six, meter(6, 8), Tuning::STANDARD, Key::E_MINOR);
         assert_eq!(prepared.beam_groups.len(), 2);
         assert_eq!(prepared.beam_groups[0].beats, 0..3);
         assert_eq!(prepared.beam_groups[1].beats, 3..6);
@@ -398,7 +402,7 @@ mod tests {
             rest_beat(8),
             note_at(6, 0, 8),
         ]);
-        let prepared = prepare_bar(
+        let prepared = prepare_voice(
             &resting,
             TimeSignature::COMMON,
             Tuning::STANDARD,

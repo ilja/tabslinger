@@ -2,6 +2,8 @@
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use tabslinger_core::{long_sample_song, sample_song, tuning_preset};
+use tabslinger_ui::DrawItem;
 
 use crate::app_spec;
 use crate::app_state::AppState;
@@ -10,11 +12,17 @@ use crate::shell::action;
 const FRAME: f64 = 1.0 / 60.0;
 
 fn runtime() -> Runtime<AppState> {
+    runtime_of(AppState::blank())
+}
+
+fn runtime_of(state: AppState) -> Runtime<AppState> {
     let spec = AppSpec {
         init: AppState::blank,
         ..app_spec()
     };
-    let mut rt = App::new(spec).headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    let mut rt = App::new(spec)
+        .init(move || state)
+        .headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
     settle(&mut rt);
     rt
 }
@@ -197,4 +205,95 @@ fn a_rename_follows_its_track_when_an_agent_moves_it() {
     settle(&mut rt);
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(names(&rt), [added, "Lead".to_string()]);
+}
+
+/// The bars of the score's viewport, after the last layout.
+fn shows_bar(rt: &Runtime<AppState>, bar: usize) -> bool {
+    rt.state.visible_bars().contains(&bar)
+}
+
+#[test]
+fn switching_tracks_shows_that_track_with_the_bar_in_view() {
+    let mut song = long_sample_song(200);
+    let mut bass = song.tracks[0].clone();
+    bass.name = "Bass".into();
+    bass.tuning = tuning_preset("drop_d").expect("a preset");
+    // The second track has wider bars, so its systems stand elsewhere.
+    for bar in &mut bass.bars[..100] {
+        let beats = &mut bar.voices[0].beats;
+        let twice: Vec<_> = beats.iter().chain(beats.iter()).cloned().collect();
+        *beats = twice;
+    }
+    song.tracks.push(bass);
+    let mut rt = runtime_of(AppState::with_song(song));
+    rt.update(|state, tx| state.go_to_bar(150, tx));
+    settle(&mut rt);
+    assert!(shows_bar(&rt, 150));
+
+    let up_down = Mods::CMD.union(Mods::SHIFT);
+    for (chord, track) in [(Key::Down, 1), (Key::Up, 0)] {
+        key(&mut rt, chord, up_down);
+        assert_eq!(current(&rt), track);
+        assert_eq!(rt.state.score.track(), track);
+        assert_eq!(rt.state.open.session().cursor().bar, 150);
+        assert!(shows_bar(&rt, 150), "{:?}", rt.state.visible_bars());
+        let cursor = rt.state.open.session().cursor_address();
+        let geometry = rt.state.score.layout.locate_cursor(cursor);
+        assert!(geometry.is_some(), "the cursor shows on track {track}");
+    }
+}
+
+#[test]
+fn a_click_on_a_dimmed_note_switches_to_its_voice() {
+    let mut rt = runtime_of(AppState::with_song(sample_song()));
+    pick(&mut rt, "enable-voices");
+    let arguments = json!({
+        "document": "d1",
+        "expected_revision": rt.state.open.document().revision(),
+        "bar": 1,
+        "voice": 2,
+        "pos": "0",
+        "length": "1/2",
+        "notes": [{"string": 6, "fret": 7}]
+    });
+    let request = tabslinger_mcp::Request {
+        v: tabslinger_mcp::WIRE_VERSION,
+        tool: "write_beat".into(),
+        arguments: arguments.as_object().expect("an object").clone(),
+    };
+    let reply = rt.state.agent_call(request, 0.0);
+    assert!(!reply.is_error, "{}", reply.result);
+    rt.invalidate();
+    settle(&mut rt);
+
+    let layout = &rt.state.score.layout;
+    let system = &layout.systems[0];
+    let number = system
+        .items
+        .iter()
+        .find_map(|item| match item {
+            DrawItem::Text {
+                at,
+                address: Some(address),
+                ..
+            } if address.voice == 1 => Some(*at),
+            _ => None,
+        })
+        .expect("the number of voice 2");
+    let row = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("system-0"))
+        .expect("row is mounted")
+        .rect;
+    let p = f64::from(row[3]) / system.height;
+    let (x, y) = (
+        row[0] + (number.x * p) as f32,
+        row[1] + ((number.y - 0.55) * p) as f32,
+    );
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    let cursor = rt.state.open.session().cursor();
+    assert_eq!((cursor.voice, cursor.bar, cursor.string), (1, 0, 6));
 }

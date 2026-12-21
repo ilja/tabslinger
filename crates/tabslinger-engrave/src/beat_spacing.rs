@@ -1,9 +1,9 @@
 //! Turning a bar's beats into spaced columns.
 
-use tabslinger_core::{Bar, Beat, Fraction, Fret, TimeSignature};
+use tabslinger_core::{Bar, Fraction, Fret, MAX_VOICES, TimeSignature};
 
 use crate::notation::PreparedBar;
-use crate::techniques::extra_room;
+use crate::techniques::{extra_room, sign_room};
 
 /// Smallest horizontal gap between two neighbouring note centres.
 pub(crate) const MIN_STEP: f64 = 3.25;
@@ -16,10 +16,11 @@ const MASK_PADDING: f64 = 0.8;
 /// Extra mask width per digit or letter.
 const MASK_PER_CHAR: f64 = 0.9;
 
-/// One time column of a bar: a beat or the silent fill after the last beat.
+/// One time column of a bar: the beats that start together, or silent fill.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Column {
-    pub(crate) beat: Option<usize>,
+    /// The beat of each voice that starts here.
+    pub(crate) beats: [Option<usize>; MAX_VOICES as usize],
     pub(crate) duration: Fraction,
     pub(crate) mask: f64,
     /// Ink reaching left of the column centre, from prepared notation.
@@ -86,59 +87,68 @@ pub(crate) fn mask_width(fret: Fret) -> f64 {
     MASK_PADDING + MASK_PER_CHAR * fret_token(fret).len() as f64
 }
 
-/// Space one bar's beats, appending the silent fill when the voice ends early.
+/// Space the time columns of one bar.
 pub(crate) fn space_bar(
     bar: &Bar,
     meter: TimeSignature,
     prefix: f64,
     prepared: &PreparedBar,
 ) -> BarSpacing {
-    let beats: &[Beat] = bar
-        .voices
-        .first()
-        .map_or(&[][..], |voice| voice.beats.as_slice());
     let meter = meter.length();
-    let mut columns = Vec::new();
-    let mut elapsed = Fraction::ZERO;
-    for (index, beat) in beats.iter().enumerate() {
-        let duration = beat.duration.length();
-        elapsed = elapsed + duration;
-        let mask = beat
-            .content
-            .notes()
-            .map(|note| mask_width(note.fret))
-            .fold(0.0_f64, f64::max);
-        let (ink_left, ink_right) = prepared
-            .beats
-            .get(index)
-            .map_or((0.0, 0.0), |prepared| (prepared.left, prepared.right));
-        // Techniques stand beside the fret numbers and need their room past them.
-        let (before, after) = extra_room(beat);
-        let past = |room: f64| if room > 0.0 { mask / 2.0 + room } else { 0.0 };
-        let grace = prepared
-            .beats
-            .get(index)
-            .map_or(0.0, |prepared| prepared.grace_left);
-        let left = ink_left.max(past(before)).max(grace);
-        let right = ink_right.max(past(after));
-        columns.push(Column {
-            beat: Some(index),
-            duration,
-            mask,
-            left,
-            right,
-            step: 0.0,
-        });
-    }
-    if elapsed < meter {
-        columns.push(Column {
-            beat: None,
-            duration: meter - elapsed,
-            mask: 0.0,
+    let mut columns: Vec<Column> = prepared
+        .times
+        .iter()
+        .enumerate()
+        .map(|(index, &time)| Column {
+            beats: Default::default(),
+            duration: prepared
+                .times
+                .get(index + 1)
+                .map_or(meter - time, |&next| next - time),
+            mask: prepared.masks[index],
             left: 0.0,
             right: 0.0,
             step: 0.0,
+        })
+        .collect();
+    let others = shared_signs(bar, prepared);
+    for voice in &prepared.voices {
+        let beats = bar.voices[voice.voice].beats.iter();
+        let placed = voice.beats.iter().zip(&voice.columns);
+        for (index, (beat, (prepared_beat, &at))) in beats.zip(placed).enumerate() {
+            let column = &mut columns[at];
+            column.beats[voice.voice] = Some(index);
+            // Techniques stand beside the fret numbers and need their room past them.
+            let (before, after) = extra_room(beat);
+            // Another voice's sign may stand between the numbers and this room.
+            let (other_before, other_after) = others[at];
+            let past = |room: f64, sign: f64| {
+                if room > 0.0 {
+                    column.mask / 2.0 + room + sign
+                } else {
+                    0.0
+                }
+            };
+            column.left = column
+                .left
+                .max(prepared_beat.left)
+                .max(past(before, other_before))
+                .max(prepared_beat.grace_left);
+            column.right = column
+                .right
+                .max(prepared_beat.right)
+                .max(past(after, other_after));
+        }
+    }
+    // The last column lasts as long as its beats, also in an overfull bar.
+    if let Some(last) = columns.last_mut() {
+        let longest = prepared.voices.iter().filter_map(|voice| {
+            let beat = last.beats[voice.voice]?;
+            Some(bar.voices[voice.voice].beats[beat].duration.length())
         });
+        if let Some(longest) = longest.max() {
+            last.duration = longest;
+        }
     }
     space_columns(&mut columns);
     let mut spacing = BarSpacing {
@@ -153,6 +163,24 @@ pub(crate) fn space_bar(
         last.step += (MIN_BAR - lead - sum).max(0.0);
     }
     spacing
+}
+
+/// The widest signs beside the numbers of each column that voices share, left and right.
+fn shared_signs(bar: &Bar, prepared: &PreparedBar) -> Vec<(f64, f64)> {
+    let mut signs = vec![(0.0_f64, 0.0_f64); prepared.times.len()];
+    if prepared.voices.len() < 2 {
+        return signs;
+    }
+    for voice in &prepared.voices {
+        let beats = bar.voices[voice.voice].beats.iter();
+        for (beat, &at) in beats.zip(&voice.columns) {
+            for note in beat.content.notes() {
+                let (before, after) = sign_room(note);
+                signs[at] = (signs[at].0.max(before), signs[at].1.max(after));
+            }
+        }
+    }
+    signs
 }
 
 /// Give every column its rhythm step.
@@ -307,13 +335,13 @@ mod tests {
         );
         assert_eq!(spacing.columns.len(), 4);
         let fill = &spacing.columns[3];
-        assert_eq!(fill.beat, None);
+        assert_eq!(fill.beats[0], None);
         assert_eq!(fill.duration, Fraction::new(1, 4));
         assert_eq!(fill.mask, 0.0);
 
         let empty = space(&bar(Vec::new()), 0.0);
         assert_eq!(empty.columns.len(), 1);
-        assert_eq!(empty.columns[0].beat, None);
+        assert_eq!(empty.columns[0].beats[0], None);
         assert_eq!(empty.columns[0].duration, Fraction::new(1, 1));
         assert_eq!(empty.columns[0].mask, 0.0);
     }
@@ -334,7 +362,7 @@ mod tests {
             0.0,
         );
         assert_eq!(spacing.columns.len(), 3);
-        assert_eq!(spacing.columns[0].beat, Some(0));
+        assert_eq!(spacing.columns[0].beats[0], Some(0));
         assert_eq!(spacing.columns[0].mask, 0.0);
         let total = spacing
             .columns
@@ -345,44 +373,11 @@ mod tests {
 
     #[test]
     fn notation_extents_widen_the_lead_and_the_step_before_next_ink() {
-        use crate::notation::{PreparedBar, PreparedBeat};
         let bar = bar(vec![beat(4, chord(&[(1, 5)])), beat(4, chord(&[(1, 5)]))]);
-        let prepared = PreparedBar {
-            beats: vec![
-                PreparedBeat {
-                    rest: None,
-                    heads: Vec::new(),
-                    ledgers: Vec::new(),
-                    left: 4.0,
-                    right: 3.0,
-                    beam_count: 0,
-                    strokes: 0,
-                    stem: None,
-                    flag: None,
-                    stem_anchor: None,
-                    grace: Vec::new(),
-                    grace_left: 0.0,
-                    signs: Vec::new(),
-                },
-                PreparedBeat {
-                    rest: None,
-                    heads: Vec::new(),
-                    ledgers: Vec::new(),
-                    left: 3.0,
-                    right: 0.0,
-                    beam_count: 0,
-                    strokes: 0,
-                    stem: None,
-                    flag: None,
-                    stem_anchor: None,
-                    grace: Vec::new(),
-                    grace_left: 0.0,
-                    signs: Vec::new(),
-                },
-            ],
-            beam_groups: Vec::new(),
-            tuplets: Vec::new(),
-        };
+        let mut prepared = prepare_bar(&bar, TimeSignature::COMMON, Tuning::STANDARD, Key::E_MINOR);
+        let beats = &mut prepared.voices[0].beats;
+        (beats[0].left, beats[0].right) = (4.0, 3.0);
+        (beats[1].left, beats[1].right) = (3.0, 0.0);
         let spacing = space_bar(&bar, TimeSignature::COMMON, 0.0, &prepared);
         // The first beat's left ink widens the lead past its floor of 2.5.
         assert_close(spacing.lead(), 4.4);
@@ -396,7 +391,7 @@ mod tests {
         let spacing = space(&bar(vec![beat(4, chord(&[(1, 5)])); 5]), 0.0);
         assert_eq!(spacing.columns.len(), 5);
         for (index, column) in spacing.columns.iter().enumerate() {
-            assert_eq!(column.beat, Some(index));
+            assert_eq!(column.beats[0], Some(index));
         }
         let total = spacing
             .columns

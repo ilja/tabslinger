@@ -20,7 +20,8 @@ const STUB_RISE: f64 = 0.9;
 const HALF_LINE: f64 = 2.0;
 
 pub(crate) fn draw(system: &System<'_>, links: &[Link], ink: &mut Ink) {
-    for link in links.iter().filter(|link| link.kind.is_slide()) {
+    let own = links.iter().filter(|link| link.voice == system.voice);
+    for link in own.filter(|link| link.kind.is_slide()) {
         tab_line(system, link, ink);
         staff_line(system, link, ink);
     }

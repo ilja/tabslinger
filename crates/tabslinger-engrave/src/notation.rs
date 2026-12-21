@@ -1,22 +1,28 @@
-//! Prepared notation for one bar: heads, ledgers, accidentals, dots and rests.
+//! Prepared notation for one bar: heads, ledgers, accidentals, dots and rests of every
+//! voice, on the columns that the voices share.
 
 use tabslinger_core::{
-    Address, Bar, Beat, BeatContent, Fraction, Key, NotatedNote, TimeSignature, Tuning,
+    Address, Bar, Fraction, Key, MAX_VOICES, STRING_COUNT, TimeSignature, Tuning, Voice,
+    notate_voices,
 };
 
 use crate::beams::{
-    BeamGroupPlan, BeatBeam, Direction, FlagLayout, StemAnchor, StemLayout, TupletPlan, plan_bar,
-    single_stem, stem_anchor, whole_address,
+    BarBeamPlan, BeamGroupPlan, Direction, FlagLayout, StemAnchor, StemLayout, TupletPlan,
+    beat_address, plan_bar,
 };
 use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
-use crate::grace::{GraceHead, add_grace, notate_with_grace};
-use crate::metrics::{M, T};
-use crate::note_layout::{
-    DOT_WIDTH, RawHead, layout_accidentals, layout_head_dots, layout_ledgers, place_heads,
-    rest_dots,
-};
-use crate::note_signs::{self, Sign};
+use crate::grace::GraceHead;
+use crate::note_signs::Sign;
+
+mod collide;
+mod column;
+mod ghost;
+mod raw;
+mod rests;
+
+use column::Member;
+pub(crate) use ghost::ghost_rest;
 
 /// Supported note values, from whole down to 128th, as fractions of a whole note.
 const VALUES: [(i64, i64); 8] = [
@@ -29,13 +35,43 @@ const VALUES: [(i64, i64); 8] = [
     (1, 64),
     (1, 128),
 ];
-/// Baseline of a whole rest.
-const WHOLE_REST_Y: f64 = T + 1.0;
 
-/// The prepared notation of one bar, one entry per real beat.
+/// The prepared notation of one bar: its voices on shared time columns.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PreparedBar {
+    /// The voices that have beats, in their order.
+    pub(crate) voices: Vec<PreparedVoice>,
+    /// The time of every column: where beats start and where short voices end.
+    pub(crate) times: Vec<Fraction>,
+    /// The width of the tab numbers of every column.
+    pub(crate) masks: Vec<f64>,
+}
+
+impl PreparedBar {
+    pub(crate) fn voice(&self, voice: usize) -> Option<&PreparedVoice> {
+        self.voices.iter().find(|prepared| prepared.voice == voice)
+    }
+
+    pub(crate) fn beat(&self, voice: usize, beat: usize) -> Option<&PreparedBeat> {
+        self.voice(voice)?.beats.get(beat)
+    }
+
+    /// The column at `time`, or the last one before it.
+    pub(crate) fn column_at(&self, time: Fraction) -> usize {
+        self.times
+            .iter()
+            .rposition(|&column| column <= time)
+            .unwrap_or(0)
+    }
+}
+
+/// The prepared notation of one voice of a bar, one entry per beat.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PreparedVoice {
+    pub(crate) voice: usize,
     pub(crate) beats: Vec<PreparedBeat>,
+    /// The time column of each beat.
+    pub(crate) columns: Vec<usize>,
     pub(crate) beam_groups: Vec<BeamGroupPlan>,
     pub(crate) tuplets: Vec<TupletPlan>,
 }
@@ -43,6 +79,10 @@ pub(crate) struct PreparedBar {
 /// One beat's notation, with x offsets relative to its column centre.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PreparedBeat {
+    pub(crate) voice: usize,
+    /// The side of the voice when voices share the bar: where its stems, ties, slurs and
+    /// tuplets go. None for a voice alone.
+    pub(crate) side: Option<Direction>,
     pub(crate) rest: Option<RestLayout>,
     pub(crate) heads: Vec<HeadLayout>,
     pub(crate) ledgers: Vec<LedgerLayout>,
@@ -59,6 +99,14 @@ pub(crate) struct PreparedBeat {
     pub(crate) grace_left: f64,
     /// Staccato, accents, parentheses and fingers.
     pub(crate) signs: Vec<Sign>,
+    /// Where the number of each string stands from the column.
+    pub(crate) tab_dx: [f64; STRING_COUNT as usize],
+}
+
+impl PreparedBeat {
+    pub(crate) fn tab_x(&self, column: f64, string: u8) -> f64 {
+        column + self.tab_dx[usize::from(string.saturating_sub(1)).min(5)]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +157,7 @@ impl PreparedBeat {
         column_x: f64,
         out: &mut Vec<DrawItem>,
     ) {
-        let address = Some(whole_address(bar, beat));
+        let address = Some(beat_address(self.voice, bar, beat));
         for ledger in &self.ledgers {
             out.push(DrawItem::Line {
                 from: Point {
@@ -136,7 +184,7 @@ impl PreparedBeat {
         out: &mut Vec<DrawItem>,
     ) {
         if let Some(rest) = &self.rest {
-            let address = Some(whole_address(bar, beat));
+            let address = Some(beat_address(self.voice, bar, beat));
             out.push(glyph(
                 column_x + rest.pen_x,
                 rest.y,
@@ -155,11 +203,8 @@ impl PreparedBeat {
         }
         for head in &self.heads {
             let address = Some(Address {
-                track: 0,
-                bar,
-                voice: 0,
-                beat,
                 string: Some(head.string),
+                ..beat_address(self.voice, bar, beat)
             });
             out.push(glyph(
                 column_x + head.pen_x,
@@ -189,7 +234,7 @@ impl PreparedBeat {
                 column_x + flag.pen_x,
                 flag.pen_y,
                 flag.codepoint,
-                Some(whole_address(bar, beat)),
+                Some(beat_address(self.voice, bar, beat)),
             ));
         }
     }
@@ -207,250 +252,125 @@ pub(crate) fn graphics_index(base: Fraction) -> usize {
     chosen
 }
 
-/// Prepare one bar's notation from its first voice. A missing voice has no beats.
+/// The side a voice writes to when voices share a bar: 1 and 3 up, 2 and 4 down.
+pub(crate) fn voice_side(voice: usize) -> Direction {
+    if voice.is_multiple_of(2) {
+        Direction::Up
+    } else {
+        Direction::Down
+    }
+}
+
+/// Prepare one bar's notation from every voice that has beats.
 pub(crate) fn prepare_bar(
     bar: &Bar,
     meter: TimeSignature,
     tuning: Tuning,
     key: Key,
 ) -> PreparedBar {
-    let Some(voice) = bar.voices.first() else {
-        return PreparedBar {
-            beats: Vec::new(),
-            beam_groups: Vec::new(),
-            tuplets: Vec::new(),
-        };
-    };
-    let mut notated = notate_with_grace(voice, tuning, key);
-    let mut raw = Vec::with_capacity(voice.beats.len());
-    for (beat, notes) in voice.beats.iter().zip(&notated) {
-        raw.push(prepare_raw(beat, &notes.main));
-    }
-    let steps: Vec<Vec<i16>> = raw.iter().map(RawBeat::steps).collect();
-    let plan = plan_bar(bar, meter, &steps);
-    let beats = raw
-        .into_iter()
-        .zip(plan.beats)
-        .zip(voice.beats.iter().zip(&mut notated))
-        .map(|((raw, beat_plan), (beat, notes))| {
-            let direction = if raw.graphics == 0 {
-                Direction::Up
-            } else {
-                beat_plan.direction.unwrap_or(Direction::Down)
-            };
-            let mut prepared = layout_beat(raw, beat_plan);
-            note_signs::add(&mut prepared, beat, direction);
-            add_grace(&mut prepared, beat, std::mem::take(&mut notes.grace));
-            prepared
-        })
+    let voices: Vec<(usize, &Voice)> = bar
+        .voices
+        .iter()
+        .take(MAX_VOICES as usize)
+        .enumerate()
+        .filter(|(_, voice)| !voice.beats.is_empty())
         .collect();
+    let times = column_times(&voices, meter);
+    let shared = voices.len() > 1;
+    let mut notated = notate_voices(&bar.voices, tuning, key);
+    let mut members: Vec<Vec<Member<'_>>> = times.iter().map(|_| Vec::new()).collect();
+    let mut prepared = Vec::with_capacity(voices.len());
+    for (index, &(voice, data)) in voices.iter().enumerate() {
+        let side = shared.then(|| voice_side(voice));
+        let notation = std::mem::take(&mut notated[voice]);
+        let raws: Vec<_> = data
+            .beats
+            .iter()
+            .zip(&notation)
+            .map(|(beat, spelled)| raw::raw_beat(beat, &spelled.notes))
+            .collect();
+        let steps: Vec<Vec<i16>> = raws.iter().map(raw::RawBeat::steps).collect();
+        let BarBeamPlan {
+            beats: plans,
+            groups,
+            tuplets,
+        } = plan_bar(data, meter, &steps, side);
+        let mut columns = Vec::with_capacity(data.beats.len());
+        let beats = data.starts().into_iter().zip(&data.beats);
+        for (((start, beat), raw), (plan, spelled)) in
+            beats.zip(raws).zip(plans.into_iter().zip(notation))
+        {
+            let column = times.binary_search(&start).expect("a column per start");
+            columns.push(column);
+            members[column].push(Member {
+                slot: index,
+                voice,
+                side,
+                data: beat,
+                raw,
+                plan,
+                grace: spelled.grace,
+            });
+        }
+        prepared.push(PreparedVoice {
+            voice,
+            beats: Vec::with_capacity(data.beats.len()),
+            columns,
+            beam_groups: groups,
+            tuplets,
+        });
+    }
+    let mut masks = Vec::with_capacity(times.len());
+    for members in members {
+        let (beats, mask) = column::lay_out(members);
+        masks.push(mask);
+        for (slot, beat) in beats {
+            prepared[slot].beats.push(beat);
+        }
+    }
     PreparedBar {
-        beats,
-        beam_groups: plan.groups,
-        tuplets: plan.tuplets,
+        voices: prepared,
+        times,
+        masks,
     }
 }
 
-struct RawBeat {
-    graphics: usize,
-    dots: u8,
-    kind: RawKind,
-}
-
-enum RawKind {
-    Rest,
-    Notes(Vec<RawHead>),
-}
-
-impl RawBeat {
-    fn steps(&self) -> Vec<i16> {
-        match &self.kind {
-            RawKind::Rest => Vec::new(),
-            RawKind::Notes(heads) => heads.iter().map(|head| head.step).collect(),
+/// Where the columns stand: every beat's start and the end of every short voice. A bar
+/// without beats has one column.
+fn column_times(voices: &[(usize, &Voice)], meter: TimeSignature) -> Vec<Fraction> {
+    let meter = meter.length();
+    let mut times = Vec::new();
+    for (_, voice) in voices {
+        times.extend(voice.starts());
+        if voice.length() < meter {
+            times.push(voice.length());
         }
     }
+    times.sort_unstable();
+    times.dedup();
+    if times.is_empty() {
+        times.push(Fraction::ZERO);
+    }
+    times
 }
 
-fn prepare_raw(beat: &Beat, notated: &[NotatedNote]) -> RawBeat {
-    let graphics = graphics_index(beat.duration.base);
-    let kind = match &beat.content {
-        BeatContent::Rest => RawKind::Rest,
-        BeatContent::Notes { .. } => RawKind::Notes(
-            notated
-                .iter()
-                .map(|note| {
-                    let harmonic = beat
-                        .content
-                        .notes()
-                        .any(|own| own.string == note.string && own.marks.harmonic.is_some());
-                    raw_head(*note, graphics, harmonic)
-                })
-                .collect(),
-        ),
-    };
-    RawBeat {
-        graphics,
-        dots: beat.duration.dots,
-        kind,
-    }
-}
-
-fn raw_head(note: NotatedNote, graphics: usize, harmonic: bool) -> RawHead {
-    match note.pitch {
-        None => RawHead {
-            string: note.string,
-            step: 8,
-            glyph: bravura::NOTEHEAD_X_BLACK,
-            printed: None,
-            alteration: None,
-        },
-        Some(pitch) => {
-            let glyph = match (graphics, harmonic) {
-                (0, false) => bravura::NOTEHEAD_WHOLE,
-                (1, false) => bravura::NOTEHEAD_HALF,
-                (_, false) => bravura::NOTEHEAD_BLACK,
-                (0, true) => bravura::NOTEHEAD_DIAMOND_WHOLE,
-                (1, true) => bravura::NOTEHEAD_DIAMOND_HALF,
-                (_, true) => bravura::NOTEHEAD_DIAMOND_BLACK,
-            };
-            RawHead {
-                string: note.string,
-                step: pitch.staff_step(),
-                glyph,
-                printed: note.accidental,
-                alteration: Some(pitch.alteration),
-            }
-        }
-    }
-}
-
-fn layout_beat(raw: RawBeat, plan: BeatBeam) -> PreparedBeat {
-    match raw.kind {
-        RawKind::Rest => layout_rest(raw.graphics, raw.dots),
-        RawKind::Notes(mut heads) => {
-            let direction = plan.direction.unwrap_or(Direction::Down);
-            let stem_direction = if raw.graphics == 0 {
-                Direction::Up
-            } else {
-                direction
-            };
-            heads.sort_by_key(|head| (head.step, head.string));
-            let placed = place_heads(&heads, stem_direction, raw.graphics == 0);
-            let ledgers = layout_ledgers(&placed);
-            let accidentals = layout_accidentals(&placed, &ledgers);
-            let (stem, flag, prepared_anchor) = if raw.graphics == 0 {
-                (None, None, None)
-            } else if plan.beamed {
-                (None, None, stem_anchor(&placed, direction))
-            } else {
-                match single_stem(&placed, direction, plan.beam_count, plan.strokes) {
-                    Some(single) => (Some(single.stem), single.flag, None),
-                    None => (None, None, None),
-                }
-            };
-            let flag_right = flag.map(|flag| flag.pen_x + flag.ink_width);
-            let dots = layout_head_dots(&placed, raw.dots, flag_right);
-            let mut layouts = Vec::with_capacity(placed.len());
-            let mut extents = Extents::default();
-            for (index, head) in placed.into_iter().enumerate() {
-                let width = head.glyph.glyph.ink_width;
-                extents.include(head.pen_x, head.pen_x + width);
-                if let Some(accidental) = accidentals[index] {
-                    extents.include(
-                        accidental.pen_x,
-                        accidental.pen_x + accidental.glyph.ink_width,
-                    );
-                }
-                for dot in &dots[index] {
-                    extents.include(dot.pen_x, dot.pen_x + DOT_WIDTH);
-                }
-                layouts.push(HeadLayout {
-                    string: head.raw.string,
-                    step: head.raw.step,
-                    glyph: head.glyph,
-                    pen_x: head.pen_x,
-                    y: head.y,
-                    accidental: accidentals[index],
-                    dots: dots[index].clone(),
-                });
-            }
-            if let Some(flag) = flag {
-                extents.include(flag.pen_x, flag.pen_x + flag.ink_width);
-            }
-            for ledger in ledgers.values() {
-                extents.include(ledger.left, ledger.right);
-            }
-            PreparedBeat {
-                rest: None,
-                heads: layouts,
-                ledgers: ledgers.into_values().collect(),
-                left: extents.left(),
-                right: extents.right(),
-                beam_count: plan.beam_count,
-                strokes: plan.strokes,
-                stem,
-                flag,
-                stem_anchor: prepared_anchor,
-                grace: Vec::new(),
-                grace_left: 0.0,
-                signs: Vec::new(),
-            }
-        }
-    }
-}
-
-fn layout_rest(graphics: usize, dots: u8) -> PreparedBeat {
-    let glyph = bravura::RESTS[graphics];
-    let pen_x = -glyph.ink_centre;
-    let y = if graphics == 0 { WHOLE_REST_Y } else { M };
-    let ink_right = pen_x + 2.0 * glyph.ink_centre;
-    let dot_layouts = rest_dots(ink_right, dots);
-    let mut extents = Extents::default();
-    extents.include(pen_x, ink_right);
-    for dot in &dot_layouts {
-        extents.include(dot.pen_x, dot.pen_x + DOT_WIDTH);
-    }
-    PreparedBeat {
-        rest: Some(RestLayout {
-            glyph,
-            pen_x,
-            y,
-            dots: dot_layouts,
-        }),
-        heads: Vec::new(),
-        ledgers: Vec::new(),
-        left: extents.left(),
-        right: extents.right(),
-        beam_count: 0,
-        strokes: 0,
-        stem: None,
-        flag: None,
-        stem_anchor: None,
-        grace: Vec::new(),
-        grace_left: 0.0,
-        signs: Vec::new(),
-    }
-}
-
-#[derive(Default)]
-struct Extents {
-    min: f64,
-    max: f64,
-}
-
-impl Extents {
-    fn include(&mut self, left: f64, right: f64) {
-        self.min = self.min.min(left);
-        self.max = self.max.max(right);
-    }
-
-    fn left(&self) -> f64 {
-        (-self.min).max(0.0)
-    }
-
-    fn right(&self) -> f64 {
-        self.max.max(0.0)
-    }
+/// The prepared first voice of a bar with one voice.
+#[cfg(test)]
+pub(crate) fn prepare_voice(
+    bar: &Bar,
+    meter: TimeSignature,
+    tuning: Tuning,
+    key: Key,
+) -> PreparedVoice {
+    let prepared = prepare_bar(bar, meter, tuning, key);
+    let first = prepared.voices.into_iter().next();
+    first.unwrap_or_else(|| PreparedVoice {
+        voice: 0,
+        beats: Vec::new(),
+        columns: Vec::new(),
+        beam_groups: Vec::new(),
+        tuplets: Vec::new(),
+    })
 }
 
 fn glyph(x: f64, y: f64, codepoint: char, address: Option<Address>) -> DrawItem {
@@ -465,7 +385,8 @@ fn glyph(x: f64, y: f64, codepoint: char, address: Option<Address>) -> DrawItem 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::note_layout::{DOT_GAP, DOT_STEP, REST_DOT_Y};
+    use crate::metrics::{M, T};
+    use crate::note_layout::{DOT_GAP, DOT_STEP, DOT_WIDTH, REST_DOT_Y};
     use tabslinger_core::{
         Bar, Beat, BeatContent, Duration, Fret, Key, Note, TimeSignature, Tuning, Voice,
     };
@@ -522,7 +443,7 @@ mod tests {
 
     #[test]
     fn open_low_e_needs_three_ledgers_below_the_staff() {
-        let prepared = prepare_bar(
+        let prepared = prepare_voice(
             &bar(vec![single(6, 0, Duration::plain(4))]),
             TimeSignature::COMMON,
             Tuning::STANDARD,
@@ -547,7 +468,7 @@ mod tests {
 
     #[test]
     fn whole_half_black_and_muted_heads_follow_the_value() {
-        let prepared = prepare_bar(
+        let prepared = prepare_voice(
             &bar(vec![
                 single(1, 0, Duration::plain(1)),
                 single(1, 0, Duration::plain(2)),
@@ -578,7 +499,7 @@ mod tests {
 
     #[test]
     fn accidentals_are_emitted_with_the_head_address() {
-        let prepared = prepare_bar(
+        let prepared = prepare_voice(
             &bar(vec![single(3, 8, Duration::plain(4))]),
             TimeSignature::COMMON,
             Tuning::STANDARD,
@@ -635,7 +556,7 @@ mod tests {
             .iter()
             .map(|&duration| beat(duration, BeatContent::Rest))
             .collect();
-        let prepared = prepare_bar(
+        let prepared = prepare_voice(
             &bar(beats),
             TimeSignature::COMMON,
             Tuning::STANDARD,
@@ -667,7 +588,7 @@ mod tests {
     #[test]
     fn missing_voice_has_no_prepared_beats() {
         let bar = Bar { voices: Vec::new() };
-        let prepared = prepare_bar(&bar, TimeSignature::COMMON, Tuning::STANDARD, Key::E_MINOR);
+        let prepared = prepare_voice(&bar, TimeSignature::COMMON, Tuning::STANDARD, Key::E_MINOR);
         assert!(prepared.beats.is_empty());
     }
 }

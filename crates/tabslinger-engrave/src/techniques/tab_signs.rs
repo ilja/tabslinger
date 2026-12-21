@@ -65,8 +65,9 @@ fn note_signs(beat: &PlacedBeat<'_>, note: Note, ink: &mut Ink) {
     let y = string_y(note.string);
     let address = beat.note_address(note.string);
     let half = mask_width(note.fret) / 2.0;
-    let mut left = beat.x - half;
-    let mut right = beat.x + half;
+    let x = beat.number_x(note.string);
+    let mut left = x - half;
+    let mut right = x + half;
     let around = Around::of(note);
     if around.brackets {
         ink.tab.push(angle(left - 0.05, y, -1.0, address));

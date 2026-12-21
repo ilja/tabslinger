@@ -104,24 +104,16 @@ fn runs(system: &System<'_>, marked: impl Fn(&Beat) -> bool) -> Vec<Run> {
     runs
 }
 
-fn beats_of<'a>(system: &System<'a>, bar: usize) -> &'a [Beat] {
-    system
-        .bars
-        .get(bar)
-        .and_then(|bar| bar.voices.first())
-        .map_or(&[], |voice| &voice.beats)
-}
-
 fn first_beat_of<'a>(system: &System<'a>, bar: usize) -> Option<&'a Beat> {
-    beats_of(system, bar).first()
+    system.beats_of(bar).first()
 }
 
 fn last_beat_of<'a>(system: &System<'a>, bar: usize) -> Option<&'a Beat> {
-    beats_of(system, bar).last()
+    system.beats_of(bar).last()
 }
 
 fn is_last_of_its_bar(system: &System<'_>, beat: &PlacedBeat<'_>) -> bool {
-    beat.beat + 1 == beats_of(system, beat.bar).len()
+    beat.beat + 1 == system.beats_of(beat.bar).len()
 }
 
 fn follows(system: &System<'_>, before: &PlacedBeat<'_>, after: &PlacedBeat<'_>) -> bool {
@@ -152,6 +144,7 @@ fn dashed(system: &System<'_>, run: &Run, class: MarkClass, word: &str, role: Te
     let lined = (run.goes_on || run.last > run.first) && reach - line_start >= SHORTEST_LINE;
     let right = if lined { reach } else { left + width };
     let hooked = !run.goes_on;
+    let address = Some(first.address());
     Mark {
         class,
         left,
@@ -170,7 +163,7 @@ fn dashed(system: &System<'_>, run: &Run, class: MarkClass, word: &str, role: Te
                 role,
                 value: word,
                 size: WORD_SIZE,
-                address: None,
+                address,
             }];
             if lined {
                 items.push(line(
@@ -178,7 +171,7 @@ fn dashed(system: &System<'_>, run: &Run, class: MarkClass, word: &str, role: Te
                     Point { x: right, y },
                     LINE_THICKNESS,
                     Some(DASH),
-                    None,
+                    address,
                 ));
                 if hooked {
                     items.push(line(
@@ -189,7 +182,7 @@ fn dashed(system: &System<'_>, run: &Run, class: MarkClass, word: &str, role: Te
                         },
                         LINE_THICKNESS,
                         None,
-                        None,
+                        address,
                     ));
                 }
             }
@@ -223,7 +216,8 @@ fn wiggle(system: &System<'_>, run: &Run, vibrato: Vibrato) -> Mark {
                 .find(|note| note.marks.vibrato.is_some())
                 .and_then(|note| first.note_address(note.string))
         })
-        .flatten();
+        .flatten()
+        .or_else(|| Some(first.address()));
     Mark {
         class: MarkClass::Vibrato,
         left,
@@ -267,6 +261,7 @@ fn hairpin(system: &System<'_>, run: &Run, shape: Hairpin) -> Mark {
     let width = (reach - start).max(2.0);
     let left = system.fit(start, width);
     let right = left + width;
+    let address = Some(first.address());
     // Half openings at the two ends; a wedge that continues stays partly open.
     let (from, to) = match shape {
         Hairpin::Crescendo => (if run.from_before { OPENING / 2.0 } else { 0.0 }, OPENING),
@@ -294,7 +289,7 @@ fn hairpin(system: &System<'_>, run: &Run, shape: Hairpin) -> Mark {
                         },
                         HAIRPIN_THICKNESS,
                         None,
-                        None,
+                        address,
                     )
                 })
                 .to_vec()

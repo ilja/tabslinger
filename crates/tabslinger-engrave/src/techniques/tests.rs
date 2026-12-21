@@ -348,3 +348,58 @@ fn a_slur_over_mixed_stems_crosses_none_of_them() {
         }
     }
 }
+
+#[test]
+fn every_bent_note_of_a_chord_has_its_arrow_and_each_curve_one_size() {
+    let cases = [
+        (BendCurve::full(), BendCurve::full(), vec!["full"]),
+        (BendCurve::half(), BendCurve::full(), vec!["\u{BD}", "full"]),
+    ];
+    for (high, low, sizes) in cases {
+        let layout = layout(
+            vec![bar(|_, _, _| ())]
+                .into_iter()
+                .map(|mut bar| {
+                    let mut first = Note::new(2, Fret::Number(8));
+                    first.marks.bend = Some(high);
+                    let mut second = Note::new(3, Fret::Number(7));
+                    second.marks.bend = Some(low);
+                    bar.voices[0].beats[0].content = BeatContent::Notes {
+                        first,
+                        others: vec![second],
+                    };
+                    bar
+                })
+                .collect(),
+        );
+        assert_eq!(words(&layout), sizes);
+        let system = &layout.systems[0];
+        let mut strings: Vec<u8> = system
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                DrawItem::Stroke { address, .. } => address.and_then(|address| address.string),
+                _ => None,
+            })
+            .collect();
+        strings.dedup();
+        strings.sort_unstable();
+        assert_eq!(strings, [2, 3]);
+        // The sizes stand apart.
+        let labels: Vec<crate::Point> = system
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                DrawItem::Text {
+                    at,
+                    role: TextRole::BoldItalic,
+                    ..
+                } => Some(*at),
+                _ => None,
+            })
+            .collect();
+        if let [a, b] = labels[..] {
+            assert!((a.y - b.y).abs() > 1.2, "{a:?} {b:?}");
+        }
+    }
+}

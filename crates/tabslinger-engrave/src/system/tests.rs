@@ -88,6 +88,8 @@ fn emit_with(masters: &[MasterBar], bars: &[Bar], range: Range<usize>, left: f64
         .collect();
     let width = natural_width(&spacings[range.clone()]);
     let input = SystemInput {
+        track: 0,
+        voices_enabled: false,
         masters,
         bars,
         spacings: &spacings,

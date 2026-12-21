@@ -140,8 +140,9 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     staff,
                     tab,
                     bar,
+                    voice,
                 } => format!(
-                    "ghost {} {} {} {} {} {} {} {} {} {} {} {} {}",
+                    "ghost {} {} {} {} {} {} {} {} {} {}{}",
                     fmt_code(*codepoint),
                     fmt_len(origin.x),
                     fmt_len(origin.y),
@@ -150,11 +151,16 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     fmt_len(staff.at.y),
                     fmt_len(staff.width),
                     fmt_len(staff.height),
-                    fmt_len(tab.at.x),
-                    fmt_len(tab.at.y),
-                    fmt_len(tab.width),
-                    fmt_len(tab.height),
+                    tab.map_or_else(
+                        || "-".to_string(),
+                        |tab| {
+                            [tab.at.x, tab.at.y, tab.width, tab.height]
+                                .map(fmt_len)
+                                .join(" ")
+                        }
+                    ),
                     bar,
+                    fmt_voice(*voice),
                 ),
                 DrawItem::SectionBox {
                     at,
@@ -175,14 +181,16 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     tone,
                     label,
                     bar,
+                    voice,
                 } => format!(
-                    "pill {} {} {} {} {:?} {}",
+                    "pill {} {} {} {} {:?} {}{}",
                     pill_tone(*tone),
                     fmt_len(at.x),
                     fmt_len(at.y),
                     fmt_len(*width),
                     label,
                     bar,
+                    fmt_voice(*voice),
                 ),
             };
             out.push_str(&line);
@@ -190,14 +198,23 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
         }
         for column in &system.columns {
             out.push_str(&format!(
-                "column {} {} {}\n",
+                "column {} {} {}{}\n",
                 column.bar,
                 column.beat,
                 fmt_len(column.x),
+                fmt_voice(column.voice),
             ));
         }
     }
     out
+}
+
+/// Nothing for the first voice.
+fn fmt_voice(voice: usize) -> String {
+    match voice {
+        0 => String::new(),
+        voice => format!(" voice {voice}"),
+    }
 }
 
 fn fmt_len(value: f64) -> String {
@@ -276,6 +293,7 @@ mod tests {
     fn overlay_layout(items: Vec<DrawItem>, columns: Vec<crate::BeatColumn>) -> ScoreLayout {
         ScoreLayout {
             options: LayoutOptions::default(),
+            track: 0,
             height: 26.0,
             systems: vec![SystemLayout {
                 bars: 0..1,
@@ -310,12 +328,13 @@ mod tests {
                         width: 2.5,
                         height: 5.0,
                     },
-                    tab: Bounds {
+                    tab: Some(Bounds {
                         at: Point { x: 9.0, y: 16.625 },
                         width: 2.0,
                         height: 8.125,
-                    },
+                    }),
                     bar: 0,
+                    voice: 0,
                 },
                 DrawItem::BarPill {
                     at: Point {
@@ -326,16 +345,19 @@ mod tests {
                     tone: PillTone::Short,
                     label: "\u{2212}1/8".to_string(),
                     bar: 0,
+                    voice: 0,
                 },
             ],
             vec![
                 BeatColumn {
                     bar: 0,
+                    voice: 0,
                     beat: 0,
                     x: 12.0,
                 },
                 BeatColumn {
                     bar: 0,
+                    voice: 0,
                     beat: 1,
                     x: 20.5,
                 },
@@ -402,6 +424,7 @@ column 0 1 20.500
                 system_gap: 5.0,
                 bottom_margin: 4.0,
             },
+            track: 0,
             height: 43.0,
             systems: vec![SystemLayout {
                 bars: 0..4,
@@ -473,6 +496,7 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
     fn overfull_prints_true() {
         let layout = ScoreLayout {
             options: LayoutOptions::default(),
+            track: 0,
             height: 26.0,
             systems: vec![SystemLayout {
                 bars: 0..1,
@@ -495,6 +519,7 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
     fn beam_ledger_and_stem_follow_the_dump_grammar() {
         let layout = ScoreLayout {
             options: LayoutOptions::default(),
+            track: 0,
             height: 26.0,
             systems: vec![SystemLayout {
                 bars: 0..1,

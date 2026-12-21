@@ -19,7 +19,7 @@ mod stems;
 mod tests;
 mod transitions;
 
-pub(crate) use notate::{add_grace, notate_with_grace};
+pub(crate) use notate::add_grace;
 
 /// The size of grace notes beside full ones.
 const SCALE: f64 = 0.66;

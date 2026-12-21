@@ -9,8 +9,8 @@ use tabslinger_engrave::{
 };
 
 use crate::score_marks::{
-    StrokePen, cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_polygon,
-    paint_section_box, paint_selection, paint_stroke, scaled_bounds,
+    PillInk, StrokePen, cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill,
+    paint_polygon, paint_section_box, paint_selection, paint_stroke, scaled_bounds,
 };
 use crate::score_text::{HEADER_FONT, centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
@@ -44,6 +44,13 @@ pub(crate) fn system_row(
         .and_then(|address| doc.layout.locate_cursor(address))
         .filter(|geometry| geometry.system == index);
 
+    let active = doc.active_voice();
+    let ink = Ink {
+        cursor,
+        active,
+        kit,
+    };
+
     let mut shape = rune::Shape::with_capacity(system.items.len());
     for item in &system.items {
         match item {
@@ -56,7 +63,8 @@ pub(crate) fn system_row(
             } => {
                 let color = match role {
                     LineRole::String | LineRole::Staff | LineRole::Ledger => kit.c.icon_muted,
-                    LineRole::Barline | LineRole::Repeat | LineRole::Stem => kit.c.black,
+                    LineRole::Barline | LineRole::Repeat => kit.c.black,
+                    LineRole::Stem => ink.voiced(item.voice()),
                 };
                 let rect = line_box(*from, *to, *thickness, points_per_space, scale);
                 shape = shape.rect(rect, color);
@@ -68,10 +76,11 @@ pub(crate) fn system_row(
                 shape = shape.rect(rect, kit.c.white);
             }
             DrawItem::Beam { corners, .. } => {
-                shape = shape.fill(beam_points(*corners, points_per_space), kit.c.black);
+                let color = ink.voiced(item.voice());
+                shape = shape.fill(beam_points(*corners, points_per_space), color);
             }
             DrawItem::Polygon { points, address } => {
-                let color = ink_color(*address, cursor, kit);
+                let color = ink.color(*address);
                 shape = paint_polygon(shape, points, color, points_per_space);
             }
             DrawItem::Stroke {
@@ -81,7 +90,7 @@ pub(crate) fn system_row(
                 dash,
                 address,
             } => {
-                let color = ink_color(*address, cursor, kit);
+                let color = ink.color(*address);
                 let pen = StrokePen {
                     thickness: *thickness,
                     dash: *dash,
@@ -103,9 +112,11 @@ pub(crate) fn system_row(
                 width,
                 tone,
                 label,
+                voice,
                 ..
             } => {
-                shape = paint_pill(shape, *at, *width, *tone, label, kit, points_per_space);
+                let pill = PillInk::of(*tone, *voice == active, kit);
+                shape = paint_pill(shape, *at, *width, pill, label, points_per_space);
             }
             DrawItem::Glyph { .. } | DrawItem::Text { .. } => {}
         }
@@ -136,7 +147,11 @@ pub(crate) fn system_row(
     row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
 
     let muted = kit.c.text_weak;
-    for item in &system.items {
+    // Dimmed voices first, so that a head two voices share shows in full ink.
+    let dimmed = |item: &&DrawItem| ink.dims(item.voice());
+    let under = system.items.iter().filter(dimmed);
+    let over = system.items.iter().filter(|item| !dimmed(item));
+    for item in under.chain(over) {
         match item {
             DrawItem::Glyph {
                 origin,
@@ -144,7 +159,7 @@ pub(crate) fn system_row(
                 em,
                 address,
             } => {
-                let color = ink_color(*address, cursor, kit);
+                let color = ink.color(*address);
                 row = row.child(music_glyph(
                     *codepoint,
                     origin.x as f32 * points_per_space,
@@ -202,7 +217,7 @@ pub(crate) fn system_row(
                 };
                 let color = match role {
                     TextRole::BarNumber => muted,
-                    _ => ink_color(*address, cursor, kit),
+                    _ => ink.color(*address),
                 };
                 let x = at.x as f32 * points_per_space;
                 let y = at.y as f32 * points_per_space;
@@ -220,7 +235,7 @@ pub(crate) fn system_row(
                 row = row.child(leaf);
             }
             DrawItem::GhostRest { .. } | DrawItem::BarPill { .. } => {
-                row = mark_leaves(row, item, kit, points_per_space, scale);
+                row = mark_leaves(row, item, active, kit, points_per_space, scale);
             }
             DrawItem::Line { .. }
             | DrawItem::SectionBox { .. }
@@ -264,12 +279,34 @@ fn paints_as_cursor(address: Option<Address>, cursor: Option<Address>) -> bool {
     address.is_some() && address == cursor
 }
 
-/// Ink, or the accent colour for what belongs to the cursor note.
-fn ink_color(address: Option<Address>, cursor: Option<Address>, kit: &Kit) -> Color {
-    if paints_as_cursor(address, cursor) {
-        kit.c.bg_accent
-    } else {
-        kit.c.black
+/// The colours of the score's ink: what belongs to the cursor note in the accent colour, the
+/// other voices than the cursor's dimmed.
+struct Ink<'a> {
+    cursor: Option<Address>,
+    active: usize,
+    kit: &'a Kit,
+}
+
+impl Ink<'_> {
+    fn color(&self, address: Option<Address>) -> Color {
+        if paints_as_cursor(address, self.cursor) {
+            self.kit.c.bg_accent
+        } else {
+            self.voiced(address.map(|address| address.voice))
+        }
+    }
+
+    fn voiced(&self, voice: Option<usize>) -> Color {
+        if self.dims(voice) {
+            self.kit.c.text_faint
+        } else {
+            self.kit.c.black
+        }
+    }
+
+    /// Whether something of voice `voice` is dimmed; what all voices share never is.
+    fn dims(&self, voice: Option<usize>) -> bool {
+        voice.is_some_and(|voice| voice != self.active)
     }
 }
 

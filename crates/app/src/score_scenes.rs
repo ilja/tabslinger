@@ -1,9 +1,10 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{
-    Author, BeatPosition, Command, Cursor, EditorKey, Fraction, Fret, LensKey, LensKind, NoteInput,
-    NotePosition, NoteValue, Pending, SetNote, SetVoicesEnabled, WriteBeat, long_sample_song,
-    sample_song, technique_song, tuning_preset,
+    Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, EditorKey, Fraction, Fret,
+    LensKey, LensKind, Note, NoteInput, NotePosition, NoteValue, Pending, SetNote,
+    SetVoicesEnabled, Voice, WriteBeat, long_sample_song, sample_song, technique_song,
+    tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -44,6 +45,7 @@ pub const SCENES: &[Scene] = &[
         *s = AppState::with_song(sample_song());
         let hit = |bar, beat| SystemHit {
             bar,
+            voice: 0,
             beat,
             string: None,
         };
@@ -53,7 +55,8 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     ("unsaved", unsaved_sample),
-    ("voices-frame", voices_sample),
+    ("voices", voices_sample),
+    ("track-two", track_two_sample),
     ("strip", |s| *s = sectioned_song(32)),
     ("strip-long", |s| *s = sectioned_song(300)),
     ("commands", |s| {
@@ -188,33 +191,41 @@ fn tracks_sample() -> AppState {
     state
 }
 
-/// The dark sample with voices on, a second voice in bar 5 and the cursor in bar 5.
+/// The dark sample with voices on: a half and a quarter note in voice 2 of bar 5, and the
+/// cursor in voice 1 on its third beat.
 fn voices_sample(state: &mut AppState) {
     dark_sample(state);
     let voices = Command::SetVoicesEnabled(SetVoicesEnabled { enabled: true });
-    let second = Command::WriteBeat(WriteBeat {
-        at: BeatPosition {
-            track: 1,
-            bar: 5,
-            voice: 2,
-            pos: Fraction::ZERO,
-        },
-        value: NoteValue::plain(2),
-        notes: vec![NoteInput {
-            string: 6,
-            fret: Fret::Number(7),
-        }],
-    });
+    let second = |pos, value, fret| {
+        Command::WriteBeat(WriteBeat {
+            at: BeatPosition {
+                track: 1,
+                bar: 5,
+                voice: 2,
+                pos,
+            },
+            value: NoteValue::plain(value),
+            notes: vec![NoteInput {
+                string: 6,
+                fret: Fret::Number(fret),
+            }],
+        })
+    };
+    let commands = [
+        voices,
+        second(Fraction::ZERO, 2, 7),
+        second(Fraction::new(1, 2), 4, 10),
+    ];
     state
         .open
         .session_mut()
-        .edit_document(|document| document.apply_all(Author::User, "Voices", &[voices, second]))
+        .edit_document(|document| document.apply_all(Author::User, "Voices", &commands))
         .expect("the sample takes a second voice");
     state.open.session_mut().set_cursor(Cursor {
         track: 0,
         bar: 4,
         voice: 0,
-        pos: Fraction::new(1, 4),
+        pos: Fraction::new(1, 2),
         string: 4,
     });
     state.refresh_score();
@@ -277,6 +288,49 @@ fn many_warnings_sample(state: &mut AppState) {
         .expect("every bar of the sample takes the chord");
     state.refresh_score();
     state.popup = Some(Popup::Warnings);
+}
+
+/// The dark sample's rhythm guitar in drop D, the second of two tracks, with its power
+/// chords in two voices from bar 5.
+fn track_two_sample(state: &mut AppState) {
+    let mut song = sample_song();
+    let mut rhythm = song.tracks[0].clone();
+    rhythm.name = "Rhythm guitar".into();
+    rhythm.instrument = "Overdrive".into();
+    rhythm.tuning = tuning_preset("drop_d").expect("a preset");
+    for (index, bar) in rhythm.bars.iter_mut().enumerate() {
+        let fret = [0, 0, 3, 5][index % 4];
+        let chord = |value, mute| {
+            let note = |string| {
+                let mut note = Note::new(string, Fret::Number(fret));
+                note.marks.palm_mute = mute;
+                note
+            };
+            Beat {
+                duration: Duration::plain(value),
+                content: BeatContent::Notes {
+                    first: note(5),
+                    others: vec![note(6)],
+                },
+                marks: Default::default(),
+            }
+        };
+        let beats = (0..4)
+            .flat_map(|_| [chord(8, true), chord(8, true)])
+            .collect();
+        bar.voices = vec![Voice { beats }];
+    }
+    song.tracks.push(rhythm);
+    *state = AppState::with_song(song);
+    state.change_settings(|settings| settings.theme = ThemeChoice::Dark);
+    state.open.session_mut().set_cursor(Cursor {
+        track: 1,
+        bar: 2,
+        voice: 0,
+        pos: Fraction::new(1, 4),
+        string: 5,
+    });
+    state.refresh_score();
 }
 
 /// The dark sample with a chord no hand covers, and the list of playability notes open.

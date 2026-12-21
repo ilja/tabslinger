@@ -120,15 +120,17 @@ pub enum DrawItem {
         dash: Option<(f64, f64)>,
         address: Option<Address>,
     },
-    /// The time a short bar is missing: dashed boxes over both staves and a faint rest glyph
-    /// for the first rest Space would write. `bar` is the zero-based bar index.
+    /// The time a short voice is missing: a dashed box on the staff, one on the tab for a
+    /// voice alone, and a faint rest glyph for the first rest Space would write. `bar` and
+    /// `voice` are zero-based.
     GhostRest {
         origin: Point,
         codepoint: char,
         em: f64,
         staff: Bounds,
-        tab: Bounds,
+        tab: Option<Bounds>,
         bar: usize,
+        voice: usize,
     },
     /// The outlined box around a section letter; `at` is its top left corner.
     SectionBox {
@@ -145,10 +147,45 @@ pub enum DrawItem {
         tone: PillTone,
         label: String,
         bar: usize,
+        voice: usize,
     },
 }
 
 impl DrawItem {
+    /// The voice of the beat or note the item belongs to; None for what every voice shares.
+    pub fn voice(&self) -> Option<usize> {
+        match self {
+            DrawItem::Glyph { address, .. }
+            | DrawItem::Text { address, .. }
+            | DrawItem::Line { address, .. }
+            | DrawItem::Rect { address, .. }
+            | DrawItem::Beam { address, .. }
+            | DrawItem::Polygon { address, .. }
+            | DrawItem::Stroke { address, .. } => address.map(|address| address.voice),
+            DrawItem::GhostRest { voice, .. } | DrawItem::BarPill { voice, .. } => Some(*voice),
+            DrawItem::SectionBox { .. } => None,
+        }
+    }
+
+    /// Name the track the item's address is in.
+    pub(crate) fn set_track(&mut self, track: usize) {
+        match self {
+            DrawItem::Glyph { address, .. }
+            | DrawItem::Text { address, .. }
+            | DrawItem::Line { address, .. }
+            | DrawItem::Rect { address, .. }
+            | DrawItem::Beam { address, .. }
+            | DrawItem::Polygon { address, .. }
+            | DrawItem::Stroke { address, .. } => {
+                if let Some(address) = address {
+                    address.track = track;
+                }
+            }
+            DrawItem::GhostRest { .. } | DrawItem::SectionBox { .. } | DrawItem::BarPill { .. } => {
+            }
+        }
+    }
+
     /// Move everything the item paints.
     pub(crate) fn shift(&mut self, dx: f64, dy: f64) {
         let shift = |point: &mut Point| {
@@ -180,9 +217,14 @@ impl DrawItem {
             }
             DrawItem::GhostRest {
                 origin, staff, tab, ..
-            } => [origin, &mut staff.at, &mut tab.at]
-                .into_iter()
-                .for_each(shift),
+            } => [
+                Some(origin),
+                Some(&mut staff.at),
+                tab.as_mut().map(|tab| &mut tab.at),
+            ]
+            .into_iter()
+            .flatten()
+            .for_each(shift),
         }
     }
 }

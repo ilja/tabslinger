@@ -98,7 +98,7 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
         rule_color,
     ));
 
-    let Some(track) = song.tracks.first() else {
+    let Some(track) = song.tracks.get(doc.track()) else {
         return root;
     };
 

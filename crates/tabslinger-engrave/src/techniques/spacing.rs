@@ -2,6 +2,7 @@
 
 use tabslinger_core::{Beat, Note, SlideOut};
 
+use crate::techniques::bends::TIER_SHIFT;
 use crate::techniques::tab_signs::sign_room;
 
 /// Room a slide line needs between two numbers.
@@ -26,6 +27,14 @@ pub(crate) fn extra_room(beat: &Beat) -> (f64, f64) {
         lines = lines.max(lead_out);
     }
     let mut right = signs + lines;
+    // Each further curve of a chord peaks beside the one before.
+    let mut curves: Vec<_> = beat
+        .content
+        .notes()
+        .filter_map(|note| note.marks.bend)
+        .collect();
+    curves.dedup();
+    right += TIER_SHIFT * curves.len().saturating_sub(1) as f64;
     if beat.marks.strum.is_some() {
         left += STRUM;
     }

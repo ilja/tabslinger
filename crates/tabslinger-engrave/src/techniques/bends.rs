@@ -1,6 +1,6 @@
 //! Bend arrows on the tab: up, held, released and pre-bent, with the size at each peak.
 
-use tabslinger_core::{BendCurve, CurvePoint};
+use tabslinger_core::{BendCurve, CurvePoint, Note};
 
 use crate::curves::arrow_head;
 use crate::draw_item::{DrawItem, Point, Segment, TextRole};
@@ -25,6 +25,9 @@ const HEAD_OVERLAP: f64 = 0.6;
 const MIN_RUN: f64 = 3.0;
 /// Room before the next column.
 const END_GAP: f64 = 1.4;
+/// How much higher the arrows of another curve of a chord peak, and how much further left.
+const TIER_LIFT: f64 = 2.0;
+pub(crate) const TIER_SHIFT: f64 = 2.3;
 
 /// The points of one bend in x, with the levels still to be set.
 struct Bend {
@@ -34,6 +37,13 @@ struct Bend {
     points: Vec<CurvePoint>,
     highest: i8,
     address: Option<tabslinger_core::Address>,
+}
+
+/// The strings of a chord that bend the same way. Their arrows meet and share the sizes.
+struct Strings {
+    curve: BendCurve,
+    /// From the highest string down.
+    notes: Vec<Note>,
 }
 
 impl Bend {
@@ -58,38 +68,86 @@ impl Bend {
     }
 }
 
-pub(crate) fn draw(system: &System<'_>, beat: &PlacedBeat<'_>, ink: &mut Ink) {
-    let notes = beat.notes();
-    let Some((note, curve)) = notes
+/// The bent notes of a beat, by curve, the group with the highest string first.
+fn bent(beat: &PlacedBeat<'_>) -> Vec<Strings> {
+    let mut groups: Vec<Strings> = Vec::new();
+    for note in beat.notes() {
+        let Some(curve) = note.marks.bend.filter(|curve| highest_of(curve) > 0) else {
+            continue;
+        };
+        match groups.iter_mut().find(|group| group.curve == curve) {
+            Some(group) => group.notes.push(note),
+            None => groups.push(Strings {
+                curve,
+                notes: vec![note],
+            }),
+        }
+    }
+    groups
+}
+
+/// The share of the run at which a curve reaches its highest pitch, after the start.
+fn peak_share(curve: &BendCurve) -> f64 {
+    let highest = highest_of(curve);
+    let peak = curve
+        .points()
         .iter()
-        .find_map(|note| note.marks.bend.map(|curve| (note, curve)))
-    else {
-        return;
-    };
-    let highest = highest_of(&curve);
-    if highest == 0 {
+        .find(|point| point.quarter_tones == highest);
+    f64::from(peak.map_or(12, |point| point.time.max(3))) / 12.0
+}
+
+/// The arrows of every bent note. Each further curve of a chord peaks a tier lower and
+/// further right, so that its sizes stay apart from those above it.
+pub(crate) fn draw(system: &System<'_>, beat: &PlacedBeat<'_>, ink: &mut Ink) {
+    let groups = bent(beat);
+    if groups.is_empty() {
         return;
     }
     let start = beat.right_edge() + 0.15;
-    let bend = Bend {
-        start,
-        end: (beat.end - END_GAP)
-            .max(start + MIN_RUN)
-            .min(system.right - 1.2),
-        string: string_y(note.string),
-        points: curve.points().to_vec(),
-        highest,
-        address: beat.note_address(note.string),
-    };
-    let right = bend.end + text_width(TextRole::BoldItalic, "full", LABEL_SIZE) / 2.0;
+    let last = (groups.len() - 1) as f64;
+    let reach = (beat.end - END_GAP - last * TIER_SHIFT).max(start + MIN_RUN);
+    let mut right = start;
+    let mut tiers = Vec::with_capacity(groups.len());
+    for (index, group) in groups.into_iter().enumerate() {
+        let aside = index as f64 * TIER_SHIFT / peak_share(&group.curve);
+        let end = (reach + aside).min(system.right - 1.2);
+        right = right.max(end);
+        let arrows: Vec<Bend> = group
+            .notes
+            .iter()
+            .map(|note| Bend {
+                start,
+                end,
+                string: string_y(note.string),
+                points: group.curve.points().to_vec(),
+                highest: highest_of(&group.curve),
+                address: beat.note_address(note.string),
+            })
+            .collect();
+        tiers.push((last - index as f64, arrows));
+    }
+    let right = right + text_width(TextRole::BoldItalic, "full", LABEL_SIZE) / 2.0;
     ink.marks.push(Mark {
         class: MarkClass::Bend,
-        left: bend.start - 0.8,
+        left: start - 0.8,
         right: right.min(system.right),
-        height: BOX_HEIGHT,
+        height: BOX_HEIGHT + last * TIER_LIFT,
         bar: beat.bar,
         beat: beat.beat,
-        draw: Box::new(move |bottom| items(&bend, bottom - TIP_LIFT)),
+        draw: Box::new(move |bottom| {
+            let mut drawn = Vec::new();
+            for (tier, arrows) in &tiers {
+                let tip = bottom - TIP_LIFT - tier * TIER_LIFT;
+                for (index, arrow) in arrows.iter().enumerate() {
+                    // The sizes are written once.
+                    let own = items(arrow, tip)
+                        .into_iter()
+                        .filter(|item| index == 0 || !matches!(item, DrawItem::Text { .. }));
+                    drawn.extend(own);
+                }
+            }
+            drawn
+        }),
     });
 }
 

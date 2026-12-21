@@ -17,8 +17,9 @@ use tabslinger_core::{Address, Bar, Beat, Note};
 
 pub(crate) use links::{Link, note_links};
 pub(crate) use spacing::extra_room;
+pub(crate) use tab_signs::sign_room;
 
-use crate::beams::whole_address;
+use crate::beams::beat_address;
 use crate::beat_spacing::mask_width;
 use crate::draw_item::{DrawItem, Point, Segment, TextRole};
 use crate::notation::{HeadLayout, PreparedBeat};
@@ -29,8 +30,10 @@ use crate::text_width::text_width;
 const INSET: f64 = 0.25;
 
 /// One beat of a system, where it is drawn.
+#[derive(Clone)]
 pub(crate) struct PlacedBeat<'a> {
     pub(crate) bar: usize,
+    pub(crate) voice: usize,
     pub(crate) beat: usize,
     pub(crate) data: &'a Beat,
     /// The column.
@@ -49,7 +52,7 @@ impl PlacedBeat<'_> {
     }
 
     pub(crate) fn address(&self) -> Address {
-        whole_address(self.bar, self.beat)
+        beat_address(self.voice, self.bar, self.beat)
     }
 
     pub(crate) fn note_address(&self, string: u8) -> Option<Address> {
@@ -66,6 +69,21 @@ impl PlacedBeat<'_> {
             .find(|head| head.string == string)
     }
 
+    /// The x of the number of `string`, which stands aside for another voice.
+    pub(crate) fn number_x(&self, string: u8) -> f64 {
+        self.prepared
+            .map_or(self.x, |prepared| prepared.tab_x(self.x, string))
+    }
+
+    /// The offset of the leftmost and rightmost number from the column.
+    fn spread(&self) -> (f64, f64) {
+        self.data
+            .content
+            .notes()
+            .map(|note| self.number_x(note.string) - self.x)
+            .fold((0.0, 0.0), |(low, high), dx| (dx.min(low), dx.max(high)))
+    }
+
     /// Half the width of the widest fret number.
     pub(crate) fn half_mask(&self) -> f64 {
         self.data
@@ -78,12 +96,12 @@ impl PlacedBeat<'_> {
     /// The x left of which nothing of the beat's numbers and signs stands.
     pub(crate) fn left_edge(&self) -> f64 {
         let grace = self.prepared.map_or(0.0, |prepared| prepared.grace_left);
-        self.x - self.reach(|(before, _)| before).max(grace)
+        self.x - (self.reach(|(before, _)| before) - self.spread().0).max(grace)
     }
 
     /// The x right of which nothing of the beat's numbers and signs stands.
     pub(crate) fn right_edge(&self) -> f64 {
-        self.x + self.reach(|(_, after)| after)
+        self.x + self.spread().1 + self.reach(|(_, after)| after)
     }
 
     fn reach(&self, side: impl Fn((f64, f64)) -> f64) -> f64 {
@@ -97,11 +115,14 @@ impl PlacedBeat<'_> {
     }
 }
 
-/// The beats of one system and the edges their marks stay within.
+/// The beats of one voice of a system and the edges their marks stay within.
 pub(crate) struct System<'a> {
+    pub(crate) voice: usize,
     pub(crate) bars: &'a [Bar],
     pub(crate) range: Range<usize>,
     pub(crate) beats: Vec<PlacedBeat<'a>>,
+    /// The beats of every voice.
+    pub(crate) all: &'a [PlacedBeat<'a>],
     pub(crate) left: f64,
     pub(crate) right: f64,
     /// The stems of the system, which slurs pass clear of.
@@ -109,17 +130,39 @@ pub(crate) struct System<'a> {
 }
 
 impl<'a> System<'a> {
+    /// The beats of this voice in bar `bar`.
+    pub(crate) fn beats_of(&self, bar: usize) -> &'a [Beat] {
+        self.bars
+            .get(bar)
+            .and_then(|bar| bar.voices.get(self.voice))
+            .map_or(&[], |voice| &voice.beats)
+    }
+
     pub(crate) fn beat(&self, bar: usize, beat: usize) -> Option<&PlacedBeat<'a>> {
         self.beats
             .iter()
             .find(|placed| placed.bar == bar && placed.beat == beat)
     }
 
-    /// The beat drawn after beat `beat` of bar `bar`.
-    pub(crate) fn after(&self, bar: usize, beat: usize) -> Option<&PlacedBeat<'a>> {
-        self.beats
-            .iter()
-            .find(|placed| (placed.bar, placed.beat) > (bar, beat))
+    /// Where the numbers and signs of the column at `x` end, when voices share it.
+    pub(crate) fn shared_column_end(&self, x: f64) -> Option<f64> {
+        let column = self.all.iter().filter(|placed| (placed.x - x).abs() < 1e-9);
+        let shared = column.clone().count() > 1;
+        let end = column.map(PlacedBeat::right_edge).max_by(f64::total_cmp);
+        end.filter(|_| shared)
+    }
+
+    /// Where the numbers and signs of the column after `x` start, in any voice.
+    pub(crate) fn next_column(&self, x: f64) -> Option<f64> {
+        let after = self.all.iter().filter(|placed| placed.x > x + 1e-9);
+        let nearest = after
+            .clone()
+            .map(|placed| placed.x)
+            .min_by(f64::total_cmp)?;
+        after
+            .filter(|placed| placed.x < nearest + 1e-9)
+            .map(PlacedBeat::left_edge)
+            .min_by(f64::total_cmp)
     }
 
     /// The left edge of a box `width` wide, as close to `left` as the system allows.
