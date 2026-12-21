@@ -31,6 +31,7 @@ pub fn technique_song() -> Song {
         ending: Default::default(),
     };
     Song {
+        voices_enabled: false,
         title: "Techniques".into(),
         subtitle: "One bar for each group".into(),
         artist: String::new(),
