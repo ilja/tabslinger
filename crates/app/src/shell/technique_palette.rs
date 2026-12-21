@@ -12,7 +12,12 @@ use tabslinger_ui::{
 use crate::app_state::AppState;
 use crate::shell::actions::{Action, Facts, Group, Run, in_group};
 
-pub const PALETTE_WIDTH: f32 = 256.0;
+/// Key names are words off the Mac, so the tiles need more room there.
+pub const PALETTE_WIDTH: f32 = if cfg!(target_os = "macos") {
+    256.0
+} else {
+    300.0
+};
 const TOP_PADDING: f32 = 11.0;
 const CARD_PADDING: (f32, f32) = (9.0, 7.0);
 const CARD_RADIUS: f32 = 6.0;
