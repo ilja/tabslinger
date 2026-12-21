@@ -2,7 +2,7 @@
 //! `bravura`: `[left, top, right, bottom]` from the pen position, in staff spaces at the
 //! normal size, y down.
 
-pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 56] = [
+pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 67] = [
     ('\u{E052}', [0.0, -4.392, 2.684, 3.512]),    // gClef8vb
     ('\u{E06D}', [-0.012, -3.056, 1.632, 2.992]), // 6stringTabClef
     ('\u{E080}', [0.08, -1.004, 1.8, 1.0]),       // timeSig0
@@ -55,6 +55,17 @@ pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 56] = [
     ('\u{E52F}', [-0.54, -1.776, 2.44, 0.608]),   // dynamicFF
     ('\u{E530}', [-0.62, -1.776, 3.32, 0.608]),   // dynamicFFF
     ('\u{E566}', [0.0, -1.56, 2.084, 0.04]),      // ornamentTrill
+    ('\u{E880}', [0.0, -1.5, 1.272, 0.032]),      // tuplet0
+    ('\u{E881}', [0.04, -1.488, 1.024, 0.0]),     // tuplet1
+    ('\u{E882}', [0.04, -1.5, 1.316, 0.024]),     // tuplet2
+    ('\u{E883}', [0.04, -1.5, 1.224, 0.032]),     // tuplet3
+    ('\u{E884}', [0.04, -1.488, 1.252, 0.0]),     // tuplet4
+    ('\u{E885}', [0.04, -1.492, 1.308, 0.032]),   // tuplet5
+    ('\u{E886}', [0.04, -1.5, 1.256, 0.032]),     // tuplet6
+    ('\u{E887}', [0.12, -1.488, 1.332, 0.016]),   // tuplet7
+    ('\u{E888}', [0.04, -1.5, 1.292, 0.032]),     // tuplet8
+    ('\u{E889}', [0.04, -1.5, 1.256, 0.032]),     // tuplet9
+    ('\u{E88A}', [0.04, -1.072, 0.484, -0.232]),  // tupletColon
     ('\u{EAA4}', [-0.144, -0.836, 1.08, -0.392]), // wiggleTrill
     ('\u{EAB2}', [-0.056, -0.476, 0.668, 0.0]),   // guitarVibratoStroke
     ('\u{EAB3}', [-0.096, -0.896, 0.908, 0.0]),   // guitarWideVibratoStroke

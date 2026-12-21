@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use tabslinger_core::{Address, Bar, Beat, BeatContent, Fraction, TimeSignature};
+use tabslinger_core::{
+    Address, Bar, Beat, BeatContent, Fraction, TimeSignature, TupletGroup, tuplet_groups,
+};
 
 use crate::bravura;
 use crate::metrics::M;
@@ -38,6 +40,26 @@ pub(crate) struct BeatBeam {
 pub(crate) struct BarBeamPlan {
     pub(crate) beats: Vec<BeatBeam>,
     pub(crate) groups: Vec<BeamGroupPlan>,
+    pub(crate) tuplets: Vec<TupletPlan>,
+}
+
+/// One tuplet group and how its sign stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TupletPlan {
+    pub(crate) group: TupletGroup,
+    /// The stem side, where the number goes.
+    pub(crate) direction: Direction,
+    /// One beam covers exactly the group, so the number needs no bracket.
+    pub(crate) beamed: bool,
+}
+
+/// What holds a run of beamed beats together.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum BeamKey {
+    /// The innermost tuplet group, by index.
+    Tuplet(usize),
+    /// A unit of the meter.
+    Unit(usize),
 }
 
 /// A beamed group of consecutive beats in one bar.
@@ -81,10 +103,9 @@ pub(crate) struct SingleStem {
 
 /// Group a bar's beats into beam groups and choose each stem's direction.
 pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>]) -> BarBeamPlan {
-    let beats = bar
-        .voices
-        .first()
-        .map_or(&[][..], |voice| voice.beats.as_slice());
+    let voice = bar.voices.first();
+    let beats = voice.map_or(&[][..], |voice| voice.beats.as_slice());
+    let tuplets = voice.map_or_else(Vec::new, tuplet_groups);
     let count = beats.len();
     let mut plans = vec![
         BeatBeam {
@@ -98,6 +119,7 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
         return BarBeamPlan {
             beats: plans,
             groups: Vec::new(),
+            tuplets: Vec::new(),
         };
     }
     let mut starts = Vec::with_capacity(count);
@@ -112,16 +134,18 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
         elapsed = elapsed + beat.duration.length();
     }
     let unit = grouping_unit(meter);
-    let mut unit_keys: Vec<Option<usize>> = vec![None; count];
+    let mut keys: Vec<Option<BeamKey>> = vec![None; count];
     for index in 0..count {
         let beat = &beats[index];
         if matches!(beat.content, BeatContent::Rest) || plans[index].beam_count == 0 {
             continue;
         }
         let (unit_index, unit_end) = unit_containing(starts[index], unit);
-        if starts[index] + beat.duration.length() <= unit_end {
-            unit_keys[index] = Some(unit_index);
-        }
+        keys[index] = match innermost(&tuplets, index) {
+            Some(group) => Some(BeamKey::Tuplet(group)),
+            None => (starts[index] + beat.duration.length() <= unit_end)
+                .then_some(BeamKey::Unit(unit_index)),
+        };
     }
     let mut groups = Vec::new();
     let mut index = 0;
@@ -131,12 +155,14 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
             continue;
         }
         let mut end = index + 1;
-        if let Some(key) = unit_keys[index] {
-            while end < count && unit_keys[end] == Some(key) {
+        if let Some(key) = keys[index] {
+            while end < count && keys[end] == Some(key) {
                 end += 1;
             }
         }
-        let direction = group_direction(beat_steps, index..end);
+        // All beats of a tuplet share their stem direction, so its sign has one side.
+        let spanned = outermost(&tuplets, index).unwrap_or(index..end);
+        let direction = group_direction(beat_steps, spanned);
         for plan in &mut plans[index..end] {
             plan.direction = Some(direction);
         }
@@ -157,9 +183,14 @@ pub(crate) fn plan_bar(bar: &Bar, meter: TimeSignature, beat_steps: &[Vec<i16>])
         }
         index = end;
     }
+    let tuplets = tuplets
+        .iter()
+        .map(|&group| plan_tuplet(group, &tuplets, beat_steps, &groups))
+        .collect();
     BarBeamPlan {
         beats: plans,
         groups,
+        tuplets,
     }
 }
 
@@ -260,6 +291,51 @@ fn unit_containing(start: Fraction, unit: Fraction) -> (usize, Fraction) {
         index += 1;
     }
     (index, end)
+}
+
+/// The index of the deepest tuplet group that holds beat `index`.
+fn innermost(tuplets: &[TupletGroup], index: usize) -> Option<usize> {
+    tuplets
+        .iter()
+        .enumerate()
+        .filter(|(_, group)| beats_of(group).contains(&index))
+        .max_by_key(|(_, group)| group.level)
+        .map(|(position, _)| position)
+}
+
+/// The beats of the outermost tuplet group that holds beat `index`.
+fn outermost(tuplets: &[TupletGroup], index: usize) -> Option<Range<usize>> {
+    tuplets
+        .iter()
+        .find(|group| group.level == 0 && beats_of(group).contains(&index))
+        .map(beats_of)
+}
+
+fn beats_of(group: &TupletGroup) -> Range<usize> {
+    group.first_beat..group.last_beat + 1
+}
+
+fn plan_tuplet(
+    group: TupletGroup,
+    tuplets: &[TupletGroup],
+    beat_steps: &[Vec<i16>],
+    beams: &[BeamGroupPlan],
+) -> TupletPlan {
+    let spanned = outermost(tuplets, group.first_beat).unwrap_or_else(|| beats_of(&group));
+    // A group of rests alone has its number above.
+    let rests_only = beat_steps
+        .get(spanned.clone())
+        .is_none_or(|steps| steps.iter().all(Vec::is_empty));
+    let direction = if rests_only {
+        Direction::Up
+    } else {
+        group_direction(beat_steps, spanned)
+    };
+    TupletPlan {
+        group,
+        direction,
+        beamed: beams.iter().any(|beam| beam.beats == beats_of(&group)),
+    }
 }
 
 fn group_direction(beat_steps: &[Vec<i16>], range: Range<usize>) -> Direction {

@@ -6,8 +6,8 @@ use tabslinger_core::{
 };
 
 use crate::beams::{
-    BeamGroupPlan, BeatBeam, Direction, FlagLayout, StemAnchor, StemLayout, plan_bar, single_stem,
-    stem_anchor, whole_address,
+    BeamGroupPlan, BeatBeam, Direction, FlagLayout, StemAnchor, StemLayout, TupletPlan, plan_bar,
+    single_stem, stem_anchor, whole_address,
 };
 use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
@@ -36,6 +36,7 @@ const WHOLE_REST_Y: f64 = T + 1.0;
 pub(crate) struct PreparedBar {
     pub(crate) beats: Vec<PreparedBeat>,
     pub(crate) beam_groups: Vec<BeamGroupPlan>,
+    pub(crate) tuplets: Vec<TupletPlan>,
 }
 
 /// One beat's notation, with x offsets relative to its column centre.
@@ -209,6 +210,7 @@ pub(crate) fn prepare_bar(
         return PreparedBar {
             beats: Vec::new(),
             beam_groups: Vec::new(),
+            tuplets: Vec::new(),
         };
     };
     let notated = notate_voice(voice, tuning, key);
@@ -227,6 +229,7 @@ pub(crate) fn prepare_bar(
     PreparedBar {
         beats,
         beam_groups: plan.groups,
+        tuplets: plan.tuplets,
     }
 }
 

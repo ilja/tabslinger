@@ -359,6 +359,7 @@ mod tests {
                 },
             ],
             beam_groups: Vec::new(),
+            tuplets: Vec::new(),
         };
         let spacing = space_bar(&bar, TimeSignature::COMMON, 0.0, &prepared);
         // The first beat's left ink widens the lead past its floor of 2.5.

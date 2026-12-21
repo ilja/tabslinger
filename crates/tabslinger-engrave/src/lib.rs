@@ -33,6 +33,7 @@ mod techniques;
 mod test_song;
 mod text_width;
 mod ties;
+mod tuplet_marks;
 
 pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, Segment, TextRole};
 pub use frame::SystemFrame;

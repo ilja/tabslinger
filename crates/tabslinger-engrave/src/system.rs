@@ -18,10 +18,11 @@ use crate::notation::PreparedBar;
 use crate::overlays;
 use crate::prefix;
 use crate::score_layout::BeatColumn;
-use crate::stacking::{self, MarkBox, Obstacles};
+use crate::stacking::{self, Mark, MarkBox, Obstacles};
 use crate::staves;
 use crate::techniques::{self, Link, PlacedBeat, System};
 use crate::ties;
+use crate::tuplet_marks;
 
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,8 @@ struct Layers {
     tab_signs: Vec<DrawItem>,
     /// The room of each bar's number line, by bar.
     headers: Vec<(usize, Bounds)>,
+    /// What stacks outside the staves.
+    marks: Vec<Mark>,
 }
 
 /// Where the next bar of a system starts.
@@ -137,7 +140,9 @@ pub(crate) fn emit_system<'a>(
     layers.masks.extend(added.masks);
     layers.tab_signs = added.tab;
 
-    let stacked = stacking::stack(layers.obstacles(), added.marks);
+    let mut marks = std::mem::take(&mut layers.marks);
+    marks.extend(added.marks);
+    let stacked = stacking::stack(layers.obstacles(), marks);
     let frame = stacked.frame;
     layers.settle(&frame, stacked.header_rise);
     let mut staff_lines = staves::staff_lines(left, right);
@@ -323,6 +328,9 @@ fn emit_bar<'a>(
         layers.primary_beams.extend(drawing.primary);
         layers.secondary_beams.extend(drawing.secondary);
         layers.stems.extend(drawing.stems);
+        layers
+            .marks
+            .extend(tuplet_marks::marks(bar_index, prepared_bar, &beat_x));
     }
     let last_beat = bar_beats
         .len()

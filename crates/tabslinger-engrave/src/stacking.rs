@@ -28,11 +28,13 @@ pub(crate) enum Zone {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum MarkClass {
     // Above the staff, nearest first.
+    TupletAbove,
     Trill,
+    Rasgueado,
     /// Bar numbers, pills, section and tempo marks.
     BarLine,
-    Rasgueado,
     // Under the staff, nearest first.
+    TupletBelow,
     Dynamic,
     // Above the tab, nearest first.
     Attack,
@@ -49,8 +51,11 @@ pub enum MarkClass {
 impl MarkClass {
     pub(crate) fn zone(self) -> Zone {
         match self {
-            MarkClass::Trill | MarkClass::BarLine | MarkClass::Rasgueado => Zone::AboveStaff,
-            MarkClass::Dynamic => Zone::BelowStaff,
+            MarkClass::TupletAbove
+            | MarkClass::Trill
+            | MarkClass::BarLine
+            | MarkClass::Rasgueado => Zone::AboveStaff,
+            MarkClass::TupletBelow | MarkClass::Dynamic => Zone::BelowStaff,
             MarkClass::Attack
             | MarkClass::Harmonic
             | MarkClass::Bend
@@ -60,6 +65,13 @@ impl MarkClass {
             | MarkClass::PalmMute => Zone::AboveTab,
             MarkClass::Finger => Zone::BelowTab,
         }
+    }
+}
+
+impl MarkClass {
+    /// Its marks of one system share a line; the others stand each next to their own notes.
+    fn is_aligned(self) -> bool {
+        !matches!(self, MarkClass::TupletAbove | MarkClass::TupletBelow)
     }
 }
 
@@ -127,16 +139,13 @@ struct Placed {
     items: Vec<DrawItem>,
 }
 
-/// Place the marks class by class, the bar number line among them, then size the system.
+/// Place the marks class by class, the bar number line over all of them, then size the system.
 pub(crate) fn stack(obstacles: Obstacles, mut marks: Vec<Mark>) -> Stacked {
     let Obstacles { header, staff, tab } = obstacles;
     let mut skyline = Skyline { staff, tab };
     marks.sort_by(|a, b| a.class.cmp(&b.class).then(a.left.total_cmp(&b.left)));
-    let outer = marks.partition_point(|mark| mark.class <= MarkClass::BarLine);
-    let above = marks.split_off(outer);
     let mut placed = place_all(&mut skyline, marks);
     let header_rise = place_header(&mut skyline, &header);
-    placed.extend(place_all(&mut skyline, above));
     let header = header.into_iter().map(|(bar, bounds)| Placed {
         mark: MarkBox {
             class: MarkClass::BarLine,
@@ -164,18 +173,27 @@ fn place_all(skyline: &mut Skyline, marks: Vec<Mark>) -> Vec<Placed> {
     placed
 }
 
-/// Place the marks of one class on a common line, clear of everything below it. Marks of the
-/// class that would still meet step outward from each other.
-fn place_class(skyline: &mut Skyline, class: MarkClass, members: Vec<Mark>) -> Vec<Placed> {
+/// Place the marks of one class clear of everything below it, on a common line if the class
+/// has one. Marks of the class that would still meet step outward from each other, the
+/// narrower ones staying nearer.
+fn place_class(skyline: &mut Skyline, class: MarkClass, mut members: Vec<Mark>) -> Vec<Placed> {
     let zone = class.zone();
-    let level = members
-        .iter()
-        .map(|mark| free_level(zone, skyline.boxes(zone), mark.left, mark.right, rest(zone)))
-        .fold(rest(zone), |level, free| outward(zone, level, free));
+    let line = class.is_aligned().then(|| {
+        members
+            .iter()
+            .map(|mark| free_level(zone, skyline.boxes(zone), mark.left, mark.right, rest(zone)))
+            .fold(rest(zone), |level, free| outward(zone, level, free))
+    });
+    if line.is_none() {
+        members.sort_by(|a, b| (a.right - a.left).total_cmp(&(b.right - b.left)));
+    }
     let mut taken: Vec<Bounds> = Vec::new();
     let placed: Vec<Placed> = members
         .into_iter()
         .map(|mark| {
+            let level = line.unwrap_or_else(|| {
+                free_level(zone, skyline.boxes(zone), mark.left, mark.right, rest(zone))
+            });
             let edge = free_level(zone, &taken, mark.left, mark.right, level);
             let top = if is_upward(zone) {
                 edge - mark.height
@@ -206,15 +224,16 @@ fn place_class(skyline: &mut Skyline, class: MarkClass, members: Vec<Mark>) -> V
     placed
 }
 
-/// Raise the bar number line until each of its boxes is clear, and take its room.
+/// Raise the bar number line over everything above the staff, and take its room.
 fn place_header(skyline: &mut Skyline, header: &[(usize, Bounds)]) -> f64 {
+    let highest = skyline
+        .staff
+        .iter()
+        .map(|bounds| bounds.at.y)
+        .fold(f64::INFINITY, f64::min);
     let rise = header
         .iter()
-        .map(|(_, bounds)| {
-            let bottom = bounds.at.y + bounds.height;
-            let right = bounds.at.x + bounds.width;
-            free_level(Zone::AboveStaff, &skyline.staff, bounds.at.x, right, bottom) - bottom
-        })
+        .map(|(_, bounds)| highest - CLEARANCE - (bounds.at.y + bounds.height))
         .fold(0.0, f64::min);
     skyline
         .staff
