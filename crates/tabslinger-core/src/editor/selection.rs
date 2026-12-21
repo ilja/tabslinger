@@ -41,20 +41,25 @@ impl EditorSession {
     /// The cursor on beat `beat` of `bar` (the beat count is the append point), keeping the
     /// current string when `string` is None.
     pub fn cursor_at(&self, bar: usize, beat: usize, string: Option<u8>) -> Cursor {
-        let pos =
-            voice_of(self.document.song(), self.cursor, bar).map_or(Fraction::ZERO, |voice| {
-                voice
-                    .starts()
-                    .get(beat)
-                    .copied()
-                    .unwrap_or_else(|| voice.length())
-            });
-        Cursor {
+        self.cursor_in(self.cursor.voice, bar, beat, string)
+    }
+
+    /// `cursor_at` in voice `voice`, as for a click on a note of that voice.
+    pub fn cursor_in(&self, voice: usize, bar: usize, beat: usize, string: Option<u8>) -> Cursor {
+        let cursor = Cursor {
+            voice,
             bar,
-            pos,
             string: string.unwrap_or(self.cursor.string),
             ..self.cursor
-        }
+        };
+        let pos = voice_of(self.document.song(), cursor, bar).map_or(Fraction::ZERO, |voice| {
+            voice
+                .starts()
+                .get(beat)
+                .copied()
+                .unwrap_or_else(|| voice.length())
+        });
+        Cursor { pos, ..cursor }
     }
 
     /// Select the beats from `anchor` to `focus` and put the cursor on the focus end. An end

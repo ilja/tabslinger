@@ -77,7 +77,9 @@ pub use lens::{
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};
 pub use overview::{OverviewBar, OverviewSection, OverviewTick, overview};
-pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
+pub use pitch::{
+    Accidental, BeatNotation, Letter, NotatedNote, WrittenPitch, notate_voice, notate_voices,
+};
 pub use playability::{PlayabilityWarning, playability_warnings};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};
 pub use read_model::{

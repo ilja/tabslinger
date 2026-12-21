@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Beat, Fret, Key, Tuning, Voice};
+use crate::{Fraction, Fret, Key, Note, Tuning, Voice};
 
 /// In ascending diatonic order, C = 0.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -102,8 +102,57 @@ pub fn notate_voice(voice: &Voice, tuning: Tuning, key: Key) -> Vec<Vec<NotatedN
     voice
         .beats
         .iter()
-        .map(|beat| notate_beat(beat, tuning, key, &mut positions))
+        .map(|beat| notate_chord(beat.content.notes(), tuning, key, &mut positions))
         .collect()
+}
+
+/// The spelling of one beat: its grace notes, then its own notes in notes() order.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BeatNotation {
+    pub grace: Vec<NotatedNote>,
+    pub notes: Vec<NotatedNote>,
+}
+
+/// Spell the voices of one bar together, in time order, so that an accidental holds for every
+/// voice on the staff. Beats that start together are one chord. One entry per voice and beat.
+///
+/// # Panics
+///
+/// As `notate_voice`.
+pub fn notate_voices(voices: &[Voice], tuning: Tuning, key: Key) -> Vec<Vec<BeatNotation>> {
+    let mut beats: Vec<(Fraction, usize, usize)> = Vec::new();
+    for (voice, data) in voices.iter().enumerate() {
+        let starts = data.starts().into_iter().enumerate();
+        beats.extend(starts.map(|(beat, start)| (start, voice, beat)));
+    }
+    beats.sort_unstable();
+    let mut notated: Vec<Vec<BeatNotation>> = voices
+        .iter()
+        .map(|voice| vec![BeatNotation::default(); voice.beats.len()])
+        .collect();
+    let mut positions = BTreeMap::new();
+    for together in beats.chunk_by(|a, b| a.0 == b.0) {
+        for &(_, voice, beat) in together {
+            notated[voice][beat].grace = voices[voice].beats[beat]
+                .marks
+                .grace
+                .iter()
+                .flat_map(|grace| {
+                    let note = Note::new(grace.string.get(), grace.fret);
+                    notate_chord(std::iter::once(note), tuning, key, &mut positions)
+                })
+                .collect();
+        }
+        let chord = together
+            .iter()
+            .flat_map(|&(_, voice, beat)| voices[voice].beats[beat].content.notes());
+        let mut spelled = notate_chord(chord, tuning, key, &mut positions).into_iter();
+        for &(_, voice, beat) in together {
+            let count = voices[voice].beats[beat].content.notes().count();
+            notated[voice][beat].notes = spelled.by_ref().take(count).collect();
+        }
+    }
+    notated
 }
 
 #[derive(Default)]
@@ -112,15 +161,15 @@ struct PositionState {
     ambiguous: bool,
 }
 
-fn notate_beat(
-    beat: &Beat,
+fn notate_chord(
+    chord: impl Iterator<Item = Note>,
     tuning: Tuning,
     key: Key,
     positions: &mut BTreeMap<i16, PositionState>,
 ) -> Vec<NotatedNote> {
     let mut notes = Vec::new();
     let mut groups: BTreeMap<i16, Vec<usize>> = BTreeMap::new();
-    for note in beat.content.notes() {
+    for note in chord {
         match note.fret {
             Fret::Muted => notes.push(NotatedNote {
                 string: note.string,
@@ -519,5 +568,37 @@ mod tests {
     fn invalid_numbered_note_panics_instead_of_becoming_muted() {
         let bad = Note::new(7, Fret::Number(0));
         let _ = notate_voice(&voice(vec![beat(&[bad])]), Tuning::STANDARD, Key::E_MINOR);
+    }
+
+    #[test]
+    fn voices_of_a_bar_share_their_accidentals_in_time_order() {
+        let quarter = |fret| Beat {
+            duration: Duration::plain(4),
+            content: BeatContent::Notes {
+                first: Note::new(1, Fret::Number(fret)),
+                others: Vec::new(),
+            },
+            marks: Default::default(),
+        };
+        // Voice 2 plays F natural first, so voice 1 prints the sharp of its F after it.
+        // Both play the same G together.
+        let voices = [
+            Voice {
+                beats: vec![quarter(3), quarter(2), quarter(3)],
+            },
+            Voice {
+                beats: vec![quarter(1), quarter(5), quarter(3)],
+            },
+        ];
+        let printed: Vec<Vec<Option<Accidental>>> =
+            notate_voices(&voices, Tuning::STANDARD, Key::E_MINOR)
+                .into_iter()
+                .map(|voice| {
+                    let notes = voice.into_iter().map(|beat| beat.notes[0].accidental);
+                    notes.collect()
+                })
+                .collect();
+        assert_eq!(printed[0], [None, Some(Sharp), None]);
+        assert_eq!(printed[1], [Some(Natural), None, None]);
     }
 }
