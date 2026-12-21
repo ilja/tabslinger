@@ -20,6 +20,8 @@ pub struct Tone {
     pub pick: Pick,
     /// Hammers, slides and palm changes, with their times.
     pub changes: Vec<(f64, EventKind)>,
+    /// The pitch of the last hammer in `changes`.
+    pub hammered: Option<f64>,
     pub offsets: Offsets,
     /// The fretted pitch now.
     pub fretted: f64,
@@ -75,17 +77,16 @@ impl Tone {
         }
     }
 
+    pub fn hammer(&mut self, at: f64, pitch: f64, velocity: f64) {
+        self.hammered = Some(pitch);
+        self.changes
+            .push((at, EventKind::Hammer { pitch, velocity }));
+    }
+
     /// Put the finger back on the written note when a trill left it on the other fret.
     pub fn end_trill(&mut self, at: f64, velocity: f64) {
-        let away = self.changes.iter().rev().find_map(|change| match change.1 {
-            EventKind::Hammer { pitch, .. } => Some(pitch != self.fretted),
-            _ => None,
-        });
-        if away == Some(true) {
-            let pitch = self.fretted;
-            let velocity = velocity * TRILL_SCALE;
-            self.changes
-                .push((at, EventKind::Hammer { pitch, velocity }));
+        if self.hammered.is_some_and(|pitch| pitch != self.fretted) {
+            self.hammer(at, self.fretted, velocity * TRILL_SCALE);
         }
     }
 
@@ -102,9 +103,7 @@ impl Tone {
         for index in 1..count {
             let pitch = if index % 2 == 1 { other } else { self.fretted };
             let at = stroke.start + step * index as f64;
-            let velocity = velocity * TRILL_SCALE;
-            self.changes
-                .push((at, EventKind::Hammer { pitch, velocity }));
+            self.hammer(at, pitch, velocity * TRILL_SCALE);
         }
     }
 }

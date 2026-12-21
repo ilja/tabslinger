@@ -62,6 +62,7 @@ pub fn picked(open: f64, string: usize, voice: usize, note: Note, at: f64, veloc
         end: at,
         pick,
         changes,
+        hammered: None,
         offsets: Offsets::default(),
         fretted,
         raised: 0.0,

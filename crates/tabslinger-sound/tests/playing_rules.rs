@@ -363,3 +363,63 @@ fn a_tie_after_a_trill_holds_the_written_note() {
     assert_eq!(last.1, 69.0);
     near(last.0, 0.5);
 }
+
+#[test]
+fn a_tremolo_picked_note_bends_and_slides_as_one_note() {
+    let marked = note_marks(
+        beat(4, &[(6, 7)]),
+        r#"{"slide_in":"below","slide_out":"down","bend":[{"time":0,"quarter_tones":0},{"time":12,"quarter_tones":4}]}"#,
+    );
+    let events = play(&one_bar(vec![beat_marks(marked, r#"{"tremolo":"1/8"}"#)]));
+
+    // Two strokes: only the first scoops up, only the last falls off.
+    let picked: Vec<f64> = picks(&events).iter().map(|pick| pick.2.pitch).collect();
+    assert_eq!(picked, [44.0, 47.0]);
+    let slid: Vec<f64> = slides(&events).iter().map(|slide| slide.1).collect();
+    assert_eq!(slid, [47.0, 42.0]);
+    // One bend over the whole quarter: halfway at the second stroke, which holds it there.
+    let at_second: Vec<(f64, f64, f64)> = bends(&events)
+        .into_iter()
+        .filter(|bend| bend.0 == 0.25)
+        .collect();
+    assert_eq!(at_second, [(0.25, 1.0, 0.0), (0.25, 2.0, 0.25)]);
+}
+
+#[test]
+fn a_tremolo_picked_vibrato_runs_over_the_whole_note() {
+    let marked = note_marks(beat(4, &[(3, 7)]), r#"{"vibrato":"wide"}"#);
+    let events = play(&one_bar(vec![beat_marks(marked, r#"{"tremolo":"1/32"}"#)]));
+
+    let deepest = bends(&events).iter().map(|bend| bend.1).fold(0.0, f64::max);
+    assert!(deepest > 0.9, "{deepest}");
+}
+
+#[test]
+fn a_trill_tied_to_a_trill_goes_on() {
+    let trill = |beat| note_marks(beat, r#"{"trill":{"fret":7,"speed":"1/16"}}"#);
+    let events = play(&one_bar(vec![
+        trill(beat(8, &[(3, 5)])),
+        tied(trill(beat(8, &[(3, 5)]))),
+    ]));
+
+    assert_eq!(
+        hammers(&events),
+        [(0.125, 62.0), (0.25, 60.0), (0.375, 62.0)]
+    );
+}
+
+#[test]
+fn a_tie_holds_over_a_beat_without_its_string() {
+    let events = play(&one_bar(vec![
+        beat(4, &[(6, 0), (1, 3)]),
+        beat(4, &[(1, 5)]),
+        tied(beat(4, &[(6, 0)])),
+    ]));
+
+    let low: Vec<EventKind> = on_string(&events, 6).iter().map(|e| e.kind).collect();
+    assert!(
+        matches!(low[..], [EventKind::Pick(_), EventKind::Release]),
+        "{low:?}"
+    );
+    assert_eq!(on_string(&events, 6)[1].at, 1.5);
+}

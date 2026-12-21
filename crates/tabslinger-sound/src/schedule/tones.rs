@@ -20,9 +20,20 @@ struct Left {
     lead: Option<Lead>,
 }
 
+/// Which stroke of its strike a note is played by.
+#[derive(Clone, Copy)]
+struct Place {
+    first: bool,
+    last: bool,
+    /// When the first stroke reaches the note: bend and vibrato run from here.
+    from: f64,
+}
+
 struct Player<'a> {
     open: [f64; STRINGS],
     voices: &'a [Vec<Strike<'a>>],
+    /// Per voice and strike, where let ring lets go.
+    ring_ends: Vec<Vec<f64>>,
     tones: Vec<Tone>,
     /// The newest tone of each string.
     holder: [Option<usize>; STRINGS],
@@ -35,6 +46,7 @@ pub fn tones(track: &Track, voices: &[Vec<Strike>]) -> Vec<Tone> {
     let mut player = Player {
         open: track.sounding_tuning().open_midi.map(f64::from),
         voices,
+        ring_ends: voices.iter().map(|strikes| ring_ends(strikes)).collect(),
         tones: Vec::new(),
         holder: [None; STRINGS],
         left: vec![[None; STRINGS]; voices.len()],
@@ -61,24 +73,23 @@ pub fn tones(track: &Track, voices: &[Vec<Strike>]) -> Vec<Tone> {
 impl Player<'_> {
     fn strike(&mut self, voice: usize, index: usize) {
         let strike = &self.voices[voice][index];
-        let ring_until = self.ring_end(voice, index);
-        for (number, stroke) in strokes(strike).iter().enumerate() {
+        let strokes = strokes(strike);
+        let ring_until = self.ring_ends[voice][index];
+        for (number, stroke) in strokes.iter().enumerate() {
             for &(note, delay) in &stroke.notes {
-                self.note(voice, index, number, stroke, note, delay, ring_until);
+                let first = &strokes[0];
+                let reached = first
+                    .notes
+                    .iter()
+                    .find(|(struck, _)| struck.string == note.string);
+                let place = Place {
+                    first: number == 0,
+                    last: number + 1 == strokes.len(),
+                    from: first.start + reached.map_or(0.0, |&(_, delay)| delay),
+                };
+                self.note(voice, index, place, stroke, note, delay, ring_until);
             }
         }
-    }
-
-    /// Where let ring lets go: the start of the voice's next beat without it.
-    fn ring_end(&self, voice: usize, index: usize) -> f64 {
-        let strikes = &self.voices[voice];
-        let after = strikes[index + 1..]
-            .iter()
-            .find(|strike| !strike.grace && !strike.notes.iter().any(|note| note.marks.let_ring));
-        after.map_or_else(
-            || strikes.iter().map(|strike| strike.end).fold(0.0, f64::max),
-            |strike| strike.start,
-        )
     }
 
     #[expect(
@@ -89,12 +100,16 @@ impl Player<'_> {
         &mut self,
         voice: usize,
         index: usize,
-        number: usize,
+        place: Place,
         stroke: &Stroke,
-        note: Note,
+        mut note: Note,
         delay: f64,
         ring_until: f64,
     ) {
+        // Tremolo and rasgueado strokes are one note: it slides in once and out once.
+        if !place.first {
+            note.marks.slide_in = None;
+        }
         let strike = &self.voices[voice][index];
         let string = usize::from(note.string - 1);
         let at = stroke.start + delay;
@@ -109,9 +124,9 @@ impl Player<'_> {
 
         // Only the first stroke can carry a note on.
         let from = self.left[voice][string]
-            .filter(|_| number == 0)
+            .filter(|_| place.first)
             .filter(|left| self.holder[string] == Some(left.tone))
-            .filter(|left| self.follows(voice, left.strike, index));
+            .filter(|left| self.follows(voice, left.strike, index, note));
         let carried = from.and_then(|left| self.carry(left, note, at, velocity, end));
         let tone = carried.unwrap_or_else(|| {
             let tone = picked(self.open[string], string, voice, note, at, velocity);
@@ -119,6 +134,9 @@ impl Player<'_> {
             self.tones.len() - 1
         });
         self.holder[string] = Some(tone);
+        let vibrato = self.left[voice][string]
+            .filter(|_| !place.first)
+            .and_then(|before| self.tones[before.tone].vibrato);
 
         let lead = match from {
             // A tied note passes on how the first one leads.
@@ -136,11 +154,14 @@ impl Player<'_> {
         tone.slide_out = note
             .marks
             .slide_out
-            .or(tone.slide_out.filter(|_| note.tied));
-        tone.shake(note, at, tone.end);
+            .or(tone.slide_out.filter(|_| note.tied))
+            .filter(|_| place.last);
+        tone.vibrato = vibrato.or(tone.vibrato);
+        let shaken_until = if place.last { tone.end } else { strike.end };
+        tone.shake(note, at, shaken_until);
         if let Some(bend) = note.marks.bend {
             // From the pick as played, so the curve starts where it says.
-            let curve = Line::of_curve(bend.points(), at, stroke.end);
+            let curve = Line::of_curve(bend.points(), place.from, strike.end);
             tone.offsets.bends.push(curve.raised(tone.raised));
         }
         if let Some(trill) = note.marks.trill {
@@ -148,11 +169,20 @@ impl Player<'_> {
         }
     }
 
-    /// True when nothing but grace notes of other strings lies between the two strikes.
-    fn follows(&self, voice: usize, before: usize, index: usize) -> bool {
-        let strikes = &self.voices[voice];
-        strikes[before + 1..index].iter().all(|strike| strike.grace)
-            && strikes[index].played <= strikes[before].played + 1
+    /// True when nothing but grace notes lies between the two strikes. A tie also holds over
+    /// beats that leave its string alone.
+    fn follows(&self, voice: usize, before: usize, index: usize, note: Note) -> bool {
+        self.voices[voice][before..=index].windows(2).all(|pair| {
+            let [earlier, later] = pair else { return true };
+            later.played <= earlier.played + 1
+        }) && self.voices[voice][before + 1..index].iter().all(|between| {
+            let leaves_the_string = !between.notes.is_empty()
+                && between
+                    .notes
+                    .iter()
+                    .all(|other| other.string != note.string);
+            between.grace || (note.tied && leaves_the_string)
+        })
     }
 
     /// Carry the tone the voice left into `note`, when it leads there or is tied. None when the
@@ -175,8 +205,7 @@ impl Player<'_> {
                 Lead::LegatoSlide => tone.slide(pitch, SLIDE_GLIDE_S, arrival),
                 Lead::Hammer => {
                     let velocity = velocity * HAMMER_SCALE;
-                    tone.changes
-                        .push((at, EventKind::Hammer { pitch, velocity }));
+                    tone.hammer(at, pitch, velocity);
                 }
                 Lead::Bend => {
                     tone.raised = pitch - tone.fretted;
@@ -196,7 +225,7 @@ impl Player<'_> {
                 tone.raised = 0.0;
             }
         }
-        if note.tied && note.marks.trill.is_none() {
+        if note.tied {
             tone.end_trill(at, velocity);
         }
         let mute = mute_depth(note);
@@ -209,17 +238,75 @@ impl Player<'_> {
 
     /// The bar moves every string that sounds while it moves.
     fn whammy(&mut self) {
+        let sounding = Sounding::of(&self.tones);
         for strike in self.voices.iter().flatten() {
             let Some(curve) = &strike.marks.whammy else {
                 continue;
             };
-            let sounding = self.tones.iter_mut().filter(|tone| {
-                tone.start < strike.end - SAME_TIME_S && tone.end > strike.start + SAME_TIME_S
-            });
-            for tone in sounding {
-                let line = Line::of_curve(curve.points(), strike.start, strike.end);
-                tone.offsets.added.push(line);
+            let line = Line::of_curve(curve.points(), strike.start, strike.end);
+            for tone in sounding.during(&self.tones, strike.start, strike.end) {
+                self.tones[tone].offsets.added.push(line.clone());
             }
         }
     }
+}
+
+/// The tones of each string in time order, each heard until the next one takes the string.
+struct Sounding([Vec<(f64, usize)>; STRINGS]);
+
+impl Sounding {
+    /// `(heard until, tone)` of each string.
+    fn of(tones: &[Tone]) -> Self {
+        let mut strings: [Vec<(f64, usize)>; STRINGS] = Default::default();
+        for (index, tone) in tones.iter().enumerate() {
+            strings[tone.string].push((tone.end, index));
+        }
+        for string in &mut strings {
+            string.sort_by(|a, b| tones[a.1].start.total_cmp(&tones[b.1].start));
+            let mut next = f64::INFINITY;
+            for (until, index) in string.iter_mut().rev() {
+                // Tones picked at one time are all heard until the string's next pick.
+                *until = until.min(next);
+                let start = tones[*index].start;
+                if next - start >= SAME_TIME_S {
+                    next = start;
+                }
+            }
+        }
+        Self(strings)
+    }
+
+    fn during(&self, tones: &[Tone], start: f64, end: f64) -> Vec<usize> {
+        let mut found = Vec::new();
+        for string in &self.0 {
+            let first = string.partition_point(|&(until, _)| until <= start + SAME_TIME_S);
+            found.extend(
+                string[first..]
+                    .iter()
+                    .take_while(|&&(_, tone)| tones[tone].start < end - SAME_TIME_S)
+                    .map(|&(_, tone)| tone),
+            );
+        }
+        found
+    }
+}
+
+/// For each strike, the start of the voice's next beat without let ring, or else the end of the
+/// voice.
+fn ring_ends(strikes: &[Strike]) -> Vec<f64> {
+    let last = strikes.iter().map(|strike| strike.end).fold(0.0, f64::max);
+    let mut next = last;
+    let mut ends: Vec<f64> = strikes
+        .iter()
+        .rev()
+        .map(|strike| {
+            let end = next;
+            if !strike.grace && !strike.notes.iter().any(|note| note.marks.let_ring) {
+                next = strike.start;
+            }
+            end
+        })
+        .collect();
+    ends.reverse();
+    ends
 }

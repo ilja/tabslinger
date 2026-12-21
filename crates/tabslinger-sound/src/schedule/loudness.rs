@@ -1,6 +1,9 @@
 //! How loud each beat is, from the dynamics and hairpins in score order, so a repeated bar and
 //! a start in the middle sound as written.
 
+use std::collections::BTreeMap;
+use std::ops::Bound;
+
 use tabslinger_core::{Fraction, Hairpin, Track};
 
 use crate::feel::{DYNAMIC_VELOCITY, HAIRPIN_STEPS};
@@ -9,9 +12,10 @@ use crate::feel::{DYNAMIC_VELOCITY, HAIRPIN_STEPS};
 pub struct Loudness {
     /// Start of each bar in whole notes from the start of the score.
     bar_starts: Vec<Fraction>,
-    /// `(from, level)`: the dynamics written, and where each hairpin arrived.
-    steps: Vec<(Fraction, f64)>,
-    wedges: Vec<Wedge>,
+    /// The level from each position on: the dynamics written, and where each hairpin arrived.
+    steps: BTreeMap<Fraction, f64>,
+    /// In the order of their starts, each with the latest end of it and those before.
+    wedges: Vec<(Wedge, Fraction)>,
 }
 
 #[derive(Clone, Copy)]
@@ -28,8 +32,10 @@ impl Loudness {
     pub fn of(track: &Track) -> Self {
         let mut bar_starts = Vec::with_capacity(track.bars.len());
         let mut at = Fraction::ZERO;
-        let mut steps = Vec::new();
+        let mut steps = BTreeMap::new();
         let mut hairpins: Vec<(Fraction, Fraction, Hairpin)> = Vec::new();
+        // The wedge of each direction that ends at a position.
+        let mut ending: BTreeMap<(Fraction, bool), usize> = BTreeMap::new();
         for bar in &track.bars {
             bar_starts.push(at);
             let mut length = Fraction::ZERO;
@@ -38,17 +44,17 @@ impl Loudness {
                 for beat in &voice.beats {
                     let end = pos + beat.duration.length();
                     if let Some(dynamic) = beat.marks.dynamic {
-                        steps.push((pos, level_of(dynamic)));
+                        steps.insert(pos, level_of(dynamic));
                     }
                     if let Some(hairpin) = beat.marks.hairpin {
                         // Neighbouring beats with the same hairpin are one wedge.
-                        match hairpins
-                            .iter_mut()
-                            .find(|wedge| wedge.1 == pos && wedge.2 == hairpin)
-                        {
-                            Some(wedge) => wedge.1 = end,
-                            None => hairpins.push((pos, end, hairpin)),
-                        }
+                        let louder = hairpin == Hairpin::Crescendo;
+                        let index = ending.remove(&(pos, louder)).unwrap_or_else(|| {
+                            hairpins.push((pos, end, hairpin));
+                            hairpins.len() - 1
+                        });
+                        hairpins[index].1 = end;
+                        ending.entry((end, louder)).or_insert(index);
                     }
                     pos = end;
                 }
@@ -56,7 +62,6 @@ impl Loudness {
             }
             at = at + length;
         }
-        steps.sort_by_key(|step| step.0);
         hairpins.sort_by_key(|wedge| wedge.0);
         let mut loudness = Self {
             bar_starts,
@@ -79,20 +84,19 @@ impl Loudness {
     }
 
     fn level(&self, at: Fraction) -> f64 {
-        let wedge = self
-            .wedges
+        let begun = self.wedges.partition_point(|(wedge, _)| wedge.from <= at);
+        let wedge = self.wedges[..begun]
             .iter()
             .rev()
-            .find(|wedge| wedge.from <= at && at < wedge.to);
-        if let Some(wedge) = wedge {
+            .take_while(|&&(_, latest_end)| at < latest_end)
+            .find(|(wedge, _)| at < wedge.to);
+        if let Some((wedge, _)) = wedge {
             let share = (at - wedge.from).as_f64() / (wedge.to - wedge.from).as_f64();
             let (from, to) = wedge.levels;
             return from + (to - from) * share;
         }
-        let before = self.steps.partition_point(|step| step.0 <= at);
-        before
-            .checked_sub(1)
-            .map_or(PLAIN_LEVEL, |index| self.steps[index].1)
+        let before = self.steps.range(..=at).next_back();
+        before.map_or(PLAIN_LEVEL, |(_, &level)| level)
     }
 
     /// A wedge goes to the next dynamic when one is written in its direction before it ends,
@@ -103,22 +107,21 @@ impl Loudness {
             Hairpin::Diminuendo => -1.0,
         };
         let start = self.level(from);
-        let written = self
+        let mut written = self
             .steps
-            .iter()
-            .find(|step| step.0 > from && step.0 <= to && (step.1 - start) * direction > 0.0);
-        let end = written.map_or(start + HAIRPIN_STEPS * direction, |step| step.1);
+            .range((Bound::Excluded(from), Bound::Included(to)));
+        let written = written.find(|&(_, &level)| (level - start) * direction > 0.0);
+        let end = written.map_or(start + HAIRPIN_STEPS * direction, |(_, &level)| level);
         let end = end.clamp(0.0, 7.0);
-        self.wedges.push(Wedge {
+        let latest_end = self.wedges.last().map_or(to, |&(_, latest)| latest.max(to));
+        let wedge = Wedge {
             from,
             to,
             levels: (start, end),
-        });
+        };
+        self.wedges.push((wedge, latest_end));
         // The level stays where the wedge arrived, unless a dynamic is written there.
-        let index = self.steps.partition_point(|step| step.0 < to);
-        if self.steps.get(index).is_none_or(|step| step.0 != to) {
-            self.steps.insert(index, (to, end));
-        }
+        self.steps.entry(to).or_insert(end);
     }
 }
 

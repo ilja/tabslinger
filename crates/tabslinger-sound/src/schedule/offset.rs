@@ -60,6 +60,10 @@ impl Line {
         self.0[0].0
     }
 
+    fn end(&self) -> f64 {
+        self.0[self.0.len() - 1].0
+    }
+
     /// The value at `at`, holding the first and last value outside the line.
     fn at(&self, at: f64) -> f64 {
         let next = self.0.partition_point(|point| point.0 <= at);
@@ -75,8 +79,7 @@ impl Line {
 
     /// The value at `at`, and nothing outside the line.
     fn within(&self, at: f64) -> f64 {
-        let last = self.0[self.0.len() - 1].0;
-        if (self.start()..last).contains(&at) {
+        if (self.start()..self.end()).contains(&at) {
             self.at(at)
         } else {
             0.0
@@ -94,14 +97,16 @@ pub struct Offsets {
 }
 
 impl Offsets {
-    fn at(&self, at: f64) -> f64 {
-        let bend = self
+    /// The pull at `at`, of the bends and the lines `added`.
+    fn at(&self, added: &[&Line], at: f64) -> f64 {
+        // Bends are added as time goes, so their starts are in order.
+        let begun = self
             .bends
-            .iter()
-            .rev()
-            .find(|line| line.start() <= at + SAME_TIME_S)
-            .map_or(0.0, |line| line.at(at));
-        bend + self.added.iter().map(|line| line.within(at)).sum::<f64>()
+            .partition_point(|line| line.start() <= at + SAME_TIME_S);
+        let bend = begun
+            .checked_sub(1)
+            .map_or(0.0, |last| self.bends[last].at(at));
+        bend + added.iter().map(|line| line.within(at)).sum::<f64>()
     }
 
     /// The bend events from `start` to `end`, as `(at, kind)`.
@@ -117,6 +122,12 @@ impl Offsets {
         times.sort_by(f64::total_cmp);
         times.dedup_by(|later, earlier| *later - *earlier < 1e-6);
 
+        let mut waiting: Vec<&Line> = self.added.iter().collect();
+        waiting.sort_by(|a, b| a.start().total_cmp(&b.start()));
+        let mut waiting = waiting.into_iter().peekable();
+        // The added lines that pull somewhere in the part at hand.
+        let mut running: Vec<&Line> = Vec::new();
+
         let mut events = Vec::new();
         let mut current = 0.0;
         for pair in times.windows(2) {
@@ -124,7 +135,12 @@ impl Offsets {
             // Each part is straight, so two points inside give its ends without touching the
             // jumps at them.
             let quarter = (to - from) / 4.0;
-            let (early, late) = (self.at(from + quarter), self.at(to - quarter));
+            running.extend(std::iter::from_fn(|| {
+                waiting.next_if(|line| line.start() < to)
+            }));
+            running.retain(|line| line.end() > from);
+            let early = self.at(&running, from + quarter);
+            let late = self.at(&running, to - quarter);
             let first = rounded(1.5 * early - 0.5 * late);
             let last = rounded(1.5 * late - 0.5 * early);
             if first != current {
