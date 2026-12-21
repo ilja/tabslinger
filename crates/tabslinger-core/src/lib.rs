@@ -19,6 +19,7 @@ mod key;
 mod lens;
 mod marks;
 mod open_document;
+mod overview;
 mod pitch;
 mod position;
 mod read_model;
@@ -70,6 +71,7 @@ pub use lens::{
 };
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};
+pub use overview::{OverviewBar, OverviewSection, OverviewTick, overview};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};
 pub use read_model::{
