@@ -4,6 +4,11 @@ use crate::draw_item::{Bounds, DrawItem, Point};
 use crate::frame::SystemFrame;
 use crate::metrics::{BODY, BOTTOM, STAFF_BOTTOM, T, TOP};
 
+mod class;
+
+pub(crate) use class::Zone;
+pub use class::{MarkBox, MarkClass};
+
 /// Top of the highest ink a row may hold, where the top of a plain bar pill is.
 const ROW_TOP: f64 = -0.125;
 /// Room between a mark and what it stacks on.
@@ -16,102 +21,6 @@ const STAFF_TAB_CLEARANCE: f64 = 0.5;
 const OVER_NUMBERS: f64 = 1.0;
 /// Room below the lowest ink of the tab.
 const BOTTOM_PAD: f64 = 0.5;
-
-/// Where a mark stacks: on one side of one staff.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Zone {
-    AboveStaff,
-    BelowStaff,
-    AboveTab,
-    BelowTab,
-}
-
-/// What a mark is. Within a zone, marks stack outward from their staff in this order.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum MarkClass {
-    // Above the staff, nearest first.
-    Fermata,
-    TupletAbove,
-    Trill,
-    Text,
-    ChordName,
-    Rasgueado,
-    PlayCount,
-    Ending,
-    /// Bar numbers, pills, section and tempo marks.
-    BarLine,
-    // Under the staff, nearest first.
-    TupletBelow,
-    Dynamic,
-    // Above the tab, nearest first.
-    Attack,
-    Harmonic,
-    Bend,
-    Whammy,
-    Vibrato,
-    LetRing,
-    PalmMute,
-    // Below the tab.
-    Finger,
-    // By their notes, never stacked.
-    Grace,
-    GraceTab,
-    Articulation,
-    Parentheses,
-    LeftFinger,
-    Tremolo,
-}
-
-impl MarkClass {
-    pub(crate) fn zone(self) -> Zone {
-        match self {
-            MarkClass::Fermata
-            | MarkClass::TupletAbove
-            | MarkClass::Trill
-            | MarkClass::Text
-            | MarkClass::ChordName
-            | MarkClass::BarLine
-            | MarkClass::Rasgueado
-            | MarkClass::PlayCount
-            | MarkClass::Ending
-            | MarkClass::Grace
-            | MarkClass::Articulation
-            | MarkClass::Parentheses
-            | MarkClass::LeftFinger
-            | MarkClass::Tremolo => Zone::AboveStaff,
-            MarkClass::TupletBelow | MarkClass::Dynamic => Zone::BelowStaff,
-            MarkClass::Attack
-            | MarkClass::Harmonic
-            | MarkClass::Bend
-            | MarkClass::Whammy
-            | MarkClass::Vibrato
-            | MarkClass::LetRing
-            | MarkClass::PalmMute
-            | MarkClass::GraceTab => Zone::AboveTab,
-            MarkClass::Finger => Zone::BelowTab,
-        }
-    }
-}
-
-impl MarkClass {
-    /// Its marks of one system share a line; the others stand each next to their own notes.
-    fn is_aligned(self) -> bool {
-        !matches!(
-            self,
-            MarkClass::Fermata | MarkClass::TupletAbove | MarkClass::TupletBelow
-        )
-    }
-}
-
-/// The room one mark of a system takes, for the tests and for later overlays.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MarkBox {
-    pub class: MarkClass,
-    /// The bar and beat the mark starts on.
-    pub bar: usize,
-    pub beat: usize,
-    pub bounds: Bounds,
-}
 
 /// Draws a mark whose box starts at the given y: its bottom in the zones above a staff, its
 /// top in the zones below one.

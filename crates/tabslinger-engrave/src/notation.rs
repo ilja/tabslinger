@@ -1,25 +1,22 @@
 //! Prepared notation for one bar: heads, ledgers, accidentals, dots and rests.
 
 use tabslinger_core::{
-    Address, Bar, Beat, BeatContent, Duration, Fraction, GraceNote, Key, NotatedNote, Note,
-    TimeSignature, Tuning, Voice, notate_voice,
+    Address, Bar, Beat, BeatContent, Fraction, Key, NotatedNote, TimeSignature, Tuning,
 };
 
 use crate::beams::{
     BeamGroupPlan, BeatBeam, Direction, FlagLayout, StemAnchor, StemLayout, TupletPlan, plan_bar,
     single_stem, stem_anchor, whole_address,
 };
-use crate::beat_spacing::mask_width;
 use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
-use crate::grace::{self, GraceHead};
+use crate::grace::{GraceHead, add_grace, notate_with_grace};
 use crate::metrics::{M, T};
 use crate::note_layout::{
     DOT_WIDTH, RawHead, layout_accidentals, layout_head_dots, layout_ledgers, place_heads,
     rest_dots,
 };
 use crate::note_signs::{self, Sign};
-use crate::techniques::extra_room;
 
 /// Supported note values, from whole down to 128th, as fractions of a whole note.
 const VALUES: [(i64, i64); 8] = [
@@ -252,57 +249,6 @@ pub(crate) fn prepare_bar(
         beam_groups: plan.groups,
         tuplets: plan.tuplets,
     }
-}
-
-/// The notation of one beat's notes and grace notes.
-struct Notated {
-    grace: Vec<(GraceNote, NotatedNote)>,
-    main: Vec<NotatedNote>,
-}
-
-/// Spell the voice with its grace notes in their places, so that the accidentals of the bar
-/// count them.
-fn notate_with_grace(voice: &Voice, tuning: Tuning, key: Key) -> Vec<Notated> {
-    let played = Voice {
-        beats: voice.beats.iter().flat_map(with_grace_beats).collect(),
-    };
-    let mut notated = notate_voice(&played, tuning, key).into_iter();
-    voice
-        .beats
-        .iter()
-        .map(|beat| Notated {
-            grace: beat
-                .marks
-                .grace
-                .iter()
-                .filter_map(|&note| Some((note, notated.next()?.pop()?)))
-                .collect(),
-            main: notated.next().unwrap_or_default(),
-        })
-        .collect()
-}
-
-/// Each grace note of a beat as a beat of its own, then the beat.
-fn with_grace_beats(beat: &Beat) -> impl Iterator<Item = Beat> {
-    let grace = beat.marks.grace.iter().map(|grace| Beat {
-        duration: Duration::plain(32),
-        content: BeatContent::Notes {
-            first: Note::new(grace.string.get(), grace.fret),
-            others: Vec::new(),
-        },
-        marks: Default::default(),
-    });
-    grace.chain([beat.clone()])
-}
-
-fn add_grace(prepared: &mut PreparedBeat, beat: &Beat, notes: Vec<(GraceNote, NotatedNote)>) {
-    let mask = beat
-        .content
-        .notes()
-        .map(|note| mask_width(note.fret))
-        .fold(0.0_f64, f64::max);
-    let before = prepared.left.max(mask / 2.0 + extra_room(beat).0);
-    (prepared.grace, prepared.grace_left) = grace::place(notes, before);
 }
 
 struct RawBeat {
