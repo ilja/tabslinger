@@ -72,7 +72,7 @@ fn columns() -> [Vec<Block>; 4] {
                     ("⇧← →", "Select beats"),
                     ("Esc", "Clear selection"),
                     ("⇧A S D G H", "Chord note on a string"),
-                    ("A–H", "After a fret: its string"),
+                    ("A S D F G H", "Move fret to string"),
                 ],
             ),
             Block::listed("Note length", &[("⌃1–8", "Whole to 128th")])

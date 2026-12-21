@@ -2,7 +2,8 @@
 
 use tabslinger_core::{
     Author, BeatPosition, Command, Cursor, EditorKey, Fraction, Fret, LensKey, LensKind, NoteInput,
-    NoteValue, Pending, SetVoicesEnabled, WriteBeat, long_sample_song, sample_song, tuning_preset, technique_song,
+    NotePosition, NoteValue, Pending, SetNote, SetVoicesEnabled, WriteBeat, long_sample_song,
+    sample_song, tuning_preset, technique_song,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -63,6 +64,7 @@ pub const SCENES: &[Scene] = &[
         dark_sample(s);
         s.popup = Some(Popup::Keys);
     }),
+    ("playability", playability_sample),
     ("tracks", |s| {
         *s = tracks_sample();
         s.popup = Some(Popup::Tracks { renaming: None });
@@ -201,6 +203,34 @@ fn voices_sample(state: &mut AppState) {
         string: 4,
     });
     state.refresh_score();
+}
+
+/// The dark sample with a chord no hand covers, and the list of playability notes open.
+fn playability_sample(state: &mut AppState) {
+    dark_sample(state);
+    let note = |string, fret| {
+        Command::SetNote(SetNote {
+            at: NotePosition {
+                beat: BeatPosition {
+                    track: 1,
+                    bar: 1,
+                    voice: 1,
+                    pos: Fraction::ZERO,
+                },
+                string,
+            },
+            fret: Fret::Number(fret),
+        })
+    };
+    state
+        .open
+        .session_mut()
+        .edit_document(|document| {
+            document.apply_all(Author::User, "Stretch", &[note(1, 1), note(2, 12)])
+        })
+        .expect("the sample takes the chord");
+    state.refresh_score();
+    state.popup = Some(Popup::Warnings);
 }
 
 /// The sample with one edit and a request for a new song.

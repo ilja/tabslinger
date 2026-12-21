@@ -9,6 +9,7 @@ const THEME_KEY: &str = "theme";
 const LIGHT_THEME_KEY: &str = "light_theme";
 const DARK_THEME_KEY: &str = "dark_theme";
 const ZOOM_KEY: &str = "zoom";
+const STRING_KEYS_KEY: &str = "string_keys";
 
 /// Whether the window follows the system appearance or keeps one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub struct AppSettings {
     pub light_theme: String,
     pub dark_theme: String,
     pub zoom: Zoom,
+    /// A to H after a fret number move it to a string.
+    pub string_keys: bool,
 }
 
 impl Default for AppSettings {
@@ -53,6 +56,7 @@ impl Default for AppSettings {
             light_theme: DEFAULT_LIGHT_THEME.to_owned(),
             dark_theme: DEFAULT_DARK_THEME.to_owned(),
             zoom: Zoom::default(),
+            string_keys: false,
         }
     }
 }
@@ -69,6 +73,7 @@ impl AppSettings {
             light_theme: prefs.get(LIGHT_THEME_KEY).unwrap_or(defaults.light_theme),
             dark_theme: prefs.get(DARK_THEME_KEY).unwrap_or(defaults.dark_theme),
             zoom: prefs.get(ZOOM_KEY).map_or(defaults.zoom, Zoom::nearest),
+            string_keys: prefs.get(STRING_KEYS_KEY).unwrap_or(defaults.string_keys),
         }
     }
 
@@ -78,6 +83,7 @@ impl AppSettings {
         let _: Result<(), PrefsError> = prefs.set(LIGHT_THEME_KEY, &self.light_theme);
         let _: Result<(), PrefsError> = prefs.set(DARK_THEME_KEY, &self.dark_theme);
         let _: Result<(), PrefsError> = prefs.set(ZOOM_KEY, &self.zoom.percent());
+        let _: Result<(), PrefsError> = prefs.set(STRING_KEYS_KEY, &self.string_keys);
     }
 }
 
@@ -95,6 +101,7 @@ mod tests {
             light_theme: "Framer Light".into(),
             dark_theme: "Nord Dark".into(),
             zoom: Zoom::nearest(150),
+            string_keys: true,
         };
         settings.save(&mut prefs);
         assert_eq!(AppSettings::load(&prefs), settings);

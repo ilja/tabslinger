@@ -129,3 +129,22 @@ fn the_picker_renames_in_place_and_keeps_the_song_keys_to_itself() {
     settle(&mut rt);
     assert!(rt.state.popup.is_none());
 }
+
+#[test]
+fn a_typed_name_is_kept_when_the_picker_closes() {
+    let mut rt = runtime((1440.0, 900.0));
+    rt.click("track-block");
+    settle(&mut rt);
+    rt.click("track-rename-0");
+    settle(&mut rt);
+    for character in ["D", "u", "b"] {
+        rt.key(rune::KeyEvent::from(rune::Key::Text(character.into())));
+        rt.frame(FRAME);
+    }
+    // A press on the score, away from the picker.
+    rt.pointer_down(900.0, 500.0);
+    rt.pointer_up(900.0, 500.0);
+    settle(&mut rt);
+    assert!(rt.state.popup.is_none());
+    assert_eq!(rt.state.open.document().song().tracks[0].name, "Dub");
+}

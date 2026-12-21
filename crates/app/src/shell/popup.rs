@@ -12,6 +12,8 @@ pub enum Popup {
     Commands(CommandSearch),
     /// The key sheet.
     Keys,
+    /// The list of playability notes.
+    Warnings,
 }
 
 impl AppState {

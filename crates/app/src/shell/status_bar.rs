@@ -7,6 +7,7 @@ use tabslinger_ui::{ChromeColors, KeyCapColors, bar_button, frame_text, key_cap,
 
 use crate::app_state::AppState;
 use crate::shell::Popup;
+use crate::shell::playability::COUNT_KEY;
 
 const STATUS_HEIGHT: f32 = 30.0;
 const CHIP_PADDING: f32 = 14.0;
@@ -39,6 +40,8 @@ pub struct StatusBar<'a> {
     pub voices: bool,
     pub summary: String,
     pub error: Option<&'a str>,
+    /// "2 playability notes", when there are any.
+    pub playability: Option<String>,
     pub compact: bool,
 }
 
@@ -121,7 +124,25 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
                 .shrink_by(0.0),
         );
     }
+    if let Some(count) = bar.playability {
+        row = row.child(playability_button(count, bar.compact, kit, chrome));
+    }
     row.child(keys_button(kit, chrome))
+}
+
+/// Opens the list of playability notes. A compact bar shows only their number.
+fn playability_button(count: String, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
+    let shown = match compact {
+        true => format!("⚠ {}", count.split(' ').next().unwrap_or_default()),
+        false => count.clone(),
+    };
+    bar_button(COUNT_KEY, &count, kit)
+        .h_full()
+        .px(CHIP_PADDING)
+        .items_center()
+        .radius(0.0)
+        .on_press(|s: &mut AppState| s.show_popup(Popup::Warnings))
+        .child(frame_text(shown, 11.5, 600.0, chrome.accent_text))
 }
 
 fn keys_button(kit: &Kit, chrome: &ChromeColors) -> El {

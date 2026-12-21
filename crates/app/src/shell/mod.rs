@@ -6,7 +6,10 @@ mod command_palette;
 mod command_tests;
 mod commands;
 mod key_sheet;
+mod playability;
 mod popup;
+#[cfg(test)]
+mod settings_tests;
 mod status_bar;
 mod strip;
 #[cfg(test)]
@@ -28,6 +31,7 @@ pub use actions::{MenuState, menu_items};
 pub use command_palette::command_palette;
 pub use commands::StatusError;
 pub use key_sheet::key_sheet;
+pub use playability::{Playability, playability_list};
 pub use popup::Popup;
 pub use status_bar::{LensStatus, StatusBar, status_bar};
 pub use strip::{ScorePlace, Strip, StripData, strip};

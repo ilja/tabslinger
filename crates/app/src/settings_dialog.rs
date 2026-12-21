@@ -76,6 +76,7 @@ pub fn settings_dialog_view(state: &AppState, layer: &mut Vec<El>) {
             theme_select(state, ThemeSlot::Dark, &mut select_layer),
         ))
         .child(field(kit, "Custom theme", import_button(kit)))
+        .child(field(kit, "Typing", string_keys_switch(state, kit)))
         .child(field(kit, "Agents", agent_switch(state, kit)));
     let dialog = &state.settings_dialog;
     if let Some(notice) = &dialog.notice {
@@ -188,6 +189,19 @@ fn import_button(kit: &Kit) -> El {
         .variant(ButtonVariant::Outline)
         .on_press(|state: &mut AppState, tx: &mut Tx| import_theme_dialog(state, tx))
         .build(kit)
+}
+
+fn string_keys_switch(state: &AppState, kit: &Kit) -> El {
+    let switch = Switch::new(state.settings.string_keys)
+        .label("String keys (10F)")
+        .on_toggle(|state: &mut AppState| {
+            state.change_settings(|settings| settings.string_keys = !settings.string_keys);
+        })
+        .build(kit);
+    let explanation = text("After a fret, A S D F G H move it to string 1 to 6.")
+        .font(kit.ty.small)
+        .color(kit.c.text_muted);
+    col().gap(SPACE_8).child(switch).child(explanation)
 }
 
 fn agent_switch(state: &AppState, kit: &Kit) -> El {

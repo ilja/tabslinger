@@ -19,7 +19,7 @@ use crate::file_actions::FileState;
 use crate::lens::OpenLens;
 use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
-use crate::shell::{MenuState, Popup, ScorePlace, StatusError, StripData, menu_items};
+use crate::shell::{MenuState, Playability, Popup, ScorePlace, StatusError, StripData, menu_items};
 use crate::song_settings_dialog::SongDialogs;
 
 pub const APP_ID: &str = "dev.ilja.tabslinger";
@@ -57,6 +57,7 @@ pub struct AppState {
     menu_state: Option<MenuState>,
     pub popup: Option<Popup>,
     pub strip: StripData,
+    pub playability: Playability,
     /// How far the score is scrolled down, and where its systems are in the viewport.
     pub score_scroll: f32,
     pub score_place: Cell<Option<ScorePlace>>,
@@ -83,7 +84,10 @@ impl AppState {
         let appearance = AppAppearance::new(&settings, &themes);
         let mut strip = StripData::default();
         strip.follow(&open);
+        let mut playability = Playability::default();
+        playability.follow(&open);
         Self {
+            playability,
             strip,
             score_scroll: 0.0,
             score_place: Cell::new(None),
@@ -125,6 +129,8 @@ impl AppState {
         let mut state = Self::blank();
         state.allow_agent_edits = allow_agent_edits;
         state.settings = AppSettings::load(&prefs);
+        let string_keys = state.settings.string_keys;
+        state.open.session_mut().set_string_keys(string_keys);
         state.files.recent = RecentSongs::load(&prefs);
         state.prefs = prefs;
         if let Some(dir) = &themes_dir {
@@ -260,6 +266,8 @@ impl AppState {
     pub fn change_settings(&mut self, change: impl FnOnce(&mut AppSettings)) {
         change(&mut self.settings);
         self.settings.save(&mut self.prefs);
+        let string_keys = self.settings.string_keys;
+        self.open.session_mut().set_string_keys(string_keys);
         self.appearance = self.appearance.rebuilt(&self.settings, &self.themes);
         self.color_scheme_dirty = true;
         self.refresh_menu();
@@ -310,6 +318,7 @@ impl AppState {
             .set_selection(self.open.session().selected_beats().collect());
         self.score.set_flash(self.flash_bars.clone());
         self.strip.follow(&self.open);
+        self.playability.follow(&self.open);
         if self.menu_state != Some(self.menu_state()) {
             self.refresh_menu();
         }
