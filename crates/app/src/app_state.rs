@@ -19,6 +19,7 @@ use crate::file_actions::FileState;
 use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
 use crate::shell::StatusError;
+use crate::song_settings_dialog::SongDialogs;
 
 pub const APP_ID: &str = "dev.ilja.tabslinger";
 pub const ALLOW_AGENT_EDITS_KEY: &str = "allow_agent_edits";
@@ -41,6 +42,7 @@ pub struct AppState {
     pub settings_dialog: SettingsDialogState,
     /// The last editing key's error, shown in the status bar.
     pub status_error: Option<StatusError>,
+    pub song_dialogs: SongDialogs,
     /// The native chrome has not taken the theme choice yet.
     color_scheme_dirty: bool,
     pub(crate) prefs: Prefs,
@@ -74,6 +76,7 @@ impl AppState {
             themes_dir: None,
             settings_dialog: SettingsDialogState::default(),
             status_error: None,
+            song_dialogs: SongDialogs::default(),
             color_scheme_dirty: true,
             prefs: Prefs::memory(),
             files: FileState::default(),
@@ -118,6 +121,10 @@ impl AppState {
 
     /// Place the cursor or select beats as the pointer asked.
     pub fn point(&mut self, gesture: ScoreGesture) {
+        if gesture == ScoreGesture::TitleDoubleClick {
+            self.show_song_settings();
+            return;
+        }
         let session = self.open.session_mut();
         match gesture {
             ScoreGesture::Click(hit) => session.set_cursor(cursor_on(session, hit)),
@@ -125,6 +132,7 @@ impl AppState {
             ScoreGesture::Drag { anchor, focus } => {
                 session.select_range(cursor_on(session, anchor), cursor_on(session, focus));
             }
+            ScoreGesture::TitleDoubleClick => {}
         }
         self.refresh_score();
     }

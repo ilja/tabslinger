@@ -10,9 +10,9 @@ use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
 
 const SETTINGS_SHORTCUT: &str = "mod+,";
+const SONG_SETTINGS_SHORTCUT: &str = "mod+shift+,";
 
-/// Every custom item: Settings in the app menu, the file commands under File, the zoom
-/// and appearance choices under View and the agent switch under Edit. `recent` are the files to offer under
+/// Every custom item, menu by menu. `recent` are the files to offer under
 /// Open Recent.
 pub fn app_menu_items(
     allow_agent_edits: bool,
@@ -21,10 +21,28 @@ pub fn app_menu_items(
 ) -> Vec<MenuItem<AppState>> {
     let mut items = vec![settings_item()];
     items.extend(file_items(recent));
+    items.extend(song_items());
     items.push(appearance_menu(theme));
     items.extend(crate::shell::zoom_menu_items());
     items.push(agent_edits_item(allow_agent_edits));
     items
+}
+
+fn song_items() -> [MenuItem<AppState>; 2] {
+    let shortcut: Shortcut = SONG_SETTINGS_SHORTCUT.parse().expect("a valid shortcut");
+    [
+        MenuItem::new("Song Settings…", |state: &mut AppState, _| {
+            state.show_song_settings();
+        })
+        .id("song-settings")
+        .menu("Song")
+        .key_equivalent(shortcut),
+        MenuItem::new("Bar Settings…", |state: &mut AppState, _| {
+            state.show_bar_settings();
+        })
+        .id("bar-settings")
+        .menu("Song"),
+    ]
 }
 
 fn file_items(recent: &[PathBuf]) -> [MenuItem<AppState>; 6] {

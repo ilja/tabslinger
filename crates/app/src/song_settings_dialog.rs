@@ -1,0 +1,226 @@
+//! The Song Settings and Bar Settings dialogs: what they hold, and applying it on OK.
+
+#[cfg(test)]
+mod tests;
+mod view;
+
+pub use view::song_dialog_view;
+
+use rune::TextEdit;
+use rune_kit::SelectState;
+use tabslinger_core::{
+    Author, BarDraft, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key, MeterDraft,
+    SongDraft, TimeSignature, TuningDraft, TuningPreset, pitch_name, unfit_message,
+};
+
+use crate::app_state::AppState;
+
+/// The dialogs about the song: at most one form, and the report after a retune.
+#[derive(Debug, Default)]
+pub struct SongDialogs {
+    form: Form,
+    /// Notes a retune could not keep, in words.
+    report: Option<String>,
+}
+
+impl SongDialogs {
+    /// True while the song keys belong to a dialog.
+    pub fn is_open(&self) -> bool {
+        self.form.opened.is_some() || self.report.is_some()
+    }
+}
+
+/// The values the dialog opened with; OK sends what differs from them.
+#[derive(Debug)]
+enum Opened {
+    Song(Box<SongDraft>),
+    Bar { draft: BarDraft, bar: u32 },
+}
+
+/// The entries of the open dialog. Bar Settings uses the bar values and the section.
+#[derive(Debug, Default)]
+struct Form {
+    opened: Option<(DocumentId, Opened)>,
+    title: TextEdit,
+    subtitle: TextEdit,
+    artist: TextEdit,
+    tempo: TextEdit,
+    key: Option<Key>,
+    /// None while the time signature is typed.
+    meter: Option<TimeSignature>,
+    numerator: TextEdit,
+    denominator: TextEdit,
+    section: TextEdit,
+    track_name: TextEdit,
+    instrument: TextEdit,
+    /// None while the tuning is typed.
+    preset: Option<&'static TuningPreset>,
+    /// Note names, string 6 first.
+    strings: [TextEdit; 6],
+    capo: TextEdit,
+    keep: KeepOnRetune,
+    key_picker: SelectState,
+    meter_picker: SelectState,
+    tuning_picker: SelectState,
+    error: Option<String>,
+}
+
+impl Form {
+    fn set_bar_values(&mut self, values: &BarValues) {
+        self.tempo = TextEdit::new(&values.tempo);
+        self.key = Some(values.key);
+        let MeterDraft::Listed(sig) = values.meter else {
+            return;
+        };
+        self.set_meter_terms(sig);
+        self.meter = view::is_common_meter(sig).then_some(sig);
+    }
+
+    /// Fill the typed fields, so that "Other…" starts from the listed time signature.
+    fn set_meter_terms(&mut self, sig: TimeSignature) {
+        self.numerator = TextEdit::new(sig.numerator.to_string());
+        self.denominator = TextEdit::new(sig.denominator.to_string());
+    }
+
+    fn set_strings(&mut self, open_midi: [u8; 6]) {
+        for (field, &midi) in self.strings.iter_mut().zip(open_midi.iter().rev()) {
+            *field = TextEdit::new(pitch_name(midi));
+        }
+    }
+
+    fn bar_values(&self) -> BarValues {
+        BarValues {
+            tempo: self.tempo.text.clone(),
+            key: self.key.expect("an open form has a key"),
+            meter: self.meter.map_or_else(
+                || MeterDraft::Typed {
+                    numerator: self.numerator.text.clone(),
+                    denominator: self.denominator.text.clone(),
+                },
+                MeterDraft::Listed,
+            ),
+        }
+    }
+
+    fn tuning_draft(&self) -> TuningDraft {
+        self.preset.map_or_else(
+            || TuningDraft::Typed(self.strings.each_ref().map(|field| field.text.clone())),
+            |preset| TuningDraft::Preset(preset.tuning),
+        )
+    }
+
+    fn song_draft(&self) -> SongDraft {
+        SongDraft {
+            title: self.title.text.clone(),
+            subtitle: self.subtitle.text.clone(),
+            artist: self.artist.text.clone(),
+            opening: self.bar_values(),
+            track_name: self.track_name.text.clone(),
+            instrument: self.instrument.text.clone(),
+            tuning: self.tuning_draft(),
+            capo: self.capo.text.clone(),
+            keep: self.keep,
+        }
+    }
+
+    fn bar_draft(&self) -> BarDraft {
+        BarDraft {
+            values: self.bar_values(),
+            section: self.section.text.clone(),
+        }
+    }
+
+    /// The commands for what the user changed, with the undo step's label.
+    fn commands(&self) -> Result<(&'static str, Vec<Command>), InvalidEntry> {
+        match &self.opened {
+            Some((_, Opened::Song(before))) => {
+                Ok(("Song settings", self.song_draft().commands(before)?))
+            }
+            Some((_, Opened::Bar { draft, bar })) => {
+                Ok(("Bar settings", self.bar_draft().commands(draft, *bar)?))
+            }
+            None => Ok(("", Vec::new())),
+        }
+    }
+}
+
+impl AppState {
+    /// Open Song Settings, unless another dialog has the window.
+    pub fn show_song_settings(&mut self) {
+        if self.dialog_open() {
+            return;
+        }
+        let draft = SongDraft::of(self.open.document().song());
+        let track = &self.open.document().song().tracks[0];
+        let mut form = Form {
+            title: TextEdit::new(&draft.title),
+            subtitle: TextEdit::new(&draft.subtitle),
+            artist: TextEdit::new(&draft.artist),
+            track_name: TextEdit::new(&draft.track_name),
+            instrument: TextEdit::new(&draft.instrument),
+            capo: TextEdit::new(&draft.capo),
+            preset: track.tuning.preset(),
+            ..Form::default()
+        };
+        form.set_bar_values(&draft.opening);
+        form.set_strings(track.tuning.open_midi);
+        form.opened = Some((self.open.id(), Opened::Song(Box::new(draft))));
+        self.song_dialogs.form = form;
+    }
+
+    /// Open Bar Settings for the cursor's bar.
+    pub fn show_bar_settings(&mut self) {
+        if self.dialog_open() {
+            return;
+        }
+        let index = self.open.session().cursor().bar;
+        let draft = BarDraft::of(self.open.document().song(), index);
+        let bar = u32::try_from(index).expect("bar index fits u32") + 1;
+        let mut form = Form {
+            section: TextEdit::new(&draft.section),
+            ..Form::default()
+        };
+        form.set_bar_values(&draft.values);
+        form.opened = Some((self.open.id(), Opened::Bar { draft, bar }));
+        self.song_dialogs.form = form;
+    }
+
+    fn dialog_open(&self) -> bool {
+        self.song_dialogs.is_open() || self.settings_dialog.open || self.files.blocks_keys()
+    }
+
+    fn close_song_dialog(&mut self) {
+        self.song_dialogs.form = Form::default();
+    }
+
+    /// Apply the changed entries as one undo step; the dialog stays open with a message when
+    /// they cannot be applied.
+    fn accept_song_dialog(&mut self) {
+        match self.apply_song_dialog() {
+            Ok(()) => self.close_song_dialog(),
+            Err(message) => self.song_dialogs.form.error = Some(message),
+        }
+    }
+
+    fn apply_song_dialog(&mut self) -> Result<(), String> {
+        let form = &self.song_dialogs.form;
+        let Some((document, _)) = &form.opened else {
+            return Ok(());
+        };
+        let (label, commands) = form.commands().map_err(|error| error.to_string())?;
+        if commands.is_empty() {
+            return Ok(());
+        }
+        if *document != self.open.id() {
+            return Err("Another song is open now. Cancel and open the settings again.".into());
+        }
+        let outcome = self
+            .open
+            .session_mut()
+            .edit_document(|document| document.apply_all(Author::User, label, &commands))
+            .map_err(|step| step.error.to_string())?;
+        self.song_dialogs.report = unfit_message(&outcome.unfit);
+        self.refresh_score();
+        Ok(())
+    }
+}

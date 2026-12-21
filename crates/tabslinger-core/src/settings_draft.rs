@@ -1,0 +1,419 @@
+//! The typed values of the Song Settings and Bar Settings dialogs, and the commands that a
+//! change to them needs.
+
+use std::collections::BTreeSet;
+
+use crate::{
+    Command, KeepOnRetune, Key, MAX_CAPO, MAX_TEMPO, MIN_TEMPO, NotePosition, SetKey, SetSection,
+    SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song, TimeSignature, Tuning,
+    parse_pitch_name,
+};
+
+/// An entry that is not a value; the text says what to type.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum InvalidEntry {
+    #[error("Tempo is a number from 20 to 400.")]
+    Tempo,
+    #[error("A time signature has a top of 1 to 64 and a bottom of 1, 2, 4, 8, 16, 32 or 64.")]
+    TimeSignature,
+    #[error("String {string} needs a note name such as E2.")]
+    Note { string: usize },
+    #[error("Capo is a fret from 0 to 12.")]
+    Capo,
+}
+
+/// A time signature picked from a list, or typed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MeterDraft {
+    Listed(TimeSignature),
+    Typed {
+        numerator: String,
+        denominator: String,
+    },
+}
+
+impl MeterDraft {
+    pub fn parse(&self) -> Result<TimeSignature, InvalidEntry> {
+        match self {
+            Self::Listed(sig) => Ok(*sig),
+            Self::Typed {
+                numerator,
+                denominator,
+            } => numerator
+                .trim()
+                .parse()
+                .ok()
+                .zip(denominator.trim().parse().ok())
+                .and_then(|(top, bottom)| TimeSignature::new(top, bottom))
+                .ok_or(InvalidEntry::TimeSignature),
+        }
+    }
+}
+
+/// A preset tuning, or six typed note names, string 6 (the lowest) first.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TuningDraft {
+    Preset(Tuning),
+    Typed([String; 6]),
+}
+
+impl TuningDraft {
+    pub fn parse(&self) -> Result<Tuning, InvalidEntry> {
+        let names = match self {
+            Self::Preset(tuning) => return Ok(*tuning),
+            Self::Typed(names) => names,
+        };
+        let mut open_midi = [0; 6];
+        for (index, name) in names.iter().enumerate() {
+            let string = 6 - index;
+            open_midi[string - 1] = note_midi(name).ok_or(InvalidEntry::Note { string })?;
+        }
+        Ok(Tuning { open_midi })
+    }
+}
+
+/// The MIDI pitch of a typed note name; the letter may be lower case.
+pub fn note_midi(text: &str) -> Option<u8> {
+    let mut chars = text.trim().chars();
+    let letter = chars.next()?.to_ascii_uppercase();
+    parse_pitch_name(&format!("{letter}{}", chars.as_str()))
+}
+
+/// The tempo, key and time signature of one bar.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BarValues {
+    pub tempo: String,
+    pub key: Key,
+    pub meter: MeterDraft,
+}
+
+impl BarValues {
+    /// The values of bar `index`, from 0.
+    pub fn of(song: &Song, index: usize) -> Self {
+        let bar = &song.bars[index];
+        Self {
+            tempo: bar.tempo_bpm.to_string(),
+            key: bar.key,
+            meter: MeterDraft::Listed(bar.meter),
+        }
+    }
+
+    /// Commands for the values that differ from `before`, from bar `bar`, numbered from 1.
+    fn commands(&self, before: &Self, bar: u32) -> Result<Vec<Command>, InvalidEntry> {
+        let bpm = parse_tempo(&self.tempo)?;
+        let sig = self.meter.parse()?;
+        let mut commands = Vec::new();
+        if bpm != parse_tempo(&before.tempo)? {
+            commands.push(Command::SetTempo(SetTempo { bar, bpm }));
+        }
+        if self.key != before.key {
+            commands.push(Command::SetKey(SetKey { bar, key: self.key }));
+        }
+        if sig != before.meter.parse()? {
+            commands.push(Command::SetTimeSignature(SetTimeSignature { bar, sig }));
+        }
+        Ok(commands)
+    }
+}
+
+/// What the Song Settings dialog holds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SongDraft {
+    pub title: String,
+    pub subtitle: String,
+    pub artist: String,
+    /// Bar 1's values.
+    pub opening: BarValues,
+    pub track_name: String,
+    pub instrument: String,
+    pub tuning: TuningDraft,
+    pub capo: String,
+    pub keep: KeepOnRetune,
+}
+
+impl SongDraft {
+    /// The settings of the song and its first track.
+    pub fn of(song: &Song) -> Self {
+        let track = &song.tracks[0];
+        Self {
+            title: song.title.clone(),
+            subtitle: song.subtitle.clone(),
+            artist: song.artist.clone(),
+            opening: BarValues::of(song, 0),
+            track_name: track.name.clone(),
+            instrument: track.instrument.clone(),
+            tuning: TuningDraft::Preset(track.tuning),
+            capo: track.capo.to_string(),
+            keep: KeepOnRetune::default(),
+        }
+    }
+
+    /// True when OK would retune a track of `song` that has notes, so the user chooses what
+    /// the notes keep.
+    pub fn asks_what_to_keep(&self, before: &Self, song: &Song) -> bool {
+        let has_notes = song.tracks[0]
+            .bars
+            .iter()
+            .flat_map(|bar| &bar.voices)
+            .flat_map(|voice| &voice.beats)
+            .any(|beat| beat.content.notes().next().is_some());
+        has_notes && self.retunes(before)
+    }
+
+    /// True when the tuning or the capo differs from `before`.
+    fn retunes(&self, before: &Self) -> bool {
+        let tuning = changed(self.tuning.parse(), before.tuning.parse());
+        let capo = changed(parse_capo(&self.capo), parse_capo(&before.capo));
+        matches!(tuning, Ok(Some(_))) || matches!(capo, Ok(Some(_)))
+    }
+
+    /// One command per changed setting; settings left as in `before` make none.
+    pub fn commands(&self, before: &Self) -> Result<Vec<Command>, InvalidEntry> {
+        let mut commands = Vec::new();
+        let info = SetSongInfo {
+            title: new_text(&self.title, &before.title),
+            subtitle: new_text(&self.subtitle, &before.subtitle),
+            artist: new_text(&self.artist, &before.artist),
+        };
+        if info != SetSongInfo::default() {
+            commands.push(Command::SetSongInfo(info));
+        }
+        commands.extend(self.opening.commands(&before.opening, 1)?);
+        commands.extend(self.track_command(before)?);
+        Ok(commands)
+    }
+
+    fn track_command(&self, before: &Self) -> Result<Option<Command>, InvalidEntry> {
+        let track = SetTrack {
+            track: 1,
+            name: new_text(&self.track_name, &before.track_name),
+            instrument: new_text(&self.instrument, &before.instrument),
+            tuning: changed(self.tuning.parse(), before.tuning.parse())?,
+            capo: changed(parse_capo(&self.capo), parse_capo(&before.capo))?,
+            keep: self.keep,
+        };
+        let unchanged = track.name.is_none()
+            && track.instrument.is_none()
+            && track.tuning.is_none()
+            && track.capo.is_none();
+        Ok((!unchanged).then_some(Command::SetTrack(track)))
+    }
+}
+
+/// What the Bar Settings dialog holds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BarDraft {
+    pub values: BarValues,
+    pub section: String,
+}
+
+impl BarDraft {
+    /// The settings of bar `index`, from 0.
+    pub fn of(song: &Song, index: usize) -> Self {
+        Self {
+            values: BarValues::of(song, index),
+            section: song.bars[index].section.clone().unwrap_or_default(),
+        }
+    }
+
+    /// Commands for the changed settings of bar `bar`, numbered from 1.
+    pub fn commands(&self, before: &Self, bar: u32) -> Result<Vec<Command>, InvalidEntry> {
+        let mut commands = self.values.commands(&before.values, bar)?;
+        if self.section.trim() != before.section.trim() {
+            let name = self.section.trim();
+            commands.push(Command::SetSection(SetSection {
+                bar,
+                name: (!name.is_empty()).then(|| name.to_string()),
+            }));
+        }
+        Ok(commands)
+    }
+}
+
+/// What to tell the user about notes a retune could not keep at their pitch.
+pub fn unfit_message(unfit: &[NotePosition]) -> Option<String> {
+    if unfit.is_empty() {
+        return None;
+    }
+    let bars: BTreeSet<u32> = unfit.iter().map(|note| note.beat.bar).collect();
+    let listed: Vec<String> = bars.iter().map(u32::to_string).collect();
+    let listed = listed.join(", ");
+    let bar_word = if bars.len() == 1 { "bar" } else { "bars" };
+    Some(match unfit.len() {
+        1 => format!("1 note in {bar_word} {listed} did not fit the new tuning and kept its fret."),
+        count => format!(
+            "{count} notes in {bar_word} {listed} did not fit the new tuning and kept their frets."
+        ),
+    })
+}
+
+/// The new text, when it differs.
+fn new_text(now: &str, before: &str) -> Option<String> {
+    (now != before).then(|| now.to_string())
+}
+
+/// The new value, when it differs.
+fn changed<T: PartialEq>(
+    now: Result<T, InvalidEntry>,
+    before: Result<T, InvalidEntry>,
+) -> Result<Option<T>, InvalidEntry> {
+    let now = now?;
+    Ok((now != before?).then_some(now))
+}
+
+fn parse_tempo(text: &str) -> Result<u16, InvalidEntry> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|bpm| (MIN_TEMPO..=MAX_TEMPO).contains(bpm))
+        .ok_or(InvalidEntry::Tempo)
+}
+
+fn parse_capo(text: &str) -> Result<u8, InvalidEntry> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|&capo| capo <= MAX_CAPO)
+        .ok_or(InvalidEntry::Capo)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BeatPosition, Fraction, Mode, new_document_song, sample_song, tuning_preset};
+
+    fn typed_strings(names: [&str; 6]) -> TuningDraft {
+        TuningDraft::Typed(names.map(String::from))
+    }
+
+    #[test]
+    fn an_untouched_draft_needs_no_command() {
+        let before = SongDraft::of(&sample_song());
+        assert_eq!(before.commands(&before), Ok(Vec::new()));
+        let bar = BarDraft::of(&sample_song(), 2);
+        assert_eq!(bar.commands(&bar, 3), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn retyping_the_same_values_needs_no_command() {
+        let before = SongDraft::of(&sample_song());
+        let mut draft = before.clone();
+        draft.opening.tempo = " 096".into();
+        draft.opening.meter = MeterDraft::Typed {
+            numerator: "4".into(),
+            denominator: "4".into(),
+        };
+        draft.tuning = typed_strings(["e2", "A2", "D3", "G3", "B3", "E4"]);
+        draft.capo = "00".into();
+        draft.keep = KeepOnRetune::Pitches;
+        assert_eq!(draft.commands(&before), Ok(Vec::new()));
+        assert!(!draft.asks_what_to_keep(&before, &sample_song()));
+    }
+
+    #[test]
+    fn each_changed_setting_makes_its_command_with_only_the_changed_fields() {
+        let before = SongDraft::of(&sample_song());
+        let mut draft = before.clone();
+        let key = Key::new(-1, Mode::Minor).unwrap();
+        draft.artist = "Me".into();
+        draft.opening.tempo = "140".into();
+        draft.opening.key = key;
+        draft.opening.meter = MeterDraft::Listed(TimeSignature::new(7, 8).unwrap());
+        draft.tuning = typed_strings(["D2", "A2", "D3", "G3", "B3", "E4"]);
+        draft.keep = KeepOnRetune::Pitches;
+        assert!(draft.asks_what_to_keep(&before, &sample_song()));
+        assert!(!draft.asks_what_to_keep(&before, &new_document_song()));
+        assert_eq!(
+            draft.commands(&before).unwrap(),
+            [
+                Command::SetSongInfo(SetSongInfo {
+                    artist: Some("Me".into()),
+                    ..SetSongInfo::default()
+                }),
+                Command::SetTempo(SetTempo { bar: 1, bpm: 140 }),
+                Command::SetKey(SetKey { bar: 1, key }),
+                Command::SetTimeSignature(SetTimeSignature {
+                    bar: 1,
+                    sig: TimeSignature::new(7, 8).unwrap(),
+                }),
+                Command::SetTrack(SetTrack {
+                    track: 1,
+                    name: None,
+                    instrument: None,
+                    tuning: tuning_preset("drop_d"),
+                    capo: None,
+                    keep: KeepOnRetune::Pitches,
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bar_draft_addresses_its_bar_and_an_empty_name_removes_the_section() {
+        let mut song = sample_song();
+        song.bars[2].section = Some("Verse".into());
+        let before = BarDraft::of(&song, 2);
+        let mut draft = before.clone();
+        draft.values.tempo = "80".into();
+        draft.section = "  ".into();
+        assert_eq!(
+            draft.commands(&before, 3).unwrap(),
+            [
+                Command::SetTempo(SetTempo { bar: 3, bpm: 80 }),
+                Command::SetSection(SetSection { bar: 3, name: None }),
+            ]
+        );
+    }
+
+    #[test]
+    fn entries_that_are_no_value_are_refused() {
+        let before = SongDraft::of(&sample_song());
+        let refused = |change: fn(&mut SongDraft)| {
+            let mut draft = before.clone();
+            change(&mut draft);
+            draft.commands(&before).unwrap_err()
+        };
+        assert_eq!(
+            refused(|d| d.opening.tempo = "19".into()),
+            InvalidEntry::Tempo
+        );
+        assert_eq!(
+            refused(|d| d.opening.tempo = "401".into()),
+            InvalidEntry::Tempo
+        );
+        assert_eq!(refused(|d| d.capo = "13".into()), InvalidEntry::Capo);
+        assert_eq!(
+            refused(|d| d.opening.meter = MeterDraft::Typed {
+                numerator: "4".into(),
+                denominator: "3".into(),
+            }),
+            InvalidEntry::TimeSignature
+        );
+        assert_eq!(
+            refused(|d| d.tuning = typed_strings(["E2", "H2", "D3", "G3", "B3", "E4"])),
+            InvalidEntry::Note { string: 5 }
+        );
+    }
+
+    #[test]
+    fn unfit_notes_are_counted_with_their_bars() {
+        let note = |bar, string| NotePosition {
+            beat: BeatPosition {
+                track: 1,
+                bar,
+                voice: 1,
+                pos: Fraction::ZERO,
+            },
+            string,
+        };
+        assert_eq!(unfit_message(&[]), None);
+        assert_eq!(
+            unfit_message(&[note(2, 1)]).unwrap(),
+            "1 note in bar 2 did not fit the new tuning and kept its fret."
+        );
+        assert_eq!(
+            unfit_message(&[note(2, 1), note(2, 2), note(5, 1)]).unwrap(),
+            "3 notes in bars 2, 5 did not fit the new tuning and kept their frets."
+        );
+    }
+}

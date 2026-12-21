@@ -44,6 +44,14 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     ("unsaved", unsaved_sample),
+    ("song-settings", |s| {
+        dark_sample(s);
+        s.show_song_settings();
+    }),
+    ("bar-settings", |s| {
+        dark_sample(s);
+        s.show_bar_settings();
+    }),
 ];
 
 /// The sample with one edit and a request for a new song.

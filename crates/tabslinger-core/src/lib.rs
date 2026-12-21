@@ -18,6 +18,7 @@ mod position;
 mod read_model;
 mod readout;
 mod sample_song;
+mod settings_draft;
 mod song;
 mod time_signature;
 mod tuning;
@@ -54,6 +55,9 @@ pub use read_model::{
 };
 pub use readout::{CursorReadout, cursor_readout, song_summary};
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
+pub use settings_draft::{
+    BarDraft, BarValues, InvalidEntry, MeterDraft, SongDraft, TuningDraft, note_midi, unfit_message,
+};
 pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,
     MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,

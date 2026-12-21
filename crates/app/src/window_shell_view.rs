@@ -11,6 +11,7 @@ use crate::shell::{
     PALETTE_WIDTH, StatusBar, ToolBar, TopBar, is_compact, status_bar, technique_palette, tool_bar,
     top_bar,
 };
+use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
 
 pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -59,6 +60,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(status_bar(status, kit, chrome));
     let mut layer = Vec::new();
     settings_dialog_view(state, &mut layer);
+    song_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);
     rune_kit::root(body, layer)
 }

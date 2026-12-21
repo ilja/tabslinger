@@ -18,6 +18,8 @@ pub enum ScoreGesture {
         anchor: SystemHit,
         focus: SystemHit,
     },
+    /// A double click on the title block.
+    TitleDoubleClick,
 }
 
 /// Listen for gestures on the row of the system that starts at `first_bar`. Positions are

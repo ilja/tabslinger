@@ -16,6 +16,7 @@ mod score_scenes;
 mod selection_tests;
 mod settings_dialog;
 mod shell;
+mod song_settings_dialog;
 #[cfg(test)]
 mod test_dir;
 mod theme_import;

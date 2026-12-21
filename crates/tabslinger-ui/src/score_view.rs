@@ -116,7 +116,8 @@ pub fn score_view<S: 'static>(
     let p = points_per_space(frame.width, doc.paper_width) * frame.zoom;
     let scale = cx.env().scale;
     let paper = light.c.white;
-    let header = title_block(doc, &light, p, scale);
+    let header = title_block(doc, &light, p, scale)
+        .on_double_press(move |s: &mut S| on_gesture(s, ScoreGesture::TitleDoubleClick));
     let rows = col()
         .key("score-systems")
         .w_full()
