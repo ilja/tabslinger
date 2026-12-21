@@ -1,6 +1,6 @@
 //! Clef room, key signatures and time signatures, at a system's left edge and at a change.
 
-use tabslinger_core::{Accidental, Address, Key, Letter, MasterBar, TimeSignature};
+use tabslinger_core::{Accidental, Key, Letter, MasterBar, TimeSignature};
 
 use crate::bravura;
 use crate::draw_item::{DrawItem, Point};
@@ -153,12 +153,7 @@ pub(crate) fn meter_prefix(meter: TimeSignature) -> f64 {
 }
 
 /// The two meter rows, each run centred in the wider one's box.
-pub(crate) fn meter_digits(
-    top: f64,
-    box_x: f64,
-    meter: TimeSignature,
-    address: Option<Address>,
-) -> Vec<DrawItem> {
+pub(crate) fn meter_digits(top: f64, box_x: f64, meter: TimeSignature) -> Vec<DrawItem> {
     let box_width = meter_width(meter);
     let mut items = Vec::new();
     push_run(
@@ -167,7 +162,6 @@ pub(crate) fn meter_digits(
         box_x,
         top + 1.0,
         box_width,
-        address,
     );
     push_run(
         &mut items,
@@ -175,19 +169,11 @@ pub(crate) fn meter_digits(
         box_x,
         top + 3.0,
         box_width,
-        address,
     );
     items
 }
 
-fn push_run(
-    items: &mut Vec<DrawItem>,
-    digits: Vec<u8>,
-    box_x: f64,
-    y: f64,
-    box_width: f64,
-    address: Option<Address>,
-) {
+fn push_run(items: &mut Vec<DrawItem>, digits: Vec<u8>, box_x: f64, y: f64, box_width: f64) {
     let run_width: f64 = digits.iter().copied().map(advance).sum();
     let mut x = box_x + (box_width - run_width) / 2.0;
     for digit in digits {
@@ -195,7 +181,7 @@ fn push_run(
             origin: Point { x, y },
             codepoint: bravura::time_signature_digit(digit),
             em: bravura::EM,
-            address,
+            address: None,
         });
         x += advance(digit);
     }
@@ -310,14 +296,7 @@ mod tests {
 
     #[test]
     fn meter_rows_centre_each_run_in_the_wider_box() {
-        let address = Address {
-            track: 0,
-            bar: 0,
-            voice: 0,
-            beat: 0,
-            string: None,
-        };
-        let items = meter_digits(5.75, 10.0, meter(12, 8), Some(address));
+        let items = meter_digits(5.75, 10.0, meter(12, 8));
         let expected = [(10.0, 6.75), (11.336, 6.75), (10.688, 8.75)];
         assert_eq!(items.len(), expected.len());
         for (item, (x, y)) in items.iter().zip(expected) {
@@ -325,7 +304,7 @@ mod tests {
                 origin,
                 codepoint,
                 em,
-                address: item_address,
+                ..
             } = item
             else {
                 panic!("expected a meter digit");
@@ -333,7 +312,6 @@ mod tests {
             assert_close(origin.x, x);
             assert_close(origin.y, y);
             assert_eq!(*em, bravura::EM);
-            assert_eq!(*item_address, Some(address));
             assert!(('\u{E080}'..='\u{E089}').contains(codepoint));
         }
     }

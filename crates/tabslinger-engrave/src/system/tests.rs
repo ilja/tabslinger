@@ -355,7 +355,7 @@ fn clefs_key_and_meter_are_the_notation_prefix() {
                 },
                 codepoint: '\u{E084}',
                 em: 4.0,
-                address: Some(addr(0, 0, None)),
+                address: None,
             }
         );
     }
@@ -800,7 +800,7 @@ fn notation_layers_paint_in_order_with_whole_beat_and_string_addresses() {
     let low_dot = glyph_pos('\u{E1E7}', Some(addr(0, 1, Some(6))));
     let sharp_head = glyph_pos('\u{E0A4}', Some(addr(0, 2, Some(3))));
     let sharp_sign = glyph_pos('\u{E262}', Some(addr(0, 2, Some(3))));
-    let meter = glyph_pos('\u{E084}', Some(addr(0, 0, None)));
+    let meter = glyph_pos('\u{E084}', None);
 
     assert!(meter < rest_glyph);
     assert!(rest_glyph < rest_dot);

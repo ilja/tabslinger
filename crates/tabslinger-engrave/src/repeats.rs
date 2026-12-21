@@ -93,7 +93,7 @@ impl Sign {
             origin: Point { x: left, y },
             codepoint: DOT,
             em: crate::bravura::EM,
-            address,
+            address: None,
         };
         self.staff_dots.extend([T + 1.5, T + 2.5].map(dot));
         self.tab_dots

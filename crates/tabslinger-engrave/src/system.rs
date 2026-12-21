@@ -351,7 +351,7 @@ fn emit_bar<'a>(
 
     let spacing = &input.spacings[bar_index];
     let bar_left = place.cursor;
-    let inline = emit_bar_prefix(input, bar_index, opens, place, layers, first_beat);
+    let inline = emit_bar_prefix(input, bar_index, opens, place, layers);
     place.cursor += inline + spacing.prefix + spacing.repeat_start;
     // At the system's start the bar begins after its clef, key and meter.
     let span_left = if opens { place.cursor } else { bar_left };
@@ -519,7 +519,6 @@ fn emit_bar_prefix(
     opens: bool,
     place: &Placement<'_>,
     layers: &mut Layers,
-    first_beat: Option<Address>,
 ) -> f64 {
     let master = &input.masters[bar_index];
     let before = prefix::key_before(input.masters, bar_index);
@@ -542,7 +541,7 @@ fn emit_bar_prefix(
         };
         layers
             .meter
-            .extend(prefix::meter_digits(T, box_x, master.meter, first_beat));
+            .extend(prefix::meter_digits(T, box_x, master.meter));
     }
     inline
 }

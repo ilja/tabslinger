@@ -1,8 +1,8 @@
 //! Bars that several voices share.
 
 use tabslinger_core::{
-    Address, Bar, Beat, BeatContent, Duration, Fret, Note, Song, Voice, new_document_song,
-    sample_song,
+    Address, Bar, Beat, BeatContent, Duration, Fret, Note, PlayCount, Song, Voice,
+    new_document_song, sample_song,
 };
 use tabslinger_engrave::{
     DrawItem, LayoutOptions, LineRole, Point, ScoreLayout, TextRole, dump_layout, hit_test_system,
@@ -203,6 +203,30 @@ fn a_voice_without_beats_takes_its_first_one_at_the_start() {
         string: Some(1),
     };
     assert!(layout.locate_cursor(cursor).is_some());
+}
+
+#[test]
+fn signs_that_every_voice_shares_belong_to_no_voice() {
+    let mut song = song(vec![vec![beat(1, &[(1, 5)])], vec![beat(1, &[(6, 3)])]]);
+    song.bars[0].repeat_start = true;
+    song.bars[0].repeat_end = PlayCount::new(2);
+    let layout = layout_score(&song, LayoutOptions::default());
+    // Meter digits and repeat dots.
+    let voices: Vec<Option<usize>> = layout.systems[0]
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                DrawItem::Glyph {
+                    codepoint: '\u{E080}'..='\u{E089}' | '\u{E044}',
+                    ..
+                }
+            )
+        })
+        .map(DrawItem::voice)
+        .collect();
+    assert_eq!(voices, [None; 10]);
 }
 
 /// The mockup's music: the sample with a half and a quarter note in voice 2 of bar 5.

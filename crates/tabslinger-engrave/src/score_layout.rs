@@ -543,11 +543,7 @@ mod tests {
         assert_eq!(rests, 0);
         assert_eq!(key_sharps, 2);
         assert_eq!(meter_digits.len(), 2);
-        assert!(
-            meter_digits
-                .iter()
-                .all(|address| *address == Some(sample_address(0, 0, None)))
-        );
+        assert!(meter_digits.iter().all(Option::is_none));
         assert_eq!(
             sharp_addresses,
             vec![

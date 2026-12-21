@@ -237,24 +237,43 @@ impl Engraver {
 
 #[cfg(test)]
 mod tests {
-    use tabslinger_core::{BeatContent, Fret, Song, long_sample_song};
+    use tabslinger_core::{BeatContent, Fret, Song, Voice, long_sample_song};
 
     use super::*;
     use crate::layout_score;
 
-    /// Lay out `after` from the engraver that laid out `before`.
-    fn again(before: &Song, after: &Song) -> (ScoreLayout, ScoreLayout) {
+    /// Lay out `track` of `after` from the engraver that laid out track 0 of `before`, and
+    /// with a new one.
+    fn again(before: &Song, after: &Song, track: usize) -> (ScoreLayout, ScoreLayout) {
         let mut engraver = Engraver::default();
         let options = LayoutOptions::default();
         let first = engraver.engrave(before, 0, options, Vec::new());
-        let second = engraver.engrave(after, 0, options, first.systems);
-        (second, layout_score(after, options))
+        let second = engraver.engrave(after, track, options, first.systems);
+        let new = Engraver::default().engrave(after, track, options, Vec::new());
+        (second, new)
+    }
+
+    /// Slur the last beat of the first system into the first beat of the second one.
+    fn slur_over_the_first_break(song: &mut Song) {
+        let next = layout_score(song, LayoutOptions::default()).systems[0]
+            .bars
+            .end;
+        let bars = &mut song.tracks[0].bars;
+        let mut slurred = bars[next].voices[0].beats[0].clone();
+        if let BeatContent::Notes { first, .. } = &mut slurred.content {
+            first.fret = Fret::Number(2);
+            first.marks.legato = true;
+        }
+        *bars[next - 1].voices[0]
+            .beats
+            .last_mut()
+            .expect("a beat before the break") = slurred;
     }
 
     #[test]
     fn laying_out_again_after_an_edit_gives_what_a_new_layout_gives() {
         type Edit = fn(&mut Song);
-        let edits: [Edit; 5] = [
+        let edits: [Edit; 8] = [
             |song| {
                 let beat = &mut song.tracks[0].bars[9].voices[0].beats[0];
                 if let BeatContent::Notes { first, .. } = &mut beat.content {
@@ -274,18 +293,25 @@ mod tests {
                 song.bars.push(song.bars[39].clone());
             },
             |song| song.bars[7].section = Some("Bridge".into()),
+            |song| song.tracks[0].capo = 2,
+            |song| {
+                song.voices_enabled = true;
+                let beats = vec![song.tracks[0].bars[9].voices[0].beats[0].clone()];
+                song.tracks[0].bars[9].voices.push(Voice { beats });
+            },
+            slur_over_the_first_break,
         ];
-        let before = long_sample_song(40);
-        for edit in edits {
+        let mut before = long_sample_song(40);
+        // A second track with the same music: only its index tells the two apart.
+        before.tracks.push(before.tracks[0].clone());
+        for (index, edit) in edits.into_iter().enumerate() {
             let mut after = before.clone();
             edit(&mut after);
-            let (kept, new) = again(&before, &after);
-            assert!(
-                kept == new,
-                "{:?}",
-                crate::dump_layout(&kept).lines().count()
-            );
+            let (kept, new) = again(&before, &after, 0);
+            assert!(kept == new, "edit {index}");
         }
+        let (kept, new) = again(&before, &before, 1);
+        assert!(kept == new, "track switch");
     }
 
     #[test]
