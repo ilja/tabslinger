@@ -18,7 +18,7 @@ pub enum Warning {
     Dangling(DanglingTechnique),
 }
 
-/// A hammer-on or slide whose next note is gone; it stays in the song and is not drawn.
+/// A hammer-on or slide with no note on its string in the following beat; it stays in the song and is not drawn.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct DanglingTechnique {
     pub code: &'static str,

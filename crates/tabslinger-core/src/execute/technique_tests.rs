@@ -122,8 +122,8 @@ fn a_hammer_on_and_a_slide_to_the_next_note_exclude_each_other() {
 #[test]
 fn leading_into_the_next_note_needs_one_on_the_string() {
     let mut song = plain_sample_song();
-    // String 5 has a later note in bar 2; string 1 has none after bar 7.
-    ok(&mut song, set(1, "0", 5, json!({"type": "legato"})));
+    // The beat after 1/8 has string 4; nothing on string 1 follows bar 7.
+    ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
     for technique in [
         json!({"type": "legato"}),
         json!({"type": "slide_out", "slide": "shift"}),
@@ -481,4 +481,24 @@ fn a_note_that_lost_its_target_still_takes_and_drops_other_marks() {
         code(&mut song, set(1, "1/8", 4, json!({"type": "legato"}))),
         "no_next_note"
     );
+}
+
+#[test]
+fn a_hammer_on_reaches_only_the_directly_following_beat() {
+    let mut song = plain_sample_song();
+    // The next note on string 5 is a bar away.
+    let far = set(1, "0", 5, json!({"type": "legato"}));
+    assert_eq!(code(&mut song, far), "no_next_note");
+    // A tied continuation of the note is passed over.
+    let mut song = new_document_song();
+    for (pos, fret) in [(0, 5), (1, 5), (2, 7)] {
+        let command = json!({"tool": "write_beat", "bar": 1, "pos": format!("{pos}/4"),
+            "length": "1/4", "notes": [{"string": 1, "fret": fret}]});
+        ok(&mut song, command);
+    }
+    let tie = json!({"tool": "set_tie", "bar": 1, "pos": "1/4", "string": 1, "tied": true});
+    ok(&mut song, tie);
+    ok(&mut song, set(1, "0", 1, json!({"type": "legato"})));
+    let warnings = serde_json::to_value(validate(&song)).unwrap();
+    assert!(!warnings.to_string().contains("dangling_technique"));
 }

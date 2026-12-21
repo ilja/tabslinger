@@ -51,7 +51,7 @@ pub enum CommandError {
         "The note on string {string} at bar {bar} pos {pos} is muted; it has no pitch for this."
     )]
     MutedNote { bar: u32, pos: Fraction, string: u8 },
-    #[error("No later note on string {string} follows bar {bar} pos {pos} in this voice.")]
+    #[error("The beat after bar {bar} pos {pos} has no note on string {string} in this voice.")]
     NoNextNote { bar: u32, pos: Fraction, string: u8 },
     #[error("This technique goes on one note; give its string.")]
     StringRequired,

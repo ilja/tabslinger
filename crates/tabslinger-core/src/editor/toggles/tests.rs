@@ -139,7 +139,10 @@ fn a_hammer_on_without_a_next_note_is_refused() {
     let error = session
         .press(EditorKey::Toggle(Toggle::HammerPull))
         .unwrap_err();
-    assert!(error.to_string().contains("No later note"), "{error}");
+    assert!(
+        error.to_string().contains("has no note on string 1"),
+        "{error}"
+    );
 }
 
 #[test]

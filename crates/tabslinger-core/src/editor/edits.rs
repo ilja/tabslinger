@@ -45,7 +45,7 @@ impl EditorSession {
             self.value = value;
             return self.edit_selection(
                 |count| format!("Set {} to {}", beats(count), value.length),
-                |at, _| set_duration(at, Some(value)),
+                |at, beat| set_duration(at, beat, Some(value)),
             );
         }
         self.set_value_and_duration(value, "Set note length")
@@ -57,7 +57,7 @@ impl EditorSession {
             let fallback = self.value;
             return self.edit_selection(
                 |count| format!("{verb} {}", beats(count)),
-                |at, beat| set_duration(at, scaled(value_of(beat, fallback), double)),
+                |at, beat| set_duration(at, beat, scaled(value_of(beat, fallback), double)),
             );
         }
         let Some(value) = scaled(self.source_value(), double) else {
@@ -71,7 +71,7 @@ impl EditorSession {
             let fallback = self.value;
             return self.edit_selection(
                 |count| format!("Dot {}", beats(count)),
-                |at, beat| set_duration(at, Some(dotted(value_of(beat, fallback)))),
+                |at, beat| set_duration(at, beat, Some(dotted(value_of(beat, fallback)))),
             );
         }
         self.set_value_and_duration(dotted(self.source_value()), "Dot note")
@@ -129,10 +129,10 @@ impl EditorSession {
         value: NoteValue,
         label: &str,
     ) -> Result<KeyEffect, EditError> {
-        if self.beat_index().is_some() {
+        if let Some(beat) = self.current_beat() {
             let command = Command::SetDuration(SetDuration {
                 at: self.cursor.beat_position(),
-                value,
+                value: in_tuplet_of(beat, value),
             });
             let outcome = self.document.apply(Author::User, label, &command)?;
             self.value = value;
@@ -184,7 +184,7 @@ impl EditorSession {
             |at, _| {
                 targets
                     .iter()
-                    .filter(|(target, _)| *target == at)
+                    .filter(|(target, note)| *target == at && note.tied != tied)
                     .map(|&(_, note)| {
                         Command::SetTie(SetTie {
                             at: NotePosition {
@@ -276,9 +276,20 @@ fn dotted(from: NoteValue) -> NoteValue {
     NoteValue { dots, ..from }
 }
 
-fn set_duration(at: BeatPosition, value: Option<NoteValue>) -> Vec<Command> {
+/// The written value `value` with the tuplets of `beat`.
+fn in_tuplet_of(beat: &Beat, value: NoteValue) -> NoteValue {
+    NoteValue {
+        tuplet: beat.duration.tuplets,
+        ..value
+    }
+}
+
+fn set_duration(at: BeatPosition, beat: &Beat, value: Option<NoteValue>) -> Vec<Command> {
     value
-        .map(|value| Command::SetDuration(SetDuration { at, value }))
+        .map(|value| {
+            let value = in_tuplet_of(beat, value);
+            Command::SetDuration(SetDuration { at, value })
+        })
         .into_iter()
         .collect()
 }

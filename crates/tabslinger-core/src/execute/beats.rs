@@ -1,6 +1,7 @@
 //! write_beat, set_duration and delete_beat.
 
-use super::place::{apply_pieces, plan_pieces};
+use super::place::{PieceLocation, apply_pieces, plan_pieces};
+use super::range::existing_beat;
 use super::{
     Applied, Replaced, find_beat, no_beat_at, resolve_bar_voice, validate_notes, validate_pos,
 };
@@ -43,12 +44,14 @@ pub(super) fn execute_set_duration(
     command: &SetDuration,
 ) -> Result<Applied, CommandError> {
     let (track, bar, voice) = resolve_bar_voice(song, command.at)?;
-    validate_pos(&song.bars, bar, command.at.bar, command.at.pos)?;
-    let Some(beat_index) = find_beat(&song.tracks[track].bars[bar], voice, command.at.pos) else {
-        return Err(no_beat_at(command.at, &song.tracks[track].bars[bar], voice));
-    };
+    let beat_index = existing_beat(song, track, bar, voice, command.at)?;
     let duration = command.value.duration()?;
-    let pieces = plan_pieces(&song.bars, bar, command.at.pos, duration)?;
+    // A beat past the end of a long bar stays in that bar.
+    let pieces = if command.at.pos >= song.bars[bar].meter.length() {
+        vec![PieceLocation::whole(bar, command.at.pos, duration)]
+    } else {
+        plan_pieces(&song.bars, bar, command.at.pos, duration)?
+    };
     let beat = song.tracks[track].bars[bar].voices[voice].beats[beat_index].clone();
     let mut applied = apply_pieces(song, track, voice, command.at, pieces, &beat);
     applied

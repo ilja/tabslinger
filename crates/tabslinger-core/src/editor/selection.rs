@@ -1,7 +1,7 @@
 //! The selected range of beats: its ends, growing it, and keeping it on existing beats.
 
 use super::{Cursor, EditorSession, KeyEffect};
-use crate::{Address, Fraction, Song, Voice};
+use crate::{Address, Bar, Fraction, Song, Voice};
 
 /// Where a beat starts in the cursor's track and voice. Orders in reading order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -154,12 +154,39 @@ impl EditorSession {
             Some(BeatRef { bar: end.bar, pos })
         };
         self.selection = snap(selection.anchor)
+            .filter(|_| !self.selected_bars_shifted())
             .zip(snap(selection.focus))
             .map(|(anchor, focus)| Selection { anchor, focus });
         if let Some(Selection { focus, .. }) = self.selection {
+            self.remember_selected_bars();
             self.cursor.bar = focus.bar;
             self.cursor.pos = focus.pos;
         }
+    }
+
+    /// True when bars were inserted or deleted at or before the selection, so that its bar
+    /// numbers now name other bars.
+    fn selected_bars_shifted(&self) -> bool {
+        let bars = self.cursor_track_bars();
+        bars.len() != self.selection_bars.0 && !bars.starts_with(&self.selection_bars.1)
+    }
+
+    /// Keep the bar count and the bars up to the end of the selection.
+    fn remember_selected_bars(&mut self) {
+        let Some(selection) = self.selection else {
+            return;
+        };
+        let bars = self.cursor_track_bars();
+        let end = (selection.range().1.bar + 1).min(bars.len());
+        self.selection_bars = (bars.len(), bars[..end].to_vec());
+    }
+
+    fn cursor_track_bars(&self) -> &[Bar] {
+        self.document
+            .song()
+            .tracks
+            .get(self.cursor.track)
+            .map_or(&[], |track| &track.bars)
     }
 
     fn select_beats(&mut self, anchor: BeatRef, focus: BeatRef) {
@@ -193,6 +220,7 @@ impl EditorSession {
             return KeyEffect::Nothing;
         }
         self.selection = selection;
+        self.remember_selected_bars();
         self.cursor.bar = focus.bar;
         self.cursor.pos = focus.pos;
         KeyEffect::Cursor
@@ -230,7 +258,8 @@ fn voice_of(song: &Song, cursor: Cursor, bar: usize) -> Option<&Voice> {
 mod tests {
     use super::*;
     use crate::{
-        Author, Command, DeleteBars, Document, EditorKey, Fret, new_document_song, sample_song,
+        Author, Command, DeleteBars, Document, EditorKey, Fret, NoteValue, new_document_song,
+        sample_song,
     };
 
     fn session() -> EditorSession {
@@ -485,5 +514,86 @@ mod tests {
         drag(&mut session, (0, 0), (0, 1));
         delete(&mut session, 5);
         assert_eq!(selected(&session), vec![(0, 0), (0, 1)]);
+    }
+
+    #[test]
+    fn tie_on_a_selection_passes_over_a_tie_without_a_source() {
+        let mut session = EditorSession::new(Document::new(new_document_song()));
+        for key in [
+            EditorKey::Digit(3),
+            EditorKey::Right,
+            EditorKey::Digit(3),
+            EditorKey::Tie,
+            EditorKey::Right,
+            EditorKey::Digit(5),
+            EditorKey::Right,
+            EditorKey::Digit(5),
+            EditorKey::Left,
+            EditorKey::Left,
+            EditorKey::Left,
+            EditorKey::Delete,
+            EditorKey::SelectAll,
+            EditorKey::Tie,
+        ] {
+            press(&mut session, key);
+        }
+        let tied: Vec<bool> = session.document().song().tracks[0].bars[0].voices[0]
+            .beats
+            .iter()
+            .filter_map(|beat| Some(beat.content.notes().next()?.tied))
+            .collect();
+        assert_eq!(tied, [true, false, true]);
+    }
+
+    #[test]
+    fn length_keys_keep_the_tuplet_of_each_beat() {
+        let mut session = EditorSession::new(Document::new(new_document_song()));
+        for key in [
+            EditorKey::NoteLength(4),
+            EditorKey::Digit(1),
+            EditorKey::Right,
+            EditorKey::Digit(2),
+            EditorKey::Right,
+            EditorKey::Digit(3),
+        ] {
+            press(&mut session, key);
+        }
+        let make = Command::MakeTuplet(crate::MakeTuplet {
+            at: Cursor::START.beat_position(),
+            to_pos: Fraction::new(1, 4),
+            tuplet: crate::Tuplet::TRIPLET,
+        });
+        session
+            .edit_document(|document| document.apply(Author::User, "Triplet", &make))
+            .unwrap();
+        let first = |session: &EditorSession| {
+            let duration = session.document().song().tracks[0].bars[0].voices[0].beats[0].duration;
+            (duration.base, duration.dots, duration.tuplets.depth())
+        };
+        for (key, base, dots) in [
+            (EditorKey::Halve, sixteenth(), 0),
+            (EditorKey::Double, eighth(), 0),
+            (EditorKey::Dot, eighth(), 1),
+            (EditorKey::NoteLength(5), sixteenth(), 0),
+        ] {
+            session.set_cursor(Cursor::START);
+            press(&mut session, key);
+            assert_eq!(first(&session), (base, dots, 1), "{key:?}");
+        }
+        press(&mut session, EditorKey::SelectAll);
+        press(&mut session, EditorKey::NoteLength(4));
+        assert_eq!(first(&session), (eighth(), 0, 1));
+        assert_eq!(session.note_value(), NoteValue::plain(8));
+    }
+
+    #[test]
+    fn deleting_a_bar_before_the_selection_drops_it() {
+        let mut session = session();
+        drag(&mut session, (4, 0), (4, 1));
+        let command = Command::DeleteBars(DeleteBars { bar: 1, count: 1 });
+        session
+            .edit_document(|document| document.apply(Author::Agent, "delete", &command))
+            .unwrap();
+        assert_eq!(session.selection(), None);
     }
 }

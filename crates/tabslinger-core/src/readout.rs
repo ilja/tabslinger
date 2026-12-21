@@ -110,7 +110,7 @@ impl CursorReadout {
             self.bar, self.beat, self.string
         );
         match self.note {
-            Some(note) => format!("{place} · fret {}", fret_text(note.fret)),
+            Some(note) => format!("{place} · fret {}", note.fret),
             None => place,
         }
     }
@@ -199,13 +199,6 @@ impl CursorReadout {
     /// Doubling still gives a note value.
     pub fn can_double(&self) -> bool {
         self.length_key().is_some_and(|key| key > 1)
-    }
-}
-
-fn fret_text(fret: Fret) -> String {
-    match fret {
-        Fret::Number(fret) => fret.to_string(),
-        Fret::Muted => "x".to_string(),
     }
 }
 

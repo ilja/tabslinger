@@ -1,7 +1,7 @@
 //! set_mark, clear_mark, set_repeat and set_ending.
 
 use super::range::{range_beats, target};
-use super::{Applied, settings};
+use super::{Applied, bar_index};
 use crate::{
     BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd, SetEnding, SetMark,
     SetRepeat, Song,
@@ -67,7 +67,7 @@ pub(super) fn execute_set_repeat(
     song: &mut Song,
     command: &SetRepeat,
 ) -> Result<Applied, CommandError> {
-    let bar = settings::master_index(song, command.bar)?;
+    let bar = bar_index(song, command.bar)?;
     let master = &mut song.bars[bar];
     if let Some(start) = command.start {
         master.repeat_start = start;
@@ -101,8 +101,8 @@ pub(super) fn execute_set_ending(
             bars,
         });
     }
-    let first = settings::master_index(song, command.bar)?;
-    let last = settings::master_index(song, last_bar)?;
+    let first = bar_index(song, command.bar)?;
+    let last = bar_index(song, last_bar)?;
     for master in &mut song.bars[first..=last] {
         master.ending = command.numbers;
     }

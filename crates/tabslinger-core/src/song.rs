@@ -18,6 +18,15 @@ pub enum Fret {
     Muted,
 }
 
+impl fmt::Display for Fret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Fret::Number(fret) => fret.fmt(f),
+            Fret::Muted => f.write_str("x"),
+        }
+    }
+}
+
 impl Serialize for Fret {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {

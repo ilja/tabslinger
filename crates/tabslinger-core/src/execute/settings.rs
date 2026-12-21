@@ -1,6 +1,6 @@
 //! The commands for song, bar and track settings.
 
-use super::{Applied, refinger, track_index};
+use super::{Applied, bar_index, refinger, track_index};
 use crate::{
     CommandError, KeepOnRetune, MAX_CAPO, MAX_TEMPO, MAX_TEXT_CHARS, MIN_TEMPO, MasterBar, SetKey,
     SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song,
@@ -25,14 +25,6 @@ fn replace_text(
     Ok(())
 }
 
-pub(super) fn master_index(song: &Song, bar: u32) -> Result<usize, CommandError> {
-    let bars = song.bars.len();
-    bar.checked_sub(1)
-        .and_then(|index| usize::try_from(index).ok())
-        .filter(|&index| index < bars)
-        .ok_or(CommandError::NoBar { bar, bars })
-}
-
 /// Give bar `bar` the value, and every bar after it that shared its old value, up to the first
 /// one that differs.
 fn set_until_change<T: Clone + PartialEq>(
@@ -41,7 +33,7 @@ fn set_until_change<T: Clone + PartialEq>(
     field: fn(&mut MasterBar) -> &mut T,
     value: T,
 ) -> Result<Applied, CommandError> {
-    let start = master_index(song, bar)?;
+    let start = bar_index(song, bar)?;
     let old = field(&mut song.bars[start]).clone();
     for master in &mut song.bars[start..] {
         let current = field(master);
@@ -82,7 +74,7 @@ pub(super) fn set_time_signature(
 }
 
 pub(super) fn set_section(song: &mut Song, command: &SetSection) -> Result<Applied, CommandError> {
-    let index = master_index(song, command.bar)?;
+    let index = bar_index(song, command.bar)?;
     let name = command.name.as_deref().map(str::trim).unwrap_or_default();
     let name = bounded("section name", name)?;
     song.bars[index].section = (!name.is_empty()).then_some(name);

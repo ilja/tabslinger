@@ -830,3 +830,95 @@ fn unrelated_tuplets_add_up_in_one_bar() {
     }
     assert_eq!(song.tracks[0].bars[0].voices[0].length(), pos);
 }
+
+/// Four quarter notes in a bar that then became 2/4.
+fn long_bar() -> Song {
+    let mut song = new_document_song();
+    for beat in 0..4 {
+        let command = write_cmd(at(1, 1, 1, Fraction::new(beat, 4)), 4, &[(1, 5)]);
+        execute(&mut song, &command).unwrap();
+    }
+    let sig = crate::TimeSignature {
+        numerator: 2,
+        denominator: 4,
+    };
+    let command = Command::SetTimeSignature(crate::SetTimeSignature { bar: 1, sig });
+    execute(&mut song, &command).unwrap();
+    song
+}
+
+#[test]
+fn a_beat_past_the_bar_end_changes_length_in_place() {
+    let mut song = long_bar();
+    let command = Command::SetDuration(crate::SetDuration {
+        at: at(1, 1, 1, Fraction::new(1, 2)),
+        value: NoteValue::plain(8),
+    });
+    execute(&mut song, &command).unwrap();
+    let lengths: Vec<Fraction> = song.tracks[0].bars[0].voices[0]
+        .beats
+        .iter()
+        .map(|beat| beat.duration.length())
+        .collect();
+    let (quarter, eighth) = (Fraction::new(1, 4), Fraction::new(1, 8));
+    assert_eq!(lengths, [quarter, quarter, eighth, eighth, quarter]);
+    assert_eq!(
+        song.tracks[0].bars[1],
+        new_document_song().tracks[0].bars[1]
+    );
+
+    let delete = Command::DeleteTime(crate::DeleteTime {
+        at: at(1, 1, 1, Fraction::new(3, 4)),
+        length: quarter,
+    });
+    execute(&mut song, &delete).unwrap();
+    assert_eq!(
+        song.tracks[0].bars[0].voices[0].length(),
+        Fraction::new(3, 4)
+    );
+}
+
+#[test]
+fn marks_that_lead_on_go_to_the_last_tied_piece() {
+    let mut song = new_document_song();
+    let first = at(1, 1, 1, Fraction::new(3, 4));
+    execute(&mut song, &write_cmd(first, 4, &[(1, 5)])).unwrap();
+    let marks = crate::NoteMarks {
+        legato: true,
+        slide_in: Some(crate::SlideIn::Below),
+        accent: Some(crate::Accent::Normal),
+        ..Default::default()
+    };
+    let BeatContent::Notes { first: note, .. } = &mut song.tracks[0].bars[0].voices[0]
+        .beats
+        .last_mut()
+        .unwrap()
+        .content
+    else {
+        panic!("a note");
+    };
+    note.marks = marks;
+    let command = Command::SetDuration(crate::SetDuration {
+        at: first,
+        value: NoteValue::plain(2),
+    });
+    execute(&mut song, &command).unwrap();
+    let marks_of = |bar: usize, beat: usize| {
+        song.tracks[0].bars[bar].voices[0].beats[beat]
+            .content
+            .notes()
+            .next()
+            .unwrap()
+            .marks
+    };
+    let head = song.tracks[0].bars[0].voices[0].beats.len() - 1;
+    let start = crate::NoteMarks {
+        legato: false,
+        ..marks
+    };
+    let end = crate::NoteMarks {
+        legato: true,
+        ..Default::default()
+    };
+    assert_eq!((marks_of(0, head), marks_of(1, 0)), (start, end));
+}

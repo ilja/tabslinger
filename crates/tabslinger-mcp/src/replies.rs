@@ -115,7 +115,7 @@ pub(crate) fn command_hint(code: &str) -> Option<&'static str> {
         "no_beat_at" => Some("Use write_beat to create it."),
         "no_note_at" => Some("Use set_note to add it."),
         "no_next_bar" => Some("Use insert_bars to add a bar first."),
-        "no_next_note" => Some("Write the next note on that string first."),
+        "no_next_note" => Some("Write a note on that string in the following beat first."),
         "string_required" => Some("get_bars prints each note as string:fret."),
         "no_tuplet" => Some("get_bars prints the tuplet of each beat that is in one."),
         _ => None,

@@ -15,9 +15,7 @@ pub(super) struct Target {
 
 pub(super) fn target(song: &Song, at: BeatPosition) -> Result<Target, CommandError> {
     let (track, bar, voice) = resolve_bar_voice(song, at)?;
-    validate_pos(&song.bars, bar, at.bar, at.pos)?;
-    let bar_data = &song.tracks[track].bars[bar];
-    let beat = find_beat(bar_data, voice, at.pos).ok_or_else(|| no_beat_at(at, bar_data, voice))?;
+    let beat = existing_beat(song, track, bar, voice, at)?;
     Ok(Target {
         track,
         bar,
@@ -25,6 +23,22 @@ pub(super) fn target(song: &Song, at: BeatPosition) -> Result<Target, CommandErr
         beat,
         at,
     })
+}
+
+/// The index of the beat at `at`. A long bar holds beats past the end of its meter.
+pub(super) fn existing_beat(
+    song: &Song,
+    track: usize,
+    bar: usize,
+    voice: usize,
+    at: BeatPosition,
+) -> Result<usize, CommandError> {
+    let bar_data = &song.tracks[track].bars[bar];
+    if let Some(beat) = find_beat(bar_data, voice, at.pos) {
+        return Ok(beat);
+    }
+    validate_pos(&song.bars, bar, at.bar, at.pos)?;
+    Err(no_beat_at(at, bar_data, voice))
 }
 
 /// Every beat from the command's beat through the beat at `to`, as (bar, beat) indices; just

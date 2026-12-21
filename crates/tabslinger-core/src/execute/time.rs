@@ -28,6 +28,7 @@ pub(super) fn execute_make_tuplet(
     command: &MakeTuplet,
 ) -> Result<Applied, CommandError> {
     let target = target(song, command.at)?;
+    validate_pos(&song.bars, target.bar, command.at.bar, command.at.pos)?;
     validate_pos(&song.bars, target.bar, command.at.bar, command.to_pos)?;
     if command.to_pos < command.at.pos {
         return Err(CommandError::InvalidRange);
@@ -74,6 +75,7 @@ pub(super) fn execute_remove_tuplet(
     command: &RemoveTuplet,
 ) -> Result<Applied, CommandError> {
     let target = target(song, command.at)?;
+    validate_pos(&song.bars, target.bar, command.at.bar, command.at.pos)?;
     let voice = target.voice(song);
     let tuplets = voice.beats[target.beat].duration.tuplets;
     let Some(level) = tuplets.depth().checked_sub(1) else {
@@ -199,6 +201,7 @@ pub(super) fn execute_insert_time(
     command: &InsertTime,
 ) -> Result<Applied, CommandError> {
     let target = target(song, command.at)?;
+    validate_pos(&song.bars, target.bar, command.at.bar, command.at.pos)?;
     let meter = song.bars[target.bar].meter.length();
     validate_time(command.length, meter)?;
     let voice = target.voice(song);

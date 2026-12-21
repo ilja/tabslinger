@@ -89,7 +89,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "validate",
-        description: "Warnings for the whole song: bar_short and bar_long (delta = filled minus meter), and dangling_technique for a hammer-on or slide whose next note is gone.",
+        description: "Warnings for the whole song: bar_short and bar_long (delta = filled minus meter), and dangling_technique for a hammer-on or slide with no note on its string in the following beat.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ReadArgs>().expect("object schema"),
         run: Run::Call(read_validate),
@@ -174,7 +174,7 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_track",
         SetTrack,
-        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes to sound the same and lists in unfit the notes it could not."
+        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes, with their grace, trill and tapped frets, to sound the same and lists in unfit the notes it could not."
     ),
     edit_tool!(
         "make_tuplet",

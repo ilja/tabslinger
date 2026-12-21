@@ -13,6 +13,17 @@ pub(super) struct PieceLocation {
     duration: Duration,
 }
 
+impl PieceLocation {
+    /// A beat written as one piece where it is.
+    pub(super) fn whole(bar: usize, start: Fraction, duration: Duration) -> Self {
+        Self {
+            bar,
+            start,
+            duration,
+        }
+    }
+}
+
 pub(super) fn plan_pieces(
     bars: &[MasterBar],
     bar: usize,
@@ -22,11 +33,7 @@ pub(super) fn plan_pieces(
     let meter = bars[bar].meter.length();
     let length = duration.length();
     if pos + length <= meter {
-        return Ok(vec![PieceLocation {
-            bar,
-            start: pos,
-            duration,
-        }]);
+        return Ok(vec![PieceLocation::whole(bar, pos, duration)]);
     }
     // What crosses the barline is written in plain values, else in the beat's own tuplets.
     let gaps = |start, span| gap_durations(start, span, None, Some(duration));
@@ -75,17 +82,21 @@ fn ensure_voice(bar: &mut Bar, voice: usize) {
 }
 
 /// The beats to write for `beat` split into `pieces`: the first keeps what belongs to the
-/// start of the beat, the later ones are tied to it.
+/// start of the beat, the later ones are tied to it, and the last one leads to the next note.
 pub(super) fn split_beat(
     beat: &Beat,
     pieces: Vec<PieceLocation>,
 ) -> impl Iterator<Item = (PieceLocation, Beat)> + '_ {
-    pieces.into_iter().enumerate().map(|(index, piece)| {
+    let last = pieces.len().saturating_sub(1);
+    pieces.into_iter().enumerate().map(move |(index, piece)| {
         let mut part = if index == 0 {
             beat.clone()
         } else {
             tied_beat(beat)
         };
+        if last > 0 {
+            place_leading_marks(&mut part, beat, index == last);
+        }
         part.duration = piece.duration;
         (piece, part)
     })
@@ -192,6 +203,20 @@ fn tied_beat(beat: &Beat) -> Beat {
         duration: beat.duration,
         content,
         marks: beat.marks.sustained(),
+    }
+}
+
+/// Give the marks that lead to the next note to the last piece only.
+fn place_leading_marks(part: &mut Beat, whole: &Beat, is_last: bool) {
+    let BeatContent::Notes { first, others } = &mut part.content else {
+        return;
+    };
+    for (note, source) in std::iter::once(first)
+        .chain(others)
+        .zip(whole.content.notes())
+    {
+        note.marks.legato = is_last && source.marks.legato;
+        note.marks.slide_out = source.marks.slide_out.filter(|_| is_last);
     }
 }
 

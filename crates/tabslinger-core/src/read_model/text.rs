@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{BarView, BarsView, BeatView, NoteView, beat_view};
 use crate::{
-    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Fret, Hairpin, Harmonic, LeftFinger,
+    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Hairpin, Harmonic, LeftFinger,
     NoteMarks, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
 };
 
@@ -146,12 +146,7 @@ fn grace_text(marks: &BeatMarks) -> Option<String> {
         .grace
         .iter()
         .map(|note| {
-            let mut text = format!(
-                "{}:{} {}",
-                note.string,
-                fret_text(note.fret),
-                serde_name(&note.length)
-            );
+            let mut text = format!("{}:{} {}", note.string, note.fret, serde_name(&note.length));
             if let Some(transition) = note.transition {
                 text.push(' ');
                 text.push_str(&serde_name(&transition));
@@ -171,13 +166,6 @@ fn serde_name<T: Serialize>(value: &T) -> String {
         .expect("a plain enum serializes to text")
 }
 
-fn fret_text(fret: Fret) -> String {
-    match fret {
-        Fret::Number(fret) => fret.to_string(),
-        Fret::Muted => "x".to_string(),
-    }
-}
-
 /// "0@0 4@6 4@12": quarter tones at twelfths of the note.
 fn curve_text(points: &[CurvePoint]) -> String {
     points
@@ -189,7 +177,7 @@ fn curve_text(points: &[CurvePoint]) -> String {
 
 /// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
 fn note_text(note: &NoteView) -> String {
-    let fret = fret_text(note.fret);
+    let fret = note.fret.to_string();
     let tie = if note.tied { "~" } else { "" };
     format!(
         "{}:{fret}{tie}{}",

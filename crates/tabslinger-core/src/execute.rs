@@ -55,11 +55,7 @@ impl serde::Serialize for Replaced {
             }
             Replaced::Note { at, note } => {
                 map.serialize_entry("at", at)?;
-                let was = match note.fret {
-                    Fret::Number(fret) => format!("fret {fret}"),
-                    Fret::Muted => "fret x".to_string(),
-                };
-                map.serialize_entry("was", &was)?;
+                map.serialize_entry("was", &format!("fret {}", note.fret))?;
             }
         }
         map.end()
@@ -111,8 +107,9 @@ pub(super) fn track_index(song: &Song, track: u32) -> Result<usize, CommandError
     Ok(index)
 }
 
-pub(super) fn bar_index(song: &Song, track: usize, bar: u32) -> Result<usize, CommandError> {
-    let bars = song.tracks[track].bars.len();
+/// The index of bar `bar`; every track has the same bars.
+pub(super) fn bar_index(song: &Song, bar: u32) -> Result<usize, CommandError> {
+    let bars = song.bars.len();
     let Some(index) = bar
         .checked_sub(1)
         .and_then(|value| usize::try_from(value).ok())
@@ -137,7 +134,7 @@ pub(super) fn resolve_bar_voice(
     at: BeatPosition,
 ) -> Result<(usize, usize, usize), CommandError> {
     let track = track_index(song, at.track)?;
-    let bar = bar_index(song, track, at.bar)?;
+    let bar = bar_index(song, at.bar)?;
     let voice = voice_index(at.voice)?;
     Ok((track, bar, voice))
 }

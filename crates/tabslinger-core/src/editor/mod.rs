@@ -147,6 +147,8 @@ pub struct EditorSession {
     value: NoteValue,
     digit: Option<DigitRun>,
     selection: Option<Selection>,
+    /// The bar count and the bars up to the selection's end, to see when they shift.
+    selection_bars: (usize, Vec<Bar>),
     /// The frets X muted, to give them back.
     muted: Vec<(NotePosition, u8)>,
 }
@@ -160,6 +162,7 @@ impl EditorSession {
             value: NoteValue::plain(4),
             digit: None,
             selection: None,
+            selection_bars: Default::default(),
             muted: Vec::new(),
         };
         session.normalize_cursor();

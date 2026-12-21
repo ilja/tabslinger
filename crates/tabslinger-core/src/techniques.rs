@@ -227,8 +227,9 @@ impl NoteMarks {
     }
 }
 
-/// The first beat after beat `beat` of bar `bar` that has a note on `string`, in voice
-/// `voice` of one track's `bars`, as (bar, beat).
+/// Where the note on `string` of beat `beat` of bar `bar` leads, in voice `voice` of one
+/// track's `bars`, as (bar, beat): the directly following beat, past the note's tied
+/// continuation. None when that beat has no note on the string.
 pub fn next_note(
     bars: &[Bar],
     bar: usize,
@@ -239,8 +240,12 @@ pub fn next_note(
     bars.iter()
         .enumerate()
         .skip(bar)
-        .flat_map(|(index, data)| {
+        // A bar without beats is a rest.
+        .map_while(|(index, data)| {
             let beats = data.voices.get(voice).map_or(&[][..], |voice| &voice.beats);
+            (index == bar || !beats.is_empty()).then_some((index, beats))
+        })
+        .flat_map(|(index, beats)| {
             let first = if index == bar { beat + 1 } else { 0 };
             beats
                 .iter()
@@ -248,6 +253,10 @@ pub fn next_note(
                 .skip(first)
                 .map(move |(beat, data)| (index, beat, data))
         })
-        .find(|(_, _, data)| data.content.notes().any(|note| note.string == string))
-        .map(|(bar, beat, _)| (bar, beat))
+        .map(|(bar, beat, data)| {
+            let note = data.content.notes().find(|note| note.string == string);
+            (bar, beat, note)
+        })
+        .find(|(_, _, note)| !note.is_some_and(|note| note.tied))
+        .and_then(|(bar, beat, note)| note.map(|_| (bar, beat)))
 }

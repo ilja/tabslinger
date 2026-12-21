@@ -116,13 +116,6 @@ fn refretted(note: Note, fret: Fret) -> Note {
     }
 }
 
-fn fret_token(fret: Fret) -> String {
-    match fret {
-        Fret::Number(number) => number.to_string(),
-        Fret::Muted => "x".to_string(),
-    }
-}
-
 pub(super) fn execute_set_tie(song: &mut Song, command: &SetTie) -> Result<Applied, CommandError> {
     let beat_position = command.at.beat;
     let (track, bar, voice) = resolve_bar_voice(song, beat_position)?;
@@ -157,7 +150,7 @@ pub(super) fn execute_set_tie(song: &mut Song, command: &SetTie) -> Result<Appli
                 pos: beat_position.pos,
                 voice: beat_position.voice,
                 string: command.at.string,
-                fret: fret_token(note.fret),
+                fret: note.fret.to_string(),
             });
         }
     }
