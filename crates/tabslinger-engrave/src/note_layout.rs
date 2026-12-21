@@ -6,8 +6,8 @@ use tabslinger_core::Accidental;
 
 use crate::beams::Direction;
 use crate::bravura::{self, Glyph, Notehead};
+use crate::metrics::T;
 use crate::notation::{AccidentalLayout, DotLayout, LedgerLayout};
-use crate::tab_system::T;
 
 /// Horizontal gap between a head and its accidental, or ledger extension and accidental.
 const ACCIDENTAL_GAP: f64 = 0.30;

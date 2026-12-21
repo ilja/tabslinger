@@ -2,8 +2,8 @@
 
 use crate::cursor::column_bounds;
 use crate::draw_item::{Bounds, DrawItem, LineRole, Point};
+use crate::metrics::{BODY, STAFF_BOTTOM, TAB_STEP, TOP};
 use crate::score_layout::SystemLayout;
-use crate::tab_system::{BODY, STAFF_BOTTOM, TAB_STEP, TOP};
 
 /// Above this y a point is on the notation staff, from it down on the tab.
 const TAB_SPLIT_Y: f64 = (STAFF_BOTTOM + TOP) / 2.0;

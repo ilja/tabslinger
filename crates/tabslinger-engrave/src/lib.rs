@@ -1,22 +1,26 @@
 //! TabSlinger's engraver: pure layout from a song to a drawing list. Lengths are in staff
 //! spaces; the UI scales them to pixels. It depends on no UI crate.
 
+mod bar_header;
 mod beam_draw;
 mod beams;
 mod beat_spacing;
 mod bravura;
 mod cursor;
 mod draw_item;
+mod fret_text;
 mod hit;
 mod layout_dump;
 mod marks;
+mod metrics;
 mod notation;
 mod note_layout;
 mod overlays;
 mod prefix;
 mod score_layout;
+mod staves;
+mod system;
 mod system_breaks;
-mod tab_system;
 #[cfg(test)]
 mod test_song;
 mod ties;

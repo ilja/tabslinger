@@ -3,8 +3,8 @@
 use tabslinger_core::Address;
 
 use crate::draw_item::{Bounds, DrawItem, Point, TextRole};
+use crate::metrics::{T, TAB_STEP, TOP};
 use crate::score_layout::{CursorGeometry, ScoreLayout};
-use crate::tab_system::{T, TAB_STEP, TOP};
 
 /// The system holding bar `bar`.
 pub(crate) fn system_of_bar(layout: &ScoreLayout, bar: usize) -> Option<usize> {

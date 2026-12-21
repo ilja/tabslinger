@@ -5,8 +5,8 @@ use std::ops::Range;
 use tabslinger_core::{Address, Bar, Beat, BeatContent, Fraction, TimeSignature};
 
 use crate::bravura;
+use crate::metrics::M;
 use crate::note_layout::PlacedHead;
-use crate::tab_system::M;
 
 /// The direction a stem points.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -531,7 +531,7 @@ mod tests {
         assert_close(flag.pen_y, M);
         let stem = beat.stem.unwrap();
         assert_close(stem.x, 0.53);
-        assert_close(stem.from_y, crate::tab_system::T + 7.5 - 0.168);
+        assert_close(stem.from_y, crate::metrics::T + 7.5 - 0.168);
         assert_close(stem.to_y, M + 0.040);
         assert_close(flag.pen_x, stem.x - 0.06);
         assert_close(beat.right, 0.47 + 1.056);
@@ -558,11 +558,11 @@ mod tests {
         assert_eq!(flag.codepoint, '\u{E241}');
         assert_eq!(flag.ink_width, 1.224);
         // Open high e is written E5 (step 1): near y = T + 0.5, down tip = T + 4.
-        assert_close(flag.pen_y, crate::tab_system::T + 4.0);
+        assert_close(flag.pen_y, crate::metrics::T + 4.0);
         let stem = beat.stem.unwrap();
         assert_close(stem.x, -0.53);
-        assert_close(stem.from_y, crate::tab_system::T + 0.5 + 0.168);
-        assert_close(stem.to_y, crate::tab_system::T + 4.0 - 0.132);
+        assert_close(stem.from_y, crate::metrics::T + 0.5 + 0.168);
+        assert_close(stem.to_y, crate::metrics::T + 4.0 - 0.132);
         assert_close(flag.pen_x, -0.59);
         assert_close(beat.right, -0.59 + 1.224);
 
@@ -605,6 +605,6 @@ mod tests {
         assert_eq!(flag.codepoint, '\u{E243}');
         assert_eq!(flag.ink_width, 1.164);
         let stem = down.beats[0].stem.unwrap();
-        assert_close(stem.to_y, crate::tab_system::T + 4.0 - 0.128);
+        assert_close(stem.to_y, crate::metrics::T + 4.0 - 0.128);
     }
 }

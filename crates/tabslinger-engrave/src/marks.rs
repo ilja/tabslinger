@@ -4,7 +4,7 @@ use tabslinger_core::MasterBar;
 
 use crate::bravura;
 use crate::draw_item::{DrawItem, Point, TextRole};
-use crate::tab_system::{BAR_NUMBER_Y, NUMBER_SIZE};
+use crate::metrics::{BAR_NUMBER_Y, NUMBER_SIZE};
 
 /// Side of the box around a section letter.
 const BOX_SIZE: f64 = 2.25;

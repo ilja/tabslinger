@@ -11,11 +11,11 @@ use crate::beams::{
 };
 use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
+use crate::metrics::{M, T};
 use crate::note_layout::{
     DOT_WIDTH, RawHead, layout_accidentals, layout_head_dots, layout_ledgers, place_heads,
     rest_dots,
 };
-use crate::tab_system::{M, T};
 
 /// Supported note values, from whole down to 128th, as fractions of a whole note.
 const VALUES: [(i64, i64); 8] = [

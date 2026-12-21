@@ -4,8 +4,8 @@ use tabslinger_core::{Bar, BarFill, TimeSignature, fill_durations};
 
 use crate::bravura;
 use crate::draw_item::{Bounds, DrawItem, PillTone, Point};
+use crate::metrics::{M, T, TOP};
 use crate::notation::graphics_index;
-use crate::tab_system::{M, T, TOP};
 
 /// The pill of one bar, or None when the bar has no first voice.
 pub(crate) fn pill(

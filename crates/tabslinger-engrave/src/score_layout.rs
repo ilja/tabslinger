@@ -6,10 +6,11 @@ use crate::DrawItem;
 use crate::beat_spacing::{BarSpacing, space_bar};
 use crate::draw_item::{Bounds, Point};
 use crate::marks::section_marks;
+use crate::metrics::BODY;
 use crate::notation::{PreparedBar, prepare_bar};
 use crate::prefix;
+use crate::system::{SystemInput, emit_system};
 use crate::system_breaks::{justify, split_systems};
-use crate::tab_system::{BODY, SystemInput, emit_system};
 
 /// Page measures, in staff spaces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,8 +216,8 @@ fn empty_layout(options: LayoutOptions) -> ScoreLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::metrics::T;
     use crate::notation::prepare_bar;
-    use crate::tab_system::T;
     use crate::{LineRole, TextRole, dump_layout};
     use std::collections::HashMap;
     use tabslinger_core::{
