@@ -131,7 +131,7 @@ fn angle(x: f64, y: f64, side: f64, address: Option<tabslinger_core::Address>) -
         start: Point { x, y: y - 0.65 },
         segments: vec![
             Segment::Line(Point {
-                x: x + side * 0.4,
+                x: x + side * 0.48,
                 y,
             }),
             Segment::Line(Point { x, y: y + 0.65 }),
