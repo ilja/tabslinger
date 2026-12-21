@@ -3,9 +3,9 @@
 use proptest::prelude::*;
 use tabslinger_core::{
     Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, DeleteBars, DeleteBeat,
-    DeleteNote, Document, Duration, Fraction, Fret, InsertBars, Key, Mode, Note, NoteInput,
-    NotePosition, NoteValue, SetDuration, SetNote, SetTie, Song, TimeSignature, Track, Tuning,
-    Tuplet, Voice, WriteBeat, decode_song, encode_song, sample_song,
+    DeleteNote, Document, Duration, Fraction, Fret, InsertBars, Key, MAX_FRET, Mode, Note,
+    NoteInput, NotePosition, NoteValue, SetDuration, SetNote, SetTie, Song, TimeSignature, Track,
+    Tuning, Tuplet, Voice, WriteBeat, decode_song, encode_song, sample_song,
 };
 
 #[derive(Clone, Debug)]
@@ -337,7 +337,7 @@ fn voice_strategy() -> impl Strategy<Value = Voice> {
 fn tuning_strategy() -> impl Strategy<Value = Tuning> {
     prop_oneof![
         Just(Tuning::STANDARD),
-        prop::collection::vec(0u8..=127, 6).prop_map(|midi| Tuning {
+        prop::collection::vec(0u8..=127 - MAX_FRET, 6).prop_map(|midi| Tuning {
             open_midi: midi.try_into().expect("six pitches"),
         }),
     ]

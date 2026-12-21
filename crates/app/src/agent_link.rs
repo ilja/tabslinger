@@ -4,16 +4,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rune::{AppHandle, MenuItem, Tx};
-use tabslinger_mcp::{Request, Response};
+use tabslinger_mcp::{APP_TIMEOUT_MESSAGE, Request, Response};
 
 use crate::app_state::AppState;
 
 pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(25);
-const APP_TIMEOUT_MESSAGE: &str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.";
 
 /// The socket handler: hand the request to the UI thread and wait for its reply.
 pub fn agent_handler(
     handle: AppHandle<AppState>,
+    timeout: Duration,
 ) -> Arc<dyn Fn(Request) -> Response + Send + Sync> {
     let handle = Mutex::new(handle);
     Arc::new(move |request| {
@@ -26,7 +26,7 @@ pub fn agent_handler(
             }
             let _ = tx.send(reply);
         });
-        rx.recv_timeout(APP_REPLY_TIMEOUT)
+        rx.recv_timeout(timeout)
             .unwrap_or_else(|_| Response::failure("app_timeout", APP_TIMEOUT_MESSAGE))
     })
 }

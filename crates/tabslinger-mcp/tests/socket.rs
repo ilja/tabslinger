@@ -132,7 +132,9 @@ fn serve_and_call_handle_requests_permissions_errors_and_cleanup() {
 #[test]
 fn serve_replaces_a_stale_socket_file() {
     let dir = temp_dir();
-    fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+        .create(&dir)
+        .unwrap();
     let path = dir.join("mcp.sock");
     {
         let _listener = UnixListener::bind(&path).unwrap();

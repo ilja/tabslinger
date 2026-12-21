@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// Absolute and ending in ".tabslinger" (case-sensitive), else Err(message).
@@ -17,8 +17,23 @@ pub fn check_path(path: &str) -> Result<PathBuf, String> {
     }
 }
 
+const MAX_FILE: u64 = 16 * 1024 * 1024;
+
+/// Read a regular file of at most MAX_FILE bytes. A FIFO or device could block or never end.
 pub fn read(path: &Path) -> io::Result<String> {
-    fs::read_to_string(path)
+    let refuse = |message| Err(io::Error::new(ErrorKind::InvalidInput, message));
+    if !fs::metadata(path)?.is_file() {
+        return refuse("not a regular file");
+    }
+    let mut text = String::new();
+    File::open(path)?
+        .take(MAX_FILE + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_FILE {
+        return refuse("larger than 16 MiB");
+    }
+
+    Ok(text)
 }
 
 pub fn exists(path: &Path) -> bool {
@@ -87,6 +102,19 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["song.tabslinger".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_refuses_special_and_oversized_files() {
+        let dir = temp_dir();
+        let link = dir.join("null.tabslinger");
+        std::os::unix::fs::symlink("/dev/null", &link).unwrap();
+        assert!(read(&link).is_err());
+
+        let big = dir.join("big.tabslinger");
+        File::create(&big).unwrap().set_len(MAX_FILE + 1).unwrap();
+        assert!(read(&big).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

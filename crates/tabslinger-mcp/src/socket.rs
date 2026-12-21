@@ -1,5 +1,6 @@
 //! Unix domain socket transport between the MCP bridge and the app.
 
+use std::ffi::OsString;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -8,31 +9,42 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::wire::{Request, Response, WIRE_VERSION};
+use crate::wire::{APP_TIMEOUT_MESSAGE, Request, Response, WIRE_VERSION};
 
 pub const SOCKET_ENV: &str = "TABSLINGER_MCP_SOCKET";
 const MAX_SOCKET_PATH: usize = 104;
 const MAX_LINE: usize = 1_048_576 + 65_536;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CONNECTIONS: usize = 16;
+/// Pause before accepting again when the server is full or accept failed.
+const ACCEPT_RETRY: Duration = Duration::from_millis(20);
 const BAD_REQUEST_MESSAGE: &str = "The request was not a v1 TabSlinger request.";
 const INCOMPATIBLE_MESSAGE: &str =
     "TabSlinger is running an incompatible version. Restart the app and the MCP client.";
-const APP_TIMEOUT_MESSAGE: &str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.";
 
-/// The socket both sides use. `TABSLINGER_MCP_SOCKET` (absolute) wins; otherwise macOS
+/// The socket both sides use. `TABSLINGER_MCP_SOCKET` (must be absolute) wins; otherwise macOS
 /// `$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`.
 pub fn socket_path() -> io::Result<PathBuf> {
-    if let Some(path) = std::env::var_os(SOCKET_ENV)
+    resolve_socket_path(std::env::var_os(SOCKET_ENV), std::env::var_os("HOME"))
+}
+
+fn resolve_socket_path(path: Option<OsString>, home: Option<OsString>) -> io::Result<PathBuf> {
+    if let Some(path) = path
         && !path.is_empty()
     {
-        return Ok(PathBuf::from(path));
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err(invalid_input(
+                "TABSLINGER_MCP_SOCKET must be an absolute path",
+            ));
+        }
+        return Ok(path);
     }
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "HOME is not set"))?;
+    let home = home.ok_or_else(|| io::Error::new(ErrorKind::NotFound, "HOME is not set"))?;
     Ok(PathBuf::from(home)
         .join("Library")
         .join("Application Support")
@@ -65,6 +77,22 @@ impl Drop for SocketServer {
     }
 }
 
+/// One running connection; frees its place on drop, also when the handler panics.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    fn take(active: &Arc<AtomicUsize>) -> Self {
+        active.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(active))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn invalid_input(message: &str) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, message)
 }
@@ -84,16 +112,20 @@ pub fn serve(
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent)?;
     }
+    // Only chmod a directory made here. A private directory of another user fails at bind.
     match DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => {}
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Ok(()) => fs::set_permissions(dir, Permissions::from_mode(0o700))?,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            let metadata = fs::symlink_metadata(dir)?;
+            if !metadata.is_dir() {
+                return Err(invalid_input("socket directory is not a directory"));
+            }
+            if metadata.permissions().mode() & 0o077 != 0 {
+                return Err(invalid_input("socket directory is open to other users"));
+            }
+        }
         Err(error) => return Err(error),
     }
-    let metadata = fs::symlink_metadata(dir)?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err(invalid_input("socket directory is not a directory"));
-    }
-    fs::set_permissions(dir, Permissions::from_mode(0o700))?;
 
     match UnixStream::connect(path) {
         Ok(_) => {
@@ -122,17 +154,29 @@ pub fn serve(
     let accept = thread::Builder::new()
         .name("tabslinger-mcp-accept".into())
         .spawn(move || {
+            let active = Arc::new(AtomicUsize::new(0));
             for incoming in listener.incoming() {
                 if stop_accept.load(Ordering::Acquire) {
                     return;
                 }
                 let Ok(stream) = incoming else {
+                    thread::sleep(ACCEPT_RETRY);
                     continue;
                 };
+                while active.load(Ordering::Acquire) >= MAX_CONNECTIONS {
+                    if stop_accept.load(Ordering::Acquire) {
+                        return;
+                    }
+                    thread::sleep(ACCEPT_RETRY);
+                }
                 let handler = Arc::clone(&accept_handler);
+                let slot = Slot::take(&active);
                 let _ = thread::Builder::new()
                     .name("tabslinger-mcp-conn".into())
-                    .spawn(move || handle_connection(stream, handler));
+                    .spawn(move || {
+                        let _slot = slot;
+                        handle_connection(stream, handler);
+                    });
             }
         })?;
 
@@ -234,7 +278,6 @@ pub fn call(path: &Path, request: &Request, timeout: Duration) -> Result<Respons
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -334,7 +377,7 @@ mod tests {
     #[test]
     fn serve_replaces_a_stale_socket_file() {
         let dir = temp_dir();
-        fs::create_dir_all(&dir).unwrap();
+        DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let path = dir.join("mcp.sock");
         {
             let _listener = UnixListener::bind(&path).unwrap();
@@ -361,5 +404,27 @@ mod tests {
         assert!(matches!(result, Err(CallError::Timeout)));
         handle.join().unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn serve_refuses_a_shared_directory_and_leaves_its_mode() {
+        let dir = temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, Permissions::from_mode(0o755)).unwrap();
+        assert!(serve(&dir.join("mcp.sock"), echo_handler()).is_err());
+        assert_eq!(
+            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_relative_socket_override_is_rejected() {
+        assert!(resolve_socket_path(Some("x.sock".into()), None).is_err());
+        assert_eq!(
+            resolve_socket_path(Some("/tmp/x.sock".into()), None).unwrap(),
+            PathBuf::from("/tmp/x.sock")
+        );
     }
 }

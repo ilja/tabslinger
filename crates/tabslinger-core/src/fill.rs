@@ -166,7 +166,7 @@ mod tests {
     use super::*;
     use crate::{Beat, BeatContent, Note, TimeSignature, Voice, sample_song};
 
-    fn durations(start: (i64, i64), span: (i64, i64)) -> Vec<(i64, i64)> {
+    fn durations(start: (i64, i64), span: (i64, i64)) -> Vec<(i128, i128)> {
         fill_durations(
             Fraction::new(start.0, start.1),
             Fraction::new(span.0, span.1),
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(durations((0, 1), (1, 12)), vec![(1, 12)]);
         assert_eq!(durations((1, 12), (1, 6)), vec![(1, 6)]);
         assert_eq!(durations((0, 1), (2, 1)), vec![(1, 1), (1, 1)]);
-        assert_eq!(durations((0, 1), (0, 1)), Vec::<(i64, i64)>::new());
+        assert_eq!(durations((0, 1), (0, 1)), Vec::<(i128, i128)>::new());
     }
 
     #[test]

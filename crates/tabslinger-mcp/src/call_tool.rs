@@ -3,20 +3,18 @@
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tabslinger_core::{
-    AgentHistoryError, Author, ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote, InsertBars,
-    OpenDocument, SetDuration, SetNote, SetTie, WriteBeat, decode_song, encode_song,
+    AgentHistoryError, Author, Command, OpenDocument, decode_song, encode_song,
     looks_like_document, new_document_song,
 };
 
 use crate::args::{EditArgs, Guard, HistoryArgs, OpenArgs, SaveAsArgs};
 use crate::files;
-use crate::read_tools::{read_bars, read_cursor, read_history, read_outline, read_validate};
 use crate::replies::{
     agent_edits_disabled, command_at, command_hint, conflict_hint, edit_success_map, error_map,
     error_reply, invalid_arguments, ok_map, outline_map, reply, stale_revision, unknown_tool,
     wrong_document,
 };
-use crate::tool_table::{ToolKind, tool};
+use crate::tool_table::{Run, ToolKind, tool};
 
 /// What a tool call did to the open document, for the app's view.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,41 +51,9 @@ pub fn call_tool(
     if definition.kind == ToolKind::Write && !allow_agent_edits {
         return agent_edits_disabled(open);
     }
-    match tool_name {
-        "get_outline" => read_outline(open, arguments),
-        "get_bars" => read_bars(open, arguments),
-        "get_cursor" => read_cursor(open, arguments),
-        "validate" => read_validate(open, arguments),
-        "get_history" => read_history(open, arguments),
-        "write_beat" => single_edit::<WriteBeat>(open, "write_beat", arguments, Command::WriteBeat),
-        "set_note" => single_edit::<SetNote>(open, "set_note", arguments, Command::SetNote),
-        "delete_note" => {
-            single_edit::<DeleteNote>(open, "delete_note", arguments, Command::DeleteNote)
-        }
-        "set_duration" => {
-            single_edit::<SetDuration>(open, "set_duration", arguments, Command::SetDuration)
-        }
-        "delete_beat" => {
-            single_edit::<DeleteBeat>(open, "delete_beat", arguments, Command::DeleteBeat)
-        }
-        "set_tie" => single_edit::<SetTie>(open, "set_tie", arguments, Command::SetTie),
-        "insert_bars" => {
-            single_edit::<InsertBars>(open, "insert_bars", arguments, Command::InsertBars)
-        }
-        "delete_bars" => {
-            single_edit::<DeleteBars>(open, "delete_bars", arguments, Command::DeleteBars)
-        }
-        "clear_range" => {
-            single_edit::<ClearRange>(open, "clear_range", arguments, Command::ClearRange)
-        }
-        "batch" => crate::batch::batch_tool(open, arguments),
-        "undo" => history_tool(open, arguments, false),
-        "redo" => history_tool(open, arguments, true),
-        "new_document" => new_document_tool(open, arguments),
-        "open" => open_tool(open, arguments),
-        "save" => save_tool(open, arguments),
-        "save_as" => save_as_tool(open, arguments),
-        _ => unreachable!("the tool table and dispatch agree"),
+    match definition.run {
+        Run::Call(call) => call(open, arguments),
+        Run::Edit(edit) => edit(open, definition.name, arguments),
     }
 }
 
@@ -115,7 +81,7 @@ pub(crate) fn check_read_document(
     }
 }
 
-fn single_edit<C: DeserializeOwned>(
+pub(crate) fn single_edit<C: DeserializeOwned>(
     open: &mut OpenDocument,
     label: &'static str,
     arguments: Map<String, Value>,
@@ -157,7 +123,11 @@ fn single_edit<C: DeserializeOwned>(
     }
 }
 
-fn history_tool(open: &mut OpenDocument, arguments: Map<String, Value>, redo: bool) -> ToolReply {
+pub(crate) fn history_tool(
+    open: &mut OpenDocument,
+    arguments: Map<String, Value>,
+    redo: bool,
+) -> ToolReply {
     let args: HistoryArgs = match parse(arguments) {
         Ok(args) => args,
         Err(message) => return invalid_arguments(open, &message),
@@ -207,7 +177,10 @@ fn history_tool(open: &mut OpenDocument, arguments: Map<String, Value>, redo: bo
         }
     }
 }
-fn new_document_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
+pub(crate) fn new_document_tool(
+    open: &mut OpenDocument,
+    arguments: Map<String, Value>,
+) -> ToolReply {
     let guard: Guard = match parse(arguments) {
         Ok(guard) => guard,
         Err(message) => return invalid_arguments(open, &message),
@@ -227,7 +200,7 @@ fn new_document_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> 
     reply(false, outline_map(open), Effect::Replaced)
 }
 
-fn open_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
+pub(crate) fn open_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
     let args: OpenArgs = match parse(arguments) {
         Ok(args) => args,
         Err(message) => return invalid_arguments(open, &message),
@@ -261,7 +234,7 @@ fn open_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolRepl
     reply(false, outline_map(open), Effect::Replaced)
 }
 
-fn save_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
+pub(crate) fn save_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
     let guard: Guard = match parse(arguments) {
         Ok(guard) => guard,
         Err(message) => return invalid_arguments(open, &message),
@@ -295,7 +268,7 @@ fn save_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolRepl
     reply(false, map, Effect::None)
 }
 
-fn save_as_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
+pub(crate) fn save_as_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
     let args: SaveAsArgs = match parse(arguments) {
         Ok(args) => args,
         Err(message) => return invalid_arguments(open, &message),

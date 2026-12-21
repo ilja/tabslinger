@@ -215,21 +215,4 @@ impl Document {
         }
         None
     }
-
-    fn step_info(&self, index: usize) -> StepInfo {
-        let step = &self.steps[index];
-        let is_applied = index < self.applied;
-        StepInfo {
-            revision: step.revision,
-            author: step.author,
-            label: step.label.clone(),
-            touched: step.touched.clone(),
-            applied: is_applied,
-            kind: step.kind,
-            undone: is_applied
-                && step.author == Author::Agent
-                && matches!(step.kind, StepKind::Edit)
-                && undone_in(&self.steps[..self.applied], step.revision),
-        }
-    }
 }

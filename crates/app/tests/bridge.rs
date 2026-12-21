@@ -89,7 +89,9 @@ fn socket_path() -> PathBuf {
     let pid = std::process::id();
     let dir = std::env::temp_dir().join(format!("tsm-{pid}"));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+        .create(&dir)
+        .unwrap();
     dir.join("mcp.sock")
 }
 

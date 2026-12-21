@@ -72,7 +72,8 @@ fn start_agent_server(handle: AppHandle<AppState>) -> Option<SocketServer> {
             return None;
         }
     };
-    match tabslinger_mcp::serve(&path, agent_link::agent_handler(handle)) {
+    let handler = agent_link::agent_handler(handle, agent_link::APP_REPLY_TIMEOUT);
+    match tabslinger_mcp::serve(&path, handler) {
         Ok(server) => Some(server),
         Err(error) => {
             eprintln!(
@@ -88,6 +89,7 @@ fn start_agent_server(handle: AppHandle<AppState>) -> Option<SocketServer> {
 mod tests {
     use super::*;
     use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+    use std::time::Duration;
     use tabslinger_core::{BarFill, Fraction, Fret, sample_song};
     use tabslinger_ui::{DrawItem, PillTone};
 
@@ -200,16 +202,13 @@ mod tests {
             .unwrap()
             .clone(),
         };
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        handle.update(move |state, ui| {
-            let reply = state.agent_call(request, ui.clock());
-            if let Some(due) = state.next_agent_deadline() {
-                ui.wake_at(due);
-            }
-            let _ = tx.send(reply);
-        });
-        rt.frame(1.0 / 60.0);
-        let reply = rx.try_recv().expect("agent reply delivered");
+        let handler = agent_link::agent_handler(handle, agent_link::APP_REPLY_TIMEOUT);
+        let call = std::thread::spawn(move || handler(request));
+        while !call.is_finished() {
+            rt.frame(1.0 / 60.0);
+            std::thread::yield_now();
+        }
+        let reply = call.join().expect("agent handler thread");
         assert!(!reply.is_error, "{}", reply.result);
         let bar = &rt.state.open.document().song().tracks[0].bars[0];
         assert_eq!(
@@ -225,5 +224,17 @@ mod tests {
 
         rt.frame(2.0);
         assert_eq!(rt.state.badge_until, None);
+    }
+
+    #[test]
+    fn agent_handler_reports_app_timeout_when_no_frame_runs() {
+        let app = App::new(app_spec());
+        let handler = agent_link::agent_handler(app.handle(), Duration::from_millis(20));
+        let reply = handler(tabslinger_mcp::Request {
+            v: tabslinger_mcp::WIRE_VERSION,
+            tool: "get_outline".into(),
+            arguments: Default::default(),
+        });
+        assert_eq!(reply.result["code"], "app_timeout");
     }
 }

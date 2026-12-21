@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 pub const WIRE_VERSION: u32 = 1;
+/// Message of an app_timeout reply.
+pub const APP_TIMEOUT_MESSAGE: &str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.";
 
 /// Bridge to app: one per connection, one line of compact JSON.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

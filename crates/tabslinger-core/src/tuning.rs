@@ -6,7 +6,7 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Fret, Note};
+use crate::{Fret, MAX_FRET, Note};
 
 /// Open-string MIDI pitches, from string 1 (the highest, drawn on top) to string 6.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,6 +126,11 @@ impl<'de> Deserialize<'de> for Tuning {
                     let midi = parse_pitch_name(&pitch).ok_or_else(|| {
                         de::Error::custom(format!("{pitch:?} is not a pitch name such as E4"))
                     })?;
+                    if midi > 127 - MAX_FRET {
+                        return Err(de::Error::custom(format!(
+                            "{pitch} is too high: fret {MAX_FRET} would sound above G9"
+                        )));
+                    }
                     seen[string - 1] = true;
                     open_midi[string - 1] = midi;
                 }
@@ -249,5 +254,17 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn tunings_keep_every_fret_within_midi() {
+        let tuning = |top: &str| {
+            serde_json::from_value::<Tuning>(serde_json::json!({
+                "1": top, "2": "B3", "3": "G3", "4": "D3", "5": "A2", "6": "E2"
+            }))
+        };
+        // G7 is MIDI 103: fret 24 sounds 127.
+        assert!(tuning("G7").is_ok());
+        assert!(tuning("G#7").is_err());
     }
 }

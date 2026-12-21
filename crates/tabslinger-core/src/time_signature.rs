@@ -20,6 +20,9 @@ impl TimeSignature {
         denominator: 4,
     };
 
+    /// The largest numerator and denominator a file may hold.
+    const MAX_TERM: u8 = 64;
+
     /// The length of a full bar.
     pub fn length(self) -> Fraction {
         Fraction::new(self.numerator.into(), self.denominator.into())
@@ -40,7 +43,10 @@ impl<'de> Deserialize<'de> for TimeSignature {
         let (numerator, denominator) = text.split_once('/').ok_or_else(error)?;
         let numerator: u8 = numerator.parse().map_err(|_| error())?;
         let denominator: u8 = denominator.parse().map_err(|_| error())?;
-        if numerator == 0 || denominator == 0 {
+        if !(1..=Self::MAX_TERM).contains(&numerator)
+            || denominator > Self::MAX_TERM
+            || !denominator.is_power_of_two()
+        {
             return Err(error());
         }
         Ok(Self {

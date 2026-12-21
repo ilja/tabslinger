@@ -148,6 +148,12 @@ fn validate_pos(
     bar_number: u32,
     pos: Fraction,
 ) -> Result<(), CommandError> {
+    if !pos.is_on_time_grid() {
+        return Err(CommandError::InvalidPos {
+            bar: bar_number,
+            pos,
+        });
+    }
     let meter = bars[bar].meter.length();
     if pos < Fraction::ZERO || pos >= meter {
         return Err(CommandError::PosOutsideBar {
@@ -1511,5 +1517,38 @@ mod tests {
         )
         .unwrap();
         assert_eq!(doc.song().tracks[0].bars.len(), MAX_BARS as usize);
+    }
+
+    #[test]
+    fn a_pos_off_the_time_grid_is_rejected_before_any_arithmetic() {
+        let pos = Fraction::new(1, i64::MAX);
+        let write = write_cmd(at(1, 1, 1, pos), 4, &[(1, 0)]);
+        assert_eq!(error_of(write).code(), "invalid_pos");
+        let set = Command::SetDuration(SetDuration {
+            at: at(1, 1, 1, pos),
+            value: NoteValue::plain(4),
+        });
+        assert_eq!(error_of(set).code(), "invalid_pos");
+    }
+
+    #[test]
+    fn unrelated_tuplets_add_up_in_one_bar() {
+        let mut song = new_document_song();
+        let mut pos = Fraction::ZERO;
+        for n in [31, 29, 23, 19, 17, 13] {
+            let value = NoteValue {
+                length: Fraction::new(1, 128),
+                dots: 3,
+                tuplet: Some(crate::Tuplet { n, m: 1 }),
+            };
+            let command = Command::WriteBeat(WriteBeat {
+                at: at(1, 1, 1, pos),
+                value,
+                notes: Vec::new(),
+            });
+            execute(&mut song, &command).unwrap();
+            pos = pos + value.duration().unwrap().length();
+        }
+        assert_eq!(song.tracks[0].bars[0].voices[0].length(), pos);
     }
 }

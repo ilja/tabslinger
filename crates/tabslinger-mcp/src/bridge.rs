@@ -12,11 +12,10 @@ use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 
 use crate::socket::{CallError, call, socket_path};
 use crate::tool_table::{mcp_tools, tool};
-use crate::wire::{Request, Response, WIRE_VERSION};
+use crate::wire::{APP_TIMEOUT_MESSAGE, Request, Response, WIRE_VERSION};
 
 const BRIDGE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ARGUMENT_BYTES: usize = 1_048_576;
-const APP_TIMEOUT_MESSAGE: &str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.";
 
 const INSTRUCTIONS: &str = "Edits the song open in the TabSlinger app while the user watches. \
 Call get_outline first for the document id and revision; pass both as document and \

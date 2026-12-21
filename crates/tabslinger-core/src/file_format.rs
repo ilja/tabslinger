@@ -281,6 +281,16 @@ fn validate_file(file: &SongFile) -> Result<(), SongFileError> {
                             format!("dots must be at most {}", Duration::MAX_DOTS),
                         ));
                     }
+                    let duration = Duration {
+                        base: beat.duration,
+                        dots: beat.dots,
+                    };
+                    if !duration.is_writable() {
+                        return Err(invalid(
+                            format!("{beat_path}.duration"),
+                            "duration is not a length the editor can write",
+                        ));
+                    }
                     let mut seen = [false; 7];
                     for (note_index, note) in beat.notes.iter().enumerate() {
                         let note_path = format!("{beat_path}.notes[{note_index}]");
@@ -615,5 +625,41 @@ mod tests {
         assert!(!looks_like_document("hello"));
         assert!(!looks_like_document("[]"));
         assert!(!looks_like_document(r#"{"format_version":"1"}"#));
+    }
+
+    fn decode_with(pointer: &str, replacement: serde_json::Value) -> Result<Song, SongFileError> {
+        let mut value = valid_file();
+        *value.pointer_mut(pointer).unwrap() = replacement;
+        decode_song(&value.to_string())
+    }
+
+    const DURATION: &str = "/tracks/0/bars/0/voices/0/beats/0/duration";
+
+    #[test]
+    fn decode_rejects_durations_the_editor_cannot_write() {
+        for duration in ["1/9223372036854775783", "1/37", "33", "1000000/1"] {
+            assert!(
+                matches!(
+                    decode_with(DURATION, json!(duration)),
+                    Err(SongFileError::Invalid { path, .. }) if path.ends_with(".duration")
+                ),
+                "{duration}"
+            );
+        }
+        // 5:4 and 31:32 tuplets, and a gap rest between two unrelated tuplets.
+        for duration in ["1/5", "8/31", "1/899"] {
+            assert!(decode_with(DURATION, json!(duration)).is_ok(), "{duration}");
+        }
+    }
+
+    #[test]
+    fn decode_bounds_the_meter() {
+        for meter in ["65/4", "4/3", "4/128"] {
+            assert!(
+                decode_with("/tracks/0/bars/0/meter", json!(meter)).is_err(),
+                "{meter}"
+            );
+        }
+        assert!(decode_with("/tracks/0/bars/0/meter", json!("64/64")).is_ok());
     }
 }

@@ -10,7 +10,7 @@ use crate::replies::{
     INVALID_ARGUMENTS_HINT, command_at, command_error_fields, command_hint, edit_success_map,
     error_map, error_reply, extend_object, invalid_arguments, ok_map, reply, touched_json,
 };
-use crate::tool_table::tool;
+use crate::tool_table::{Run, tool};
 
 pub(crate) fn batch_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
     let args: BatchArgs = match parse(arguments) {
@@ -90,7 +90,7 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
             reads.push(Value::Object(entry));
             continue;
         }
-        if is_command_tool(tool_name) {
+        if tool(tool_name).is_some_and(|definition| matches!(definition.run, Run::Edit(_))) {
             let command: Command = match serde_json::from_value(step.clone()) {
                 Ok(command) => command,
                 Err(error) => {
@@ -196,21 +196,6 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
     map.insert("dry_run".into(), json!(false));
     map.insert("reads".into(), Value::Array(reads));
     reply(false, map, effect)
-}
-
-fn is_command_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "write_beat"
-            | "set_note"
-            | "delete_note"
-            | "set_duration"
-            | "delete_beat"
-            | "set_tie"
-            | "insert_bars"
-            | "delete_bars"
-            | "clear_range"
-    )
 }
 
 fn batch_failure(

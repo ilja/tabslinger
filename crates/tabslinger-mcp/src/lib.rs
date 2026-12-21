@@ -15,4 +15,4 @@ pub use bridge::run_bridge;
 pub use call_tool::{Effect, ToolReply, call_tool};
 pub use socket::{CallError, SocketServer, call, serve, socket_path};
 pub use tool_table::{TOOLS, ToolDef, ToolKind};
-pub use wire::{Request, Response, WIRE_VERSION};
+pub use wire::{APP_TIMEOUT_MESSAGE, Request, Response, WIRE_VERSION};

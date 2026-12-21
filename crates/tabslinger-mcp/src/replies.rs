@@ -110,6 +110,7 @@ pub(crate) fn stale_revision(open: &OpenDocument, expected: u64) -> ToolReply {
 
 pub(crate) fn command_hint(code: &str) -> Option<&'static str> {
     match code {
+        "invalid_pos" => Some("Copy positions from get_bars."),
         "no_beat_at" => Some("Use write_beat to create it."),
         "no_note_at" => Some("Use set_note to add it."),
         "no_next_bar" => Some("Use insert_bars to add a bar first."),

@@ -2,21 +2,29 @@
 
 use std::borrow::Cow;
 
-use num_rational::Rational64;
+use num_rational::Ratio;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// An exact amount of musical time, in whole notes. Always reduced.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct Fraction(Rational64);
+pub struct Fraction(Ratio<i128>);
+
+/// Every position note values reach is a multiple of 1/TIME_GRID: 2^10 (1/128 with three
+/// dots) times lcm(1..=32) (tuplets). The terms are i128, so sums on this grid cannot
+/// overflow; with i64, one long tuplet beat after a fine position already could.
+const TIME_GRID: i128 = 1024 * 144_403_552_893_600;
+
+/// The longest undotted base: a whole note in a 32:1 tuplet.
+const MAX_BASE: i128 = 32;
 
 impl Fraction {
-    pub const ZERO: Self = Self(Rational64::ZERO);
+    pub const ZERO: Self = Self(Ratio::new_raw(0, 1));
 
     /// `numerator / denominator` of a whole note. The denominator must be positive.
     pub fn new(numerator: i64, denominator: i64) -> Self {
         assert!(denominator > 0, "a fraction needs a positive denominator");
-        Self(Rational64::new(numerator, denominator))
+        Self(Ratio::new(numerator.into(), denominator.into()))
     }
 
     /// The value as a float. Only layout spacing needs this; time arithmetic stays exact.
@@ -24,17 +32,22 @@ impl Fraction {
         *self.0.numer() as f64 / *self.0.denom() as f64
     }
 
-    pub fn numer(self) -> i64 {
+    pub fn numer(self) -> i128 {
         *self.0.numer()
     }
 
-    pub fn denom(self) -> i64 {
+    pub fn denom(self) -> i128 {
         *self.0.denom()
     }
 
     /// True for 1, 1/2, 1/4, ... 1/128: the lengths a plain note value can have.
     pub fn is_note_value(self) -> bool {
         self.numer() == 1 && self.denom() <= 128 && self.denom().count_ones() == 1
+    }
+
+    /// True when note values can add up to this. Check outside input before adding it.
+    pub(crate) fn is_on_time_grid(self) -> bool {
+        TIME_GRID % self.denom() == 0
     }
 }
 
@@ -156,8 +169,24 @@ impl Duration {
     /// The exact sounding length: each dot adds half of the length before it.
     pub fn length(self) -> Fraction {
         assert!(self.dots <= Self::MAX_DOTS, "at most three dots");
-        let halves = 1_i64 << self.dots;
-        Fraction(self.base.0 * Rational64::new(2 * halves - 1, halves))
+        let halves = 1_i128 << self.dots;
+        Fraction(self.base.0 * Ratio::new(2 * halves - 1, halves))
+    }
+
+    /// True for a note value (with any tuplet and dots), or an undotted length on the time
+    /// grid, which the editor writes to fill a gap between tuplets.
+    pub(crate) fn is_writable(self) -> bool {
+        let tuplet = 1..=32;
+        let note_value = (0..=7).any(|power| {
+            let ratio = self.base.0 * Ratio::from_integer(1 << power);
+            tuplet.contains(ratio.numer()) && tuplet.contains(ratio.denom())
+        });
+        let gap = self.dots == 0
+            && self.base > Fraction::ZERO
+            && self.base.0 <= Ratio::from_integer(MAX_BASE)
+            && self.base.is_on_time_grid();
+
+        self.dots <= Self::MAX_DOTS && (note_value || gap)
     }
 }
 

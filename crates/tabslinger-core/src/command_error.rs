@@ -17,6 +17,8 @@ pub enum CommandError {
         pos: Fraction,
         length: Fraction,
     },
+    #[error("No note values add up to position {pos} in bar {bar}.")]
+    InvalidPos { bar: u32, pos: Fraction },
     #[error("No beat at bar {bar} pos {pos} voice {voice}. Beats there: {}.", list(.starts))]
     NoBeatAt {
         bar: u32,
@@ -62,7 +64,8 @@ pub enum CommandError {
 }
 
 impl CommandError {
-    /// MCP code: no_track, no_bar, no_voice, pos_outside_bar, no_beat_at, no_note_at,
+    /// MCP code: no_track, no_bar, no_voice, pos_outside_bar, invalid_pos, no_beat_at,
+    /// no_note_at,
     /// invalid_string, invalid_fret, duplicate_string, invalid_length, invalid_dots,
     /// invalid_tuplet, no_next_bar, no_tie_source, invalid_bar_range, cannot_delete_all_bars.
     pub fn code(&self) -> &'static str {
@@ -71,6 +74,7 @@ impl CommandError {
             CommandError::NoBar { .. } => "no_bar",
             CommandError::NoVoice { .. } => "no_voice",
             CommandError::PosOutsideBar { .. } => "pos_outside_bar",
+            CommandError::InvalidPos { .. } => "invalid_pos",
             CommandError::NoBeatAt { .. } => "no_beat_at",
             CommandError::NoNoteAt { .. } => "no_note_at",
             CommandError::InvalidString { .. } => "invalid_string",

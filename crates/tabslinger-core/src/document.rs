@@ -100,26 +100,26 @@ impl Document {
 
     /// Oldest first, including undone steps.
     pub fn history(&self) -> Vec<StepInfo> {
-        let applied = &self.steps[..self.applied];
-        self.steps
-            .iter()
-            .enumerate()
-            .map(|(index, step)| {
-                let is_applied = index < self.applied;
-                StepInfo {
-                    revision: step.revision,
-                    author: step.author,
-                    label: step.label.clone(),
-                    touched: step.touched.clone(),
-                    applied: is_applied,
-                    kind: step.kind,
-                    undone: is_applied
-                        && step.author == Author::Agent
-                        && matches!(step.kind, StepKind::Edit)
-                        && undone_in(applied, step.revision),
-                }
-            })
+        (0..self.steps.len())
+            .map(|index| self.step_info(index))
             .collect()
+    }
+
+    fn step_info(&self, index: usize) -> StepInfo {
+        let step = &self.steps[index];
+        let is_applied = index < self.applied;
+        StepInfo {
+            revision: step.revision,
+            author: step.author,
+            label: step.label.clone(),
+            touched: step.touched.clone(),
+            applied: is_applied,
+            kind: step.kind,
+            undone: is_applied
+                && step.author == Author::Agent
+                && matches!(step.kind, StepKind::Edit)
+                && undone_in(&self.steps[..self.applied], step.revision),
+        }
     }
 
     pub fn can_undo(&self) -> bool {

@@ -192,11 +192,11 @@ pub(crate) fn bar_spans(system: &SystemLayout) -> Vec<(usize, f64, f64)> {
         .collect();
     xs.sort_by(f64::total_cmp);
     xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    if xs.len() < 2 {
-        return Vec::new();
-    }
-    (0..system.bars.len())
-        .map(|i| (system.bars.start + i, xs[i], xs[i + 1]))
+    system
+        .bars
+        .clone()
+        .zip(xs.windows(2))
+        .map(|(bar, pair)| (bar, pair[0], pair[1]))
         .collect()
 }
 
