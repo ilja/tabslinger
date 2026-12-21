@@ -69,6 +69,21 @@ pub const SCENES: &[Scene] = &[
         *s = tracks_sample();
         s.popup = Some(Popup::Tracks { renaming: None });
     }),
+    ("blank", |s| *s = AppState::blank()),
+    ("light", |s| {
+        *s = AppState::with_song(sample_song());
+        s.change_settings(|settings| settings.theme = ThemeChoice::Light);
+    }),
+    ("long-title", long_title_sample),
+    ("tracks-many", |s| {
+        *s = many_tracks_sample();
+        s.popup = Some(Popup::Tracks { renaming: None });
+    }),
+    ("playability-many", many_warnings_sample),
+    ("about", |s| {
+        dark_sample(s);
+        s.popup = Some(Popup::About);
+    }),
     ("lens-bend", |s| {
         // The bent half note of bar 6, with the end of its hold being dragged earlier.
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Bend);
@@ -203,6 +218,65 @@ fn voices_sample(state: &mut AppState) {
         string: 4,
     });
     state.refresh_score();
+}
+
+/// The sample with names far longer than their places.
+fn long_title_sample(state: &mut AppState) {
+    let mut song = sample_song();
+    song.title = "Night Signal and the Very Long Road Home Through the Mountains, Part Two".into();
+    song.subtitle = "A study for lead guitar with an equally long explanation of itself, \
+        written to see where the words go"
+        .into();
+    song.tracks[0].name = "Lead guitar with a name that does not stop anywhere soon".into();
+    *state = AppState::with_song(song);
+}
+
+/// Twelve tracks, the cursor on the last.
+fn many_tracks_sample() -> AppState {
+    let mut song = sample_song();
+    for number in 2..=12 {
+        let mut track = song.tracks[0].clone();
+        track.name = format!("Guitar {number}");
+        song.tracks.push(track);
+    }
+    let mut state = AppState::with_song(song);
+    let last = Cursor {
+        track: 11,
+        ..state.open.session().cursor()
+    };
+    state.open.session_mut().set_cursor(last);
+    state.refresh_score();
+    state
+}
+
+/// A chord no hand covers in every one of 200 bars, and the list of the notes open.
+fn many_warnings_sample(state: &mut AppState) {
+    *state = AppState::with_song(long_sample_song(200));
+    let chords: Vec<Command> = (1..=200)
+        .flat_map(|bar| {
+            [(1, 1), (2, 12)].map(|(string, fret)| {
+                Command::SetNote(SetNote {
+                    at: NotePosition {
+                        beat: BeatPosition {
+                            track: 1,
+                            bar,
+                            voice: 1,
+                            pos: Fraction::ZERO,
+                        },
+                        string,
+                    },
+                    fret: Fret::Number(fret),
+                })
+            })
+        })
+        .collect();
+    state
+        .open
+        .session_mut()
+        .edit_document(|document| document.apply_all(Author::User, "Stretch", &chords))
+        .expect("every bar of the sample takes the chord");
+    state.refresh_score();
+    state.popup = Some(Popup::Warnings);
 }
 
 /// The dark sample with a chord no hand covers, and the list of playability notes open.

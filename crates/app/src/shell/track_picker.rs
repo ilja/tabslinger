@@ -1,7 +1,7 @@
 //! The track picker: a popover under the track block with every track and what can be done
 //! with it.
 
-use rune::{El, Key, KeyEvent, Tx};
+use rune::{El, Key, KeyEvent, ScrollSpec, Tx};
 use rune_kit::{Kit, Placement, Popover, TextInput};
 use tabslinger_core::{MAX_TRACKS, Track, tuning_name};
 use tabslinger_ui::{ChromeColors, SPACE_4, SPACE_8, bar_button, disabled_unless, frame_text};
@@ -16,6 +16,8 @@ const CHECK_WIDTH: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 26.0;
 const ICON_WIDTH: f32 = 26.0;
 const ROW_HEIGHT: f32 = 44.0;
+/// The rows scroll past this, so that the picker fits the smallest window.
+const LIST_HEIGHT: f32 = 400.0;
 
 /// Mount the picker, when open, into `layer`.
 pub fn track_picker(state: &AppState, layer: &mut Vec<El>) {
@@ -66,7 +68,15 @@ pub fn track_picker(state: &AppState, layer: &mut Vec<El>) {
                 .key("track-list")
                 .w_full()
                 .gap(SPACE_4)
-                .children(rows)
+                .child(
+                    rune::col()
+                        .key("track-rows")
+                        .w_full()
+                        .max_h(LIST_HEIGHT)
+                        .scroll(ScrollSpec::default())
+                        .gap(SPACE_4)
+                        .children(rows),
+                )
                 .child(footer),
         )
         .on_close(AppState::close_popup)
@@ -92,7 +102,8 @@ fn track_row(state: &AppState, index: usize, track: &Track, renaming: bool) -> E
         frame_text(track.name.clone(), 13.0, 650.0, kit.c.text_base).truncate()
     };
     let words = rune::col()
-        .w_full()
+        .w(0.0)
+        .grow(1.0)
         .min_w(0.0)
         .gap(SPACE_4)
         .child(name)
