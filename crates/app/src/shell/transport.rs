@@ -55,7 +55,7 @@ impl Transport {
     }
 }
 
-/// A compact transport leaves out the volume and the count-in, which the menu has.
+/// A compact transport leaves out the volume and the count-in, which the Play menu has.
 pub fn transport(view: &Transport, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
     let ink = kit.c.text_base;
     let running = view.state.is_running();

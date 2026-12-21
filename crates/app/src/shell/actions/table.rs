@@ -413,6 +413,12 @@ pub const ACTIONS: &[Action] = &[
     call("full-speed", "Full Speed", Group::Play, "", |s, _| {
         s.set_speed(100);
     }),
+    call("volume-up", "Volume Up", Group::Play, "", |s, _| {
+        s.step_volume(true);
+    }),
+    call("volume-down", "Volume Down", Group::Play, "", |s, _| {
+        s.step_volume(false);
+    }),
     call(
         "follow-playhead",
         "Follow Playhead",

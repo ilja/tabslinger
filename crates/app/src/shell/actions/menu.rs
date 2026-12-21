@@ -16,13 +16,14 @@ const MENUS: [&str; 8] = [
     "File", "Edit", "Song", "Track", "Note", "Play", "View", "Help",
 ];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 7] = [
+const AFTER_SEPARATOR: [&str; 8] = [
     "file-save",
     "export-audio",
     "previous-track",
     "track-settings",
     "loop",
     "faster",
+    "volume-up",
     "follow-playhead",
 ];
 

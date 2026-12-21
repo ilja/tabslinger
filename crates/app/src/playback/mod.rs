@@ -22,6 +22,7 @@ pub use line::Line;
 pub const SPEEDS: [u16; 13] = [25, 40, 50, 60, 70, 75, 80, 90, 100, 110, 125, 150, 200];
 pub const SLOWEST: u16 = SPEEDS[0];
 pub const FASTEST: u16 = SPEEDS[SPEEDS.len() - 1];
+const VOLUME_STEP: u8 = 10;
 /// Every play of a song sounds the same.
 pub const SEED: u64 = 0x7ab5;
 
@@ -247,6 +248,17 @@ impl AppState {
         if let Some(&next) = next {
             self.set_speed(next);
         }
+    }
+
+    /// One step louder or softer.
+    pub fn step_volume(&mut self, louder: bool) {
+        let volume = self.settings.volume;
+        let volume = if louder {
+            volume.saturating_add(VOLUME_STEP).min(100)
+        } else {
+            volume.saturating_sub(VOLUME_STEP)
+        };
+        self.change_settings(|settings| settings.volume = volume);
     }
 
     /// Keeps the engine's song the document's: an edit is sent over, another song stops play.

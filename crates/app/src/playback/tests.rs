@@ -9,6 +9,7 @@ use tabslinger_sound::PlayState;
 use super::Playhead;
 use crate::app_spec;
 use crate::app_state::AppState;
+use crate::shell::action;
 
 const FRAME: f64 = 1.0 / 60.0;
 /// A bar of the sample song: 4/4 at 96 BPM.
@@ -255,4 +256,18 @@ fn the_score_follows_the_playhead_until_the_user_scrolls() {
     shift_space(&mut rt);
     wait(&mut rt, 0.5);
     assert!(rt.state.score_scroll < followed, "back at the cursor's bar");
+}
+
+#[test]
+fn the_play_menu_turns_the_volume_up_and_down_within_its_range() {
+    let mut rt = runtime();
+    let run = |rt: &mut Runtime<AppState>, id: &str| {
+        let action = action(id).run.clone();
+        rt.update(|state, tx| state.run_action(&action, tx));
+        rt.state.settings.volume
+    };
+    assert_eq!(run(&mut rt, "volume-up"), 90);
+    assert_eq!(run(&mut rt, "volume-up"), 100);
+    assert_eq!(run(&mut rt, "volume-up"), 100);
+    assert_eq!(run(&mut rt, "volume-down"), 90);
 }
