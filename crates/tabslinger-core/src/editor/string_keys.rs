@@ -66,6 +66,13 @@ impl EditorSession {
     }
 }
 
+impl EditorKey {
+    /// The key moves a just typed fret to a string while string keys are on.
+    pub fn moves_string(self) -> bool {
+        string_of(self).is_some()
+    }
+}
+
 /// The string a key stands for after a fret number, and whether the cursor then advances.
 fn string_of(key: EditorKey) -> Option<(u8, bool)> {
     let string = match key {

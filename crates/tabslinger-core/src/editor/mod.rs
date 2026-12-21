@@ -2,6 +2,7 @@
 
 mod digits;
 mod edits;
+mod listening;
 mod selection;
 #[cfg(test)]
 mod string_key_tests;
@@ -9,6 +10,7 @@ mod string_keys;
 mod toggles;
 mod tracks;
 
+pub use listening::PlayStart;
 pub use selection::{BeatRef, Selection};
 pub use toggles::{LensKind, Toggle};
 

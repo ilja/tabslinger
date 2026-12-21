@@ -4,7 +4,7 @@ use crate::cursor::column_bounds;
 use crate::draw_item::{Bounds, DrawItem, LineRole, Point, TextRole};
 use crate::frame::SystemFrame;
 use crate::metrics::{BASELINE_DELTA, TAB_STEP};
-use crate::score_layout::SystemLayout;
+use crate::score_layout::{BeatColumn, SystemLayout};
 
 /// Keeps a clamped point inside the half-open system area.
 const INSIDE: f64 = 1e-6;
@@ -137,6 +137,37 @@ pub fn bar_spans(system: &SystemLayout) -> Vec<(usize, f64, f64)> {
         .collect()
 }
 
+/// Where a playhead stands `pos` whole notes into `bar`, between the columns of its beats and
+/// the barlines; None when the bar is on another system. `onset` gives where the beat of a
+/// column starts, and `length` is the bar's.
+pub fn playhead_x(
+    system: &SystemLayout,
+    bar: usize,
+    pos: f64,
+    length: f64,
+    onset: impl Fn(&BeatColumn) -> Option<f64>,
+) -> Option<f64> {
+    let (_, left, right) = bar_spans(system).into_iter().find(|span| span.0 == bar)?;
+    let mut anchors: Vec<(f64, f64)> = system
+        .columns
+        .iter()
+        .filter(|column| column.bar == bar)
+        .filter_map(|column| Some((onset(column)?, column.x)))
+        .filter(|&(at, _)| at < length)
+        .collect();
+    anchors.sort_by(|a, b| a.0.total_cmp(&b.0));
+    anchors.dedup_by(|later, earlier| later.0 - earlier.0 < 1e-9);
+    if anchors.first().is_none_or(|&(at, _)| at > 0.0) {
+        anchors.insert(0, (0.0, left));
+    }
+    anchors.push((length, right));
+    let next = anchors
+        .partition_point(|&(at, _)| at <= pos)
+        .clamp(1, anchors.len() - 1);
+    let ((from, start), (to, end)) = (anchors[next - 1], anchors[next]);
+    Some(start + (end - start) * ((pos - from) / (to - from)).clamp(0.0, 1.0))
+}
+
 /// One box over the columns of this system from beat `first` to beat `last` (bar, beat) of
 /// voice `voice`, both included; None when the system holds none of them.
 pub fn selection_bounds(
@@ -252,6 +283,26 @@ mod tests {
             assert!(pair[0].1 < pair[0].2);
             assert!((pair[0].2 - pair[1].1).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn the_playhead_moves_from_column_to_column_and_ends_on_the_barline() {
+        let layout = layout();
+        let system = &layout.systems[0];
+        let columns: Vec<f64> = system
+            .columns
+            .iter()
+            .filter(|column| (column.bar, column.voice) == (0, 0))
+            .map(|column| column.x)
+            .collect();
+        // Bar 1 of the sample is eight eighths.
+        let onset = |column: &BeatColumn| Some(column.beat as f64 / 8.0);
+        let at = |pos| playhead_x(system, 0, pos, 1.0, onset).expect("on this system");
+        assert_eq!(at(0.0), columns[0]);
+        assert_eq!(at(0.25), columns[2]);
+        assert!((at(0.3125) - (columns[2] + columns[3]) / 2.0).abs() < 1e-9);
+        assert_eq!(at(1.0), bar_spans(system)[0].2);
+        assert_eq!(playhead_x(system, 9, 0.0, 1.0, onset), None);
     }
 
     #[test]

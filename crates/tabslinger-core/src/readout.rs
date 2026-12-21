@@ -2,8 +2,8 @@
 //! value in force there.
 
 use crate::{
-    Accidental, Beat, BeatContent, Cursor, Fraction, Fret, Note, NoteValue, Song, Tuning, Tuplet,
-    WrittenPitch, next_note, pitch_name,
+    Accidental, Beat, BeatContent, Cursor, Fraction, Fret, Note, NoteValue, Song, TimeSignature,
+    Tuning, Tuplet, WrittenPitch, next_note, pitch_name,
 };
 
 mod mark_names;
@@ -89,6 +89,19 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
     }
 }
 
+/// The counter at `pos` whole notes into bar `bar` (from 0) in `meter`, for a place between
+/// written ones.
+pub fn counter_at(bar: usize, pos: f64, meter: TimeSignature) -> String {
+    // A hair under a tick is the tick itself.
+    let ticks = (pos.max(0.0) * (4 * TICKS_PER_QUARTER) as f64 + 1e-3) as i128;
+    let per_beat = 4 * TICKS_PER_QUARTER / i128::from(meter.denominator);
+    counter(bar + 1, ticks / per_beat + 1, ticks % per_beat)
+}
+
+fn counter(bar: usize, beat: i128, tick: i128) -> String {
+    format!("{bar:03}.{beat:02}.{tick:03}")
+}
+
 /// "E minor · 4/4 · Standard tuning": the key and meter at the cursor and the track's tuning.
 pub fn song_summary(song: &Song, cursor: Cursor) -> String {
     let bar = song.bars.get(cursor.bar).map(|bar| {
@@ -141,7 +154,7 @@ impl CursorReadout {
 
     /// The transport counter, "006.02.000": bar, beat and ticks.
     pub fn counter_text(&self) -> String {
-        format!("{:03}.{:02}.{:03}", self.bar, self.beat, self.tick)
+        counter(self.bar, self.beat, self.tick)
     }
 
     /// The pitch or kind of thing under the cursor: "A4", "Dead note", "Rest" or "No note".
@@ -254,6 +267,17 @@ pub(crate) fn sounding_name(written: WrittenPitch) -> String {
 mod tests {
     use super::*;
     use crate::sample_song;
+
+    #[test]
+    fn the_counter_of_a_place_between_beats_counts_as_the_cursor_does() {
+        let eighth = Fraction::new(1, 8);
+        assert_eq!(
+            counter_at(5, eighth.as_f64(), TimeSignature::COMMON),
+            read(5, eighth, 2).counter_text()
+        );
+        let six_eight = TimeSignature::new(6, 8).expect("valid");
+        assert_eq!(counter_at(0, 0.3749999999, six_eight), "001.04.000");
+    }
 
     fn read(bar: usize, pos: Fraction, string: u8) -> CursorReadout {
         let cursor = Cursor {

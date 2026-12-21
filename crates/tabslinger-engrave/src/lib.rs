@@ -42,7 +42,9 @@ mod tuplet_marks;
 pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, Segment, TextRole};
 pub use engraver::Engraver;
 pub use frame::SystemFrame;
-pub use hit::{SystemHit, bar_spans, clamp_to_system, hit_test_system, selection_bounds, voice_at};
+pub use hit::{
+    SystemHit, bar_spans, clamp_to_system, hit_test_system, playhead_x, selection_bounds, voice_at,
+};
 pub use layout_dump::dump_layout;
 pub use score_layout::{
     BeatColumn, CURSOR_COLUMN_RADIUS, CURSOR_FRET_RADIUS, CursorGeometry, GHOST_RADIUS,

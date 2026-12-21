@@ -9,6 +9,13 @@ use crate::{Document, EditorSession, Revision, Song};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct DocumentId(u64);
 
+impl DocumentId {
+    /// The number after the "d".
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 impl fmt::Display for DocumentId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "d{}", self.0)
