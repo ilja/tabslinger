@@ -1,7 +1,9 @@
 //! Batch tool dispatch: working copy steps, reads, dry runs and commit.
 
 use serde_json::{Map, Value, json};
-use tabslinger_core::{Author, Command, OpenDocument, bars_view, validate};
+use tabslinger_core::{
+    Author, Command, FillWarning, OpenDocument, PlayabilityWarning, bars_view, validate,
+};
 
 use crate::args::{BatchArgs, ReadStep};
 use crate::call_tool::{Effect, ToolReply, check_guard, parse};
@@ -12,6 +14,9 @@ use crate::replies::{
     touched_json,
 };
 use crate::tool_table::{Run, tool};
+
+/// Most playability warnings a batch reply lists.
+const MAX_BATCH_PLAYABILITY: usize = 20;
 
 pub(crate) fn batch_tool(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
     let args: BatchArgs = match parse(arguments) {
@@ -80,8 +85,20 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
                         }
                     }
                 }
-                ReadStep::Validate(_) => {
-                    serde_json::to_value(validate(plan.song())).expect("validate view serializes")
+                ReadStep::Validate(query) => {
+                    match validate(plan.song(), query.first_bar, query.last_bar) {
+                        Ok(view) => serde_json::to_value(view).expect("validate view serializes"),
+                        Err(error) => {
+                            return batch_failure(
+                                open,
+                                error.code(),
+                                &error.to_string(),
+                                command_hint(error.code()),
+                                step_number,
+                                Some(tool_name),
+                            );
+                        }
+                    }
                 }
             };
             let mut entry = Map::new();
@@ -161,6 +178,7 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
         );
         return reply(true, map, Effect::None);
     }
+    let playability = open.document().playability_of(&plan);
     if args.dry_run {
         let mut map = ok_map(open);
         map.insert("label".into(), json!(args.label));
@@ -179,7 +197,7 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
         );
         map.insert(
             "warnings".into(),
-            serde_json::to_value(&preview.warnings).expect("warnings serialize"),
+            warnings_json(&preview.warnings, &playability),
         );
         insert_unfit(&mut map, &preview.unfit);
         insert_tracks(&mut map, &preview.tracks);
@@ -196,10 +214,24 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
         Effect::None
     };
     let mut map = edit_success_map(open, &args.label, &outcome);
+    map.insert(
+        "warnings".into(),
+        warnings_json(&outcome.warnings, &playability),
+    );
     insert_tracks(&mut map, &outcome.tracks);
     map.insert("dry_run".into(), json!(false));
     map.insert("reads".into(), Value::Array(reads));
     reply(false, map, effect)
+}
+
+/// Fill warnings, then the first playability warnings.
+fn warnings_json(fill: &[FillWarning], playability: &[PlayabilityWarning]) -> Value {
+    let fill = fill.iter().map(|warning| json!(warning));
+    let playability = playability
+        .iter()
+        .take(MAX_BATCH_PLAYABILITY)
+        .map(|warning| json!(warning));
+    Value::Array(fill.chain(playability).collect())
 }
 
 /// The numbers added and moved tracks got, in step order; left out when there are none.

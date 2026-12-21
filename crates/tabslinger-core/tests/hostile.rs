@@ -123,7 +123,7 @@ fn mutate(value: &mut Value, choices: &[(prop::sample::Index, Value)]) {
 
 /// Everything that reads a song.
 fn read(song: &Song) {
-    let _ = validate(song);
+    let _ = validate(song, None, None);
     for track in 1..=song.tracks.len() {
         let view = bars_view(song, u32::try_from(track).unwrap(), 1, None).unwrap();
         let _ = bars_text(&view);

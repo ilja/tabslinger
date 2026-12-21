@@ -598,6 +598,42 @@ pos 3/4 length 1/8 notes 2:8\n"
         assert_eq!(reply.effect, Effect::None);
     }
 
+    /// A chord no hand reaches, on beat one of each of `bars` new bars.
+    fn stretched_bars(open: &OpenDocument, bars: u32) -> Value {
+        let mut steps = vec![json!({"tool": "insert_bars", "bar": 1, "count": bars})];
+        steps.extend((1..=bars).map(|bar| {
+            json!({"tool": "write_beat", "bar": bar, "pos": "0", "length": "1",
+                "notes": [{"string": 5, "fret": 1}, {"string": 2, "fret": 9}]})
+        }));
+        json!({"document": open.id().to_string(), "expected_revision": 0, "steps": steps})
+    }
+
+    #[test]
+    fn batch_warns_about_at_most_20_unplayable_places_and_validate_lists_them_by_range() {
+        let mut open = OpenDocument::new(tabslinger_core::new_document_song());
+        let mut args = stretched_bars(&open, 25);
+        args["require_complete"] = json!(true);
+        for dry_run in [true, false] {
+            args["dry_run"] = json!(dry_run);
+            let reply = call(&mut open, "batch", args.clone());
+            assert!(!reply.is_error, "{:?}", reply.result);
+            let warnings = reply.result["warnings"].as_array().unwrap();
+            assert_eq!(warnings.len(), 20, "dry_run {dry_run}");
+            assert_eq!(warnings[0]["code"], "stretch");
+        }
+
+        let reply = call(
+            &mut open,
+            "validate",
+            json!({"first_bar": 2, "last_bar": 3}),
+        );
+        assert_eq!(reply.result["playability"].as_array().unwrap().len(), 2);
+        assert_eq!(reply.result["fill_warnings"], json!([]));
+        assert_eq!(reply.result["truncated"], 0);
+        let reply = call(&mut open, "validate", json!({"first_bar": 99}));
+        assert!(reply.is_error);
+    }
+
     #[test]
     fn batch_rejects_more_than_500_steps() {
         let mut open = OpenDocument::new(sample_song());

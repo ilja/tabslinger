@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{Warning, new_document_song, plain_sample_song, validate};
+use crate::{new_document_song, plain_sample_song, validate};
 
 fn run(song: &mut Song, command: Value) -> Result<Applied, CommandError> {
     let command: Command = serde_json::from_value(command).expect("a command");
@@ -284,11 +284,11 @@ fn validate_reports_a_hammer_on_whose_target_was_removed() {
         &mut song,
         json!({"tool": "clear_range", "first_bar": 2, "last_bar": 8}),
     );
-    let dangling: Vec<Value> = validate(&song)
-        .warnings
+    let dangling: Vec<Value> = validate(&song, None, None)
+        .unwrap()
+        .dangling_techniques
         .iter()
-        .filter(|warning| matches!(warning, Warning::Dangling(_)))
-        .map(|warning| serde_json::to_value(warning).unwrap())
+        .map(|entry| serde_json::to_value(entry).unwrap())
         .collect();
     assert_eq!(
         dangling,
@@ -499,6 +499,6 @@ fn a_hammer_on_reaches_only_the_directly_following_beat() {
     let tie = json!({"tool": "set_tie", "bar": 1, "pos": "1/4", "string": 1, "tied": true});
     ok(&mut song, tie);
     ok(&mut song, set(1, "0", 1, json!({"type": "legato"})));
-    let warnings = serde_json::to_value(validate(&song)).unwrap();
-    assert!(!warnings.to_string().contains("dangling_technique"));
+    let view = validate(&song, None, None).unwrap();
+    assert!(view.dangling_techniques.is_empty());
 }

@@ -7,8 +7,9 @@ pub use agent_history::{AgentHistoryError, HistoryOutcome};
 use crate::changed_bars::BarOrigins;
 use crate::history::{Patch, Step};
 use crate::{
-    Author, BeatPosition, Command, CommandError, FillWarning, NotePosition, Replaced, Revision,
-    Song, StepInfo, StepKind, Touched, diff_touched, execute, fill_warnings,
+    Author, BeatPosition, Command, CommandError, FillWarning, NotePosition, PlayabilityWarning,
+    Replaced, Revision, Song, StepInfo, StepKind, Touched, diff_touched, execute, fill_warnings,
+    playability_warnings,
 };
 
 /// The open song, its revision and its history. Pure: no clock, no I/O.
@@ -460,6 +461,15 @@ impl Document {
             tracks: plan.tracks.clone(),
             warnings,
         }
+    }
+
+    /// Playability warnings for the bars `plan` changes, on the working song. Call before the
+    /// plan is committed.
+    pub fn playability_of(&self, plan: &Plan) -> Vec<PlayabilityWarning> {
+        if plan.song == self.song {
+            return Vec::new();
+        }
+        playability_warnings(&plan.song, &plan.origins.changed(&self.song, &plan.song))
     }
 
     /// Commit the plan as one step of kind `Edit` (no step and no bump when unchanged).

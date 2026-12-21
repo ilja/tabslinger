@@ -47,7 +47,7 @@ impl Session {
     }
 
     fn warnings(&mut self) -> Value {
-        self.call("validate", json!({})).result["warnings"].clone()
+        self.call("validate", json!({})).result["fill_warnings"].clone()
     }
 
     /// The user palm mutes the note on `string` at the start of bar `bar`.

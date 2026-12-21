@@ -21,6 +21,7 @@ mod marks;
 mod open_document;
 mod overview;
 mod pitch;
+mod playability;
 mod position;
 mod read_model;
 mod readout;
@@ -73,11 +74,12 @@ pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};
 pub use overview::{OverviewBar, OverviewSection, OverviewTick, overview};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
+pub use playability::{PlayabilityWarning, playability_warnings};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};
 pub use read_model::{
     BarView, BarsView, BeatView, DanglingTechnique, KeyChange, MeterChange, NoteView, OutlineView,
-    SectionStart, TempoChange, TrackOutline, ValidateView, VoiceView, Warning, bars_text,
-    bars_view, beat_text, outline, validate,
+    SectionStart, TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view,
+    beat_text, outline, validate,
 };
 pub use readout::{CursorReadout, cursor_readout, song_summary};
 #[cfg(test)]

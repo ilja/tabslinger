@@ -8,7 +8,7 @@ pub use outline::{
     KeyChange, MeterChange, OutlineView, SectionStart, TempoChange, TrackOutline, outline,
 };
 pub use text::{bars_text, beat_text};
-pub use validate::{DanglingTechnique, ValidateView, Warning, validate};
+pub use validate::{DanglingTechnique, ValidateView, validate};
 
 use serde::Serialize;
 
@@ -205,8 +205,8 @@ fn beat_view(beat: &Beat, pos: Fraction) -> BeatView {
 mod tests {
     use super::*;
     use crate::{
-        Beat, BeatContent, BeatPosition, Duration, FillWarning, Fraction, NotePosition, Replaced,
-        Tuning, new_document_song, sample_song,
+        Bar, Beat, BeatContent, BeatPosition, Duration, Fraction, NotePosition, Replaced, Tuning,
+        new_document_song, sample_song,
     };
 
     #[test]
@@ -316,27 +316,34 @@ pos 3/4 length 1/8 notes 2:8\n"
 
     #[test]
     fn validate_reports_sample_bar_four_short() {
-        let view = validate(&sample_song());
-        assert!(view.errors.is_empty());
+        let view = validate(&sample_song(), None, None).unwrap();
         assert_eq!(
-            serde_json::to_value(&view.warnings).unwrap(),
-            serde_json::json!([{
-                "track": 1,
-                "bar": 4,
-                "voice": 1,
-                "code": "bar_short",
-                "delta": "-1/8"
-            }])
+            serde_json::to_value(&view).unwrap(),
+            serde_json::json!({
+                "errors": [],
+                "fill_warnings": [{
+                    "track": 1, "bar": 4, "voice": 1, "code": "bar_short", "delta": "-1/8"
+                }],
+                "dangling_techniques": [],
+                "playability": [],
+                "truncated": 0
+            })
         );
-        assert_eq!(
-            view.warnings,
-            vec![Warning::Fill(FillWarning {
-                track: 1,
-                bar: 4,
-                voice: 1,
-                delta: Fraction::new(-1, 8),
-            })]
-        );
+        let before = validate(&sample_song(), None, Some(3)).unwrap();
+        assert!(before.fill_warnings.is_empty());
+        assert!(validate(&sample_song(), Some(5), Some(4)).is_err());
+        assert!(validate(&sample_song(), None, Some(9)).is_err());
+    }
+
+    #[test]
+    fn validate_lists_at_most_200_entries() {
+        let mut song = new_document_song();
+        let count = 250;
+        song.bars = vec![song.bars[0].clone(); count];
+        song.tracks[0].bars = vec![Bar::empty(); count];
+        let view = validate(&song, None, None).unwrap();
+        assert_eq!(view.fill_warnings.len(), 200);
+        assert_eq!(view.truncated, 50);
     }
 
     #[test]

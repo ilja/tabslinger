@@ -142,7 +142,7 @@ fn note_technique_tools_mark_notes_and_validate_finds_lost_targets() {
     agent.edit("delete_beat", json!({"bar": 1, "pos": "5/8"}));
     let reply = call_tool(&mut agent.0, true, "validate", Default::default());
     assert!(
-        reply.result["warnings"]
+        reply.result["dangling_techniques"]
             .as_array()
             .expect("warnings")
             .iter()

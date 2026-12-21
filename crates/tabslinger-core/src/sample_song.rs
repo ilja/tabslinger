@@ -527,10 +527,9 @@ mod tests {
                 .all(|beat| { beat.content.notes().all(|note| note.marks.let_ring) })
         );
         assert_eq!(text(7, 0), "length 1 notes 3:9 4:9 5:7 beat{fermata}");
-        assert!(
-            crate::validate(&song).warnings.len() == 1,
-            "only bar 4 is short"
-        );
+        let view = crate::validate(&song, None, None).unwrap();
+        assert_eq!(view.fill_warnings.len(), 1, "only bar 4 is short");
+        assert!(view.dangling_techniques.is_empty() && view.playability.is_empty());
     }
 
     #[test]

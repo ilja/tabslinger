@@ -15,7 +15,7 @@ use tabslinger_core::{
 
 use crate::args::{
     BatchArgs, EditArgs, GetBarsArgs, GetHistoryArgs, Guard, HistoryArgs, OpenArgs, ReadArgs,
-    SaveAsArgs,
+    SaveAsArgs, ValidateArgs,
 };
 use crate::batch::batch_tool;
 use crate::call_tool::{
@@ -90,9 +90,9 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "validate",
-        description: "Warnings for the whole song: bar_short and bar_long (delta = filled minus meter), and dangling_technique for a hammer-on or slide with no note on its string in the following beat.",
+        description: "Warnings for the whole song or for bars first_bar to last_bar, in groups: errors; fill_warnings (bar_short, bar_long; delta = filled minus meter); dangling_techniques (a hammer-on or slide with no note on its string in the following beat); playability (stretch, too_many_fingers, string_conflict, fast_shift, let_ring_conflict, bend_range), each with a message saying what to change. At most 200 entries; truncated counts the rest.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        schema: || schema_for_input::<ValidateArgs>().expect("object schema"),
         run: Run::Call(read_validate),
     },
     ToolDef {
@@ -249,7 +249,7 @@ pub static TOOLS: &[ToolDef] = &[
     ),
     ToolDef {
         name: "batch",
-        description: "Run steps in order on a working copy and commit them as one undo step, all or nothing. Steps are edit tools plus get_bars and validate reads. dry_run checks without committing; require_complete rolls back when a touched bar is short or long.",
+        description: "Run steps in order on a working copy and commit them as one undo step, all or nothing. Steps are edit tools plus get_bars and validate reads. dry_run checks without committing; require_complete rolls back when a touched bar is short or long. The reply's warnings include up to 20 playability warnings for the changed bars.",
         kind: ToolKind::Write,
         schema: || schema_for_input::<BatchArgs>().expect("object schema"),
         run: Run::Call(batch_tool),

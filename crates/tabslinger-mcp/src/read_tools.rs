@@ -5,7 +5,9 @@ use tabslinger_core::{
     BarsView, EditorSession, OpenDocument, StepKind, bars_text, bars_view, validate,
 };
 
-use crate::args::{BarsFormat, BarsQuery, GetBarsArgs, GetHistoryArgs, ReadArgs};
+use crate::args::{
+    BarsFormat, BarsQuery, GetBarsArgs, GetHistoryArgs, ReadArgs, ValidateArgs, ValidateQuery,
+};
 use crate::call_tool::{Effect, ToolReply};
 use crate::call_tool::{check_read_document, parse};
 use crate::replies::{
@@ -116,14 +118,28 @@ fn selection_json(session: &EditorSession) -> Value {
 }
 
 pub(crate) fn read_validate(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {
-    let args: ReadArgs = match parse(arguments) {
+    let args: ValidateArgs = match parse(arguments) {
         Ok(args) => args,
         Err(message) => return invalid_arguments(open, &message),
     };
     if let Err(reply) = check_read_document(open, args.document.as_deref()) {
         return reply;
     }
-    let view = validate(open.document().song());
+    let ValidateQuery {
+        first_bar,
+        last_bar,
+    } = args.query;
+    let view = match validate(open.document().song(), first_bar, last_bar) {
+        Ok(view) => view,
+        Err(error) => {
+            return error_reply(
+                open,
+                error.code(),
+                &error.to_string(),
+                command_hint(error.code()),
+            );
+        }
+    };
     let mut map = ok_map(open);
     extend_object(
         &mut map,

@@ -87,7 +87,7 @@ fn voices_are_enabled_in_a_batch_read_back_and_saved() {
     let bars = ok(&mut open, "get_bars", json!({"track": 2, "last_bar": 1}));
     let text = bars["text"].as_str().unwrap();
     assert!(text.contains("voice 2 short 3/4\npos 0"), "{text}");
-    let warnings = ok(&mut open, "validate", json!({}))["warnings"].clone();
+    let warnings = ok(&mut open, "validate", json!({}))["fill_warnings"].clone();
     assert!(
         warnings
             .as_array()

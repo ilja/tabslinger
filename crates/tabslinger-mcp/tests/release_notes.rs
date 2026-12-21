@@ -169,7 +169,7 @@ fn agent_writes_fixes_undoes_redoes_and_saves_while_the_user_edits() {
     // 3. Validate, then fix the short bar 2.
     let reply = call(&mut open, "validate", json!({}));
     assert!(!reply.is_error, "{:?}", reply.result);
-    assert_eq!(reply.result["warnings"], expected_warnings_short());
+    assert_eq!(reply.result["fill_warnings"], expected_warnings_short());
     let reply = call(
         &mut open,
         "write_beat",
@@ -191,7 +191,7 @@ fn agent_writes_fixes_undoes_redoes_and_saves_while_the_user_edits() {
         json!([{"track": 1, "bar": 2, "voice": 1, "pos": "3/4"}])
     );
     let reply = call(&mut open, "validate", json!({}));
-    assert_eq!(reply.result["warnings"], json!([]));
+    assert_eq!(reply.result["fill_warnings"], json!([]));
 
     // 4. The user edits a different bar.
     user_press(&mut open, 4, Fraction::ZERO, 5, 5);

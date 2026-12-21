@@ -100,11 +100,26 @@ pub enum BatchStep {
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub enum ReadStep {
     GetBars(BarsQuery),
-    Validate(EmptyArgs),
+    Validate(ValidateQuery),
 }
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
-pub struct EmptyArgs {}
+pub struct ValidateQuery {
+    /// Default: the first bar.
+    #[serde(default)]
+    pub first_bar: Option<u32>,
+    /// Default: the last bar.
+    #[serde(default)]
+    pub last_bar: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct ValidateArgs {
+    #[serde(default)]
+    pub document: Option<String>,
+    #[serde(flatten)]
+    pub query: ValidateQuery,
+}
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct BatchArgs {

@@ -2,20 +2,23 @@
 
 use serde::Serialize;
 
-use crate::{FillWarning, Fraction, Song, Touched, fill_warnings, next_note};
+use crate::{
+    BarRef, CommandError, FillWarning, Fraction, PlayabilityWarning, Song, Touched, fill_warnings,
+    next_note, playability_warnings,
+};
+
+/// Most entries `validate` lists, over all groups.
+const MAX_ENTRIES: usize = 200;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ValidateView {
     /// Structural problems; commands and the file decoder keep the model valid.
     pub errors: Vec<String>,
-    pub warnings: Vec<Warning>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum Warning {
-    Fill(FillWarning),
-    Dangling(DanglingTechnique),
+    pub fill_warnings: Vec<FillWarning>,
+    pub dangling_techniques: Vec<DanglingTechnique>,
+    pub playability: Vec<PlayabilityWarning>,
+    /// Entries left out to stay within the limit.
+    pub truncated: usize,
 }
 
 /// A hammer-on or slide with no note on its string in the following beat; it stays in the song and is not drawn.
@@ -29,13 +32,52 @@ pub struct DanglingTechnique {
     pub string: u8,
 }
 
-pub fn validate(song: &Song) -> ValidateView {
-    let fill = fill_warnings(song, &Touched::AllBars)
-        .into_iter()
-        .map(Warning::Fill);
-    ValidateView {
+/// Every warning for bars `first_bar..=last_bar` (1-based; the whole song by default).
+pub fn validate(
+    song: &Song,
+    first_bar: Option<u32>,
+    last_bar: Option<u32>,
+) -> Result<ValidateView, CommandError> {
+    let bar_count = u32::try_from(song.bars.len()).expect("bar count fits u32");
+    let first = first_bar.unwrap_or(1);
+    let last = last_bar.unwrap_or(bar_count);
+    if first == 0 || first > last || last > bar_count {
+        return Err(CommandError::InvalidBarRange {
+            first,
+            last,
+            bars: song.bars.len(),
+        });
+    }
+    let index = |number: u32| usize::try_from(number).expect("bar index fits usize");
+    let touched = Touched::Bars(
+        (0..song.tracks.len())
+            .flat_map(|track| (index(first) - 1..index(last)).map(move |bar| BarRef { track, bar }))
+            .collect(),
+    );
+    let mut view = ValidateView {
         errors: Vec::new(),
-        warnings: fill.chain(dangling(song).map(Warning::Dangling)).collect(),
+        fill_warnings: fill_warnings(song, &touched),
+        dangling_techniques: dangling(song)
+            .filter(|entry| (first..=last).contains(&entry.bar))
+            .collect(),
+        playability: playability_warnings(song, &touched),
+        truncated: 0,
+    };
+    view.truncate(MAX_ENTRIES);
+    Ok(view)
+}
+
+impl ValidateView {
+    /// Keep the first `limit` entries, fill warnings first and playability last.
+    fn truncate(&mut self, limit: usize) {
+        let total =
+            self.fill_warnings.len() + self.dangling_techniques.len() + self.playability.len();
+        self.fill_warnings.truncate(limit);
+        let left = limit - self.fill_warnings.len();
+        self.dangling_techniques.truncate(left);
+        self.playability
+            .truncate(left - self.dangling_techniques.len());
+        self.truncated = total.saturating_sub(limit);
     }
 }
 
