@@ -14,7 +14,7 @@ use crate::app_state::AppState;
 const FRAME: f64 = 1.0 / 60.0;
 
 /// The sample with the cursor on a note: bar 6 beat 2 is the bent half note on string 2.
-fn runtime_at(bar: usize, pos: Fraction, string: u8) -> Runtime<AppState> {
+pub(super) fn runtime_at(bar: usize, pos: Fraction, string: u8) -> Runtime<AppState> {
     let spec = AppSpec {
         init: AppState::default,
         ..app_spec()
@@ -33,30 +33,30 @@ fn runtime_at(bar: usize, pos: Fraction, string: u8) -> Runtime<AppState> {
 }
 
 /// The first eighth of bar 5: a note that a slide can lead to the next one from.
-fn slide_note() -> Runtime<AppState> {
+pub(super) fn slide_note() -> Runtime<AppState> {
     runtime_at(4, Fraction::ZERO, 5)
 }
 
-fn settle(rt: &mut Runtime<AppState>) {
+pub(super) fn settle(rt: &mut Runtime<AppState>) {
     for _ in 0..4 {
         rt.frame(FRAME);
     }
 }
 
-fn send(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
+pub(super) fn send(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });
     settle(rt);
 }
 
-fn press(rt: &mut Runtime<AppState>, key: Key) {
+pub(super) fn press(rt: &mut Runtime<AppState>, key: Key) {
     send(rt, key, Mods::NONE);
 }
 
-fn typed(rt: &mut Runtime<AppState>, text: &str) {
+pub(super) fn typed(rt: &mut Runtime<AppState>, text: &str) {
     press(rt, Key::Text(text.into()));
 }
 
-fn element(rt: &Runtime<AppState>, key: &str) -> Option<ElementInfo> {
+pub(super) fn element(rt: &Runtime<AppState>, key: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
         .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
@@ -69,19 +69,19 @@ fn assert_points_at(rt: &Runtime<AppState>, anchor: [f32; 4]) {
     assert!(off.abs() < 1.5, "the pointer is {off} off the note");
 }
 
-fn click_at(rt: &mut Runtime<AppState>, x: f32, y: f32) {
+pub(super) fn click_at(rt: &mut Runtime<AppState>, x: f32, y: f32) {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(rt);
 }
 
-fn click(rt: &mut Runtime<AppState>, key: &str) {
+pub(super) fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
     click_at(rt, x, y);
 }
 
-fn note(rt: &Runtime<AppState>, bar: usize, beat: usize) -> Note {
+pub(super) fn note(rt: &Runtime<AppState>, bar: usize, beat: usize) -> Note {
     let bar = &rt.state.open.document().song().tracks[0].bars[bar];
     bar.voices[0].beats[beat]
         .content
@@ -235,10 +235,8 @@ fn another_lens_key_applies_and_moves_on() {
     let mut rt = slide_note();
     typed(&mut rt, "s");
     typed(&mut rt, "g");
-    assert_eq!(rt.state.lens_kind(), None);
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Grace));
     assert_eq!(rt.state.open.document().revision(), 1);
-    let error = rt.state.status_error.as_ref().expect("a message");
-    assert_eq!(error.message, "Grace notes is not available yet");
 }
 
 #[test]

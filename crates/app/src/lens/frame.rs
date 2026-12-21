@@ -27,6 +27,8 @@ pub fn lens_overlay(state: &AppState, cx: &mut Cx<AppState>) -> Option<El> {
         kit: state.appearance.kit(),
         chrome: state.appearance.chrome(),
         song: state.open.document().song(),
+        field: &state.lens_field,
+        scale: cx.env().scale,
     };
     let width = open.lens.width();
     let above = matches!(cx.anchor_placement(PANEL_KEY), Some((Side::Top, _)));
@@ -91,7 +93,9 @@ fn arrow(left: f32, above: bool, context: &LensContext) -> El {
 }
 
 fn title_row(open: &OpenLens, context: &LensContext) -> El {
-    let LensContext { kit, chrome, song } = *context;
+    let LensContext {
+        kit, chrome, song, ..
+    } = *context;
     let lens = open.lens.as_ref();
     let (place, detail) = lens.subtitle(song);
     let badge = (!lens.cap().is_empty()).then(|| {
@@ -138,6 +142,7 @@ fn title_row(open: &OpenLens, context: &LensContext) -> El {
     let close = bar_button("lens-close", "Cancel", kit)
         .size(CLOSE_SIZE, CLOSE_SIZE)
         .center()
+        .help("Close without changes")
         .on_press(|s: &mut AppState, _: &mut Tx| s.cancel_lens())
         .child(frame_text("×", 15.0, 400.0, kit.c.text_muted));
     row.child(close)

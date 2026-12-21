@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::Tx;
 use rune::prefs::{Prefs, PrefsError};
+use rune::{TextEdit, Tx};
 use tabslinger_core::{
     Command, Cursor, EditError, EditorKey, EditorSession, KeyEffect, OpenDocument, Revision, Song,
     Touched, draft_song, new_document_song, sample_song,
@@ -36,6 +36,8 @@ pub struct AppState {
     /// What `score` was engraved from: the document, its revision and the lens's draft.
     shown: (tabslinger_core::DocumentId, Revision, Vec<Command>),
     pub lens: Option<OpenLens>,
+    /// The text field of the open lens.
+    pub lens_field: TextEdit,
     pub allow_agent_edits: bool,
     pub settings: AppSettings,
     pub themes: ThemeRegistry,
@@ -71,6 +73,7 @@ impl AppState {
         Self {
             shown: (open.id(), open.document().revision(), Vec::new()),
             lens: None,
+            lens_field: TextEdit::new(""),
             open,
             score,
             allow_agent_edits: true,

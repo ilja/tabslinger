@@ -53,11 +53,7 @@ impl AppState {
     /// The draft takes the key first. Else its own key applies, Delete removes, and another
     /// lens's key moves on to that lens.
     fn press_in_lens(&mut self, key: LensKey, event: &KeyEvent, tx: &mut Tx) {
-        let Some(open) = self.lens.as_mut() else {
-            return;
-        };
-        if open.lens.draft_mut().press(key) {
-            self.refresh_score();
+        if self.press_in_open_lens(key) {
             return;
         }
         if key == LensKey::Delete {

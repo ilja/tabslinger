@@ -7,7 +7,7 @@ use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
 use crate::app_settings::ThemeChoice;
-use crate::lens::{CurveLens, HarmonicLens, Lens};
+use crate::lens::{CurveLens, Lens};
 
 /// A named scene: a changed score installed on the app state.
 pub type Scene = (&'static str, fn(&mut AppState));
@@ -60,13 +60,42 @@ pub const SCENES: &[Scene] = &[
     }),
     ("lens-harmonic", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Harmonic);
-        s.change_lens(|lens: &mut HarmonicLens| {
-            lens.draft_mut().press(LensKey::Char('2'));
-        });
+        type_in_lens(s, "2");
     }),
     ("lens-slide", |s| {
         // The eighth of bar 2 slides into the next note.
         lens_sample(s, 1, Fraction::new(1, 2), 3, LensKind::Slide);
+    }),
+    ("lens-grace", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Grace);
+        type_in_lens(s, "8h");
+        s.press_in_open_lens(LensKey::Right);
+        type_in_lens(s, "9s");
+    }),
+    ("lens-tuplet", |s| {
+        // Three eighths of the first bar become a triplet.
+        lens_sample(s, 0, Fraction::ZERO, 5, LensKind::Tuplet);
+    }),
+    ("lens-leftfinger", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::LeftFinger);
+        type_in_lens(s, "3");
+    }),
+    ("lens-rightfinger", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::RightFinger);
+        type_in_lens(s, "m");
+    }),
+    ("lens-rasgueado", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Rasgueado);
+        type_in_lens(s, "b");
+    }),
+    ("lens-dynamic", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Dynamic);
+    }),
+    ("lens-chordname", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::ChordName);
+    }),
+    ("lens-text", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Text);
     }),
     ("song-settings", |s| {
         dark_sample(s);
@@ -102,6 +131,12 @@ fn lens_sample(state: &mut AppState, bar: usize, pos: Fraction, string: u8, lens
     state
         .open_lens(lens)
         .expect("the scene's note takes the lens");
+}
+
+fn type_in_lens(state: &mut AppState, keys: &str) {
+    for key in keys.chars() {
+        state.press_in_open_lens(LensKey::Char(key));
+    }
 }
 
 /// Headless renders report a light system, so the scene chooses dark.
