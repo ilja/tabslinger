@@ -213,6 +213,10 @@ impl CursorReadout {
         self.on_beat && self.value.is_some_and(|value| value.dots > 0)
     }
 
+    pub fn in_tuplet(&self) -> bool {
+        self.on_beat && self.value.is_some_and(|value| !value.tuplet.is_empty())
+    }
+
     pub fn tied(&self) -> bool {
         self.note.is_some_and(|note| note.tied)
     }

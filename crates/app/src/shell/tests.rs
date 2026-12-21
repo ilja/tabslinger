@@ -1,7 +1,7 @@
 //! The frame driven headlessly: clicks, keys and timers.
 
-use rune::{App, AppSpec, Env, Key, KeyEvent, Runtime};
-use tabslinger_core::{Duration, Fraction, long_sample_song};
+use rune::{App, AppSpec, ElementInfo, Env, Key, KeyEvent, Runtime};
+use tabslinger_core::{Duration, Fraction, Note, long_sample_song};
 
 use crate::app_spec;
 use crate::app_state::AppState;
@@ -49,6 +49,45 @@ fn clicking_a_note_length_changes_the_cursor_beat_and_keeps_the_keys_with_the_sc
         Fraction::new(3, 16),
         "a dotted eighth"
     );
+}
+
+#[test]
+fn clicking_a_palette_tile_presses_its_key() {
+    let mut rt = runtime((1440.0, 900.0));
+    press(&mut rt, "3");
+    click(&mut rt, "technique-Palm mute");
+    assert!(first_note(&rt).marks.palm_mute);
+    assert!(!rt.has_focus());
+    click(&mut rt, "technique-Palm mute");
+    assert!(!first_note(&rt).marks.palm_mute);
+}
+
+#[test]
+fn a_tile_that_cannot_apply_is_disabled_and_says_why() {
+    let mut rt = runtime((1440.0, 900.0));
+    press(&mut rt, "3");
+    let tile = element(&rt, "technique-Hammer / pull");
+    assert!(tile.disabled);
+    assert_eq!(tile.help.as_deref(), Some("No next note on this string"));
+    click(&mut rt, "technique-Hammer / pull");
+    assert_eq!(rt.state.open.document().revision(), 1);
+    assert!(!element(&rt, "technique-Palm mute").disabled);
+}
+
+fn first_note(rt: &Runtime<AppState>) -> Note {
+    let bar = &rt.state.open.document().song().tracks[0].bars[0];
+    bar.voices[0].beats[0]
+        .content
+        .notes()
+        .next()
+        .expect("a note")
+}
+
+fn element(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no element {key}"))
 }
 
 #[test]
@@ -101,11 +140,7 @@ fn the_frame_fits_the_smallest_window() {
 }
 
 fn rect_of(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("no element {key}"))
-        .rect
+    element(rt, key).rect
 }
 
 fn settle(rt: &mut Runtime<AppState>) {

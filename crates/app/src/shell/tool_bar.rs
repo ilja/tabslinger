@@ -3,7 +3,7 @@
 
 use rune::{Color, El, LineCap, Path, Shape, Tx};
 use rune_kit::Kit;
-use tabslinger_core::{CursorReadout, EditorKey};
+use tabslinger_core::{CursorReadout, EditorKey, LensKind};
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_16, bar_button, disabled_unless, frame_text, glyph_box,
     key_cap, mono_text, section_label,
@@ -60,7 +60,7 @@ pub fn tool_bar(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {
         .map(|((name, glyph), number)| length_button(name, glyph, number, bar, kit, chrome));
     let chips = chips(bar, kit, chrome)
         .into_iter()
-        .map(|chip| chip_button(chip, kit, chrome));
+        .map(|chip| chip_button(chip, bar.compact, kit, chrome));
     let mut row = rune::row()
         .key("tool-bar")
         .h(TOOL_BAR_HEIGHT)
@@ -136,7 +136,7 @@ fn length_button(
     }
 }
 
-fn chips(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> [Chip; 5] {
+fn chips(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> [Chip; 6] {
     let readout = bar.readout;
     let ink = kit.c.text_base;
     let soft = chrome.kbd_text;
@@ -169,6 +169,15 @@ fn chips(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> [Chip; 5] {
             icon: glyph_box('\u{E4E5}', (9.0, 18.0), 20.0, 9.0, bar.scale, ink),
         },
         Chip {
+            key: "tuplet",
+            label: "Tuplet…",
+            cap: "/",
+            command: EditorKey::Lens(LensKind::Tuplet),
+            lit: readout.in_tuplet(),
+            enabled: readout.on_beat,
+            icon: tuplet_icon(soft, bar.scale),
+        },
+        Chip {
             key: "halve",
             label: "Halve",
             cap: "[",
@@ -189,7 +198,8 @@ fn chips(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> [Chip; 5] {
     ]
 }
 
-fn chip_button(chip: Chip, kit: &Kit, chrome: &ChromeColors) -> El {
+/// In a compact window a chip shows its icon and key; its name moves to the tooltip.
+fn chip_button(chip: Chip, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
     let Chip {
         key,
         label,
@@ -216,10 +226,33 @@ fn chip_button(chip: Chip, kit: &Kit, chrome: &ChromeColors) -> El {
         .hover_border(chrome.strong_border)
         .checked(lit)
         .on_press(move |s: &mut AppState, tx: &mut Tx| s.press_key(command, tx))
-        .child(icon)
-        .child(frame_text(label, 12.5, 500.0, kit.c.text_base))
-        .child(key_cap(cap, KeyCapColors::of(chrome)));
-    disabled_unless(button, enabled)
+        .child(icon);
+    let button = if compact {
+        button.help(label)
+    } else {
+        button.child(frame_text(label, 12.5, 500.0, kit.c.text_base))
+    };
+    disabled_unless(
+        button.child(key_cap(cap, KeyCapColors::of(chrome))),
+        enabled,
+    )
+}
+
+/// A bracket around the figure 3.
+fn tuplet_icon(color: Color, scale: f32) -> El {
+    let bracket = Path::new()
+        .move_to([1.0, 11.0])
+        .line_to([1.0, 6.0])
+        .line_to([6.0, 6.0])
+        .move_to([16.0, 6.0])
+        .line_to([21.0, 6.0])
+        .line_to([21.0, 11.0]);
+    let lines = Shape::new().stroke_path(&bracket, 1.2, LineCap::Butt, color);
+    rune::el()
+        .size(22.0, 14.0)
+        .shrink_by(0.0)
+        .child(rune::canvas(lines).absolute(0.0, 0.0).size(22.0, 14.0))
+        .child(glyph_box('\u{E883}', (22.0, 14.0), 20.0, 11.0, scale, color).absolute(0.0, 0.0))
 }
 
 /// A notehead with its augmentation dot.

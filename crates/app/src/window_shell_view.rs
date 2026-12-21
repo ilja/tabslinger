@@ -2,14 +2,14 @@
 //! settings dialog.
 
 use rune::{Cx, El};
-use tabslinger_core::song_summary;
+use tabslinger_core::{LensTargets, song_summary};
 use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
-    PALETTE_WIDTH, StatusBar, ToolBar, TopBar, is_compact, status_bar, technique_palette, tool_bar,
-    top_bar,
+    PALETTE_WIDTH, Palette, StatusBar, ToolBar, TopBar, is_compact, status_bar, technique_palette,
+    tool_bar, top_bar,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -21,6 +21,12 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let kit = state.appearance.kit();
     let chrome = state.appearance.chrome();
     let readout = state.readout();
+    let targets = LensTargets::of(state.open.session());
+    let palette = Palette {
+        readout: &readout,
+        targets: &targets,
+        open: None,
+    };
     let song = state.open.document().song();
     let width = cx.window_size().0;
     let compact = is_compact(width);
@@ -56,7 +62,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .child(score_area(state, cx, width - PALETTE_WIDTH))
-                .child(technique_palette(&readout, kit, chrome)),
+                .child(technique_palette(&palette, kit, chrome)),
         )
         .child(status_bar(status, kit, chrome));
     let mut layer = Vec::new();
