@@ -59,10 +59,11 @@ impl Amp {
     }
 
     #[inline]
-    pub fn process(&mut self, x: f64) -> f64 {
+    /// Amplifies a chunk of samples in place.
+    pub fn process(&mut self, block: &mut [f64]) {
         match self {
-            Self::Clean(amp) => amp.process(x),
-            Self::Distorted(amp) => amp.process(x),
+            Self::Clean(amp) => amp.process(block),
+            Self::Distorted(amp) => amp.process(block),
         }
     }
 

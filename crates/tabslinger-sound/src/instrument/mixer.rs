@@ -11,6 +11,9 @@ use super::voicing as v;
 use crate::events::{EventKind, TrackEvents};
 
 pub const MAX_TRACKS: usize = 32;
+/// Most takes that play: one per track, and second takes for as many double takes as still
+/// leave the audio thread room to spare.
+const MAX_TAKES: usize = 48;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MixTrack<'a> {
@@ -45,6 +48,11 @@ impl Ramp {
     fn head_for(&mut self, target: f64) {
         self.target = target;
         self.step = (target - self.now) / self.length;
+    }
+
+    /// True when it stays at no gain.
+    fn is_silent(&self) -> bool {
+        self.now == 0.0 && self.target == 0.0
     }
 
     #[inline]
@@ -84,6 +92,19 @@ fn takes(double: bool) -> &'static [(Take, [f64; 2])] {
     }
 }
 
+/// Which tracks play twice: those that ask for it, the loudest first while takes are left.
+fn doubled(tracks: &[MixTrack<'_>]) -> [bool; MAX_TRACKS] {
+    let mut asking: Vec<usize> = (0..tracks.len())
+        .filter(|&index| tracks[index].double_take)
+        .collect();
+    asking.sort_by_key(|&index| std::cmp::Reverse(tracks[index].volume));
+    let mut doubled = [false; MAX_TRACKS];
+    for &index in asking.iter().take(MAX_TAKES.saturating_sub(tracks.len())) {
+        doubled[index] = true;
+    }
+    doubled
+}
+
 pub struct Mixer {
     channels: Vec<Channel>,
     room: Room,
@@ -99,11 +120,13 @@ impl Mixer {
         let rate = Rate::new(sample_rate);
         let tracks = &tracks[..tracks.len().min(MAX_TRACKS)];
         let ramp = rate.output_samples(v::GAIN_RAMP);
+        let doubled = doubled(tracks);
         let channels = tracks
             .iter()
+            .zip(doubled)
             .enumerate()
-            .map(|(index, track)| {
-                let takes = takes(track.double_take)
+            .map(|(index, (track, doubled))| {
+                let takes = takes(doubled)
                     .iter()
                     .enumerate()
                     .map(|(n, &(take, sides))| {
@@ -119,7 +142,7 @@ impl Mixer {
                     .collect();
                 Channel {
                     takes,
-                    send: if track.double_take {
+                    send: if doubled {
                         v::DOUBLED_ROOM
                     } else {
                         room_send(track.sound)
@@ -177,7 +200,9 @@ impl Mixer {
 
     /// Plays an event on a track now, as when a typed note is heard.
     pub fn play(&mut self, track: usize, string: usize, kind: EventKind) {
-        if let Some(channel) = self.channels.get_mut(track) {
+        if let Some(channel) = self.channels.get_mut(track)
+            && !channel.gain.is_silent()
+        {
             for take in &mut channel.takes {
                 take.voice.trigger(string, kind);
             }
@@ -233,6 +258,10 @@ impl Mixer {
         let mut gains = [0.0; BLOCK];
         let len = out.len();
         for channel in &mut self.channels {
+            if channel.gain.is_silent() {
+                channel.takes.iter_mut().for_each(|t| t.voice.skip(len));
+                continue;
+            }
             gains[..len]
                 .iter_mut()
                 .for_each(|g| *g = channel.gain.next());

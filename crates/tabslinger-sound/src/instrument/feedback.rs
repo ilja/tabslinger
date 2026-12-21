@@ -40,6 +40,11 @@ impl Feedback {
         self.level > 0.0
     }
 
+    /// True when [`Feedback::step`] can only return silence.
+    pub fn idle(&self, singing: bool) -> bool {
+        !singing && self.level <= 0.0
+    }
+
     /// `singing` is true while the string's note asks for feedback; `since` its age in seconds.
     #[inline]
     pub fn step(&mut self, singing: bool, since: f64) -> f64 {

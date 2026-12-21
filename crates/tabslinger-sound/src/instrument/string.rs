@@ -1,7 +1,7 @@
 //! One string under both hands, as the pickup hears it.
 
 use super::attack::Attack;
-use super::delay::{CAPACITY, Tap};
+use super::delay::{CAPACITY, CHUNK, Tap};
 use super::exciter::Exciter;
 use super::feedback::Feedback;
 use super::finger::Finger;
@@ -10,13 +10,29 @@ use super::rate::Rate;
 use super::rng::Rng;
 use super::timeline::Variation;
 use super::voicing::{self as v, Decay};
-use super::waveguide::{LoopShape, Waveguide};
+use super::waveguide::{self, LoopShape, Waveguide};
 use crate::events::{EventKind, Harmonic, Pick};
 
 /// A loop quieter than this over its whole memory has stopped.
 const QUIET: f64 = 1e-7;
 /// A smaller pitch move than this share keeps the loop shapes.
 const PITCH_STEP: f64 = 1e-6;
+
+/// What the hands add to one string over a chunk.
+#[derive(Clone, Copy)]
+pub(super) struct Excitation {
+    /// Into the two polarisations.
+    drive: [[f64; 2]; CHUNK],
+    /// Past the string, straight into the pickup.
+    direct: [f64; CHUNK],
+}
+
+impl Excitation {
+    pub const SILENT: Self = Self {
+        drive: [[0.0; 2]; CHUNK],
+        direct: [0.0; CHUNK],
+    };
+}
 
 /// What the loops were last shaped for.
 #[derive(Clone, Copy)]
@@ -225,47 +241,76 @@ impl GuitarString {
         self.shaped = Some(next);
         self.period = self.rate.internal / frequency;
         let lengths = [(1.0, 1.0), (1.0 + v::SECOND_DETUNE, v::SECOND_DECAY)];
-        for (waveguide, (length, share)) in self.loops.iter_mut().zip(lengths) {
-            let shape = LoopShape {
-                frequency,
-                decay: Decay {
-                    note: decay.note * share,
-                    high: decay.high * share,
-                },
-                period: self.period * length,
-                node,
-                touch,
-            };
-            waveguide.shape(shape, self.rate.internal);
-        }
+        let shapes = lengths.map(|(length, share)| LoopShape {
+            frequency,
+            decay: Decay {
+                note: decay.note * share,
+                high: decay.high * share,
+            },
+            period: self.period * length,
+            node,
+            touch,
+        });
+        waveguide::shape(&mut self.loops, shapes, self.rate.internal);
         self.pickup_taps = Tap::new(self.period * self.pickup);
         self.feedback.follow(frequency);
     }
 
-    /// The next sample at the pickup.
+    /// Moves the hands for the next `len` samples and writes what they do to the string. The
+    /// strings share `rng`, so they are excited sample by sample, one string after the other.
     #[inline]
-    pub fn step(&mut self, rng: &mut Rng) -> f64 {
+    pub fn excite(&mut self, sample: usize, rng: &mut Rng, into: &mut Excitation) {
+        let singing = self.singing();
         let (drive, click, thump) = self.exciter.step(self.period, rng);
-        let mut passing = 0.0;
-        let mut loudest = 0.0f64;
-        for (i, waveguide) in self.loops.iter_mut().enumerate() {
-            let drive = drive * v::POLARISATION_DRIVE[i] + click * v::POLARISATION_NOISE[i];
-            let out = waveguide.step(drive);
-            loudest = loudest.max(out.abs());
-            passing += out;
+        into.drive[sample] = std::array::from_fn(|i| {
+            drive * v::POLARISATION_DRIVE[i] + click * v::POLARISATION_NOISE[i]
+        });
+        into.direct[sample] = thump + self.feedback.step(singing, self.exciter.since());
+    }
+
+    /// True when the next chunk of `len` samples needs [`GuitarString::excite`]. Otherwise
+    /// its time passes here.
+    pub fn excited(&mut self, len: usize) -> bool {
+        let excited = self.exciter.active() || !self.feedback.idle(self.singing());
+        if !excited {
+            self.exciter.idle(len);
         }
+        excited
+    }
+
+    fn singing(&self) -> bool {
+        self.hands.held && matches!(self.hands.harmonic, Some(Harmonic::Feedback))
+    }
+
+    /// Adds the samples at the pickup to `heard`, at most [`CHUNK`] of them.
+    #[inline]
+    pub fn sound(&mut self, excitation: &Excitation, heard: &mut [f64]) {
+        let len = heard.len();
+        let mut passing = [[0.0; 2]; CHUNK];
+        let passing = &mut passing[..len];
+        waveguide::run(&mut self.loops, &excitation.drive[..len], passing);
         // The pickup sits part way along the string and hears its movement there.
-        let heard = passing
-            - self.loops[0].read(&self.pickup_taps)
-            - v::SECOND_PICKUP * self.loops[1].read(&self.pickup_taps);
-        let singing = self.hands.held && matches!(self.hands.harmonic, Some(Harmonic::Feedback));
-        let sung = self.feedback.step(singing, self.exciter.since());
-        self.quiet = if loudest < QUIET { self.quiet + 1 } else { 0 };
-        if self.quiet > CAPACITY && !self.exciter.active() && !self.feedback.sounding() && !singing
+        let mut reflected = [[0.0; CHUNK]; 2];
+        for (waveguide, reflected) in self.loops.iter().zip(&mut reflected) {
+            waveguide.heard(&self.pickup_taps, &mut reflected[..len]);
+        }
+        for (i, (heard, &[first, second])) in heard.iter_mut().zip(passing.iter()).enumerate() {
+            let pickup =
+                0.0 + first + second - reflected[0][i] - v::SECOND_PICKUP * reflected[1][i];
+            *heard += pickup + excitation.direct[i];
+        }
+        let loud = passing
+            .iter()
+            .flatten()
+            .any(|passing| passing.abs() >= QUIET);
+        self.quiet = if loud { 0 } else { self.quiet + len };
+        if self.quiet > CAPACITY
+            && !self.exciter.active()
+            && !self.feedback.sounding()
+            && !self.singing()
         {
             self.awake = false;
         }
-        heard + thump + sung
     }
 
     pub fn clear(&mut self) {
@@ -320,8 +365,14 @@ mod tests {
                 if clock.is_multiple_of(v::CONTROL_PERIOD) {
                     string.control();
                 }
-                string.step(&mut rng);
-                string.loops[0].read(&newest)
+                let mut excitation = Excitation::SILENT;
+                if string.excited(1) {
+                    string.excite(0, &mut rng, &mut excitation);
+                }
+                string.sound(&excitation, &mut [0.0]);
+                let mut sample = [0.0];
+                string.loops[0].heard(&newest, &mut sample);
+                sample[0]
             })
             .collect();
         let level = |from: f64| {

@@ -262,3 +262,80 @@ fn values_a_string_cannot_play_are_made_harmless() {
     let out = render(&mut mixer, 10_000, &[512]);
     assert!(out.iter().flatten().all(|x| x.is_finite() && x.abs() < 1.0));
 }
+
+#[test]
+fn second_takes_beyond_the_voice_limit_are_left_out_quietest_first() {
+    let events = busy(0.2);
+    let doubled: Vec<MixTrack> = (0..MAX_TRACKS)
+        .map(|index| MixTrack {
+            double_take: true,
+            // The first half are the quiet ones.
+            volume: if index < MAX_TRACKS / 2 { 40 } else { 80 },
+            ..part(&events, AmpSound::Clean)
+        })
+        .collect();
+    let single: Vec<MixTrack> = doubled
+        .iter()
+        .map(|&track| MixTrack {
+            double_take: track.volume == 80,
+            ..track
+        })
+        .collect();
+    let run = |tracks: &[MixTrack]| render(&mut Mixer::new(tracks, 3, RATE), 4_000, &[512]);
+
+    assert!(run(&doubled) == run(&single));
+}
+
+#[test]
+fn a_live_feedback_note_dies_like_a_plain_one() {
+    let hit = Pick {
+        harmonic: Some(Harmonic::Feedback),
+        ..pick(52.0)
+    };
+    let events = track(Vec::new());
+    let mut mixer = Mixer::new(&[part(&events, AmpSound::Distorted)], 1, RATE);
+    mixer.play(0, 2, EventKind::Pick(hit));
+    let out = render(&mut mixer, 30 * RATE as usize, &[512]);
+
+    assert!(peak(&out[29 * RATE as usize..]) < 1e-3);
+}
+
+#[test]
+fn a_muted_track_comes_back_in_time_without_what_it_missed() {
+    let events = track(vec![
+        at(0.1, 0, EventKind::Pick(pick(64.0))),
+        at(1.0, 1, EventKind::Pick(pick(59.0))),
+    ]);
+    let muted = MixTrack {
+        mute: true,
+        ..part(&events, AmpSound::Clean)
+    };
+    let mut mixer = Mixer::new(&[muted], 1, RATE);
+    render(&mut mixer, RATE as usize / 2, &[512]);
+    mixer.set_mute(0, false);
+    let out = render(&mut mixer, RATE as usize, &[512]);
+
+    // The note of 0.1 s is gone; the one at 1 s starts on time.
+    let half = RATE as usize / 2;
+    assert!(peak(&out[..half - 200]) == 0.0);
+    assert!(peak(&out[half - 200..half + 2_000]) > 0.01);
+}
+
+#[test]
+fn seeking_does_not_walk_through_the_song() {
+    let events = track(
+        (0..1_000_000)
+            .map(|i| at(f64::from(i) * 1e-3, 0, EventKind::Mute { depth: 0.5 }))
+            .collect(),
+    );
+    let mut guitar = Guitar::new(AmpSound::Clean, GuitarOptions::default(), RATE);
+    guitar.load(&events);
+
+    let started = std::time::Instant::now();
+    for _ in 0..1_000 {
+        guitar.seek(999.0);
+    }
+    let took = started.elapsed().as_secs_f64();
+
+    assert!(took < 0.5, "{took} s");
+}

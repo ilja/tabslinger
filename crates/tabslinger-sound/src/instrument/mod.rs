@@ -14,6 +14,7 @@ mod finger;
 mod guitar;
 mod harmonic;
 mod limiter;
+mod math;
 mod mixer;
 mod pickup;
 mod rate;

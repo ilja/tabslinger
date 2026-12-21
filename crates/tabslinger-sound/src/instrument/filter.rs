@@ -72,3 +72,25 @@ impl Biquad {
 pub(super) fn cascade(filters: &mut [Biquad], x: f64) -> f64 {
     filters.iter_mut().fold(x, |x, filter| filter.process(x))
 }
+
+/// The cascade over a whole block, in place. The filters are copied so their memory stays in
+/// registers; a few at a time fit.
+#[inline]
+pub(super) fn cascade_block<const N: usize>(filters: &mut [Biquad], block: &mut [f64]) {
+    for group in filters.chunks_mut(N) {
+        match <&mut [Biquad; N]>::try_from(&mut *group) {
+            Ok(group) => {
+                let mut held = *group;
+                for x in block.iter_mut() {
+                    *x = cascade(&mut held, *x);
+                }
+                *group = held;
+            }
+            Err(_) => {
+                for x in block.iter_mut() {
+                    *x = cascade(group, *x);
+                }
+            }
+        }
+    }
+}

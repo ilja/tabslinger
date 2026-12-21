@@ -101,6 +101,15 @@ impl Exciter {
             || self.rattle.is_some()
     }
 
+    /// Time passes for a string that nothing excites.
+    #[inline]
+    pub fn idle(&mut self, samples: usize) {
+        let dt = 1.0 / self.rate;
+        for _ in 0..samples {
+            self.since += dt;
+        }
+    }
+
     /// The next sample: what drives the string, the click, and the thump at the pickup.
     /// `period` is the length of the string's loop in samples.
     #[inline]

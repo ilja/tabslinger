@@ -1,6 +1,6 @@
 //! The magnetic pickup: its resonance and its slight curve.
 
-use super::filter::Biquad;
+use super::filter::{Biquad, cascade_block};
 use super::voicing as v;
 
 pub(super) struct Pickup {
@@ -18,10 +18,11 @@ impl Pickup {
     }
 
     #[inline]
-    pub fn process(&mut self, x: f64) -> f64 {
-        let y = self.filters[0].process(x);
-        let y = self.filters[1].process(y);
-        y + v::PICKUP_CURVE * y * y.abs().min(2.0)
+    pub fn process(&mut self, block: &mut [f64]) {
+        cascade_block::<2>(&mut self.filters, block);
+        for y in block {
+            *y += v::PICKUP_CURVE * *y * y.abs().min(2.0);
+        }
     }
 
     pub fn flush(&mut self) {

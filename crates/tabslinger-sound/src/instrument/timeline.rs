@@ -34,6 +34,10 @@ pub(super) struct Cue {
     pub string: usize,
     pub kind: EventKind,
     pub variation: Variation,
+    /// How deep the palm lies on each string after this cue.
+    pub mutes: [f64; STRINGS],
+    /// For each string, how many cues lead up to its last one that plays it.
+    pub played: [usize; STRINGS],
 }
 
 fn finite(value: f64, low: f64, high: f64) -> f64 {
@@ -117,9 +121,25 @@ pub(super) fn cues(events: &TrackEvents, seed: u64, timing_spread: f64, rate: f6
                 string,
                 kind,
                 variation,
+                mutes: [0.0; STRINGS],
+                played: [0; STRINGS],
             }
         })
         .collect();
     cues.sort_by_key(|cue| cue.at);
+    let mut mutes = [0.0; STRINGS];
+    let mut played = [0; STRINGS];
+    for (index, cue) in cues.iter_mut().enumerate() {
+        if !matches!(cue.kind, EventKind::Mute { .. }) {
+            played[cue.string] = index + 1;
+        }
+        cue.played = played;
+        match cue.kind {
+            EventKind::Pick(pick) => mutes[cue.string] = pick.mute,
+            EventKind::Mute { depth } => mutes[cue.string] = depth,
+            _ => {}
+        }
+        cue.mutes = mutes;
+    }
     cues
 }

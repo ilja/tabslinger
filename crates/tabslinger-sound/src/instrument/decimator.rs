@@ -1,6 +1,6 @@
 //! The lowpass before the oversampled signal is thinned to the output rate.
 
-use super::filter::{Biquad, cascade};
+use super::filter::{Biquad, cascade_block};
 use super::voicing as v;
 
 pub(super) struct Decimator {
@@ -15,8 +15,8 @@ impl Decimator {
     }
 
     #[inline]
-    pub fn process(&mut self, x: f64) -> f64 {
-        cascade(&mut self.sections, x)
+    pub fn process(&mut self, block: &mut [f64]) {
+        cascade_block::<4>(&mut self.sections, block);
     }
 
     pub fn flush(&mut self) {

@@ -1,17 +1,22 @@
 //! Renders WAV files for listening, and times the instrument.
 //!
-//! `cargo run --release -p tabslinger-sound --example audition -- <out-dir> [<events-dir>]`
+//! `cargo run --release -p tabslinger-sound --example audition -- <out-dir> [<events-dir> [<ref-dir>]]`
+//!
+//! Each render is also written as raw `f32` pairs. With `<ref-dir>`, an earlier `<out-dir>`, the
+//! run fails when a sample differs from it by more than -90 dBFS.
 //!
 //! `<events-dir>` holds the event files of the sound prototype (`g_song.txt`, `g_chug.txt`,
 //! `g_funk.txt`, one `seconds string kind value velocity mute` line per event).
 
 use std::error::Error;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use tabslinger_core::{sample_song, technique_song};
 use tabslinger_sound::{
-    AmpSound, Event, EventKind, Harmonic, MixTrack, Mixer, Pick, PickStyle, TrackEvents,
+    AmpSound, Event, EventKind, Harmonic, MixTrack, Mixer, Pick, PickStyle, ScheduleOptions,
+    TrackEvents, schedule,
 };
 
 const RATE: u32 = 44_100;
@@ -200,11 +205,65 @@ fn write_wav(path: &Path, frames: &[[f32; 2]]) -> std::io::Result<()> {
     fs::write(path, bytes)
 }
 
+/// The largest sample an optimisation may move, -90 dB of full scale.
+const TOLERANCE: f64 = 3.16e-5;
+
+struct Review<'a> {
+    out: &'a Path,
+    reference: Option<&'a Path>,
+    worst: f64,
+}
+
+impl Review<'_> {
+    fn save(&mut self, name: &str, frames: &[[f32; 2]]) -> Result<(), Box<dyn Error>> {
+        write_wav(&self.out.join(format!("{name}.wav")), frames)?;
+        let raw: Vec<u8> = frames
+            .iter()
+            .flatten()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        fs::write(self.out.join(format!("{name}.f32")), &raw)?;
+        let Some(reference) = self.reference else {
+            return Ok(());
+        };
+        let before = fs::read(reference.join(format!("{name}.f32")))?;
+        if before.len() != raw.len() {
+            return Err(format!("{name}: the length changed").into());
+        }
+        let sample = |bytes: &[u8; 4]| f64::from(f32::from_le_bytes(*bytes));
+        let moved = before
+            .as_chunks()
+            .0
+            .iter()
+            .zip(raw.as_chunks().0)
+            .map(|(a, b)| (sample(a) - sample(b)).abs())
+            .fold(0.0, f64::max);
+        println!("{name}: differs by {:.1} dBFS", 20.0 * moved.log10());
+        self.worst = self.worst.max(moved);
+        Ok(())
+    }
+
+    fn verdict(&self) -> Result<(), Box<dyn Error>> {
+        if self.worst > TOLERANCE {
+            return Err("the sound changed".into());
+        }
+        Ok(())
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let out = args.next().ok_or("pass an output directory")?;
     let out = Path::new(&out);
     fs::create_dir_all(out)?;
+
+    let events = args.next().map(PathBuf::from);
+    let reference = args.next().map(PathBuf::from);
+    let mut review = Review {
+        out,
+        reference: reference.as_deref(),
+        worst: 0.0,
+    };
 
     let demo = demo();
     for (name, sound) in [
@@ -212,14 +271,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("distorted", AmpSound::Distorted),
     ] {
         let frames = render(&[track(&demo, sound, false)], 20.0);
-        write_wav(&out.join(format!("5-demo-{name}.wav")), &frames)?;
+        review.save(&format!("5-demo-{name}"), &frames)?;
     }
 
-    let Some(events) = args.next() else {
-        return Ok(());
+    for (name, song) in [("sample", sample_song()), ("technique", technique_song())] {
+        let events = schedule(&song, 0, &ScheduleOptions::default());
+        for (sound, amp) in [
+            ("clean", AmpSound::Clean),
+            ("distorted", AmpSound::Distorted),
+        ] {
+            let frames = render(&[track(&events, amp, false)], events.end + 2.0);
+            review.save(&format!("6-{name}-{sound}"), &frames)?;
+        }
+    }
+    let Some(events) = events else {
+        return review.verdict();
     };
     let read = |name: &str| -> Result<TrackEvents, Box<dyn Error>> {
-        prototype_events(&fs::read_to_string(Path::new(&events).join(name))?)
+        prototype_events(&fs::read_to_string(events.join(name))?)
     };
     let (song, chug, funk) = (
         read("g_song.txt")?,
@@ -245,8 +314,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("4-clean-palm-mute", &funk, AmpSound::Clean, false, 7.5),
     ] {
         let frames = render(&[track(events, sound, double_take)], seconds);
-        write_wav(&out.join(format!("{name}.wav")), &frames)?;
+        review.save(name, &frames)?;
     }
+
+    let mix = [
+        track(&song, AmpSound::Clean, false),
+        track(&chug, AmpSound::Distorted, true),
+        track(&funk, AmpSound::Clean, true),
+        track(&song, AmpSound::Distorted, false),
+    ];
+    review.save("7-mix", &render(&mix, 21.5))?;
 
     for (name, double_take) in [("4 tracks", false), ("4 tracks, all double take", true)] {
         let tracks = [
@@ -264,5 +341,5 @@ fn main() -> Result<(), Box<dyn Error>> {
             frames.len() as f64 / f64::from(RATE)
         );
     }
-    Ok(())
+    review.verdict()
 }

@@ -1,7 +1,9 @@
 //! A clean amp: a gentle compressor, a slightly uneven valve and an open speaker.
 
 use super::Follower;
-use crate::instrument::filter::{Biquad, cascade};
+use crate::instrument::delay::CHUNK;
+use crate::instrument::filter::{Biquad, cascade_block};
+use crate::instrument::math::tanh;
 use crate::instrument::rate::Rate;
 
 const INPUT_HIGHPASS: (f64, f64) = (70.0, 0.7);
@@ -38,12 +40,17 @@ impl CleanAmp {
         }
     }
 
-    #[inline]
-    pub fn process(&mut self, x: f64) -> f64 {
-        let y = self.input.process(x);
-        let gain = 1.0 / (1.0 + COMPRESSION * self.compressor.follow(x.abs()));
-        let y = (y * gain * DRIVE + BIAS).tanh() - self.rest;
-        cascade(&mut self.cabinet, y) * OUTPUT
+    pub fn process(&mut self, block: &mut [f64]) {
+        let mut gains = [0.0; CHUNK];
+        for (gain, x) in gains.iter_mut().zip(block.iter()) {
+            *gain = 1.0 / (1.0 + COMPRESSION * self.compressor.follow(x.abs()));
+        }
+        cascade_block::<1>(std::slice::from_mut(&mut self.input), block);
+        for (y, gain) in block.iter_mut().zip(gains) {
+            *y = tanh(*y * gain * DRIVE + BIAS) - self.rest;
+        }
+        cascade_block::<3>(&mut self.cabinet, block);
+        block.iter_mut().for_each(|y| *y *= OUTPUT);
     }
 
     pub fn flush(&mut self) {
