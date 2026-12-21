@@ -1,0 +1,258 @@
+//! The transport driven headlessly: the silent output advances with the frame clock.
+
+use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+use tabslinger_core::{TrackSound, long_sample_song, sample_song};
+use tabslinger_mcp::{Request, WIRE_VERSION};
+use tabslinger_sound::PlayState;
+
+use super::Playhead;
+use crate::app_spec;
+use crate::app_state::AppState;
+
+const FRAME: f64 = 1.0 / 60.0;
+/// A bar of the sample song: 4/4 at 96 BPM.
+const BAR: f64 = 2.5;
+
+fn runtime_with(init: fn() -> AppState) -> Runtime<AppState> {
+    let spec = AppSpec { init, ..app_spec() };
+    let mut rt = App::new(spec).headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn runtime() -> Runtime<AppState> {
+    runtime_with(AppState::default)
+}
+
+fn key(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    rt.frame(FRAME);
+}
+
+fn shift_space(rt: &mut Runtime<AppState>) {
+    key(rt, Key::Text(" ".into()), Mods::SHIFT);
+}
+
+fn text(rt: &mut Runtime<AppState>, value: &str) {
+    key(rt, Key::Text(value.into()), Mods::NONE);
+}
+
+fn click(rt: &mut Runtime<AppState>, element: &str) {
+    let (x, y) = rt
+        .find(element)
+        .unwrap_or_else(|| panic!("no element {element}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(FRAME);
+}
+
+/// Frames of half a second or less until `seconds` have gone by.
+fn wait(rt: &mut Runtime<AppState>, seconds: f64) {
+    let steps = (seconds * 2.0).ceil() as usize;
+    for _ in 0..steps {
+        rt.frame(seconds / steps as f64);
+    }
+}
+
+fn playhead(rt: &Runtime<AppState>) -> Playhead {
+    rt.state.player.playhead().expect("a playhead")
+}
+
+fn state(rt: &Runtime<AppState>) -> PlayState {
+    rt.state.player.state()
+}
+
+#[test]
+fn shift_space_plays_from_the_cursor_and_stops_and_the_window_rests_again() {
+    let mut rt = runtime();
+    key(&mut rt, Key::Right, Mods::NONE);
+    shift_space(&mut rt);
+    assert_eq!(state(&rt), PlayState::Playing);
+    wait(&mut rt, BAR);
+    let now = playhead(&rt);
+    assert_eq!(now.bar, 1);
+    assert!((now.pos - 0.125).abs() < 0.02, "{}", now.pos);
+    assert_eq!(rt.state.score.playhead, Some((now.bar, now.pos)));
+    assert!(rt.find("strip-playhead").is_some());
+
+    shift_space(&mut rt);
+    wait(&mut rt, 0.5);
+    assert_eq!(state(&rt), PlayState::Stopped);
+    assert_eq!(rt.state.player.playhead(), None);
+    assert!(rt.find("strip-playhead").is_none());
+    assert_eq!(rt.next_wake(), None);
+    assert!(!rt.animating());
+}
+
+#[test]
+fn a_played_song_shows_its_place_in_the_counter_until_it_ends() {
+    let mut rt = runtime();
+    click(&mut rt, "transport-play");
+    wait(&mut rt, BAR + 0.7);
+    let (counter, tempo) = rt.state.playhead_counter().expect("playing");
+    assert!(counter.starts_with("002.02."), "{counter}");
+    assert_eq!(tempo, 96);
+    // Eight bars and their ring.
+    wait(&mut rt, 8.0 * BAR + 12.0);
+    assert_eq!(state(&rt), PlayState::Stopped);
+    assert_eq!(rt.next_wake(), None);
+}
+
+#[test]
+fn pause_holds_the_place_and_return_to_start_goes_back() {
+    let mut rt = runtime();
+    click(&mut rt, "transport-play");
+    wait(&mut rt, BAR);
+    click(&mut rt, "transport-play");
+    let paused = playhead(&rt);
+    assert_eq!((state(&rt), paused.bar), (PlayState::Paused, 1));
+    wait(&mut rt, BAR);
+    assert_eq!(playhead(&rt), paused);
+
+    click(&mut rt, "transport-play");
+    wait(&mut rt, BAR);
+    assert_eq!(playhead(&rt).bar, 2);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, 0.2);
+    assert_eq!(playhead(&rt).bar, 0);
+
+    // Stopped, the play button then starts at the start.
+    for _ in 0..6 {
+        key(&mut rt, Key::Right, Mods::NONE);
+    }
+    click(&mut rt, "transport-stop");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    click(&mut rt, "transport-play");
+    wait(&mut rt, 0.2);
+    assert_eq!(playhead(&rt).bar, 0);
+    assert!(playhead(&rt).pos < 0.2);
+}
+
+#[test]
+fn a_selection_plays_to_its_end_and_loops_when_loop_is_on() {
+    let mut rt = runtime();
+    for _ in 0..3 {
+        key(&mut rt, Key::Right, Mods::SHIFT);
+    }
+    shift_space(&mut rt);
+    // Four eighths are a quarter of a second each and a bit.
+    wait(&mut rt, BAR);
+    assert_eq!(state(&rt), PlayState::Stopped);
+
+    click(&mut rt, "transport-loop");
+    shift_space(&mut rt);
+    wait(&mut rt, 2.0 * BAR);
+    assert_eq!(state(&rt), PlayState::Playing);
+    let now = playhead(&rt);
+    assert!(now.bar == 0 && now.pos <= 0.5, "{now:?}");
+}
+
+#[test]
+fn half_speed_takes_twice_as_long_and_changes_while_playing() {
+    let mut rt = runtime();
+    rt.state.set_speed(50);
+    shift_space(&mut rt);
+    wait(&mut rt, BAR);
+    assert_eq!(playhead(&rt).bar, 0);
+    assert!((playhead(&rt).pos - 0.5).abs() < 0.02);
+
+    rt.state.set_speed(200);
+    rt.frame(FRAME);
+    wait(&mut rt, BAR / 2.0);
+    let now = playhead(&rt);
+    assert_eq!(now.bar, 1, "{now:?}");
+    assert!((now.pos - 0.5).abs() < 0.03, "{}", now.pos);
+}
+
+#[test]
+fn edits_go_over_while_playing_and_another_song_stops_play() {
+    let mut rt = runtime();
+    shift_space(&mut rt);
+    wait(&mut rt, BAR);
+    text(&mut rt, "3");
+    wait(&mut rt, 0.5);
+    assert_eq!(state(&rt), PlayState::Playing);
+    assert_eq!(playhead(&rt).bar, 1);
+
+    // An agent deletes the playing bar: play moves on to what was the next one.
+    let next = rt.state.open.document().bar_id(2);
+    agent(&mut rt, "delete_bars", json!({"bar": 2, "count": 1}));
+    assert_eq!(state(&rt), PlayState::Playing);
+    let now = playhead(&rt);
+    assert_eq!(rt.state.open.document().bar_id(now.bar), next, "{now:?}");
+}
+
+#[test]
+fn opening_another_song_stops_play() {
+    let mut rt = runtime();
+    shift_space(&mut rt);
+    wait(&mut rt, 1.0);
+    agent(&mut rt, "new_document", json!({}));
+    wait(&mut rt, 0.5);
+    assert_eq!(state(&rt), PlayState::Stopped);
+    assert_eq!(rt.state.player.playhead(), None);
+}
+
+/// One agent call with the current document and revision.
+fn agent(rt: &mut Runtime<AppState>, tool: &str, mut arguments: Value) {
+    arguments["document"] = json!(rt.state.open.id().to_string());
+    arguments["expected_revision"] = json!(rt.state.open.document().revision());
+    let request = Request {
+        v: WIRE_VERSION,
+        tool: tool.into(),
+        arguments: arguments.as_object().cloned().expect("an object"),
+    };
+    let reply = rt.state.agent_call(request, 0.0);
+    assert!(!reply.is_error, "{}", reply.result);
+    rt.frame(FRAME);
+}
+
+#[test]
+fn a_typed_note_is_heard_in_the_sound_of_its_track_unless_switched_off() {
+    let mut rt = runtime_with(AppState::blank);
+    text(&mut rt, "3");
+    assert_eq!(rt.state.player.preview_sound, Some(TrackSound::Clean));
+    assert_eq!(state(&rt), PlayState::Stopped);
+    assert_eq!(rt.next_wake(), None);
+
+    let mut silent = runtime_with(AppState::blank);
+    silent.state.change_settings(|s| s.sound_typing = false);
+    text(&mut silent, "3");
+    assert_eq!(silent.state.player.preview_sound, None);
+}
+
+#[test]
+fn the_picker_mutes_and_solos_a_track_as_one_undo_step() {
+    let mut rt = runtime();
+    click(&mut rt, "track-block");
+    click(&mut rt, "track-mute-0");
+    let mix = |rt: &Runtime<AppState>| rt.state.open.document().song().tracks[0].mix;
+    assert!(mix(&rt).muted);
+    click(&mut rt, "track-solo-0");
+    assert!(mix(&rt).solo);
+    assert_eq!(rt.state.open.document().revision(), 2);
+    assert_eq!(
+        sample_song().tracks[0].mix.volume.get(),
+        mix(&rt).volume.get()
+    );
+}
+
+#[test]
+fn the_score_follows_the_playhead_until_the_user_scrolls() {
+    let mut rt = runtime_with(|| AppState::with_song(long_sample_song(28)));
+    shift_space(&mut rt);
+    wait(&mut rt, 12.0 * BAR);
+    let followed = rt.state.score_scroll;
+    assert!(followed > 100.0, "{followed}");
+    assert!(rt.state.visible_bars().contains(&playhead(&rt).bar));
+
+    rt.state.scrolled_by_hand();
+    wait(&mut rt, 6.0 * BAR);
+    assert_eq!(rt.state.score_scroll, followed);
+
+    shift_space(&mut rt);
+    shift_space(&mut rt);
+    wait(&mut rt, 0.5);
+    assert!(rt.state.score_scroll < followed, "back at the cursor's bar");
+}

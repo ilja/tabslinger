@@ -12,9 +12,18 @@ use crate::app_state::AppState;
 use crate::shell::Popup;
 
 /// The custom menus in the order the menu bar lists them.
-const MENUS: [&str; 7] = ["File", "Edit", "Song", "Track", "Note", "View", "Help"];
+const MENUS: [&str; 8] = [
+    "File", "Edit", "Song", "Track", "Note", "Play", "View", "Help",
+];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 3] = ["file-save", "previous-track", "track-settings"];
+const AFTER_SEPARATOR: [&str; 6] = [
+    "file-save",
+    "previous-track",
+    "track-settings",
+    "loop",
+    "faster",
+    "follow-playhead",
+];
 
 /// What the menus show as checked or dimmed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +31,10 @@ pub struct MenuState {
     pub allow_agent_edits: bool,
     pub theme: ThemeChoice,
     pub place: SongPlace,
+    pub looping: bool,
+    pub metronome: bool,
+    pub count_in: bool,
+    pub follow_playhead: bool,
 }
 
 impl MenuState {
@@ -30,6 +43,10 @@ impl MenuState {
         match id {
             "allow-agent-edits" => Some(self.allow_agent_edits),
             "enable-voices" => Some(self.place.voices_enabled),
+            "loop" => Some(self.looping),
+            "metronome" => Some(self.metronome),
+            "count-in" => Some(self.count_in),
+            "follow-playhead" => Some(self.follow_playhead),
             _ => None,
         }
     }
@@ -119,7 +136,7 @@ fn item(action: &'static Action, state: MenuState) -> MenuItem<AppState> {
         let shortcut: Shortcut = accelerator.parse().expect("a valid shortcut");
         item = item.key_equivalent(shortcut);
         // The window handles editor keys itself, after a text field had its turn.
-        if matches!(action.run, Run::Key(_)) {
+        if action.keys_first || matches!(action.run, Run::Key(_)) {
             item = item.keys_first();
         }
     }

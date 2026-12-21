@@ -18,6 +18,7 @@ use crate::app_appearance::{AppAppearance, window_color_scheme};
 use crate::app_settings::AppSettings;
 use crate::file_actions::FileState;
 use crate::lens::OpenLens;
+use crate::playback::Player;
 use crate::recent_songs::RecentSongs;
 use crate::settings_dialog::SettingsDialogState;
 use crate::shell::{MenuState, Playability, Popup, ScorePlace, StatusError, StripData, menu_items};
@@ -61,6 +62,9 @@ pub struct AppState {
     /// The open menu of the in-window menu bar.
     pub menubar: MenubarState,
     pub strip: StripData,
+    pub player: Player,
+    /// The track volume being dragged in the picker.
+    pub volume_drag: Option<(usize, u8)>,
     pub playability: Playability,
     /// How far the score is scrolled down, and where its systems are in the viewport.
     pub score_scroll: f32,
@@ -94,6 +98,8 @@ impl AppState {
         Self {
             playability,
             strip,
+            player: Player::default(),
+            volume_drag: None,
             score_scroll: 0.0,
             score_place: Cell::new(None),
             shown: (open.id(), open.document().revision(), 0, Vec::new()),
@@ -276,6 +282,7 @@ impl AppState {
         self.settings.save(&mut self.prefs);
         let string_keys = self.settings.string_keys;
         self.open.session_mut().set_string_keys(string_keys);
+        self.apply_playback_settings();
         self.appearance = self.appearance.rebuilt(&self.settings, &self.themes);
         self.color_scheme_dirty = true;
         self.refresh_menu();
@@ -302,6 +309,10 @@ impl AppState {
             allow_agent_edits: self.allow_agent_edits,
             theme: self.settings.theme,
             place: self.song_place(),
+            looping: self.settings.looping,
+            metronome: self.settings.metronome,
+            count_in: self.settings.count_in,
+            follow_playhead: self.settings.follow_playhead,
         }
     }
 
@@ -333,6 +344,7 @@ impl AppState {
         };
         self.score.set_flash(flash);
         self.strip.follow(&self.open);
+        self.sync_playback();
         self.playability.follow(&self.open);
         if self.menu_state != Some(self.menu_state()) {
             self.refresh_menu();

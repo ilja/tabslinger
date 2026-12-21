@@ -1,7 +1,7 @@
 //! The window's root view: the frame around the score page, the agent-editing badge and the
 //! settings dialog.
 
-use rune::{Cx, El, ScrollPos, Tx};
+use rune::{Cx, El, ScrollPos, ScrollSource, Tx};
 use tabslinger_core::song_summary;
 use tabslinger_ui::ScoreFrame;
 
@@ -9,9 +9,9 @@ use crate::app_state::AppState;
 use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
-    LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, VoiceSwitch,
-    about_box, command_palette, is_compact, key_sheet, menu_bar, playability_list, status_bar,
-    strip, technique_palette, tool_bar, top_bar, track_picker,
+    LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, Transport,
+    VoiceSwitch, about_box, command_palette, is_compact, key_sheet, menu_bar, playability_list,
+    status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -36,8 +36,11 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let name = state.open.name();
     let top = TopBar {
         title: &name,
-        tempo_bpm: song.bars[state.open.session().cursor().bar].tempo_bpm,
-        readout,
+        transport: Transport::of(
+            state,
+            readout.counter_text(),
+            song.bars[state.open.session().cursor().bar].tempo_bpm,
+        ),
         zoom: state.settings.zoom,
         insets: cx.chrome_insets(),
         compact,
@@ -115,6 +118,9 @@ fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
     let score = tabslinger_ui::score_view(state, cx, frame, |s| &s.score, AppState::point)
         // The strip frames the bars that show.
         .on_scroll_offset_state(|s: &mut AppState, at: ScrollPos, tx: &mut Tx| {
+            if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum) {
+                s.scrolled_by_hand();
+            }
             if s.score_scroll == at.offset[1] {
                 tx.live_only();
             }

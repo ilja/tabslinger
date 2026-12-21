@@ -33,10 +33,12 @@ impl AppState {
             self.leave_lens()
         };
         let applied = applied.map_err(|error| error.to_string());
+        let heard = self.listen_for(key);
         let pressed = match applied {
             Ok(()) if !closes => self.press_and_open(key),
             applied => applied,
         };
+        self.hear(heard);
         self.report(pressed.err(), tx);
         self.reveal_cursor(tx);
     }

@@ -32,6 +32,7 @@ pub enum Group {
     Fingering,
     Marks,
     Voice,
+    Play,
     View,
     Help,
 }
@@ -50,6 +51,7 @@ impl Group {
             Self::Fingering => "Fingering",
             Self::Marks => "Marks",
             Self::Voice => "Voice",
+            Self::Play => "Play",
             Self::View => "View",
             Self::Help => "Help",
         }
@@ -59,9 +61,13 @@ impl Group {
     pub fn menu(self) -> Option<(&'static str, Option<&'static str>)> {
         Some(match self {
             Self::History => return None,
-            Self::File | Self::Edit | Self::Song | Self::Track | Self::View | Self::Help => {
-                (self.name(), None)
-            }
+            Self::File
+            | Self::Edit
+            | Self::Song
+            | Self::Track
+            | Self::Play
+            | Self::View
+            | Self::Help => (self.name(), None),
             Self::Length => ("Note", Some("Length")),
             Self::Rhythm => ("Note", None),
             Self::LeftHand => ("Note", Some("Left Hand")),
@@ -144,6 +150,9 @@ pub struct Action {
     pub keys: &'static str,
     /// The same key as a menu shortcut, such as "mod+n".
     pub accelerator: Option<&'static str>,
+    /// The window handles the menu's shortcut before the menu does, so that a text field can
+    /// take the key.
+    pub keys_first: bool,
     pub rule: Rule,
     pub run: Run,
 }

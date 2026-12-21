@@ -80,6 +80,10 @@ fn menu_state() -> MenuState {
     MenuState {
         allow_agent_edits: true,
         theme: ThemeChoice::System,
+        looping: false,
+        metronome: false,
+        count_in: false,
+        follow_playhead: true,
         place: SongPlace {
             track: 0,
             tracks: 1,

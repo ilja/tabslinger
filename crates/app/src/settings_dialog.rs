@@ -77,6 +77,7 @@ pub fn settings_dialog_view(state: &AppState, layer: &mut Vec<El>) {
         ))
         .child(field(kit, "Custom theme", import_button(kit)))
         .child(field(kit, "Typing", string_keys_switch(state, kit)))
+        .child(field(kit, "Sound", typing_sound_switch(state, kit)))
         .child(field(kit, "Agents", agent_switch(state, kit)));
     let dialog = &state.settings_dialog;
     if let Some(notice) = &dialog.notice {
@@ -202,6 +203,15 @@ fn string_keys_switch(state: &AppState, kit: &Kit) -> El {
         .font(kit.ty.small)
         .color(kit.c.text_muted);
     col().gap(SPACE_8).child(switch).child(explanation)
+}
+
+fn typing_sound_switch(state: &AppState, kit: &Kit) -> El {
+    Switch::new(state.settings.sound_typing)
+        .label("Sound notes while typing")
+        .on_toggle(|state: &mut AppState| {
+            state.change_settings(|settings| settings.sound_typing = !settings.sound_typing);
+        })
+        .build(kit)
 }
 
 fn agent_switch(state: &AppState, kit: &Kit) -> El {

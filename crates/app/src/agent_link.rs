@@ -33,9 +33,10 @@ pub fn agent_handler(
 
 /// AppSpec::poll: expire marks and re-arm the next deadline.
 pub fn poll(state: &mut AppState, t: f64, tx: &mut Tx) -> bool {
-    let changed = state.expire_agent_marks(t);
+    let marks = state.expire_agent_marks(t);
+    let playing = state.playback_poll(t, tx);
     if let Some(due) = state.next_agent_deadline() {
         tx.wake_at(due);
     }
-    changed
+    marks || playing
 }

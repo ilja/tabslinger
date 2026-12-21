@@ -18,12 +18,13 @@ const HINT_MARGIN: f32 = 15.0;
 const COMPACT_LENS_HINTS: usize = 3;
 
 /// The keys and what they do.
-const HINTS: [(&str, &str); 5] = [
+const HINTS: [(&str, &str); 6] = [
     ("0–9", "Fret"),
     ("← →", "Beat"),
     ("↑ ↓", "String"),
     ("⌃1–8", "Length"),
     ("Space", "Pad bar"),
+    ("⇧Space", "Play"),
 ];
 
 /// The open lens as the status bar shows it.

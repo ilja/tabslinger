@@ -3,9 +3,10 @@
 use rune::tok::TextStyle;
 use rune::{Color, El};
 use rune_kit::Kit;
-use tabslinger_core::Address;
+use tabslinger_core::{Address, Voice};
 use tabslinger_engrave::{
-    CursorGeometry, DrawItem, LineRole, Point, SystemLayout, TextRole, bar_spans,
+    BeatColumn, CursorGeometry, DrawItem, LineRole, Point, SystemLayout, TextRole, bar_spans,
+    playhead_x,
 };
 
 use crate::score_marks::{
@@ -27,6 +28,48 @@ pub(crate) const CURSOR_KEY: &str = "score-cursor";
 pub const LENS_ANCHOR_KEY: &str = "score-lens-anchor";
 /// Room kept beside the cursor column when it scrolls into view, in staff spaces.
 const CURSOR_REVEAL_MARGIN_SP: f64 = 4.0;
+/// The playhead reaches past the staves by this many staff spaces.
+const PLAYHEAD_OVERHANG_SP: f64 = 1.5;
+/// Width of the playhead in points.
+const PLAYHEAD_WIDTH: f32 = 2.0;
+
+/// Where the playhead stands on this system, in staff spaces.
+fn playhead_on(doc: &ScoreView, system: &SystemLayout) -> Option<f64> {
+    let (bar, pos) = doc.playhead?;
+    let bars = &doc.song.tracks.get(doc.track())?.bars;
+    let voices = &bars.get(bar)?.voices;
+    let meter = doc.song.bars.get(bar)?.meter.length();
+    let longest = voices.iter().map(Voice::length).fold(meter, Ord::max);
+    let onset = |column: &BeatColumn| {
+        let voice = bars.get(column.bar)?.voices.get(column.voice)?;
+        let start = voice.starts().get(column.beat).copied();
+        Some(start.unwrap_or_else(|| voice.length()).as_f64())
+    };
+    playhead_x(system, bar, pos, longest.as_f64(), onset)
+}
+
+/// A thin line over both staves.
+fn paint_playhead(
+    shape: rune::Shape,
+    system: &SystemLayout,
+    x: f64,
+    kit: &Kit,
+    points_per_space: f32,
+) -> rune::Shape {
+    let top = system.frame.staff_top - PLAYHEAD_OVERHANG_SP;
+    let height = system.frame.tab_bottom() + PLAYHEAD_OVERHANG_SP - top;
+    let left = x as f32 * points_per_space - PLAYHEAD_WIDTH / 2.0;
+    shape.rect(
+        [
+            left,
+            top as f32 * points_per_space,
+            PLAYHEAD_WIDTH,
+            height as f32 * points_per_space,
+        ],
+        // Green, apart from the orange of the cursor and the black of the barlines.
+        kit.c.success.fg,
+    )
+}
 
 /// Build system `index` in logical points at `points_per_space` per staff space.
 pub(crate) fn system_row(
@@ -143,6 +186,9 @@ pub(crate) fn system_row(
     shape = paint_selection(shape, system, &doc.selection, kit, points_per_space);
     if let Some(geometry) = &cursor_geometry {
         shape = paint_cursor(shape, geometry, kit, points_per_space);
+    }
+    if let Some(x) = playhead_on(doc, system) {
+        shape = paint_playhead(shape, system, x, kit, points_per_space);
     }
     row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
 

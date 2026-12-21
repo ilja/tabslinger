@@ -4,7 +4,7 @@
 use tabslinger_core::{BarId, Fraction, Song, TimeSignature};
 
 use crate::time_map::SAME_TIME_S;
-use crate::{Place, SongPos, Speed, TimeMap};
+use crate::{SongPos, Speed, TimeMap};
 
 /// One beat of the meter, for the metronome.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,11 +78,6 @@ impl Timeline {
     /// the next one they do, and the end of the song when there is none.
     pub fn seconds_of(&self, pos: SongPos) -> f64 {
         self.map.span(pos, None).0
-    }
-
-    /// Whole notes from the start of the song to `seconds`, as the written place there.
-    pub fn place(&self, seconds: f64) -> Option<Place> {
-        self.map.at(seconds)
     }
 
     fn bar_index(&self, id: BarId) -> Option<usize> {

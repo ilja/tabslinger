@@ -3,7 +3,7 @@
 use rune::{TextEdit, Tx};
 use tabslinger_core::{
     AddTrack, Author, Command, Cursor, DeleteTrack, DuplicateTrack, KeepOnRetune, MixChange,
-    MoveTrack, SetTrack, SetVoicesEnabled, Tuning,
+    MoveTrack, SetTrack, SetVoicesEnabled, Tuning, Volume,
 };
 
 use crate::app_state::AppState;
@@ -115,6 +115,43 @@ impl AppState {
             to: number(to),
         });
         self.edit_tracks("Move track", &command, tx);
+    }
+
+    /// Turn mute, solo or the volume of track `index`, which sounds at once.
+    pub fn set_track_mix(&mut self, index: usize, mix: MixChange, tx: &mut Tx) {
+        let label = match mix {
+            MixChange { muted: Some(_), .. } => "Mute track",
+            MixChange { solo: Some(_), .. } => "Solo track",
+            _ => "Change track volume",
+        };
+        let command = Command::SetTrack(SetTrack {
+            track: number(index),
+            name: None,
+            instrument: None,
+            tuning: None,
+            capo: None,
+            keep: KeepOnRetune::default(),
+            mix,
+        });
+        self.edit_tracks(label, &command, tx);
+    }
+
+    /// The volume slider of track `index`: the knob follows the drag, and letting go sets the
+    /// volume as one step.
+    pub fn drag_track_volume(&mut self, index: usize, value: f32, done: bool, tx: &mut Tx) {
+        let Some(volume) = Volume::new(value.round() as u8) else {
+            return;
+        };
+        self.volume_drag = (!done).then_some((index, volume.get()));
+        let tracks = &self.open.document().song().tracks;
+        let unchanged = tracks.get(index).is_none_or(|t| t.mix.volume == volume);
+        if done && !unchanged {
+            let mix = MixChange {
+                volume: Some(volume),
+                ..MixChange::default()
+            };
+            self.set_track_mix(index, mix, tx);
+        }
     }
 
     /// Remove track `index`; undo brings it back.

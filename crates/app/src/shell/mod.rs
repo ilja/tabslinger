@@ -25,6 +25,7 @@ mod track_picker;
 #[cfg(test)]
 mod track_tests;
 mod tracks;
+mod transport;
 mod voice_switch;
 
 pub use about::about_box;
@@ -43,6 +44,7 @@ pub use technique_palette::{PALETTE_WIDTH, Palette, technique_palette};
 pub use tool_bar::{ToolBar, tool_bar};
 pub use top_bar::{TOP_BAR_HEIGHT, TopBar, top_bar};
 pub use track_picker::track_picker;
+pub use transport::Transport;
 pub use voice_switch::VoiceSwitch;
 
 /// Below this window width the bars drop their least important parts.

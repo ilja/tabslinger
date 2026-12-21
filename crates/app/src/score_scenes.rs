@@ -37,6 +37,15 @@ pub const SCENES: &[Scene] = &[
         s.score.set_cursor(Some(s.open.session().cursor_address()));
     }),
     ("dark", dark_sample),
+    ("playing", |s| {
+        *s = AppState::with_song(sample_song());
+        s.change_settings(|settings| settings.theme = ThemeChoice::Light);
+        playing(s);
+    }),
+    ("playing-dark", |s| {
+        dark_sample(s);
+        playing(s);
+    }),
     ("settings", |s| {
         dark_sample(s);
         s.settings_dialog.open = true;
@@ -391,6 +400,15 @@ fn type_in_lens(state: &mut AppState, keys: &str) {
     for key in keys.chars() {
         state.press_in_open_lens(LensKey::Char(key));
     }
+}
+
+/// The song with loop and metronome on, in the middle of its second bar.
+fn playing(state: &mut AppState) {
+    state.settings.looping = true;
+    state.settings.metronome = true;
+    state.play_from_cursor();
+    // A bar and a half at 96 BPM.
+    state.play_ahead(3.6);
 }
 
 /// Headless renders report a light system, so the scene chooses dark.

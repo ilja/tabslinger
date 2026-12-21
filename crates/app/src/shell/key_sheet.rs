@@ -78,6 +78,7 @@ fn columns() -> [Vec<Block>; 4] {
             Block::listed("Note length", &[("⌃1–8", "Whole to 128th")])
                 .and(Block::of("Rhythm", &[Group::Rhythm])),
             Block::listed("Voice", &[("⌃⌥1–4", "Voice 1 to 4")]),
+            Block::of("Play", &[Group::Play]),
         ],
         vec![
             Block::of("Left hand", &[Group::LeftHand]),

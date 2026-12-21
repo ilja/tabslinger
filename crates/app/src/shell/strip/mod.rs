@@ -13,6 +13,7 @@ use tabslinger_core::{Cursor, Fraction};
 use tabslinger_ui::{ChromeColors, SPACE_4, SPACE_8, SPACE_12, bar_button, frame_text};
 
 use crate::app_state::AppState;
+use crate::playback::Playhead;
 use crate::shell::Popup;
 
 pub use data::StripData;
@@ -39,6 +40,7 @@ const TINT: f32 = 0.14;
 const CURSOR_WIDTH: f32 = 1.5;
 const CURSOR_HEAD: f32 = 5.0;
 const FRAME_RADIUS: f32 = 3.0;
+const PLAYHEAD_WIDTH: f32 = 2.0;
 
 pub struct Strip<'a> {
     pub state: &'a AppState,
@@ -165,7 +167,11 @@ fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
                 .border(2.0, chrome.link),
         );
     }
-    map.child(cursor_mark(state, bars, chrome))
+    map = map.child(cursor_mark(state, bars, chrome));
+    if let Some(playhead) = state.player.playhead() {
+        map = map.child(playhead_mark(state, bars, playhead, kit));
+    }
+    map
 }
 
 /// The parts that only change with the song, the width or the theme.
@@ -299,6 +305,20 @@ fn cursor_mark(state: &AppState, bars: StripBars, chrome: &ChromeColors) -> El {
         .key("strip-cursor")
         .absolute(x - CURSOR_HEAD, 0.0)
         .size(CURSOR_HEAD * 2.0, height)
+}
+
+/// A thin line where the song sounds.
+fn playhead_mark(state: &AppState, bars: StripBars, playhead: Playhead, kit: &Kit) -> El {
+    let meter = state.open.document().song().bars[playhead.bar]
+        .meter
+        .length();
+    let part = (playhead.pos / meter.as_f64()).min(1.0) as f32;
+    let x = bars.x(playhead.bar) + part * bars.bar_width;
+    rune::el()
+        .key("strip-playhead")
+        .absolute(x - PLAYHEAD_WIDTH / 2.0, 0.0)
+        .size(PLAYHEAD_WIDTH, STRIP_HEIGHT - 1.0)
+        .fill(kit.c.text_base)
 }
 
 impl AppState {

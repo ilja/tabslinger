@@ -2,8 +2,8 @@
 //! with it.
 
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx};
-use rune_kit::{Kit, Placement, Popover, TextInput};
-use tabslinger_core::{MAX_TRACKS, Track, tuning_name};
+use rune_kit::{Kit, Placement, Popover, Slider, TextInput};
+use tabslinger_core::{MAX_TRACKS, MixChange, Track, tuning_name};
 use tabslinger_ui::{ChromeColors, SPACE_4, SPACE_8, bar_button, disabled_unless, frame_text};
 
 use crate::app_state::AppState;
@@ -11,7 +11,8 @@ use crate::shell::Popup;
 use crate::shell::strip::TRACK_BLOCK_KEY;
 use crate::shell::tracks::RENAME_KEY;
 
-const WIDTH: f32 = 380.0;
+const WIDTH: f32 = 520.0;
+const VOLUME_WIDTH: f32 = 70.0;
 const CHECK_WIDTH: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 26.0;
 const ICON_WIDTH: f32 = 26.0;
@@ -131,6 +132,7 @@ fn track_row(state: &AppState, index: usize, track: &Track, renaming: bool) -> E
         .items_center()
         .gap(SPACE_4)
         .child(choose)
+        .children(mix_controls(state, index, track))
         .child(
             text_button(
                 &format!("track-rename-{index}"),
@@ -183,6 +185,61 @@ fn track_row(state: &AppState, index: usize, track: &Track, renaming: bool) -> E
         row = row.fill(chrome.selected_fill).radius(SPACE_8);
     }
     row
+}
+
+/// Mute, solo and the volume of one track.
+fn mix_controls(state: &AppState, index: usize, track: &Track) -> [El; 3] {
+    let kit = state.appearance.kit();
+    let chrome = state.appearance.chrome();
+    let mix = track.mix;
+    let toggle = |key: &str, name: &str, sign: &str, on: bool, change: MixChange| {
+        let button = icon_button(key, name, sign, kit, chrome)
+            .checked(on)
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_track_mix(index, change, tx));
+        if on {
+            button.fill(chrome.selected_fill).border(1.0, chrome.link)
+        } else {
+            button
+        }
+    };
+    let mute = toggle(
+        &format!("track-mute-{index}"),
+        "Mute",
+        "M",
+        mix.muted,
+        MixChange {
+            muted: Some(!mix.muted),
+            ..MixChange::default()
+        },
+    );
+    let solo = toggle(
+        &format!("track-solo-{index}"),
+        "Solo",
+        "S",
+        mix.solo,
+        MixChange {
+            solo: Some(!mix.solo),
+            ..MixChange::default()
+        },
+    );
+    let volume = match state.volume_drag {
+        Some((dragged, volume)) if dragged == index => volume,
+        _ => mix.volume.get(),
+    };
+    let slider = Slider::new(format!("track-volume-{index}"), f32::from(volume))
+        .range(0.0..=100.0)
+        .step(1.0)
+        .keyboard_step(5.0)
+        .label(format!("Volume of {}", track.name))
+        .hide_label()
+        .width(VOLUME_WIDTH)
+        .value_text(format!("{volume}%"))
+        .on_change_tx(move |s: &mut AppState, value, done, tx: &mut Tx| {
+            s.drag_track_volume(index, value, done, tx);
+        })
+        .build(kit)
+        .shrink_by(0.0);
+    [mute, solo, slider]
 }
 
 fn rename_field(state: &AppState, kit: &Kit) -> El {

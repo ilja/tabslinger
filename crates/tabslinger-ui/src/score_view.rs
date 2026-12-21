@@ -32,6 +32,8 @@ pub struct ScoreView {
     pub(crate) selection: Vec<Address>,
     /// Bars (zero-based, of the shown track) to highlight.
     pub flash: Vec<usize>,
+    /// The bar (zero-based) and the whole notes into it that sound now.
+    pub playhead: Option<(usize, f64)>,
 }
 
 impl ScoreView {
@@ -49,6 +51,7 @@ impl ScoreView {
             cursor: None,
             selection: Vec::new(),
             flash: Vec::new(),
+            playhead: None,
         }
     }
 

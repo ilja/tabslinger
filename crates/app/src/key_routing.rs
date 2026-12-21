@@ -1,6 +1,6 @@
 //! Routing window key events to the editing session.
 
-use rune::{Key, KeyEvent, Tx};
+use rune::{Key, KeyEvent, Mods, Tx};
 use tabslinger_core::EditorKey;
 
 use crate::app_state::AppState;
@@ -27,6 +27,10 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     state.dismiss_status(tx);
+    if event.key == Key::Enter && event.mods == Mods::NONE {
+        state.return_to_start();
+        return true;
+    }
     let Some(key) = tabslinger_ui::editor_key(event) else {
         return false;
     };
@@ -62,6 +66,12 @@ fn frame_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
+    // Space alone pads a bar; with Shift it plays.
+    let shift_space = event.mods == Mods::SHIFT && matches!(&event.key, Key::Text(t) if t == " ");
+    if shift_space && state.popup.is_none() {
+        state.toggle_play();
+        return true;
+    }
     let picker = matches!(state.popup, Some(Popup::Tracks { renaming: None }));
     let key = tabslinger_ui::editor_key(event);
     let Some(key @ (EditorKey::Undo | EditorKey::Redo)) = key.filter(|_| picker) else {
@@ -74,7 +84,7 @@ fn frame_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{App, AppSpec, El, Env, Mods, TextEdit};
+    use rune::{App, AppSpec, El, Env, TextEdit};
     use rune_kit::{Kit, TextInput};
     use tabslinger_core::EditorKey;
 

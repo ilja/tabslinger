@@ -22,6 +22,7 @@ const fn action(
         group,
         keys,
         accelerator: None,
+        keys_first: false,
         rule: Rule::Always,
         run,
     }
@@ -49,6 +50,12 @@ const fn key(
 
 const fn shortcut(mut action: Action, accelerator: &'static str) -> Action {
     action.accelerator = Some(accelerator);
+    action
+}
+
+/// The window handles the key itself, after a text field had its turn.
+const fn in_window(mut action: Action) -> Action {
+    action.keys_first = true;
     action
 }
 
@@ -360,6 +367,56 @@ pub const ACTIONS: &[Action] = &[
     voice("voice-2", "Voice 2", "⌃⌥2", "ctrl+alt+2", 2),
     voice("voice-3", "Voice 3", "⌃⌥3", "ctrl+alt+3", 3),
     voice("voice-4", "Voice 4", "⌃⌥4", "ctrl+alt+4", 4),
+    in_window(shortcut(
+        call(
+            "play-stop",
+            "Play / Stop",
+            Group::Play,
+            "⇧Space",
+            |s, _| s.toggle_play(),
+        ),
+        "shift+space",
+    )),
+    call("play-pause", "Play / Pause", Group::Play, "", |s, _| {
+        s.play_or_pause();
+    }),
+    call("stop", "Stop", Group::Play, "", |s, _| s.stop_playback()),
+    call(
+        "return-to-start",
+        "Return to Start",
+        Group::Play,
+        "↩",
+        |s, _| s.return_to_start(),
+    ),
+    call("loop", "Loop", Group::Play, "", |s, _| {
+        s.change_settings(|settings| settings.looping = !settings.looping);
+    }),
+    call("metronome", "Metronome", Group::Play, "", |s, _| {
+        s.change_settings(|settings| settings.metronome = !settings.metronome);
+    }),
+    call("count-in", "Count-In", Group::Play, "", |s, _| {
+        s.change_settings(|settings| settings.count_in = !settings.count_in);
+    }),
+    call("faster", "Faster", Group::Play, "", |s, _| {
+        s.step_speed(true);
+    }),
+    call("slower", "Slower", Group::Play, "", |s, _| {
+        s.step_speed(false);
+    }),
+    call("full-speed", "Full Speed", Group::Play, "", |s, _| {
+        s.set_speed(100);
+    }),
+    call(
+        "follow-playhead",
+        "Follow Playhead",
+        Group::Play,
+        "",
+        |s, _| {
+            s.change_settings(|settings| {
+                settings.follow_playhead = !settings.follow_playhead;
+            });
+        },
+    ),
     shortcut(
         call("zoom-in", "Zoom In", Group::View, "⌘+", |s, _| {
             s.zoom_in()

@@ -10,6 +10,12 @@ const LIGHT_THEME_KEY: &str = "light_theme";
 const DARK_THEME_KEY: &str = "dark_theme";
 const ZOOM_KEY: &str = "zoom";
 const STRING_KEYS_KEY: &str = "string_keys";
+const SOUND_TYPING_KEY: &str = "sound_typing";
+const LOOP_KEY: &str = "loop_playback";
+const METRONOME_KEY: &str = "metronome";
+const COUNT_IN_KEY: &str = "count_in";
+const VOLUME_KEY: &str = "playback_volume";
+const FOLLOW_KEY: &str = "follow_playhead";
 
 /// Whether the window follows the system appearance or keeps one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -47,6 +53,16 @@ pub struct AppSettings {
     pub zoom: Zoom,
     /// A to H after a fret number move it to a string.
     pub string_keys: bool,
+    /// A typed note is heard.
+    pub sound_typing: bool,
+    pub looping: bool,
+    pub metronome: bool,
+    /// A bar of clicks before play.
+    pub count_in: bool,
+    /// How loud playback is, 0 to 100.
+    pub volume: u8,
+    /// The score scrolls with the playhead.
+    pub follow_playhead: bool,
 }
 
 impl Default for AppSettings {
@@ -57,6 +73,12 @@ impl Default for AppSettings {
             dark_theme: DEFAULT_DARK_THEME.to_owned(),
             zoom: Zoom::default(),
             string_keys: false,
+            sound_typing: true,
+            looping: false,
+            metronome: false,
+            count_in: false,
+            volume: 80,
+            follow_playhead: true,
         }
     }
 }
@@ -74,6 +96,12 @@ impl AppSettings {
             dark_theme: prefs.get(DARK_THEME_KEY).unwrap_or(defaults.dark_theme),
             zoom: prefs.get(ZOOM_KEY).map_or(defaults.zoom, Zoom::nearest),
             string_keys: prefs.get(STRING_KEYS_KEY).unwrap_or(defaults.string_keys),
+            sound_typing: prefs.get(SOUND_TYPING_KEY).unwrap_or(defaults.sound_typing),
+            looping: prefs.get(LOOP_KEY).unwrap_or(defaults.looping),
+            metronome: prefs.get(METRONOME_KEY).unwrap_or(defaults.metronome),
+            count_in: prefs.get(COUNT_IN_KEY).unwrap_or(defaults.count_in),
+            volume: prefs.get(VOLUME_KEY).unwrap_or(defaults.volume).min(100),
+            follow_playhead: prefs.get(FOLLOW_KEY).unwrap_or(defaults.follow_playhead),
         }
     }
 
@@ -84,6 +112,12 @@ impl AppSettings {
         let _: Result<(), PrefsError> = prefs.set(DARK_THEME_KEY, &self.dark_theme);
         let _: Result<(), PrefsError> = prefs.set(ZOOM_KEY, &self.zoom.percent());
         let _: Result<(), PrefsError> = prefs.set(STRING_KEYS_KEY, &self.string_keys);
+        let _: Result<(), PrefsError> = prefs.set(SOUND_TYPING_KEY, &self.sound_typing);
+        let _: Result<(), PrefsError> = prefs.set(LOOP_KEY, &self.looping);
+        let _: Result<(), PrefsError> = prefs.set(METRONOME_KEY, &self.metronome);
+        let _: Result<(), PrefsError> = prefs.set(COUNT_IN_KEY, &self.count_in);
+        let _: Result<(), PrefsError> = prefs.set(VOLUME_KEY, &self.volume);
+        let _: Result<(), PrefsError> = prefs.set(FOLLOW_KEY, &self.follow_playhead);
     }
 }
 
@@ -102,6 +136,12 @@ mod tests {
             dark_theme: "Nord Dark".into(),
             zoom: Zoom::nearest(150),
             string_keys: true,
+            sound_typing: false,
+            looping: true,
+            metronome: true,
+            count_in: true,
+            volume: 35,
+            follow_playhead: false,
         };
         settings.save(&mut prefs);
         assert_eq!(AppSettings::load(&prefs), settings);

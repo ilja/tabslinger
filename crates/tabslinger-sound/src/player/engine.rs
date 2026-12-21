@@ -96,10 +96,6 @@ impl Engine {
         }
     }
 
-    pub fn sample_rate(&self) -> u32 {
-        self.rate as u32
-    }
-
     /// Takes the commands that wait and writes the next samples.
     pub fn render(&mut self, out: &mut [[f32; 2]]) {
         while let Ok((serial, command)) = self.commands.try_recv() {

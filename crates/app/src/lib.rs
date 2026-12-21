@@ -12,6 +12,7 @@ mod app_state;
 mod file_actions;
 mod key_routing;
 mod lens;
+mod playback;
 mod recent_songs;
 mod score_scenes;
 #[cfg(test)]
@@ -95,7 +96,8 @@ pub fn run() -> ExitCode {
     tabslinger_ui::register_bundled_fonts();
     let prefs = Prefs::open(APP_ID);
     let allowed = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
-    let theme = AppSettings::load(&prefs).theme;
+    let settings = AppSettings::load(&prefs);
+    let theme = settings.theme;
     let data_dir = AppDirs::new(APP_ID).map(|dirs| dirs.data().to_path_buf());
     let recent = RecentSongs::load(&prefs).existing();
     let launch_file = launch_file(rune::extra_args());
@@ -103,6 +105,7 @@ pub fn run() -> ExitCode {
         .init(move || {
             let themes_dir = data_dir.as_ref().map(|dir| dir.join("themes"));
             let mut state = AppState::launch(prefs, themes_dir);
+            state.player.speakers = !rune::is_headless();
             state.files.recovery_dir = data_dir.map(|dir| dir.join("Recovered"));
             if let Some(path) = launch_file {
                 state.open_path(path);
@@ -122,6 +125,10 @@ pub fn run() -> ExitCode {
             tracks: 1,
             voices_enabled: false,
         },
+        looping: settings.looping,
+        metronome: settings.metronome,
+        count_in: settings.count_in,
+        follow_playhead: settings.follow_playhead,
     };
     let app = menu_items(first_menus, &recent)
         .into_iter()
