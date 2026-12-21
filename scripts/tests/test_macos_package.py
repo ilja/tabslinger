@@ -46,6 +46,12 @@ class MacOSPackageTests(unittest.TestCase):
             self.assertEqual(info["CFBundleIdentifier"], "dev.ilja.tabslinger")
             self.assertEqual(info["CFBundleExecutable"], "TabSlinger")
             self.assertEqual(info["LSMinimumSystemVersion"], "13.0")
+            # Finder offers TabSlinger for .tabslinger files.
+            [document_type] = info["CFBundleDocumentTypes"]
+            [exported] = info["UTExportedTypeDeclarations"]
+            self.assertEqual(document_type["LSItemContentTypes"], [exported["UTTypeIdentifier"]])
+            self.assertEqual(exported["UTTypeTagSpecification"]["public.filename-extension"],
+                             ["tabslinger"])
             # The bundled music font's SIL Open Font License ships with the app.
             self.assertIn("SIL Open Font License",
                           (contents / "Resources/Bravura-OFL.txt").read_text())
