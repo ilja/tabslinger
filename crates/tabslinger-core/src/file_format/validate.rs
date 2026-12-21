@@ -2,8 +2,8 @@
 
 use super::{SongFile, SongFileError, TrackFile, invalid, key_of};
 use crate::{
-    Duration, Fraction, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS, MAX_VOICES,
-    MIN_TEMPO, NoteMarks, STRING_COUNT, SlideOut,
+    Duration, Fraction, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS, MAX_TRACKS,
+    MAX_VOICES, MIN_TEMPO, NoteMarks, STRING_COUNT, SlideOut,
 };
 
 pub(super) fn validate_file(file: &SongFile) -> Result<(), SongFileError> {
@@ -13,6 +13,12 @@ pub(super) fn validate_file(file: &SongFile) -> Result<(), SongFileError> {
     check_master_bars(file)?;
     if file.tracks.is_empty() {
         return Err(invalid("tracks", "a song needs at least one track"));
+    }
+    if file.tracks.len() > MAX_TRACKS {
+        return Err(invalid(
+            "tracks",
+            format!("a song has at most {MAX_TRACKS} tracks"),
+        ));
     }
     for (track_index, track) in file.tracks.iter().enumerate() {
         check_track(track_index, track, file.bars.len())?;

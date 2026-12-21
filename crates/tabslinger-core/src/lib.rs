@@ -36,11 +36,11 @@ pub use beat_marks::{
     BeatMarks, GraceLength, GraceNote, GraceTransition, Rasgueado, StringNumber, Strum, Tremolo,
 };
 pub use command::{
-    ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
-    InsertBars, InsertTime, KeepOnRetune, MakeTuplet, Mark, MarkKind, RangeEnd, RemoveTuplet,
-    SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat, SetSection, SetSongInfo,
-    SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, Technique, TechniqueKind,
-    WriteBeat,
+    AddTrack, ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote,
+    DeleteTime, DeleteTrack, InsertBars, InsertTime, KeepOnRetune, MakeTuplet, Mark, MarkKind,
+    MoveTrack, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat,
+    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack,
+    SetVoicesEnabled, Technique, TechniqueKind, WriteBeat,
 };
 pub use command_error::CommandError;
 pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};
@@ -79,7 +79,7 @@ pub use settings_draft::{
 };
 pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,
-    MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,
+    MAX_TRACKS, MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,
 };
 pub use techniques::{
     Accent, Attack, FretNumber, Harmonic, LeftFinger, NoteMarks, RightFinger, SlideIn, SlideOut,

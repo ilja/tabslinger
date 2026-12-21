@@ -18,6 +18,9 @@ mod tests;
 mod time;
 #[cfg(test)]
 mod time_tests;
+#[cfg(test)]
+mod track_tests;
+mod tracks;
 
 use serde::ser::SerializeMap;
 
@@ -35,6 +38,8 @@ pub struct Applied {
     /// Notes a retune with `keep: "pitches"` could not place: they kept their fret, so they
     /// sound different.
     pub unfit: Vec<NotePosition>,
+    /// The number an added or moved track now has.
+    pub track: Option<u32>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -91,6 +96,10 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::ClearMark(command) => mark::execute_clear_mark(song, command),
         Command::SetRepeat(command) => mark::execute_set_repeat(song, command),
         Command::SetEnding(command) => mark::execute_set_ending(song, command),
+        Command::AddTrack(command) => tracks::add_track(song, command),
+        Command::DeleteTrack(command) => tracks::delete_track(song, command),
+        Command::MoveTrack(command) => tracks::move_track(song, command),
+        Command::SetVoicesEnabled(command) => tracks::set_voices_enabled(song, command),
     }
 }
 
@@ -136,6 +145,9 @@ pub(super) fn resolve_bar_voice(
     let track = track_index(song, at.track)?;
     let bar = bar_index(song, at.bar)?;
     let voice = voice_index(at.voice)?;
+    if voice > 0 && !song.voices_enabled {
+        return Err(CommandError::VoicesDisabled { voice: at.voice });
+    }
     Ok((track, bar, voice))
 }
 

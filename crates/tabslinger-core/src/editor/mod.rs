@@ -4,6 +4,7 @@ mod digits;
 mod edits;
 mod selection;
 mod toggles;
+mod tracks;
 
 pub use selection::{BeatRef, Selection};
 pub use toggles::{LensKind, Toggle};
@@ -46,6 +47,11 @@ pub enum EditorKey {
     ExtendString,
     /// Cmd+A: every beat of the cursor's voice.
     SelectAll,
+    /// Ctrl+Alt+1..Ctrl+Alt+4: the voice 1 to 4.
+    Voice(u8),
+    /// Cmd+Shift+Up and Cmd+Shift+Down.
+    PreviousTrack,
+    NextTrack,
     /// Escape.
     ClearSelection,
     Undo,
@@ -151,12 +157,15 @@ pub struct EditorSession {
     selection_bars: (usize, Vec<Bar>),
     /// The frets X muted, to give them back.
     muted: Vec<(NotePosition, u8)>,
+    /// The document's track ids as the cursor last saw them.
+    tracks: Vec<u64>,
 }
 
 impl EditorSession {
     /// Cursor at `Cursor::START` (normalized), note value a plain quarter, no digit run.
     pub fn new(document: Document) -> Self {
         let mut session = Self {
+            tracks: document.track_ids().to_vec(),
             document,
             cursor: Cursor::START,
             value: NoteValue::plain(4),
@@ -228,6 +237,9 @@ impl EditorSession {
             EditorKey::ExtendLeft => Ok(self.extend_selection(false)),
             EditorKey::ExtendRight => Ok(self.extend_selection(true)),
             EditorKey::ExtendString => Ok(KeyEffect::Nothing),
+            EditorKey::Voice(voice) => self.switch_voice(voice),
+            EditorKey::PreviousTrack => Ok(self.switch_track(false)),
+            EditorKey::NextTrack => Ok(self.switch_track(true)),
             EditorKey::SelectAll => Ok(self.select_all()),
             EditorKey::ClearSelection => Ok(self.clear_selection()),
             EditorKey::Up => {
@@ -273,6 +285,11 @@ impl EditorSession {
     }
 
     fn normalize_cursor(&mut self) {
+        self.follow_track();
+        if !self.document.song().voices_enabled && self.cursor.voice != 0 {
+            self.cursor.voice = 0;
+            self.selection = None;
+        }
         let mut cursor = self.cursor;
         let positions = {
             let song = self.document.song();
@@ -403,6 +420,9 @@ impl EditorSession {
         Ok(KeyEffect::Edited(outcome))
     }
 }
+
+#[cfg(test)]
+mod track_tests;
 
 #[cfg(test)]
 mod tests {

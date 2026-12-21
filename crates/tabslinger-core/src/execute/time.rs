@@ -268,5 +268,6 @@ pub(super) fn execute_delete_time(
         .voice_mut(song)
         .beats
         .splice(target.beat..=last, remainder);
+    song.tracks[target.track].bars[target.bar].trim_voices();
     Ok(applied)
 }

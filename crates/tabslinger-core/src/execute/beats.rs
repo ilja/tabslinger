@@ -83,5 +83,6 @@ pub(super) fn execute_delete_beat(
             at: command.at,
             beat: previous,
         }],
+        ..Applied::default()
     })
 }

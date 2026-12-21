@@ -7,6 +7,7 @@ mod mark;
 mod settings;
 mod technique;
 mod time;
+mod tracks;
 
 pub use mark::{ClearMark, Mark, MarkKind, SetEnding, SetMark, SetRepeat};
 pub use settings::{
@@ -14,6 +15,7 @@ pub use settings::{
 };
 pub use technique::{ClearTechnique, RangeEnd, SetTechnique, Technique, TechniqueKind};
 pub use time::{DeleteTime, InsertTime, MakeTuplet, RemoveTuplet};
+pub use tracks::{AddTrack, DeleteTrack, MoveTrack, SetVoicesEnabled};
 
 use crate::position::one;
 use crate::{BeatPosition, Fret, NoteInput, NotePosition, NoteValue};
@@ -47,6 +49,10 @@ pub enum Command {
     ClearMark(ClearMark),
     SetRepeat(SetRepeat),
     SetEnding(SetEnding),
+    AddTrack(AddTrack),
+    DeleteTrack(DeleteTrack),
+    MoveTrack(MoveTrack),
+    SetVoicesEnabled(SetVoicesEnabled),
 }
 
 impl Command {
@@ -78,6 +84,10 @@ impl Command {
             Command::ClearMark(_) => "clear_mark",
             Command::SetRepeat(_) => "set_repeat",
             Command::SetEnding(_) => "set_ending",
+            Command::AddTrack(_) => "add_track",
+            Command::DeleteTrack(_) => "delete_track",
+            Command::MoveTrack(_) => "move_track",
+            Command::SetVoicesEnabled(_) => "set_voices_enabled",
         }
     }
 }
@@ -356,6 +366,28 @@ mod tests {
                     numbers: crate::Endings::default(),
                 }),
                 "set_ending",
+            ),
+            (
+                Command::AddTrack(AddTrack {
+                    name: "Bass".into(),
+                    instrument: String::new(),
+                    tuning: crate::Tuning::STANDARD,
+                    capo: 0,
+                    at: Some(1),
+                }),
+                "add_track",
+            ),
+            (
+                Command::DeleteTrack(DeleteTrack { track: 2 }),
+                "delete_track",
+            ),
+            (
+                Command::MoveTrack(MoveTrack { track: 1, to: 2 }),
+                "move_track",
+            ),
+            (
+                Command::SetVoicesEnabled(SetVoicesEnabled { enabled: true }),
+                "set_voices_enabled",
             ),
         ]
     }

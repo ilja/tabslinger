@@ -20,6 +20,7 @@ pub fn encode_song(song: &Song) -> String {
         title: song.title.clone(),
         subtitle: song.subtitle.clone(),
         artist: song.artist.clone(),
+        voices_enabled: song.voices_enabled,
         bars: song.bars.iter().map(master_bar_file).collect(),
         tracks: song.tracks.iter().map(track_file).collect(),
     };
@@ -103,6 +104,8 @@ struct SongFile {
     subtitle: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     artist: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    voices_enabled: bool,
     bars: Vec<MasterBarFile>,
     tracks: Vec<TrackFile>,
 }
@@ -275,13 +278,15 @@ fn into_song(file: SongFile) -> Song {
         title,
         subtitle,
         artist,
+        voices_enabled,
         bars,
         tracks,
     } = file;
-    Song {
+    let mut song = Song {
         title,
         subtitle,
         artist,
+        voices_enabled,
         bars: bars
             .into_iter()
             .map(|bar| MasterBar {
@@ -316,6 +321,16 @@ fn into_song(file: SongFile) -> Song {
                     .collect(),
             })
             .collect(),
+    };
+    normalize_voices(&mut song);
+    song
+}
+
+/// Trim empty voices, and turn voices on for a file that already uses them.
+fn normalize_voices(song: &mut Song) {
+    for bar in song.tracks.iter_mut().flat_map(|track| &mut track.bars) {
+        bar.trim_voices();
+        song.voices_enabled |= bar.voices.len() > 1;
     }
 }
 

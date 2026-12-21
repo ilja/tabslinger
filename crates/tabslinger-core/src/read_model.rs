@@ -348,6 +348,7 @@ pos 3/4 length 1/8 notes 2:8\n"
                 "title": "Night Signal",
                 "subtitle": "Study for lead guitar",
                 "artist": "",
+                "voices_enabled": false,
                 "bar_count": 8,
                 "tracks": [{
                     "track": 1,

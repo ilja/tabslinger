@@ -11,6 +11,8 @@ pub struct OutlineView {
     pub subtitle: String,
     pub artist: String,
     pub bar_count: u32,
+    /// Voices 2 to 4 can be written.
+    pub voices_enabled: bool,
     pub tracks: Vec<TrackOutline>,
     /// Bar 1, then every bar whose tempo differs from the bar before.
     pub tempo_changes: Vec<TempoChange>,
@@ -77,6 +79,7 @@ pub fn outline(song: &Song) -> OutlineView {
         subtitle: song.subtitle.clone(),
         artist: song.artist.clone(),
         bar_count: u32::try_from(bars.len()).expect("bar count fits u32"),
+        voices_enabled: song.voices_enabled,
         tracks: song
             .tracks
             .iter()

@@ -118,6 +118,10 @@ pub(crate) fn command_hint(code: &str) -> Option<&'static str> {
         "no_next_note" => Some("Write a note on that string in the following beat first."),
         "string_required" => Some("get_bars prints each note as string:fret."),
         "no_tuplet" => Some("get_bars prints the tuplet of each beat that is in one."),
+        "voices_disabled" => Some("Call set_voices_enabled with enabled true first."),
+        "voices_in_use" => Some("Empty voices 2 to 4 with clear_range first."),
+        "cannot_delete_last_track" => Some("Add another track first."),
+        "too_many_tracks" => Some("Delete a track first."),
         _ => None,
     }
 }
@@ -174,6 +178,10 @@ pub(crate) fn command_at(command: &Command) -> Value {
         Command::ClearMark(command) => beat_at(command.at),
         Command::SetRepeat(command) => json!({"bar": command.bar}),
         Command::SetEnding(command) => json!({"bar": command.bar}),
+        Command::AddTrack(command) => command.at.map_or(json!({}), |at| json!({"track": at})),
+        Command::DeleteTrack(command) => json!({"track": command.track}),
+        Command::MoveTrack(command) => json!({"track": command.track, "to": command.to}),
+        Command::SetVoicesEnabled(_) => json!({}),
     }
 }
 

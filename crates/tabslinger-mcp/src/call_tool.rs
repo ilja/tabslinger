@@ -108,7 +108,11 @@ pub(crate) fn single_edit<C: DeserializeOwned>(
             } else {
                 Effect::None
             };
-            reply(false, edit_success_map(open, label, &outcome), effect)
+            let mut map = edit_success_map(open, label, &outcome);
+            if let Some(track) = outcome.tracks.first() {
+                map.insert("track".into(), json!(track));
+            }
+            reply(false, map, effect)
         }
         Err(error) => {
             let mut map = error_map(
@@ -400,6 +404,7 @@ mod tests {
                 "tempo_changes": [{"bar": 1, "bpm": 96}],
                 "artist": "",
                 "key_changes": [{"bar": 1, "key": "E minor"}],
+                "voices_enabled": false,
                 "bar_count": 8,
                 "tracks": [{
                     "track": 1,

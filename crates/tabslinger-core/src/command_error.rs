@@ -7,6 +7,14 @@ use crate::Fraction;
 pub enum CommandError {
     #[error("There is no track {track}.")]
     NoTrack { track: u32 },
+    #[error("A song keeps at least one track.")]
+    CannotDeleteLastTrack,
+    #[error("A song has at most {max} tracks.")]
+    TooManyTracks { max: usize },
+    #[error("Voice {voice} is off: multiple voices are not enabled for this song.")]
+    VoicesDisabled { voice: u32 },
+    #[error("Track {track} bar {bar} has notes in voices 2 to 4; clear them first.")]
+    VoicesInUse { track: u32, bar: u32 },
     #[error("There is no bar {bar}; the song has {bars} bars.")]
     NoBar { bar: u32, bars: usize },
     #[error("There is no voice {voice}; voices are 1 to 4.")]
@@ -98,11 +106,16 @@ impl CommandError {
     /// invalid_tuplet, no_tuplet, invalid_range, invalid_time, no_next_bar, no_tie_source,
     /// invalid_bar_range, cannot_delete_all_bars, muted_note, no_next_note, string_required,
     /// string_not_allowed, rest_beat, range_not_allowed,
-    /// invalid_tempo, invalid_capo, tuning_too_high, text_too_long.
+    /// invalid_tempo, invalid_capo, tuning_too_high, text_too_long,
+    /// cannot_delete_last_track, too_many_tracks, voices_disabled, voices_in_use.
     pub fn code(&self) -> &'static str {
         match self {
             CommandError::NoTrack { .. } => "no_track",
             CommandError::NoBar { .. } => "no_bar",
+            CommandError::CannotDeleteLastTrack => "cannot_delete_last_track",
+            CommandError::TooManyTracks { .. } => "too_many_tracks",
+            CommandError::VoicesDisabled { .. } => "voices_disabled",
+            CommandError::VoicesInUse { .. } => "voices_in_use",
             CommandError::NoVoice { .. } => "no_voice",
             CommandError::PosOutsideBar { .. } => "pos_outside_bar",
             CommandError::InvalidPos { .. } => "invalid_pos",

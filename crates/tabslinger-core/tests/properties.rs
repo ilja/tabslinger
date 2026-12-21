@@ -2,14 +2,15 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    Author, Bar, Beat, BeatContent, BeatPosition, ClearMark, ClearRange, ClearTechnique, Command,
-    DeleteBars, DeleteBeat, DeleteNote, DeleteTime, Document, Duration, Endings, Fraction, Fret,
-    InsertBars, InsertTime, KeepOnRetune, Key, MAX_CAPO, MAX_FRET, MAX_TEMPO, MIN_TEMPO,
-    MakeTuplet, Mark, MasterBar, Mode, Note, NoteInput, NotePosition, NoteValue, PlayCount,
-    RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat,
-    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, Song,
-    TUNING_PRESETS, Technique, TimeSignature, Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat,
-    decode_song, encode_song, sample_song, tuplet_groups,
+    AddTrack, Author, Bar, Beat, BeatContent, BeatPosition, ClearMark, ClearRange, ClearTechnique,
+    Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, DeleteTrack, Document, Duration,
+    Endings, Fraction, Fret, InsertBars, InsertTime, KeepOnRetune, Key, MAX_CAPO, MAX_FRET,
+    MAX_TEMPO, MIN_TEMPO, MakeTuplet, Mark, MasterBar, Mode, MoveTrack, Note, NoteInput,
+    NotePosition, NoteValue, PlayCount, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey,
+    SetMark, SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie,
+    SetTimeSignature, SetTrack, SetVoicesEnabled, Song, TUNING_PRESETS, Technique, TimeSignature,
+    Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat, decode_song, encode_song, sample_song,
+    tuplet_groups,
 };
 
 #[derive(Clone, Debug)]
@@ -48,11 +49,13 @@ fn note_value_strategy() -> impl Strategy<Value = NoteValue> {
 }
 
 fn beat_position_strategy() -> impl Strategy<Value = BeatPosition> {
-    (1u32..=10, 1u32..=2, pos_strategy()).prop_map(|(bar, voice, pos)| BeatPosition {
-        track: 1,
-        bar,
-        voice,
-        pos,
+    (1u32..=3, 1u32..=10, 1u32..=3, pos_strategy()).prop_map(|(track, bar, voice, pos)| {
+        BeatPosition {
+            track,
+            bar,
+            voice,
+            pos,
+        }
     })
 }
 
@@ -234,9 +237,27 @@ fn setting_strategy() -> impl Strategy<Value = Command> {
     ]
 }
 
+fn track_command_strategy() -> impl Strategy<Value = Command> {
+    prop_oneof![
+        (text_strategy(), prop::option::of(1u32..=4)).prop_map(|(name, at)| {
+            Command::AddTrack(AddTrack {
+                name,
+                instrument: String::new(),
+                tuning: Tuning::STANDARD,
+                capo: 0,
+                at,
+            })
+        }),
+        (1u32..=4).prop_map(|track| Command::DeleteTrack(DeleteTrack { track })),
+        (1u32..=4, 1u32..=4).prop_map(|(track, to)| Command::MoveTrack(MoveTrack { track, to })),
+        any::<bool>().prop_map(|enabled| Command::SetVoicesEnabled(SetVoicesEnabled { enabled })),
+    ]
+}
+
 fn command_strategy() -> impl Strategy<Value = Command> {
     prop_oneof![
         setting_strategy(),
+        track_command_strategy(),
         time_strategy(),
         technique_strategy(),
         mark_strategy(),
@@ -262,7 +283,7 @@ fn command_strategy() -> impl Strategy<Value = Command> {
             .prop_map(|(bar, count)| Command::InsertBars(InsertBars { bar, count })),
         (1u32..=10, 0u32..=3)
             .prop_map(|(bar, count)| Command::DeleteBars(DeleteBars { bar, count })),
-        (1u32..=2, 1u32..=2, 1u32..=10, 1u32..=10).prop_map(
+        (1u32..=3, 1u32..=3, 1u32..=10, 1u32..=10).prop_map(
             |(track, voice, first_bar, last_bar)| {
                 Command::ClearRange(ClearRange {
                     track,
@@ -298,6 +319,14 @@ fn check_voices(song: &Song) {
     for track in &song.tracks {
         assert_eq!(track.bars.len(), song.bars.len(), "track bar count");
         for bar in &track.bars {
+            assert!(
+                song.voices_enabled || bar.voices.len() == 1,
+                "voices are off"
+            );
+            assert!(
+                bar.voices.len() == 1 || !bar.voices.last().unwrap().beats.is_empty(),
+                "a trailing voice is empty"
+            );
             for voice in &bar.voices {
                 let starts = voice.starts();
                 let mut ends = Vec::with_capacity(voice.beats.len());
@@ -669,12 +698,22 @@ fn song_strategy() -> impl Strategy<Value = Song> {
             prop::collection::vec(master_bar_strategy(), bar_count),
             prop::collection::vec(track_strategy(bar_count), track_count),
         )
-            .prop_map(|(title, subtitle, artist, bars, tracks)| Song {
-                title,
-                subtitle,
-                artist,
-                bars,
-                tracks,
+            .prop_map(|(title, subtitle, artist, bars, mut tracks)| {
+                for bar in tracks.iter_mut().flat_map(|track| &mut track.bars) {
+                    bar.trim_voices();
+                }
+                let voices_enabled = tracks
+                    .iter()
+                    .flat_map(|track| &track.bars)
+                    .any(|bar| bar.voices.len() > 1);
+                Song {
+                    voices_enabled,
+                    title,
+                    subtitle,
+                    artist,
+                    bars,
+                    tracks,
+                }
             })
     })
 }

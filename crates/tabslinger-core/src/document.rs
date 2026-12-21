@@ -20,6 +20,9 @@ pub struct Document {
     applied: usize,
     /// One entry per revision bump, oldest first, at most HISTORY_LIMIT: (new revision, touched).
     changes: Vec<(Revision, Touched)>,
+    /// One id per track, so that a track can be followed when tracks are added or reordered.
+    track_ids: Vec<u64>,
+    next_track_id: u64,
 }
 
 /// A working copy of the song at one revision, with what its commands did so far.
@@ -31,6 +34,7 @@ pub struct Plan {
     replaced: Vec<Replaced>,
     unfit: Vec<NotePosition>,
     origins: BarOrigins,
+    tracks: Vec<u32>,
 }
 
 impl Plan {
@@ -51,6 +55,7 @@ impl Plan {
         self.created.extend(applied.created);
         self.replaced.extend(applied.replaced);
         self.unfit.extend(applied.unfit);
+        self.tracks.extend(applied.track);
         self.origins.follow(command);
         Ok(self)
     }
@@ -67,6 +72,8 @@ pub struct Outcome {
     pub replaced: Vec<Replaced>,
     /// Notes a retune could not keep at their pitch.
     pub unfit: Vec<NotePosition>,
+    /// The numbers added or moved tracks got, in command order.
+    pub tracks: Vec<u32>,
     /// Fill warnings for the bars whose content or meter changed, on the new song.
     pub warnings: Vec<FillWarning>,
 }
@@ -93,7 +100,10 @@ impl Document {
 
     /// Revision 0, empty history.
     pub fn new(song: Song) -> Self {
+        let tracks = song.tracks.len() as u64;
         Self {
+            track_ids: (0..tracks).collect(),
+            next_track_id: tracks,
             song,
             revision: 0,
             steps: Vec::new(),
@@ -104,6 +114,23 @@ impl Document {
 
     pub fn song(&self) -> &Song {
         &self.song
+    }
+
+    /// An id per track, in track order. A track keeps its id when others are added, removed
+    /// or reordered.
+    pub(crate) fn track_ids(&self) -> &[u64] {
+        &self.track_ids
+    }
+
+    fn follow_tracks(&mut self, origins: &BarOrigins) {
+        let ids = origins.tracks().iter().map(|origin| match origin {
+            Some(origin) => self.track_ids[*origin],
+            None => {
+                self.next_track_id += 1;
+                self.next_track_id - 1
+            }
+        });
+        self.track_ids = ids.collect();
     }
 
     pub fn revision(&self) -> Revision {
@@ -202,6 +229,7 @@ impl Document {
                 created: applied.created,
                 replaced: applied.replaced,
                 unfit: applied.unfit,
+                tracks: applied.track.into_iter().collect(),
                 warnings: Vec::new(),
             });
         }
@@ -209,7 +237,7 @@ impl Document {
         let before_patch = step.before.clone();
         let old_touched = step.touched.clone();
         let old_kind = step.kind;
-        let origins = BarOrigins::unmoved(working.bars.len());
+        let origins = BarOrigins::unmoved(&working);
         let warnings = fill_warnings(&working, &origins.changed(&self.song, &working));
         let mut base = self.song.clone();
         before_patch.apply(&mut base);
@@ -227,6 +255,7 @@ impl Document {
                 created: applied.created,
                 replaced: applied.replaced,
                 unfit: applied.unfit,
+                tracks: applied.track.into_iter().collect(),
                 warnings,
             });
         }
@@ -256,6 +285,7 @@ impl Document {
             created: applied.created,
             replaced: applied.replaced,
             unfit: applied.unfit,
+            tracks: applied.track.into_iter().collect(),
             warnings,
         })
     }
@@ -272,7 +302,8 @@ impl Document {
         let touched = step.touched.clone();
         let edited = self.song.clone();
         before.apply(&mut self.song);
-        let origins = origins.inverted(self.song.bars.len());
+        let origins = origins.inverted(&self.song);
+        self.follow_tracks(&origins);
         self.applied = index;
         self.revision += 1;
         self.record_change(&touched);
@@ -285,6 +316,7 @@ impl Document {
             created: Vec::new(),
             replaced: Vec::new(),
             unfit: Vec::new(),
+            tracks: Vec::new(),
             warnings,
         })
     }
@@ -301,6 +333,7 @@ impl Document {
         let touched = step.touched.clone();
         let previous = self.song.clone();
         after.apply(&mut self.song);
+        self.follow_tracks(&origins);
         self.applied = index + 1;
         self.revision += 1;
         self.record_change(&touched);
@@ -313,6 +346,7 @@ impl Document {
             created: Vec::new(),
             replaced: Vec::new(),
             unfit: Vec::new(),
+            tracks: Vec::new(),
             warnings,
         })
     }
@@ -348,7 +382,8 @@ impl Document {
             created: Vec::new(),
             replaced: Vec::new(),
             unfit: Vec::new(),
-            origins: BarOrigins::unmoved(self.song.bars.len()),
+            origins: BarOrigins::unmoved(&self.song),
+            tracks: Vec::new(),
         }
     }
 
@@ -364,10 +399,11 @@ impl Document {
                 created: plan.created.clone(),
                 replaced: plan.replaced.clone(),
                 unfit: plan.unfit.clone(),
+                tracks: plan.tracks.clone(),
                 warnings: Vec::new(),
             };
         }
-        let touched = diff_touched(&self.song, &plan.song);
+        let touched = touched_by(&self.song, &plan.song, &plan.origins);
         let warnings = fill_warnings(&plan.song, &plan.origins.changed(&self.song, &plan.song));
         Outcome {
             revision: self.revision,
@@ -376,6 +412,7 @@ impl Document {
             created: plan.created.clone(),
             replaced: plan.replaced.clone(),
             unfit: plan.unfit.clone(),
+            tracks: plan.tracks.clone(),
             warnings,
         }
     }
@@ -405,6 +442,7 @@ impl Document {
             replaced,
             unfit,
             origins,
+            tracks,
             ..
         } = plan;
         if working == self.song {
@@ -415,10 +453,12 @@ impl Document {
                 created,
                 replaced,
                 unfit,
+                tracks,
                 warnings: Vec::new(),
             };
         }
-        let touched = diff_touched(&self.song, &working);
+        let touched = touched_by(&self.song, &working, &origins);
+        self.follow_tracks(&origins);
         let (before, after) = patches_for(&self.song, &working, &touched);
         let warnings = fill_warnings(&working, &origins.changed(&self.song, &working));
         self.revision += 1;
@@ -450,8 +490,19 @@ impl Document {
             created,
             replaced,
             unfit,
+            tracks,
             warnings,
         }
+    }
+}
+
+/// The bars a change affects for history: all of them when tracks were added, removed or
+/// reordered, else those that differ.
+fn touched_by(before: &Song, after: &Song, origins: &BarOrigins) -> Touched {
+    if origins.tracks_moved(before.tracks.len()) {
+        Touched::AllBars
+    } else {
+        diff_touched(before, after)
     }
 }
 
@@ -829,6 +880,7 @@ mod tests {
             created: vec![at(1, Fraction::ZERO)],
             replaced: vec![],
             unfit: vec![],
+            tracks: Vec::new(),
             warnings: vec![FillWarning {
                 track: 1,
                 bar: 1,

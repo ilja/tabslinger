@@ -18,6 +18,7 @@ pub(crate) fn masters(count: usize) -> Vec<MasterBar> {
 /// One standard-tuned track with these bars.
 pub(crate) fn song(bars: Vec<Bar>) -> Song {
     Song {
+        voices_enabled: false,
         title: "Test".to_string(),
         subtitle: String::new(),
         artist: String::new(),

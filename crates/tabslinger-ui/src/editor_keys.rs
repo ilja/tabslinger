@@ -15,14 +15,25 @@ pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
     if event.is_command('a') {
         return Some(EditorKey::SelectAll);
     }
-    if event.mods.ctrl && !event.mods.alt && !event.mods.shift {
+    if event.mods.ctrl && !event.mods.shift {
         let digit = match &event.key {
-            Key::Text(text) => single_digit(text).filter(|digit| ('1'..='8').contains(digit)),
-            Key::Command(digit) => ('1'..='8').contains(digit).then_some(*digit),
+            Key::Text(text) => single_digit(text),
+            Key::Command(digit) => Some(*digit),
             _ => None,
         };
-        if let Some(digit) = digit {
-            return Some(EditorKey::NoteLength(digit as u8 - b'0'));
+        match (digit, event.mods.alt) {
+            (Some(digit @ '1'..='8'), false) => {
+                return Some(EditorKey::NoteLength(digit as u8 - b'0'));
+            }
+            (Some(digit @ '1'..='4'), true) => return Some(EditorKey::Voice(digit as u8 - b'0')),
+            _ => {}
+        }
+    }
+    if event.mods.cmd && event.mods.shift && !event.mods.alt {
+        match event.key {
+            Key::Up => return Some(EditorKey::PreviousTrack),
+            Key::Down => return Some(EditorKey::NextTrack),
+            _ => {}
         }
     }
     if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo {
@@ -160,13 +171,31 @@ mod tests {
         }
         assert_eq!(editor_key(&event(Key::Command('1'), Mods::CMD)), None);
         assert_eq!(
-            editor_key(&event(Key::Text("1".into()), Mods::CTRL.union(Mods::ALT))),
+            editor_key(&event(Key::Text("5".into()), Mods::CTRL.union(Mods::ALT))),
             None
         );
         assert_eq!(
             editor_key(&event(Key::Text("1".into()), Mods::CTRL.union(Mods::SHIFT))),
             None
         );
+    }
+
+    #[test]
+    fn voice_and_track_chords() {
+        for voice in 1..=4_u8 {
+            let key = event(Key::Text(voice.to_string()), Mods::CTRL.union(Mods::ALT));
+            assert_eq!(editor_key(&key), Some(EditorKey::Voice(voice)));
+        }
+        let cmd_shift = Mods::CMD.union(Mods::SHIFT);
+        assert_eq!(
+            editor_key(&event(Key::Up, cmd_shift)),
+            Some(EditorKey::PreviousTrack)
+        );
+        assert_eq!(
+            editor_key(&event(Key::Down, cmd_shift)),
+            Some(EditorKey::NextTrack)
+        );
+        assert_eq!(editor_key(&event(Key::Up, Mods::CMD)), None);
     }
 
     #[test]

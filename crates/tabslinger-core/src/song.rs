@@ -122,6 +122,8 @@ pub const MAX_FRET: u8 = 24;
 pub const MAX_VOICES: u32 = 4;
 /// Most bars a song may hold after inserting bars.
 pub const MAX_BARS: u32 = 10_000;
+/// Most tracks a song may hold.
+pub const MAX_TRACKS: usize = 32;
 
 /// A rest, or the notes that start together. A chord holds each string at most once.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -206,6 +208,16 @@ impl Bar {
         }
     }
 
+    /// Drop the empty voices after the last one with beats. Voice 1 always stays.
+    pub fn trim_voices(&mut self) {
+        while self.voices.len() > 1 && self.voices.last().is_some_and(|v| v.beats.is_empty()) {
+            self.voices.pop();
+        }
+        if self.voices.is_empty() {
+            self.voices.push(Voice { beats: Vec::new() });
+        }
+    }
+
     /// How voice `voice` (zero-based) fills `meter`. A missing voice is empty.
     pub fn fill(&self, voice: usize, meter: TimeSignature) -> BarFill {
         let total = self.voices.get(voice).map_or(Fraction::ZERO, Voice::length);
@@ -265,6 +277,8 @@ pub struct Song {
     pub title: String,
     pub subtitle: String,
     pub artist: String,
+    /// Voices 2 to 4 can be written; while false they are empty.
+    pub voices_enabled: bool,
     pub bars: Vec<MasterBar>,
     pub tracks: Vec<Track>,
 }

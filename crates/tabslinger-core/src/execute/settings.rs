@@ -6,7 +6,7 @@ use crate::{
     SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song,
 };
 
-fn bounded(field: &'static str, text: &str) -> Result<String, CommandError> {
+pub(super) fn bounded(field: &'static str, text: &str) -> Result<String, CommandError> {
     if text.chars().count() > MAX_TEXT_CHARS {
         return Err(CommandError::TextTooLong { field });
     }

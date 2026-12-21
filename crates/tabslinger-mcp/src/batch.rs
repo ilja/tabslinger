@@ -182,6 +182,7 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
             serde_json::to_value(&preview.warnings).expect("warnings serialize"),
         );
         insert_unfit(&mut map, &preview.unfit);
+        insert_tracks(&mut map, &preview.tracks);
         map.insert("dry_run".into(), json!(true));
         map.insert("reads".into(), Value::Array(reads));
         return reply(false, map, Effect::None);
@@ -195,9 +196,17 @@ fn run_batch(open: &mut OpenDocument, args: &BatchArgs) -> ToolReply {
         Effect::None
     };
     let mut map = edit_success_map(open, &args.label, &outcome);
+    insert_tracks(&mut map, &outcome.tracks);
     map.insert("dry_run".into(), json!(false));
     map.insert("reads".into(), Value::Array(reads));
     reply(false, map, effect)
+}
+
+/// The numbers added and moved tracks got, in step order; left out when there are none.
+fn insert_tracks(map: &mut Map<String, Value>, tracks: &[u32]) {
+    if !tracks.is_empty() {
+        map.insert("tracks".into(), json!(tracks));
+    }
 }
 
 fn batch_failure(

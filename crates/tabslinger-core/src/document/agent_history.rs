@@ -99,7 +99,7 @@ impl Document {
         let label = format!("Undo {}", self.steps[index].label);
         let mut plan = self.plan();
         before.apply(&mut plan.song);
-        plan.origins = self.steps[index].origins.inverted(plan.song.bars.len());
+        plan.origins = self.steps[index].origins.inverted(&plan.song);
         let outcome = self.commit(Author::Agent, &label, plan, StepKind::Undo { of: resolved });
         Ok(HistoryOutcome {
             outcome,

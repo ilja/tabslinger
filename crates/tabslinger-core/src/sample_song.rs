@@ -10,6 +10,7 @@ use crate::{BendCurve, NoteMarks, SlideOut, Vibrato};
 /// title, subtitle and artist, 4 bars of 4/4 each holding one empty voice.
 pub fn new_document_song() -> Song {
     Song {
+        voices_enabled: false,
         title: String::new(),
         subtitle: String::new(),
         artist: String::new(),
@@ -29,6 +30,7 @@ pub fn sample_song() -> Song {
     let mut bars = vec![master_bar(96, Key::E_MINOR); 8];
     bars[0].section = Some("Intro".into());
     Song {
+        voices_enabled: false,
         title: "Night Signal".into(),
         subtitle: "Study for lead guitar".into(),
         artist: String::new(),

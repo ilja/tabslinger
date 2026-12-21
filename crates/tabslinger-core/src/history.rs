@@ -169,6 +169,7 @@ pub fn diff_touched(before: &Song, after: &Song) -> Touched {
         title: before_title,
         subtitle: before_subtitle,
         artist: before_artist,
+        voices_enabled: before_voices,
         bars: before_masters,
         tracks: before_tracks,
     } = before;
@@ -176,12 +177,14 @@ pub fn diff_touched(before: &Song, after: &Song) -> Touched {
         title: after_title,
         subtitle: after_subtitle,
         artist: after_artist,
+        voices_enabled: after_voices,
         bars: after_masters,
         tracks: after_tracks,
     } = after;
     if before_title != after_title
         || before_subtitle != after_subtitle
         || before_artist != after_artist
+        || before_voices != after_voices
         || before_masters != after_masters
         || before_tracks.len() != after_tracks.len()
     {

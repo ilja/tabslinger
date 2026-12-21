@@ -6,10 +6,11 @@ use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
-    ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
-    InsertBars, InsertTime, MakeTuplet, OpenDocument, RemoveTuplet, SetDuration, SetEnding, SetKey,
-    SetMark, SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie,
-    SetTimeSignature, SetTrack, WriteBeat,
+    AddTrack, ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote,
+    DeleteTime, DeleteTrack, InsertBars, InsertTime, MakeTuplet, MoveTrack, OpenDocument,
+    RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat, SetSection,
+    SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, SetVoicesEnabled,
+    WriteBeat,
 };
 
 use crate::args::{
@@ -68,7 +69,7 @@ macro_rules! edit_tool {
 pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "get_outline",
-        description: "Document id, revision, path, dirty flag, title, subtitle, artist, bar count, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures and sections, each with the bar where it starts. Call this first.",
+        description: "Document id, revision, path, dirty flag, title, subtitle, artist, bar count, voices_enabled, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures and sections, each with the bar where it starts. Call this first.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ReadArgs>().expect("object schema"),
         run: Run::Call(read_outline),
@@ -175,6 +176,26 @@ pub static TOOLS: &[ToolDef] = &[
         "set_track",
         SetTrack,
         "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes, with their grace, trill and tapped frets, to sound the same and lists in unfit the notes it could not."
+    ),
+    edit_tool!(
+        "add_track",
+        AddTrack,
+        "Add a track with the song's bars, empty: name, and optionally instrument, tuning (default standard), capo (0 to 12) and at (its number; default last). The reply's track is its number. A song has at most 32 tracks."
+    ),
+    edit_tool!(
+        "delete_track",
+        DeleteTrack,
+        "Delete a track and its notes; later tracks move up one number. A song keeps at least one."
+    ),
+    edit_tool!(
+        "move_track",
+        MoveTrack,
+        "Give track the number to; the tracks between shift. The reply's track is its new number."
+    ),
+    edit_tool!(
+        "set_voices_enabled",
+        SetVoicesEnabled,
+        "Turn voices 2 to 4 on or off for the song. They are off by default and writing to them needs them on. Turning them off fails with voices_in_use while they hold notes."
     ),
     edit_tool!(
         "make_tuplet",
@@ -333,6 +354,10 @@ mod tests {
                 "set_time_signature",
                 "set_section",
                 "set_track",
+                "add_track",
+                "delete_track",
+                "move_track",
+                "set_voices_enabled",
                 "make_tuplet",
                 "remove_tuplet",
                 "insert_time",

@@ -118,6 +118,7 @@ pub(super) fn execute_clear_range(
         if let Some(voice) = bar.voices.get_mut(voice) {
             voice.beats.clear();
         }
+        bar.trim_voices();
     }
     Ok(Applied::default())
 }

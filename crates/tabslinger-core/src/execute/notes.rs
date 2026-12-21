@@ -52,6 +52,7 @@ pub(super) fn execute_set_note(
         created: Vec::new(),
         unfit: Vec::new(),
         replaced,
+        ..Applied::default()
     })
 }
 
