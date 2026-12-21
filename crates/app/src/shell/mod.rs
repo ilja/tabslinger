@@ -1,11 +1,13 @@
 //! The window frame around the score: top bar, toolbar, technique palette and status bar.
 
+mod about;
 mod actions;
 mod command_palette;
 #[cfg(test)]
 mod command_tests;
 mod commands;
 mod key_sheet;
+mod menu_bar;
 mod playability;
 mod popup;
 #[cfg(test)]
@@ -25,12 +27,14 @@ mod track_tests;
 mod tracks;
 mod voice_switch;
 
+pub use about::about_box;
 #[cfg(test)]
 pub use actions::action;
 pub use actions::{MenuState, SongPlace, menu_items};
 pub use command_palette::command_palette;
 pub use commands::StatusError;
 pub use key_sheet::key_sheet;
+pub use menu_bar::menu_bar;
 pub use playability::{Playability, playability_list};
 pub use popup::Popup;
 pub use status_bar::{LensStatus, StatusBar, status_bar};

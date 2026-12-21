@@ -1,4 +1,5 @@
 //! In-process socket transport tests.
+#![cfg(unix)]
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};

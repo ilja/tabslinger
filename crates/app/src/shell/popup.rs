@@ -16,6 +16,7 @@ pub enum Popup {
     Keys,
     /// The list of playability notes.
     Warnings,
+    About,
 }
 
 impl AppState {

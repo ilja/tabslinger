@@ -9,6 +9,7 @@ use tabslinger_core::Pending;
 use super::{ACTIONS, Action, Run, SongPlace};
 use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
+use crate::shell::Popup;
 
 /// The custom menus in the order the menu bar lists them.
 const MENUS: [&str; 7] = ["File", "Edit", "Song", "Track", "Note", "View", "Help"];
@@ -36,11 +37,22 @@ impl MenuState {
 
 /// Every custom item, menu by menu. `recent` are the files to offer under Open Recent.
 pub fn menu_items(state: MenuState, recent: &[PathBuf]) -> Vec<MenuItem<AppState>> {
-    let mut items = vec![item(super::action("settings"), state)];
+    let mut items = app_menu(state);
     for menu in MENUS {
         items.extend(menu_of(menu, state, recent));
     }
     items
+}
+
+/// The Mac's application menu has Settings and About. Elsewhere they are in Edit and Help.
+fn app_menu(state: MenuState) -> Vec<MenuItem<AppState>> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    let about = MenuItem::about("About TabSlinger", |s: &mut AppState, _| {
+        s.show_popup(Popup::About);
+    });
+    vec![about, item(super::action("settings"), state)]
 }
 
 fn menu_of(menu: &'static str, state: MenuState, recent: &[PathBuf]) -> Vec<MenuItem<AppState>> {
@@ -50,7 +62,8 @@ fn menu_of(menu: &'static str, state: MenuState, recent: &[PathBuf]) -> Vec<Menu
     }
     let listed = ACTIONS.iter().filter_map(|action| {
         let (top, sub) = action.group.menu()?;
-        (top == menu && action.id != "settings").then_some((sub, action))
+        let in_app_menu = cfg!(target_os = "macos") && action.id == "settings";
+        (top == menu && !in_app_menu).then_some((sub, action))
     });
     let mut submenu: (Option<&str>, Vec<MenuItem<AppState>>) = (None, Vec::new());
     for (sub, action) in listed {

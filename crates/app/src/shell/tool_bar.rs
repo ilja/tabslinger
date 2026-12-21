@@ -5,7 +5,7 @@ use rune::{Color, El, LineCap, Path, Shape, Tx};
 use rune_kit::Kit;
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_16, bar_button, disabled_unless, frame_text, glyph_box,
-    key_cap, mono_text, section_label,
+    key_cap, key_names, mono_text, section_label,
 };
 
 use crate::app_state::AppState;
@@ -105,7 +105,7 @@ fn length_button(glyph: char, number: u8, bar: &ToolBar, kit: &Kit, chrome: &Chr
         .justify_center()
         .pb(LENGTH_BOTTOM)
         .checked(current)
-        .help(format!("{} ({})", length.label, length.keys))
+        .help(format!("{} ({})", length.label, key_names(length.keys)))
         .on_press(move |s: &mut AppState, tx: &mut Tx| s.run_action(&length.run, tx))
         .child(
             rune::col()
@@ -118,7 +118,7 @@ fn length_button(glyph: char, number: u8, bar: &ToolBar, kit: &Kit, chrome: &Chr
                     bar.scale,
                     kit.c.text_base,
                 ))
-                .child(mono_text(length.keys, 9.5, 400.0, hint_color)),
+                .child(mono_text(key_names(length.keys), 9.5, 400.0, hint_color)),
         );
     if current {
         button
@@ -190,7 +190,7 @@ fn chip_button(chip: Chip, bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> E
         .on_press(move |s: &mut AppState, tx: &mut Tx| s.run_action(&entry.run, tx))
         .child(icon);
     let button = if bar.compact {
-        button.help(format!("{} ({})", entry.label, entry.keys))
+        button.help(format!("{} ({})", entry.label, key_names(entry.keys)))
     } else {
         button.child(frame_text(
             entry.label.to_string(),

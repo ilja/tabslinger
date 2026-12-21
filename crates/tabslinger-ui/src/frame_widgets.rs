@@ -1,5 +1,6 @@
 //! Small widgets of the window frame: text, key caps, buttons and glyphs.
 
+use crate::key_names;
 use rune::tok::{Family, TextStyle};
 use rune::{Color, El};
 use rune_kit::Kit;
@@ -72,7 +73,7 @@ pub fn key_cap(name: &str, colors: KeyCapColors) -> El {
         .radius(KEY_CAP_RADIUS)
         .fill(colors.fill)
         .border(1.0, colors.border)
-        .child(mono_text(name, KEY_CAP_TEXT, 400.0, colors.text))
+        .child(mono_text(key_names(name), KEY_CAP_TEXT, 400.0, colors.text))
 }
 
 /// The base of a clickable part of the frame: a named button with a hover state. The caller

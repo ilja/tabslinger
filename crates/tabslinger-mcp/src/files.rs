@@ -105,6 +105,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn read_refuses_special_and_oversized_files() {
         let dir = temp_dir();

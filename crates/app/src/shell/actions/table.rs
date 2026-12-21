@@ -390,6 +390,9 @@ pub const ACTIONS: &[Action] = &[
         ),
         "mod+p",
     ),
+    call("about", "About TabSlinger", Group::Help, "", |s, _| {
+        s.show_popup(Popup::About);
+    }),
     call(
         "keyboard-shortcuts",
         "Keyboard Shortcuts",

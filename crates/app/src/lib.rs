@@ -44,6 +44,13 @@ use crate::score_scenes::SCENES;
 use crate::shell::{MenuState, SongPlace, menu_items};
 use crate::window_shell_view::app_view;
 
+/// The version and the commit this was built from.
+const VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    " (",
+    env!("TABSLINGER_COMMIT"),
+    ")"
+);
 const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
 const MIN_WINDOW_SIZE: (f32, f32) = (960.0, 600.0);
 /// The system UI font first; Rune falls back to its bundled sans when it is missing.
@@ -74,6 +81,10 @@ fn poll(state: &mut AppState, t: f64, tx: &mut Tx) -> bool {
 
 /// The `tabslinger` command: the app, or the MCP bridge with `mcp`.
 pub fn run() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("tabslinger {VERSION}");
+        return ExitCode::SUCCESS;
+    }
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
@@ -162,7 +173,7 @@ mod tests {
     use super::*;
     use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
     use std::time::Duration;
-    use tabslinger_core::{BarFill, Fraction, Fret, sample_song};
+    use tabslinger_core::{Fret, sample_song};
     use tabslinger_ui::{DrawItem, PillTone};
 
     fn press(rt: &mut Runtime<AppState>, event: KeyEvent) {
@@ -251,7 +262,7 @@ mod tests {
             assert_eq!(bar.voices[0].beats.len(), 7);
             assert_eq!(
                 bar.fill(0, tabslinger_core::TimeSignature::COMMON),
-                BarFill::Short(Fraction::new(1, 8))
+                tabslinger_core::BarFill::Short(tabslinger_core::Fraction::new(1, 8))
             );
         }
     }

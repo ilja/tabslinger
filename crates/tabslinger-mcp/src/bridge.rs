@@ -10,7 +10,8 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 
-use crate::socket::{CallError, call, socket_path};
+use crate::socket::{call, socket_path};
+use crate::socket_error::CallError;
 use crate::tool_table::{mcp_tools, tool};
 use crate::wire::{APP_TIMEOUT_MESSAGE, Request, Response, WIRE_VERSION};
 
@@ -63,7 +64,10 @@ impl ServerHandler for Bridge {
             )));
         }
         let response = match tokio::task::spawn_blocking(move || {
-            let path = socket_path().map_err(|_| CallError::NotRunning)?;
+            let path = socket_path().map_err(|error| match error.kind() {
+                std::io::ErrorKind::Unsupported => CallError::Unavailable,
+                _ => CallError::NotRunning,
+            })?;
             call(
                 &path,
                 &Request {

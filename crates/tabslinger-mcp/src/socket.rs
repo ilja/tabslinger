@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::wire::{APP_TIMEOUT_MESSAGE, Request, Response, WIRE_VERSION};
+use crate::socket_error::{CallError, INCOMPATIBLE_MESSAGE};
+use crate::wire::{Request, Response, WIRE_VERSION};
 
 pub const SOCKET_ENV: &str = "TABSLINGER_MCP_SOCKET";
 const MAX_SOCKET_PATH: usize = 104;
@@ -23,16 +24,29 @@ const MAX_CONNECTIONS: usize = 16;
 /// Pause before accepting again when the server is full or accept failed.
 const ACCEPT_RETRY: Duration = Duration::from_millis(20);
 const BAD_REQUEST_MESSAGE: &str = "The request was not a v1 TabSlinger request.";
-const INCOMPATIBLE_MESSAGE: &str =
-    "TabSlinger is running an incompatible version. Restart the app and the MCP client.";
 
 /// The socket both sides use. `TABSLINGER_MCP_SOCKET` (must be absolute) wins; otherwise macOS
-/// `$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`.
+/// `$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`, and elsewhere
+/// `$XDG_RUNTIME_DIR/dev.ilja.tabslinger/mcp.sock` or
+/// `$HOME/.local/state/dev.ilja.tabslinger/mcp/mcp.sock`.
 pub fn socket_path() -> io::Result<PathBuf> {
-    resolve_socket_path(std::env::var_os(SOCKET_ENV), std::env::var_os("HOME"))
+    let runtime_dir = if cfg!(target_os = "macos") {
+        None
+    } else {
+        std::env::var_os("XDG_RUNTIME_DIR")
+    };
+    resolve_socket_path(
+        std::env::var_os(SOCKET_ENV),
+        runtime_dir,
+        std::env::var_os("HOME"),
+    )
 }
 
-fn resolve_socket_path(path: Option<OsString>, home: Option<OsString>) -> io::Result<PathBuf> {
+fn resolve_socket_path(
+    path: Option<OsString>,
+    runtime_dir: Option<OsString>,
+    home: Option<OsString>,
+) -> io::Result<PathBuf> {
     if let Some(path) = path
         && !path.is_empty()
     {
@@ -44,10 +58,19 @@ fn resolve_socket_path(path: Option<OsString>, home: Option<OsString>) -> io::Re
         }
         return Ok(path);
     }
+    if let Some(dir) = runtime_dir.map(PathBuf::from)
+        && dir.is_absolute()
+    {
+        return Ok(dir.join("dev.ilja.tabslinger").join("mcp.sock"));
+    }
     let home = home.ok_or_else(|| io::Error::new(ErrorKind::NotFound, "HOME is not set"))?;
+    let data = if cfg!(target_os = "macos") {
+        "Library/Application Support"
+    } else {
+        ".local/state"
+    };
     Ok(PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
+        .join(data)
         .join("dev.ilja.tabslinger")
         .join("mcp")
         .join("mcp.sock"))
@@ -207,32 +230,6 @@ fn handle_connection(stream: UnixStream, handler: Arc<dyn Fn(Request) -> Respons
         let mut writer = &stream;
         let _ = writer.write_all(text.as_bytes());
         let _ = writer.flush();
-    }
-}
-
-#[derive(Debug)]
-pub enum CallError {
-    /// No socket file, or nobody listening (stale file).
-    NotRunning,
-    /// Connected but no complete reply in time, or the connection broke mid-call.
-    Timeout,
-    /// The reply was not a v1 Response.
-    Incompatible(String),
-}
-
-impl CallError {
-    /// The tool result for this error, with is_error true.
-    pub fn reply(&self) -> Response {
-        match self {
-            CallError::NotRunning => Response::failure(
-                "app_not_running",
-                "TabSlinger is not running. Ask the user to open it.",
-            ),
-            CallError::Timeout => Response::failure("app_timeout", APP_TIMEOUT_MESSAGE),
-            CallError::Incompatible(_) => {
-                Response::failure("incompatible_app", INCOMPATIBLE_MESSAGE)
-            }
-        }
     }
 }
 
@@ -421,9 +418,9 @@ mod tests {
 
     #[test]
     fn a_relative_socket_override_is_rejected() {
-        assert!(resolve_socket_path(Some("x.sock".into()), None).is_err());
+        assert!(resolve_socket_path(Some("x.sock".into()), None, None).is_err());
         assert_eq!(
-            resolve_socket_path(Some("/tmp/x.sock".into()), None).unwrap(),
+            resolve_socket_path(Some("/tmp/x.sock".into()), None, None).unwrap(),
             PathBuf::from("/tmp/x.sock")
         );
     }

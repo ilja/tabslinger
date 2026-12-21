@@ -6,7 +6,7 @@ use rune_kit::Kit;
 use tabslinger_core::{CursorReadout, EditorKey, LensKind, technique_status};
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_12, bar_button, disabled_unless,
-    frame_text, key_cap, section_label,
+    frame_text, key_cap, key_names, section_label,
 };
 
 use crate::app_state::AppState;
@@ -189,7 +189,7 @@ fn tooltip(action: &Action) -> String {
     let label = action.label.trim_end_matches('…');
     match action.keys {
         "" => label.to_string(),
-        keys => format!("{label} ({keys})"),
+        keys => format!("{label} ({})", key_names(keys)),
     }
 }
 

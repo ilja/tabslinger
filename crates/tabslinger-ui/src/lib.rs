@@ -5,6 +5,7 @@ mod app_themes;
 mod chrome_colors;
 mod editor_keys;
 mod frame_widgets;
+mod key_names;
 mod score_marks;
 mod score_pointer;
 mod score_text;
@@ -25,6 +26,7 @@ pub use frame_widgets::{
     KeyCapColors, bar_button, disabled_unless, frame_text, glyph_box, key_cap, mono_text,
     section_label,
 };
+pub use key_names::key_names;
 pub use score_pointer::ScoreGesture;
 pub use score_view::{ScoreFrame, ScoreView, score_view};
 pub use system_row::LENS_ANCHOR_KEY;

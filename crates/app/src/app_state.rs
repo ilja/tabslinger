@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rune::prefs::{Prefs, PrefsError};
 use rune::{TextEdit, Tx};
+use rune_kit::MenubarState;
 use tabslinger_core::{
     Command, Cursor, EditError, EditorKey, EditorSession, KeyEffect, OpenDocument, Revision, Song,
     Touched, draft_song, new_document_song, sample_song,
@@ -56,6 +57,8 @@ pub struct AppState {
     /// What the menus last showed.
     menu_state: Option<MenuState>,
     pub popup: Option<Popup>,
+    /// The open menu of the in-window menu bar.
+    pub menubar: MenubarState,
     pub strip: StripData,
     pub playability: Playability,
     /// How far the score is scrolled down, and where its systems are in the viewport.
@@ -110,6 +113,7 @@ impl AppState {
             menu: None,
             menu_state: None,
             popup: None,
+            menubar: MenubarState::default(),
             command_query: TextEdit::default(),
             track_name_edit: TextEdit::default(),
             badge_until: None,

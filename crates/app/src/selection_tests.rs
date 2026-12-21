@@ -1,7 +1,7 @@
 //! Pointer and Shift-key selection through a headless window.
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
-use tabslinger_core::{BeatRef, Fraction, sample_song};
+use tabslinger_core::{BeatRef, Fraction};
 
 use crate::app_state::AppState;
 use crate::{WINDOW_SIZE, app_spec};
@@ -150,7 +150,8 @@ fn shift_arrows_edit_the_selection_and_undo_restores_it() {
     #[cfg(target_os = "macos")]
     {
         press(&mut rt, Key::Command('z'), Mods::CMD);
-        assert_eq!(first_bar(&rt), sample_song().tracks[0].bars[0]);
+        let typed = tabslinger_core::sample_song().tracks[0].bars[0].clone();
+        assert_eq!(first_bar(&rt), typed);
         assert_eq!(selected(&rt), vec![(0, 0), (0, 1), (0, 2)]);
     }
 

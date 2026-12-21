@@ -6,7 +6,7 @@ use rune_kit::Kit;
 use tabslinger_core::CursorReadout;
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_12, SPACE_16, bar_button, disabled_unless,
-    frame_text, key_cap, mono_text,
+    frame_text, key_cap, key_names, mono_text,
 };
 
 use crate::app_state::AppState;
@@ -94,7 +94,7 @@ fn commands_button(compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
         .px(SPACE_8)
         .gap(SPACE_8)
         .items_center()
-        .help("Command Palette (⌘P)")
+        .help(format!("Command Palette ({})", key_names("⌘P")))
         .on_press(|s: &mut AppState| s.toggle_commands())
         .child(rune::canvas(lens).size(ICON_SIZE, ICON_SIZE));
     let button = if compact {
