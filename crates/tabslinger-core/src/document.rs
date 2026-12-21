@@ -4,6 +4,7 @@ mod agent_history;
 
 pub use agent_history::{AgentHistoryError, HistoryOutcome};
 
+use crate::changed_bars::BarOrigins;
 use crate::history::{Patch, Step};
 use crate::{
     Author, BeatPosition, Command, CommandError, FillWarning, NotePosition, Replaced, Revision,
@@ -29,6 +30,7 @@ pub struct Plan {
     created: Vec<BeatPosition>,
     replaced: Vec<Replaced>,
     unfit: Vec<NotePosition>,
+    origins: BarOrigins,
 }
 
 impl Plan {
@@ -49,6 +51,7 @@ impl Plan {
         self.created.extend(applied.created);
         self.replaced.extend(applied.replaced);
         self.unfit.extend(applied.unfit);
+        self.origins.follow(command);
         Ok(self)
     }
 }
@@ -64,7 +67,7 @@ pub struct Outcome {
     pub replaced: Vec<Replaced>,
     /// Notes a retune could not keep at their pitch.
     pub unfit: Vec<NotePosition>,
-    /// Fill warnings for the touched bars, on the new song.
+    /// Fill warnings for the bars whose content or meter changed, on the new song.
     pub warnings: Vec<FillWarning>,
 }
 
@@ -206,6 +209,8 @@ impl Document {
         let before_patch = step.before.clone();
         let old_touched = step.touched.clone();
         let old_kind = step.kind;
+        let origins = BarOrigins::unmoved(working.bars.len());
+        let warnings = fill_warnings(&working, &origins.changed(&self.song, &working));
         let mut base = self.song.clone();
         before_patch.apply(&mut base);
         if working == base {
@@ -215,7 +220,6 @@ impl Document {
             self.steps.pop();
             self.applied -= 1;
             let revision = self.revision;
-            let warnings = fill_warnings(&self.song, &old_touched);
             return Ok(Outcome {
                 revision,
                 changed: true,
@@ -238,13 +242,13 @@ impl Document {
             touched: touched.clone(),
             before,
             after,
+            origins,
             kind: old_kind,
         };
         if let Some(slot) = self.steps.last_mut() {
             *slot = replacement;
         }
         self.song = working;
-        let warnings = fill_warnings(&self.song, &touched);
         Ok(Outcome {
             revision,
             changed: true,
@@ -264,13 +268,16 @@ impl Document {
         let index = self.applied - 1;
         let step = &self.steps[index];
         let before = step.before.clone();
+        let origins = step.origins.clone();
         let touched = step.touched.clone();
+        let edited = self.song.clone();
         before.apply(&mut self.song);
+        let origins = origins.inverted(self.song.bars.len());
         self.applied = index;
         self.revision += 1;
         self.record_change(&touched);
         let revision = self.revision;
-        let warnings = fill_warnings(&self.song, &touched);
+        let warnings = fill_warnings(&self.song, &origins.changed(&edited, &self.song));
         Ok(Outcome {
             revision,
             changed: true,
@@ -290,13 +297,15 @@ impl Document {
         let index = self.applied;
         let step = &self.steps[index];
         let after = step.after.clone();
+        let origins = step.origins.clone();
         let touched = step.touched.clone();
+        let previous = self.song.clone();
         after.apply(&mut self.song);
         self.applied = index + 1;
         self.revision += 1;
         self.record_change(&touched);
         let revision = self.revision;
-        let warnings = fill_warnings(&self.song, &touched);
+        let warnings = fill_warnings(&self.song, &origins.changed(&previous, &self.song));
         Ok(Outcome {
             revision,
             changed: true,
@@ -339,11 +348,12 @@ impl Document {
             created: Vec::new(),
             replaced: Vec::new(),
             unfit: Vec::new(),
+            origins: BarOrigins::unmoved(self.song.bars.len()),
         }
     }
 
     /// What `commit_plan` would return, without changing anything: `revision` is the current
-    /// one, `changed` tells whether the song differs, warnings are fill warnings of the touched
+    /// one, `changed` tells whether the song differs, warnings are fill warnings of the changed
     /// bars on the working song. Used for `dry_run` and `require_complete`.
     pub fn preview(&self, plan: &Plan) -> Outcome {
         if plan.song == self.song {
@@ -358,7 +368,7 @@ impl Document {
             };
         }
         let touched = diff_touched(&self.song, &plan.song);
-        let warnings = fill_warnings(&plan.song, &touched);
+        let warnings = fill_warnings(&plan.song, &plan.origins.changed(&self.song, &plan.song));
         Outcome {
             revision: self.revision,
             changed: true,
@@ -394,6 +404,7 @@ impl Document {
             created,
             replaced,
             unfit,
+            origins,
             ..
         } = plan;
         if working == self.song {
@@ -409,6 +420,7 @@ impl Document {
         }
         let touched = diff_touched(&self.song, &working);
         let (before, after) = patches_for(&self.song, &working, &touched);
+        let warnings = fill_warnings(&working, &origins.changed(&self.song, &working));
         self.revision += 1;
         let revision = self.revision;
         self.record_change(&touched);
@@ -419,6 +431,7 @@ impl Document {
             touched: touched.clone(),
             before,
             after,
+            origins,
             kind,
         };
         self.steps.truncate(self.applied);
@@ -430,7 +443,6 @@ impl Document {
             self.applied = self.steps.len();
         }
         self.song = working;
-        let warnings = fill_warnings(&self.song, &touched);
         Outcome {
             revision,
             changed: true,
@@ -920,5 +932,44 @@ mod tests {
         assert!(doc.history().is_empty());
         assert!(!doc.can_undo());
         assert_eq!(doc.undo().unwrap_err(), HistoryError::NothingToUndo);
+    }
+
+    #[test]
+    fn warnings_cover_only_bars_whose_content_or_meter_changed() {
+        let mut document = Document::new(new_document_song());
+        let warned = |document: &mut Document, command: Command| -> Vec<u32> {
+            let outcome = document.apply(Author::Agent, "edit", &command).unwrap();
+            outcome.warnings.iter().map(|warning| warning.bar).collect()
+        };
+        let tempo = Command::SetTempo(crate::SetTempo { bar: 1, bpm: 90 });
+        assert!(warned(&mut document, tempo).is_empty());
+        let title = Command::SetSongInfo(crate::SetSongInfo {
+            title: Some("Night".into()),
+            ..Default::default()
+        });
+        assert!(warned(&mut document, title).is_empty());
+        let insert = Command::InsertBars(crate::InsertBars { bar: 2, count: 1 });
+        assert_eq!(warned(&mut document, insert), [2]);
+        let delete = Command::DeleteBars(crate::DeleteBars { bar: 2, count: 1 });
+        assert!(warned(&mut document, delete).is_empty());
+        let undo = document.agent_undo(None).unwrap().outcome;
+        assert_eq!(undo.warnings.iter().map(|w| w.bar).collect::<Vec<_>>(), [2]);
+        assert!(document.undo().unwrap().warnings.is_empty());
+    }
+
+    #[test]
+    fn a_batch_that_inserts_bars_still_warns_for_an_edited_bar_after_them() {
+        let document = Document::new(new_document_song());
+        let commands = [
+            write_beat(3, Fraction::ZERO, 5),
+            Command::InsertBars(crate::InsertBars { bar: 1, count: 1 }),
+        ];
+        let mut plan = document.plan();
+        for command in &commands {
+            plan = plan.run(command).unwrap();
+        }
+        let preview = document.preview(&plan);
+        let bars: Vec<u32> = preview.warnings.iter().map(|warning| warning.bar).collect();
+        assert_eq!(bars, [1, 4]);
     }
 }

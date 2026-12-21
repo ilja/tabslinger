@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
 
+use crate::changed_bars::BarOrigins;
 use crate::{Bar, Song, Track};
 
 pub type Revision = u64;
@@ -257,6 +258,8 @@ pub(crate) struct Step {
     pub(crate) touched: Touched,
     pub(crate) before: Patch,
     pub(crate) after: Patch,
+    /// Where the bars of the after song were in the before song.
+    pub(crate) origins: BarOrigins,
     pub(crate) kind: StepKind,
 }
 

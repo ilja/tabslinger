@@ -4,6 +4,7 @@
 mod address;
 mod beat_marks;
 mod bounded;
+mod changed_bars;
 mod command;
 mod command_error;
 mod curve;
