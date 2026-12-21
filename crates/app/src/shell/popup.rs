@@ -1,23 +1,22 @@
 //! The one popup that can be over the frame. It takes the keys from the song.
 
 use crate::app_state::AppState;
+use crate::shell::command_palette::CommandSearch;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Popup {
     /// The track picker, with the track whose name is being typed.
-    Tracks { renaming: Option<usize> },
+    Tracks {
+        renaming: Option<usize>,
+    },
+    Commands(CommandSearch),
+    /// The key sheet.
+    Keys,
 }
 
 impl AppState {
-    /// Show `popup`, or hide it when it is already up. An open lens is applied first.
-    pub fn toggle_popup(&mut self, popup: Popup) {
-        if self.popup.as_ref() == Some(&popup) {
-            self.popup = None;
-        } else {
-            self.show_popup(popup);
-        }
-    }
-
+    /// Show `popup` over the frame, unless a dialog holds the window. An open lens is
+    /// applied first.
     pub fn show_popup(&mut self, popup: Popup) {
         if self.has_modal() {
             return;

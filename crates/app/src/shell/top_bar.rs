@@ -1,12 +1,12 @@
 //! The top bar, which is also the title bar: the song's name, the transport that playback will
-//! fill, and the zoom.
+//! fill, the command palette's button and the zoom.
 
 use rune::{ChromeInsets, Color, El, LineCap, Shape};
 use rune_kit::Kit;
 use tabslinger_core::CursorReadout;
 use tabslinger_ui::{
-    ChromeColors, SPACE_4, SPACE_8, SPACE_12, SPACE_16, bar_button, disabled_unless, frame_text,
-    mono_text,
+    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_12, SPACE_16, bar_button, disabled_unless,
+    frame_text, key_cap, mono_text,
 };
 
 use crate::app_state::AppState;
@@ -36,6 +36,8 @@ const COUNTER_PADDING: (f32, f32) = (9.0, 3.0);
 const COUNTER_GAP: f32 = 10.0;
 const ZOOM_BUTTON_SIZE: f32 = 24.0;
 const ZOOM_VALUE_WIDTH: f32 = 38.0;
+const COMMANDS_HEIGHT: f32 = 28.0;
+const SEPARATOR: (f32, f32) = (1.0, 24.0);
 
 /// What the top bar shows.
 pub struct TopBar<'a> {
@@ -68,8 +70,46 @@ pub fn top_bar(bar: &TopBar, kit: &Kit, chrome: &ChromeColors) -> El {
                 .w(0.0)
                 .grow(1.0)
                 .justify_end()
+                .items_center()
+                .gap(SPACE_8)
+                .child(commands_button(bar.compact, kit, chrome))
+                .child(
+                    rune::el()
+                        .size(SEPARATOR.0, SEPARATOR.1)
+                        .shrink_by(0.0)
+                        .fill(chrome.strong_border),
+                )
                 .child(zoom_control(bar.zoom, kit, chrome)),
         )
+}
+
+/// Opens the command palette.
+fn commands_button(compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
+    let ink = kit.c.text_base;
+    let lens = Shape::new()
+        .stroke_with(circle(6.5, 6.5, 4.5), true, 1.5, LineCap::Round, ink)
+        .line([10.0, 10.0], [14.0, 14.0], 1.5, LineCap::Round, ink);
+    let button = bar_button("commands", "Commands", kit)
+        .h(COMMANDS_HEIGHT)
+        .px(SPACE_8)
+        .gap(SPACE_8)
+        .items_center()
+        .help("Command Palette (⌘P)")
+        .on_press(|s: &mut AppState| s.toggle_commands())
+        .child(rune::canvas(lens).size(ICON_SIZE, ICON_SIZE));
+    let button = if compact {
+        button
+    } else {
+        button.child(frame_text("Commands", 13.0, 400.0, ink))
+    };
+    button.child(key_cap("⌘P", KeyCapColors::of(chrome)))
+}
+
+fn circle(x: f32, y: f32, radius: f32) -> [[f32; 2]; 16] {
+    std::array::from_fn(|step| {
+        let turn = step as f32 / 16.0 * std::f32::consts::TAU;
+        [x + radius * turn.cos(), y + radius * turn.sin()]
+    })
 }
 
 /// Clear of the window's controls when they sit at the start of the bar.

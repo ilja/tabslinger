@@ -1,0 +1,173 @@
+//! Every key, by group, on one sheet (`?`).
+
+use rune::{Cx, El};
+use rune_kit::{Dialog, Kit};
+use tabslinger_ui::{
+    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_16, frame_text, key_cap, section_label,
+};
+
+use crate::app_state::AppState;
+use crate::shell::Popup;
+use crate::shell::actions::{Group, in_group};
+
+const WIDTH: f32 = 1040.0;
+const HEIGHT: f32 = 600.0;
+/// Room kept around the sheet in a small window.
+const MARGIN: f32 = 48.0;
+/// Below this sheet width the four columns become two.
+const FOUR_COLUMNS: f32 = 900.0;
+const CAP_WIDTH: f32 = 74.0;
+const ROW_HEIGHT: f32 = 21.0;
+
+/// One block of the sheet: a heading and lines of key and meaning.
+struct Block {
+    name: &'static str,
+    rows: Vec<(String, String)>,
+}
+
+impl Block {
+    fn of(name: &'static str, groups: &[Group]) -> Self {
+        let actions = groups.iter().flat_map(|&group| in_group(group));
+        let rows = actions
+            .filter(|action| !action.keys.is_empty())
+            .map(|action| {
+                let label = action.label.trim_end_matches('…');
+                (action.keys.to_string(), label.to_string())
+            })
+            .collect();
+        Self { name, rows }
+    }
+
+    /// Keys that are not actions of their own, or that one line says for many.
+    fn listed(name: &'static str, rows: &[(&str, &str)]) -> Self {
+        let rows = rows
+            .iter()
+            .map(|&(keys, label)| (keys.to_string(), label.to_string()))
+            .collect();
+        Self { name, rows }
+    }
+
+    fn and(mut self, more: Block) -> Self {
+        self.rows.extend(more.rows);
+        self
+    }
+}
+
+/// The blocks in their four columns.
+fn columns() -> [Vec<Block>; 4] {
+    [
+        vec![
+            Block::of("File", &[Group::File]),
+            Block::of("Edit", &[Group::History, Group::Edit]),
+            Block::of("Song and track", &[Group::Song, Group::Track]),
+            Block::of("View", &[Group::View, Group::Help]),
+        ],
+        vec![
+            Block::listed(
+                "Notes and cursor",
+                &[
+                    ("0–9", "Fret"),
+                    ("← →", "Beat"),
+                    ("↑ ↓", "String"),
+                    ("⇧← →", "Select beats"),
+                    ("Esc", "Clear selection"),
+                    ("⇧A S D G H", "Chord note on a string"),
+                    ("A–H", "After a fret: its string"),
+                ],
+            ),
+            Block::listed("Note length", &[("⌃1–8", "Whole to 128th")])
+                .and(Block::of("Rhythm", &[Group::Rhythm])),
+            Block::listed("Voice", &[("⌃⌥1–4", "Voice 1 to 4")]),
+        ],
+        vec![
+            Block::of("Left hand", &[Group::LeftHand]),
+            Block::of("Fingering", &[Group::Fingering]),
+            Block::of("Marks", &[Group::Marks]),
+        ],
+        vec![Block::of("Right hand", &[Group::RightHand])],
+    ]
+}
+
+/// Mount the sheet, when open, into `layer`.
+pub fn key_sheet(state: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El>) {
+    if !matches!(state.popup, Some(Popup::Keys)) {
+        return;
+    }
+    let kit = state.appearance.kit();
+    let chrome = state.appearance.chrome();
+    let (window_width, window_height) = cx.window_size();
+    let width = WIDTH.min(window_width - MARGIN);
+    let height = HEIGHT.min(window_height - MARGIN);
+    let [first, second, third, fourth] = columns();
+    let columns = if width >= FOUR_COLUMNS {
+        vec![first, second, third, fourth]
+    } else {
+        let left = first.into_iter().chain(second).collect();
+        let right = third.into_iter().chain(fourth).collect();
+        vec![left, right]
+    };
+    let columns = columns.into_iter().map(|blocks| {
+        rune::col().w(0.0).grow(1.0).gap(SPACE_8).children(
+            blocks
+                .into_iter()
+                .map(|block| block_view(&block, kit, chrome)),
+        )
+    });
+    let body = rune::row()
+        .key("key-sheet")
+        .w_full()
+        .items_start()
+        .gap(SPACE_16)
+        .children(columns);
+    Dialog::new("keys", "Keyboard Shortcuts")
+        .open(true)
+        .width(width)
+        .height(height)
+        .body_padded(true)
+        .body_scrollable(true)
+        .child(body)
+        .on_close(AppState::close_popup)
+        .build(kit, layer);
+}
+
+fn block_view(block: &Block, kit: &Kit, chrome: &ChromeColors) -> El {
+    let rows = block.rows.iter().map(|(keys, label)| {
+        rune::row()
+            .h(ROW_HEIGHT)
+            .w_full()
+            .items_center()
+            .gap(SPACE_8)
+            .child(
+                rune::row()
+                    .w(CAP_WIDTH)
+                    .shrink_by(0.0)
+                    .child(key_cap(keys, KeyCapColors::of(chrome))),
+            )
+            .child(frame_text(label.clone(), 12.0, 400.0, kit.c.text_base).truncate())
+    });
+    rune::col()
+        .w_full()
+        .gap(SPACE_4)
+        .child(section_label(block.name, kit.c.text_muted))
+        .child(rune::col().w_full().children(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::actions::ACTIONS;
+
+    #[test]
+    fn every_key_of_an_action_is_on_the_sheet() {
+        let shown: Vec<(String, String)> = columns()
+            .into_iter()
+            .flatten()
+            .flat_map(|block| block.rows)
+            .collect();
+        for action in ACTIONS.iter().filter(|action| !action.keys.is_empty()) {
+            let summed = matches!(action.group, Group::Length | Group::Voice);
+            let listed = shown.iter().any(|(keys, _)| keys == action.keys);
+            assert!(summed || listed, "{}", action.id);
+        }
+    }
+}

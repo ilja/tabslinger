@@ -60,6 +60,8 @@ pub struct AppState {
     /// How far the score is scrolled down, and where its systems are in the viewport.
     pub score_scroll: f32,
     pub score_place: Cell<Option<ScorePlace>>,
+    /// What is typed in the command palette.
+    pub command_query: TextEdit,
     /// The name being typed in the track picker.
     pub track_name_edit: TextEdit,
     // Set from main after launch.
@@ -104,6 +106,7 @@ impl AppState {
             menu: None,
             menu_state: None,
             popup: None,
+            command_query: TextEdit::default(),
             track_name_edit: TextEdit::default(),
             badge_until: None,
             flash_until: None,

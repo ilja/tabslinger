@@ -7,6 +7,7 @@ use tabslinger_core::{Attack, EditorKey, LensKind, Pending, Toggle};
 
 use super::{Action, Group, Rule, Run};
 use crate::app_state::AppState;
+use crate::shell::Popup;
 
 const fn action(
     id: &'static str,
@@ -364,5 +365,26 @@ pub const ACTIONS: &[Action] = &[
             s.zoom_reset()
         }),
         "mod+0",
+    ),
+    shortcut(
+        call(
+            "command-palette",
+            "Command Palette…",
+            Group::View,
+            "⌘P",
+            |s, _| {
+                s.toggle_commands();
+            },
+        ),
+        "mod+p",
+    ),
+    call(
+        "keyboard-shortcuts",
+        "Keyboard Shortcuts",
+        Group::Help,
+        "?",
+        |s, _| {
+            s.show_popup(Popup::Keys);
+        },
     ),
 ];

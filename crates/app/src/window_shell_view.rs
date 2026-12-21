@@ -10,7 +10,8 @@ use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
     LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, VoiceSwitch,
-    is_compact, status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
+    command_palette, is_compact, key_sheet, status_bar, strip, technique_palette, tool_bar,
+    top_bar, track_picker,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -93,6 +94,8 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     song_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);
     track_picker(state, &mut layer);
+    command_palette(state, &mut layer);
+    key_sheet(state, cx, &mut layer);
     rune_kit::root(body, layer)
 }
 

@@ -33,6 +33,7 @@ pub enum Group {
     Marks,
     Voice,
     View,
+    Help,
 }
 
 impl Group {
@@ -50,6 +51,7 @@ impl Group {
             Self::Marks => "Marks",
             Self::Voice => "Voice",
             Self::View => "View",
+            Self::Help => "Help",
         }
     }
 
@@ -57,7 +59,9 @@ impl Group {
     pub fn menu(self) -> Option<(&'static str, Option<&'static str>)> {
         Some(match self {
             Self::History => return None,
-            Self::File | Self::Edit | Self::Song | Self::Track | Self::View => (self.name(), None),
+            Self::File | Self::Edit | Self::Song | Self::Track | Self::View | Self::Help => {
+                (self.name(), None)
+            }
             Self::Length => ("Note", Some("Length")),
             Self::Rhythm => ("Note", None),
             Self::LeftHand => ("Note", Some("Left Hand")),

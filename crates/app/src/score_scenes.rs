@@ -55,6 +55,14 @@ pub const SCENES: &[Scene] = &[
     ("voices-frame", voices_sample),
     ("strip", |s| *s = sectioned_song(32)),
     ("strip-long", |s| *s = sectioned_song(300)),
+    ("commands", |s| {
+        dark_sample(s);
+        s.toggle_commands();
+    }),
+    ("keys", |s| {
+        dark_sample(s);
+        s.popup = Some(Popup::Keys);
+    }),
     ("tracks", |s| {
         *s = tracks_sample();
         s.popup = Some(Popup::Tracks { renaming: None });

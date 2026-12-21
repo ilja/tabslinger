@@ -11,7 +11,7 @@ use crate::shell::Popup;
 pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     // A dialog or a text field takes the keys, not the song. The Edit menu's Undo and Redo
     // arrive here as keys too.
-    if popup_takes(state, event, tx) {
+    if frame_takes(state, event, tx) {
         return true;
     }
     if state.has_dialog() {
@@ -37,14 +37,32 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Escape closes a popup. Undo and redo reach the song under the track picker, to take a track
-/// change back.
-fn popup_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+/// The keys of the frame itself: ⌘P and `?` open their popups, Escape closes a popup, and
+/// undo and redo reach the song under the track picker, to take a track change back.
+fn frame_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.has_modal() {
+        return false;
+    }
+    if event.is_command('p') && !event.mods.shift {
+        state.toggle_commands();
+        return true;
+    }
     if state.popup.is_some() && event.key == Key::Escape {
         state.close_popup();
         return true;
     }
-    let picker = state.popup == Some(Popup::Tracks { renaming: None });
+    if tx.text_focused() {
+        return false;
+    }
+    if matches!(&event.key, Key::Text(text) if text == "?") {
+        if matches!(state.popup, Some(Popup::Keys)) {
+            state.close_popup();
+        } else {
+            state.show_popup(Popup::Keys);
+        }
+        return true;
+    }
+    let picker = matches!(state.popup, Some(Popup::Tracks { renaming: None }));
     let key = tabslinger_ui::editor_key(event);
     let Some(key @ (EditorKey::Undo | EditorKey::Redo)) = key.filter(|_| picker) else {
         return false;

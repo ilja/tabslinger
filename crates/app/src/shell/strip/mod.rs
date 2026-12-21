@@ -109,7 +109,11 @@ fn track_block(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -
         .radius(0.0)
         .fill(chrome.inset_well)
         .on_press(|s: &mut AppState| {
-            s.toggle_popup(Popup::Tracks { renaming: None });
+            if matches!(s.popup, Some(Popup::Tracks { .. })) {
+                s.close_popup();
+            } else {
+                s.show_tracks();
+            }
         })
         .child(
             rune::el()

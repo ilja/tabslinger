@@ -3,7 +3,10 @@
 
 use rune::El;
 use rune_kit::Kit;
-use tabslinger_ui::{ChromeColors, KeyCapColors, frame_text, key_cap, mono_text};
+use tabslinger_ui::{ChromeColors, KeyCapColors, bar_button, frame_text, key_cap, mono_text};
+
+use crate::app_state::AppState;
+use crate::shell::Popup;
 
 const STATUS_HEIGHT: f32 = 30.0;
 const CHIP_PADDING: f32 = 14.0;
@@ -109,15 +112,29 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
             row.children(hints.map(|hint| key_hint(hint, cap, kit)))
         }
     };
+    row = row.child(rune::spacer());
     // A lens's hints take the summary's room.
-    if bar.compact || lens_open {
-        return row;
+    if !bar.compact && !lens_open {
+        row = row.child(
+            frame_text(bar.summary, 11.5, 400.0, kit.c.text_muted)
+                .pr(CHIP_PADDING)
+                .shrink_by(0.0),
+        );
     }
-    row.child(rune::spacer()).child(
-        frame_text(bar.summary, 11.5, 400.0, kit.c.text_muted)
-            .pr(CHIP_PADDING)
-            .shrink_by(0.0),
-    )
+    row.child(keys_button(kit, chrome))
+}
+
+fn keys_button(kit: &Kit, chrome: &ChromeColors) -> El {
+    bar_button("status-keys", "Keyboard shortcuts", kit)
+        .h_full()
+        .px(CHIP_PADDING)
+        .gap(HINT_GAP)
+        .items_center()
+        .radius(0.0)
+        .border_sides([0.0, 0.0, 0.0, 1.0], kit.c.border_base)
+        .on_press(|s: &mut AppState| s.show_popup(Popup::Keys))
+        .child(key_cap("?", KeyCapColors::of(chrome)))
+        .child(frame_text("keys", 12.0, 600.0, kit.c.text_base))
 }
 
 fn key_hint((key, action): (&str, &str), cap: KeyCapColors, kit: &Kit) -> El {

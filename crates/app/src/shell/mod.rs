@@ -1,7 +1,11 @@
 //! The window frame around the score: top bar, toolbar, technique palette and status bar.
 
 mod actions;
+mod command_palette;
+#[cfg(test)]
+mod command_tests;
 mod commands;
+mod key_sheet;
 mod popup;
 mod status_bar;
 mod strip;
@@ -21,7 +25,9 @@ mod voice_switch;
 #[cfg(test)]
 pub use actions::action;
 pub use actions::{MenuState, menu_items};
+pub use command_palette::command_palette;
 pub use commands::StatusError;
+pub use key_sheet::key_sheet;
 pub use popup::Popup;
 pub use status_bar::{LensStatus, StatusBar, status_bar};
 pub use strip::{ScorePlace, Strip, StripData, strip};

@@ -19,7 +19,7 @@ const ROW_HEIGHT: f32 = 44.0;
 
 /// Mount the picker, when open, into `layer`.
 pub fn track_picker(state: &AppState, layer: &mut Vec<El>) {
-    let Some(Popup::Tracks { renaming }) = state.popup else {
+    let Some(Popup::Tracks { renaming }) = &state.popup else {
         return;
     };
     let kit = state.appearance.kit();
@@ -28,7 +28,7 @@ pub fn track_picker(state: &AppState, layer: &mut Vec<El>) {
     let rows = tracks
         .iter()
         .enumerate()
-        .map(|(index, track)| track_row(state, index, track, renaming == Some(index)));
+        .map(|(index, track)| track_row(state, index, track, *renaming == Some(index)));
     let footer = rune::row()
         .w_full()
         .pt(SPACE_4)
