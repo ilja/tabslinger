@@ -174,8 +174,9 @@ pub struct SetTechnique {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 6))]
     pub string: Option<u8>,
-    /// Apply to every beat up to this one. Only for palm_mute, let_ring, vibrato, staccato,
-    /// accent, ghost, strum and tremolo_picking.
+    /// For palm_mute, let_ring, vibrato, staccato, accent, ghost, strum and tremolo_picking:
+    /// apply to every beat up to this one. For legato and slide_out: the second note of the
+    /// pair, which must be the next note on the string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<RangeEnd>,
     pub technique: Technique,

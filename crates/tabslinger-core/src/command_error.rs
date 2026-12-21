@@ -73,6 +73,8 @@ pub enum CommandError {
     RestBeat { bar: u32, pos: Fraction },
     #[error("This technique does not take a range of beats.")]
     RangeNotAllowed,
+    #[error("The next note on string {string} is not at bar {bar} pos {pos}.")]
+    NotNextNote { bar: u32, pos: Fraction, string: u8 },
     #[error("The range ends before it starts.")]
     InvalidRange,
     #[error("Length {length} is not a time to shift; use more than 0 and at most one bar.")]
@@ -138,6 +140,7 @@ impl CommandError {
             CommandError::StringNotAllowed => "string_not_allowed",
             CommandError::RestBeat { .. } => "rest_beat",
             CommandError::RangeNotAllowed => "range_not_allowed",
+            CommandError::NotNextNote { .. } => "not_next_note",
             CommandError::InvalidRange | CommandError::SplitsTuplet { .. } => "invalid_range",
             CommandError::InvalidTime { .. } => "invalid_time",
             CommandError::NoNextBar { .. } => "no_next_bar",

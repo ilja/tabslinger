@@ -225,7 +225,7 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_technique",
         SetTechnique,
-        "Put a technique on the note on string at pos: legato (hammer-on or pull-off to the next note on the string), slide_out, slide_in, vibrato, palm_mute, let_ring, ghost, staccato, accent, attack (tap, slap, pop), trill, harmonic, bend (points over the note in quarter tones), left_finger or right_finger. whammy, grace (chained notes, before or on the beat), tremolo_picking, strum and rasgueado belong to the whole beat: leave string out. strum and tremolo_picking also take to. palm_mute, let_ring, vibrato, staccato, accent and ghost also take to {bar, pos} for every beat up to it, on every string when string is left out. A muted note takes no harmonic, bend, trill, legato or vibrato."
+        "Put a technique on the note on string at pos: legato (hammer-on or pull-off to the next note on the string), slide_out (both may name the next note with to {bar, pos}), slide_in, vibrato, palm_mute, let_ring, ghost, staccato, accent, attack (tap, slap, pop), trill, harmonic, bend (points over the note in quarter tones), left_finger or right_finger. whammy, grace (chained notes, before or on the beat), tremolo_picking, strum and rasgueado belong to the whole beat: leave string out. strum and tremolo_picking also take to. palm_mute, let_ring, vibrato, staccato, accent and ghost also take to {bar, pos} for every beat up to it, on every string when string is left out. A muted note takes no harmonic, bend, trill, legato or vibrato."
     ),
     edit_tool!(
         "clear_technique",

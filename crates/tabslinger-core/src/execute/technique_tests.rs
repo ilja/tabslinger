@@ -502,3 +502,18 @@ fn a_hammer_on_reaches_only_the_directly_following_beat() {
     let view = validate(&song, None, None).unwrap();
     assert!(view.dangling_techniques.is_empty());
 }
+
+#[test]
+fn a_hammer_on_or_slide_may_name_its_second_note_with_to() {
+    let mut song = plain_sample_song();
+    for technique in [
+        json!({"type": "legato"}),
+        json!({"type": "slide_out", "slide": "legato"}),
+    ] {
+        let mut command = set(1, "1/8", 4, technique);
+        command["to"] = json!({"bar": 1, "pos": "3/8"});
+        assert_eq!(code(&mut song, command.clone()), "not_next_note");
+        command["to"] = json!({"bar": 1, "pos": "1/4"});
+        ok(&mut song, command);
+    }
+}

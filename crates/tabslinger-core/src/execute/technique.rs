@@ -57,7 +57,9 @@ fn apply(
     if change.kind().is_beat() && string.is_some() {
         return Err(CommandError::StringNotAllowed);
     }
-    if to.is_some() {
+    // A hammer-on or slide is a pair of notes; `to` may name the second one.
+    let pair = string.is_some() && leads_to_a_note(change.kind());
+    if to.is_some() && !pair {
         if !change.kind().takes_range() {
             return Err(CommandError::RangeNotAllowed);
         }
@@ -108,6 +110,25 @@ fn apply(
         pos: at.pos,
         string,
     })?;
+    if let Some(to) = to {
+        let end = self::target(
+            song,
+            BeatPosition {
+                bar: to.bar,
+                pos: to.pos,
+                ..at
+            },
+        )?;
+        if next_note(bars, target.bar, target.voice, target.beat, string)
+            != Some((end.bar, end.beat))
+        {
+            return Err(CommandError::NotNextNote {
+                bar: to.bar,
+                pos: to.pos,
+                string,
+            });
+        }
+    }
     let mut marks = note.marks;
     change_marks(&mut marks, change);
     if leads_on(change) && next_note(bars, target.bar, target.voice, target.beat, string).is_none()
@@ -179,6 +200,10 @@ fn check_fret(fret: Fret, change: Change) -> Result<(), ()> {
     let mut marks = NoteMarks::default();
     change_marks(&mut marks, change);
     if marks.fits(fret) { Ok(()) } else { Err(()) }
+}
+
+fn leads_to_a_note(kind: TechniqueKind) -> bool {
+    matches!(kind, TechniqueKind::Legato | TechniqueKind::SlideOut)
 }
 
 /// True when the change makes a note lead into the next one on its string.
