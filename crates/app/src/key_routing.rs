@@ -15,7 +15,8 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if state.has_dialog() {
-        return false;
+        // Taken, or the menu's Play / Stop would run behind the dialog.
+        return !tx.text_focused() && is_play_stop(event);
     }
     if state.lens.is_some() {
         state.dismiss_status(tx);
@@ -39,6 +40,11 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     state.press_key(key, tx);
     true
+}
+
+/// Space alone pads a bar; with Shift it plays.
+fn is_play_stop(event: &KeyEvent) -> bool {
+    event.mods == Mods::SHIFT && matches!(&event.key, Key::Text(text) if text == " ")
 }
 
 /// The keys of the frame itself: ⌘P and `?` open their popups, Escape closes a popup, and
@@ -66,9 +72,7 @@ fn frame_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    // Space alone pads a bar; with Shift it plays.
-    let shift_space = event.mods == Mods::SHIFT && matches!(&event.key, Key::Text(t) if t == " ");
-    if shift_space && state.popup.is_none() {
+    if is_play_stop(event) && state.popup.is_none() {
         state.toggle_play();
         return true;
     }
@@ -129,5 +133,24 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         assert_eq!(rt.state.app.open.document().revision(), 1);
+    }
+
+    #[test]
+    fn shift_space_behind_a_dialog_is_taken_so_that_the_menu_does_not_play() {
+        let shift_space = KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods::SHIFT,
+        };
+        let mut rt =
+            App::new(crate::app_spec()).headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.update(move |state, tx| {
+            state.show_export();
+            assert!(on_key(state, &shift_space, tx));
+            state.close_export();
+            state.show_popup(Popup::Keys);
+            assert!(on_key(state, &shift_space, tx));
+            assert!(!state.player.is_running());
+        });
     }
 }

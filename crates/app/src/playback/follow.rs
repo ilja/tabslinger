@@ -55,6 +55,7 @@ impl AppState {
             && self.player.intent != PlayState::Stopped;
         if ended {
             self.player.intent = PlayState::Stopped;
+            self.end_loop_once();
         }
         let before = (self.player.playhead, ended);
         self.place_playhead();
@@ -85,7 +86,10 @@ impl AppState {
                 return None;
             }
             let timeline = remote.timeline(status)?;
-            let seconds = status.frame as f64 / f64::from(line.rate());
+            let mut seconds = status.frame as f64 / f64::from(line.rate());
+            if status.state == PlayState::Playing {
+                seconds = heard(seconds, player.latency(), player.heard_from);
+            }
             let place = timeline.map().at(seconds)?;
             Some(Playhead {
                 bar: place.bar,
@@ -148,4 +152,12 @@ impl AppState {
             self.player.follow.let_go = true;
         }
     }
+}
+
+/// The place in the song that is being heard when the engine is at `rendered`: `latency`
+/// behind it, and not before `from`, where play started. After a jump back past `from` there
+/// is no such floor.
+fn heard(rendered: f64, latency: f64, from: f64) -> f64 {
+    let floor = if rendered >= from { from } else { 0.0 };
+    (rendered - latency).max(floor)
 }

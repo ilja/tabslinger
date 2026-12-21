@@ -447,7 +447,7 @@ pub const ACTIONS: &[Action] = &[
         AppState::return_to_start,
     ),
     call("loop", "Loop", Group::Play, "", |s, _| {
-        s.change_settings(|settings| settings.looping = !settings.looping);
+        s.toggle_loop();
     }),
     call("metronome", "Metronome", Group::Play, "", |s, _| {
         s.change_settings(|settings| settings.metronome = !settings.metronome);

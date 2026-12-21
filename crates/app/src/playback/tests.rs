@@ -310,3 +310,16 @@ fn the_play_menu_turns_the_volume_up_and_down_within_its_range() {
     assert_eq!(run(&mut rt, "volume-up"), 100);
     assert_eq!(run(&mut rt, "volume-down"), 90);
 }
+
+#[test]
+fn the_playhead_trails_the_engine_by_the_output_latency() {
+    let mut rt = runtime();
+    rt.state.player.latency = 0.5;
+    shift_space(&mut rt);
+    wait(&mut rt, 0.3);
+    assert_eq!(playhead(&rt), Playhead { bar: 0, pos: 0.0 });
+    wait(&mut rt, BAR - 0.3);
+    let now = playhead(&rt);
+    assert_eq!(now.bar, 0, "{now:?}");
+    assert!((now.pos - 0.8).abs() < 0.02, "{}", now.pos);
+}

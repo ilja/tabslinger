@@ -1,6 +1,9 @@
 //! The default output device through cpal. Its callback owns the engine and only renders.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -13,6 +16,8 @@ pub struct Speakers {
     /// Dropping the stream stops the sound and frees the engine.
     stream: Stream,
     errors: Receiver<cpal::Error>,
+    /// Nanoseconds from a callback to its samples leaving the device, as the last one said.
+    latency: Arc<AtomicU64>,
     /// Why the stream did not start again after a rest.
     stuck: Option<cpal::Error>,
 }
@@ -29,11 +34,13 @@ impl Speakers {
         let config = supported.config();
         let (remote, engine) = link(config.sample_rate);
         let (report, errors) = channel();
+        let latency = Arc::new(AtomicU64::new(0));
+        let told = Arc::clone(&latency);
         let stream = match supported.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, config, engine, report),
-            SampleFormat::I16 => build::<i16>(&device, config, engine, report),
-            SampleFormat::I32 => build::<i32>(&device, config, engine, report),
-            SampleFormat::U16 => build::<u16>(&device, config, engine, report),
+            SampleFormat::F32 => build::<f32>(&device, config, engine, told, report),
+            SampleFormat::I16 => build::<i16>(&device, config, engine, told, report),
+            SampleFormat::I32 => build::<i32>(&device, config, engine, told, report),
+            SampleFormat::U16 => build::<u16>(&device, config, engine, told, report),
             other => return Err(format!("the device wants {other} samples")),
         }
         .and_then(|stream| stream.play().map(|()| stream))
@@ -41,9 +48,15 @@ impl Speakers {
         let speakers = Self {
             stream,
             errors,
+            latency,
             stuck: None,
         };
         Ok((remote, config.sample_rate, speakers))
+    }
+
+    /// How long a rendered sample takes to be heard.
+    pub fn latency(&self) -> Duration {
+        Duration::from_nanos(self.latency.load(Ordering::Relaxed))
     }
 
     /// Pauses the stream. Only for when the engine renders silence, so that stopping and
@@ -77,13 +90,17 @@ fn build<T: SizedSample + FromSample<f32>>(
     device: &Device,
     config: StreamConfig,
     mut engine: Engine,
+    latency: Arc<AtomicU64>,
     report: Sender<cpal::Error>,
 ) -> Result<Stream, cpal::Error> {
     let channels = usize::from(config.channels).max(1);
     let mut block = [[0.0_f32; 2]; BLOCK];
     device.build_output_stream(
         config,
-        move |data: &mut [T], _| {
+        move |data: &mut [T], info| {
+            let times = info.timestamp();
+            let ahead = times.playback.duration_since(times.callback);
+            latency.store(ahead.as_nanos() as u64, Ordering::Relaxed);
             for frames in data.chunks_mut(BLOCK * channels) {
                 let block = &mut block[..frames.len() / channels];
                 engine.render(block);
@@ -157,6 +174,7 @@ mod tests {
         let seconds = remote.status().frame as f64 / f64::from(rate);
         println!("{rate} Hz, {seconds:.3} s after 1 s");
         assert!(seconds > 0.7);
+        println!("latency {:?}", speakers.latency());
 
         speakers.rest();
         std::thread::sleep(std::time::Duration::from_secs(1));

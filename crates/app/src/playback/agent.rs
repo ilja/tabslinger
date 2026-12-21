@@ -19,9 +19,6 @@ impl AppState {
                 looping,
                 speed,
             } => {
-                if let Some(looping) = looping {
-                    self.change_settings(|settings| settings.looping = looping);
-                }
                 if let Some(speed) = speed {
                     self.set_speed(speed);
                 }
@@ -29,6 +26,9 @@ impl AppState {
                 let range = (to.is_some() || from.bar > 0).then(|| (from, to.map(end_of)));
                 if let Err(reason) = self.start_playback(from, range, false) {
                     return host_error(&self.open, "no_audio", &format!("Can’t play: {reason}"));
+                }
+                if let Some(looping) = looping {
+                    self.loop_this_play(looping);
                 }
             }
             HostRequest::Stop => self.stop_playback(),
@@ -90,7 +90,7 @@ impl AppState {
             state,
             place,
             speed: self.player.speed(),
-            looping: self.settings.looping,
+            looping: self.looping(),
             export,
         }
     }

@@ -3,24 +3,27 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rune::{App, AppSpec, Env, Runtime};
+use rune::{App, AppSpec, Env, QuitReason, Runtime};
 use serde_json::{Value, json};
+use tabslinger_core::long_sample_song;
 use tabslinger_mcp::{Request, Response, WIRE_VERSION};
 
 use super::{Choice, Outcome, with_wav_extension};
 use crate::agent_link::finished;
 use crate::app_spec;
 use crate::app_state::AppState;
+use crate::file_actions::quit_requested;
 use crate::test_dir::TestDir;
 
 const FRAME: f64 = 1.0 / 60.0;
 const PATIENCE: Duration = Duration::from_secs(120);
 
 fn runtime() -> Runtime<AppState> {
-    let spec = AppSpec {
-        init: AppState::default,
-        ..app_spec()
-    };
+    runtime_with(AppState::default)
+}
+
+fn runtime_with(init: fn() -> AppState) -> Runtime<AppState> {
+    let spec = AppSpec { init, ..app_spec() };
     let mut rt = App::new(spec).headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt
@@ -132,4 +135,52 @@ fn a_chosen_name_gets_the_wav_extension() {
     assert_eq!(named("/x/song"), Path::new("/x/song.wav"));
     assert_eq!(named("/x/v1.2"), Path::new("/x/v1.2.wav"));
     assert_eq!(named("/x/Song.WAV"), Path::new("/x/Song.WAV"));
+}
+
+#[test]
+fn quitting_cancels_a_running_export_and_leaves_no_file() {
+    let dir = TestDir::new();
+    let mut rt = runtime_with(|| AppState::with_song(long_sample_song(300)));
+    rt.state
+        .start_export(dir.path().join("song.wav"), Choice::default());
+    rt.update(|state, tx| {
+        let _ = quit_requested(state, QuitReason::Unknown, tx);
+    });
+    assert_eq!(
+        std::fs::read_dir(dir.path()).expect("the folder").count(),
+        0
+    );
+    let job = rt.state.export.job.as_ref().expect("the job");
+    assert_eq!(job.outcome(), Some(&Outcome::Cancelled));
+}
+
+#[test]
+fn a_file_chosen_while_another_export_runs_is_refused_and_leaves_that_one_alone() {
+    let dir = TestDir::new();
+    let mut rt = runtime_with(|| AppState::with_song(long_sample_song(300)));
+    rt.state.show_export();
+    let theirs = dir.path().join("agent.wav");
+    rt.state.start_export(theirs.clone(), Choice::default());
+    let mine = dir.path().join("mine.wav");
+    let asked_for = rt.state.open.id();
+    rt.update(move |state, tx| {
+        state.export_chosen(asked_for, Choice::default(), Ok(Some(mine)), tx);
+    });
+    let message = &rt.state.status_error.as_ref().expect("a reason").message;
+    assert!(message.contains("already running"), "{message}");
+    assert!(!rt.state.export.open);
+    let job = rt.state.export.job.as_mut().expect("the job");
+    assert_eq!(job.path, theirs);
+    assert!(job.is_running());
+    job.abandon();
+}
+
+#[test]
+fn a_loop_the_agent_plays_with_is_not_kept() {
+    let mut rt = runtime();
+    let reply = call(&mut rt, "play", json!({"loop": true}));
+    assert_eq!(reply.result["loop"], true, "{}", reply.result);
+    assert!(!rt.state.settings.looping);
+    let reply = call(&mut rt, "stop_playback", json!({}));
+    assert_eq!(reply.result["loop"], false);
 }

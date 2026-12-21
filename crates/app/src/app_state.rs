@@ -318,7 +318,7 @@ impl AppState {
             allow_agent_edits: self.allow_agent_edits,
             theme: self.settings.theme,
             place: self.song_place(),
-            looping: self.settings.looping,
+            looping: self.looping(),
             metronome: self.settings.metronome,
             count_in: self.settings.count_in,
             follow_playhead: self.settings.follow_playhead,

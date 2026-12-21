@@ -71,6 +71,13 @@ impl AppState {
         self.export.open = false;
     }
 
+    /// Before the window or the app goes: a running export leaves nothing behind.
+    pub(crate) fn abandon_export(&mut self) {
+        if let Some(job) = &mut self.export.job {
+            job.abandon();
+        }
+    }
+
     /// The dialog's button: ask where, then write.
     pub fn choose_export_file(&mut self, tx: &mut Tx) {
         let asked_for = self.open.id();
@@ -110,12 +117,16 @@ impl AppState {
             let reason = "A file with that name exists. Choose it in the panel to replace it.";
             return self.report(Some(reason.into()), tx);
         }
-        self.start_export(path, choice);
+        if !self.start_export(path, choice) {
+            // Closed without cancelling: the running export is not the one asked for here.
+            self.export.open = false;
+            return self.report(Some("An export is already running.".into()), tx);
+        }
         tx.wake_after(PROGRESS_STEP);
     }
 
-    /// Exports what `choice` says to `path`.
-    pub(crate) fn start_export(&mut self, path: PathBuf, choice: Choice) {
+    /// Exports what `choice` says to `path`, unless an export is running.
+    pub(crate) fn start_export(&mut self, path: PathBuf, choice: Choice) -> bool {
         let start = choice
             .selection
             .then(|| self.open.session().play_start())
@@ -134,7 +145,7 @@ impl AppState {
             depth: choice.depth,
             seed: SEED,
         };
-        self.run_export(request);
+        self.run_export(request)
     }
 
     /// Starts `request` unless an export is running.

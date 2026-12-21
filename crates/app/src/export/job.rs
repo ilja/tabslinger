@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
 
 use tabslinger_core::Song;
 use tabslinger_sound::{BitDepth, Export, ExportSource, SongPos, wav_header, wav_samples};
@@ -48,6 +49,7 @@ pub struct ExportJob {
     shared: Arc<Shared>,
     result: Receiver<Outcome>,
     outcome: Option<Outcome>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl ExportJob {
@@ -66,15 +68,29 @@ impl ExportJob {
                 let _ = done.send(outcome.clone());
                 let _ = also_done.send(outcome);
             });
+        let (thread, outcome) = match spawned {
+            Ok(thread) => (Some(thread), None),
+            Err(error) => (None, Some(Outcome::Failed(error.to_string()))),
+        };
         let job = Self {
             path,
             shared,
             result,
-            outcome: spawned
-                .err()
-                .map(|error| Outcome::Failed(error.to_string())),
+            outcome,
+            thread,
         };
         (job, waiter)
+    }
+
+    /// Cancels and waits until the thread has removed its temporary file, for an app that is
+    /// about to leave.
+    pub fn abandon(&mut self) {
+        self.cancel();
+        if let Some(thread) = self.thread.take() {
+            // A thread that panicked has nothing left to wait for.
+            let _ = thread.join();
+        }
+        self.poll();
     }
 
     /// How far it is, 0 to 1.

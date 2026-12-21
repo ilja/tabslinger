@@ -172,8 +172,14 @@ impl AppState {
             Pending::NewSong => self.replace_song(new_document_song(), None),
             Pending::Browse => self.browse(tx),
             Pending::OpenFile(path) => self.open_path(path),
-            Pending::CloseWindow => tx.close_window(),
-            Pending::Quit => tx.quit(),
+            Pending::CloseWindow => {
+                self.abandon_export();
+                tx.close_window();
+            }
+            Pending::Quit => {
+                self.abandon_export();
+                tx.quit();
+            }
         }
     }
 
@@ -323,6 +329,7 @@ impl AppState {
 /// `App::on_close_request`.
 pub fn close_requested(state: &mut AppState, tx: &mut Tx) -> CloseResponse {
     if may_leave(state, Pending::CloseWindow, tx) {
+        state.abandon_export();
         CloseResponse::Close
     } else {
         CloseResponse::Defer
@@ -338,6 +345,7 @@ pub fn quit_requested(state: &mut AppState, reason: QuitReason, tx: &mut Tx) -> 
         may_leave(state, Pending::Quit, tx)
     };
     if leave {
+        state.abandon_export();
         QuitResponse::Quit
     } else {
         QuitResponse::Defer

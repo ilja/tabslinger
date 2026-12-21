@@ -44,7 +44,7 @@ impl Transport {
             .unwrap_or((cursor_counter, cursor_tempo));
         Self {
             state: state.player.state(),
-            looping: state.settings.looping,
+            looping: state.looping(),
             metronome: state.settings.metronome,
             count_in: state.settings.count_in,
             volume: state.settings.volume,
@@ -95,11 +95,8 @@ pub fn transport(view: &Transport, compact: bool, kit: &Kit, chrome: &ChromeColo
                 .on_press(|s: &mut AppState| s.play_or_pause()),
         )
         .child(
-            toggle_button("transport-loop", "Loop", view.looping, repeat, kit, chrome).on_press(
-                |s: &mut AppState| {
-                    s.change_settings(|settings| settings.looping = !settings.looping);
-                },
-            ),
+            toggle_button("transport-loop", "Loop", view.looping, repeat, kit, chrome)
+                .on_press(AppState::toggle_loop),
         )
         .child(counter(view, kit, chrome))
         .child(speed(view.speed, kit, chrome))

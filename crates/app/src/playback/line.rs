@@ -129,6 +129,15 @@ impl Line {
         }
     }
 
+    /// Seconds from rendering a sample to hearing it.
+    #[cfg_attr(test, expect(dead_code, reason = "tests set the latency they want"))]
+    pub fn latency(&self) -> f64 {
+        match &self.sink {
+            Sink::Silent { .. } => 0.0,
+            Sink::Speakers(speakers) => speakers.latency().as_secs_f64(),
+        }
+    }
+
     /// Why the device stopped working.
     pub fn failure(&self) -> Option<String> {
         match &self.sink {

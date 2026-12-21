@@ -46,6 +46,14 @@ pub struct Player {
     /// What repeats and where play ends.
     range: Option<(Anchor, Option<Anchor>)>,
     speed: u16,
+    /// Whether the play an agent asked for loops; the user's setting stays as it is.
+    loop_once: Option<bool>,
+    /// Seconds of the song where play last started: the playhead does not show before it
+    /// while the first sound is still on its way out.
+    heard_from: f64,
+    /// Stands in for the output latency of a line without a device.
+    #[cfg(test)]
+    latency: f64,
     /// The sound of the guitar that sounds typed notes.
     preview_sound: Option<TrackSound>,
     playhead: Option<Playhead>,
@@ -61,6 +69,10 @@ impl Default for Player {
             loaded: None,
             range: None,
             speed: 100,
+            loop_once: None,
+            heard_from: 0.0,
+            #[cfg(test)]
+            latency: 0.0,
             preview_sound: None,
             playhead: None,
             follow: follow::Follow::default(),
@@ -102,6 +114,14 @@ impl Player {
     #[cfg(test)]
     pub fn output_rests(&self) -> bool {
         self.line.as_ref().is_some_and(Line::is_resting)
+    }
+
+    /// Seconds from rendering a sample to hearing it.
+    fn latency(&self) -> f64 {
+        #[cfg(test)]
+        return self.latency;
+        #[cfg(not(test))]
+        self.line.as_ref().map_or(0.0, Line::latency)
     }
 
     fn send(&mut self, command: Command) {
@@ -171,11 +191,13 @@ impl AppState {
         let Some(seconds) = self.load_song().map(|timeline| timeline.seconds_of(from)) else {
             return Ok(());
         };
+        self.end_loop_once();
         let state = if count_in {
             PlayState::CountingIn
         } else {
             PlayState::Playing
         };
+        self.player.heard_from = seconds;
         self.player.follow.resume();
         self.player.ask(
             state,
@@ -189,11 +211,16 @@ impl AppState {
     }
 
     pub fn stop_playback(&mut self) {
+        self.end_loop_once();
         self.player.ask(PlayState::Stopped, Command::Stop);
         self.place_playhead();
     }
 
     pub fn resume_playback(&mut self) {
+        if let Some(line) = &self.player.line {
+            let frame = line.remote().status().frame;
+            self.player.heard_from = frame as f64 / f64::from(line.rate());
+        }
         self.player.follow.resume();
         self.player.ask(PlayState::Playing, Command::Resume);
     }
@@ -204,9 +231,39 @@ impl AppState {
             self.go_to_bar(0, tx);
             return;
         }
+        self.player.heard_from = 0.0;
         self.player.send(Command::Seek(0.0));
         self.player.follow.resume();
         self.place_playhead();
+    }
+
+    /// Whether the song repeats.
+    pub fn looping(&self) -> bool {
+        self.player.loop_once.unwrap_or(self.settings.looping)
+    }
+
+    pub fn toggle_loop(&mut self) {
+        let looping = !self.looping();
+        self.player.loop_once = None;
+        self.change_settings(|settings| settings.looping = looping);
+    }
+
+    /// Loops, or does not, until this play ends.
+    pub(super) fn loop_this_play(&mut self, looping: bool) {
+        self.player.loop_once = Some(looping);
+        self.follow_loop();
+    }
+
+    pub(super) fn end_loop_once(&mut self) {
+        if self.player.loop_once.take().is_some() {
+            self.follow_loop();
+        }
+    }
+
+    fn follow_loop(&mut self) {
+        let looping = self.looping();
+        self.player.send(Command::Loop(looping));
+        self.refresh_menu();
     }
 
     /// Sets the speed to `percent`, held to the range.
@@ -263,9 +320,10 @@ impl AppState {
 
     /// Hands the loop, metronome and volume settings to the engine.
     pub(crate) fn apply_playback_settings(&mut self) {
+        let looping = self.looping();
         let settings = &self.settings;
         let commands = [
-            Command::Loop(settings.looping),
+            Command::Loop(looping),
             Command::Metronome(settings.metronome),
             Command::Volume(settings.volume),
         ];
