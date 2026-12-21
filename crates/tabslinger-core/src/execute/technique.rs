@@ -3,7 +3,7 @@
 use super::range::{range_beats, target};
 use super::{Applied, validate_fret, validate_string};
 use crate::{
-    Bar, Beat, BeatContent, BeatMarks, BeatPosition, ClearTechnique, CommandError, Fret, Note,
+    Beat, BeatContent, BeatMarks, BeatPosition, ClearTechnique, CommandError, Fret, Note,
     NoteMarks, RangeEnd, SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
 };
 
@@ -110,13 +110,14 @@ fn apply(
     })?;
     let mut marks = note.marks;
     change_marks(&mut marks, change);
-    check_next_note(bars, (target.bar, target.beat), target.voice, note, marks).map_err(|()| {
-        CommandError::NoNextNote {
+    if leads_on(change) && next_note(bars, target.bar, target.voice, target.beat, string).is_none()
+    {
+        return Err(CommandError::NoNextNote {
             bar: at.bar,
             pos: at.pos,
             string,
-        }
-    })?;
+        });
+    }
     let content = &mut song.tracks[target.track].bars[target.bar].voices[target.voice].beats
         [target.beat]
         .content;
@@ -180,19 +181,11 @@ fn check_fret(fret: Fret, change: Change) -> Result<(), ()> {
     if marks.fits(fret) { Ok(()) } else { Err(()) }
 }
 
-/// A hammer-on or a slide that this change adds needs a note to go to.
-fn check_next_note(
-    bars: &[Bar],
-    (bar, beat): (usize, usize),
-    voice: usize,
-    before: Note,
-    after: NoteMarks,
-) -> Result<(), ()> {
-    let adds = after.needs_next_note() && after != before.marks;
-    if adds && next_note(bars, bar, voice, beat, before.string).is_none() {
-        return Err(());
-    }
-    Ok(())
+/// True when the change makes a note lead into the next one on its string.
+fn leads_on(change: Change) -> bool {
+    let mut marks = NoteMarks::default();
+    change_marks(&mut marks, change);
+    marks.needs_next_note()
 }
 
 fn change_marks(marks: &mut NoteMarks, change: Change) {

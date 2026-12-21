@@ -456,3 +456,29 @@ fn a_strum_covers_a_range_and_a_grace_note_is_checked() {
     let file = crate::encode_song(&song).replacen("\"down\"", "\"sideways\"", 1);
     assert!(crate::decode_song(&file).is_err());
 }
+
+#[test]
+fn a_note_that_lost_its_target_still_takes_and_drops_other_marks() {
+    let mut song = plain_sample_song();
+    ok(&mut song, set(1, "1/8", 4, json!({"type": "legato"})));
+    ok(
+        &mut song,
+        json!({"tool": "clear_range", "first_bar": 2, "last_bar": 8}),
+    );
+    for pos in ["1/4", "5/8"] {
+        ok(
+            &mut song,
+            json!({"tool": "delete_beat", "bar": 1, "pos": pos}),
+        );
+    }
+    ok(&mut song, set(1, "1/8", 4, json!({"type": "palm_mute"})));
+    ok(
+        &mut song,
+        json!({"tool": "clear_technique", "bar": 1, "pos": "1/8", "string": 4, "type": "palm_mute"}),
+    );
+    assert_eq!(text(&song, 1, 1), "length 1/8 notes 4:7{legato}");
+    assert_eq!(
+        code(&mut song, set(1, "1/8", 4, json!({"type": "legato"}))),
+        "no_next_note"
+    );
+}

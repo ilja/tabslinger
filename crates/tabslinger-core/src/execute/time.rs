@@ -48,13 +48,20 @@ pub(super) fn execute_make_tuplet(
     let beats = voice.beats[range.clone()]
         .iter()
         .map(|beat| {
+            let refused = CommandError::InvalidTuplet {
+                n: tuplet.n(),
+                m: tuplet.m(),
+            };
+            // A gap that no note value writes can be in no tuplet.
+            if !beat.duration.base.is_note_value() {
+                return Err(refused);
+            }
             let mut beat = beat.clone();
-            beat.duration.tuplets = beat.duration.tuplets.inserted(level, tuplet).ok_or(
-                CommandError::InvalidTuplet {
-                    n: tuplet.n(),
-                    m: tuplet.m(),
-                },
-            )?;
+            beat.duration.tuplets = beat
+                .duration
+                .tuplets
+                .inserted(level, tuplet)
+                .ok_or(refused)?;
             Ok(beat)
         })
         .collect::<Result<Vec<_>, CommandError>>()?;

@@ -261,3 +261,15 @@ fn a_command_on_a_document_is_one_undo_step() {
     document.undo().unwrap();
     assert_eq!(document.song(), &plain_sample_song());
 }
+
+#[test]
+fn make_tuplet_refuses_a_gap_that_no_note_value_writes() {
+    let mut song = new_document_song();
+    ok(&mut song, write("0", "1/8", Some("7:4"), 1));
+    ok(&mut song, write("1/2", "1/4", None, 2));
+    let gap = crate::beat_text(&song.tracks[0].bars[0].voices[0].beats[1]);
+    assert!(gap.starts_with("duration "), "{gap}");
+    let pos = "1/14";
+    let wrap = serde_json::json!({"tool": "make_tuplet", "bar": 1, "pos": pos, "to_pos": pos, "tuplet": "3:2"});
+    assert_eq!(run(&mut song, wrap).unwrap_err().code(), "invalid_tuplet");
+}
