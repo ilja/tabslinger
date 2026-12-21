@@ -35,7 +35,8 @@ pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue, Tuplet};
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
 pub use song::{
-    Bar, Beat, BeatContent, Fret, MAX_FRET, MAX_VOICES, Note, STRING_COUNT, Song, Track, Voice,
+    Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_FRET, MAX_VOICES, Note, STRING_COUNT, Song, Track,
+    Voice,
 };
 pub use time_signature::TimeSignature;
 pub use tuning::Tuning;

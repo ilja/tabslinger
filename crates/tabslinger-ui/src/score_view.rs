@@ -46,8 +46,11 @@ impl ScoreView {
     /// The row key of the system the cursor is on, for scrolling it into view.
     pub fn cursor_row_key(&self) -> Option<String> {
         let cursor = self.cursor?;
-        let geometry = self.layout.locate_cursor(cursor)?;
-        let system = self.layout.systems.get(geometry.system)?;
+        let system_index = match self.layout.locate_cursor(cursor) {
+            Some(geometry) => geometry.system,
+            None => self.layout.system_of_bar(cursor.bar)?,
+        };
+        let system = self.layout.systems.get(system_index)?;
         Some(format!("system-{}", system.bars.start))
     }
 }
@@ -154,5 +157,26 @@ mod tests {
         assert!((narrow - (916.0 / 142.5)).abs() < 1e-5, "{narrow}");
         let tiny = points_per_space(0.0, 142.5);
         assert!(tiny > 0.0 && tiny < 0.01, "{tiny}");
+    }
+
+    #[test]
+    fn cursor_row_key_falls_back_to_the_cursor_bar_system() {
+        let options = LayoutOptions::default();
+        let mut second = row(134.5);
+        second.bars = 4..8;
+        let mut view = ScoreView::new(tabslinger_core::sample_song());
+        view.layout = ScoreLayout {
+            options,
+            height: 0.0,
+            systems: vec![row(134.5), second],
+        };
+        view.set_cursor(Some(Address {
+            track: 0,
+            bar: 5,
+            voice: 0,
+            beat: 99,
+            string: Some(1),
+        }));
+        assert_eq!(view.cursor_row_key(), Some("system-4".into()));
     }
 }

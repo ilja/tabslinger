@@ -44,7 +44,7 @@ fn main() {
 mod tests {
     use super::*;
     use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
-    use tabslinger_core::sample_song;
+    use tabslinger_core::{BarFill, Fraction, sample_song};
     use tabslinger_ui::{DrawItem, PillTone};
 
     fn press(rt: &mut Runtime<AppState>, event: KeyEvent) {
@@ -127,6 +127,7 @@ mod tests {
             );
             let bar = &rt.state.session.document().song().tracks[0].bars[0];
             assert_eq!(bar.voices[0].beats.len(), 7);
+            assert_eq!(bar.fill(0), BarFill::Short(Fraction::new(1, 8)));
         }
     }
 }

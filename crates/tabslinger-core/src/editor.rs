@@ -73,12 +73,32 @@ impl Cursor {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct DigitRun {
     cursor: Cursor,
     digit: u8,
     revision: Revision,
     folds: bool,
+    command: Command,
+}
+
+fn command_with_fret(command: &Command, fret: u8) -> Command {
+    match command {
+        Command::WriteBeat(command) => {
+            let mut command = command.clone();
+            command
+                .notes
+                .first_mut()
+                .expect("digit write has a note")
+                .fret = fret;
+            Command::WriteBeat(command)
+        }
+        Command::SetNote(command) => Command::SetNote(SetNote {
+            at: command.at,
+            fret,
+        }),
+        other => other.clone(),
+    }
 }
 
 fn positions_for(song: &Song, cursor: Cursor) -> Vec<Fraction> {
@@ -321,13 +341,10 @@ impl EditorSession {
 
     fn move_left(&mut self) -> Result<KeyEffect, EditError> {
         let positions = positions_for(self.document.song(), self.cursor);
-        let Some(index) = positions
+        let index = positions
             .iter()
             .position(|&position| position == self.cursor.pos)
-        else {
-            self.normalize_cursor();
-            return Ok(KeyEffect::Nothing);
-        };
+            .expect("cursor is normalized");
         if index > 0 {
             self.cursor.pos = positions[index - 1];
             Ok(KeyEffect::Cursor)
@@ -343,13 +360,10 @@ impl EditorSession {
 
     fn move_right(&mut self) -> Result<KeyEffect, EditError> {
         let positions = positions_for(self.document.song(), self.cursor);
-        let Some(index) = positions
+        let index = positions
             .iter()
             .position(|&position| position == self.cursor.pos)
-        else {
-            self.normalize_cursor();
-            return Ok(KeyEffect::Nothing);
-        };
+            .expect("cursor is normalized");
         if let Some(&next) = positions.get(index + 1) {
             self.cursor.pos = next;
             return Ok(KeyEffect::Cursor);
@@ -374,19 +388,18 @@ impl EditorSession {
         if digit > 9 {
             return Ok(KeyEffect::Nothing);
         }
-        if let Some(run) = self.digit
+        if let Some(run) = self.digit.as_ref()
             && run.cursor == self.cursor
             && (run.digit == 1 || run.digit == 2)
         {
             let fret = 10 * run.digit + digit;
             if fret <= MAX_FRET {
                 let label = format!("Write fret {fret}");
-                let command = Command::SetNote(SetNote {
-                    at: self.cursor.note_position(),
-                    fret,
-                });
+                let command = command_with_fret(&run.command, fret);
+                let folds = run.folds;
+                let revision = run.revision;
                 self.digit = None;
-                let outcome = if run.folds && self.document.revision() == run.revision {
+                let outcome = if folds && self.document.revision() == revision {
                     self.document.amend_last(Author::User, &label, &command)?
                 } else {
                     self.document.apply(Author::User, &label, &command)?
@@ -418,6 +431,7 @@ impl EditorSession {
             digit,
             revision: outcome.revision,
             folds: outcome.changed,
+            command,
         });
         Ok(KeyEffect::Edited(outcome))
     }
@@ -606,6 +620,45 @@ mod tests {
                 string: 2,
             }
         );
+    }
+
+    #[test]
+    fn two_digit_fret_updates_every_barline_piece() {
+        let mut session = sample_session();
+        session.set_cursor(Cursor {
+            track: 0,
+            bar: 3,
+            voice: 0,
+            pos: Fraction::new(7, 8),
+            string: 1,
+        });
+        press(&mut session, EditorKey::Digit(1));
+        press(&mut session, EditorKey::Digit(2));
+
+        let song = session.document().song();
+        let bar4 = &song.tracks[0].bars[3];
+        let beat4_index = bar4.voices[0]
+            .beat_at(Fraction::new(7, 8))
+            .expect("beat at bar 4 pos 7/8");
+        let beat4 = &bar4.voices[0].beats[beat4_index];
+        assert_eq!(beat4.duration, Duration::plain(8));
+        assert_eq!(
+            beat4.content.notes().find(|note| note.string == 1),
+            Some(Note::new(1, Fret::Number(12)))
+        );
+
+        let beat5 = &song.tracks[0].bars[4].voices[0].beats[0];
+        assert_eq!(beat5.duration, Duration::plain(8));
+        assert_eq!(
+            beat5.content.notes().find(|note| note.string == 1),
+            Some(Note {
+                string: 1,
+                fret: Fret::Number(12),
+                tied: true,
+            })
+        );
+        assert_eq!(session.document().history().len(), 1);
+        assert_eq!(session.document().history()[0].label, "Write fret 12");
     }
 
     #[test]

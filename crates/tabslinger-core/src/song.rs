@@ -34,6 +34,8 @@ pub const STRING_COUNT: u8 = 6;
 pub const MAX_FRET: u8 = 24;
 /// Voices per bar that commands accept.
 pub const MAX_VOICES: u32 = 4;
+/// Most bars a song may hold after inserting bars.
+pub const MAX_BARS: u32 = 10_000;
 
 /// A rest, or the notes that start together. A chord holds each string at most once.
 #[derive(Clone, Debug, Eq, PartialEq)]

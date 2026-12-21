@@ -2,8 +2,8 @@
 
 use crate::{
     Address, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, CommandError, DeleteBars,
-    DeleteBeat, DeleteNote, Duration, Fraction, Fret, InsertBars, MAX_FRET, MAX_VOICES, Note,
-    NoteInput, NotePosition, STRING_COUNT, SetDuration, SetNote, SetTie, Song, TimeSignature,
+    DeleteBeat, DeleteNote, Duration, Fraction, Fret, InsertBars, MAX_BARS, MAX_FRET, MAX_VOICES,
+    Note, NoteInput, NotePosition, STRING_COUNT, SetDuration, SetNote, SetTie, Song, TimeSignature,
     Voice, WriteBeat, fill_durations, tie_source,
 };
 
@@ -119,6 +119,23 @@ fn validate_notes(notes: &[NoteInput]) -> Result<(), CommandError> {
     Ok(())
 }
 
+fn validate_pos(
+    bars: &[Bar],
+    bar: usize,
+    bar_number: u32,
+    pos: Fraction,
+) -> Result<(), CommandError> {
+    let meter = bars[bar].meter.length();
+    if pos < Fraction::ZERO || pos >= meter {
+        return Err(CommandError::PosOutsideBar {
+            bar: bar_number,
+            pos,
+            length: meter,
+        });
+    }
+    Ok(())
+}
+
 fn notes_content(notes: &[NoteInput]) -> BeatContent {
     let mut notes = notes
         .iter()
@@ -174,18 +191,10 @@ fn position(track: u32, bar: usize, voice: u32, pos: Fraction) -> BeatPosition {
 fn plan_pieces(
     bars: &[Bar],
     bar: usize,
-    bar_number: u32,
     pos: Fraction,
     duration: Duration,
 ) -> Result<Vec<PieceLocation>, CommandError> {
     let meter = bars[bar].meter.length();
-    if pos < Fraction::ZERO || pos >= meter {
-        return Err(CommandError::PosOutsideBar {
-            bar: bar_number,
-            pos,
-            length: meter,
-        });
-    }
     let length = duration.length();
     if pos + length <= meter {
         return Ok(vec![PieceLocation {
@@ -208,7 +217,9 @@ fn plan_pieces(
     let mut next_bar = bar + 1;
     while tail > Fraction::ZERO {
         let Some(next) = bars.get(next_bar) else {
-            return Err(CommandError::NoNextBar { bar: bar_number });
+            return Err(CommandError::NoNextBar {
+                bar: u32::try_from(next_bar).expect("bar index fits u32"),
+            });
         };
         let next_meter = next.meter.length();
         let chunk = if tail <= next_meter { tail } else { next_meter };
@@ -352,15 +363,15 @@ fn apply_pieces(
 
 fn execute_write_beat(song: &mut Song, command: &WriteBeat) -> Result<Applied, CommandError> {
     let (track, bar, voice) = resolve_bar_voice(song, command.at)?;
-    validate_notes(&command.notes)?;
-    let duration = command.value.duration()?;
-    let pieces = plan_pieces(
+    validate_pos(
         &song.tracks[track].bars,
         bar,
         command.at.bar,
         command.at.pos,
-        duration,
     )?;
+    validate_notes(&command.notes)?;
+    let duration = command.value.duration()?;
+    let pieces = plan_pieces(&song.tracks[track].bars, bar, command.at.pos, duration)?;
     let content = notes_content(&command.notes);
     Ok(apply_pieces(
         song,
@@ -375,17 +386,17 @@ fn execute_write_beat(song: &mut Song, command: &WriteBeat) -> Result<Applied, C
 
 fn execute_set_duration(song: &mut Song, command: &SetDuration) -> Result<Applied, CommandError> {
     let (track, bar, voice) = resolve_bar_voice(song, command.at)?;
-    let Some(beat_index) = find_beat(&song.tracks[track].bars[bar], voice, command.at.pos) else {
-        return Err(no_beat_at(command.at, &song.tracks[track].bars[bar], voice));
-    };
-    let duration = command.value.duration()?;
-    let pieces = plan_pieces(
+    validate_pos(
         &song.tracks[track].bars,
         bar,
         command.at.bar,
         command.at.pos,
-        duration,
     )?;
+    let Some(beat_index) = find_beat(&song.tracks[track].bars[bar], voice, command.at.pos) else {
+        return Err(no_beat_at(command.at, &song.tracks[track].bars[bar], voice));
+    };
+    let duration = command.value.duration()?;
+    let pieces = plan_pieces(&song.tracks[track].bars, bar, command.at.pos, duration)?;
     let content = song.tracks[track].bars[bar].voices[voice].beats[beat_index]
         .content
         .clone();
@@ -586,9 +597,15 @@ fn execute_insert_bars(song: &mut Song, command: &InsertBars) -> Result<Applied,
             bars,
         });
     };
+    let bar_limit = usize::try_from(MAX_BARS).expect("bar limit fits usize");
+    let within_limit = usize::try_from(command.count)
+        .ok()
+        .and_then(|count| bars.checked_add(count))
+        .is_some_and(|total| total <= bar_limit);
     let valid = command.count >= 1
         && command.bar >= 1
-        && usize::try_from(command.bar).is_ok_and(|bar| bar <= bars + 1);
+        && usize::try_from(command.bar).is_ok_and(|bar| bar <= bars + 1)
+        && within_limit;
     if !valid {
         return Err(CommandError::InvalidBarRange {
             first: command.bar,
@@ -685,7 +702,7 @@ mod tests {
     use crate::{
         Address, Author, BarRef, Beat, BeatContent, BeatPosition, ClearRange, Command,
         CommandError, DeleteBars, DeleteBeat, DeleteNote, Document, Duration, FillWarning,
-        Fraction, Fret, InsertBars, Note, NoteInput, NotePosition, NoteValue, Replaced,
+        Fraction, Fret, InsertBars, MAX_BARS, Note, NoteInput, NotePosition, NoteValue, Replaced,
         SetDuration, SetNote, SetTie, TimeSignature, Touched, WriteBeat, new_document_song,
         sample_song, tie_source,
     };
@@ -977,6 +994,30 @@ mod tests {
             CommandError::NoBar { bar: 9, bars: 8 }
         );
         assert_eq!(
+            error_of(write_cmd(at(1, 1, 1, Fraction::new(5, 4)), 4, &[(7, 0)])),
+            CommandError::PosOutsideBar {
+                bar: 1,
+                pos: Fraction::new(5, 4),
+                length: Fraction::new(1, 1),
+            }
+        );
+        assert_eq!(
+            error_of(Command::WriteBeat(WriteBeat {
+                at: at(1, 1, 1, Fraction::new(5, 4)),
+                value: NoteValue {
+                    length: Fraction::new(3, 8),
+                    dots: 0,
+                    tuplet: None,
+                },
+                notes: vec![NoteInput { string: 1, fret: 0 }],
+            })),
+            CommandError::PosOutsideBar {
+                bar: 1,
+                pos: Fraction::new(5, 4),
+                length: Fraction::new(1, 1),
+            }
+        );
+        assert_eq!(
             error_of(write_cmd(at(1, 1, 1, Fraction::ZERO), 4, &[(1, 0), (1, 3)])),
             CommandError::DuplicateString { string: 1 }
         );
@@ -1025,6 +1066,18 @@ mod tests {
                 notes: vec![NoteInput { string: 1, fret: 0 }],
             })),
             CommandError::InvalidTuplet { n: 0, m: 2 }
+        );
+        assert_eq!(
+            error_of(Command::WriteBeat(WriteBeat {
+                at: at(1, 1, 1, Fraction::ZERO),
+                value: NoteValue {
+                    length: Fraction::new(1, 1),
+                    dots: 0,
+                    tuplet: Some(crate::Tuplet { n: 1, m: 32 }),
+                },
+                notes: vec![NoteInput { string: 1, fret: 0 }],
+            })),
+            CommandError::NoNextBar { bar: 8 }
         );
     }
 
@@ -1354,5 +1407,86 @@ mod tests {
         assert!(doc.song().tracks[0].bars[2].voices[0].beats.is_empty());
         assert_eq!(doc.song().tracks[0].bars[0], sample.tracks[0].bars[0]);
         assert_eq!(doc.song().tracks[0].bars[3], sample.tracks[0].bars[3]);
+    }
+
+    #[test]
+    fn insert_bars_rejects_ranges_past_the_bar_limit() {
+        let sample = sample_song();
+        let mut doc = Document::new(sample.clone());
+        let error = doc
+            .apply(
+                Author::User,
+                "Insert bars",
+                &Command::InsertBars(InsertBars {
+                    bar: 1,
+                    count: u32::MAX,
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(
+            error,
+            CommandError::InvalidBarRange {
+                first: 1,
+                last: u32::MAX - 1,
+                bars: 8,
+            }
+        );
+        assert_eq!(doc.song(), &sample);
+        assert_eq!(doc.revision(), 0);
+
+        let mut doc = Document::new(sample.clone());
+        let error = doc
+            .apply(
+                Author::User,
+                "Insert bars",
+                &Command::InsertBars(InsertBars {
+                    bar: 1,
+                    count: MAX_BARS,
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(
+            error,
+            CommandError::InvalidBarRange {
+                first: 1,
+                last: MAX_BARS,
+                bars: 8,
+            }
+        );
+        assert_eq!(doc.song(), &sample);
+        assert_eq!(doc.revision(), 0);
+
+        let mut doc = Document::new(sample.clone());
+        let error = doc
+            .apply(
+                Author::User,
+                "Insert bars",
+                &Command::InsertBars(InsertBars {
+                    bar: 9,
+                    count: MAX_BARS - 7,
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(
+            error,
+            CommandError::InvalidBarRange {
+                first: 9,
+                last: MAX_BARS + 1,
+                bars: 8,
+            }
+        );
+        assert_eq!(doc.song(), &sample);
+
+        let mut doc = Document::new(sample);
+        doc.apply(
+            Author::User,
+            "Insert bars",
+            &Command::InsertBars(InsertBars {
+                bar: 9,
+                count: MAX_BARS - 8,
+            }),
+        )
+        .unwrap();
+        assert_eq!(doc.song().tracks[0].bars.len(), MAX_BARS as usize);
     }
 }

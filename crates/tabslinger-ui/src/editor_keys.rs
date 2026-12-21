@@ -14,7 +14,7 @@ pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
     }
     if event.mods.ctrl && !event.mods.alt && !event.mods.shift {
         let digit = match &event.key {
-            Key::Text(text) => single_digit(text),
+            Key::Text(text) => single_digit(text).filter(|digit| ('1'..='8').contains(digit)),
             Key::Command(digit) => ('1'..='8').contains(digit).then_some(*digit),
             _ => None,
         };
@@ -99,6 +99,21 @@ mod tests {
             editor_key(&event(Key::Command('8'), Mods::CTRL)),
             Some(EditorKey::NoteLength(8))
         );
+        for digit in ["0", "9"] {
+            assert_eq!(
+                editor_key(&event(Key::Text(digit.into()), Mods::CTRL)),
+                None,
+                "ctrl+{digit}"
+            );
+            assert_eq!(
+                editor_key(&event(
+                    Key::Command(digit.chars().next().unwrap()),
+                    Mods::CTRL
+                )),
+                None,
+                "ctrl+command+{digit}"
+            );
+        }
         assert_eq!(editor_key(&event(Key::Command('1'), Mods::CMD)), None);
         assert_eq!(
             editor_key(&event(Key::Text("1".into()), Mods::CTRL.union(Mods::ALT))),
