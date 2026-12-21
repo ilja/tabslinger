@@ -32,9 +32,6 @@ impl EditorSession {
     }
 
     pub(super) fn hairpin(&self) -> Vec<Command> {
-        if self.selection.is_none() {
-            return Vec::new();
-        }
         let beats = self.beats(true);
         let next = match uniform(&beats, |beat| beat.marks.hairpin) {
             Some(Some(Hairpin::Crescendo)) => Some(Hairpin::Diminuendo),

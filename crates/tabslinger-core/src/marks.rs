@@ -41,7 +41,7 @@ pub enum Hairpin {
 pub struct MarkText(String);
 
 impl MarkText {
-    const MAX_CHARS: usize = 64;
+    pub const MAX_CHARS: usize = 64;
 
     pub fn new(text: &str) -> Option<Self> {
         let text = text.trim();

@@ -65,10 +65,11 @@ pub use history::{
 };
 pub use key::{Key, Mode, ParseKeyError};
 pub use lens::{
-    CurveDraft, CurveLensDraft, CurvePreset, CurveSegment, CurveTab, HarmonicDraft, HarmonicKind,
-    LensDraft, LensKey, LensTargets, SegmentKind, SlideChoice, SlideDraft, TargetBeat, TargetNote,
-    TechniqueStatus, TimeAxis, beat_place, curve_path, draft_song, note_place, pitch_label,
-    technique_status,
+    ChooserDraft, ChooserKind, ChooserOption, ChooserValue, CurveDraft, CurveLensDraft,
+    CurvePreset, CurveSegment, CurveTab, GraceDraft, GraceSlot, HarmonicDraft, HarmonicKind,
+    LensDraft, LensKey, LensTargets, SegmentKind, SlideChoice, SlideDraft, TUPLET_PRESETS,
+    TargetBeat, TargetNote, TechniqueStatus, TextDraft, TextKind, TimeAxis, TupletDraft,
+    beat_place, curve_path, draft_song, note_place, pitch_label, technique_status,
 };
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};

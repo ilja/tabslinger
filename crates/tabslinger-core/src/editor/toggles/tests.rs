@@ -173,9 +173,13 @@ fn dead_writes_a_muted_note_on_an_empty_string() {
 }
 
 #[test]
-fn a_hairpin_needs_a_selection() {
+fn a_hairpin_goes_on_one_beat_or_on_a_selection() {
     let mut session = at(1, (0, 1), 5);
-    assert_eq!(press(&mut session, Toggle::Hairpin), KeyEffect::Nothing);
+    for mark in [" beat{cresc}", " beat{dim}", ""] {
+        press(&mut session, Toggle::Hairpin);
+        assert_eq!(text(&session, 1, 0), format!("length 1/8 notes 5:9{mark}"));
+        assert_eq!(text(&session, 1, 1), "length 1/8 notes 4:7");
+    }
     session.press(EditorKey::ExtendRight).unwrap();
     for mark in [" beat{cresc}", " beat{dim}", ""] {
         press(&mut session, Toggle::Hairpin);

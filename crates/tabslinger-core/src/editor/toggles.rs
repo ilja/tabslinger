@@ -39,7 +39,7 @@ pub enum Toggle {
     TremoloPicking,
     /// U: down, up, off.
     Strum,
-    /// `<`, on a selection: crescendo, diminuendo, off.
+    /// `<`: crescendo, diminuendo, off.
     Hairpin,
     /// M.
     Fermata,

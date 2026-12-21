@@ -2,8 +2,8 @@
 //! the note and beat under the cursor.
 
 use crate::{
-    Address, Bar, Beat, BeatContent, BeatPosition, Cursor, EditorSession, Fret, Note, Song,
-    next_note,
+    Address, Bar, Beat, BeatContent, BeatPosition, Cursor, EditorSession, Fraction, Fret, Note,
+    Song, next_note, tuplet_groups,
 };
 
 /// A note to work on.
@@ -26,6 +26,10 @@ impl TargetNote {
 pub struct TargetBeat {
     pub at: BeatPosition,
     pub beat: Beat,
+    /// Where the later beats of the bar start, in this voice.
+    pub later: Vec<Fraction>,
+    /// Where the innermost tuplet group of the beat starts.
+    pub tuplet_start: Option<Fraction>,
 }
 
 impl TargetBeat {
@@ -88,10 +92,7 @@ impl LensTargets {
                 });
             }
         }
-        self.beats.push(TargetBeat {
-            at,
-            beat: beat.clone(),
-        });
+        self.beats.push(target_beat(bars, address, at));
     }
 
     /// The note the lens shows: the one under the cursor, else the first.
@@ -102,6 +103,11 @@ impl LensTargets {
                 .find(|target| target.at == at && target.note.string == string)
         });
         under.or_else(|| self.notes.first())
+    }
+
+    /// The string the cursor was on.
+    pub fn cursor_string(&self) -> u8 {
+        self.cursor.map_or(1, |(_, string)| string)
     }
 
     /// The beat the lens shows: the one under the cursor, else the first.
@@ -122,11 +128,7 @@ impl LensTargets {
             .iter()
             .filter_map(|target| {
                 let (address, bars) = locate(song, target.at)?;
-                let beat = &bars[address.bar].voices[address.voice].beats[address.beat];
-                Some(TargetBeat {
-                    at: target.at,
-                    beat: beat.clone(),
-                })
+                Some(target_beat(bars, address, target.at))
             })
             .collect();
         let notes: Vec<TargetNote> = self
@@ -159,6 +161,22 @@ impl LensTargets {
             selection: self.selection,
             cursor: self.cursor,
         })
+    }
+}
+
+fn target_beat(bars: &[Bar], address: Address, at: BeatPosition) -> TargetBeat {
+    let voice = &bars[address.bar].voices[address.voice];
+    let starts = voice.starts();
+    let tuplet_start = tuplet_groups(voice)
+        .into_iter()
+        .filter(|group| (group.first_beat..=group.last_beat).contains(&address.beat))
+        .max_by_key(|group| group.level)
+        .map(|group| starts[group.first_beat]);
+    TargetBeat {
+        at,
+        beat: voice.beats[address.beat].clone(),
+        later: starts[address.beat + 1..].to_vec(),
+        tuplet_start,
     }
 }
 

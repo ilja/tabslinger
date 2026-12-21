@@ -63,11 +63,7 @@ fn toggle_status(toggle: Toggle, targets: &LensTargets) -> TechniqueStatus {
         }
         Toggle::TremoloPicking => playing(targets, |beat| beat.beat.marks.tremolo.is_some()),
         Toggle::Strum => playing(targets, |beat| beat.beat.marks.strum.is_some()),
-        Toggle::Hairpin => {
-            let status = beats(targets, |beat| beat.beat.marks.hairpin.is_some());
-            let unselected = (!targets.selection).then_some("Select beats first");
-            unless_lit(status.lit, unselected)
-        }
+        Toggle::Hairpin => beats(targets, |beat| beat.beat.marks.hairpin.is_some()),
         Toggle::Fermata => beats(targets, |beat| beat.beat.marks.fermata),
     }
 }
@@ -183,9 +179,6 @@ mod tests {
             Some("A dead note takes no bend")
         );
         let hairpin = EditorKey::Toggle(Toggle::Hairpin);
-        assert_eq!(
-            blocked(5, Fraction::ZERO, 3, hairpin),
-            Some("Select beats first")
-        );
+        assert_eq!(blocked(5, Fraction::ZERO, 3, hairpin), None);
     }
 }

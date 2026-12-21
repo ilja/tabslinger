@@ -5,22 +5,30 @@
 //! open, and applies them as one history step when it closes.
 
 mod availability;
+mod chooser_draft;
 mod curve_draft;
 mod curve_lens;
+mod grace_draft;
 mod harmonic_draft;
 mod slide_draft;
 mod targets;
 #[cfg(test)]
 mod test_song;
 mod text;
+mod text_draft;
+mod tuplet_draft;
 
 pub use availability::{TechniqueStatus, technique_status};
+pub use chooser_draft::{ChooserDraft, ChooserKind, ChooserOption, ChooserValue};
 pub use curve_draft::{CurveDraft, CurveSegment, SegmentKind};
 pub use curve_lens::{CurveLensDraft, CurvePreset, CurveTab};
+pub use grace_draft::{GraceDraft, GraceSlot};
 pub use harmonic_draft::{HarmonicDraft, HarmonicKind};
 pub use slide_draft::{SlideChoice, SlideDraft};
 pub use targets::{LensTargets, TargetBeat, TargetNote};
 pub use text::{TimeAxis, beat_place, curve_path, note_place, pitch_label};
+pub use text_draft::{TextDraft, TextKind};
+pub use tuplet_draft::{TUPLET_PRESETS, TupletDraft};
 
 use crate::{Command, Song, execute};
 
