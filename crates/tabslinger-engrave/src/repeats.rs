@@ -23,9 +23,9 @@ const THIN_OFFSET: f64 = THICK / 2.0 + LINE_GAP + BAR_THICKNESS / 2.0;
 const REACH: f64 = THIN_OFFSET + BAR_THICKNESS / 2.0 + DOT_GAP + DOT_WIDTH;
 /// Room a repeat takes before the columns of its first bar, and after those of its last.
 pub(crate) const START_ROOM: f64 = REACH + THICK;
-pub(crate) const END_ROOM: f64 = REACH;
-/// How far a thick line's middle stands inside the end of the staff lines.
-pub(crate) const END_OVERHANG: f64 = (THICK - BAR_THICKNESS) / 2.0;
+pub(crate) const END_ROOM: f64 = REACH + THICK_SHIFT;
+/// How far a repeat's thick line stands left of where a thin barline would.
+pub(crate) const THICK_SHIFT: f64 = (THICK - BAR_THICKNESS) / 2.0;
 
 const BRACKET_HEIGHT: f64 = 1.8;
 const BRACKET_THICKNESS: f64 = 0.16;

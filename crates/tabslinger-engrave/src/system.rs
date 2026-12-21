@@ -396,12 +396,8 @@ fn emit_closing(
     let plays = input.masters[bar_index].repeat_end;
     let starts = !last && joins_barline(input, range, bar_index + 1);
     if plays.is_some() || starts {
-        // The thick line of a system's end stays within its staff lines.
-        let x = if last {
-            end_x - repeats::END_OVERHANG
-        } else {
-            end_x
-        };
+        // The thick line reaches no further right than a thin barline would.
+        let x = end_x - repeats::THICK_SHIFT;
         layers.add_repeat(repeats::barline(x, plays.is_some(), starts, last_beat));
     } else {
         layers
