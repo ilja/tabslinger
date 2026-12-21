@@ -1,7 +1,7 @@
 //! The fixed sample songs that `--scene sample` and `--scene long` show.
 
 use crate::{
-    Bar, Beat, BeatContent, Duration, Fret, Note, Song, TimeSignature, Track, Tuning, Voice,
+    Bar, Beat, BeatContent, Duration, Fret, Key, Note, Song, TimeSignature, Track, Tuning, Voice,
 };
 
 /// "Night Signal": the eight bars of the design mockup, notes only.
@@ -10,7 +10,7 @@ pub fn sample_song() -> Song {
         title: "Night Signal".into(),
         subtitle: "Study for lead guitar".into(),
         tempo_bpm: 96,
-        key_label: "E minor".into(),
+        key: Key::E_MINOR,
         tracks: vec![Track {
             name: "Lead guitar · clean electric".into(),
             tuning: Tuning::STANDARD,
@@ -223,7 +223,8 @@ mod tests {
         assert_eq!(song.title, "Night Signal");
         assert_eq!(song.subtitle, "Study for lead guitar");
         assert_eq!(song.tempo_bpm, 96);
-        assert_eq!(song.key_label, "E minor");
+        assert_eq!(song.key, Key::E_MINOR);
+        assert_eq!(song.key.label(), "E minor");
         assert_eq!(song.tracks.len(), 1);
         let track = &song.tracks[0];
         assert_eq!(track.name, "Lead guitar · clean electric");
@@ -313,11 +314,14 @@ mod tests {
                         beat_index + 1,
                         note.string
                     );
-                    if let Fret::Number(fret) = note.fret {
-                        let midi =
-                            i16::from(Tuning::STANDARD.open_midi[usize::from(note.string) - 1])
-                                + i16::from(fret);
-                        assert!((0..=127).contains(&midi));
+                    if let Fret::Number(_) = note.fret {
+                        assert!(
+                            song.tracks[0].tuning.sounding_midi(note).is_some(),
+                            "bar {} beat {} string {} fret out of range",
+                            bar_index + 1,
+                            beat_index + 1,
+                            note.string
+                        );
                     }
                 }
             }

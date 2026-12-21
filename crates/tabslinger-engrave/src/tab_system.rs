@@ -1,27 +1,40 @@
-//! Painting one tab system: lines, masks, clef, bar numbers and fret text.
+//! Painting one system: both staves, the left prefix, bar numbers and fret text.
 
 use std::ops::Range;
 
-use tabslinger_core::{Address, Bar, Beat, Note};
+use tabslinger_core::{Address, Bar, Beat, Key, Note};
 
-use crate::beat_spacing::{BarSpacing, LEAD, fret_token, mask_width};
+use crate::beam_draw;
+use crate::beat_spacing::{BarSpacing, fret_token, mask_width};
+use crate::bravura;
 use crate::draw_item::{DrawItem, LineRole, Point, TextRole};
-use crate::system_breaks::CLEF_RESERVE;
+use crate::notation::PreparedBar;
+use crate::prefix;
 
 /// Vertical distance between two strings.
 pub(crate) const TAB_STEP: f64 = 1.375;
+/// Top line of the notation staff.
+pub(crate) const T: f64 = 5.75;
+/// Bottom line of the notation staff.
+const STAFF_BOTTOM: f64 = T + 4.0;
+/// Baseline of rests other than whole rests, and of half and shorter note stems' reference.
+pub(crate) const M: f64 = T + 2.0;
 /// Top string line.
-pub(crate) const TOP: f64 = 3.5;
+pub(crate) const TOP: f64 = T + 11.5;
 /// Bottom string line.
 pub(crate) const BOTTOM: f64 = TOP + 5.0 * TAB_STEP;
 /// Height of a system without the gap below it.
-pub(crate) const BODY: f64 = 12.0;
+pub(crate) const BODY: f64 = 25.75;
 /// Thickness of a string line.
-pub(crate) const STAFF_THICKNESS: f64 = 0.125;
+pub(crate) const STRING_THICKNESS: f64 = 0.125;
 /// Thickness of a barline.
-pub(crate) const BAR_THICKNESS: f64 = 0.15;
+pub(crate) const BAR_THICKNESS: f64 = bravura::THIN_BARLINE_THICKNESS;
+/// Number of staff lines above the tab.
+const STAFF_LINES: u8 = 5;
 /// Offset of a bar number from the bar's left edge.
 pub(crate) const BAR_OFFSET: f64 = 0.375;
+/// Baseline height of a bar number.
+pub(crate) const BAR_NUMBER_Y: f64 = T - 4.25;
 /// Height of the paper mask behind a fret token.
 pub(crate) const MASK_HEIGHT: f64 = 1.5;
 /// Size of the fret digits.
@@ -30,58 +43,59 @@ pub(crate) const FRET_SIZE: f64 = 1.5625;
 pub(crate) const BASELINE_DELTA: f64 = 0.55;
 /// Size of a bar number.
 pub(crate) const NUMBER_SIZE: f64 = 1.4375;
-/// Baseline height of a bar number.
-const NUMBER_Y: f64 = 1.75;
 /// Number of strings on the instrument.
 const STRING_COUNT: u8 = 6;
-/// Music-font code point of the tab clef.
-const CLEF_CODEPOINT: char = '\u{E06D}';
-/// Font size of the tab clef.
-const CLEF_EM: f64 = 4.0;
-/// Distance from the system's left edge to the clef pen x.
+/// Distance from the system's left edge to the tab clef pen x.
 const CLEF_LEFT_PAD: f64 = 2.5;
-/// Ink centre of the clef from its pen position.
+/// Ink centre of the tab clef from its pen position.
 const CLEF_INK_CENTER: f64 = 0.810;
+/// Distance from the system's left edge to the guitar clef pen x.
+const GUITAR_CLEF_LEFT_PAD: f64 = 1.125;
+/// Baseline of the guitar clef, three spaces below the staff top.
+const GUITAR_CLEF_BASELINE: f64 = T + 3.0;
+
+/// The shared inputs of one system: its bars, spacing, prepared notation and key.
+pub(crate) struct SystemInput<'a> {
+    pub(crate) bars: &'a [Bar],
+    pub(crate) spacings: &'a [BarSpacing],
+    pub(crate) prepared: &'a [PreparedBar],
+    pub(crate) key: Key,
+}
 
 /// The drawing list of one system, in paint order.
 pub(crate) fn emit_system(
-    bars: &[Bar],
-    spacings: &[BarSpacing],
+    input: &SystemInput<'_>,
     range: Range<usize>,
     left: f64,
     width: f64,
     factor: f64,
 ) -> Vec<DrawItem> {
+    let SystemInput {
+        bars,
+        spacings,
+        prepared,
+        key,
+    } = input;
+    let bars = *bars;
+    let spacings = *spacings;
+    let prepared = *prepared;
+    let key = *key;
     let right = left + width;
-    let mut items = Vec::new();
-
-    // String lines, then the opening barline and each bar's closing barline.
-    for string in 1..=STRING_COUNT {
-        let y = string_y(string);
-        items.push(DrawItem::Line {
-            from: Point { x: left, y },
-            to: Point { x: right, y },
-            role: LineRole::String,
-            thickness: STAFF_THICKNESS,
-            address: None,
-        });
-    }
-    let opening_address = beats(&bars[range.start])
-        .first()
-        .map(|_| address(range.start, 0, None));
-    items.push(DrawItem::Line {
-        from: Point { x: left, y: TOP },
-        to: Point { x: left, y: BOTTOM },
-        role: LineRole::Barline,
-        thickness: BAR_THICKNESS,
-        address: opening_address,
-    });
+    let mut items = staff_lines(left, right);
+    items.extend(string_lines(left, right));
+    items.push(opening_barline(bars, &range, left));
 
     let mut barlines = Vec::new();
+    let mut ledgers = Vec::new();
+    let mut primary_beams = Vec::new();
+    let mut secondary_beams = Vec::new();
+    let mut stems = Vec::new();
     let mut masks = Vec::new();
     let mut numbers = Vec::new();
     let mut frets = Vec::new();
-    let mut cursor = left + CLEF_RESERVE;
+    let mut meter = Vec::new();
+    let mut beat_glyphs = Vec::new();
+    let mut cursor = left + prefix::reserve(key);
 
     for bar_index in range.clone() {
         let bar = &bars[bar_index];
@@ -95,45 +109,47 @@ pub(crate) fn emit_system(
         numbers.push(DrawItem::Text {
             at: Point {
                 x: number_x,
-                y: NUMBER_Y,
+                y: BAR_NUMBER_Y,
             },
             role: TextRole::BarNumber,
             value: (bar_index + 1).to_string(),
             size: NUMBER_SIZE,
             address: first_beat,
         });
-        cursor += LEAD;
-        for column in &spacings[bar_index].columns {
+        let spacing = &spacings[bar_index];
+        if spacing.prefix > 0.0 {
+            let box_x = if bar_index == range.start {
+                left + prefix::reserve(key) - 1.25
+            } else {
+                cursor + 0.5
+            };
+            meter.extend(prefix::meter_digits(T, box_x, bar.meter, first_beat));
+        }
+        cursor += spacing.fixed();
+        let mut beat_x = vec![0.0; bar_beats.len()];
+        for column in &spacing.columns {
             if let Some(beat_index) = column.beat {
-                let mut notes: Vec<Note> = bar_beats[beat_index].content.notes().collect();
-                notes.sort_by_key(|note| note.string);
-                for note in notes {
-                    let x = cursor;
-                    let y = string_y(note.string);
-                    let note_address = Some(address(bar_index, beat_index, Some(note.string)));
-                    let mask_w = mask_width(note.fret);
-                    masks.push(DrawItem::Rect {
-                        at: Point {
-                            x: x - mask_w / 2.0,
-                            y: y - MASK_HEIGHT / 2.0,
-                        },
-                        width: mask_w,
-                        height: MASK_HEIGHT,
-                        address: note_address,
-                    });
-                    frets.push(DrawItem::Text {
-                        at: Point {
-                            x,
-                            y: y + BASELINE_DELTA,
-                        },
-                        role: TextRole::Fret,
-                        value: fret_token(note.fret),
-                        size: FRET_SIZE,
-                        address: note_address,
-                    });
+                beat_x[beat_index] = cursor;
+                emit_notes(
+                    bar_beats[beat_index].content.notes(),
+                    bar_index,
+                    beat_index,
+                    cursor,
+                    &mut masks,
+                    &mut frets,
+                );
+                if let Some(beat) = prepared[bar_index].beats.get(beat_index) {
+                    beat.push_ledgers(bar_index, beat_index, cursor, &mut ledgers);
+                    beat.push_glyphs(bar_index, beat_index, cursor, &mut beat_glyphs);
                 }
             }
             cursor += factor * column.step;
+        }
+        if let Some(prepared_bar) = prepared.get(bar_index) {
+            let drawing = beam_draw::draw_bar(bar_index, prepared_bar, &beat_x);
+            primary_beams.extend(drawing.primary);
+            secondary_beams.extend(drawing.secondary);
+            stems.extend(drawing.stems);
         }
         let last_beat = bar_beats
             .len()
@@ -144,32 +160,140 @@ pub(crate) fn emit_system(
         } else {
             cursor
         };
-        barlines.push(DrawItem::Line {
-            from: Point { x: end_x, y: TOP },
-            to: Point {
-                x: end_x,
-                y: BOTTOM,
-            },
-            role: LineRole::Barline,
-            thickness: BAR_THICKNESS,
-            address: last_beat,
-        });
+        for (from_y, to_y) in [(T, STAFF_BOTTOM), (TOP, BOTTOM)] {
+            barlines.push(DrawItem::Line {
+                from: Point {
+                    x: end_x,
+                    y: from_y,
+                },
+                to: Point { x: end_x, y: to_y },
+                role: LineRole::Barline,
+                thickness: BAR_THICKNESS,
+                address: last_beat,
+            });
+        }
     }
 
     items.extend(barlines);
+    items.extend(ledgers);
+    items.extend(primary_beams);
+    items.extend(secondary_beams);
+    items.extend(stems);
     items.extend(masks);
-    items.push(DrawItem::Glyph {
+    items.push(guitar_clef(left));
+    items.extend(prefix::key_signature(left, T, key));
+    items.push(tab_clef(left));
+    items.extend(meter);
+    items.extend(beat_glyphs);
+    items.extend(numbers);
+    items.extend(frets);
+    items
+}
+
+/// The five staff rules of the notation staff.
+fn staff_lines(left: f64, right: f64) -> Vec<DrawItem> {
+    (0..STAFF_LINES)
+        .map(|line| {
+            let y = T + f64::from(line);
+            DrawItem::Line {
+                from: Point { x: left, y },
+                to: Point { x: right, y },
+                role: LineRole::Staff,
+                thickness: bravura::STAFF_LINE_THICKNESS,
+                address: None,
+            }
+        })
+        .collect()
+}
+
+/// The six string rules of the tab.
+fn string_lines(left: f64, right: f64) -> Vec<DrawItem> {
+    (1..=STRING_COUNT)
+        .map(|string| {
+            let y = string_y(string);
+            DrawItem::Line {
+                from: Point { x: left, y },
+                to: Point { x: right, y },
+                role: LineRole::String,
+                thickness: STRING_THICKNESS,
+                address: None,
+            }
+        })
+        .collect()
+}
+
+/// The one barline that joins the two staves at the left edge.
+fn opening_barline(bars: &[Bar], range: &Range<usize>, left: f64) -> DrawItem {
+    DrawItem::Line {
+        from: Point { x: left, y: T },
+        to: Point { x: left, y: BOTTOM },
+        role: LineRole::Barline,
+        thickness: BAR_THICKNESS,
+        address: beats(&bars[range.start])
+            .first()
+            .map(|_| address(range.start, 0, None)),
+    }
+}
+
+/// Paper masks and fret text for one beat, centred on `x`.
+fn emit_notes(
+    notes: impl Iterator<Item = Note>,
+    bar_index: usize,
+    beat_index: usize,
+    x: f64,
+    masks: &mut Vec<DrawItem>,
+    frets: &mut Vec<DrawItem>,
+) {
+    let mut notes: Vec<Note> = notes.collect();
+    notes.sort_by_key(|note| note.string);
+    for note in notes {
+        let y = string_y(note.string);
+        let note_address = Some(address(bar_index, beat_index, Some(note.string)));
+        let mask_w = mask_width(note.fret);
+        masks.push(DrawItem::Rect {
+            at: Point {
+                x: x - mask_w / 2.0,
+                y: y - MASK_HEIGHT / 2.0,
+            },
+            width: mask_w,
+            height: MASK_HEIGHT,
+            address: note_address,
+        });
+        frets.push(DrawItem::Text {
+            at: Point {
+                x,
+                y: y + BASELINE_DELTA,
+            },
+            role: TextRole::Fret,
+            value: fret_token(note.fret),
+            size: FRET_SIZE,
+            address: note_address,
+        });
+    }
+}
+
+fn guitar_clef(left: f64) -> DrawItem {
+    DrawItem::Glyph {
+        origin: Point {
+            x: left + GUITAR_CLEF_LEFT_PAD,
+            y: GUITAR_CLEF_BASELINE,
+        },
+        codepoint: bravura::G_CLEF_8VB.codepoint,
+        em: bravura::EM,
+        address: None,
+    }
+}
+
+fn tab_clef(left: f64) -> DrawItem {
+    DrawItem::Glyph {
         origin: Point {
             x: left + CLEF_LEFT_PAD - CLEF_INK_CENTER,
             y: (TOP + BOTTOM) / 2.0,
         },
-        codepoint: CLEF_CODEPOINT,
-        em: CLEF_EM,
+        codepoint: bravura::TAB_CLEF.codepoint,
+        em: bravura::EM,
         address: None,
-    });
-    items.extend(numbers);
-    items.extend(frets);
-    items
+    }
 }
 
 fn beats(bar: &Bar) -> &[Beat] {
@@ -196,7 +320,13 @@ fn address(bar: usize, beat: usize, string: Option<u8>) -> Address {
 mod tests {
     use super::*;
     use crate::beat_spacing::{LEAD, space_bar};
-    use tabslinger_core::{BeatContent, Duration, Fret, Note, TimeSignature, Voice};
+    use crate::notation::prepare_bar;
+    use crate::prefix::bar_prefixes;
+    use tabslinger_core::{
+        BeatContent, Duration, Fraction, Fret, Key, TimeSignature, Tuning, Voice,
+    };
+
+    const KEY: Key = Key::E_MINOR;
 
     fn note(string: u8, fret: Fret) -> Note {
         Note { string, fret }
@@ -225,11 +355,60 @@ mod tests {
         }
     }
 
-    fn emit_natural(bars: &[Bar], left: f64) -> (Vec<DrawItem>, f64) {
-        let spacings: Vec<BarSpacing> = bars.iter().map(space_bar).collect();
-        let width = CLEF_RESERVE + spacings.iter().map(BarSpacing::natural).sum::<f64>();
-        let items = emit_system(bars, &spacings, 0..bars.len(), left, width, 1.0);
-        (items, width)
+    fn meter(numerator: u8, denominator: u8) -> TimeSignature {
+        TimeSignature {
+            numerator,
+            denominator,
+        }
+    }
+
+    fn prepare_all(bars: &[Bar]) -> Vec<PreparedBar> {
+        bars.iter()
+            .map(|bar| prepare_bar(bar, Tuning::STANDARD, KEY))
+            .collect()
+    }
+
+    fn spacing_for(bars: &[Bar], prepared: &[PreparedBar]) -> Vec<BarSpacing> {
+        let prefixes = bar_prefixes(bars);
+        bars.iter()
+            .zip(&prefixes)
+            .zip(prepared)
+            .map(|((bar, prefix), prepared)| space_bar(bar, *prefix, prepared))
+            .collect()
+    }
+
+    fn natural_width(spacings: &[BarSpacing]) -> f64 {
+        prefix::reserve(KEY) + spacings.iter().map(BarSpacing::natural).sum::<f64>()
+    }
+
+    fn emit(bars: &[Bar], left: f64) -> Vec<DrawItem> {
+        let prepared = prepare_all(bars);
+        let spacings = spacing_for(bars, &prepared);
+        let width = natural_width(&spacings);
+        let input = SystemInput {
+            bars,
+            spacings: &spacings,
+            prepared: &prepared,
+            key: KEY,
+        };
+        emit_system(&input, 0..bars.len(), left, width, 1.0)
+    }
+
+    fn emit_range(bars: &[Bar], range: Range<usize>, left: f64) -> Vec<DrawItem> {
+        let prepared = prepare_all(bars);
+        let spacings = spacing_for(bars, &prepared);
+        let width = prefix::reserve(KEY)
+            + spacings[range.clone()]
+                .iter()
+                .map(BarSpacing::natural)
+                .sum::<f64>();
+        let input = SystemInput {
+            bars,
+            spacings: &spacings,
+            prepared: &prepared,
+            key: KEY,
+        };
+        emit_system(&input, range, left, width, 1.0)
     }
 
     fn string_y(string: u8) -> f64 {
@@ -246,20 +425,92 @@ mod tests {
         }
     }
 
+    fn from(item: &DrawItem) -> Point {
+        match item {
+            DrawItem::Line { from, .. } => *from,
+            _ => panic!("expected a line"),
+        }
+    }
+
+    fn barline_items(items: &[DrawItem]) -> Vec<&DrawItem> {
+        items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item,
+                    DrawItem::Line {
+                        role: LineRole::Barline,
+                        ..
+                    }
+                )
+            })
+            .collect()
+    }
+
+    fn closing_xs(items: &[DrawItem]) -> Vec<f64> {
+        barline_items(items)
+            .into_iter()
+            .map(from)
+            .filter(|point| point.y == T)
+            .map(|point| point.x)
+            .skip(1)
+            .collect()
+    }
+
+    fn is_meter_digit(item: &DrawItem) -> bool {
+        matches!(
+            item,
+            DrawItem::Glyph { codepoint, .. } if ('\u{E080}'..='\u{E089}').contains(codepoint)
+        )
+    }
+
+    fn meter_digits(items: &[DrawItem]) -> Vec<(f64, f64)> {
+        items
+            .iter()
+            .filter(|item| is_meter_digit(item))
+            .map(|item| match item {
+                DrawItem::Glyph { origin, .. } => (origin.x, origin.y),
+                _ => unreachable!(),
+            })
+            .collect()
+    }
+
     #[test]
-    fn strings_and_barlines_come_first() {
+    fn staff_strings_and_barlines_come_first() {
         let bars = vec![
             bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
             bar(vec![beat(1, chord(&[(2, Fret::Number(3))]))]),
         ];
         let left = 4.0;
-        let (items, width) = emit_natural(&bars, left);
+        let items = emit(&bars, left);
 
         let lines: Vec<&DrawItem> = items
             .iter()
             .take_while(|item| matches!(item, DrawItem::Line { .. }))
             .collect();
-        assert_eq!(lines.len(), 6 + 1 + 2);
+        assert_eq!(lines.len(), 5 + 6 + 1 + 2 * 2);
+
+        for line in 0..5u8 {
+            let DrawItem::Line {
+                from,
+                to,
+                role,
+                thickness,
+                address,
+            } = lines[usize::from(line)]
+            else {
+                panic!("expected a staff line");
+            };
+            assert_eq!(*role, LineRole::Staff);
+            assert_eq!(*thickness, bravura::STAFF_LINE_THICKNESS);
+            assert_eq!(from.x, left);
+            assert_eq!(from.y, T + f64::from(line));
+            assert_eq!(to.x, left + 33.35);
+            assert_eq!(to.y, T + f64::from(line));
+            assert_eq!(*address, None);
+        }
+        assert_eq!(T, 5.75);
+        assert_eq!(STAFF_BOTTOM, 9.75);
 
         for string in 1..=6u8 {
             let DrawItem::Line {
@@ -268,27 +519,29 @@ mod tests {
                 role,
                 thickness,
                 address,
-            } = lines[(string - 1) as usize]
+            } = lines[5 + usize::from(string - 1)]
             else {
-                panic!("expected string line");
+                panic!("expected a string line");
             };
             assert_eq!(*role, LineRole::String);
             let y = string_y(string);
             assert_eq!(from.x, left);
             assert_eq!(from.y, y);
-            assert_eq!(to.x, left + width);
+            assert_eq!(to.x, left + 33.35);
             assert_eq!(to.y, y);
-            assert_eq!(*thickness, STAFF_THICKNESS);
+            assert_eq!(*thickness, STRING_THICKNESS);
             assert_eq!(*address, None);
         }
         assert_eq!(string_y(1), TOP);
         assert_eq!(string_y(6), BOTTOM);
+        assert_eq!(TOP, 17.25);
+        assert_eq!(BOTTOM, 24.125);
 
-        let opening = lines[6];
+        let opening = lines[11];
         assert_eq!(
             opening,
             &DrawItem::Line {
-                from: Point { x: left, y: TOP },
+                from: Point { x: left, y: T },
                 to: Point { x: left, y: BOTTOM },
                 role: LineRole::Barline,
                 thickness: BAR_THICKNESS,
@@ -296,40 +549,54 @@ mod tests {
             }
         );
 
-        let closing: Vec<f64> = lines[7..]
-            .iter()
-            .map(|item| match item {
-                DrawItem::Line {
-                    from,
-                    role: LineRole::Barline,
-                    address,
-                    ..
-                } => {
-                    assert_eq!(from.y, TOP);
-                    let to = match item {
-                        DrawItem::Line { to, .. } => to,
-                        _ => unreachable!(),
-                    };
-                    assert_eq!(to.y, BOTTOM);
-                    assert!(address.is_some());
-                    from.x
-                }
-                _ => panic!("expected closing barline"),
-            })
-            .collect();
-        let first_natural = CLEF_RESERVE + LEAD + 8.8;
-        assert!((closing[0] - (left + first_natural)).abs() < 1e-9);
-        assert_eq!(closing[1], left + width);
+        let closing = &lines[12..];
+        assert_eq!(closing.len(), 4);
+        // Each closing barline has a staff segment above its tab segment.
+        for pair in closing.chunks(2) {
+            let DrawItem::Line {
+                from: staff_from,
+                to: staff_to,
+                role: staff_role,
+                thickness: staff_thickness,
+                address: staff_address,
+            } = pair[0]
+            else {
+                panic!("expected a staff barline");
+            };
+            let DrawItem::Line {
+                from: tab_from,
+                to: tab_to,
+                role: tab_role,
+                thickness: tab_thickness,
+                address: tab_address,
+            } = pair[1]
+            else {
+                panic!("expected a tab barline");
+            };
+            assert_eq!(*staff_role, LineRole::Barline);
+            assert_eq!(*tab_role, LineRole::Barline);
+            assert_eq!(*staff_thickness, BAR_THICKNESS);
+            assert_eq!(*tab_thickness, BAR_THICKNESS);
+            assert_eq!(staff_from.y, T);
+            assert_eq!(staff_to.y, STAFF_BOTTOM);
+            assert_eq!(tab_from.y, TOP);
+            assert_eq!(tab_to.y, BOTTOM);
+            assert_eq!(staff_from.x, tab_from.x);
+            assert_eq!(staff_address, tab_address);
+        }
+        let first_natural = prefix::reserve(KEY) + 2.75 + LEAD + 8.8;
+        assert!((from(closing[0]).x - (left + first_natural)).abs() < 1e-9);
+        assert_eq!(from(closing[2]).x, left + 33.35);
         assert_eq!(
-            lines[8],
-            &DrawItem::Line {
+            *closing[2],
+            DrawItem::Line {
                 from: Point {
-                    x: left + width,
-                    y: TOP
+                    x: left + 33.35,
+                    y: T
                 },
                 to: Point {
-                    x: left + width,
-                    y: BOTTOM
+                    x: left + 33.35,
+                    y: STAFF_BOTTOM
                 },
                 role: LineRole::Barline,
                 thickness: BAR_THICKNESS,
@@ -339,23 +606,45 @@ mod tests {
     }
 
     #[test]
-    fn one_clef_glyph_at_staff_centre() {
-        let bars = vec![
-            bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
-            bar(vec![beat(1, chord(&[(2, Fret::Number(3))]))]),
-        ];
+    fn clefs_key_and_meter_are_the_notation_prefix() {
+        let bars = vec![bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))])];
         let left = 4.0;
-        let (items, _) = emit_natural(&bars, left);
+        let items = emit(&bars, left);
         let glyphs: Vec<&DrawItem> = items
             .iter()
             .filter(|item| matches!(item, DrawItem::Glyph { .. }))
             .collect();
-        assert_eq!(glyphs.len(), 1);
+        assert_eq!(glyphs.len(), 6);
+
         assert_eq!(
             glyphs[0],
             &DrawItem::Glyph {
                 origin: Point {
-                    x: left + CLEF_LEFT_PAD - CLEF_INK_CENTER,
+                    x: left + 1.125,
+                    y: T + 3.0,
+                },
+                codepoint: '\u{E052}',
+                em: 4.0,
+                address: None,
+            }
+        );
+        assert_eq!(
+            glyphs[1],
+            &DrawItem::Glyph {
+                origin: Point {
+                    x: left + 4.75,
+                    y: T
+                },
+                codepoint: '\u{E262}',
+                em: 4.0,
+                address: None,
+            }
+        );
+        assert_eq!(
+            glyphs[2],
+            &DrawItem::Glyph {
+                origin: Point {
+                    x: left + 2.5 - 0.810,
                     y: (TOP + BOTTOM) / 2.0,
                 },
                 codepoint: '\u{E06D}',
@@ -363,6 +652,125 @@ mod tests {
                 address: None,
             }
         );
+        for (index, y) in [(3, T + 1.0), (4, T + 3.0)] {
+            assert_eq!(
+                glyphs[index],
+                &DrawItem::Glyph {
+                    origin: Point {
+                        x: left + prefix::reserve(KEY) - 1.25,
+                        y,
+                    },
+                    codepoint: '\u{E084}',
+                    em: 4.0,
+                    address: Some(addr(0, 0, None)),
+                }
+            );
+        }
+        // Beat glyphs follow the meter; this bar holds one whole note.
+        match glyphs[5] {
+            DrawItem::Glyph {
+                codepoint, address, ..
+            } => {
+                assert_eq!(*codepoint, '\u{E0A2}');
+                assert_eq!(*address, Some(addr(0, 0, Some(1))));
+            }
+            _ => panic!("expected a notehead"),
+        }
+    }
+
+    #[test]
+    fn a_meter_is_printed_at_its_change_and_at_the_start_of_a_system() {
+        let bars = vec![
+            bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
+            bar(vec![beat(1, chord(&[(1, Fret::Number(0))]))]),
+            Bar {
+                meter: meter(3, 4),
+                ..bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))])
+            },
+            Bar {
+                meter: meter(3, 4),
+                ..bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))])
+            },
+            Bar {
+                meter: meter(2, 4),
+                ..bar(vec![beat(2, chord(&[(1, Fret::Number(0))]))])
+            },
+        ];
+        let left = 4.0;
+        let items = emit(&bars, left);
+        let closing = closing_xs(&items);
+        assert_eq!(closing.len(), 5);
+        // The third bar's 3/4 starts half a space after the second barline.
+        let change_x = closing[1] + 0.5;
+        let last_x = closing[3] + 0.5;
+        let prefix_x = left + prefix::reserve(KEY) - 1.25;
+        // A shorter run is inset so both runs share the wider box: 3 in 3/4 and 2 in 2/4.
+        let expected = [
+            (prefix_x, T + 1.0),
+            (prefix_x, T + 3.0),
+            (change_x + 0.098, T + 1.0),
+            (change_x, T + 3.0),
+            (last_x + 0.048, T + 1.0),
+            (last_x, T + 3.0),
+        ];
+        let digits = meter_digits(&items);
+        assert_eq!(digits.len(), expected.len());
+        for (actual, expected) in digits.into_iter().zip(expected) {
+            assert!((actual.0 - expected.0).abs() < 1e-9, "{actual:?}");
+            assert!((actual.1 - expected.1).abs() < 1e-9, "{actual:?}");
+        }
+
+        // A system that starts with the meter change prints it at the left prefix.
+        let wrapped = emit_range(&bars, 2..5, left);
+        let wrapped_closing = closing_xs(&wrapped);
+        assert_eq!(wrapped_closing.len(), 3);
+        let wrapped_last = wrapped_closing[1] + 0.5;
+        let digits = meter_digits(&wrapped);
+        let expected = [
+            (prefix_x + 0.098, T + 1.0),
+            (prefix_x, T + 3.0),
+            (wrapped_last + 0.048, T + 1.0),
+            (wrapped_last, T + 3.0),
+        ];
+        assert_eq!(digits.len(), expected.len());
+        for (actual, expected) in digits.into_iter().zip(expected) {
+            assert!((actual.0 - expected.0).abs() < 1e-9, "{actual:?}");
+            assert!((actual.1 - expected.1).abs() < 1e-9, "{actual:?}");
+        }
+    }
+
+    #[test]
+    fn twelve_eight_centres_the_shorter_denominator_run() {
+        let bars = vec![Bar {
+            meter: meter(12, 8),
+            ..bar(vec![beat(4, chord(&[(1, Fret::Number(0))]))])
+        }];
+        let left = 4.0;
+        let items = emit(&bars, left);
+        let box_x = left + prefix::reserve(KEY) - 1.25;
+        assert!((prefix::meter_prefix(meter(12, 8)) - 3.99).abs() < 1e-9);
+        let digits: Vec<(f64, f64, char)> = items
+            .iter()
+            .filter_map(|item| match item {
+                DrawItem::Glyph {
+                    origin, codepoint, ..
+                } if ('\u{E080}'..='\u{E089}').contains(codepoint) => {
+                    Some((origin.x, origin.y, *codepoint))
+                }
+                _ => None,
+            })
+            .collect();
+        let expected = [
+            (box_x, T + 1.0, '\u{E081}'),
+            (box_x + 1.336, T + 1.0, '\u{E082}'),
+            (box_x + 0.688, T + 3.0, '\u{E088}'),
+        ];
+        assert_eq!(digits.len(), expected.len());
+        for (actual, expected) in digits.iter().zip(expected) {
+            assert!((actual.0 - expected.0).abs() < 1e-9);
+            assert!((actual.1 - expected.1).abs() < 1e-9);
+            assert_eq!(actual.2, expected.2);
+        }
     }
 
     #[test]
@@ -373,8 +781,8 @@ mod tests {
             beat(2, BeatContent::Rest),
         ])];
         let left = 4.0;
-        let (items, _) = emit_natural(&bars, left);
-        let x = left + CLEF_RESERVE + LEAD;
+        let items = emit(&bars, left);
+        let x = left + prefix::reserve(KEY) + prefix::meter_prefix(TimeSignature::COMMON) + LEAD;
 
         let rects: Vec<(usize, &DrawItem)> = items
             .iter()
@@ -490,30 +898,19 @@ mod tests {
             bar(vec![beat(1, BeatContent::Rest)]),
             Bar {
                 meter: TimeSignature::COMMON,
-                voices: vec![Voice { beats: Vec::new() }],
+                voices: Vec::new(),
             },
         ];
         let left = 4.0;
-        let (items, width) = emit_natural(&bars, left);
+        let items = emit(&bars, left);
 
-        let barlines: Vec<&DrawItem> = items
-            .iter()
-            .filter(|item| {
-                matches!(
-                    item,
-                    DrawItem::Line {
-                        role: LineRole::Barline,
-                        ..
-                    }
-                )
-            })
-            .collect();
-        // Opening plus one closing barline per bar.
-        assert_eq!(barlines.len(), 4);
+        let barlines = barline_items(&items);
+        // Opening plus two closing segments per bar.
+        assert_eq!(barlines.len(), 7);
         assert_eq!(
             *barlines[0],
             DrawItem::Line {
-                from: Point { x: left, y: TOP },
+                from: Point { x: left, y: T },
                 to: Point { x: left, y: BOTTOM },
                 role: LineRole::Barline,
                 thickness: BAR_THICKNESS,
@@ -522,22 +919,18 @@ mod tests {
         );
         // First bar's last beat is beat 2 (the rest); second bar's last beat is 0.
         match barlines[1] {
-            DrawItem::Line { address, .. } => {
-                assert_eq!(*address, Some(addr(0, 2, None)))
-            }
+            DrawItem::Line { address, .. } => assert_eq!(*address, Some(addr(0, 2, None))),
             _ => panic!(),
         }
-        match barlines[2] {
-            DrawItem::Line { address, .. } => {
-                assert_eq!(*address, Some(addr(1, 0, None)))
-            }
+        match barlines[3] {
+            DrawItem::Line { address, .. } => assert_eq!(*address, Some(addr(1, 0, None))),
             _ => panic!(),
         }
         // Empty bar has no beat, so no address.
-        match barlines[3] {
+        match barlines[5] {
             DrawItem::Line { from, address, .. } => {
                 assert_eq!(*address, None);
-                assert_eq!(from.x, left + width);
+                assert!(from.x > left);
             }
             _ => panic!(),
         }
@@ -565,7 +958,7 @@ mod tests {
             DrawItem::Text {
                 at: Point {
                     x: left + BAR_OFFSET,
-                    y: NUMBER_Y
+                    y: BAR_NUMBER_Y
                 },
                 role: TextRole::BarNumber,
                 value: "1".to_string(),
@@ -573,6 +966,7 @@ mod tests {
                 address: Some(addr(0, 0, None)),
             }
         );
+        assert_eq!(BAR_NUMBER_Y, 1.5);
         for (index, number) in numbers.iter().enumerate() {
             let DrawItem::Text {
                 value,
@@ -628,5 +1022,213 @@ mod tests {
             mask_addresses,
             vec![Some(addr(0, 0, Some(1))), Some(addr(0, 1, Some(2))),]
         );
+    }
+
+    #[test]
+    fn notation_layers_paint_in_order_with_whole_beat_and_string_addresses() {
+        let dotted_rest = Beat {
+            duration: Duration {
+                base: Fraction::new(1, 4),
+                dots: 1,
+            },
+            content: BeatContent::Rest,
+        };
+        let dotted_low = Beat {
+            duration: Duration {
+                base: Fraction::new(1, 4),
+                dots: 1,
+            },
+            content: BeatContent::Notes {
+                first: note(6, Fret::Number(0)),
+                others: Vec::new(),
+            },
+        };
+        let sharp = beat(4, chord(&[(3, Fret::Number(8))]));
+        let bars = vec![bar(vec![dotted_rest, dotted_low, sharp])];
+        let items = emit(&bars, 4.0);
+
+        let first_rect = items
+            .iter()
+            .position(|item| matches!(item, DrawItem::Rect { .. }))
+            .unwrap();
+        let first_clef = items
+            .iter()
+            .position(|item| matches!(item, DrawItem::Glyph { address: None, .. }))
+            .unwrap();
+        assert!(first_rect < first_clef);
+
+        let ledgers: Vec<(usize, &DrawItem)> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                matches!(
+                    item,
+                    DrawItem::Line {
+                        role: LineRole::Ledger,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert_eq!(ledgers.len(), 3);
+        for (offset, (index, item)) in ledgers.iter().enumerate() {
+            let DrawItem::Line { address, from, .. } = item else {
+                panic!("expected a ledger line");
+            };
+            assert!(*index < first_rect);
+            assert_eq!(*address, Some(addr(0, 1, None)));
+            assert!((from.y - (T + 5.0 + offset as f64)).abs() < 1e-9);
+        }
+
+        let glyph_pos = |codepoint: char, expected: Option<Address>| {
+            items
+                .iter()
+                .position(|item| {
+                    matches!(
+                        item,
+                        DrawItem::Glyph {
+                            codepoint: code,
+                            address,
+                            ..
+                        } if *code == codepoint && *address == expected
+                    )
+                })
+                .unwrap_or_else(|| panic!("missing glyph {codepoint:?} at {expected:?}"))
+        };
+        let rest_glyph = glyph_pos('\u{E4E5}', Some(addr(0, 0, None)));
+        let rest_dot = glyph_pos('\u{E1E7}', Some(addr(0, 0, None)));
+        let low_head = glyph_pos('\u{E0A4}', Some(addr(0, 1, Some(6))));
+        let low_dot = glyph_pos('\u{E1E7}', Some(addr(0, 1, Some(6))));
+        let sharp_head = glyph_pos('\u{E0A4}', Some(addr(0, 2, Some(3))));
+        let sharp_sign = glyph_pos('\u{E262}', Some(addr(0, 2, Some(3))));
+        let meter = glyph_pos('\u{E084}', Some(addr(0, 0, None)));
+
+        assert!(meter < rest_glyph);
+        assert!(rest_glyph < rest_dot);
+        assert!(rest_dot < low_head);
+        assert!(low_head < low_dot);
+        assert!(low_dot < sharp_head);
+        assert!(sharp_head < sharp_sign);
+
+        let last_number = items
+            .iter()
+            .rposition(|item| {
+                matches!(
+                    item,
+                    DrawItem::Text {
+                        role: TextRole::BarNumber,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let first_fret = items
+            .iter()
+            .position(|item| {
+                matches!(
+                    item,
+                    DrawItem::Text {
+                        role: TextRole::Fret,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert!(sharp_sign < last_number);
+        assert!(last_number < first_fret);
+    }
+
+    #[test]
+    fn silent_fill_has_no_rest_or_dot_glyphs() {
+        let bars = vec![bar(vec![beat(4, chord(&[(1, Fret::Number(0))]))])];
+        let items = emit(&bars, 4.0);
+        let is_rest = |codepoint: char| ('\u{E4E3}'..='\u{E4EA}').contains(&codepoint);
+        let rests = items
+            .iter()
+            .filter(|item| matches!(item, DrawItem::Glyph { codepoint, .. } if is_rest(*codepoint)))
+            .count();
+        assert_eq!(rests, 0);
+        let dots = items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item,
+                    DrawItem::Glyph {
+                        codepoint: '\u{E1E7}',
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(dots, 0);
+        let heads = items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item,
+                    DrawItem::Glyph {
+                        codepoint: '\u{E0A4}',
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(heads, 1);
+        // The closing barline closes the only real beat, not the silent fill.
+        let closing = barline_items(&items);
+        match closing[1] {
+            DrawItem::Line { address, .. } => assert_eq!(*address, Some(addr(0, 0, None))),
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn beams_and_stems_paint_after_ledgers_and_before_masks() {
+        let low = chord(&[(6, Fret::Number(0))]);
+        let bars = vec![bar(vec![beat(8, low.clone()), beat(8, low)])];
+        let items = emit(&bars, 4.0);
+        let position = |predicate: &dyn Fn(&DrawItem) -> bool| {
+            items
+                .iter()
+                .position(predicate)
+                .unwrap_or_else(|| panic!("missing item"))
+        };
+        let ledger_pos = position(&|item| {
+            matches!(
+                item,
+                DrawItem::Line {
+                    role: LineRole::Ledger,
+                    ..
+                }
+            )
+        });
+        let beam_pos = position(&|item| matches!(item, DrawItem::Beam { .. }));
+        let stem_pos = position(&|item| {
+            matches!(
+                item,
+                DrawItem::Line {
+                    role: LineRole::Stem,
+                    ..
+                }
+            )
+        });
+        let rect_pos = position(&|item| matches!(item, DrawItem::Rect { .. }));
+        let clef_pos = position(&|item| matches!(item, DrawItem::Glyph { address: None, .. }));
+        assert!(ledger_pos < beam_pos);
+        assert!(beam_pos < stem_pos);
+        assert!(stem_pos < rect_pos);
+        assert!(rect_pos < clef_pos);
+        // The beam belongs to the first participating beat and carries a whole-beat address.
+        let beam = items
+            .iter()
+            .find(|item| matches!(item, DrawItem::Beam { .. }))
+            .unwrap();
+        match beam {
+            DrawItem::Beam { address, corners } => {
+                assert_eq!(*address, Some(addr(0, 0, None)));
+                assert!(corners[0].x < corners[1].x);
+            }
+            _ => panic!(),
+        }
     }
 }

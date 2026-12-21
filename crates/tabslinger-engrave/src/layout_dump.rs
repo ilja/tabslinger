@@ -59,6 +59,15 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     fmt_len(*height),
                     fmt_address(*address),
                 ),
+                DrawItem::Beam { corners, address } => format!(
+                    "beam {} {}",
+                    corners
+                        .iter()
+                        .map(|corner| format!("{} {}", fmt_len(corner.x), fmt_len(corner.y)))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    fmt_address(*address),
+                ),
                 DrawItem::Glyph {
                     origin,
                     codepoint,
@@ -128,6 +137,9 @@ fn line_role(role: LineRole) -> &'static str {
     match role {
         LineRole::String => "String",
         LineRole::Barline => "Barline",
+        LineRole::Staff => "Staff",
+        LineRole::Ledger => "Ledger",
+        LineRole::Stem => "Stem",
     }
 }
 
@@ -261,5 +273,63 @@ text Fret 12.000 4.050 1.500 \"x\" 0/0/0/0/6
         let text = dump_layout(&layout);
         assert!(text.contains("system 0 1 10.000 12.000 200.000 true\n"));
         assert!(text.ends_with('\n'));
+    }
+
+    #[test]
+    fn beam_ledger_and_stem_follow_the_dump_grammar() {
+        let layout = ScoreLayout {
+            options: LayoutOptions::default(),
+            height: 26.0,
+            systems: vec![SystemLayout {
+                bars: 0..1,
+                y: 10.0,
+                height: 12.0,
+                width: 100.0,
+                overfull: false,
+                items: vec![
+                    DrawItem::Line {
+                        from: Point { x: 5.0, y: 4.75 },
+                        to: Point { x: 9.0, y: 4.75 },
+                        role: LineRole::Ledger,
+                        thickness: 0.16,
+                        address: Some(address(1, 2, None)),
+                    },
+                    DrawItem::Line {
+                        from: Point { x: 5.0, y: 6.0 },
+                        to: Point { x: 5.0, y: 2.5 },
+                        role: LineRole::Stem,
+                        thickness: 0.12,
+                        address: Some(address(1, 2, None)),
+                    },
+                    DrawItem::Beam {
+                        corners: [
+                            Point { x: 4.94, y: 2.0 },
+                            Point { x: 7.0, y: 2.25 },
+                            Point { x: 7.0, y: 2.75 },
+                            Point { x: 4.94, y: 2.5 },
+                        ],
+                        address: Some(address(1, 2, None)),
+                    },
+                    DrawItem::Beam {
+                        corners: [
+                            Point { x: 6.94, y: 2.75 },
+                            Point { x: 8.0, y: 2.9 },
+                            Point { x: 8.0, y: 3.4 },
+                            Point { x: 6.94, y: 3.25 },
+                        ],
+                        address: Some(address(1, 3, Some(2))),
+                    },
+                ],
+            }],
+        };
+        let expected = "\
+page 142.500 4.000 10.000 1.000 4.000 26.000
+system 0 1 10.000 12.000 100.000 false
+line Ledger 5.000 4.750 9.000 4.750 0.160 0/1/0/2/-
+line Stem 5.000 6.000 5.000 2.500 0.120 0/1/0/2/-
+beam 4.940 2.000 7.000 2.250 7.000 2.750 4.940 2.500 0/1/0/2/-
+beam 6.940 2.750 8.000 2.900 8.000 3.400 6.940 3.250 0/1/0/3/2
+";
+        assert_eq!(dump_layout(&layout), expected);
     }
 }

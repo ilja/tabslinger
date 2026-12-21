@@ -161,9 +161,8 @@ fn key_value(song: &Song) -> String {
         .and_then(|track| track.bars.first())
         .map(|bar| format!("{}/{}", bar.meter.numerator, bar.meter.denominator));
     match meter {
-        Some(meter) if !song.key_label.is_empty() => format!("{} · {meter}", song.key_label),
-        Some(meter) => meter,
-        None => song.key_label.clone(),
+        Some(meter) => format!("{} · {meter}", song.key.label()),
+        None => song.key.label(),
     }
 }
 
@@ -186,7 +185,28 @@ fn tuning_label(tuning: Tuning) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tabslinger_core::{Bar, TimeSignature, Track};
+    use tabslinger_core::{Bar, Key, Mode, TimeSignature, Track};
+
+    fn song(key: Key, bars: Vec<Bar>) -> Song {
+        Song {
+            title: String::new(),
+            subtitle: String::new(),
+            tempo_bpm: 96,
+            key,
+            tracks: vec![Track {
+                name: "Lead".into(),
+                tuning: Tuning::STANDARD,
+                bars,
+            }],
+        }
+    }
+
+    fn bar(meter: TimeSignature) -> Bar {
+        Bar {
+            meter,
+            voices: Vec::new(),
+        }
+    }
 
     #[test]
     fn standard_tuning_lists_high_to_low_named() {
@@ -211,33 +231,25 @@ mod tests {
 
     #[test]
     fn key_value_adds_first_meter_when_present() {
-        let song = Song {
-            title: String::new(),
-            subtitle: String::new(),
-            tempo_bpm: 96,
-            key_label: "E minor".into(),
-            tracks: vec![Track {
-                name: "Lead".into(),
-                tuning: Tuning::STANDARD,
-                bars: vec![Bar {
-                    meter: TimeSignature::COMMON,
-                    voices: Vec::new(),
-                }],
-            }],
-        };
+        let song = song(Key::E_MINOR, vec![bar(TimeSignature::COMMON)]);
         assert_eq!(key_value(&song), "E minor · 4/4");
         assert_eq!(tempo_value(song.tempo_bpm), "96 BPM");
     }
 
     #[test]
     fn key_value_omits_missing_meter() {
-        let song = Song {
-            title: String::new(),
-            subtitle: String::new(),
-            tempo_bpm: 120,
-            key_label: "E minor".into(),
-            tracks: Vec::new(),
-        };
+        let song = song(Key::E_MINOR, Vec::new());
         assert_eq!(key_value(&song), "E minor");
+    }
+
+    #[test]
+    fn flat_key_uses_flat_tonic_name() {
+        let flat = Key::new(-5, Mode::Major).expect("-5 fifths is a valid signature");
+        assert_eq!(
+            key_value(&song(flat, vec![bar(TimeSignature::COMMON)])),
+            "D♭ major · 4/4"
+        );
+        let natural_minor = Key::new(0, Mode::Minor).expect("0 fifths is a valid signature");
+        assert_eq!(key_value(&song(natural_minor, Vec::new())), "A minor");
     }
 }

@@ -2,6 +2,8 @@
 
 use tabslinger_core::{Bar, Beat, Fraction, Fret};
 
+use crate::notation::PreparedBar;
+
 /// Smallest horizontal gap between two neighbouring note centres.
 pub(crate) const MIN_STEP: f64 = 3.25;
 /// Smallest width of one bar, from its leading gap to its closing barline.
@@ -19,24 +21,42 @@ pub(crate) struct Column {
     pub(crate) beat: Option<usize>,
     pub(crate) duration: Fraction,
     pub(crate) mask: f64,
+    /// Ink reaching left of the column centre; zero until notation is drawn.
+    pub(crate) left: f64,
+    /// Ink reaching right of the column centre; zero until notation is drawn.
+    pub(crate) right: f64,
     pub(crate) step: f64,
 }
 
-/// The spaced columns of one bar.
+/// The spaced columns of one bar, after its optional meter prefix.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BarSpacing {
+    /// Width of the printed meter, or zero when it is suppressed.
+    pub(crate) prefix: f64,
     pub(crate) columns: Vec<Column>,
 }
 
 impl BarSpacing {
     /// Width of the bar at an unstretched rhythm step.
     pub(crate) fn natural(&self) -> f64 {
-        LEAD + self.step_sum()
+        self.fixed() + self.step_sum()
     }
 
-    /// Sum of the column steps, without the leading gap.
+    /// Sum of the column steps, without the fixed prefix and leading gap.
     pub(crate) fn step_sum(&self) -> f64 {
         self.columns.iter().map(|column| column.step).sum()
+    }
+
+    /// Width of the meter prefix and the leading gap before the first column.
+    pub(crate) fn fixed(&self) -> f64 {
+        self.prefix + self.lead()
+    }
+
+    /// Gap before the first column, wide enough for its left ink.
+    pub(crate) fn lead(&self) -> f64 {
+        self.columns
+            .first()
+            .map_or(LEAD, |column| LEAD.max(column.left + 0.4))
     }
 }
 
@@ -54,7 +74,7 @@ pub(crate) fn mask_width(fret: Fret) -> f64 {
 }
 
 /// Space one bar's beats, appending the silent fill when the voice ends early.
-pub(crate) fn space_bar(bar: &Bar) -> BarSpacing {
+pub(crate) fn space_bar(bar: &Bar, prefix: f64, prepared: &PreparedBar) -> BarSpacing {
     let beats: &[Beat] = bar
         .voices
         .first()
@@ -70,10 +90,16 @@ pub(crate) fn space_bar(bar: &Bar) -> BarSpacing {
             .notes()
             .map(|note| mask_width(note.fret))
             .fold(0.0_f64, f64::max);
+        let (left, right) = prepared
+            .beats
+            .get(index)
+            .map_or((0.0, 0.0), |prepared| (prepared.left, prepared.right));
         columns.push(Column {
             beat: Some(index),
             duration,
             mask,
+            left,
+            right,
             step: 0.0,
         });
     }
@@ -82,29 +108,46 @@ pub(crate) fn space_bar(bar: &Bar) -> BarSpacing {
             beat: None,
             duration: meter - elapsed,
             mask: 0.0,
+            left: 0.0,
+            right: 0.0,
             step: 0.0,
         });
     }
+    space_columns(&mut columns);
+    BarSpacing { prefix, columns }
+}
+
+/// Give every column its rhythm step, then widen the last one to the minimum bar width.
+fn space_columns(columns: &mut [Column]) {
     for index in 0..columns.len() {
-        let next_mask = columns.get(index + 1).map_or(0.0, |column| column.mask);
-        let mask_floor = (columns[index].mask + next_mask) / 2.0 + 0.6;
-        let floor = mask_floor.max(MIN_STEP);
+        let next = columns.get(index + 1);
+        let neighbour_mask = next.map_or(0.0, |column| column.mask);
+        let mask_floor = (columns[index].mask + neighbour_mask) / 2.0 + 0.6;
+        let ink_floor = columns[index].right + next.map_or(0.0, |column| column.left) + 0.4;
         let rhythmic = 4.0 + 1.6 * (8.0 * columns[index].duration.as_f64()).log2();
-        columns[index].step = floor.max(rhythmic);
+        columns[index].step = MIN_STEP.max(mask_floor).max(ink_floor).max(rhythmic);
     }
+    let lead = columns
+        .first()
+        .map_or(LEAD, |column| LEAD.max(column.left + 0.4));
     let sum: f64 = columns.iter().map(|column| column.step).sum();
     if let Some(last) = columns.last_mut() {
-        last.step += (MIN_BAR - LEAD - sum).max(0.0);
+        last.step += (MIN_BAR - lead - sum).max(0.0);
     }
-    BarSpacing { columns }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notation::prepare_bar;
     use tabslinger_core::{
-        Bar, Beat, BeatContent, Duration, Fraction, Fret, Note, TimeSignature, Voice,
+        Bar, Beat, BeatContent, Duration, Fraction, Fret, Key, Note, TimeSignature, Tuning, Voice,
     };
+
+    fn space(bar: &Bar, prefix: f64) -> BarSpacing {
+        let prepared = prepare_bar(bar, Tuning::STANDARD, Key::E_MINOR);
+        space_bar(bar, prefix, &prepared)
+    }
 
     fn note(string: u8, fret: u8) -> Note {
         Note {
@@ -148,18 +191,28 @@ mod tests {
         let beats = (0..8)
             .map(|i| beat(8, chord(&[(1 + (i % 6) as u8, 5)])))
             .collect();
-        let spacing = space_bar(&bar(beats));
+        let spacing = space(&bar(beats), 0.0);
         assert_eq!(spacing.columns.len(), 8);
-        for column in &spacing.columns {
+        for (index, column) in spacing.columns.iter().enumerate() {
             assert_close(column.step, 4.0);
+            // The first and sixth strings reach a ledger line here.
+            let extent = if index % 6 == 0 || index % 6 == 5 {
+                0.99
+            } else {
+                0.59
+            };
+            assert_close(column.left, extent);
+            assert_close(column.right, extent);
         }
+        assert_close(spacing.prefix, 0.0);
+        assert_close(spacing.fixed(), 2.5);
         assert_close(spacing.natural(), 2.5 + 32.0);
     }
 
     #[test]
     fn quarter_step_is_5_6() {
         let beats = vec![beat(4, chord(&[(1, 5)])); 4];
-        let spacing = space_bar(&bar(beats));
+        let spacing = space(&bar(beats), 0.0);
         assert_eq!(spacing.columns.len(), 4);
         for column in &spacing.columns {
             assert_close(column.step, 5.6);
@@ -170,7 +223,7 @@ mod tests {
     #[test]
     fn half_step_is_7_2() {
         let beats = vec![beat(2, chord(&[(1, 5)])); 2];
-        let spacing = space_bar(&bar(beats));
+        let spacing = space(&bar(beats), 0.0);
         assert_eq!(spacing.columns.len(), 2);
         for column in &spacing.columns {
             assert_close(column.step, 7.2);
@@ -181,37 +234,56 @@ mod tests {
     #[test]
     fn floor_keeps_room_for_masks_and_min_step() {
         // One-digit masks leave triplet eighths on the minimum step.
-        let small = space_bar(&bar(vec![
-            beat(12, chord(&[(1, 5)])),
-            beat(12, chord(&[(1, 5)])),
-            beat(12, chord(&[(1, 5)])),
-        ]));
+        let small = space(
+            &bar(vec![
+                beat(12, chord(&[(1, 5)])),
+                beat(12, chord(&[(1, 5)])),
+                beat(12, chord(&[(1, 5)])),
+            ]),
+            0.0,
+        );
         for column in &small.columns[..3] {
             assert_close(column.step, 3.25);
         }
 
         // A wide token raises the floor for the step after it.
-        let wide = space_bar(&bar(vec![
+        let wide_bar = bar(vec![
             beat(12, chord(&[(1, 100)])),
             beat(12, chord(&[(1, 100)])),
-        ]));
+        ]);
+        let high_open = Tuning { open_midi: [27; 6] };
+        let prepared = prepare_bar(&wide_bar, high_open, Key::E_MINOR);
+        let wide = space_bar(&wide_bar, 0.0, &prepared);
         assert_close(wide.columns[0].step, (3.5 + 3.5) / 2.0 + 0.6);
     }
 
     #[test]
+    fn a_meter_prefix_widens_the_bar_without_changing_its_steps() {
+        let spacing = space(&bar(vec![beat(4, chord(&[(1, 5)])); 4]), 2.75);
+        assert_close(spacing.prefix, 2.75);
+        assert_close(spacing.lead(), 2.5);
+        assert_close(spacing.fixed(), 5.25);
+        assert_close(spacing.step_sum(), 4.0 * 5.6);
+        assert_close(spacing.natural(), 5.25 + 4.0 * 5.6);
+    }
+
+    #[test]
     fn silent_fill_closes_an_underfilled_bar() {
-        let spacing = space_bar(&bar(vec![
-            beat(4, chord(&[(1, 5)])),
-            beat(4, chord(&[(1, 5)])),
-            beat(4, chord(&[(1, 5)])),
-        ]));
+        let spacing = space(
+            &bar(vec![
+                beat(4, chord(&[(1, 5)])),
+                beat(4, chord(&[(1, 5)])),
+                beat(4, chord(&[(1, 5)])),
+            ]),
+            0.0,
+        );
         assert_eq!(spacing.columns.len(), 4);
         let fill = &spacing.columns[3];
         assert_eq!(fill.beat, None);
         assert_eq!(fill.duration, Fraction::new(1, 4));
         assert_eq!(fill.mask, 0.0);
 
-        let empty = space_bar(&bar(Vec::new()));
+        let empty = space(&bar(Vec::new()), 0.0);
         assert_eq!(empty.columns.len(), 1);
         assert_eq!(empty.columns[0].beat, None);
         assert_eq!(empty.columns[0].duration, Fraction::new(1, 1));
@@ -224,11 +296,14 @@ mod tests {
             duration: Duration::plain(4),
             content: BeatContent::Rest,
         };
-        let spacing = space_bar(&bar(vec![
-            rest,
-            beat(4, chord(&[(1, 5)])),
-            beat(2, chord(&[(1, 5)])),
-        ]));
+        let spacing = space(
+            &bar(vec![
+                rest,
+                beat(4, chord(&[(1, 5)])),
+                beat(2, chord(&[(1, 5)])),
+            ]),
+            0.0,
+        );
         assert_eq!(spacing.columns.len(), 3);
         assert_eq!(spacing.columns[0].beat, Some(0));
         assert_eq!(spacing.columns[0].mask, 0.0);
@@ -240,8 +315,47 @@ mod tests {
     }
 
     #[test]
+    fn notation_extents_widen_the_lead_and_the_step_before_next_ink() {
+        use crate::notation::{PreparedBar, PreparedBeat};
+        let bar = bar(vec![beat(4, chord(&[(1, 5)])), beat(4, chord(&[(1, 5)]))]);
+        let prepared = PreparedBar {
+            beats: vec![
+                PreparedBeat {
+                    rest: None,
+                    heads: Vec::new(),
+                    ledgers: Vec::new(),
+                    left: 4.0,
+                    right: 3.0,
+                    beam_count: 0,
+                    stem: None,
+                    flag: None,
+                    stem_anchor: None,
+                },
+                PreparedBeat {
+                    rest: None,
+                    heads: Vec::new(),
+                    ledgers: Vec::new(),
+                    left: 3.0,
+                    right: 0.0,
+                    beam_count: 0,
+                    stem: None,
+                    flag: None,
+                    stem_anchor: None,
+                },
+            ],
+            beam_groups: Vec::new(),
+        };
+        let spacing = space_bar(&bar, 0.0, &prepared);
+        // The first beat's left ink widens the lead past its floor of 2.5.
+        assert_close(spacing.lead(), 4.4);
+        // Right ink of the first beat plus left ink of the second, plus .4, exceeds 5.6.
+        assert_close(spacing.columns[0].step, 6.4);
+        assert_close(spacing.columns[1].step, 5.6);
+    }
+
+    #[test]
     fn over_time_keeps_every_beat() {
-        let spacing = space_bar(&bar(vec![beat(4, chord(&[(1, 5)])); 5]));
+        let spacing = space(&bar(vec![beat(4, chord(&[(1, 5)])); 5]), 0.0);
         assert_eq!(spacing.columns.len(), 5);
         for (index, column) in spacing.columns.iter().enumerate() {
             assert_eq!(column.beat, Some(index));

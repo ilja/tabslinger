@@ -18,11 +18,15 @@ pub enum TextRole {
     BarNumber,
 }
 
-/// What a line is. Its end points lie on its centre line.
+/// What a line is. Its end points lie on its centre line. Staff, string and ledger lines are
+/// horizontal; barlines and stems are vertical.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LineRole {
     String,
     Barline,
+    Staff,
+    Ledger,
+    Stem,
 }
 
 /// One paint operation. Items paint in list order, so a later item covers an earlier one.
@@ -55,6 +59,11 @@ pub enum DrawItem {
         at: Point,
         width: f64,
         height: f64,
+        address: Option<Address>,
+    },
+    /// A filled beam: upper left, upper right, lower right, lower left corner.
+    Beam {
+        corners: [Point; 4],
         address: Option<Address>,
     },
 }

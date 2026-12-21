@@ -12,7 +12,7 @@ const SCROLL_GUTTER: f32 = 44.0;
 /// Largest logical points per staff space.
 const MAX_POINTS_PER_SPACE: f32 = 8.0;
 /// Estimated system row height in staff spaces before a row mounts.
-const ESTIMATED_ROW_SP: f32 = 17.0;
+const ESTIMATED_ROW_SP: f32 = 26.75;
 const MIN_VIEWPORT_WIDTH: f32 = 1.0;
 
 /// One document ready for lazy row construction.

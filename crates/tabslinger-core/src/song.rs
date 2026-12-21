@@ -1,6 +1,6 @@
 //! The song model: song > track > bar > voice > beat > note.
 
-use crate::{Duration, TimeSignature, Tuning};
+use crate::{Duration, Key, TimeSignature, Tuning};
 
 /// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,12 +63,12 @@ pub struct Track {
     pub bars: Vec<Bar>,
 }
 
-/// A whole song. The key is a label for the header until notation needs a key signature.
+/// A whole song. One key signature applies to every track.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Song {
     pub title: String,
     pub subtitle: String,
     pub tempo_bpm: u16,
-    pub key_label: String,
+    pub key: Key,
     pub tracks: Vec<Track>,
 }

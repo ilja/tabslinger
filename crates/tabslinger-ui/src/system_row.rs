@@ -35,8 +35,8 @@ pub(crate) fn system_row(
                 ..
             } => {
                 let color = match role {
-                    LineRole::String => kit.c.text_muted,
-                    LineRole::Barline => kit.c.black,
+                    LineRole::String | LineRole::Staff | LineRole::Ledger => kit.c.text_muted,
+                    LineRole::Barline | LineRole::Stem => kit.c.black,
                 };
                 let rect = line_box(*from, *to, *thickness, points_per_space, scale);
                 shape = shape.rect(rect, color);
@@ -46,6 +46,9 @@ pub(crate) fn system_row(
             } => {
                 let rect = rect_box(*at, *width, *height, points_per_space);
                 shape = shape.rect(rect, kit.c.white);
+            }
+            DrawItem::Beam { corners, .. } => {
+                shape = shape.fill(beam_points(*corners, points_per_space), kit.c.black);
             }
             DrawItem::Glyph { .. } | DrawItem::Text { .. } => {}
         }
@@ -98,7 +101,7 @@ pub(crate) fn system_row(
                 };
                 row = row.child(leaf);
             }
-            DrawItem::Line { .. } | DrawItem::Rect { .. } => {}
+            DrawItem::Line { .. } | DrawItem::Rect { .. } | DrawItem::Beam { .. } => {}
         }
     }
     row
@@ -134,6 +137,16 @@ pub(crate) fn line_box(
     }
 }
 
+/// Polygon for a beam, in logical points, in its clockwise corner order.
+pub(crate) fn beam_points(corners: [Point; 4], points_per_space: f32) -> [[f32; 2]; 4] {
+    corners.map(|corner| {
+        [
+            corner.x as f32 * points_per_space,
+            corner.y as f32 * points_per_space,
+        ]
+    })
+}
+
 /// Box for a paper mask, in logical points, from its top-left corner.
 pub(crate) fn rect_box(at: Point, width: f64, height: f64, points_per_space: f32) -> [f32; 4] {
     [
@@ -150,6 +163,13 @@ mod tests {
 
     fn close(a: [f32; 4], b: [f32; 4]) -> bool {
         a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+    }
+
+    fn close2(a: [[f32; 2]; 4], b: [[f32; 2]; 4]) -> bool {
+        a.iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .all(|(a, b)| (a - b).abs() < 1e-4)
     }
 
     #[test]
@@ -178,6 +198,30 @@ mod tests {
         // 0.125 sp at 8 pt/sp at 1x is 1 device pixel.
         let box_1x = line_box(from, to, 0.125, 8.0, 1.0);
         assert!((box_1x[3] - 1.0).abs() < 1e-6, "{box_1x:?}");
+    }
+
+    #[test]
+    fn beam_polygon_scales_in_clockwise_corner_order() {
+        let corners = [
+            Point { x: 1.0, y: 2.0 },
+            Point { x: 5.0, y: 2.5 },
+            Point { x: 5.0, y: 3.0 },
+            Point { x: 1.0, y: 2.5 },
+        ];
+        // A sloped beam at a fractional 7.5 logical points per staff space.
+        let points = beam_points(corners, 7.5);
+        assert!(
+            close2(
+                points,
+                [[7.5, 15.0], [37.5, 18.75], [37.5, 22.5], [7.5, 18.75]]
+            ),
+            "{points:?}"
+        );
+        // Upper and lower edges keep their order and their non-zero slope.
+        assert!(points[0][1] < points[3][1]);
+        assert!(points[1][1] < points[2][1]);
+        assert!(points[0][0] < points[1][0]);
+        assert!(points[0][1] < points[1][1]);
     }
 
     #[test]
