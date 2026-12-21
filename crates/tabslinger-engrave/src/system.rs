@@ -14,7 +14,7 @@ use crate::fret_text::emit_notes;
 use crate::ink;
 use crate::marks::SectionMark;
 use crate::metrics::T;
-use crate::notation::{PreparedBar, ghost_rest};
+use crate::notation::{PreparedBar, bar_rest, ghost_rest};
 use crate::overlays::shown_voices;
 use crate::prefix;
 use crate::repeats::{self, BarSpan};
@@ -263,6 +263,9 @@ impl Layers {
         // The fret digits stay inside their masks.
         let mut tab = ink::ink_of(self.masks.iter().chain(&self.tab_signs));
         for item in &self.ghosts {
+            if let DrawItem::BarRest { .. } = item {
+                staff.extend(ink::ink_of(std::iter::once(item)));
+            }
             if let DrawItem::GhostRest {
                 staff: over_staff,
                 tab: over_tab,
@@ -300,6 +303,9 @@ impl Layers {
             item.shift(0.0, frame.tab_shift());
         }
         for item in &mut self.ghosts {
+            if let DrawItem::BarRest { .. } = item {
+                item.shift(0.0, staff_shift);
+            }
             if let DrawItem::GhostRest {
                 origin, staff, tab, ..
             } = item
@@ -353,6 +359,7 @@ fn emit_bar<'a>(
         let left = place.cursor - spacing.repeat_start;
         layers.add_repeat(repeats::start_after_prefix(left, first_beat));
     }
+    let inside = place.cursor;
     place.cursor += spacing.lead();
     let mut xs = Vec::with_capacity(spacing.columns.len());
     for column in &spacing.columns {
@@ -369,7 +376,7 @@ fn emit_bar<'a>(
         }
     }
     push_columns(input, bar_index, &xs, columns);
-    push_ghosts(input, bar_index, &xs, layers);
+    push_ghosts(input, bar_index, &xs, (inside + bar_end) / 2.0, layers);
     for voice in &prepared.voices {
         let data = &bar.voices[voice.voice].beats;
         let starts = bar.voices[voice.voice].starts();
@@ -475,11 +482,23 @@ fn push_columns(
     }
 }
 
-fn push_ghosts(input: &SystemInput<'_>, bar_index: usize, xs: &[f64], layers: &mut Layers) {
+/// What stands for the time a voice is missing: a ghost rest, or a whole-bar rest at
+/// `middle` when the voice has no beats.
+fn push_ghosts(
+    input: &SystemInput<'_>,
+    bar_index: usize,
+    xs: &[f64],
+    middle: f64,
+    layers: &mut Layers,
+) {
     let bar = &input.bars[bar_index];
     let meter = input.masters[bar_index].meter;
     let prepared = &input.prepared[bar_index];
     for voice in shown_voices(bar) {
+        if bar.voices[voice].beats.is_empty() {
+            layers.ghosts.push(bar_rest(bar_index, voice, middle));
+            continue;
+        }
         let column = prepared.column_at(bar.voices[voice].length());
         layers.ghosts.extend(ghost_rest(
             bar_index,

@@ -203,13 +203,26 @@ impl PillInk {
         let state = match tone {
             PillTone::Full => kit.c.success,
             PillTone::Short | PillTone::Long => kit.c.warning,
+            PillTone::Empty => {
+                return Self::faded(
+                    tone,
+                    active,
+                    kit.c.bg_base,
+                    kit.c.border_base,
+                    kit.c.text_muted,
+                );
+            }
         };
+        Self::faded(tone, active, state.bg, state.border, state.fg)
+    }
+
+    fn faded(tone: PillTone, active: bool, bg: Color, border: Color, fg: Color) -> Self {
         let fade = |color: Color| if active { color } else { color.alpha(0.6) };
         Self {
             tone,
-            bg: fade(state.bg),
-            border: fade(state.border),
-            fg: fade(state.fg),
+            bg: fade(bg),
+            border: fade(border),
+            fg: fade(fg),
         }
     }
 }
@@ -296,6 +309,19 @@ pub(crate) fn mark_leaves(
                 .warning
                 .fg
                 .alpha(if *voice == active { 0.5 } else { 0.35 }),
+        )),
+        DrawItem::BarRest {
+            origin,
+            codepoint,
+            em,
+            ..
+        } => row.child(music_glyph(
+            *codepoint,
+            origin.x as f32 * p,
+            origin.y as f32 * p,
+            *em as f32 * p,
+            scale,
+            kit.c.text_muted,
         )),
         DrawItem::BarPill {
             at,

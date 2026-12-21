@@ -118,7 +118,7 @@ pub(crate) fn system_row(
                 let pill = PillInk::of(*tone, *voice == active, kit);
                 shape = paint_pill(shape, *at, *width, pill, label, points_per_space);
             }
-            DrawItem::Glyph { .. } | DrawItem::Text { .. } => {}
+            DrawItem::Glyph { .. } | DrawItem::Text { .. } | DrawItem::BarRest { .. } => {}
         }
     }
     if !doc.flash.is_empty()
@@ -234,7 +234,7 @@ pub(crate) fn system_row(
                 };
                 row = row.child(leaf);
             }
-            DrawItem::GhostRest { .. } | DrawItem::BarPill { .. } => {
+            DrawItem::GhostRest { .. } | DrawItem::BarRest { .. } | DrawItem::BarPill { .. } => {
                 row = mark_leaves(row, item, active, kit, points_per_space, scale);
             }
             DrawItem::Line { .. }

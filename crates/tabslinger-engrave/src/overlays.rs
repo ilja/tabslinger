@@ -38,11 +38,10 @@ pub(crate) fn pills(
     voices
         .into_iter()
         .map(|voice| {
+            let whole = || format!("{}/{}", meter.numerator, meter.denominator);
             let (tone, mut label) = match bar.fill(voice, meter) {
-                BarFill::Full => (
-                    PillTone::Full,
-                    format!("{}/{}", meter.numerator, meter.denominator),
-                ),
+                _ if bar.voices[voice].beats.is_empty() => (PillTone::Empty, whole()),
+                BarFill::Full => (PillTone::Full, whole()),
                 BarFill::Short(missing) => (PillTone::Short, format!("\u{2212}{missing}")),
                 BarFill::Long(extra) => (PillTone::Long, format!("+{extra}")),
             };
@@ -53,7 +52,7 @@ pub(crate) fn pills(
             let width = match tone {
                 PillTone::Full => 3.175 + 0.7875 * n,
                 PillTone::Short => 10.275 + 0.7875 * n,
-                PillTone::Long => 2.0 + 0.7875 * n,
+                PillTone::Long | PillTone::Empty => 2.0 + 0.7875 * n,
             };
             let at = Point { x, y: -0.125 };
             x += width + PILL_GAP;
@@ -103,66 +102,39 @@ mod tests {
     }
 
     #[test]
-    fn empty_bar_gets_whole_ghost_and_short_pill() {
+    fn a_bar_without_beats_shows_its_meter_and_a_whole_rest_without_a_ghost() {
         let layout = layout_score(&song_with_bar(bar(Vec::new())), LayoutOptions::default());
         let system = &layout.systems[0];
-        let ghosts: Vec<&DrawItem> = system
+        assert!(
+            !system
+                .items
+                .iter()
+                .any(|item| matches!(item, DrawItem::GhostRest { .. }))
+        );
+        let pills: Vec<(PillTone, &str)> = system
             .items
             .iter()
-            .filter(|item| matches!(item, DrawItem::GhostRest { .. }))
+            .filter_map(|item| match item {
+                DrawItem::BarPill { tone, label, .. } => Some((*tone, label.as_str())),
+                _ => None,
+            })
             .collect();
-        assert_eq!(ghosts.len(), 1);
-        let DrawItem::GhostRest {
-            origin,
-            codepoint,
-            em,
-            staff,
-            tab: Some(tab),
-            bar: ghost_bar,
-            voice: 0,
-        } = ghosts[0]
-        else {
-            panic!("expected a ghost rest");
-        };
-        assert_eq!(*ghost_bar, 0);
-        assert_eq!(*codepoint, '\u{E4E3}');
-        assert_eq!(*em, 4.0);
-        let x = system.columns[0].x;
-        assert_eq!(system.columns[0].beat, 0);
-        assert_close(staff.at.x, x - 1.25);
-        assert_close(staff.at.y, 5.25);
-        assert_close(staff.width, 2.5);
-        assert_close(staff.height, 5.0);
-        assert_close(tab.at.x, x - 1.0);
-        assert_close(tab.at.y, 16.625);
-        assert_close(tab.width, 2.0);
-        assert_close(tab.height, 8.125);
-        assert_close(origin.x, x - 0.564);
-        assert_close(origin.y, 5.75 + 1.0);
-
-        let pills: Vec<&DrawItem> = system
+        assert_eq!(pills, [(PillTone::Empty, "4/4")]);
+        let rest = system
             .items
             .iter()
-            .filter(|item| matches!(item, DrawItem::BarPill { .. }))
-            .collect();
-        assert_eq!(pills.len(), 1);
-        let DrawItem::BarPill {
-            at,
-            width,
-            tone,
-            label,
-            bar: pill_bar,
-            voice: 0,
-        } = pills[0]
-        else {
-            panic!("expected a bar pill");
-        };
-        assert_eq!(*pill_bar, 0);
-        assert_eq!(*tone, PillTone::Short);
-        assert_eq!(label, "\u{2212}1");
-        assert_close(*width, 10.275 + 0.7875 * 2.0);
-        assert_close(at.x, 6.375);
-        assert_close(at.y, -0.125);
+            .find_map(|item| match item {
+                DrawItem::BarRest {
+                    origin,
+                    codepoint: '\u{E4E3}',
+                    ..
+                } => Some(*origin),
+                _ => None,
+            })
+            .expect("a whole-bar rest");
+        // It hangs from the second line, past the column the cursor takes.
+        assert_close(rest.y, 6.75);
+        assert!(rest.x >= system.columns[0].x - 0.564 - 1e-9);
     }
 
     #[test]

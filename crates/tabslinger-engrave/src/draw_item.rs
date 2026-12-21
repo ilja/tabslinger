@@ -24,6 +24,8 @@ pub enum PillTone {
     Full,
     Short,
     Long,
+    /// The first voice has no beats yet: only the meter shows.
+    Empty,
 }
 
 /// What a piece of text is. A fret, a section letter and a label are anchored at the centre
@@ -132,6 +134,15 @@ pub enum DrawItem {
         bar: usize,
         voice: usize,
     },
+    /// The whole-bar rest of a bar without beats, drawn faintly. `bar` and `voice` are
+    /// zero-based.
+    BarRest {
+        origin: Point,
+        codepoint: char,
+        em: f64,
+        bar: usize,
+        voice: usize,
+    },
     /// The outlined box around a section letter; `at` is its top left corner.
     SectionBox {
         at: Point,
@@ -162,7 +173,9 @@ impl DrawItem {
             | DrawItem::Beam { address, .. }
             | DrawItem::Polygon { address, .. }
             | DrawItem::Stroke { address, .. } => address.map(|address| address.voice),
-            DrawItem::GhostRest { voice, .. } | DrawItem::BarPill { voice, .. } => Some(*voice),
+            DrawItem::GhostRest { voice, .. }
+            | DrawItem::BarRest { voice, .. }
+            | DrawItem::BarPill { voice, .. } => Some(*voice),
             DrawItem::SectionBox { .. } => None,
         }
     }
@@ -181,8 +194,10 @@ impl DrawItem {
                     address.track = track;
                 }
             }
-            DrawItem::GhostRest { .. } | DrawItem::SectionBox { .. } | DrawItem::BarPill { .. } => {
-            }
+            DrawItem::GhostRest { .. }
+            | DrawItem::BarRest { .. }
+            | DrawItem::SectionBox { .. }
+            | DrawItem::BarPill { .. } => {}
         }
     }
 
@@ -193,7 +208,7 @@ impl DrawItem {
             point.y += dy;
         };
         match self {
-            DrawItem::Glyph { origin, .. } => shift(origin),
+            DrawItem::Glyph { origin, .. } | DrawItem::BarRest { origin, .. } => shift(origin),
             DrawItem::Text { at, .. }
             | DrawItem::Rect { at, .. }
             | DrawItem::SectionBox { at, .. }

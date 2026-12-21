@@ -133,6 +133,19 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                     parts.push(fmt_address(*address));
                     parts.join(" ")
                 }
+                DrawItem::BarRest {
+                    origin,
+                    codepoint,
+                    em,
+                    bar,
+                    voice,
+                } => format!(
+                    "bar-rest {} {} {} {} {bar} {voice}",
+                    fmt_code(*codepoint),
+                    fmt_len(origin.x),
+                    fmt_len(origin.y),
+                    fmt_len(*em),
+                ),
                 DrawItem::GhostRest {
                     origin,
                     codepoint,
@@ -280,6 +293,7 @@ fn pill_tone(tone: PillTone) -> &'static str {
         PillTone::Full => "Full",
         PillTone::Short => "Short",
         PillTone::Long => "Long",
+        PillTone::Empty => "Empty",
     }
 }
 

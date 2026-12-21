@@ -11,6 +11,21 @@ use super::{PreparedBar, collide, graphics_index, voice_side};
 /// Room the dashed box keeps around its rest.
 const BOX_PAD: f64 = 0.4;
 
+/// The whole-bar rest of voice `voice`, which has no beats, centred on `middle`.
+pub(crate) fn bar_rest(bar_index: usize, voice: usize, middle: f64) -> DrawItem {
+    let rest = bravura::RESTS[0];
+    DrawItem::BarRest {
+        origin: Point {
+            x: middle - rest.ink_centre,
+            y: T + 1.0,
+        },
+        codepoint: rest.codepoint,
+        em: bravura::EM,
+        bar: bar_index,
+        voice,
+    }
+}
+
 /// The ghost rest of voice `voice` in the column at `column`, x `fill_x`, or None when the
 /// voice is not short. A voice that shares its bar rests on its own side, on the staff only.
 pub(crate) fn ghost_rest(

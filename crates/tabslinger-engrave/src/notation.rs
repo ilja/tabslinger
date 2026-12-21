@@ -22,7 +22,7 @@ mod raw;
 mod rests;
 
 use column::Member;
-pub(crate) use ghost::ghost_rest;
+pub(crate) use ghost::{bar_rest, ghost_rest};
 
 /// Supported note values, from whole down to 128th, as fractions of a whole note.
 const VALUES: [(i64, i64); 8] = [

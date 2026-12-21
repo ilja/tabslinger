@@ -68,6 +68,12 @@ fn push_ink(item: &DrawItem, boxes: &mut Vec<Bounds>) {
             codepoint,
             em,
             ..
+        }
+        | DrawItem::BarRest {
+            origin,
+            codepoint,
+            em,
+            ..
         } => boxes.extend(glyph_bounds(*origin, *codepoint, *em)),
         DrawItem::Text {
             at,
