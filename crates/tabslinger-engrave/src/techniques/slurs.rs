@@ -36,7 +36,8 @@ pub(crate) fn draw(system: &System<'_>, links: &[Link], ink: &mut Ink) {
         // Chords share one letter, over their highest string.
         let first = !lettered.contains(&(link.from.bar, link.from.beat));
         lettered.push((link.from.bar, link.from.beat));
-        tab_arc(system, link, first, ink);
+        let written = first && !lettered_before(system, links, link);
+        tab_arc(system, link, written, ink);
     }
     let mut run: Vec<&Link> = Vec::new();
     for link in slurred {
@@ -47,6 +48,36 @@ pub(crate) fn draw(system: &System<'_>, links: &[Link], ink: &mut Ink) {
         run.push(link);
     }
     staff_slur(system, &run, ink);
+}
+
+/// Whether a voice before this one writes its letter where `link` would: over the same
+/// string at the same time, which no hand plays twice.
+fn lettered_before(system: &System<'_>, links: &[Link], link: &Link) -> bool {
+    let column = |voice: usize, note: NoteAt| {
+        system
+            .all
+            .iter()
+            .find(|placed| (placed.voice, placed.bar, placed.beat) == (voice, note.bar, note.beat))
+    };
+    let Some(x) = column(link.voice, link.from).map(|placed| placed.x) else {
+        return false;
+    };
+    let writes = |other: &Link| {
+        // A chord's letter stands over its highest string only.
+        other.kind.is_slurred()
+            && !links.iter().any(|higher| {
+                higher.kind.is_slurred()
+                    && higher.voice == other.voice
+                    && (higher.from.bar, higher.from.beat) == (other.from.bar, other.from.beat)
+                    && higher.from.string < other.from.string
+            })
+    };
+    links.iter().any(|other| {
+        other.voice < link.voice
+            && other.from.string == link.from.string
+            && column(other.voice, other.from).is_some_and(|placed| (placed.x - x).abs() < 1e-9)
+            && writes(other)
+    })
 }
 
 fn touches(system: &System<'_>, link: &Link) -> bool {

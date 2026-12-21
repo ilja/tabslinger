@@ -32,6 +32,9 @@ const BEFORE_MAIN: f64 = 0.7;
 const BETWEEN: f64 = 0.55;
 /// Extra room for a slide line or a bend arrow.
 const LINE_ROOM: f64 = 0.9;
+/// Room for a line that stops short of another voice's grace notes, and its gap to them.
+const STOPPED_ROOM: f64 = 0.9;
+const STOPPED_GAP: f64 = 0.15;
 /// How far a lone flag reaches past its head.
 const FLAG_OVERHANG: f64 = 0.45;
 const ACCIDENTAL_GAP: f64 = 0.15;
@@ -45,19 +48,30 @@ pub(crate) struct GraceHead {
     step: i16,
     accidental: Option<Glyph>,
     dx: f64,
+    /// Where the line to the main note ends early, short of another voice's grace notes.
+    stop: Option<f64>,
 }
 
 /// Place the grace notes of a beat whose own ink reaches `main_before` left of its column.
-/// Returns them with the room the whole beat then needs on its left.
+/// Returns them with the room the whole beat then needs on its left. `inner` is the room of
+/// another voice's grace notes, which stand between these and the column.
 pub(crate) fn place(
     notes: Vec<(GraceNote, NotatedNote)>,
     main_before: f64,
+    inner: Option<f64>,
 ) -> (Vec<GraceHead>, f64) {
     if notes.is_empty() {
         return (Vec::new(), 0.0);
     }
     let lone = notes.len() == 1;
     let mut right = -(main_before + BEFORE_MAIN);
+    let leads_on = notes
+        .last()
+        .is_some_and(|(note, _)| note.transition.is_some());
+    let mut stop = inner.filter(|_| leads_on).map(|inner| -inner - STOPPED_GAP);
+    if stop.is_some() {
+        right -= STOPPED_ROOM;
+    }
     let mut heads: Vec<GraceHead> = notes
         .into_iter()
         .rev()
@@ -81,6 +95,8 @@ pub(crate) fn place(
                 step: notated.pitch.map_or(8, |pitch| pitch.staff_step()),
                 accidental,
                 dx,
+                // Only the note nearest the column leads on to the main note.
+                stop: stop.take(),
             }
         })
         .collect();
@@ -185,7 +201,8 @@ pub(crate) fn draw(
         };
         let target = match heads.get(index + 1) {
             Some(next) => Some(grace_target(next, centres[index + 1])),
-            None => main_target(main, head.note.string.get(), x),
+            None => main_target(main, head.note.string.get(), x)
+                .map(|target| head.stop.map_or(target, |stop| target.stopped_at(x + stop))),
         };
         if let Some(target) = target {
             transition(head, centres[index], kind, target, address, &mut ink);

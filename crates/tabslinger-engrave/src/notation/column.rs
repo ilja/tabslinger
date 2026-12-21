@@ -120,15 +120,15 @@ pub(super) fn lay_out(members: Vec<Member<'_>>) -> (Vec<(usize, PreparedBeat)>, 
             None => prepared_notes(&placed, ledgers, accidentals, dots),
         };
         beat.tab_dx = tab_dx;
-        beats.push((placed.member, placed.direction, beat));
+        beats.push((placed.member, beat));
     }
     // A ghost note's parentheses need their room in every voice of the column.
-    let ghosted = beats.iter().any(|(member, ..)| {
+    let ghosted = beats.iter().any(|(member, _)| {
         let mut notes = member.data.content.notes();
         notes.any(|note| note.marks.ghost)
     });
     if ghosted {
-        for (.., beat) in &mut beats {
+        for (_, beat) in &mut beats {
             note_signs::make_way_for_parentheses(beat);
         }
     }
@@ -136,7 +136,7 @@ pub(super) fn lay_out(members: Vec<Member<'_>>) -> (Vec<(usize, PreparedBeat)>, 
     // the voice's before.
     let mut left = beats
         .iter()
-        .fold(0.0_f64, |left, (.., beat)| left.max(beat.left));
+        .fold(0.0_f64, |left, (_, beat)| left.max(beat.left));
     if beats.len() > 1 {
         // And left of the numbers that stand side by side, with their signs.
         let signs = beats.iter().fold(0.0_f64, |room, (member, ..)| {
@@ -144,25 +144,32 @@ pub(super) fn lay_out(members: Vec<Member<'_>>) -> (Vec<(usize, PreparedBeat)>, 
         });
         left = left.max(mask / 2.0 + signs);
         // And of tremolo strokes, on a stem that may stand left of the column.
-        if beats.iter().any(|(.., beat)| beat.strokes > 0) {
-            let heads = beats.iter().flat_map(|(.., beat)| &beat.heads);
+        if beats.iter().any(|(_, beat)| beat.strokes > 0) {
+            let heads = beats.iter().flat_map(|(_, beat)| &beat.heads);
             left = heads.fold(left.max(note_signs::STROKE_REACH), |left, head| {
                 left.max(note_signs::STROKE_REACH / 2.0 - head.pen_x)
             });
         }
         if ghosted {
-            let heads = beats.iter().flat_map(|(.., beat)| &beat.heads);
+            let heads = beats.iter().flat_map(|(_, beat)| &beat.heads);
             left = heads.fold(left, |left, head| {
                 left.max(note_signs::PAREN_ROOM - head.pen_x)
             });
         }
     }
+    // The room the grace notes of the voices before take, which stand nearer the column.
+    let mut graced = None;
     let beats = beats
         .into_iter()
-        .map(|(member, direction, mut beat)| {
+        .map(|(member, mut beat)| {
             beat.left = left;
+            // A whole note has no stem, but its signs still go where one would leave room.
+            let direction = member.plan.direction.unwrap_or(Direction::Down);
             note_signs::add(&mut beat, member.data, direction);
-            add_grace(&mut beat, member.data, member.grace);
+            add_grace(&mut beat, member.data, member.grace, graced);
+            if !beat.grace.is_empty() {
+                graced = Some(beat.grace_left);
+            }
             left = beat.left.max(beat.grace_left);
             (member.slot, beat)
         })

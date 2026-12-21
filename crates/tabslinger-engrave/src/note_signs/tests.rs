@@ -120,3 +120,23 @@ fn three_tremolo_strokes_fit_on_a_beamed_stem() {
     assert!(strokes.at.y > from + 0.25);
     assert!(strokes.at.y + strokes.height < to - 0.5 - 0.1);
 }
+
+#[test]
+fn a_whole_note_takes_its_accent_on_the_side_a_stem_would_leave_free() {
+    // String 1 is high, so a stem would point down and the accent stands above.
+    let layout = layout(vec![beat(1, 1, |m| m.accent = Some(Accent::Normal))]);
+    let accent = box_of(&layout, MarkClass::Articulation);
+    let head = layout.systems[0]
+        .items
+        .iter()
+        .find_map(|item| match item {
+            DrawItem::Glyph {
+                codepoint: '\u{E0A2}',
+                origin,
+                ..
+            } => Some(origin.y),
+            _ => None,
+        })
+        .expect("a whole head");
+    assert!(accent.at.y + accent.height < head);
+}

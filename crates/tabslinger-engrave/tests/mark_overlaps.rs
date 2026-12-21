@@ -235,15 +235,13 @@ fn meet(a: Bounds, b: Bounds) -> bool {
         && b.at.y + TOUCH < a.at.y + a.height
 }
 
-/// The boxes of these classes are one per beat and voice, and those of two voices at one
-/// time reach into each other: the parentheses of interleaved chords, and the line from one
-/// voice's grace note to its main note past the other voice's grace notes. `check_voices`
-/// holds the parentheses themselves apart from the heads.
+/// The parentheses of two voices' interleaved chords reach into each other's boxes.
+/// `check_voices` holds them apart from the heads.
 fn boxes_of_voices(system: &SystemLayout, a: MarkClass, b: MarkClass) -> bool {
-    use MarkClass::{Grace, GraceTab, Parentheses, Tremolo};
+    use MarkClass::{Parentheses, Tremolo};
     let shared = || system.items.iter().any(|item| item.voice() > Some(0));
     let parentheses_by_strokes = matches!((a, b), (Parentheses, Tremolo) | (Tremolo, Parentheses));
-    (matches!(a, Grace | GraceTab | Parentheses) && a == b || parentheses_by_strokes) && shared()
+    ((a == Parentheses && b == Parentheses) || parentheses_by_strokes) && shared()
 }
 
 fn check_marks(layout: &ScoreLayout, system: &SystemLayout) -> Result<(), TestCaseError> {
@@ -305,12 +303,6 @@ fn check_words(system: &SystemLayout) -> Result<(), TestCaseError> {
     let words: Vec<(Bounds, &str)> = system.items.iter().filter_map(word_box).collect();
     for (index, (bounds, value)) in words.iter().enumerate() {
         for (other, other_value) in &words[index + 1..] {
-            // Two voices that lead on from one string at once write both letters there,
-            // which no hand can play.
-            let letters = |value: &str| matches!(value, "H" | "P" | "sl.");
-            if letters(value) && letters(other_value) && bounds.at.y == other.at.y {
-                continue;
-            }
             prop_assert!(
                 !meet(*bounds, *other),
                 "{value} at {bounds:?} meets {other_value} at {other:?}"

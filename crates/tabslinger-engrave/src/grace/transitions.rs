@@ -23,6 +23,19 @@ pub(super) struct Target {
     number_left: f64,
 }
 
+impl Target {
+    /// The same target at its heights, cut off at `x` on both staves.
+    pub(super) fn stopped_at(self, x: f64) -> Target {
+        Target {
+            head: Point { x, ..self.head },
+            head_left: x + 0.15,
+            number: Point { x, ..self.number },
+            number_left: x,
+            ..self
+        }
+    }
+}
+
 pub(super) fn grace_target(next: &GraceHead, centre: Point) -> Target {
     let sign = next
         .accidental
