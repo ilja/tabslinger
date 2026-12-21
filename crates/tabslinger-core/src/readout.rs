@@ -34,6 +34,8 @@ pub struct CursorReadout {
     pub on_beat: bool,
     /// The techniques of the note and its beat, in words.
     pub marks: Vec<String>,
+    /// The cursor's voice, from 1; None while the song has one voice.
+    pub voice: Option<usize>,
 }
 
 /// Read the cursor in `song`. `next_value` is the value a new beat would get.
@@ -83,6 +85,7 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
         }),
         on_beat: beat.is_some(),
         marks,
+        voice: song.voices_enabled.then_some(cursor.voice + 1),
     }
 }
 
@@ -121,16 +124,19 @@ pub fn tuning_name(tuning: Tuning) -> String {
 }
 
 impl CursorReadout {
-    /// "bar 6 · beat 2 · string 2 · fret 10".
+    /// "bar 6 · beat 2 · string 2 · fret 10", with " · voice 1" while voices are on.
     pub fn position_text(&self) -> String {
-        let place = format!(
+        let mut place = format!(
             "bar {} · beat {} · string {}",
             self.bar, self.beat, self.string
         );
-        match self.note {
-            Some(note) => format!("{place} · fret {}", note.fret),
-            None => place,
+        if let Some(note) = self.note {
+            place.push_str(&format!(" · fret {}", note.fret));
         }
+        if let Some(voice) = self.voice {
+            place.push_str(&format!(" · voice {voice}"));
+        }
+        place
     }
 
     /// The transport counter, "006.02.000": bar, beat and ticks.
@@ -314,6 +320,18 @@ mod tests {
         assert!(!append.on_beat);
         assert_eq!(append.value_text(), "Eighth note");
         assert_eq!(append.length_key(), Some(4));
+    }
+
+    #[test]
+    fn the_place_names_the_voice_only_while_voices_are_on() {
+        let mut song = sample_song();
+        let read = |song: &Song| cursor_readout(song, Cursor::START, NoteValue::plain(8));
+        assert!(!read(&song).position_text().contains("voice"));
+        song.voices_enabled = true;
+        assert_eq!(
+            read(&song).position_text(),
+            "bar 1 · beat 1 · string 1 · voice 1"
+        );
     }
 
     #[test]

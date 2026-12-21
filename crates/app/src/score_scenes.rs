@@ -1,14 +1,14 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{
-    Cursor, EditorKey, Fraction, LensKey, LensKind, Pending, long_sample_song, sample_song,
-    technique_song, tuning_preset,
+    Author, BeatPosition, Command, Cursor, EditorKey, Fraction, Fret, LensKey, LensKind, NoteInput,
+    NoteValue, Pending, SetVoicesEnabled, WriteBeat, long_sample_song, sample_song, tuning_preset, technique_song,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
 use crate::app_settings::ThemeChoice;
-use crate::lens::{CurveLens, HarmonicLens, Lens};
+use crate::lens::{CurveLens, Lens};
 use crate::shell::Popup;
 
 /// A named scene: a changed score installed on the app state.
@@ -52,6 +52,7 @@ pub const SCENES: &[Scene] = &[
         });
     }),
     ("unsaved", unsaved_sample),
+    ("voices-frame", voices_sample),
     ("strip", |s| *s = sectioned_song(32)),
     ("strip-long", |s| *s = sectioned_song(300)),
     ("tracks", |s| {
@@ -160,6 +161,38 @@ fn tracks_sample() -> AppState {
     let mut state = AppState::with_song(song);
     state.change_settings(|settings| settings.theme = ThemeChoice::Dark);
     state
+}
+
+/// The dark sample with voices on, a second voice in bar 5 and the cursor in bar 5.
+fn voices_sample(state: &mut AppState) {
+    dark_sample(state);
+    let voices = Command::SetVoicesEnabled(SetVoicesEnabled { enabled: true });
+    let second = Command::WriteBeat(WriteBeat {
+        at: BeatPosition {
+            track: 1,
+            bar: 5,
+            voice: 2,
+            pos: Fraction::ZERO,
+        },
+        value: NoteValue::plain(2),
+        notes: vec![NoteInput {
+            string: 6,
+            fret: Fret::Number(7),
+        }],
+    });
+    state
+        .open
+        .session_mut()
+        .edit_document(|document| document.apply_all(Author::User, "Voices", &[voices, second]))
+        .expect("the sample takes a second voice");
+    state.open.session_mut().set_cursor(Cursor {
+        track: 0,
+        bar: 4,
+        voice: 0,
+        pos: Fraction::new(1, 4),
+        string: 4,
+    });
+    state.refresh_score();
 }
 
 /// The sample with one edit and a request for a new song.

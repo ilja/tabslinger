@@ -10,6 +10,7 @@ use tabslinger_ui::{
 
 use crate::app_state::AppState;
 use crate::shell::actions::{Facts, action};
+use crate::shell::voice_switch::{VoiceSwitch, voice_switch};
 
 const TOOL_BAR_HEIGHT: f32 = 52.0;
 const LABEL_GAP: f32 = 10.0;
@@ -38,6 +39,8 @@ struct Chip {
 
 pub struct ToolBar<'a> {
     pub facts: &'a Facts,
+    /// The voice switch, while voices are on.
+    pub voices: Option<VoiceSwitch>,
     pub scale: f32,
     pub compact: bool,
 }
@@ -77,7 +80,14 @@ pub fn tool_bar(bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {
     if !bar.compact {
         row = row.child(section_label("Rhythm", kit.c.text_muted).mr(LABEL_GAP));
     }
-    row.children(chips)
+    let row = row.children(chips);
+    match bar.voices {
+        Some(voices) => {
+            row.child(rune::spacer())
+                .child(voice_switch(voices, bar.compact, kit, chrome))
+        }
+        None => row,
+    }
 }
 
 fn length_button(glyph: char, number: u8, bar: &ToolBar, kit: &Kit, chrome: &ChromeColors) -> El {

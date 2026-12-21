@@ -9,8 +9,8 @@ use crate::app_state::AppState;
 use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
-    LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, is_compact,
-    status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
+    LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, VoiceSwitch,
+    is_compact, status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -43,6 +43,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     };
     let tools = ToolBar {
         facts: &facts,
+        voices: VoiceSwitch::of(state),
         scale: cx.env().scale,
         compact,
     };
@@ -53,6 +54,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let status = StatusBar {
         lens,
         position: readout.position_text(),
+        voices: facts.voices_enabled,
         summary: song_summary(song, state.open.session().cursor()),
         error: state.status_error.as_ref().map(|error| &*error.message),
         compact,

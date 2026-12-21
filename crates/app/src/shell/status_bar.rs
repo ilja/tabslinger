@@ -32,6 +32,8 @@ pub struct LensStatus {
 pub struct StatusBar<'a> {
     pub lens: Option<LensStatus>,
     pub position: String,
+    /// The song has more than one voice.
+    pub voices: bool,
     pub summary: String,
     pub error: Option<&'a str>,
     pub compact: bool,
@@ -101,7 +103,11 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
                     .map(|&hint| key_hint(hint, cap, kit)),
             )
         }
-        (None, None) => row.children(HINTS.map(|hint| key_hint(hint, cap, kit))),
+        (None, None) => {
+            let voice_hint = bar.voices.then_some(("⌃⌥1–4", "Voice"));
+            let hints = HINTS.into_iter().chain(voice_hint.filter(|_| !bar.compact));
+            row.children(hints.map(|hint| key_hint(hint, cap, kit)))
+        }
     };
     // A lens's hints take the summary's room.
     if bar.compact || lens_open {

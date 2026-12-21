@@ -132,3 +132,40 @@ fn an_agent_edit_flashes_the_bar_only_when_it_is_in_the_current_track() {
     agent_write(&mut rt, 2);
     assert_eq!(rt.state.score.flash, vec![0]);
 }
+
+#[test]
+fn the_voice_switch_shows_only_with_voices_on_and_switches_by_click_and_chord() {
+    let mut rt = runtime();
+    assert!(rt.find("voice-switch").is_none());
+    let chord = Mods::CTRL.union(Mods::ALT);
+    pick(&mut rt, "enable-voices");
+
+    rt.click("voice-2");
+    settle(&mut rt);
+    assert_eq!(rt.state.open.session().cursor().voice, 1);
+    assert!(!rt.has_focus(), "the editor keys stay with the score");
+    key(&mut rt, Key::Text("3".into()), chord);
+    assert_eq!(rt.state.open.session().cursor().voice, 2);
+    key(&mut rt, Key::Text("5".into()), Mods::NONE);
+    assert!(rt.state.readout().position_text().ends_with("voice 3"));
+    let note = |rt: &Runtime<AppState>, voice: usize| {
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(&format!("voice-{voice}")))
+            .expect("the button");
+        element.help.unwrap_or_default()
+    };
+    assert!(note(&rt, 3).contains("has notes"), "{}", note(&rt, 3));
+    assert!(note(&rt, 2).contains("empty"), "{}", note(&rt, 2));
+
+    pick(&mut rt, "enable-voices");
+    assert!(
+        rt.find("status-error").is_some(),
+        "notes in voice 3 keep voices on"
+    );
+    key(&mut rt, Key::Delete, Mods::NONE);
+    pick(&mut rt, "enable-voices");
+    assert!(rt.find("voice-switch").is_none());
+    assert_eq!(rt.state.open.session().cursor().voice, 0);
+}
