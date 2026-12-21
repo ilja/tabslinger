@@ -5,6 +5,7 @@ use tabslinger_core::MasterBar;
 use crate::bravura;
 use crate::draw_item::{DrawItem, Point, TextRole};
 use crate::metrics::{BAR_NUMBER_Y, NUMBER_SIZE};
+use crate::text_width::text_width;
 
 /// Side of the box around a section letter.
 const BOX_SIZE: f64 = 2.25;
@@ -34,7 +35,9 @@ pub(crate) struct SectionMark {
 impl SectionMark {
     /// The width it takes in front of the bar number.
     pub(crate) fn width(&self) -> f64 {
-        BOX_SIZE + NAME_GAP + NAME_CHAR_WIDTH * self.name.chars().count() as f64 + NUMBER_GAP
+        let counted = NAME_CHAR_WIDTH * self.name.chars().count() as f64;
+        let wide = text_width(TextRole::SectionName, &self.name, NAME_SIZE);
+        BOX_SIZE + NAME_GAP + counted.max(wide) + NUMBER_GAP
     }
 
     /// The boxed letter and the name, with the box's left edge at `x`.

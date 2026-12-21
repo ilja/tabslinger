@@ -1,6 +1,8 @@
 //! Songs for the tests: 4/4 bars in E minor at 96 bpm.
 
-use tabslinger_core::{Bar, Key, MasterBar, Song, TimeSignature, Track, Tuning};
+use tabslinger_core::{
+    Bar, BeatContent, Key, MasterBar, NoteMarks, Song, TimeSignature, Track, Tuning,
+};
 
 pub(crate) fn masters(count: usize) -> Vec<MasterBar> {
     let master = MasterBar {
@@ -31,4 +33,23 @@ pub(crate) fn song(bars: Vec<Bar>) -> Song {
             bars,
         }],
     }
+}
+
+/// The sample with every technique taken off, for tests of spacing and notation.
+pub(crate) fn plain_sample() -> Song {
+    let mut song = tabslinger_core::sample_song();
+    let beats = song.tracks[0]
+        .bars
+        .iter_mut()
+        .flat_map(|bar| &mut bar.voices)
+        .flat_map(|voice| &mut voice.beats);
+    for beat in beats {
+        beat.marks = Default::default();
+        if let BeatContent::Notes { first, others } = &mut beat.content {
+            for note in std::iter::once(first).chain(others) {
+                note.marks = NoteMarks::NONE;
+            }
+        }
+    }
+    song
 }

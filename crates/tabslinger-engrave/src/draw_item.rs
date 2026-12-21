@@ -61,8 +61,6 @@ pub enum Segment {
     Line(Point),
     /// Control point, end.
     Quad(Point, Point),
-    /// First and second control point, end.
-    Cubic(Point, Point, Point),
 }
 
 /// One paint operation. Items paint in list order, so a later item covers an earlier one.
@@ -173,9 +171,6 @@ impl DrawItem {
                     match segment {
                         Segment::Line(end) => shift(end),
                         Segment::Quad(control, end) => [control, end].into_iter().for_each(shift),
-                        Segment::Cubic(first, second, end) => {
-                            [first, second, end].into_iter().for_each(shift);
-                        }
                     }
                 }
             }

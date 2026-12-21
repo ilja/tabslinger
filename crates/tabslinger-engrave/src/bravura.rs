@@ -77,6 +77,34 @@ pub(crate) const NOTEHEAD_X_BLACK: Notehead = Notehead {
     stem_down_nw: Some((0.0, -0.440)),
 };
 
+/// The diamond noteheads of harmonics. Their stems meet the sides at the middle.
+pub(crate) const NOTEHEAD_DIAMOND_WHOLE: Notehead = Notehead {
+    glyph: Glyph {
+        codepoint: '\u{E0D8}',
+        ink_width: 1.666,
+    },
+    stem_up_se: None,
+    stem_down_nw: None,
+};
+
+pub(crate) const NOTEHEAD_DIAMOND_HALF: Notehead = Notehead {
+    glyph: Glyph {
+        codepoint: '\u{E0D9}',
+        ink_width: 0.980,
+    },
+    stem_up_se: Some((0.978, 0.0)),
+    stem_down_nw: Some((0.0, 0.0)),
+};
+
+pub(crate) const NOTEHEAD_DIAMOND_BLACK: Notehead = Notehead {
+    glyph: Glyph {
+        codepoint: '\u{E0DB}',
+        ink_width: 0.980,
+    },
+    stem_up_se: Some((0.978, 0.0)),
+    stem_down_nw: Some((0.0, 0.0)),
+};
+
 /// The guitar clef, with the 8 below the staff.
 pub(crate) const G_CLEF_8VB: Glyph = Glyph {
     codepoint: '\u{E052}',

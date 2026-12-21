@@ -3,6 +3,7 @@
 use tabslinger_core::{Bar, Beat, Fraction, Fret, TimeSignature};
 
 use crate::notation::PreparedBar;
+use crate::techniques::extra_room;
 
 /// Smallest horizontal gap between two neighbouring note centres.
 pub(crate) const MIN_STEP: f64 = 3.25;
@@ -103,10 +104,14 @@ pub(crate) fn space_bar(
             .notes()
             .map(|note| mask_width(note.fret))
             .fold(0.0_f64, f64::max);
-        let (left, right) = prepared
+        let (ink_left, ink_right) = prepared
             .beats
             .get(index)
             .map_or((0.0, 0.0), |prepared| (prepared.left, prepared.right));
+        // Techniques stand beside the fret numbers and need their room past them.
+        let (before, after) = extra_room(beat);
+        let past = |room: f64| if room > 0.0 { mask / 2.0 + room } else { 0.0 };
+        let (left, right) = (ink_left.max(past(before)), ink_right.max(past(after)));
         columns.push(Column {
             beat: Some(index),
             duration,

@@ -257,7 +257,13 @@ fn prepare_raw(beat: &Beat, notated: &[NotatedNote]) -> RawBeat {
         BeatContent::Notes { .. } => RawKind::Notes(
             notated
                 .iter()
-                .map(|note| raw_head(*note, graphics))
+                .map(|note| {
+                    let harmonic = beat
+                        .content
+                        .notes()
+                        .any(|own| own.string == note.string && own.marks.harmonic.is_some());
+                    raw_head(*note, graphics, harmonic)
+                })
                 .collect(),
         ),
     };
@@ -268,7 +274,7 @@ fn prepare_raw(beat: &Beat, notated: &[NotatedNote]) -> RawBeat {
     }
 }
 
-fn raw_head(note: NotatedNote, graphics: usize) -> RawHead {
+fn raw_head(note: NotatedNote, graphics: usize, harmonic: bool) -> RawHead {
     match note.pitch {
         None => RawHead {
             string: note.string,
@@ -278,12 +284,13 @@ fn raw_head(note: NotatedNote, graphics: usize) -> RawHead {
             alteration: None,
         },
         Some(pitch) => {
-            let glyph = if graphics == 0 {
-                bravura::NOTEHEAD_WHOLE
-            } else if graphics == 1 {
-                bravura::NOTEHEAD_HALF
-            } else {
-                bravura::NOTEHEAD_BLACK
+            let glyph = match (graphics, harmonic) {
+                (0, false) => bravura::NOTEHEAD_WHOLE,
+                (1, false) => bravura::NOTEHEAD_HALF,
+                (_, false) => bravura::NOTEHEAD_BLACK,
+                (0, true) => bravura::NOTEHEAD_DIAMOND_WHOLE,
+                (1, true) => bravura::NOTEHEAD_DIAMOND_HALF,
+                (_, true) => bravura::NOTEHEAD_DIAMOND_BLACK,
             };
             RawHead {
                 string: note.string,

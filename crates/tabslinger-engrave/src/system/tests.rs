@@ -93,6 +93,7 @@ fn emit_with(masters: &[MasterBar], bars: &[Bar], range: Range<usize>, left: f64
         spacings: &spacings,
         prepared: &prepared,
         sections: &vec![None; bars.len()],
+        links: &[],
     };
     emit_system(&input, range, left, width, 1.0).items
 }

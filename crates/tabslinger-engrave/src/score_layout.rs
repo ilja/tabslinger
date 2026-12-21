@@ -13,6 +13,7 @@ use crate::prefix;
 use crate::stacking::MarkBox;
 use crate::system::{SystemInput, emit_system};
 use crate::system_breaks::{justify, split_systems};
+use crate::techniques::note_links;
 
 /// Page measures, in staff spaces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,6 +159,7 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
         .collect();
     let naturals: Vec<f64> = spacings.iter().map(BarSpacing::natural).collect();
     let ranges = split_systems(&naturals, &keys, content_width);
+    let links = note_links(&track.bars);
     let system_count = ranges.len();
     let mut systems = Vec::with_capacity(system_count);
     let mut y = options.header_height;
@@ -170,6 +172,7 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
             spacings: &spacings,
             prepared: &prepared,
             sections: &sections,
+            links: &links,
         };
         let ink = emit_system(&input, range.clone(), options.margin, fit.width, fit.factor);
         let height = ink.frame.body + if last { 0.0 } else { options.system_gap };
@@ -231,6 +234,7 @@ mod tests {
     use super::*;
     use crate::metrics::T;
     use crate::notation::prepare_bar;
+    use crate::test_song::plain_sample;
     use crate::{LineRole, TextRole, dump_layout};
     use std::collections::HashMap;
     use tabslinger_core::{
@@ -334,7 +338,7 @@ mod tests {
 
     #[test]
     fn the_sample_wraps_into_two_systems_with_a_natural_last_row() {
-        let layout = layout_score(&tabslinger_core::sample_song(), LayoutOptions::default());
+        let layout = layout_score(&plain_sample(), LayoutOptions::default());
         assert_eq!(layout.systems.len(), 2);
         assert_eq!(layout.systems[0].bars, 0..4);
         assert_eq!(layout.systems[1].bars, 4..8);
@@ -498,7 +502,7 @@ mod tests {
 
     #[test]
     fn sample_notation_matches_the_oracle() {
-        let song = tabslinger_core::sample_song();
+        let song = plain_sample();
         let track = &song.tracks[0];
         let prepared_beats: usize = track
             .bars
@@ -666,7 +670,7 @@ mod tests {
 
     #[test]
     fn sample_pills_ghosts_columns_and_ties_match_the_oracle() {
-        let layout = layout_score(&tabslinger_core::sample_song(), LayoutOptions::default());
+        let layout = layout_score(&plain_sample(), LayoutOptions::default());
         let expected_x = [
             // Bar 1's pill follows its "Intro" section mark.
             [14.625, 53.787, 78.493, 111.899],
@@ -780,7 +784,7 @@ mod tests {
 
     #[test]
     fn sample_stems_beams_and_headers_match_the_oracle() {
-        let song = tabslinger_core::sample_song();
+        let song = plain_sample();
         let track = &song.tracks[0];
         let layout = layout_score(&song, LayoutOptions::default());
         let prepared: Vec<_> = track

@@ -119,18 +119,20 @@ fn flatten(start: Point, segments: &[Segment]) -> Vec<Point> {
     let mut points = vec![start];
     for segment in segments {
         let from = points[points.len() - 1];
-        let controls = match *segment {
-            Segment::Line(end) => [from, from, end, end],
-            Segment::Quad(control, end) => [from, control, control, end],
-            Segment::Cubic(first, second, end) => [from, first, second, end],
-        };
-        if let Segment::Line(end) = segment {
-            points.push(*end);
-        } else {
-            points.extend(
-                (1..=CURVE_PIECES)
-                    .map(|step| cubic(controls, f64::from(step) / f64::from(CURVE_PIECES))),
-            );
+        match *segment {
+            Segment::Line(end) => points.push(end),
+            Segment::Quad(control, end) => {
+                // The same curve as a cubic with its controls two thirds of the way.
+                let toward = |a: Point| Point {
+                    x: a.x + (control.x - a.x) * 2.0 / 3.0,
+                    y: a.y + (control.y - a.y) * 2.0 / 3.0,
+                };
+                let curve = [from, toward(from), toward(end), end];
+                points.extend(
+                    (1..=CURVE_PIECES)
+                        .map(|step| cubic(curve, f64::from(step) / f64::from(CURVE_PIECES))),
+                );
+            }
         }
     }
     points

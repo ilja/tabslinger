@@ -106,11 +106,11 @@ pub fn selection_bounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_song::plain_sample;
     use crate::{LayoutOptions, ScoreLayout, layout_score};
-    use tabslinger_core::sample_song;
 
     fn layout() -> ScoreLayout {
-        layout_score(&sample_song(), LayoutOptions::default())
+        layout_score(&plain_sample(), LayoutOptions::default())
     }
 
     fn column_x(system: &SystemLayout, bar: usize, beat: usize) -> f64 {

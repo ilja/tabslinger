@@ -128,12 +128,6 @@ pub fn dump_layout(layout: &ScoreLayout) -> String {
                             Segment::Quad(control, end) => {
                                 format!("quad {} {}", fmt_point(control), fmt_point(end))
                             }
-                            Segment::Cubic(first, second, end) => format!(
-                                "cubic {} {} {}",
-                                fmt_point(first),
-                                fmt_point(second),
-                                fmt_point(end)
-                            ),
                         });
                     }
                     parts.push(fmt_address(*address));

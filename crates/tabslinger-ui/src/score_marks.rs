@@ -67,7 +67,6 @@ pub(crate) fn scaled_path(start: Point, segments: &[Segment], p: f32) -> Path {
         |path, segment| match *segment {
             Segment::Line(end) => path.line_to(at(end)),
             Segment::Quad(control, end) => path.quad_to(at(control), at(end)),
-            Segment::Cubic(first, second, end) => path.cubic_to(at(first), at(second), at(end)),
         },
     )
 }

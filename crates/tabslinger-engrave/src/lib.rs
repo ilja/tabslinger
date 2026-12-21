@@ -7,6 +7,7 @@ mod beams;
 mod beat_spacing;
 mod bravura;
 mod cursor;
+mod curves;
 mod draw_item;
 mod frame;
 mod fret_text;
@@ -27,6 +28,7 @@ mod stacking_tests;
 mod staves;
 mod system;
 mod system_breaks;
+mod techniques;
 #[cfg(test)]
 mod test_song;
 mod text_width;

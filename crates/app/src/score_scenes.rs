@@ -2,6 +2,7 @@
 
 use tabslinger_core::{
     Cursor, EditorKey, Fraction, LensKey, LensKind, Pending, long_sample_song, sample_song,
+    technique_song,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -17,6 +18,9 @@ pub const SCENES: &[Scene] = &[
     ("sample", |s| *s = AppState::with_song(sample_song())),
     ("long", |s| {
         *s = AppState::with_song(long_sample_song(300));
+    }),
+    ("techniques", |s| {
+        *s = AppState::with_song(technique_song());
     }),
     ("editing", |s| {
         *s = AppState::with_song(sample_song());

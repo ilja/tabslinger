@@ -75,8 +75,9 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
 
 #[cfg(test)]
 mod tests {
+    use crate::test_song::plain_sample;
     use crate::{LayoutOptions, layout_score};
-    use tabslinger_core::{Address, sample_song};
+    use tabslinger_core::Address;
 
     fn address(bar: usize, beat: usize, string: Option<u8>) -> Address {
         Address {
@@ -97,7 +98,7 @@ mod tests {
 
     #[test]
     fn system_of_bar_finds_each_system() {
-        let layout = layout_score(&sample_song(), LayoutOptions::default());
+        let layout = layout_score(&plain_sample(), LayoutOptions::default());
         assert_eq!(layout.system_of_bar(0), Some(0));
         assert_eq!(layout.system_of_bar(3), Some(0));
         assert_eq!(layout.system_of_bar(4), Some(1));
@@ -108,7 +109,7 @@ mod tests {
 
     #[test]
     fn locate_cursor_matches_the_overlay_oracle() {
-        let layout = layout_score(&sample_song(), LayoutOptions::default());
+        let layout = layout_score(&plain_sample(), LayoutOptions::default());
         let geometry = layout
             .locate_cursor(address(5, 1, Some(2)))
             .expect("cursor on bar 6 beat 2");
