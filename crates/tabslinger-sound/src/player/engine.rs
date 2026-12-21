@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender};
 
 use super::click::Clicker;
+use super::preview::Preview;
 use super::status::{PlayState, Status};
 use super::timeline::CountIn;
 use super::{Command, Playback, Retired, relocate};
 use crate::instrument::{Ramp, limited};
-use crate::{EventKind, Guitar, Pick, STRINGS};
 
 /// Samples worked at a time.
-const BLOCK: usize = 256;
+pub(super) const BLOCK: usize = 256;
 /// Seconds in which the song fades when it stops, pauses or changes its guitars.
 const GATE_SECONDS: f64 = 0.012;
 /// The mix fades for this long before a jump, so a loop starts that early.
@@ -21,23 +21,11 @@ const JUMP_SECONDS: f64 = 0.005;
 const VOLUME_SECONDS: f64 = 0.02;
 /// Ranges shorter than this do not loop.
 const SHORTEST_LOOP: f64 = 0.05;
-/// How long a typed note is held, and how long it may ring after.
-const PREVIEW_HELD: f64 = 0.45;
-const PREVIEW_RING: f64 = 1.5;
 
 struct Counting {
     count: CountIn,
     /// Samples since the count started.
     done: u64,
-}
-
-/// The guitar that sounds typed notes, apart from the song.
-#[derive(Default)]
-struct Preview {
-    guitar: Option<Box<Guitar>>,
-    /// Samples left until the note is let go, and until the guitar is silent.
-    held: u64,
-    ringing: u64,
 }
 
 pub struct Engine {
@@ -92,7 +80,7 @@ impl Engine {
             looping: false,
             metronome: false,
             click: Clicker::new(sample_rate),
-            preview: Preview::default(),
+            preview: Preview::new(rate),
         }
     }
 
@@ -166,15 +154,18 @@ impl Engine {
                 guitar,
                 string,
                 pick,
-            } => self.sound(guitar, string, pick),
+            } => {
+                if let Some(old) = self.preview.sound(guitar, string, pick) {
+                    self.retire(Retired::Guitar(old));
+                }
+            }
         }
     }
 
     /// Moves to `volume` without a step in what sounds, or takes it at once in silence.
     fn set_volume(&mut self, volume: u8) {
         let gain = f64::from(volume.min(100)) / 100.0;
-        let silent =
-            !self.state.is_running() && self.gate.now() == 0.0 && self.preview.ringing == 0;
+        let silent = !self.state.is_running() && self.gate.now() == 0.0 && self.preview.is_silent();
         if silent {
             self.volume.set(gain * gain);
         } else {
@@ -291,25 +282,6 @@ impl Engine {
         }
     }
 
-    fn sound(&mut self, guitar: Option<Box<Guitar>>, string: usize, pick: Pick) {
-        if let Some(guitar) = guitar
-            && let Some(old) = self.preview.guitar.replace(guitar)
-        {
-            self.retire(Retired::Guitar(old));
-        }
-        let held = self.frames(PREVIEW_HELD);
-        let ringing = held + self.frames(PREVIEW_RING);
-        let Some(guitar) = &mut self.preview.guitar else {
-            return;
-        };
-        for other in 0..STRINGS {
-            guitar.play(other, EventKind::Release);
-        }
-        guitar.play(string, EventKind::Pick(pick));
-        self.preview.held = held;
-        self.preview.ringing = ringing;
-    }
-
     fn render_block(&mut self, out: &mut [[f32; 2]]) {
         out.fill([0.0; 2]);
         let mut done = 0;
@@ -321,7 +293,7 @@ impl Engine {
                 PlayState::Stopped | PlayState::Paused => self.fade_part(&mut out[done..]),
             };
         }
-        self.add_preview(out);
+        self.preview.add(out);
         for frame in out {
             let volume = self.volume.next() as f32;
             *frame = frame.map(|sample| limited(f64::from(sample * volume)));
@@ -428,28 +400,5 @@ impl Engine {
         clicks.get(next + 1).map_or(len, |after| {
             len.min((self.frames(after.at) - frame).max(1) as usize)
         })
-    }
-
-    fn add_preview(&mut self, out: &mut [[f32; 2]]) {
-        if self.preview.ringing == 0 {
-            return;
-        }
-        let Some(guitar) = &mut self.preview.guitar else {
-            return;
-        };
-        let mut note = [[0.0; 2]; BLOCK];
-        let note = &mut note[..out.len()];
-        guitar.render(note);
-        for (frame, note) in out.iter_mut().zip(note.iter()) {
-            *frame = [frame[0] + note[0], frame[1] + note[1]];
-        }
-        let len = out.len() as u64;
-        if self.preview.held > 0 && self.preview.held <= len {
-            for string in 0..STRINGS {
-                guitar.play(string, EventKind::Release);
-            }
-        }
-        self.preview.held = self.preview.held.saturating_sub(len);
-        self.preview.ringing = self.preview.ringing.saturating_sub(len);
     }
 }

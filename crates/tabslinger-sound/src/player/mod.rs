@@ -5,6 +5,7 @@
 mod click;
 mod engine;
 mod playback;
+mod preview;
 mod remote;
 mod status;
 mod timeline;
