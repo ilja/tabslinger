@@ -1,7 +1,8 @@
 use crate::{
     AddTrack, Author, BeatPosition, ClearRange, Command, CommandError, DeleteTime, DeleteTrack,
-    Document, Fraction, Fret, MAX_TRACKS, MoveTrack, NoteInput, NoteValue, SetVoicesEnabled,
-    Touched, Tuning, WriteBeat, decode_song, encode_song, new_document_song, sample_song,
+    Document, DuplicateTrack, Fraction, Fret, MAX_TEXT_CHARS, MAX_TRACKS, MoveTrack, NoteInput,
+    NoteValue, SetVoicesEnabled, Touched, Tuning, WriteBeat, decode_song, encode_song,
+    new_document_song, sample_song,
 };
 
 fn add(name: &str, at: Option<u32>) -> Command {
@@ -175,4 +176,41 @@ fn a_file_with_notes_in_a_second_voice_loads_with_voices_on() {
     run(&mut doc, write(1, 1, 2));
     let text = encode_song(doc.song()).replace("\"voices_enabled\": true,", "");
     assert!(decode_song(&text).unwrap().voices_enabled);
+}
+
+#[test]
+fn a_duplicated_track_follows_the_original_with_its_notes() {
+    let mut doc = Document::new(sample_song());
+    run(&mut doc, add("Last", None));
+    let outcome = doc
+        .apply(
+            Author::User,
+            "duplicate",
+            &Command::DuplicateTrack(DuplicateTrack { track: 1 }),
+        )
+        .unwrap();
+    assert_eq!(outcome.tracks, vec![2]);
+    let [original, copy, last] = &doc.song().tracks[..] else {
+        panic!("three tracks");
+    };
+    assert_eq!(copy.name, format!("{} copy", original.name));
+    assert_eq!(copy.bars, original.bars);
+    assert_eq!(copy.tuning, original.tuning);
+    assert_eq!(last.name, "Last");
+
+    doc.undo().unwrap();
+    assert_eq!(doc.song().tracks.len(), 2);
+}
+
+#[test]
+fn a_copy_of_a_track_with_the_longest_name_still_fits() {
+    let mut doc = Document::new(sample_song());
+    run(&mut doc, add(&"n".repeat(MAX_TEXT_CHARS), None));
+    run(
+        &mut doc,
+        Command::DuplicateTrack(DuplicateTrack { track: 2 }),
+    );
+    let name = &doc.song().tracks[2].name;
+    assert_eq!(name.chars().count(), MAX_TEXT_CHARS);
+    assert!(name.ends_with(" copy"));
 }

@@ -2,8 +2,8 @@
 
 use rune::{TextEdit, Tx};
 use tabslinger_core::{
-    AddTrack, Author, Command, Cursor, DeleteTrack, KeepOnRetune, MoveTrack, SetTrack,
-    SetVoicesEnabled, Tuning,
+    AddTrack, Author, Command, Cursor, DeleteTrack, DuplicateTrack, KeepOnRetune, MoveTrack,
+    SetTrack, SetVoicesEnabled, Tuning,
 };
 
 use crate::app_state::AppState;
@@ -28,6 +28,16 @@ impl AppState {
         });
         if self.edit_tracks("Add track", &command, tx) {
             self.go_to_track(count, tx);
+        }
+    }
+
+    /// Copy track `index` with its notes after it, and go to the copy.
+    pub fn duplicate_track(&mut self, index: usize, tx: &mut Tx) {
+        let command = Command::DuplicateTrack(DuplicateTrack {
+            track: number(index),
+        });
+        if self.edit_tracks("Duplicate track", &command, tx) {
+            self.go_to_track(index + 1, tx);
         }
     }
 

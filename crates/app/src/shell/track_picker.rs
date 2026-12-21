@@ -3,7 +3,7 @@
 
 use rune::{El, Key, KeyEvent, Tx};
 use rune_kit::{Kit, Placement, Popover, TextInput};
-use tabslinger_core::{Track, tuning_name};
+use tabslinger_core::{MAX_TRACKS, Track, tuning_name};
 use tabslinger_ui::{ChromeColors, SPACE_4, SPACE_8, bar_button, disabled_unless, frame_text};
 
 use crate::app_state::AppState;
@@ -130,6 +130,17 @@ fn track_row(state: &AppState, index: usize, track: &Track, renaming: bool) -> E
             )
             .on_press(move |s: &mut AppState, tx: &mut Tx| s.rename_track(index, tx)),
         )
+        .child(disabled_unless(
+            icon_button(
+                &format!("track-duplicate-{index}"),
+                "Duplicate track",
+                "⧉",
+                kit,
+                chrome,
+            )
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.duplicate_track(index, tx)),
+            count < MAX_TRACKS,
+        ))
         .child(disabled_unless(
             icon_button(&format!("track-up-{index}"), "Move up", "↑", kit, chrome)
                 .on_press(move |s: &mut AppState, tx: &mut Tx| s.move_track(index, false, tx)),

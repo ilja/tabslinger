@@ -41,10 +41,10 @@ pub use beat_marks::{
 };
 pub use command::{
     AddTrack, ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote,
-    DeleteTime, DeleteTrack, InsertBars, InsertTime, KeepOnRetune, MakeTuplet, Mark, MarkKind,
-    MoveTrack, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat,
-    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack,
-    SetVoicesEnabled, Technique, TechniqueKind, WriteBeat,
+    DeleteTime, DeleteTrack, DuplicateTrack, InsertBars, InsertTime, KeepOnRetune, MakeTuplet,
+    Mark, MarkKind, MoveTrack, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark,
+    SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature,
+    SetTrack, SetVoicesEnabled, Technique, TechniqueKind, WriteBeat,
 };
 pub use command_error::CommandError;
 pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};

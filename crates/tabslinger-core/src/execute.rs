@@ -98,6 +98,7 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::SetEnding(command) => mark::execute_set_ending(song, command),
         Command::AddTrack(command) => tracks::add_track(song, command),
         Command::DeleteTrack(command) => tracks::delete_track(song, command),
+        Command::DuplicateTrack(command) => tracks::duplicate_track(song, command),
         Command::MoveTrack(command) => tracks::move_track(song, command),
         Command::SetVoicesEnabled(command) => tracks::set_voices_enabled(song, command),
     }

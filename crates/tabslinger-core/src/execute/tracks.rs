@@ -1,17 +1,15 @@
-//! add_track, delete_track, move_track and set_voices_enabled.
+//! add_track, delete_track, duplicate_track, move_track and set_voices_enabled.
 
 use super::settings::bounded;
 use super::{Applied, track_index};
 use crate::{
-    AddTrack, Bar, CommandError, DeleteTrack, MAX_CAPO, MAX_TRACKS, MoveTrack, SetVoicesEnabled,
-    Song, Track,
+    AddTrack, Bar, CommandError, DeleteTrack, DuplicateTrack, MAX_CAPO, MAX_TEXT_CHARS, MAX_TRACKS,
+    MoveTrack, SetVoicesEnabled, Song, Track,
 };
 
 pub(super) fn add_track(song: &mut Song, command: &AddTrack) -> Result<Applied, CommandError> {
     let count = song.tracks.len();
-    if count >= MAX_TRACKS {
-        return Err(CommandError::TooManyTracks { max: MAX_TRACKS });
-    }
+    has_room(song)?;
     let index = match command.at {
         None => count,
         Some(at) => usize::try_from(at)
@@ -48,6 +46,32 @@ pub(super) fn delete_track(
     }
     song.tracks.remove(index);
     Ok(Applied::default())
+}
+
+pub(super) fn duplicate_track(
+    song: &mut Song,
+    command: &DuplicateTrack,
+) -> Result<Applied, CommandError> {
+    let index = track_index(song, command.track)?;
+    has_room(song)?;
+    let mut copy = song.tracks[index].clone();
+    copy.name = copy_name(&copy.name);
+    song.tracks.insert(index + 1, copy);
+    Ok(numbered(index + 1))
+}
+
+/// The name cut short where needed, then " copy".
+fn copy_name(name: &str) -> String {
+    const SUFFIX: &str = " copy";
+    let kept: String = name.chars().take(MAX_TEXT_CHARS - SUFFIX.len()).collect();
+    format!("{kept}{SUFFIX}")
+}
+
+fn has_room(song: &Song) -> Result<(), CommandError> {
+    if song.tracks.len() >= MAX_TRACKS {
+        return Err(CommandError::TooManyTracks { max: MAX_TRACKS });
+    }
+    Ok(())
 }
 
 pub(super) fn move_track(song: &mut Song, command: &MoveTrack) -> Result<Applied, CommandError> {

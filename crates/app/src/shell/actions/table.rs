@@ -194,6 +194,18 @@ pub const ACTIONS: &[Action] = &[
         ),
         Rule::RoomForTrack,
     ),
+    when(
+        call(
+            "duplicate-track",
+            "Duplicate Track",
+            Group::Track,
+            "",
+            |s, tx| {
+                s.duplicate_track(s.open.session().cursor().track, tx);
+            },
+        ),
+        Rule::RoomForTrack,
+    ),
     call(
         "rename-track",
         "Rename Track…",

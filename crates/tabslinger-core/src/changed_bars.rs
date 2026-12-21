@@ -40,6 +40,9 @@ impl BarOrigins {
             Command::DeleteTrack(command) => {
                 self.tracks.remove(index(command.track));
             }
+            Command::DuplicateTrack(command) => {
+                self.tracks.insert(index(command.track) + 1, None);
+            }
             Command::MoveTrack(command) => {
                 let track = self.tracks.remove(index(command.track));
                 self.tracks.insert(index(command.to), track);

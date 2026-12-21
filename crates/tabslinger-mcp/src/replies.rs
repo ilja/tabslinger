@@ -180,6 +180,7 @@ pub(crate) fn command_at(command: &Command) -> Value {
         Command::SetEnding(command) => json!({"bar": command.bar}),
         Command::AddTrack(command) => command.at.map_or(json!({}), |at| json!({"track": at})),
         Command::DeleteTrack(command) => json!({"track": command.track}),
+        Command::DuplicateTrack(command) => json!({"track": command.track}),
         Command::MoveTrack(command) => json!({"track": command.track, "to": command.to}),
         Command::SetVoicesEnabled(_) => json!({}),
     }

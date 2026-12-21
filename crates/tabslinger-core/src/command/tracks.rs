@@ -41,6 +41,13 @@ pub struct DeleteTrack {
     pub track: u32,
 }
 
+/// Add a copy of a track with its notes, named "name copy", after it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DuplicateTrack {
+    /// Track number, from 1.
+    pub track: u32,
+}
+
 /// Give track `track` the number `to`; the tracks between move up or down.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MoveTrack {

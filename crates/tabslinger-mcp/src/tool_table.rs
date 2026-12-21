@@ -7,10 +7,10 @@ use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
     AddTrack, ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote,
-    DeleteTime, DeleteTrack, InsertBars, InsertTime, MakeTuplet, MoveTrack, OpenDocument,
-    RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat, SetSection,
-    SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, SetVoicesEnabled,
-    WriteBeat,
+    DeleteTime, DeleteTrack, DuplicateTrack, InsertBars, InsertTime, MakeTuplet, MoveTrack,
+    OpenDocument, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat,
+    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack,
+    SetVoicesEnabled, WriteBeat,
 };
 
 use crate::args::{
@@ -188,6 +188,11 @@ pub static TOOLS: &[ToolDef] = &[
         "Delete a track and its notes; later tracks move up one number. A song keeps at least one."
     ),
     edit_tool!(
+        "duplicate_track",
+        DuplicateTrack,
+        "Add a copy of a track with its notes, named \"name copy\", right after it. The reply's track is the copy's number."
+    ),
+    edit_tool!(
         "move_track",
         MoveTrack,
         "Give track the number to; the tracks between shift. The reply's track is its new number."
@@ -356,6 +361,7 @@ mod tests {
                 "set_track",
                 "add_track",
                 "delete_track",
+                "duplicate_track",
                 "move_track",
                 "set_voices_enabled",
                 "make_tuplet",

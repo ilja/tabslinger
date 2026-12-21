@@ -15,7 +15,7 @@ pub use settings::{
 };
 pub use technique::{ClearTechnique, RangeEnd, SetTechnique, Technique, TechniqueKind};
 pub use time::{DeleteTime, InsertTime, MakeTuplet, RemoveTuplet};
-pub use tracks::{AddTrack, DeleteTrack, MoveTrack, SetVoicesEnabled};
+pub use tracks::{AddTrack, DeleteTrack, DuplicateTrack, MoveTrack, SetVoicesEnabled};
 
 use crate::position::one;
 use crate::{BeatPosition, Fret, NoteInput, NotePosition, NoteValue};
@@ -51,6 +51,7 @@ pub enum Command {
     SetEnding(SetEnding),
     AddTrack(AddTrack),
     DeleteTrack(DeleteTrack),
+    DuplicateTrack(DuplicateTrack),
     MoveTrack(MoveTrack),
     SetVoicesEnabled(SetVoicesEnabled),
 }
@@ -86,6 +87,7 @@ impl Command {
             Command::SetEnding(_) => "set_ending",
             Command::AddTrack(_) => "add_track",
             Command::DeleteTrack(_) => "delete_track",
+            Command::DuplicateTrack(_) => "duplicate_track",
             Command::MoveTrack(_) => "move_track",
             Command::SetVoicesEnabled(_) => "set_voices_enabled",
         }
@@ -380,6 +382,10 @@ mod tests {
             (
                 Command::DeleteTrack(DeleteTrack { track: 2 }),
                 "delete_track",
+            ),
+            (
+                Command::DuplicateTrack(DuplicateTrack { track: 1 }),
+                "duplicate_track",
             ),
             (
                 Command::MoveTrack(MoveTrack { track: 1, to: 2 }),
