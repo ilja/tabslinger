@@ -3,6 +3,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "common/solo.rs"]
+mod solo;
 
 use std::sync::mpsc;
 use std::thread;
@@ -11,6 +13,7 @@ use std::time::{Duration, Instant};
 use common::{Bridge, socket_path};
 use rune::{App, AppSpec, Env, Key, Runtime};
 use serde_json::{Value, json};
+use solo::expected_song;
 use tabslinger::{APP_REPLY_TIMEOUT, AppState, agent_handler, app_spec};
 use tabslinger_mcp::SocketServer;
 
@@ -239,6 +242,7 @@ fn an_agent_writes_fixes_undoes_and_saves_while_a_user_edits() {
     assert_eq!(session.ok("get_outline", json!({}))["bar_count"], BARS);
     for (bar, mark) in [
         (1, "rest"),
+        (1, "notes 4:0 5:0 6:0"),
         (2, "bend"),
         (2, "slide shift"),
         (3, "legato"),
@@ -299,13 +303,7 @@ fn an_agent_writes_fixes_undoes_and_saves_while_a_user_edits() {
     assert_eq!(session.ok("get_outline", json!({}))["dirty"], false);
     let saved = tabslinger_mcp::read_document(&file).expect("the saved file");
     let song = tabslinger_core::decode_song(&saved).expect("a song");
-    assert_eq!(song.bars.len(), 16);
-    let bars = tabslinger_core::bars_view(&song, 1, 1, None).expect("bars");
-    let text = tabslinger_core::bars_text(&bars);
-    for bar in [&user_bar, &shared] {
-        let line = bar.lines().last().expect("a bar line");
-        assert!(text.contains(line), "{line} is not in {text}");
-    }
+    assert_eq!(song, expected_song());
 
     let _ = std::fs::remove_dir_all(folder);
     session.close();
