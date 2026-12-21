@@ -9,6 +9,7 @@ mod agent_link;
 mod app_appearance;
 mod app_settings;
 mod app_state;
+mod export;
 mod file_actions;
 mod key_routing;
 mod lens;

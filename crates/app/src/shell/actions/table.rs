@@ -140,6 +140,13 @@ pub const ACTIONS: &[Action] = &[
         ),
         "mod+shift+s",
     ),
+    call(
+        "export-audio",
+        "Export Audio…",
+        Group::File,
+        "",
+        |s, _| s.show_export(),
+    ),
     key("undo", "Undo", Group::History, "⌘Z", EditorKey::Undo),
     key("redo", "Redo", Group::History, "⇧⌘Z", EditorKey::Redo),
     key(

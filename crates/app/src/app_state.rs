@@ -16,6 +16,7 @@ use tabslinger_ui::{ScoreGesture, ScoreView, SystemHit, ThemeRegistry};
 
 use crate::app_appearance::{AppAppearance, window_color_scheme};
 use crate::app_settings::AppSettings;
+use crate::export::ExportState;
 use crate::file_actions::FileState;
 use crate::lens::OpenLens;
 use crate::playback::Player;
@@ -63,6 +64,7 @@ pub struct AppState {
     pub menubar: MenubarState,
     pub strip: StripData,
     pub player: Player,
+    pub export: ExportState,
     /// The track volume being dragged in the picker.
     pub volume_drag: Option<(usize, u8)>,
     pub playability: Playability,
@@ -99,6 +101,7 @@ impl AppState {
             playability,
             strip,
             player: Player::default(),
+            export: ExportState::default(),
             volume_drag: None,
             score_scroll: 0.0,
             score_place: Cell::new(None),
@@ -173,7 +176,10 @@ impl AppState {
 
     /// A dialog or a file question that holds the window until it is answered.
     pub fn has_modal(&self) -> bool {
-        self.settings_dialog.open || self.song_dialogs.is_open() || self.files.blocks_keys()
+        self.settings_dialog.open
+            || self.song_dialogs.is_open()
+            || self.files.blocks_keys()
+            || self.export.open
     }
 
     /// Place the cursor or select beats as the pointer asked.
@@ -199,14 +205,17 @@ impl AppState {
     /// changed, start the badge (Edited or Replaced) and the flash (Edited, track-0 bars;
     /// AllBars flashes every bar). Returns the wire reply.
     pub fn agent_call(&mut self, request: Request, now: f64) -> Response {
-        let reply = call_tool(
+        let mut reply = call_tool(
             &mut self.open,
             self.allow_agent_edits,
             &request.tool,
             request.arguments,
         );
+        if let Effect::Host(host) = reply.effect.clone() {
+            reply = self.host_call(host);
+        }
         match &reply.effect {
-            Effect::None => {}
+            Effect::None | Effect::Host(_) => {}
             Effect::Edited(touched) => {
                 self.badge_until = Some(now + BADGE_SECONDS);
                 let track = self.open.session().cursor().track;

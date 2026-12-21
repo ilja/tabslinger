@@ -46,6 +46,10 @@ pub const SCENES: &[Scene] = &[
         dark_sample(s);
         playing(s);
     }),
+    ("export", |s| {
+        dark_sample(s);
+        s.show_export();
+    }),
     ("settings", |s| {
         dark_sample(s);
         s.settings_dialog.open = true;

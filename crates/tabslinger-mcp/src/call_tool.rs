@@ -25,6 +25,8 @@ pub enum Effect {
     Edited(tabslinger_core::Touched),
     /// new_document or open replaced the document.
     Replaced,
+    /// The app is to do this and write the reply.
+    Host(crate::HostRequest),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,7 +39,8 @@ pub struct ToolReply {
 }
 
 /// Run one MCP tool call against the app's open document: the same core commands a key
-/// press runs, with Author::Agent. Pure except open/save/save_as, which use the filesystem.
+/// press runs, with Author::Agent. Pure except open/save/save_as and export_audio, which look
+/// at the filesystem. Playing and exporting come back as [`Effect::Host`] for the app to do.
 /// `allow_agent_edits == false` lets only Read tools run.
 pub fn call_tool(
     open: &mut OpenDocument,

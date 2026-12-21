@@ -156,3 +156,41 @@ pub struct SaveAsArgs {
     #[serde(default)]
     pub overwrite: bool,
 }
+
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+pub struct PlayArgs {
+    #[serde(default)]
+    pub document: Option<String>,
+    /// First bar to play. Default: the first.
+    #[serde(default)]
+    pub from_bar: Option<u32>,
+    /// Last bar to play. Default: the end of the song.
+    #[serde(default)]
+    pub to_bar: Option<u32>,
+    /// Turn the transport's loop on or off; loops the bars played. Default: leave it.
+    #[serde(default, rename = "loop")]
+    pub looping: Option<bool>,
+    /// Percent of the written tempo, 25 to 200, same pitch. Default: leave it.
+    #[serde(default)]
+    pub speed: Option<u16>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct ExportArgs {
+    #[serde(flatten)]
+    pub guard: Guard,
+    /// Absolute path ending in .wav.
+    pub path: String,
+    /// Replace an existing WAV file at path.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// Track numbers to hear, muted or not. Default: the mix as the song plays it.
+    #[serde(default)]
+    pub tracks: Option<Vec<u32>>,
+    /// Default: the first bar.
+    #[serde(default)]
+    pub from_bar: Option<u32>,
+    /// Default: the last bar.
+    #[serde(default)]
+    pub to_bar: Option<u32>,
+}

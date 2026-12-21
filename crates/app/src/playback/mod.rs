@@ -1,6 +1,7 @@
 //! Playing the song: the transport's commands, keeping the engine's song up to date with the
 //! document, and the playhead.
 
+mod agent;
 mod follow;
 mod line;
 mod preview;
@@ -22,7 +23,7 @@ pub const SPEEDS: [u16; 13] = [25, 40, 50, 60, 70, 75, 80, 90, 100, 110, 125, 15
 pub const SLOWEST: u16 = SPEEDS[0];
 pub const FASTEST: u16 = SPEEDS[SPEEDS.len() - 1];
 /// Every play of a song sounds the same.
-const SEED: u64 = 0x7ab5;
+pub const SEED: u64 = 0x7ab5;
 
 /// A written place that stays with its bar through edits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -134,34 +135,44 @@ impl AppState {
             }
             PlayState::Paused => self.resume_playback(),
             PlayState::Stopped if self.player.at_start => {
-                self.start_playback(SongPos::default(), None, self.settings.count_in);
+                self.start_or_report(SongPos::default(), None, self.settings.count_in);
             }
             PlayState::Stopped => self.play_from_cursor(),
         }
     }
 
     pub fn play_from_cursor(&mut self) {
+        let count_in = self.settings.count_in;
         let start = self.open.session().play_start();
         let pos = |place: BeatRef| SongPos {
             bar: place.bar,
             pos: place.pos,
         };
         let range = start.to.map(|to| (pos(start.from), Some(pos(to))));
-        self.start_playback(pos(start.from), range, self.settings.count_in);
+        self.start_or_report(pos(start.from), range, count_in);
+    }
+
+    /// Starts as [`Self::start_playback`] does; what stands in the way goes to the status bar.
+    fn start_or_report(
+        &mut self,
+        from: SongPos,
+        range: Option<(SongPos, Option<SongPos>)>,
+        count_in: bool,
+    ) {
+        if let Err(reason) = self.start_playback(from, range, count_in) {
+            self.report_until_a_key(format!("Can’t play: {reason}"));
+        }
     }
 
     /// Plays from `from`; `range` is what loops and where play ends, the whole song when None.
-    /// False when there is nothing to play on, which the status bar then says.
+    /// An error says why there is nothing to play on.
     pub fn start_playback(
         &mut self,
         from: SongPos,
         range: Option<(SongPos, Option<SongPos>)>,
         count_in: bool,
-    ) -> bool {
-        if let Err(reason) = self.open_line() {
-            self.report_until_a_key(format!("Can’t play: {reason}"));
-            return false;
-        }
+    ) -> Result<(), String> {
+        self.open_line()?;
         let anchor = |place: SongPos| {
             let bar = self.open.document().bar_id(place.bar)?;
             Some(Anchor {
@@ -171,7 +182,7 @@ impl AppState {
         };
         self.player.range = range.and_then(|(from, to)| Some((anchor(from)?, to.and_then(anchor))));
         let Some(seconds) = self.load_song().map(|timeline| timeline.seconds_of(from)) else {
-            return false;
+            return Ok(());
         };
         let state = if count_in {
             PlayState::CountingIn
@@ -188,7 +199,7 @@ impl AppState {
             },
         );
         self.place_playhead();
-        true
+        Ok(())
     }
 
     pub fn stop_playback(&mut self) {

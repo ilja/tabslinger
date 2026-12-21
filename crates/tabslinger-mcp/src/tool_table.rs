@@ -14,13 +14,14 @@ use tabslinger_core::{
 };
 
 use crate::args::{
-    BatchArgs, EditArgs, GetBarsArgs, GetHistoryArgs, Guard, HistoryArgs, OpenArgs, ReadArgs,
-    SaveAsArgs, ValidateArgs,
+    BatchArgs, EditArgs, ExportArgs, GetBarsArgs, GetHistoryArgs, Guard, HistoryArgs, OpenArgs,
+    PlayArgs, ReadArgs, SaveAsArgs, ValidateArgs,
 };
 use crate::batch::batch_tool;
 use crate::call_tool::{
     ToolReply, history_tool, new_document_tool, open_tool, save_as_tool, save_tool, single_edit,
 };
+use crate::host_tools::{export_audio_tool, get_playback_tool, play_tool, stop_playback_tool};
 use crate::read_tools::{read_bars, read_cursor, read_history, read_outline, read_validate};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -301,6 +302,34 @@ pub static TOOLS: &[ToolDef] = &[
         schema: || schema_for_input::<SaveAsArgs>().expect("object schema"),
         run: Run::Call(save_as_tool),
     },
+    ToolDef {
+        name: "play",
+        description: "Play the song in the app so that the user hears it, from from_bar to to_bar. It goes on until the end or stop_playback.",
+        kind: ToolKind::Read,
+        schema: || schema_for_input::<PlayArgs>().expect("object schema"),
+        run: Run::Call(play_tool),
+    },
+    ToolDef {
+        name: "stop_playback",
+        description: "Stop the app's playback.",
+        kind: ToolKind::Read,
+        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        run: Run::Call(stop_playback_tool),
+    },
+    ToolDef {
+        name: "get_playback",
+        description: "Whether the app plays (stopped, paused, counting_in or playing), the sounding bar, speed and loop, and the progress or outcome of the last audio export.",
+        kind: ToolKind::Read,
+        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        run: Run::Call(get_playback_tool),
+    },
+    ToolDef {
+        name: "export_audio",
+        description: "Write the song, or bars from_bar to to_bar, as a 16-bit stereo WAV at an absolute path ending in .wav, with the ring of the last notes. Replies when the file is written, or with export.state exporting for a long one; then poll get_playback. An existing file is replaced only with overwrite true and only when it is a WAV file.",
+        kind: ToolKind::Write,
+        schema: || schema_for_input::<ExportArgs>().expect("object schema"),
+        run: Run::Call(export_audio_tool),
+    },
 ];
 
 /// rmcp Tool values for tools/list.
@@ -381,6 +410,10 @@ mod tests {
                 "open",
                 "save",
                 "save_as",
+                "play",
+                "stop_playback",
+                "get_playback",
+                "export_audio",
             ]
         );
     }

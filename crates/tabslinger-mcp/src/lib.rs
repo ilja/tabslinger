@@ -5,6 +5,7 @@ mod batch;
 mod bridge;
 mod call_tool;
 mod files;
+mod host_tools;
 mod read_tools;
 mod replies;
 #[cfg(unix)]
@@ -20,6 +21,7 @@ pub use bridge::run_bridge;
 pub use call_tool::{Effect, ToolReply, call_tool};
 /// The app's Open and Save share the file tools' capped read and atomic write.
 pub use files::{read as read_document, write_atomic};
+pub use host_tools::{ExportReport, HostRequest, PlaybackReport, host_error, playback_reply};
 pub use socket::{SocketServer, call, serve, socket_path};
 pub use socket_error::CallError;
 pub use tool_table::{TOOLS, ToolDef, ToolKind};

@@ -17,6 +17,27 @@ pub fn check_path(path: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Absolute and ending in ".wav", in either case, else Err(message).
+pub fn check_wav_path(path: &str) -> Result<PathBuf, String> {
+    let candidate = Path::new(path);
+    if candidate.is_absolute() && path.to_ascii_lowercase().ends_with(".wav") {
+        Ok(candidate.to_path_buf())
+    } else {
+        Err(format!("{path} is not an absolute path ending in .wav."))
+    }
+}
+
+/// A regular file that starts as a WAV file does.
+pub fn is_wav(path: &Path) -> bool {
+    let mut start = [0; 12];
+    fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && File::open(path)
+            .and_then(|mut file| file.read_exact(&mut start))
+            .is_ok()
+        && &start[..4] == b"RIFF"
+        && &start[8..] == b"WAVE"
+}
+
 const MAX_FILE: u64 = 16 * 1024 * 1024;
 
 /// Read a regular file of at most MAX_FILE bytes. A FIFO or device could block or never end.
