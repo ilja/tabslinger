@@ -1,5 +1,5 @@
-//! The kit TabSlinger draws with (Rune's standard neutral kit, which holds every colour) and
-//! the fonts compiled into the app.
+//! TabSlinger's own colours and fonts: the paper the score is printed on, the cursor orange and
+//! the music font. The window frame takes its colours from the theme files instead.
 
 use rune::Color;
 use rune::tok::Family;
@@ -21,51 +21,41 @@ pub fn register_bundled_fonts() -> Vec<String> {
         .collect()
 }
 
-/// The kit for the light or dark appearance. TabSlinger's own colours enter the kit here.
-pub fn tabslinger_kit(dark: bool) -> Kit {
-    let mut kit = Kit::neutral(dark);
-    let accent = Color::srgb(0xf28519);
-    kit.c.bg_accent = accent;
-    kit.c.text_accent = accent;
-    kit.c.icon_accent = accent;
-    kit.c.border_focus = accent;
-    kit.c.border_active = accent;
+/// The cursor orange.
+pub(crate) fn accent() -> Color {
+    Color::srgb(0xf28519)
+}
+
+/// The kit the score page draws with, the same in every theme.
+///
+/// Page: `white`. Ink: `black`. Subtitle: `text_muted`. Header labels: `text_faint`. Bar
+/// numbers: `text_weak`. Staff and string lines: `icon_muted`. Header dividers: `border_base`.
+/// Header rule: `border_strong`.
+pub fn paper_kit() -> Kit {
+    let mut kit = Kit::neutral(false);
+    kit.c.white = Color::srgb(0xfbf8f0);
+    kit.c.black = Color::srgb(0x1b1a18);
+    kit.c.text_muted = Color::srgb(0x5d5a53);
+    kit.c.text_faint = Color::srgb(0x8d897f);
+    kit.c.text_weak = Color::srgb(0x6f6b62);
+    kit.c.icon_muted = Color::srgb(0x7d7971);
+    kit.c.border_base = Color::srgb(0xd9d4c8);
+    kit.c.border_strong = Color::srgb(0xcfc9bb);
+    kit.c.success = state_colors(0xe8efe2, 0x3f6a3c, 0xb5c8ab);
+    kit.c.warning = state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3);
+    kit.c.bg_accent = accent();
+    kit.c.text_accent = accent();
+    kit.c.icon_accent = accent();
     kit.c.submit_fg = Color::srgb(0x1d1204);
     kit.c.submit_icon = kit.c.submit_fg;
-    if !dark {
-        kit.c.success = StateColors {
-            bg: Color::srgb(0xe8efe2),
-            fg: Color::srgb(0x3f6a3c),
-            border: Color::srgb(0xb5c8ab),
-            icon: Color::srgb(0x3f6a3c),
-        };
-        kit.c.warning = StateColors {
-            bg: Color::srgb(0xfbe7ec),
-            fg: Color::srgb(0xb3274c),
-            border: Color::srgb(0xe3a3b3),
-            icon: Color::srgb(0xb3274c),
-        };
-    }
     kit
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn light_kit_uses_the_cursor_accent_and_semantic_pills() {
-        let light = tabslinger_kit(false);
-        assert_eq!(light.c.bg_accent, Color::srgb(0xf28519));
-        assert_eq!(light.c.warning.fg, Color::srgb(0xb3274c));
-        assert_eq!(light.c.success.fg, Color::srgb(0x3f6a3c));
-        assert_eq!(light.c.submit_fg, Color::srgb(0x1d1204));
-    }
-
-    #[test]
-    fn dark_kit_keeps_the_accent() {
-        let dark = tabslinger_kit(true);
-        assert_eq!(dark.c.bg_accent, Color::srgb(0xf28519));
-        assert_eq!(dark.c.text_accent, Color::srgb(0xf28519));
+fn state_colors(bg: u32, fg: u32, border: u32) -> StateColors {
+    StateColors {
+        bg: Color::srgb(bg),
+        fg: Color::srgb(fg),
+        border: Color::srgb(border),
+        icon: Color::srgb(fg),
     }
 }

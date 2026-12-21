@@ -1,18 +1,22 @@
-//! The window's root view: the score page and the agent-editing badge.
+//! The window's root view: the score page, the agent-editing badge and the settings dialog.
 
 use rune::{Cx, El};
 
 use crate::app_state::AppState;
+use crate::settings_dialog::settings_dialog_view;
 
 pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    let mut root = rune::el()
+    state.appearance.observe_system_dark(cx.system_dark());
+    let kit = state.appearance.kit();
+    let mut body = rune::el()
         .w_full()
         .h_full()
-        .child(tabslinger_ui::score_view(state, cx, |s| &s.score));
+        .child(tabslinger_ui::score_view(state, cx, kit.c.page, |s| {
+            &s.score
+        }));
     if state.badge_until.is_some() {
-        let kit = tabslinger_ui::tabslinger_kit(cx.system_dark());
-        root = root.child(
-            tabslinger_ui::agent_badge(&kit)
+        body = body.child(
+            tabslinger_ui::agent_badge(kit)
                 .pin(
                     None,
                     Some(tabslinger_ui::SPACE_12),
@@ -22,5 +26,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .paint_order(10),
         );
     }
-    root
+    let mut layer = Vec::new();
+    settings_dialog_view(state, &mut layer);
+    rune_kit::root(body, layer)
 }

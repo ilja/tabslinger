@@ -1,6 +1,6 @@
 //! The score page view: one paper sheet in a virtualized vertical scroll.
 
-use rune::{Cx, El, GrowthSpec, ScrollSpec, col};
+use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Shadow, col};
 use tabslinger_core::{Address, Song};
 use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
 
@@ -14,6 +14,10 @@ const MAX_POINTS_PER_SPACE: f32 = 8.0;
 /// Estimated system row height in staff spaces before a row mounts.
 const ESTIMATED_ROW_SP: f32 = 26.75;
 const MIN_VIEWPORT_WIDTH: f32 = 1.0;
+const PAGE_RADIUS: f32 = 3.0;
+const PAGE_SHADOW_DROP: f32 = 3.0;
+const PAGE_SHADOW_BLUR: f32 = 12.0;
+const PAGE_SHADOW_ALPHA: f32 = 0.45;
 
 /// One document ready for lazy row construction.
 pub struct ScoreView {
@@ -78,11 +82,16 @@ fn points_per_space(window_width: f32, paper_width: f64) -> f32 {
     (available / paper_width as f32).min(MAX_POINTS_PER_SPACE)
 }
 
-/// A bounded viewport. `read` projects the host's state into the score.
-pub fn score_view<S: 'static>(state: &S, cx: &mut Cx<S>, read: fn(&S) -> &ScoreView) -> El {
+/// A bounded viewport: the paper page on the theme's `desk` colour. `read` projects the host's
+/// state into the score.
+pub fn score_view<S: 'static>(
+    state: &S,
+    cx: &mut Cx<S>,
+    desk: Color,
+    read: fn(&S) -> &ScoreView,
+) -> El {
     let doc = read(state);
-    let kit = crate::tabslinger_kit(cx.system_dark());
-    let light = crate::tabslinger_kit(false);
+    let light = crate::paper_kit();
     let p = points_per_space(cx.window_size().0, doc.paper_width);
     let scale = cx.env().scale;
     let paper = light.c.white;
@@ -104,6 +113,8 @@ pub fn score_view<S: 'static>(state: &S, cx: &mut Cx<S>, read: fn(&S) -> &ScoreV
         .w(doc.paper_width as f32 * p)
         .shrink_by(0.0)
         .fill(paper)
+        .radius(PAGE_RADIUS)
+        .box_shadow(page_shadow())
         .pb(doc.layout.options.bottom_margin as f32 * p)
         .child(header)
         .child(rows);
@@ -114,9 +125,18 @@ pub fn score_view<S: 'static>(state: &S, cx: &mut Cx<S>, read: fn(&S) -> &ScoreV
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .items_center()
-        .fill(kit.c.page)
+        .fill(desk)
         .py(crate::SPACE_12)
         .child(page)
+}
+
+fn page_shadow() -> Shadow {
+    Shadow {
+        y: PAGE_SHADOW_DROP,
+        blur: PAGE_SHADOW_BLUR,
+        color: Color::BLACK.alpha(PAGE_SHADOW_ALPHA),
+        ..Shadow::default()
+    }
 }
 
 #[cfg(test)]

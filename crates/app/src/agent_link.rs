@@ -1,9 +1,9 @@
-//! The app-side agent link: socket handler, poll timer and the Edit-menu toggle.
+//! The app-side agent link: socket handler and poll timer.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rune::{AppHandle, MenuItem, Tx};
+use rune::{AppHandle, Tx};
 use tabslinger_mcp::{APP_TIMEOUT_MESSAGE, Request, Response};
 
 use crate::app_state::AppState;
@@ -38,15 +38,4 @@ pub fn poll(state: &mut AppState, t: f64, tx: &mut Tx) -> bool {
         tx.wake_at(due);
     }
     changed
-}
-
-/// The Edit-menu item, checked when agent edits are allowed.
-pub fn agent_menu_item(allowed: bool) -> MenuItem<AppState> {
-    MenuItem::new("Allow Agent Edits", |state: &mut AppState, _| {
-        state.toggle_agent_edits();
-        state.refresh_menu();
-    })
-    .menu("Edit")
-    .id("allow-agent-edits")
-    .checked(allowed)
 }

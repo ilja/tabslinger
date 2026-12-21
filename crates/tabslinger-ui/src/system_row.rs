@@ -43,7 +43,7 @@ pub(crate) fn system_row(
                 ..
             } => {
                 let color = match role {
-                    LineRole::String | LineRole::Staff | LineRole::Ledger => kit.c.text_muted,
+                    LineRole::String | LineRole::Staff | LineRole::Ledger => kit.c.icon_muted,
                     LineRole::Barline | LineRole::Stem => kit.c.black,
                 };
                 let rect = line_box(*from, *to, *thickness, points_per_space, scale);
@@ -100,7 +100,7 @@ pub(crate) fn system_row(
     row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
 
     let ink = kit.c.black;
-    let muted = kit.c.text_muted;
+    let muted = kit.c.text_weak;
     for item in &system.items {
         match item {
             DrawItem::Glyph {

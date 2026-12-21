@@ -104,7 +104,7 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
             DIVIDER_TOP * unit,
             RULE_THICKNESS * unit,
             (DIVIDER_BOTTOM - DIVIDER_TOP) * unit,
-            rule_color,
+            kit.c.border_base,
         ));
     }
 
@@ -128,7 +128,7 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
             LABEL_BASELINE * unit,
             label_style,
             scale,
-            secondary,
+            kit.c.text_faint,
         ));
         if !value.is_empty() {
             root = root.child(placed_text(

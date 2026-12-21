@@ -4,17 +4,27 @@
 //! `tabslinger mcp` runs the MCP bridge for the running app.
 
 mod agent_link;
+mod app_appearance;
+mod app_menu;
+mod app_settings;
 mod app_state;
 mod key_routing;
 mod score_scenes;
+mod settings_dialog;
+#[cfg(test)]
+mod test_dir;
+mod theme_import;
 mod window_shell_view;
 
 use std::process::ExitCode;
 
+use rune::dirs::AppDirs;
 use rune::prefs::Prefs;
-use rune::{App, AppHandle, AppSpec};
+use rune::{App, AppHandle, AppSpec, Tx};
 use tabslinger_mcp::SocketServer;
 
+use crate::app_menu::app_menu_items;
+use crate::app_settings::AppSettings;
 use crate::app_state::{ALLOW_AGENT_EDITS_KEY, APP_ID, AppState};
 use crate::score_scenes::SCENES;
 use crate::window_shell_view::app_view;
@@ -33,9 +43,15 @@ pub fn app_spec() -> AppSpec<AppState> {
         min_size: Some(MIN_WINDOW_SIZE),
         families: UI_FONT_FAMILIES,
         on_key: Some(key_routing::on_key),
-        poll: Some(agent_link::poll),
+        poll: Some(poll),
         ..AppSpec::new("TabSlinger", WINDOW_SIZE, AppState::default, app_view)
     }
+}
+
+/// `AppSpec::poll`: keep the native chrome in step with the theme choice, then expire agent marks.
+fn poll(state: &mut AppState, t: f64, tx: &mut Tx) -> bool {
+    state.sync_color_scheme(tx);
+    agent_link::poll(state, t, tx)
 }
 
 fn main() -> ExitCode {
@@ -49,10 +65,14 @@ fn main() -> ExitCode {
     tabslinger_ui::register_bundled_fonts();
     let prefs = Prefs::open(APP_ID);
     let allowed = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
+    let theme = AppSettings::load(&prefs).theme;
+    let themes_dir = AppDirs::new(APP_ID).map(|dirs| dirs.data().join("themes"));
     let app = App::new(app_spec())
-        .init(move || AppState::launch(prefs))
-        .standard_menus()
-        .menu_item(agent_link::agent_menu_item(allowed));
+        .init(move || AppState::launch(prefs, themes_dir))
+        .standard_menus();
+    let app = app_menu_items(allowed, theme)
+        .into_iter()
+        .fold(app, App::menu_item);
     let handle = app.handle();
     let menu = handle.clone();
     handle.update(move |state, _| state.menu = Some(menu));
@@ -224,6 +244,19 @@ mod tests {
 
         rt.frame(2.0);
         assert_eq!(rt.state.badge_until, None);
+    }
+
+    #[test]
+    fn keys_do_not_edit_the_song_while_settings_are_open() {
+        let spec = AppSpec {
+            init: AppState::blank,
+            ..app_spec()
+        };
+        let mut rt = App::new(spec).headless_runtime(WINDOW_SIZE, Env::new(false, 1.0));
+        rt.state.settings_dialog.show();
+        rt.frame(0.0);
+        press(&mut rt, text("3"));
+        assert_eq!(rt.state.open.document().revision(), 0);
     }
 
     #[test]

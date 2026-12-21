@@ -1,14 +1,21 @@
-//! The window state: the open document, the score currently shown and the agent-edit marks.
+//! The window state: the open document, the score currently shown, the appearance and the
+//! agent-edit marks.
 
+use std::path::PathBuf;
+
+use rune::Tx;
 use rune::prefs::{Prefs, PrefsError};
 use tabslinger_core::{
     EditError, EditorKey, KeyEffect, OpenDocument, Revision, Song, Touched, new_document_song,
     sample_song,
 };
 use tabslinger_mcp::{Effect, Request, Response, call_tool};
-use tabslinger_ui::ScoreView;
+use tabslinger_ui::{ScoreView, ThemeRegistry};
 
-use crate::agent_link::agent_menu_item;
+use crate::app_appearance::{AppAppearance, window_color_scheme};
+use crate::app_menu::app_menu_items;
+use crate::app_settings::AppSettings;
+use crate::settings_dialog::SettingsDialogState;
 
 pub const APP_ID: &str = "dev.ilja.tabslinger";
 pub const ALLOW_AGENT_EDITS_KEY: &str = "allow_agent_edits";
@@ -23,6 +30,14 @@ pub struct AppState {
     pub score: ScoreView,
     shown: (tabslinger_core::DocumentId, Revision),
     pub allow_agent_edits: bool,
+    pub settings: AppSettings,
+    pub themes: ThemeRegistry,
+    pub appearance: AppAppearance,
+    /// Where imported themes are kept; None without a home folder.
+    pub themes_dir: Option<PathBuf>,
+    pub settings_dialog: SettingsDialogState,
+    /// The native chrome has not taken the theme choice yet.
+    color_scheme_dirty: bool,
     prefs: Prefs,
     pub(crate) menu: Option<rune::AppHandle<AppState>>,
     // Set from main after launch.
@@ -39,11 +54,20 @@ impl AppState {
         let open = OpenDocument::new(song);
         let mut score = ScoreView::new(open.document().song().clone());
         score.set_cursor(Some(open.session().cursor_address()));
+        let settings = AppSettings::default();
+        let themes = ThemeRegistry::builtin();
+        let appearance = AppAppearance::new(&settings, &themes);
         Self {
             shown: (open.id(), open.document().revision()),
             open,
             score,
             allow_agent_edits: true,
+            settings,
+            themes,
+            appearance,
+            themes_dir: None,
+            settings_dialog: SettingsDialogState::default(),
+            color_scheme_dirty: true,
             prefs: Prefs::memory(),
             menu: None,
             badge_until: None,
@@ -57,12 +81,22 @@ impl AppState {
         Self::with_song(new_document_song())
     }
 
-    /// The launched app: sample song, `prefs` opened at APP_ID, the flag read from it (default true).
-    pub fn launch(prefs: Prefs) -> Self {
+    /// The launched app: sample song, settings read from `prefs`, user themes from `themes_dir`.
+    pub fn launch(prefs: Prefs, themes_dir: Option<PathBuf>) -> Self {
         let allow_agent_edits = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
         let mut state = Self::with_song(sample_song());
-        state.prefs = prefs;
         state.allow_agent_edits = allow_agent_edits;
+        state.settings = AppSettings::load(&prefs);
+        state.prefs = prefs;
+        if let Some(dir) = &themes_dir {
+            let (themes, errors) = ThemeRegistry::load_with_user_dir(dir);
+            for error in errors {
+                eprintln!("tabslinger: {error}");
+            }
+            state.themes = themes;
+        }
+        state.themes_dir = themes_dir;
+        state.appearance = AppAppearance::new(&state.settings, &state.themes);
         state
     }
 
@@ -136,12 +170,29 @@ impl AppState {
         let _: Result<(), PrefsError> = self
             .prefs
             .set(ALLOW_AGENT_EDITS_KEY, &self.allow_agent_edits);
+        self.refresh_menu();
     }
 
-    /// Refresh the menu checkmark after the setting changed.
-    pub(crate) fn refresh_menu(&self) {
+    /// Change the appearance settings, persist them and re-theme the window and the menu.
+    pub fn change_settings(&mut self, change: impl FnOnce(&mut AppSettings)) {
+        change(&mut self.settings);
+        self.settings.save(&mut self.prefs);
+        self.appearance = self.appearance.rebuilt(&self.settings, &self.themes);
+        self.color_scheme_dirty = true;
+        self.refresh_menu();
+    }
+
+    /// Hand a changed theme choice to the native title bar.
+    pub fn sync_color_scheme(&mut self, tx: &mut Tx) {
+        if std::mem::take(&mut self.color_scheme_dirty) {
+            tx.set_color_scheme(window_color_scheme(self.settings.theme));
+        }
+    }
+
+    /// Refresh the menu checkmarks after a setting changed.
+    fn refresh_menu(&self) {
         if let Some(handle) = &self.menu {
-            let _ = handle.set_menu([agent_menu_item(self.allow_agent_edits)]);
+            let _ = handle.set_menu(app_menu_items(self.allow_agent_edits, self.settings.theme));
         }
     }
 
@@ -183,6 +234,8 @@ impl Default for AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_settings::ThemeChoice;
+    use crate::test_dir::TestDir;
     use serde_json::{Map, Value, json};
     use tabslinger_ui::DrawItem;
 
@@ -279,6 +332,29 @@ mod tests {
         assert_eq!(state.shown.1, 0);
         assert_eq!(state.badge_until, Some(13.0));
         assert_eq!(state.flash_until, None);
+    }
+
+    #[test]
+    fn changed_settings_survive_a_relaunch_with_the_user_themes() {
+        let dir = TestDir::new();
+        let themes_dir = dir.path().join("themes");
+        std::fs::create_dir_all(&themes_dir).expect("themes folder");
+        std::fs::write(
+            themes_dir.join("ink.json"),
+            r##"{"name":"Ink","dark":{"bg":"#000000","fg":"#ffffff"}}"##,
+        )
+        .expect("write theme");
+
+        let mut state = AppState::launch(Prefs::memory(), Some(themes_dir.clone()));
+        state.change_settings(|settings| {
+            settings.theme = ThemeChoice::Dark;
+            settings.dark_theme = "Ink".into();
+        });
+        assert_eq!(state.appearance.kit().c.bg_base, rune::Color::BLACK);
+
+        let relaunched = AppState::launch(state.prefs, Some(themes_dir));
+        assert_eq!(relaunched.settings.theme, ThemeChoice::Dark);
+        assert_eq!(relaunched.appearance.kit().c.bg_base, rune::Color::BLACK);
     }
 
     #[test]
