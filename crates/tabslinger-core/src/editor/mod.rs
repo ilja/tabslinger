@@ -3,6 +3,9 @@
 mod digits;
 mod edits;
 mod selection;
+#[cfg(test)]
+mod string_key_tests;
+mod string_keys;
 mod toggles;
 mod tracks;
 
@@ -60,6 +63,8 @@ pub enum EditorKey {
     Toggle(Toggle),
     /// A technique key that opens a lens.
     Lens(LensKind),
+    /// Shift+A, S, D, G or H: the typed fret as a chord note on string 1, 2, 3, 5 or 6.
+    StringChord(u8),
 }
 
 /// The keyboard cursor: zero-based track, bar and voice, a beat start or the bar's append
@@ -159,6 +164,8 @@ pub struct EditorSession {
     muted: Vec<(NotePosition, u8)>,
     /// The document's track ids as the cursor last saw them.
     tracks: Vec<u64>,
+    /// A S D F G H after a fret number move it to string 1 to 6.
+    string_keys: bool,
 }
 
 impl EditorSession {
@@ -173,6 +180,7 @@ impl EditorSession {
             selection: None,
             selection_bars: Default::default(),
             muted: Vec::new(),
+            string_keys: false,
         };
         session.normalize_cursor();
         session
@@ -224,6 +232,9 @@ impl EditorSession {
     }
 
     pub fn press(&mut self, key: EditorKey) -> Result<KeyEffect, EditError> {
+        if let Some(effect) = self.press_string_key(key)? {
+            return Ok(effect);
+        }
         if !matches!(key, EditorKey::Digit(_)) {
             self.digit = None;
         }
@@ -271,6 +282,7 @@ impl EditorSession {
             EditorKey::Pad => self.press_pad(),
             EditorKey::Toggle(toggle) => self.press_toggle(toggle),
             EditorKey::Lens(lens) => Ok(self.open_lens(lens)),
+            EditorKey::StringChord(_) => Ok(KeyEffect::Nothing),
             EditorKey::Undo => {
                 let outcome = self.document.undo()?;
                 self.normalize_cursor();

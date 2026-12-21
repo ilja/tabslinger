@@ -85,7 +85,9 @@ impl OpenDocument {
     pub fn replace(&mut self, song: Song, path: Option<PathBuf>) -> DocumentId {
         let id = DocumentId(self.next_id);
         self.next_id += 1;
+        let string_keys = self.session.string_keys();
         self.session = EditorSession::new(Document::new(song));
+        self.session.set_string_keys(string_keys);
         self.id = id;
         self.path = path;
         self.clean_revision = 0;

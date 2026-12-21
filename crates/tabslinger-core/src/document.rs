@@ -290,6 +290,51 @@ impl Document {
         })
     }
 
+    /// Take back the newest `count` applied steps and, as one step, run the command that
+    /// `command_for` picks for the song before them. On error nothing changes.
+    pub(crate) fn replace_newest(
+        &mut self,
+        count: usize,
+        author: Author,
+        label: &str,
+        command_for: impl FnOnce(&Song) -> Command,
+    ) -> Result<Outcome, CommandError> {
+        let kept = self.applied - count;
+        let taken_back = &self.steps[kept..self.applied];
+        let touched = taken_back
+            .iter()
+            .fold(Touched::Bars(Vec::new()), |touched, step| {
+                touched.union(&step.touched)
+            });
+        let mut base = self.song.clone();
+        for step in taken_back.iter().rev() {
+            step.before.apply(&mut base);
+        }
+        let command = command_for(&base);
+        let current = std::mem::replace(&mut self.song, base);
+        let plan = self.plan().run(&command);
+        let mut plan = match plan {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.song = current;
+                return Err(error);
+            }
+        };
+        if count > 0 {
+            self.steps.truncate(kept);
+            self.applied = kept;
+            self.revision += 1;
+            self.record_change(&touched);
+            plan.base = self.revision;
+        }
+        let mut outcome = self.commit_plan(author, label, plan);
+        if count > 0 {
+            outcome.changed = true;
+            outcome.touched = outcome.touched.union(&touched);
+        }
+        Ok(outcome)
+    }
+
     /// Step back over the newest applied step, whoever made it. Revision + 1.
     pub fn undo(&mut self) -> Result<Outcome, HistoryError> {
         if self.applied == 0 {

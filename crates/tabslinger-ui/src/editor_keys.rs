@@ -90,6 +90,11 @@ fn letter_key(letter: &str, shift: bool) -> Option<EditorKey> {
         ("k", true) => EditorKey::Toggle(Toggle::Attack(Attack::Pop)),
         ("u", true) => EditorKey::Lens(LensKind::Rasgueado),
         ("f", true) => EditorKey::Lens(LensKind::RightFinger),
+        ("a", true) => EditorKey::StringChord(1),
+        ("s", true) => EditorKey::StringChord(2),
+        ("d", true) => EditorKey::StringChord(3),
+        ("g", true) => EditorKey::StringChord(5),
+        ("h", true) => EditorKey::StringChord(6),
         (_, true) => return None,
         ("t", false) => EditorKey::Tie,
         ("r", false) => EditorKey::Rest,
@@ -268,6 +273,11 @@ mod tests {
             ("U", EditorKey::Lens(Lens::Rasgueado)),
             ("R", EditorKey::Toggle(Toggle::TremoloPicking)),
             ("F", EditorKey::Lens(Lens::RightFinger)),
+            ("A", EditorKey::StringChord(1)),
+            ("S", EditorKey::StringChord(2)),
+            ("D", EditorKey::StringChord(3)),
+            ("G", EditorKey::StringChord(5)),
+            ("H", EditorKey::StringChord(6)),
         ] {
             let shifted = event(Key::Text(letter.into()), Mods::SHIFT);
             assert_eq!(editor_key(&shifted), Some(expected), "Shift+{letter}");

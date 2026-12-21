@@ -3,11 +3,16 @@
 use super::{Cursor, EditError, EditorSession, KeyEffect};
 use crate::{Author, Command, Fret, MAX_FRET, NoteInput, Revision, SetNote, WriteBeat};
 
+/// The fret number being typed at one spot, until another key is pressed.
 #[derive(Clone, Debug)]
 pub(super) struct DigitRun {
-    cursor: Cursor,
-    digit: u8,
-    revision: Revision,
+    pub(super) cursor: Cursor,
+    pub(super) fret: u8,
+    /// A second digit may still follow.
+    extends: bool,
+    /// The revision before the first digit: every later step is part of this typing.
+    pub(super) start: Revision,
+    pub(super) revision: Revision,
     folds: bool,
     command: Command,
 }
@@ -37,23 +42,35 @@ impl EditorSession {
             return Ok(KeyEffect::Nothing);
         }
         self.selection = None;
-        if let Some(run) = self.digit.as_ref()
-            && run.cursor == self.cursor
-            && (run.digit == 1 || run.digit == 2)
+        let current = self.document.revision();
+        let run = self
+            .digit
+            .take()
+            .filter(|run| run.cursor == self.cursor && run.revision == current);
+        let start = run.as_ref().map_or(current, |run| run.start);
+        if let Some(run) = run
+            && run.extends
+            && (run.fret == 1 || run.fret == 2)
         {
-            let fret = 10 * run.digit + digit;
+            let fret = 10 * run.fret + digit;
             if fret <= MAX_FRET {
                 let label = format!("Write fret {fret}");
                 let command = command_with_fret(&run.command, fret);
-                let folds = run.folds;
-                let revision = run.revision;
-                self.digit = None;
-                let outcome = if folds && self.document.revision() == revision {
+                let outcome = if run.folds {
                     self.document.amend_last(Author::User, &label, &command)?
                 } else {
                     self.document.apply(Author::User, &label, &command)?
                 };
                 self.normalize_cursor();
+                self.digit = Some(DigitRun {
+                    cursor: self.cursor,
+                    fret,
+                    extends: false,
+                    start,
+                    revision: outcome.revision,
+                    folds: false,
+                    command,
+                });
                 return Ok(KeyEffect::Edited(outcome));
             }
         }
@@ -77,7 +94,9 @@ impl EditorSession {
         self.normalize_cursor();
         self.digit = Some(DigitRun {
             cursor: self.cursor,
-            digit,
+            fret: digit,
+            extends: true,
+            start,
             revision: outcome.revision,
             folds: outcome.changed,
             command,
