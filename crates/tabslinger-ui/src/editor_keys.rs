@@ -12,6 +12,9 @@ pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
             EditorKey::Undo
         });
     }
+    if event.is_command('a') {
+        return Some(EditorKey::SelectAll);
+    }
     if event.mods.ctrl && !event.mods.alt && !event.mods.shift {
         let digit = match &event.key {
             Key::Text(text) => single_digit(text).filter(|digit| ('1'..='8').contains(digit)),
@@ -26,6 +29,10 @@ pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
         return None;
     }
     match &event.key {
+        Key::Left if event.mods.shift => Some(EditorKey::ExtendLeft),
+        Key::Right if event.mods.shift => Some(EditorKey::ExtendRight),
+        Key::Up | Key::Down if event.mods.shift => Some(EditorKey::ExtendString),
+        Key::Escape => Some(EditorKey::ClearSelection),
         Key::Left => Some(EditorKey::Left),
         Key::Right => Some(EditorKey::Right),
         Key::Up => Some(EditorKey::Up),
@@ -140,9 +147,25 @@ mod tests {
         assert_eq!(editor_key(&Key::Down.into()), Some(EditorKey::Down));
         assert_eq!(editor_key(&Key::Delete.into()), Some(EditorKey::Delete));
         assert_eq!(editor_key(&Key::Backspace.into()), Some(EditorKey::Delete));
+    }
+
+    #[test]
+    fn selection_keys_extend_clear_and_select_all() {
+        for (key, expected) in [
+            (Key::Left, EditorKey::ExtendLeft),
+            (Key::Right, EditorKey::ExtendRight),
+            (Key::Up, EditorKey::ExtendString),
+            (Key::Down, EditorKey::ExtendString),
+        ] {
+            assert_eq!(editor_key(&event(key, Mods::SHIFT)), Some(expected));
+        }
         assert_eq!(
-            editor_key(&event(Key::Left, Mods::SHIFT)),
-            Some(EditorKey::Left)
+            editor_key(&Key::Escape.into()),
+            Some(EditorKey::ClearSelection)
+        );
+        assert_eq!(
+            editor_key(&event(Key::Command('a'), Mods::CMD)),
+            Some(EditorKey::SelectAll)
         );
     }
 

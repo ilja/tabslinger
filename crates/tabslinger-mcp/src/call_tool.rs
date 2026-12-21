@@ -325,7 +325,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use tabslinger_core::sample_song;
+    use tabslinger_core::{EditorKey, sample_song};
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -421,6 +421,18 @@ pos 3/4 length 1/8 notes 2:8\n"
         assert_eq!(reply.result["selection"], Value::Null);
         assert_eq!(reply.result["active_track"], 1);
         assert_eq!(reply.result["active_voice"], 1);
+
+        open.session_mut().press(EditorKey::ExtendRight).unwrap();
+        let reply = call(&mut open, "get_cursor", json!({}));
+        assert_eq!(
+            reply.result["selection"],
+            json!({
+                "track": 1,
+                "voice": 1,
+                "from": {"bar": 1, "pos": "0"},
+                "to": {"bar": 1, "pos": "1/8"}
+            })
+        );
     }
 
     #[test]

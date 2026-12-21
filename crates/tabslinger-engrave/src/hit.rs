@@ -1,0 +1,213 @@
+//! From a point on a system to the beat and string there, and the box over a run of beats.
+
+use crate::cursor::column_bounds;
+use crate::draw_item::{Bounds, DrawItem, LineRole, Point};
+use crate::score_layout::SystemLayout;
+use crate::tab_system::{BODY, STAFF_BOTTOM, TAB_STEP, TOP};
+
+/// Above this y a point is on the notation staff, from it down on the tab.
+const TAB_SPLIT_Y: f64 = (STAFF_BOTTOM + TOP) / 2.0;
+/// Keeps a clamped point inside the half-open system area.
+const INSIDE: f64 = 1e-6;
+
+/// What a point of a system stands on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SystemHit {
+    pub bar: usize,
+    /// The beat in voice 1, or the beat count at a short bar's append point.
+    pub beat: usize,
+    /// 1..=6 on the tab; None on the notation staff, which names no string.
+    pub string: Option<u8>,
+}
+
+/// The beat column nearest to `at` in the bar under it; None outside the staves.
+pub fn hit_test_system(system: &SystemLayout, at: Point) -> Option<SystemHit> {
+    if !(0.0..BODY).contains(&at.y) {
+        return None;
+    }
+    let (bar, ..) = bar_spans(system)
+        .into_iter()
+        .find(|&(_, left, right)| (left..right).contains(&at.x))?;
+    let column = system
+        .columns
+        .iter()
+        .filter(|column| column.bar == bar)
+        .min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs()))?;
+    let string =
+        (at.y >= TAB_SPLIT_Y).then(|| ((at.y - TOP) / TAB_STEP).round().clamp(0.0, 5.0) as u8 + 1);
+    Some(SystemHit {
+        bar,
+        beat: column.beat,
+        string,
+    })
+}
+
+/// The point of the staves nearest to `at`, for a drag that left them.
+pub fn clamp_to_system(system: &SystemLayout, at: Point) -> Point {
+    let spans = bar_spans(system);
+    let left = spans.first().map_or(at.x, |span| span.1);
+    let right = spans.last().map_or(at.x, |span| span.2 - INSIDE);
+    Point {
+        x: at.x.max(left).min(right),
+        y: at.y.clamp(0.0, BODY - INSIDE),
+    }
+}
+
+/// Each bar of the system with its left and right x: the distinct barline x values sorted,
+/// opening barline first, so bar i spans xs[i]..xs[i+1].
+pub fn bar_spans(system: &SystemLayout) -> Vec<(usize, f64, f64)> {
+    let mut xs: Vec<f64> = system
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            DrawItem::Line {
+                from,
+                to,
+                role: LineRole::Barline,
+                ..
+            } if (from.x - to.x).abs() < 1e-9 && (from.y - to.y).abs() > 1e-9 => Some(from.x),
+            _ => None,
+        })
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    system
+        .bars
+        .clone()
+        .zip(xs.windows(2))
+        .map(|(bar, pair)| (bar, pair[0], pair[1]))
+        .collect()
+}
+
+/// One box over the columns of this system from beat `first` to beat `last` (bar, beat),
+/// both included; None when the system holds none of them.
+pub fn selection_bounds(
+    system: &SystemLayout,
+    first: (usize, usize),
+    last: (usize, usize),
+) -> Option<Bounds> {
+    let mut selected = system
+        .columns
+        .iter()
+        .filter(|column| (first..=last).contains(&(column.bar, column.beat)))
+        .map(|column| column_bounds(column.x));
+    let mut bounds = selected.next()?;
+    if let Some(end) = selected.next_back() {
+        bounds.width = end.at.x + end.width - bounds.at.x;
+    }
+    Some(bounds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{LayoutOptions, ScoreLayout, layout_score};
+    use tabslinger_core::sample_song;
+
+    fn layout() -> ScoreLayout {
+        layout_score(&sample_song(), LayoutOptions::default())
+    }
+
+    fn column_x(system: &SystemLayout, bar: usize, beat: usize) -> f64 {
+        system
+            .columns
+            .iter()
+            .find(|column| column.bar == bar && column.beat == beat)
+            .expect("column")
+            .x
+    }
+
+    fn hit(system: &SystemLayout, x: f64, y: f64) -> Option<(usize, usize, Option<u8>)> {
+        hit_test_system(system, Point { x, y }).map(|hit| (hit.bar, hit.beat, hit.string))
+    }
+
+    #[test]
+    fn y_picks_the_nearest_tab_line_and_no_string_on_the_notation() {
+        let layout = layout();
+        let system = &layout.systems[0];
+        let x = column_x(system, 0, 1);
+        for string in 1..=6u8 {
+            let line = TOP + f64::from(string - 1) * TAB_STEP;
+            assert_eq!(hit(system, x, line), Some((0, 1, Some(string))));
+        }
+        let midway = TOP + 0.5 * TAB_STEP;
+        assert_eq!(hit(system, x, midway - 0.01), Some((0, 1, Some(1))));
+        assert_eq!(hit(system, x, midway + 0.01), Some((0, 1, Some(2))));
+        assert_eq!(hit(system, x, TAB_SPLIT_Y - 0.01), Some((0, 1, None)));
+        assert_eq!(hit(system, x, TAB_SPLIT_Y), Some((0, 1, Some(1))));
+        assert_eq!(hit(system, x, BODY - 0.01), Some((0, 1, Some(6))));
+        assert_eq!(hit(system, x, BODY), None);
+        assert_eq!(hit(system, x, -0.01), None);
+    }
+
+    #[test]
+    fn x_picks_the_nearest_column_of_the_bar_under_it() {
+        let layout = layout();
+        let system = &layout.systems[0];
+        let spans = bar_spans(system);
+        let y = TOP;
+        let (_, left, barline) = spans[0];
+        // The clef and time signature belong to the first beat.
+        assert_eq!(hit(system, left + 1.0, y), Some((0, 0, Some(1))));
+        assert_eq!(hit(system, left - 0.1, y), None);
+        assert_eq!(hit(system, barline - 0.1, y), Some((0, 7, Some(1))));
+        assert_eq!(hit(system, barline, y), Some((1, 0, Some(1))));
+        // The short bar ends in its append column.
+        let append = column_x(system, 3, 4);
+        assert_eq!(hit(system, append, y), Some((3, 4, Some(1))));
+        assert_eq!(hit(system, spans[3].2, y), None);
+        assert_eq!(hit(system, f64::NAN, y), None);
+    }
+
+    #[test]
+    fn a_point_outside_the_staves_clamps_to_their_edge() {
+        let layout = layout();
+        let system = &layout.systems[0];
+        let low = clamp_to_system(system, Point { x: -5.0, y: 90.0 });
+        assert_eq!(
+            hit_test_system(system, low).map(|hit| (hit.bar, hit.beat, hit.string)),
+            Some((0, 0, Some(6)))
+        );
+        let high = clamp_to_system(system, Point { x: 900.0, y: -3.0 });
+        assert_eq!(
+            hit_test_system(system, high).map(|hit| (hit.bar, hit.beat, hit.string)),
+            Some((3, 4, None))
+        );
+    }
+
+    #[test]
+    fn bar_spans_cover_every_bar_of_a_system_without_gaps() {
+        let layout = layout();
+        let spans = bar_spans(&layout.systems[0]);
+        assert_eq!(
+            spans.iter().map(|span| span.0).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
+        assert!((spans[0].1 - layout.options.margin).abs() < 1e-9);
+        for pair in spans.windows(2) {
+            assert!(pair[0].1 < pair[0].2);
+            assert!((pair[0].2 - pair[1].1).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn selected_beats_of_one_system_share_one_box() {
+        let layout = layout();
+        let system = &layout.systems[0];
+        let bounds = selection_bounds(system, (0, 2), (1, 1)).expect("in system 0");
+        let one = column_bounds(column_x(system, 0, 2));
+        assert_eq!(bounds.at, one.at);
+        assert_eq!(bounds.height, one.height);
+        let right = column_bounds(column_x(system, 1, 1));
+        assert!((bounds.at.x + bounds.width - right.at.x - right.width).abs() < 1e-9);
+
+        assert_eq!(selection_bounds(system, (0, 2), (0, 2)), Some(one));
+        assert_eq!(selection_bounds(system, (4, 0), (5, 0)), None);
+        // A range that runs on covers the system to its last selected column.
+        let rest = selection_bounds(&layout.systems[1], (3, 0), (4, 1)).expect("in system 1");
+        assert_eq!(
+            rest.at,
+            column_bounds(column_x(&layout.systems[1], 4, 0)).at
+        );
+    }
+}

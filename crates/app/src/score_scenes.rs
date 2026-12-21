@@ -1,6 +1,7 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{Cursor, Fraction, long_sample_song, sample_song};
+use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
 use crate::app_settings::ThemeChoice;
@@ -8,8 +9,7 @@ use crate::app_settings::ThemeChoice;
 /// A named scene: a changed score installed on the app state.
 pub type Scene = (&'static str, fn(&mut AppState));
 
-/// The sample, a 300-bar score for scrolling and the frame probe, the sample with the
-/// editing cursor on bar 6, the sample in the dark theme and the open settings dialog.
+/// Scores and window states to render without a window.
 pub const SCENES: &[Scene] = &[
     ("sample", |s| *s = AppState::with_song(sample_song())),
     ("long", |s| {
@@ -31,6 +31,18 @@ pub const SCENES: &[Scene] = &[
         dark_sample(s);
         s.settings_dialog.open = true;
     }),
+    ("selection", |s| {
+        *s = AppState::with_song(sample_song());
+        let hit = |bar, beat| SystemHit {
+            bar,
+            beat,
+            string: None,
+        };
+        s.point(ScoreGesture::Drag {
+            anchor: hit(0, 2),
+            focus: hit(1, 1),
+        });
+    }),
 ];
 
 /// Headless renders report a light system, so the scene chooses dark.
@@ -43,12 +55,6 @@ fn dark_sample(state: &mut AppState) {
 mod tests {
     use super::*;
     use tabslinger_core::Address;
-
-    #[test]
-    fn scenes_are_named_as_documented() {
-        let names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["sample", "long", "editing", "dark", "settings"]);
-    }
 
     #[test]
     fn editing_places_the_cursor_on_the_bar_six_half_note() {

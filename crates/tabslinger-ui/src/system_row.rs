@@ -4,10 +4,11 @@ use rune::El;
 use rune::tok::TextStyle;
 use rune_kit::Kit;
 use tabslinger_core::Address;
-use tabslinger_engrave::{DrawItem, LineRole, Point, SystemLayout, TextRole};
+use tabslinger_engrave::{DrawItem, LineRole, Point, SystemLayout, TextRole, bar_spans};
 
 use crate::score_marks::{
-    cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_tie,
+    cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_selection,
+    paint_tie,
 };
 use crate::score_text::{centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
@@ -94,6 +95,8 @@ pub(crate) fn system_row(
             }
         }
     }
+    // After the white masks behind the frets, so that they do not cut into the tint.
+    shape = paint_selection(shape, system, &doc.selection, kit, points_per_space);
     if let Some(geometry) = &cursor_geometry {
         shape = paint_cursor(shape, geometry, kit, points_per_space);
     }
@@ -172,32 +175,6 @@ pub(crate) fn system_row(
 
 fn paints_as_cursor(address: Option<Address>, cursor: Option<Address>) -> bool {
     address.is_some() && address == cursor
-}
-
-/// Each bar of the system with its left and right x (sp): the distinct barline x values
-/// sorted, opening barline first, so bar i spans xs[i]..xs[i+1].
-pub(crate) fn bar_spans(system: &SystemLayout) -> Vec<(usize, f64, f64)> {
-    let mut xs: Vec<f64> = system
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            DrawItem::Line {
-                from,
-                to,
-                role: LineRole::Barline,
-                ..
-            } if (from.x - to.x).abs() < 1e-9 && (from.y - to.y).abs() > 1e-9 => Some(from.x),
-            _ => None,
-        })
-        .collect();
-    xs.sort_by(f64::total_cmp);
-    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    system
-        .bars
-        .clone()
-        .zip(xs.windows(2))
-        .map(|(bar, pair)| (bar, pair[0], pair[1]))
-        .collect()
 }
 
 /// The barlines' top and bottom y (sp).
@@ -344,40 +321,6 @@ mod tests {
         let at = Point { x: 1.5, y: 2.0 };
         let box_ = rect_box(at, 1.7, 1.5, 8.0);
         assert!(close(box_, [12.0, 16.0, 13.6, 12.0]), "{box_:?}");
-    }
-
-    #[test]
-    fn bar_spans_cover_every_bar_of_the_first_system() {
-        let layout = tabslinger_engrave::layout_score(
-            &tabslinger_core::sample_song(),
-            tabslinger_engrave::LayoutOptions::default(),
-        );
-        let system = &layout.systems[0];
-        let spans = bar_spans(system);
-        assert_eq!(spans.len(), system.bars.len());
-        assert_eq!(spans.len(), 4);
-        let opening = system
-            .items
-            .iter()
-            .find_map(|item| match item {
-                DrawItem::Line {
-                    from,
-                    role: LineRole::Barline,
-                    ..
-                } => Some(from.x),
-                _ => None,
-            })
-            .expect("opening barline");
-        assert!((spans[0].1 - opening).abs() < 1e-9);
-        for pair in spans.windows(2) {
-            assert!(pair[0].1 < pair[0].2);
-            assert!((pair[0].2 - pair[1].1).abs() < 1e-9);
-            assert!(pair[1].1 > pair[0].1);
-        }
-        assert_eq!(
-            spans.iter().map(|span| span.0).collect::<Vec<_>>(),
-            vec![0, 1, 2, 3]
-        );
     }
 
     #[test]

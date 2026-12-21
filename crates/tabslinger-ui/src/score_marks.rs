@@ -3,9 +3,10 @@
 use rune::tok::TextStyle;
 use rune::{El, LineCap, Path, Shape, StrokeStyle};
 use rune_kit::Kit;
+use tabslinger_core::Address;
 use tabslinger_engrave::{
     Bounds, CURSOR_COLUMN_RADIUS, CURSOR_FRET_RADIUS, CursorGeometry, DrawItem, GHOST_RADIUS,
-    PILL_HEIGHT, PillTone, Point,
+    PILL_HEIGHT, PillTone, Point, SystemLayout, selection_bounds,
 };
 
 use crate::score_text::{centred_text, music_glyph, placed_text};
@@ -76,6 +77,32 @@ pub(crate) fn divider_points(at: Point, label_len: usize, p: f32) -> ([f32; 2], 
     let from = [x, (at.y + 0.5) as f32 * p];
     let to = [x, (at.y + 1.75) as f32 * p];
     (from, to)
+}
+
+/// Tint the selected beats of `system`, which lie in one run.
+pub(crate) fn paint_selection(
+    shape: Shape,
+    system: &SystemLayout,
+    selected: &[Address],
+    kit: &Kit,
+    p: f32,
+) -> Shape {
+    let mut here = selected
+        .iter()
+        .filter(|address| address.voice == 0 && system.bars.contains(&address.bar))
+        .map(|address| (address.bar, address.beat));
+    let Some(first) = here.next() else {
+        return shape;
+    };
+    let last = here.next_back().unwrap_or(first);
+    let Some(bounds) = selection_bounds(system, first, last) else {
+        return shape;
+    };
+    shape.rounded_rect(
+        scaled_bounds(bounds, p),
+        CURSOR_COLUMN_RADIUS as f32 * p,
+        kit.c.bg_accent.alpha(0.18),
+    )
 }
 
 /// Paint a tie's filled outline.

@@ -30,7 +30,7 @@ pub use command_error::CommandError;
 pub use document::{
     AgentHistoryError, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,
 };
-pub use editor::{Cursor, EditError, EditorKey, EditorSession, KeyEffect};
+pub use editor::{BeatRef, Cursor, EditError, EditorKey, EditorSession, KeyEffect, Selection};
 pub use execute::{Applied, Replaced, execute};
 pub use file_format::{
     FORMAT_VERSION, SongFileError, decode_song, encode_song, looks_like_document,

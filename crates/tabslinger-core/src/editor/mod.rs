@@ -1,10 +1,16 @@
 //! The keyboard cursor, editor keys and the editing session that maps keys to commands.
 
+mod digits;
+mod edits;
+mod selection;
+
+pub use selection::{BeatRef, Selection};
+
+use digits::DigitRun;
+
 use crate::{
-    Address, Author, Bar, Beat, BeatPosition, Command, CommandError, DeleteBeat, DeleteNote,
-    Document, Fraction, HistoryError, MAX_FRET, Note, NoteInput, NotePosition, NoteValue, Outcome,
-    Revision, STRING_COUNT, SetDuration, SetNote, SetTie, Song, StepError, WriteBeat,
-    fill_durations,
+    Address, Author, Bar, BeatPosition, Command, CommandError, Document, Fraction, HistoryError,
+    NotePosition, NoteValue, Outcome, STRING_COUNT, Song, StepError, WriteBeat, fill_durations,
 };
 
 /// A key as the editor understands it. The UI maps platform key events to these.
@@ -31,6 +37,15 @@ pub enum EditorKey {
     Delete,
     /// Space: pad the bar with rests.
     Pad,
+    /// Shift+Left and Shift+Right: grow or shrink the selection by one beat.
+    ExtendLeft,
+    ExtendRight,
+    /// Shift+Up and Shift+Down, which select nothing.
+    ExtendString,
+    /// Cmd+A: every beat of the cursor's voice.
+    SelectAll,
+    /// Escape.
+    ClearSelection,
     Undo,
     Redo,
 }
@@ -70,34 +85,6 @@ impl Cursor {
             beat: self.beat_position(),
             string: self.string,
         }
-    }
-}
-
-#[derive(Clone, Debug)]
-struct DigitRun {
-    cursor: Cursor,
-    digit: u8,
-    revision: Revision,
-    folds: bool,
-    command: Command,
-}
-
-fn command_with_fret(command: &Command, fret: u8) -> Command {
-    match command {
-        Command::WriteBeat(command) => {
-            let mut command = command.clone();
-            command
-                .notes
-                .first_mut()
-                .expect("digit write has a note")
-                .fret = fret;
-            Command::WriteBeat(command)
-        }
-        Command::SetNote(command) => Command::SetNote(SetNote {
-            at: command.at,
-            fret,
-        }),
-        other => other.clone(),
     }
 }
 
@@ -147,6 +134,7 @@ pub struct EditorSession {
     cursor: Cursor,
     value: NoteValue,
     digit: Option<DigitRun>,
+    selection: Option<Selection>,
 }
 
 impl EditorSession {
@@ -157,6 +145,7 @@ impl EditorSession {
             cursor: Cursor::START,
             value: NoteValue::plain(4),
             digit: None,
+            selection: None,
         };
         session.normalize_cursor();
         session
@@ -178,10 +167,11 @@ impl EditorSession {
         self.cursor
     }
 
-    /// Place the cursor (scenes, later the mouse); normalized; ends a digit run.
+    /// Place the cursor; normalized; ends a digit run and drops the selection.
     pub fn set_cursor(&mut self, cursor: Cursor) {
         self.cursor = cursor;
         self.digit = None;
+        self.selection = None;
         self.normalize_cursor();
     }
 
@@ -210,7 +200,18 @@ impl EditorSession {
         if !matches!(key, EditorKey::Digit(_)) {
             self.digit = None;
         }
+        if matches!(
+            key,
+            EditorKey::Left | EditorKey::Right | EditorKey::Up | EditorKey::Down
+        ) {
+            self.selection = None;
+        }
         match key {
+            EditorKey::ExtendLeft => Ok(self.extend_selection(false)),
+            EditorKey::ExtendRight => Ok(self.extend_selection(true)),
+            EditorKey::ExtendString => Ok(KeyEffect::Nothing),
+            EditorKey::SelectAll => Ok(self.select_all()),
+            EditorKey::ClearSelection => Ok(self.clear_selection()),
             EditorKey::Up => {
                 if self.cursor.string <= 1 {
                     Ok(KeyEffect::Nothing)
@@ -274,6 +275,7 @@ impl EditorSession {
                 .unwrap_or_else(|| positions.first().copied().unwrap_or(Fraction::ZERO));
         }
         self.cursor = cursor;
+        self.normalize_selection();
     }
 
     fn bar(&self) -> Option<&Bar> {
@@ -288,63 +290,6 @@ impl EditorSession {
     fn beat_index(&self) -> Option<usize> {
         let bar = self.bar()?;
         bar.voices.get(self.cursor.voice)?.beat_at(self.cursor.pos)
-    }
-
-    fn current_beat(&self) -> Option<&Beat> {
-        let index = self.beat_index()?;
-        let bar = self.bar()?;
-        bar.voices.get(self.cursor.voice)?.beats.get(index)
-    }
-
-    fn cursor_note(&self) -> Option<Note> {
-        let index = self.beat_index()?;
-        let bar = self.bar()?;
-        bar.voices
-            .get(self.cursor.voice)?
-            .beats
-            .get(index)?
-            .content
-            .notes()
-            .find(|note| note.string == self.cursor.string)
-    }
-
-    fn source_value(&self) -> NoteValue {
-        let Some(beat) = self.current_beat() else {
-            return self.value;
-        };
-        match NoteValue::of_duration(beat.duration) {
-            Some(mut value) => {
-                value.tuplet = None;
-                value
-            }
-            None => self.value,
-        }
-    }
-
-    fn apply_edit(&mut self, label: &str, command: &Command) -> Result<KeyEffect, EditError> {
-        let outcome = self.document.apply(Author::User, label, command)?;
-        self.normalize_cursor();
-        Ok(KeyEffect::Edited(outcome))
-    }
-
-    fn set_value_and_duration(
-        &mut self,
-        value: NoteValue,
-        label: &str,
-    ) -> Result<KeyEffect, EditError> {
-        if self.beat_index().is_some() {
-            let command = Command::SetDuration(SetDuration {
-                at: self.cursor.beat_position(),
-                value,
-            });
-            let outcome = self.document.apply(Author::User, label, &command)?;
-            self.value = value;
-            self.normalize_cursor();
-            Ok(KeyEffect::Edited(outcome))
-        } else {
-            self.value = value;
-            Ok(KeyEffect::Cursor)
-        }
     }
 
     fn move_left(&mut self) -> Result<KeyEffect, EditError> {
@@ -390,128 +335,6 @@ impl EditorSession {
         } else {
             Ok(KeyEffect::Nothing)
         }
-    }
-
-    fn press_digit(&mut self, digit: u8) -> Result<KeyEffect, EditError> {
-        if digit > 9 {
-            return Ok(KeyEffect::Nothing);
-        }
-        if let Some(run) = self.digit.as_ref()
-            && run.cursor == self.cursor
-            && (run.digit == 1 || run.digit == 2)
-        {
-            let fret = 10 * run.digit + digit;
-            if fret <= MAX_FRET {
-                let label = format!("Write fret {fret}");
-                let command = command_with_fret(&run.command, fret);
-                let folds = run.folds;
-                let revision = run.revision;
-                self.digit = None;
-                let outcome = if folds && self.document.revision() == revision {
-                    self.document.amend_last(Author::User, &label, &command)?
-                } else {
-                    self.document.apply(Author::User, &label, &command)?
-                };
-                self.normalize_cursor();
-                return Ok(KeyEffect::Edited(outcome));
-            }
-        }
-        let label = format!("Write fret {digit}");
-        let command = if self.beat_index().is_some() {
-            Command::SetNote(SetNote {
-                at: self.cursor.note_position(),
-                fret: digit,
-            })
-        } else {
-            Command::WriteBeat(WriteBeat {
-                at: self.cursor.beat_position(),
-                value: self.value,
-                notes: vec![NoteInput {
-                    string: self.cursor.string,
-                    fret: digit,
-                }],
-            })
-        };
-        let outcome = self.document.apply(Author::User, &label, &command)?;
-        self.normalize_cursor();
-        self.digit = Some(DigitRun {
-            cursor: self.cursor,
-            digit,
-            revision: outcome.revision,
-            folds: outcome.changed,
-            command,
-        });
-        Ok(KeyEffect::Edited(outcome))
-    }
-
-    fn press_note_length(&mut self, k: u8) -> Result<KeyEffect, EditError> {
-        if !(1..=8).contains(&k) {
-            return Ok(KeyEffect::Nothing);
-        }
-        let value = NoteValue::plain(1_i64 << (k - 1));
-        self.set_value_and_duration(value, "Set note length")
-    }
-
-    fn press_halve_double(&mut self, double: bool) -> Result<KeyEffect, EditError> {
-        let from = self.source_value();
-        let length = if double {
-            from.length * Fraction::new(2, 1)
-        } else {
-            from.length / Fraction::new(2, 1)
-        };
-        if length < Fraction::new(1, 128) || length > Fraction::new(1, 1) {
-            return Ok(KeyEffect::Nothing);
-        }
-        let label = if double { "Double note" } else { "Halve note" };
-        self.set_value_and_duration(NoteValue { length, ..from }, label)
-    }
-
-    fn press_dot(&mut self) -> Result<KeyEffect, EditError> {
-        let from = self.source_value();
-        let dots = match from.dots {
-            0 => 1,
-            1 => 2,
-            _ => 0,
-        };
-        self.set_value_and_duration(NoteValue { dots, ..from }, "Dot note")
-    }
-
-    fn press_tie(&mut self) -> Result<KeyEffect, EditError> {
-        let Some(note) = self.cursor_note() else {
-            return Ok(KeyEffect::Nothing);
-        };
-        let tied = !note.tied;
-        let label = if tied { "Tie" } else { "Untie" };
-        let command = Command::SetTie(SetTie {
-            at: self.cursor.note_position(),
-            tied,
-        });
-        self.apply_edit(label, &command)
-    }
-
-    fn press_rest(&mut self) -> Result<KeyEffect, EditError> {
-        let command = if self.beat_index().is_some() {
-            Command::DeleteBeat(DeleteBeat {
-                at: self.cursor.beat_position(),
-            })
-        } else {
-            Command::WriteBeat(WriteBeat {
-                at: self.cursor.beat_position(),
-                value: self.value,
-                notes: Vec::new(),
-            })
-        };
-        self.apply_edit("Rest", &command)
-    }
-
-    fn press_delete(&mut self) -> Result<KeyEffect, EditError> {
-        if self.cursor_note().is_none() {
-            return Ok(KeyEffect::Nothing);
-        }
-        let command = Command::DeleteNote(DeleteNote {
-            at: self.cursor.note_position(),
-        });
-        self.apply_edit("Delete note", &command)
     }
 
     fn press_pad(&mut self) -> Result<KeyEffect, EditError> {

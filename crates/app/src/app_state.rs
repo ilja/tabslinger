@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use rune::Tx;
 use rune::prefs::{Prefs, PrefsError};
 use tabslinger_core::{
-    EditError, EditorKey, KeyEffect, OpenDocument, Revision, Song, Touched, new_document_song,
-    sample_song,
+    Cursor, EditError, EditorKey, EditorSession, KeyEffect, OpenDocument, Revision, Song, Touched,
+    new_document_song, sample_song,
 };
 use tabslinger_mcp::{Effect, Request, Response, call_tool};
-use tabslinger_ui::{ScoreView, ThemeRegistry};
+use tabslinger_ui::{ScoreGesture, ScoreView, SystemHit, ThemeRegistry};
 
 use crate::app_appearance::{AppAppearance, window_color_scheme};
 use crate::app_menu::app_menu_items;
@@ -105,6 +105,19 @@ impl AppState {
         let effect = self.open.session_mut().press(key)?;
         self.refresh_score();
         Ok(effect)
+    }
+
+    /// Place the cursor or select beats as the pointer asked.
+    pub fn point(&mut self, gesture: ScoreGesture) {
+        let session = self.open.session_mut();
+        match gesture {
+            ScoreGesture::Click(hit) => session.set_cursor(cursor_on(session, hit)),
+            ScoreGesture::Extend(hit) => session.extend_to(cursor_on(session, hit)),
+            ScoreGesture::Drag { anchor, focus } => {
+                session.select_range(cursor_on(session, anchor), cursor_on(session, focus));
+            }
+        }
+        self.refresh_score();
     }
 
     /// Run one agent request at poll clock `now`: call_tool, re-engrave when (id, revision)
@@ -205,8 +218,14 @@ impl AppState {
         }
         self.score
             .set_cursor(Some(self.open.session().cursor_address()));
+        self.score
+            .set_selection(self.open.session().selected_beats().collect());
         self.score.set_flash(self.flash_bars.clone());
     }
+}
+
+fn cursor_on(session: &EditorSession, hit: SystemHit) -> Cursor {
+    session.cursor_at(hit.bar, hit.beat, hit.string)
 }
 
 /// Track-0 bar indices to flash for a edit's touched bars.

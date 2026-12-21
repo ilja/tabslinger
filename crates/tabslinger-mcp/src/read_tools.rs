@@ -1,7 +1,9 @@
 //! Read tool dispatch: outline, bars, cursor, validate and history.
 
 use serde_json::{Map, Value, json};
-use tabslinger_core::{BarsView, OpenDocument, StepKind, bars_text, bars_view, validate};
+use tabslinger_core::{
+    BarsView, EditorSession, OpenDocument, StepKind, bars_text, bars_view, validate,
+};
 
 use crate::args::{BarsFormat, BarsQuery, GetBarsArgs, GetHistoryArgs, ReadArgs};
 use crate::call_tool::{Effect, ToolReply};
@@ -93,10 +95,24 @@ pub(crate) fn read_cursor(open: &mut OpenDocument, arguments: Map<String, Value>
         }),
     );
     map.insert("on_beat".into(), json!(on_beat));
-    map.insert("selection".into(), Value::Null);
+    map.insert("selection".into(), selection_json(open.session()));
     map.insert("active_track".into(), json!(cursor.track + 1));
     map.insert("active_voice".into(), json!(cursor.voice + 1));
     reply(false, map, Effect::None)
+}
+
+/// The selected beat range, 1-based like the cursor, or null.
+fn selection_json(session: &EditorSession) -> Value {
+    session.selection().map_or(Value::Null, |selection| {
+        let (from, to) = selection.range();
+        let cursor = session.cursor();
+        json!({
+            "track": cursor.track + 1,
+            "voice": cursor.voice + 1,
+            "from": {"bar": from.bar + 1, "pos": from.pos},
+            "to": {"bar": to.bar + 1, "pos": to.pos},
+        })
+    })
 }
 
 pub(crate) fn read_validate(open: &mut OpenDocument, arguments: Map<String, Value>) -> ToolReply {

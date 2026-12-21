@@ -14,6 +14,18 @@ pub(crate) fn system_of_bar(layout: &ScoreLayout, bar: usize) -> Option<usize> {
         .position(|system| system.bars.contains(&bar))
 }
 
+/// The box over both staves of the beat column at `x`.
+pub(crate) fn column_bounds(x: f64) -> Bounds {
+    Bounds {
+        at: Point {
+            x: x - 1.875,
+            y: T - 2.75,
+        },
+        width: 3.75,
+        height: 22.125,
+    }
+}
+
 /// The overlay for a cursor address, or None when it has no column.
 pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<CursorGeometry> {
     if cursor.track != 0 || cursor.voice != 0 {
@@ -27,14 +39,6 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
         .iter()
         .find(|column| column.bar == cursor.bar && column.beat == cursor.beat)?;
     let x = column.x;
-    let column_bounds = Bounds {
-        at: Point {
-            x: x - 1.875,
-            y: T - 2.75,
-        },
-        width: 3.75,
-        height: 22.125,
-    };
     let ys = TOP + (string as f64 - 1.0) * TAB_STEP;
     let fret = system_layout.items.iter().find_map(|item| match item {
         DrawItem::Text {
@@ -60,7 +64,7 @@ pub(crate) fn locate_cursor(layout: &ScoreLayout, cursor: Address) -> Option<Cur
     let fret_baseline = Point { x, y: ys + 0.575 };
     Some(CursorGeometry {
         system,
-        column: column_bounds,
+        column: column_bounds(x),
         fret_box,
         fret,
         fret_baseline,

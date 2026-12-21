@@ -36,6 +36,11 @@ impl Plan {
         &self.song
     }
 
+    /// Beats and notes the commands so far wrote over.
+    pub fn replaced(&self) -> &[Replaced] {
+        &self.replaced
+    }
+
     /// Run one command on the working copy. Consumes the plan: on error the copy may be
     /// partly changed, so the caller has nothing left to commit.
     pub fn run(mut self, command: &Command) -> Result<Plan, CommandError> {

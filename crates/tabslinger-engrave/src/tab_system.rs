@@ -19,7 +19,7 @@ pub(crate) const TAB_STEP: f64 = 1.375;
 /// Top line of the notation staff.
 pub(crate) const T: f64 = 5.75;
 /// Bottom line of the notation staff.
-const STAFF_BOTTOM: f64 = T + 4.0;
+pub(crate) const STAFF_BOTTOM: f64 = T + 4.0;
 /// Middle staff line: baseline of non-whole rests and minimum stem reach.
 pub(crate) const M: f64 = T + 2.0;
 /// Top string line.

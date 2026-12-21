@@ -6,14 +6,20 @@ use crate::app_state::AppState;
 use crate::settings_dialog::settings_dialog_view;
 
 pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    // Controls never take focus from the editor keys on a pointer press.
+    cx.keyboard_focus_only();
     state.appearance.observe_system_dark(cx.system_dark());
     let kit = state.appearance.kit();
     let mut body = rune::el()
         .w_full()
         .h_full()
-        .child(tabslinger_ui::score_view(state, cx, kit.c.page, |s| {
-            &s.score
-        }));
+        .child(tabslinger_ui::score_view(
+            state,
+            cx,
+            kit.c.page,
+            |s| &s.score,
+            AppState::point,
+        ));
     if state.badge_until.is_some() {
         body = body.child(
             tabslinger_ui::agent_badge(kit)

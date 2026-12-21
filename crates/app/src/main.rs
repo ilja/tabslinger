@@ -10,6 +10,8 @@ mod app_settings;
 mod app_state;
 mod key_routing;
 mod score_scenes;
+#[cfg(test)]
+mod selection_tests;
 mod settings_dialog;
 #[cfg(test)]
 mod test_dir;

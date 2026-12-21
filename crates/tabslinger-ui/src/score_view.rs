@@ -4,6 +4,7 @@ use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Shadow, col};
 use tabslinger_core::{Address, Song};
 use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
 
+use crate::score_pointer::{ScoreGesture, pointer_row};
 use crate::system_row::system_row;
 use crate::title_block::title_block;
 
@@ -26,6 +27,8 @@ pub struct ScoreView {
     /// Paper width in staff spaces: the page width, or more when a system is wider.
     pub(crate) paper_width: f64,
     pub(crate) cursor: Option<Address>,
+    /// The selected beats, in reading order.
+    pub(crate) selection: Vec<Address>,
     /// Bars (zero-based, track 0) to highlight.
     pub flash: Vec<usize>,
 }
@@ -41,6 +44,7 @@ impl ScoreView {
             layout,
             paper_width,
             cursor: None,
+            selection: Vec::new(),
             flash: Vec::new(),
         }
     }
@@ -48,6 +52,11 @@ impl ScoreView {
     /// Place or clear the editing cursor.
     pub fn set_cursor(&mut self, cursor: Option<Address>) {
         self.cursor = cursor;
+    }
+
+    /// The selected beats in reading order; empty clears.
+    pub fn set_selection(&mut self, beats: Vec<Address>) {
+        self.selection = beats;
     }
 
     /// Bars (zero-based, track 0) to highlight; empty clears.
@@ -83,12 +92,13 @@ fn points_per_space(window_width: f32, paper_width: f64) -> f32 {
 }
 
 /// A bounded viewport: the paper page on the theme's `desk` colour. `read` projects the host's
-/// state into the score.
+/// state into the score; `on_gesture` takes the clicks and drags on it.
 pub fn score_view<S: 'static>(
     state: &S,
     cx: &mut Cx<S>,
     desk: Color,
     read: fn(&S) -> &ScoreView,
+    on_gesture: fn(&mut S, ScoreGesture),
 ) -> El {
     let doc = read(state);
     let light = crate::paper_kit();
@@ -104,7 +114,11 @@ pub fn score_view<S: 'static>(
             doc.layout.systems.len(),
             ESTIMATED_ROW_SP * p,
             move |s, i| format!("system-{}", read(s).layout.systems[i].bars.start).into(),
-            move |s, i| system_row(read(s), i, &light, p, scale),
+            move |s, i| {
+                let first_bar = read(s).layout.systems[i].bars.start;
+                let row = system_row(read(s), i, &light, p, scale);
+                pointer_row(row, first_bar, p, read, on_gesture)
+            },
         )
         .virtual_row_heights(move |s: &S, i| read(s).layout.systems[i].height as f32 * p)
         .virtual_overscan(0.0, 0.0);
