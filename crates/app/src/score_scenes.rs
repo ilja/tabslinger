@@ -7,7 +7,7 @@ use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
 use crate::app_settings::ThemeChoice;
-use crate::lens::{CurveLens, Lens};
+use crate::lens::{CurveLens, HarmonicLens, Lens};
 
 /// A named scene: a changed score installed on the app state.
 pub type Scene = (&'static str, fn(&mut AppState));
@@ -57,6 +57,12 @@ pub const SCENES: &[Scene] = &[
     }),
     ("lens-whammy", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Whammy);
+    }),
+    ("lens-harmonic", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Harmonic);
+        s.change_lens(|lens: &mut HarmonicLens| {
+            lens.draft_mut().press(LensKey::Char('2'));
+        });
     }),
     ("lens-slide", |s| {
         // The eighth of bar 2 slides into the next note.
@@ -108,6 +114,18 @@ fn dark_sample(state: &mut AppState) {
 mod tests {
     use super::*;
     use tabslinger_core::Address;
+
+    #[test]
+    fn every_lens_scene_opens_its_lens() {
+        let lens_scenes = SCENES.iter().filter(|(name, _)| name.starts_with("lens-"));
+        for (name, scene) in lens_scenes {
+            let mut state = AppState::default();
+            scene(&mut state);
+            let kind = state.lens_kind().expect(name);
+            let named = format!("lens-{kind:?}").to_lowercase();
+            assert_eq!(*name, named);
+        }
+    }
 
     #[test]
     fn editing_places_the_cursor_on_the_bar_six_half_note() {

@@ -158,6 +158,8 @@ impl AppState {
 
     /// The guard's decision on `action`. The question takes the place of an open Settings.
     fn guard_step(&mut self, action: Pending) -> Step {
+        // Leaving the song applies an open lens, so that the question covers it.
+        self.apply_lens_or_report();
         let step = self.files.guard.request(action, self.open.is_dirty());
         if step == Step::Ask {
             self.settings_dialog.open = false;

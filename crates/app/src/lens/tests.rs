@@ -1,9 +1,10 @@
 //! Lenses driven headlessly, with real key and pointer events.
 
 use rune::{App, AppSpec, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use tabslinger_core::Pending;
 use tabslinger_core::{
-    BendCurve, Cursor, CurvePoint, Fraction, LensKind, Note, SlideOut, Song, WhammyCurve,
-    draft_song, encode_song, sample_song,
+    BendCurve, Cursor, CurvePoint, Fraction, FretNumber, Harmonic, LensKind, Note, SlideOut, Song,
+    WhammyCurve, draft_song, encode_song, sample_song,
 };
 use tabslinger_mcp::Request;
 
@@ -434,4 +435,76 @@ fn a_dead_note_gets_no_bend_lens_and_says_why() {
     assert_eq!(rt.state.lens_kind(), None);
     let error = rt.state.status_error.as_ref().expect("a message");
     assert_eq!(error.message, "A dead note takes no bend");
+}
+
+#[test]
+fn a_harmonic_is_picked_and_its_touch_fret_stepped() {
+    let mut rt = bent_note();
+    typed(&mut rt, "n");
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Harmonic));
+    click(&mut rt, "harmonic-4");
+    click(&mut rt, "tapped-down");
+    press(&mut rt, Key::Left);
+    press(&mut rt, Key::Enter);
+    let beat = &rt.state.open.document().song().tracks[0].bars[5].voices[0].beats[1];
+    let marks = beat.content.notes().next().expect("a note").marks;
+    assert_eq!(
+        marks.harmonic,
+        Some(Harmonic::Tapped {
+            fret: FretNumber::new(20).expect("a fret")
+        })
+    );
+}
+
+#[test]
+fn a_selection_gets_the_technique_on_every_note_as_one_step() {
+    let mut rt = runtime_at(1, Fraction::ZERO, 5);
+    send(&mut rt, Key::Right, Mods::SHIFT);
+    typed(&mut rt, "n");
+    typed(&mut rt, "1");
+    press(&mut rt, Key::Enter);
+    let beats = &rt.state.open.document().song().tracks[0].bars[1].voices[0].beats;
+    let harmonics = beats[..2]
+        .iter()
+        .flat_map(|beat| beat.content.notes())
+        .filter(|note| note.marks.harmonic == Some(Harmonic::Natural))
+        .count();
+    assert_eq!(harmonics, 5);
+    assert_eq!(rt.state.open.document().history().len(), 1);
+}
+
+#[test]
+fn a_new_song_applies_the_draft_first_and_asks_about_it() {
+    let spec = AppSpec {
+        init: AppState::default,
+        ..app_spec()
+    };
+    let app = App::new(spec);
+    let handle = app.handle();
+    let mut rt = app.headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    // The cursor starts on string 1; the first note is on string 5.
+    for _ in 0..4 {
+        press(&mut rt, Key::Down);
+    }
+    typed(&mut rt, "s");
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Slide));
+    assert!(!rt.state.open.is_dirty());
+
+    handle.update(|state, tx| state.request(Pending::NewSong, tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.lens_kind(), None);
+    assert_eq!(rt.state.open.document().history().len(), 1);
+    assert!(rt.state.files.guard.is_asking());
+}
+
+#[test]
+fn a_dialog_covers_the_lens_and_leaves_its_draft() {
+    let mut rt = first_note();
+    typed(&mut rt, "s");
+    rt.state.show_song_settings();
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(element(&rt, "lens").is_none());
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Slide));
 }

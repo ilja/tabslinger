@@ -56,9 +56,6 @@ pub trait LensDraft {
     /// The edit's name in the history, such as "Bend".
     fn label(&self) -> &'static str;
 
-    /// The key that opened the lens; pressed again it applies and closes.
-    fn own_key(&self) -> char;
-
     /// Change the draft as `key` asks; false when the key means nothing to this draft.
     fn press(&mut self, key: LensKey) -> bool;
 

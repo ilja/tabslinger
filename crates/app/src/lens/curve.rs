@@ -241,6 +241,13 @@ impl Lens for CurveLens {
         }
     }
 
+    fn cap(&self) -> &'static str {
+        match self.draft.tab() {
+            CurveTab::Bend => "B",
+            CurveTab::Whammy => "W",
+        }
+    }
+
     fn subtitle(&self, song: &Song) -> (String, String) {
         let targets = self.draft.targets();
         let tab = self.draft.tab();

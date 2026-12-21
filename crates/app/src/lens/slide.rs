@@ -42,6 +42,10 @@ impl Lens for SlideLens {
         "Slide"
     }
 
+    fn cap(&self) -> &'static str {
+        "S"
+    }
+
     fn subtitle(&self, _: &Song) -> (String, String) {
         let targets = self.draft.targets();
         let choice = self.draft.choice().name().to_lowercase();

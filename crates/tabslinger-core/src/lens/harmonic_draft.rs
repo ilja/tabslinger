@@ -165,10 +165,6 @@ impl LensDraft for HarmonicDraft {
         "Harmonic"
     }
 
-    fn own_key(&self) -> char {
-        'n'
-    }
-
     fn press(&mut self, key: LensKey) -> bool {
         match key {
             LensKey::Up | LensKey::BackTab => self.move_pick(HarmonicKind::ALL.len() - 1),

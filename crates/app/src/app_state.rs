@@ -123,9 +123,14 @@ impl AppState {
         Ok(effect)
     }
 
+    /// A dialog or a file question is up: it takes the keys, and the lens waits under it.
+    pub fn has_dialog(&self) -> bool {
+        self.settings_dialog.open || self.song_dialogs.is_open() || self.files.blocks_keys()
+    }
+
     /// Place the cursor or select beats as the pointer asked.
     pub fn point(&mut self, gesture: ScoreGesture) {
-        self.apply_lens_on_press();
+        self.apply_lens_or_report();
         if gesture == ScoreGesture::TitleDoubleClick {
             self.show_song_settings();
             return;

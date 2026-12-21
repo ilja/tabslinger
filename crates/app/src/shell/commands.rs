@@ -49,8 +49,9 @@ impl AppState {
         }
     }
 
-    /// A press on the score or beside it: the lens applies. An error stays until a key.
-    pub fn apply_lens_on_press(&mut self) {
+    /// Apply an open lens where nothing can show an error at once, as for a press beside
+    /// it: the error stays until a key.
+    pub fn apply_lens_or_report(&mut self) {
         if let Err(error) = self.apply_lens() {
             self.status_error = Some(StatusError {
                 message: error.to_string(),

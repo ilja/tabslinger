@@ -56,17 +56,15 @@ impl AppState {
         let Some(open) = self.lens.as_mut() else {
             return;
         };
-        let draft = open.lens.draft_mut();
-        if draft.press(key) {
+        if open.lens.draft_mut().press(key) {
             self.refresh_score();
             return;
         }
-        if key == LensKey::Char(draft.own_key()) {
-            self.finish_lens(tx);
-        } else if key == LensKey::Delete {
+        if key == LensKey::Delete {
             self.drop_in_lens(tx);
-        } else if let Some(other @ EditorKey::Lens(_)) = tabslinger_ui::editor_key(event) {
-            self.press_key(other, tx);
+        } else if let Some(lens @ EditorKey::Lens(_)) = tabslinger_ui::editor_key(event) {
+            // The open lens's own key only closes it; another lens's key moves on.
+            self.press_key(lens, tx);
         }
     }
 

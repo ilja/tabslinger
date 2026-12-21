@@ -10,6 +10,9 @@ const CHIP_PADDING: f32 = 14.0;
 const HINT_GAP: f32 = 6.0;
 const HINT_MARGIN: f32 = 15.0;
 
+/// How many of a lens's own keys a compact bar shows.
+const COMPACT_LENS_HINTS: usize = 3;
+
 /// The keys and what they do.
 const HINTS: [(&str, &str); 5] = [
     ("0–9", "Fret"),
@@ -83,12 +86,21 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
                 .ml(HINT_MARGIN)
                 .truncate(),
         ),
-        (None, Some(lens)) => row.children(
-            lens.hints
-                .iter()
-                .chain(&[("Enter", "Apply"), ("Esc", "Close")])
-                .map(|&hint| key_hint(hint, cap, kit)),
-        ),
+        (None, Some(lens)) => {
+            // A compact bar keeps the lens's first keys beside Enter and Esc.
+            let shown = if bar.compact {
+                COMPACT_LENS_HINTS
+            } else {
+                lens.hints.len()
+            };
+            row.children(
+                lens.hints
+                    .iter()
+                    .take(shown)
+                    .chain(&[("Enter", "Apply"), ("Esc", "Close")])
+                    .map(|&hint| key_hint(hint, cap, kit)),
+            )
+        }
         (None, None) => row.children(HINTS.map(|hint| key_hint(hint, cap, kit))),
     };
     // A lens's hints take the summary's room.

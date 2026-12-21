@@ -153,10 +153,6 @@ impl LensDraft for SlideDraft {
         "Slide"
     }
 
-    fn own_key(&self) -> char {
-        's'
-    }
-
     fn press(&mut self, key: LensKey) -> bool {
         let count = SlideChoice::ALL.len();
         match key {

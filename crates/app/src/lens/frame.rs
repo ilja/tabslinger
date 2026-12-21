@@ -93,31 +93,36 @@ fn arrow(left: f32, above: bool, context: &LensContext) -> El {
 fn title_row(open: &OpenLens, context: &LensContext) -> El {
     let LensContext { kit, chrome, song } = *context;
     let lens = open.lens.as_ref();
-    let letter = lens.draft().own_key().to_ascii_uppercase().to_string();
     let (place, detail) = lens.subtitle(song);
-    let badge = rune::row()
-        .size(BADGE, BADGE)
-        .shrink_by(0.0)
-        .center()
-        .radius(BADGE_RADIUS)
-        .fill(chrome.accent)
-        .child(mono_text(letter, 11.5, 700.0, chrome.accent_ink));
+    let badge = (!lens.cap().is_empty()).then(|| {
+        rune::row()
+            .h(BADGE)
+            .min_w(BADGE)
+            .shrink_by(0.0)
+            .center()
+            .radius(BADGE_RADIUS)
+            .fill(chrome.accent)
+            .child(mono_text(lens.cap(), 11.5, 700.0, chrome.accent_ink))
+    });
     let mut row = rune::row()
         .key("lens-title")
         .w_full()
         .h(HEADER_HEIGHT)
         .items_center()
         .gap(SPACE_8)
-        .child(badge)
+        .children(badge)
         .child(frame_text(lens.title(), 13.5, 650.0, kit.c.text_base).shrink_by(0.0))
-        .child(mono_text(
-            format!("{place} · "),
-            10.5,
-            400.0,
-            kit.c.text_muted,
-        ))
-        .child(mono_text(detail, 10.5, 500.0, chrome.accent_text).ml(-SPACE_8))
-        .child(rune::spacer());
+        .child(
+            // Takes the room left over, and cuts a long curve off rather than the buttons.
+            rune::row()
+                .w(0.0)
+                .grow(1.0)
+                .items_center()
+                .child(
+                    mono_text(format!("{place} · "), 10.5, 400.0, kit.c.text_muted).shrink_by(0.0),
+                )
+                .child(mono_text(detail, 10.5, 500.0, chrome.accent_text).truncate()),
+        );
     if let Some(controls) = lens.header(context) {
         row = row.child(controls);
     }

@@ -265,10 +265,6 @@ impl LensDraft for CurveLensDraft {
         }
     }
 
-    fn own_key(&self) -> char {
-        self.tab.key()
-    }
-
     fn press(&mut self, key: LensKey) -> bool {
         match key {
             LensKey::Left => self.nudge(-1, 0),
@@ -393,7 +389,10 @@ mod tests {
         assert!(lens.press(LensKey::ShiftRight));
         assert!(lens.changed_from_preset());
         assert!(!lens.press(LensKey::Char('9')));
-        assert!(!lens.press(LensKey::Char('b')), "its own key closes it");
+        assert!(
+            !lens.press(LensKey::Char('b')),
+            "left to the frame, which closes"
+        );
     }
 
     #[test]
@@ -401,7 +400,6 @@ mod tests {
         let mut lens = plain();
         assert!(lens.press(LensKey::Char('w')));
         assert_eq!(lens.tab(), CurveTab::Whammy);
-        assert_eq!(lens.own_key(), 'w');
         let song = song_after(&lens.commands());
         let beat = &song.tracks[0].bars[5].voices[0].beats[0];
         assert_eq!(beat.marks.whammy, Some(WhammyCurve::dip()));

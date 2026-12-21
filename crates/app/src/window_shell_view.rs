@@ -61,7 +61,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .h_full()
         .fill(kit.c.page)
         // A press beside the lens, on nothing else that takes it, applies the draft.
-        .on_background_press(|s: &mut AppState, _: &mut Tx| s.apply_lens_on_press())
+        .on_background_press(|s: &mut AppState, _: &mut Tx| s.apply_lens_or_report())
         .child(top_bar(&top, kit, chrome))
         .child(tool_bar(&tools, kit, chrome))
         .child(
@@ -74,7 +74,9 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         )
         .child(status_bar(status, kit, chrome));
     let mut layer = Vec::new();
-    layer.extend(lens_overlay(state, cx));
+    if !state.has_dialog() {
+        layer.extend(lens_overlay(state, cx));
+    }
     settings_dialog_view(state, &mut layer);
     song_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);

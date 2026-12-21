@@ -13,11 +13,14 @@
 //!
 //! The frame does the rest: title, close and remove buttons, the place beside the note,
 //! Enter, Escape and the lens's own key, apply and cancel, and the status bar. A control in a
-//! lens changes its draft through [`AppState::change_lens`].
+//! lens changes its draft through [`AppState::change_lens`]. A text field in a lens types
+//! into itself and Enter and Escape still reach the frame; a field with `on_submit` takes
+//! Enter, and should call `finish_lens` there.
 
 mod curve;
 mod curve_plot;
 mod frame;
+mod harmonic;
 mod keys;
 mod slide;
 #[cfg(test)]
@@ -37,6 +40,7 @@ use crate::app_state::AppState;
 
 pub use curve::CurveLens;
 pub use frame::lens_overlay;
+pub use harmonic::HarmonicLens;
 pub use keys::on_key;
 
 /// What a lens draws with.
@@ -55,6 +59,9 @@ pub trait Lens: Any {
     fn draft_mut(&mut self) -> &mut dyn LensDraft;
 
     fn title(&self) -> &'static str;
+
+    /// The name of the key that opens the lens, such as "B" or "⇧F"; empty without one.
+    fn cap(&self) -> &'static str;
 
     /// The line after the title: where the lens works, and what the draft makes of it.
     fn subtitle(&self, song: &Song) -> (String, String);
@@ -81,6 +88,7 @@ fn opener(kind: LensKind) -> Option<Opener> {
         LensKind::Slide => Some(slide::open),
         LensKind::Bend => Some(curve::open_bend),
         LensKind::Whammy => Some(curve::open_whammy),
+        LensKind::Harmonic => Some(harmonic::open),
         _ => None,
     }
 }
