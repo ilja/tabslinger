@@ -107,7 +107,9 @@ fn make_tuplet_nests_inside_one_group_and_around_a_wider_range() {
     assert_eq!(groups(&song, 3), [(0, 1, 4), (1, 2, 3)]);
 
     let mut song = plain_sample_song();
-    ok(&mut song, make("0", "1/4"));
+    let cut = run(&mut song, make("0", "1/4")).unwrap_err();
+    assert_eq!(cut.code(), "invalid_range");
+    ok(&mut song, make("0", "5/12"));
     assert_eq!(
         beats(&song, 3)[1],
         "1/6 length 1/8 tuplet 3:2/3:2 notes 2:8"
@@ -272,4 +274,68 @@ fn make_tuplet_refuses_a_gap_that_no_note_value_writes() {
     let pos = "1/14";
     let wrap = serde_json::json!({"tool": "make_tuplet", "bar": 1, "pos": pos, "to_pos": pos, "tuplet": "3:2"});
     assert_eq!(run(&mut song, wrap).unwrap_err().code(), "invalid_tuplet");
+}
+
+#[test]
+fn a_bar_that_is_too_long_keeps_its_rewritten_beats() {
+    let mut song = new_document_song();
+    ok(&mut song, write("0", "1/2", None, 1));
+    for (pos, fret) in [("1/2", 2), ("2/3", 3), ("5/6", 4)] {
+        ok(&mut song, write(pos, "1/4", Some("3:2"), fret));
+    }
+    let mut next = write("0", "1/2", None, 9);
+    next["bar"] = 2.into();
+    ok(&mut song, next);
+    ok(
+        &mut song,
+        serde_json::json!({"tool": "set_time_signature", "bar": 1, "sig": "3/4"}),
+    );
+    let after = song.tracks[0].bars[1].clone();
+
+    let applied = ok(
+        &mut song,
+        serde_json::json!({"tool": "remove_tuplet", "bar": 1, "pos": "1/2"}),
+    );
+    assert_eq!(
+        beats(&song, 1),
+        [
+            "0 length 1/2 notes 3:1",
+            "1/2 length 1/4 notes 3:2",
+            "3/4 length 1/4 notes 3:3",
+            "1 length 1/4 notes 3:4",
+        ]
+    );
+    assert_eq!(song.tracks[0].bars[1], after);
+    assert!(applied.replaced.is_empty(), "{:?}", applied.replaced);
+}
+
+#[test]
+fn make_tuplet_refuses_a_range_that_takes_part_of_a_group() {
+    let mut song = new_document_song();
+    for (pos, fret) in [("0", 1), ("1/12", 2), ("1/6", 3)] {
+        ok(&mut song, write(pos, "1/8", Some("3:2"), fret));
+    }
+    ok(&mut song, write("1/4", "1/8", None, 4));
+    ok(&mut song, write("3/8", "1/8", None, 5));
+    let before = song.clone();
+    let error = run(
+        &mut song,
+        serde_json::json!({"tool": "make_tuplet", "bar": 1, "pos": "1/6", "to_pos": "3/8", "tuplet": "3:2"}),
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "invalid_range");
+    assert!(error.to_string().contains("part of the tuplet"), "{error}");
+    assert_eq!(song, before);
+}
+
+#[test]
+fn a_beat_split_over_bars_reports_only_what_was_there_before() {
+    let mut song = new_document_song();
+    let mut next = write("0", "1/4", None, 9);
+    next["bar"] = 2.into();
+    ok(&mut song, next);
+    let mut long = write("3/4", "1/4", None, 1);
+    long["dots"] = 3.into();
+    let applied = ok(&mut song, long);
+    assert_eq!(applied.replaced.len(), 1, "{:?}", applied.replaced);
 }

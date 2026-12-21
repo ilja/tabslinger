@@ -53,6 +53,10 @@ pub enum CommandError {
     InvalidDots { dots: u8 },
     #[error("Tuplet {n}:{m} cannot be added here; tuplets nest three deep and must stay exact.")]
     InvalidTuplet { n: u8, m: u8 },
+    #[error(
+        "The range takes only part of the tuplet at bar {bar} pos {pos}; take the whole group or stay inside it."
+    )]
+    SplitsTuplet { bar: u32, pos: Fraction },
     #[error("The beat at bar {bar} pos {pos} is in no tuplet.")]
     NoTuplet { bar: u32, pos: Fraction },
     #[error(
@@ -134,7 +138,7 @@ impl CommandError {
             CommandError::StringNotAllowed => "string_not_allowed",
             CommandError::RestBeat { .. } => "rest_beat",
             CommandError::RangeNotAllowed => "range_not_allowed",
-            CommandError::InvalidRange => "invalid_range",
+            CommandError::InvalidRange | CommandError::SplitsTuplet { .. } => "invalid_range",
             CommandError::InvalidTime { .. } => "invalid_time",
             CommandError::NoNextBar { .. } => "no_next_bar",
             CommandError::NoTieSource { .. } => "no_tie_source",

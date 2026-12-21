@@ -1,11 +1,14 @@
 //! make_tuplet, remove_tuplet, insert_time and delete_time.
 
-use super::place::{Placement, plan_pieces, position, split_beat};
+use std::ops::RangeInclusive;
+
+use super::place::{PieceLocation, Placement, plan_pieces, position, split_beat};
 use super::range::{Target, target};
 use super::{Applied, Replaced, validate_pos};
 use crate::{
     Beat, BeatContent, BeatMarks, BeatPosition, CommandError, DeleteTime, Duration, Fraction,
-    InsertTime, MakeTuplet, RemoveTuplet, Song, Tuplets, Voice, gap_durations, tuplet_groups,
+    InsertTime, MakeTuplet, RemoveTuplet, Song, TupletGroup, Tuplets, Voice, gap_durations,
+    tuplet_groups,
 };
 
 /// The time commands' view of the beat's voice.
@@ -40,8 +43,15 @@ pub(super) fn execute_make_tuplet(
         .rposition(|&start| start <= command.to_pos)
         .expect("the range starts on a beat");
     let range = target.beat..=last;
+    let groups = tuplet_groups(voice);
+    if let Some(cut) = groups.iter().find(|group| takes_part(&range, group)) {
+        return Err(CommandError::SplitsTuplet {
+            bar: command.at.bar,
+            pos: voice.starts()[cut.first_beat],
+        });
+    }
     // The new tuplet goes inside the groups that hold the whole range.
-    let level = tuplet_groups(voice)
+    let level = groups
         .iter()
         .filter(|group| group.first_beat <= *range.start() && group.last_beat >= *range.end())
         .count();
@@ -68,6 +78,15 @@ pub(super) fn execute_make_tuplet(
         .collect::<Result<Vec<_>, CommandError>>()?;
     let outer = voice.beats[target.beat].duration.tuplets.outer(level);
     relay(song, &target, last, beats, outer)
+}
+
+/// True when `range` holds some beats of `group`, and neither holds the whole of the other.
+fn takes_part(range: &RangeInclusive<usize>, group: &TupletGroup) -> bool {
+    let (first, last) = (*range.start(), *range.end());
+    let shares = group.first_beat <= last && group.last_beat >= first;
+    let holds_group = first <= group.first_beat && group.last_beat <= last;
+    let inside_group = group.first_beat <= first && last <= group.last_beat;
+    shares && !holds_group && !inside_group
 }
 
 pub(super) fn execute_remove_tuplet(
@@ -107,7 +126,7 @@ pub(super) fn execute_remove_tuplet(
 
 /// Put `beats` where beats `target.beat ..= last` were, one after the other. Time they free
 /// becomes rests in the tuplets `outer`; time they add is taken from later beats, across the
-/// barline when needed.
+/// barline when needed. A bar that is already too long keeps all of them.
 fn relay(
     song: &mut Song,
     target: &Target,
@@ -120,18 +139,23 @@ fn relay(
     let start = starts[target.beat];
     let old_end = starts[last] + voice.beats[last].duration.length();
     let beside = Some(beats[0].duration);
+    let too_long = voice.length() > song.bars[target.bar].meter.length();
 
     let mut here = Vec::new();
     let mut later = Vec::new();
     let (mut bar, mut pos) = (target.bar, start);
     for beat in beats {
-        let pieces = plan_pieces(&song.bars, bar, pos, beat.duration)?;
+        let pieces = if too_long {
+            vec![PieceLocation::whole(bar, pos, beat.duration)]
+        } else {
+            plan_pieces(&song.bars, bar, pos, beat.duration)?
+        };
         for (piece, part) in split_beat(&beat, pieces) {
             (bar, pos) = (piece.bar, piece.start + part.duration.length());
             if piece.bar == target.bar {
                 here.push(part);
             } else {
-                later.push((piece.bar, piece.start, part));
+                later.push((piece, part));
             }
         }
     }
@@ -168,9 +192,7 @@ fn relay(
         .splice(target.beat..=consumed, here);
 
     let mut placement = Placement::new(song, target.track, target.voice, target.at);
-    for (bar, start, beat) in later {
-        placement.place(bar, start, beat);
-    }
+    placement.place_pieces(later);
     applied.replaced.extend(placement.into_applied().replaced);
     Ok(applied)
 }

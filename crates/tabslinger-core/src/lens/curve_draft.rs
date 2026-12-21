@@ -151,9 +151,12 @@ impl CurveDraft {
         let lowest = i16::from(early) - i16::from(self.points[from].time);
         let highest = i16::from(late) - i16::from(self.points[to].time);
         let step = time.clamp(lowest.min(0), highest.max(0));
-        for point in &mut self.points[from..=to] {
+        let mut points = self.points.clone();
+        for point in &mut points[from..=to] {
             point.time = (i16::from(point.time) + step) as u8;
         }
+        // Both points of a jump moving onto a third one is no curve: they stay.
+        self.accept(points, self.selected);
     }
 
     /// The earliest time for point `from` and the latest for point `to`, when the points
@@ -302,6 +305,21 @@ mod tests {
         assert_eq!(shape(&bend), [(0, 0), (5, 4), (12, 4), (12, 0)]);
         bend.move_segment(2, -12);
         assert_eq!(shape(&bend), [(0, 0), (5, 4), (5, 4), (12, 0)]);
+    }
+
+    #[test]
+    fn moving_the_stretch_of_a_jump_never_puts_three_points_at_one_time() {
+        let points =
+            [(0, 0), (4, 0), (8, 4), (8, 8), (12, 8)].map(|(time, quarter_tones)| CurvePoint {
+                time,
+                quarter_tones,
+            });
+        let mut bend = draft(BendCurve::new(&points).expect("a jump"));
+        bend.select(2);
+        for _ in 0..8 {
+            bend.move_segment(bend.selected_segment(), -1);
+            assert!(BendCurve::new(bend.points()).is_ok(), "{:?}", shape(&bend));
+        }
     }
 
     #[test]

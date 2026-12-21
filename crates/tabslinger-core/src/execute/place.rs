@@ -127,40 +127,54 @@ impl<'a> Placement<'a> {
         self.applied
     }
 
-    pub(super) fn place(&mut self, bar_index: usize, start: Fraction, new_beat: Beat) {
+    /// Write `beats`, one after the other from `start` in bar `bar_index`, as one span: what
+    /// they cover is replaced once, so no beat of the span overwrites another.
+    pub(super) fn place(&mut self, bar_index: usize, start: Fraction, beats: Vec<Beat>) {
+        let (Some(first_new), Some(last_new)) = (beats.first(), beats.last()) else {
+            return;
+        };
+        let (before_first, after_last) = (first_new.duration, last_new.duration);
         let at = |pos| position(self.at.track, bar_index, self.at.voice, pos);
         let bar = &mut self.song.tracks[self.track].bars[bar_index];
         ensure_voice(bar, self.voice);
         let voice = &mut bar.voices[self.voice];
-        let beside = Some(new_beat.duration);
-        let rests = |start, span, inside| {
-            gap_durations(start, span, inside, beside)
+        let rests = |start, span, inside, beside| {
+            gap_durations(start, span, inside, Some(beside))
                 .into_iter()
                 .map(Beat::rest)
         };
         let total = voice.length();
         if start > total {
-            voice.beats.extend(rests(total, start - total, None));
+            voice
+                .beats
+                .extend(rests(total, start - total, None, before_first));
         }
-        let end = start + new_beat.duration.length();
+        let mut end = start;
+        for beat in &beats {
+            self.applied.created.push(at(end));
+            end = end + beat.duration.length();
+        }
         let starts = voice.starts();
-        let ends: Vec<Fraction> = voice
-            .beats
-            .iter()
-            .enumerate()
-            .map(|(index, beat)| starts[index] + beat.duration.length())
-            .collect();
         let overlap: Vec<usize> = (0..voice.beats.len())
-            .filter(|&index| starts[index] < end && ends[index] > start)
+            .filter(|&index| {
+                starts[index] < end && starts[index] + voice.beats[index].duration.length() > start
+            })
             .collect();
         if let (Some(&first), Some(&last)) = (overlap.first(), overlap.last()) {
+            let last_end = starts[last] + voice.beats[last].duration.length();
             let left = rests(
                 starts[first],
                 start - starts[first],
                 Some(voice.beats[first].duration),
+                before_first,
             );
-            let right = rests(end, ends[last] - end, Some(voice.beats[last].duration));
-            let replacement: Vec<Beat> = left.chain([new_beat]).chain(right).collect();
+            let right = rests(
+                end,
+                last_end - end,
+                Some(voice.beats[last].duration),
+                after_last,
+            );
+            let replacement: Vec<Beat> = left.chain(beats).chain(right).collect();
             for &index in &overlap {
                 self.applied.replaced.push(Replaced::Beat {
                     at: at(starts[index]),
@@ -169,9 +183,17 @@ impl<'a> Placement<'a> {
             }
             voice.beats.splice(first..=last, replacement);
         } else {
-            voice.beats.push(new_beat);
+            voice.beats.extend(beats);
         }
-        self.applied.created.push(at(start));
+    }
+
+    /// Write pieces that follow each other, bar by bar.
+    pub(super) fn place_pieces(&mut self, pieces: Vec<(PieceLocation, Beat)>) {
+        for run in pieces.chunk_by(|a, b| a.0.bar == b.0.bar) {
+            let (first, _) = &run[0];
+            let beats = run.iter().map(|(_, beat)| beat.clone()).collect();
+            self.place(first.bar, first.start, beats);
+        }
     }
 }
 
@@ -185,9 +207,7 @@ pub(super) fn apply_pieces(
     beat: &Beat,
 ) -> Applied {
     let mut placement = Placement::new(song, track, voice, at);
-    for (piece, part) in split_beat(beat, pieces) {
-        placement.place(piece.bar, piece.start, part);
-    }
+    placement.place_pieces(split_beat(beat, pieces).collect());
     placement.into_applied()
 }
 
