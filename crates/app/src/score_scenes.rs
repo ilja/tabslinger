@@ -94,6 +94,9 @@ mod tests {
                 string: Some(2),
             }
         );
-        assert_eq!(state.score.cursor_row_key().as_deref(), Some("system-4"));
+        assert_eq!(
+            state.score.cursor_reveal_key().as_deref(),
+            Some("system-4/score-cursor")
+        );
     }
 }

@@ -105,7 +105,10 @@ fn drag_selects_within_a_row_and_across_rows() {
     let to = point(&rt, 1, 1, 1);
     drag(&mut rt, from, to);
     assert_eq!(selected(&rt), vec![(0, 6), (0, 7), (1, 0), (1, 1)]);
-    assert_eq!(rt.state.score.cursor_row_key().as_deref(), Some("system-0"));
+    assert_eq!(
+        rt.state.score.cursor_reveal_key().as_deref(),
+        Some("system-0/score-cursor")
+    );
 
     let from = point(&rt, 3, 3, 1);
     let to = point(&rt, 4, 1, 2);

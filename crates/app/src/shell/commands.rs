@@ -27,8 +27,8 @@ impl AppState {
         if let Some(error) = &self.status_error {
             tx.wake_at(error.until);
         }
-        if let Some(row) = self.score.cursor_row_key() {
-            tx.scroll_into_view_in("score-scroll", row);
+        if let Some(target) = self.score.cursor_reveal_key() {
+            tx.scroll_into_view_in("score-scroll", target);
         }
     }
 

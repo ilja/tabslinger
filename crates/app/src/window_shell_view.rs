@@ -24,8 +24,9 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let song = state.open.document().song();
     let width = cx.window_size().0;
     let compact = is_compact(width);
+    let name = state.open.name();
     let top = TopBar {
-        title: &song.title,
+        title: &name,
         tempo_bpm: song.bars[state.open.session().cursor().bar].tempo_bpm,
         readout: &readout,
         zoom: state.settings.zoom,

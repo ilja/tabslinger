@@ -46,6 +46,17 @@ pub struct NamedTheme {
 }
 
 impl NamedTheme {
+    /// Named like the built-in default of its appearance.
+    pub fn takes_default_name(&self) -> bool {
+        let default = match self.appearance {
+            ThemeAppearance::Light => DEFAULT_LIGHT_THEME,
+            ThemeAppearance::Dark => DEFAULT_DARK_THEME,
+        };
+        self.name == default
+    }
+}
+
+impl NamedTheme {
     /// True for a dark theme.
     pub fn is_dark(&self) -> bool {
         self.appearance == ThemeAppearance::Dark
@@ -332,12 +343,7 @@ impl ThemeRegistry {
     /// never replace `Default Light` or `Default Dark`.
     pub fn upsert_themes(&mut self, themes: Vec<NamedTheme>) {
         for theme in themes {
-            if theme.is_user
-                && ((theme.appearance == ThemeAppearance::Light
-                    && theme.name == DEFAULT_LIGHT_THEME)
-                    || (theme.appearance == ThemeAppearance::Dark
-                        && theme.name == DEFAULT_DARK_THEME))
-            {
+            if theme.is_user && theme.takes_default_name() {
                 continue;
             }
             if let Some(existing) = self.themes.iter_mut().find(|existing| {

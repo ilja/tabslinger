@@ -103,7 +103,11 @@ fn main() -> ExitCode {
         .fold(app, App::menu_item);
     let handle = app.handle();
     let menu = handle.clone();
-    handle.update(move |state, _| state.menu = Some(menu));
+    // `init` may have opened the launch file, which the menu above does not list yet.
+    handle.update(move |state, _| {
+        state.menu = Some(menu);
+        state.refresh_menu();
+    });
     let _server = (!rune::is_headless())
         .then(|| start_agent_server(handle))
         .flatten();

@@ -13,6 +13,10 @@ use tabslinger_mcp::{read_document, write_atomic};
 use crate::app_state::AppState;
 use crate::recent_songs::RecentSongs;
 
+mod names;
+
+use names::{file_stem_for, unused_recovery_path, with_extension};
+
 const EXTENSION: &str = ".tabslinger";
 
 #[derive(Debug, Default)]
@@ -25,6 +29,8 @@ pub struct FileState {
     pub recovery_dir: Option<PathBuf>,
     /// A native open or save panel is up.
     panel_open: bool,
+    /// A file the system asked to open while a panel was up.
+    waiting_open: Option<PathBuf>,
     chrome: Option<WindowChrome>,
 }
 
@@ -90,6 +96,10 @@ impl AppState {
         if self.files.panel_open {
             return;
         }
+        // Saving under another name answers the question too.
+        if self.files.guard.is_asking() {
+            self.files.guard.answer(Answer::Save);
+        }
         self.files.panel_open = true;
         let asked_for = self.open.id();
         let file_name = self.suggested_file_name();
@@ -98,6 +108,7 @@ impl AppState {
             state.files.panel_open = false;
             let saved = state.write_chosen(asked_for, result);
             state.finish_save(saved, tx);
+            state.open_waiting(tx);
         });
     }
 
@@ -171,6 +182,7 @@ impl AppState {
         tx.open_file(options, move |state: &mut AppState, result, tx| {
             state.files.panel_open = false;
             state.open_chosen(shown, result, tx);
+            state.open_waiting(tx);
         });
     }
 
@@ -183,6 +195,14 @@ impl AppState {
             Ok(Some(path)) => self.open_path(path),
             Ok(None) => {}
             Err(error) => self.show_panel_error("open", error.to_string()),
+        }
+    }
+
+    fn open_waiting(&mut self, tx: &mut Tx) {
+        if !self.files.panel_open
+            && let Some(path) = self.files.waiting_open.take()
+        {
+            self.request(Pending::OpenFile(path), tx);
         }
     }
 
@@ -273,7 +293,7 @@ impl AppState {
     fn suggested_file_name(&self) -> String {
         match self.open.path().and_then(Path::file_name) {
             Some(name) => name.to_string_lossy().into_owned(),
-            None => format!("{}{EXTENSION}", self.open.name().replace(['/', ':'], "-")),
+            None => format!("{}{EXTENSION}", file_stem_for(&self.open.name())),
         }
     }
 
@@ -282,7 +302,7 @@ impl AppState {
         let Some(dir) = self.files.recovery_dir.clone() else {
             return false;
         };
-        let path = unused_recovery_path(&dir, &self.open.name().replace(['/', ':'], "-"));
+        let path = unused_recovery_path(&dir, &file_stem_for(&self.open.name()));
         let written = std::fs::create_dir_all(&dir)
             .and_then(|()| write_atomic(&path, &encode_song(self.open.document().song())));
         match written {
@@ -324,7 +344,12 @@ pub fn quit_requested(state: &mut AppState, reason: QuitReason, tx: &mut Tx) -> 
 
 /// `App::on_open_files`: the window holds one song, so the first file opens.
 pub fn files_opened(state: &mut AppState, paths: &[PathBuf], tx: &mut Tx) {
-    if let Some(path) = paths.first() {
+    let Some(path) = paths.first() else {
+        return;
+    };
+    if state.files.panel_open {
+        state.files.waiting_open = Some(path.clone());
+    } else {
         state.request(Pending::OpenFile(path.clone()), tx);
     }
 }
@@ -339,26 +364,6 @@ fn may_leave(state: &mut AppState, action: Pending, tx: &mut Tx) -> bool {
         tx.focus_window("main");
     }
     matches!(step, Step::Run(_))
-}
-
-/// `path`, ending in `.tabslinger`.
-fn with_extension(path: &Path) -> PathBuf {
-    if path.to_string_lossy().ends_with(EXTENSION) {
-        return path.to_path_buf();
-    }
-    let mut named = path.as_os_str().to_owned();
-    named.push(EXTENSION);
-    PathBuf::from(named)
-}
-
-fn unused_recovery_path(dir: &Path, name: &str) -> PathBuf {
-    let mut path = dir.join(format!("{name} (recovered){EXTENSION}"));
-    let mut number = 1;
-    while path.exists() {
-        number += 1;
-        path = dir.join(format!("{name} (recovered {number}){EXTENSION}"));
-    }
-    path
 }
 
 fn panel_options(title: &str, confirm: &str, file_name: Option<String>) -> FileDialogOptions {

@@ -306,3 +306,57 @@ fn a_launch_starts_with_a_new_song_and_the_stored_recent_songs() {
     assert_eq!(relaunched.open.document().song(), &new_document_song());
     assert_eq!(relaunched.files.recent.existing(), [path]);
 }
+
+#[test]
+fn a_very_long_title_still_gets_a_recovery_copy_and_a_usable_file_name() {
+    let dir = TestDir::new();
+    let mut window = Window::new();
+    window.rt.state.files.recovery_dir = Some(dir.path().to_path_buf());
+    let mut song = new_document_song();
+    song.title = "🎸".repeat(150);
+    window.run(move |state, _| state.replace_song(song, None));
+    window.edit();
+
+    assert_eq!(
+        window.rt.request_quit(QuitReason::SessionEnd),
+        QuitResponse::Quit
+    );
+    let chosen = dir.path().join(window.rt.state.suggested_file_name());
+    window.run(AppState::save_as);
+    window.choose(Some(&chosen));
+
+    assert_eq!(window.rt.state.files.error, None);
+    assert!(chosen.is_file());
+}
+
+#[test]
+fn save_as_answers_the_question_and_the_waiting_action_continues() {
+    let dir = TestDir::new();
+    let opened = write_song(&dir, "a.tabslinger");
+    let copy = dir.path().join("b.tabslinger");
+    let mut window = Window::new();
+    window.run(move |state, _| state.open_path(opened));
+    window.edit();
+    window.run(|state, tx| state.request(Pending::NewSong, tx));
+
+    window.run(AppState::save_as);
+    window.choose(Some(&copy));
+
+    assert!(!window.asking());
+    assert!(copy.is_file());
+    assert_eq!(window.rt.state.open.document().song(), &new_document_song());
+}
+
+#[test]
+fn a_finder_open_during_a_panel_opens_when_the_panel_closes() {
+    let dir = TestDir::new();
+    let path = write_song(&dir, "a.tabslinger");
+    let mut window = Window::new();
+    window.run(|state, tx| state.request(Pending::Browse, tx));
+    let double_clicked = path.clone();
+    window.run(move |state, tx| files_opened(state, &[double_clicked], tx));
+
+    window.choose(None);
+
+    assert_eq!(window.file(), Some(path.as_path()));
+}

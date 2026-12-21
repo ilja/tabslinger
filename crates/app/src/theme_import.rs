@@ -133,6 +133,12 @@ pub fn import_theme_file(source: &Path, themes_dir: &Path) -> Result<Vec<NamedTh
         )
     })?;
     let themes = parse_rune_theme_json(&raw, true)?;
+    if let Some(theme) = themes.iter().find(|theme| theme.takes_default_name()) {
+        return Err(format!(
+            "“{}” is the name of a built-in theme. Rename the theme in the file and import it again.",
+            theme.name
+        ));
+    }
     let slug: String = source
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -212,6 +218,20 @@ mod tests {
             fs::read_to_string(themes_dir.join("PaperLight.json")).expect("read copy"),
             raw
         );
+    }
+
+    #[test]
+    fn a_theme_named_like_a_default_is_refused() {
+        let dir = TestDir::new();
+        let themes_dir = dir.path().join("themes");
+        let source = dir.path().join("mine.json");
+        let raw = r##"{"name":"Default Dark","dark":{"editor-bg":"#000000","editor-fg":"#eeeeee","accent":"#2045ff"}}"##;
+        fs::write(&source, raw).expect("write theme");
+
+        let error = import_theme_file(&source, &themes_dir).expect_err("refused");
+
+        assert!(error.contains("Default Dark"), "{error}");
+        assert!(!themes_dir.exists());
     }
 
     #[test]

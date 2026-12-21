@@ -4,7 +4,9 @@ use rune::El;
 use rune::tok::TextStyle;
 use rune_kit::Kit;
 use tabslinger_core::Address;
-use tabslinger_engrave::{DrawItem, LineRole, Point, SystemLayout, TextRole, bar_spans};
+use tabslinger_engrave::{
+    CursorGeometry, DrawItem, LineRole, Point, SystemLayout, TextRole, bar_spans,
+};
 
 use crate::score_marks::{
     cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_section_box,
@@ -18,6 +20,10 @@ const NUMBER_WEIGHT: f32 = 500.0;
 const LETTER_WEIGHT: f32 = 700.0;
 const NAME_WEIGHT: f32 = 400.0;
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
+/// Key of the unpainted box over the cursor column that scrolling reveals.
+pub(crate) const CURSOR_KEY: &str = "score-cursor";
+/// Room kept beside the cursor column when it scrolls into view, in staff spaces.
+const CURSOR_REVEAL_MARGIN_SP: f64 = 4.0;
 
 /// Build system `index` in logical points at `points_per_space` per staff space.
 pub(crate) fn system_row(
@@ -193,7 +199,21 @@ pub(crate) fn system_row(
     {
         row = row.child(leaf);
     }
+    if let Some(geometry) = &cursor_geometry {
+        row = row.child(cursor_target(geometry, height, points_per_space));
+    }
     row
+}
+
+/// As high as the row, so that revealing it shows the whole system.
+fn cursor_target(geometry: &CursorGeometry, height: f32, points_per_space: f32) -> El {
+    let left = (geometry.column.at.x - CURSOR_REVEAL_MARGIN_SP) as f32 * points_per_space;
+    let width = (geometry.column.width + 2.0 * CURSOR_REVEAL_MARGIN_SP) as f32 * points_per_space;
+    rune::el()
+        .key(CURSOR_KEY)
+        .absolute(left, 0.0)
+        .w(width)
+        .h(height)
 }
 
 fn paints_as_cursor(address: Option<Address>, cursor: Option<Address>) -> bool {

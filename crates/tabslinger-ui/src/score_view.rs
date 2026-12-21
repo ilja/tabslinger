@@ -5,7 +5,7 @@ use tabslinger_core::{Address, Song};
 use tabslinger_engrave::{LayoutOptions, ScoreLayout, layout_score};
 
 use crate::score_pointer::{ScoreGesture, pointer_row};
-use crate::system_row::system_row;
+use crate::system_row::{CURSOR_KEY, system_row};
 use crate::title_block::title_block;
 
 /// Room kept beside the paper for the scrollbar, in logical points.
@@ -64,15 +64,23 @@ impl ScoreView {
         self.flash = bars;
     }
 
-    /// The row key of the system the cursor is on, for scrolling it into view.
-    pub fn cursor_row_key(&self) -> Option<String> {
+    /// What to scroll into view for the cursor: the cursor's column in its system row, or the
+    /// row when the cursor has no column.
+    pub fn cursor_reveal_key(&self) -> Option<String> {
         let cursor = self.cursor?;
-        let system_index = match self.layout.locate_cursor(cursor) {
+        let geometry = self.layout.locate_cursor(cursor);
+        let system_index = match &geometry {
             Some(geometry) => geometry.system,
             None => self.layout.system_of_bar(cursor.bar)?,
         };
-        let system = self.layout.systems.get(system_index)?;
-        Some(format!("system-{}", system.bars.start))
+        let row = format!(
+            "system-{}",
+            self.layout.systems.get(system_index)?.bars.start
+        );
+        Some(match geometry {
+            Some(_) => format!("{row}/{CURSOR_KEY}"),
+            None => row,
+        })
     }
 }
 
@@ -116,6 +124,16 @@ pub fn score_view<S: 'static>(
     let p = points_per_space(frame.width, doc.paper_width) * frame.zoom;
     let scale = cx.env().scale;
     let paper = light.c.white;
+    // Sizes from the last layout; a view runs again when they change.
+    let viewport_height = cx.layout_size("score-scroll").map_or(0.0, |[_, h]| h);
+    let content_height = cx.layout_size("score-content").map_or(0.0, |[_, h]| h);
+    let least_page_height = (viewport_height - crate::SPACE_12).max(0.0);
+    // A short song's paper runs off the bottom; a longer one keeps desk below it.
+    let bottom_inset = if content_height > least_page_height {
+        crate::SPACE_12
+    } else {
+        0.0
+    };
     let header = title_block(doc, &light, p, scale)
         .on_double_press(move |s: &mut S| on_gesture(s, ScoreGesture::TitleDoubleClick));
     let rows = col()
@@ -141,9 +159,16 @@ pub fn score_view<S: 'static>(
         .fill(paper)
         .radius(PAGE_RADIUS)
         .box_shadow(page_shadow())
-        .pb(doc.layout.options.bottom_margin as f32 * p)
-        .child(header)
-        .child(rows);
+        .min_h(least_page_height)
+        .child(
+            col()
+                .key("score-content")
+                .w_full()
+                .shrink_by(0.0)
+                .pb(doc.layout.options.bottom_margin as f32 * p)
+                .child(header)
+                .child(rows),
+        );
     col()
         .key("score-scroll")
         .w_full()
@@ -154,9 +179,12 @@ pub fn score_view<S: 'static>(
         // The wrapper is at least as wide as the viewport, so a narrower page is centred.
         .child(
             col()
+                .key("score-desk")
                 .w_full()
+                .shrink_by(0.0)
                 .items_center()
-                .py(crate::SPACE_12)
+                .pt(crate::SPACE_12)
+                .pb(bottom_inset)
                 .child(page),
         )
 }
@@ -219,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn cursor_row_key_falls_back_to_the_cursor_bar_system() {
+    fn cursor_reveal_key_falls_back_to_the_cursor_bar_system() {
         let options = LayoutOptions::default();
         let mut second = row(134.5);
         second.bars = 4..8;
@@ -236,6 +264,6 @@ mod tests {
             beat: 99,
             string: Some(1),
         }));
-        assert_eq!(view.cursor_row_key(), Some("system-4".into()));
+        assert_eq!(view.cursor_reveal_key(), Some("system-4".into()));
     }
 }

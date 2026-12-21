@@ -1,7 +1,7 @@
 //! The frame driven headlessly: clicks, keys and timers.
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Runtime};
-use tabslinger_core::{Duration, Fraction};
+use tabslinger_core::{Duration, Fraction, long_sample_song};
 
 use crate::app_spec;
 use crate::app_state::AppState;
@@ -10,10 +10,11 @@ use crate::zoom::Zoom;
 const FRAME: f64 = 1.0 / 60.0;
 
 fn runtime(size: (f32, f32)) -> Runtime<AppState> {
-    let spec = AppSpec {
-        init: AppState::blank,
-        ..app_spec()
-    };
+    runtime_with(size, AppState::blank)
+}
+
+fn runtime_with(size: (f32, f32), init: fn() -> AppState) -> Runtime<AppState> {
+    let spec = AppSpec { init, ..app_spec() };
     let mut rt = App::new(spec).headless_runtime(size, Env::new(false, 1.0));
     rt.frame(0.0);
     rt
@@ -53,10 +54,10 @@ fn clicking_a_note_length_changes_the_cursor_beat_and_keeps_the_keys_with_the_sc
 #[test]
 fn zoom_clicks_step_the_zoom_and_the_score_follows() {
     let mut rt = runtime((1440.0, 900.0));
-    let fitted = rt.find("score-page").expect("the page");
+    let fitted = rect_of(&rt, "score-content")[3];
     click(&mut rt, "zoom-out");
     assert_eq!(rt.state.settings.zoom, Zoom::nearest(90));
-    assert_ne!(rt.find("score-page").expect("the page").1, fitted.1);
+    assert!(rect_of(&rt, "score-content")[3] < fitted);
     click(&mut rt, "zoom-reset");
     click(&mut rt, "zoom-in");
     assert_eq!(rt.state.settings.zoom, Zoom::nearest(110));
@@ -97,4 +98,73 @@ fn the_frame_fits_the_smallest_window() {
     };
     assert!(right_edge("double") <= 960.0);
     assert!(right_edge("zoom-in") <= 960.0);
+}
+
+fn rect_of(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no element {key}"))
+        .rect
+}
+
+fn settle(rt: &mut Runtime<AppState>) {
+    for _ in 0..90 {
+        rt.frame(FRAME);
+    }
+}
+
+#[test]
+fn a_zoomed_score_follows_the_cursor_sideways() {
+    let mut rt = runtime_with((1440.0, 900.0), AppState::default);
+    rt.state.set_zoom(Zoom::nearest(200));
+    settle(&mut rt);
+
+    for key in [Key::Right, Key::Left] {
+        for step in 0..30 {
+            rt.key(KeyEvent::from(key.clone()));
+            settle(&mut rt);
+            let [left, _, width, _] = rect_of(&rt, "score-scroll");
+            let (x, _) = rt.find("score-cursor").expect("the cursor");
+            assert!(
+                x >= left && x <= left + width,
+                "{key:?} {step}: cursor at {x}, viewport {left}..{}",
+                left + width
+            );
+        }
+    }
+}
+
+#[test]
+fn the_top_bar_names_a_song_without_a_title() {
+    let rt = runtime((1440.0, 900.0));
+    let [_, top, _, height] = rect_of(&rt, "top-bar");
+    let named = rt.elements().into_iter().any(|element| {
+        element.text.as_deref() == Some("Untitled") && element.rect[1] < top + height
+    });
+    assert!(named);
+}
+
+#[test]
+fn a_short_song_fills_the_viewport_with_paper_and_a_longer_one_keeps_desk_below() {
+    let mut rt = runtime((1440.0, 900.0));
+    settle(&mut rt);
+    let viewport = rect_of(&rt, "score-scroll");
+    let page = rect_of(&rt, "score-page");
+    let desk = rect_of(&rt, "score-desk");
+    assert!(
+        (page[1] + page[3] - viewport[1] - viewport[3]).abs() < 1.0,
+        "page {page:?}, viewport {viewport:?}"
+    );
+    assert!((desk[3] - viewport[3]).abs() < 1.0, "no scroll: {desk:?}");
+
+    let mut rt = runtime_with((1440.0, 900.0), || {
+        AppState::with_song(long_sample_song(40))
+    });
+    settle(&mut rt);
+    let page = rect_of(&rt, "score-page");
+    let desk = rect_of(&rt, "score-desk");
+    assert!(page[3] > viewport[3], "{page:?}");
+    let below = desk[1] + desk[3] - page[1] - page[3];
+    assert!((below - tabslinger_ui::SPACE_12).abs() < 1.0, "{below}");
 }
