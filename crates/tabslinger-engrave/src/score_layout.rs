@@ -3,6 +3,7 @@
 use tabslinger_core::{Address, Song};
 
 use crate::DrawItem;
+use crate::bar_header::header_room;
 use crate::beat_spacing::{BarSpacing, space_bar};
 use crate::draw_item::{Bounds, Point};
 use crate::frame::SystemFrame;
@@ -134,14 +135,6 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
         .zip(&song.bars)
         .map(|(bar, master)| prepare_bar(bar, master.meter, tuning, master.key))
         .collect();
-    let spacings: Vec<BarSpacing> = track
-        .bars
-        .iter()
-        .zip(&prefixes)
-        .zip(&prepared)
-        .zip(&song.bars)
-        .map(|(((bar, prefix), prepared), master)| space_bar(bar, master.meter, *prefix, prepared))
-        .collect();
     let keys: Vec<prefix::KeyRoom> = song
         .bars
         .iter()
@@ -149,6 +142,20 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
         .map(|(index, master)| prefix::key_room(prefix::key_before(&song.bars, index), master.key))
         .collect();
     let sections = section_marks(&song.bars);
+    let spacings: Vec<BarSpacing> = track
+        .bars
+        .iter()
+        .zip(&prefixes)
+        .zip(&prepared)
+        .zip(&song.bars)
+        .enumerate()
+        .map(|(index, (((bar, prefix), prepared), master))| {
+            let mut spacing = space_bar(bar, master.meter, *prefix, prepared);
+            let section = sections[index].as_ref();
+            spacing.widen_to(header_room(index, bar, &song.bars, section));
+            spacing
+        })
+        .collect();
     let naturals: Vec<f64> = spacings.iter().map(BarSpacing::natural).collect();
     let ranges = split_systems(&naturals, &keys, content_width);
     let system_count = ranges.len();

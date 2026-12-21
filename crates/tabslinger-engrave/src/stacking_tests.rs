@@ -3,7 +3,9 @@
 use tabslinger_core::{Bar, Beat, BeatContent, Duration, Fret, Note, Voice};
 
 use crate::ink::ink_of;
-use crate::{Bounds, DrawItem, LayoutOptions, LineRole, ScoreLayout, TextRole, layout_score};
+use crate::{
+    Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, TextRole, layout_score,
+};
 
 /// A bar with a note so high that it reaches over the bar number line.
 pub(crate) fn high_note_layout() -> ScoreLayout {
@@ -65,4 +67,32 @@ fn meet(a: Bounds, b: Bounds) -> bool {
         && b.at.x < a.at.x + a.width
         && a.at.y < b.at.y + b.height
         && b.at.y < a.at.y + a.height
+}
+
+#[test]
+fn every_bar_is_wide_enough_for_its_number_line() {
+    let mut song = crate::test_song::song(vec![Bar::empty(); 4]);
+    for (index, master) in song.bars.iter_mut().enumerate() {
+        master.section = Some("Second verse with solo".into());
+        master.tempo_bpm = 100 + index as u16;
+    }
+    let blank = crate::test_song::song(vec![Bar::empty(); 4]);
+    for song in [song, blank] {
+        let layout = layout_score(&song, LayoutOptions::default());
+        for system in &layout.systems {
+            let headers: Vec<Bounds> = system
+                .marks
+                .iter()
+                .filter(|mark| mark.class == MarkClass::BarLine)
+                .map(|mark| mark.bounds)
+                .collect();
+            assert_eq!(headers.len(), system.bars.len());
+            for pair in headers.windows(2) {
+                assert!(pair[0].at.x + pair[0].width < pair[1].at.x, "{pair:?}");
+            }
+            let end = layout.options.margin + system.width;
+            let last = headers[headers.len() - 1];
+            assert!(last.at.x + last.width <= end, "{last:?} passes {end}");
+        }
+    }
 }

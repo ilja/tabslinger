@@ -42,6 +42,14 @@ impl BarSpacing {
         self.fixed() + self.step_sum()
     }
 
+    /// Widen the last step until the bar is at least `width` wide.
+    pub(crate) fn widen_to(&mut self, width: f64) {
+        let short = width - self.natural();
+        if let Some(last) = self.columns.last_mut() {
+            last.step += short.max(0.0);
+        }
+    }
+
     /// Sum of the column steps, without the fixed prefix and leading gap.
     pub(crate) fn step_sum(&self) -> f64 {
         self.columns.iter().map(|column| column.step).sum()

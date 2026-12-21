@@ -13,6 +13,8 @@ use crate::score_layout::PILL_HEIGHT;
 const NUMBER_ROOM: f64 = 3.0;
 /// Room between a pill and the mark after it.
 const MARK_GAP: f64 = 1.25;
+/// Least room between the lines of two bars.
+const HEADER_GAP: f64 = 0.75;
 /// Top of the line; the pill and the section box have the same top.
 const BOX_TOP: f64 = -0.125;
 
@@ -42,6 +44,18 @@ impl BarHeader {
             height: PILL_HEIGHT,
         })
     }
+}
+
+/// The narrowest a bar can be so that its line stays clear of the next one.
+pub(crate) fn header_room(
+    bar_index: usize,
+    bar: &Bar,
+    masters: &[MasterBar],
+    section: Option<&SectionMark>,
+) -> f64 {
+    bar_header(bar_index, 0.0, bar, masters, section, None)
+        .bounds()
+        .map_or(0.0, |bounds| bounds.at.x + bounds.width + HEADER_GAP)
 }
 
 /// Lay out the line of bar `bar_index`, starting at the bar's left edge `x`. `first_beat` is
