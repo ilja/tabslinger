@@ -7,7 +7,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-    BarFill, BeatMarks, Duration, Endings, Fraction, Key, NoteMarks, PlayCount, TimeSignature,
+    BarFill, BeatMarks, Duration, Endings, Fraction, Key, Mix, NoteMarks, PlayCount, TimeSignature,
     Tuning,
 };
 
@@ -261,6 +261,7 @@ pub struct Track {
     pub tuning: Tuning,
     /// Frets count from the capo.
     pub capo: u8,
+    pub mix: Mix,
     pub bars: Vec<Bar>,
 }
 

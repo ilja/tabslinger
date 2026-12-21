@@ -175,7 +175,7 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_track",
         SetTrack,
-        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes, with their grace, trill and tapped frets, to sound the same and lists in unfit the notes it could not."
+        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes, with their grace, trill and tapped frets, to sound the same and lists in unfit the notes it could not. Playback: sound \"clean\" or \"distorted\", double_take (the part twice, left and right), volume 0 to 100 (80 by default), muted, solo."
     ),
     edit_tool!(
         "add_track",

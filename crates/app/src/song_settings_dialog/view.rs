@@ -3,10 +3,10 @@
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, Dialog, Field, Kit, SegmentedControl, Select, SelectAppearance,
-    SelectOption, SelectState, TextInput,
+    SelectOption, SelectState, Switch, TextInput,
 };
 use tabslinger_core::{
-    KeepOnRetune, Key, Mode, SongDraft, TUNING_PRESETS, TimeSignature, note_midi,
+    KeepOnRetune, Key, Mode, SongDraft, TUNING_PRESETS, TimeSignature, TrackSound, note_midi,
 };
 use tabslinger_ui::{SPACE_8, SPACE_12, SPACE_16};
 
@@ -135,7 +135,37 @@ fn track_column(state: &AppState, kit: &Kit, menus: &mut Vec<El>, focus_name: bo
     if asks_what_to_keep(state) {
         track.push_child(labelled(kit, "Notes", keep_control(form, kit)));
     }
+    track.push_child(labelled(kit, "Sound", sound_control(form, kit)));
+    track.push_child(labelled(kit, "Double take", double_take_switch(form, kit)));
+    track.push_child(entry(
+        kit,
+        "Volume",
+        input("Volume", &form.volume, |f| &mut f.volume),
+    ));
     track
+}
+
+fn sound_control(form: &Form, kit: &Kit) -> El {
+    let choices = [TrackSound::Clean, TrackSound::Distorted];
+    let selected = choices.iter().position(|&choice| choice == form.sound);
+    SegmentedControl::new(&["Clean", "Distorted"], selected)
+        .label("Sound")
+        .on_pick(move |state: &mut AppState, index: usize, _: &mut Tx| {
+            state.song_dialogs.form.sound = choices[index];
+        })
+        .build(kit)
+}
+
+fn double_take_switch(form: &Form, kit: &Kit) -> El {
+    Switch::new(form.double_take)
+        .label("Double take")
+        .hide_label()
+        .on_toggle(|state: &mut AppState| {
+            let form = &mut state.song_dialogs.form;
+            form.double_take = !form.double_take;
+        })
+        .build(kit)
+        .key("Double take")
 }
 
 fn bar_dialog(state: &AppState, kit: &Kit, bar: u32, layer: &mut Vec<El>) {

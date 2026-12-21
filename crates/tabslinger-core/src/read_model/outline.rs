@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::changed;
-use crate::{MasterBar, Song, TimeSignature, Tuning};
+use crate::{MasterBar, Mix, Song, TimeSignature, Tuning};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct OutlineView {
@@ -30,6 +30,8 @@ pub struct TrackOutline {
     /// The preset's label, else "Custom".
     pub tuning_preset: &'static str,
     pub capo: u8,
+    #[serde(flatten)]
+    pub mix: Mix,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -91,6 +93,7 @@ pub fn outline(song: &Song) -> OutlineView {
                 tuning: track.tuning,
                 tuning_preset: track.tuning.label(),
                 capo: track.capo,
+                mix: track.mix,
             })
             .collect(),
         tempo_changes: changes(bars, |bar| bar.tempo_bpm)

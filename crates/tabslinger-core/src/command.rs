@@ -286,6 +286,11 @@ mod tests {
                     tuning: Some(crate::Tuning::STANDARD),
                     capo: Some(2),
                     keep: KeepOnRetune::Pitches,
+                    mix: crate::MixChange {
+                        sound: Some(crate::TrackSound::Distorted),
+                        volume: crate::Volume::new(60),
+                        ..Default::default()
+                    },
                 }),
                 "set_track",
             ),

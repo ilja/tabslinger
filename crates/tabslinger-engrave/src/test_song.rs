@@ -30,6 +30,7 @@ pub(crate) fn song(bars: Vec<Bar>) -> Song {
             instrument: String::new(),
             tuning: Tuning::STANDARD,
             capo: 0,
+            mix: Default::default(),
             bars,
         }],
     }

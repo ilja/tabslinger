@@ -4,13 +4,14 @@ use serde::Serialize;
 
 use super::{BarView, BarsView, BeatView, NoteView, beat_view};
 use crate::{
-    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Hairpin, Harmonic, LeftFinger,
-    NoteMarks, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
+    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Hairpin, Harmonic, LeftFinger, Mix,
+    NoteMarks, RightFinger, SlideIn, SlideOut, Strum, TrackSound, Tremolo, TrillSpeed, Vibrato,
+    Volume,
 };
 
 /// The get_bars text format, every line ends in "\n".
 pub fn bars_text(view: &BarsView) -> String {
-    let mut text = format!("track {} {}\n", view.track, view.name);
+    let mut text = track_line(view);
     for bar in &view.bars {
         text.push_str(&bar_line(bar));
         for voice in &bar.voices {
@@ -29,6 +30,36 @@ pub fn bars_text(view: &BarsView) -> String {
         }
     }
     text
+}
+
+/// "track 2 Rhythm sound distorted double-take volume 60 muted solo", with only the playback
+/// settings that differ from a new track's.
+fn track_line(view: &BarsView) -> String {
+    let Mix {
+        sound,
+        double_take,
+        volume,
+        muted,
+        solo,
+    } = view.mix;
+    let mut line = format!("track {} {}", view.track, view.name);
+    if sound == TrackSound::Distorted {
+        line.push_str(" sound distorted");
+    }
+    if double_take {
+        line.push_str(" double-take");
+    }
+    if volume != Volume::default() {
+        line.push_str(&format!(" volume {volume}"));
+    }
+    if muted {
+        line.push_str(" muted");
+    }
+    if solo {
+        line.push_str(" solo");
+    }
+    line.push('\n');
+    line
 }
 
 /// One beat after its "pos": "length 1/4 notes 2:8 3:7", "length 1/8 tuplet 3:2 rest",

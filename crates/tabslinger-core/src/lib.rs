@@ -18,6 +18,7 @@ mod history;
 mod key;
 mod lens;
 mod marks;
+mod mix;
 mod open_document;
 mod overview;
 mod pitch;
@@ -75,6 +76,7 @@ pub use lens::{
     technique_status,
 };
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
+pub use mix::{Mix, MixChange, TrackSound, Volume};
 pub use open_document::{DocumentId, OpenDocument};
 pub use overview::{OverviewBar, OverviewSection, OverviewTick, overview};
 pub use pitch::{

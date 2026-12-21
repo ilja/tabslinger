@@ -2,8 +2,8 @@
 
 use rune::{TextEdit, Tx};
 use tabslinger_core::{
-    AddTrack, Author, Command, Cursor, DeleteTrack, DuplicateTrack, KeepOnRetune, MoveTrack,
-    SetTrack, SetVoicesEnabled, Tuning,
+    AddTrack, Author, Command, Cursor, DeleteTrack, DuplicateTrack, KeepOnRetune, MixChange,
+    MoveTrack, SetTrack, SetVoicesEnabled, Tuning,
 };
 
 use crate::app_state::AppState;
@@ -89,6 +89,7 @@ impl AppState {
             tuning: None,
             capo: None,
             keep: KeepOnRetune::default(),
+            mix: MixChange::default(),
         });
         self.edit_tracks("Rename track", &command, tx);
     }

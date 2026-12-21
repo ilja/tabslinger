@@ -53,6 +53,7 @@ pub fn technique_song() -> Song {
             instrument: String::new(),
             tuning: Tuning::STANDARD,
             capo: 0,
+            mix: Default::default(),
             bars: groups.into_iter().map(|(_, bar)| bar).collect(),
         }],
     };

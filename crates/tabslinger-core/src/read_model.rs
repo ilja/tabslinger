@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     BarFill, Beat, BeatMarks, CommandError, Endings, Fraction, Fret, Key, MAX_VOICES, MasterBar,
-    NoteMarks, NoteValue, PlayCount, Song, TimeSignature, Tuplets,
+    Mix, NoteMarks, NoteValue, PlayCount, Song, TimeSignature, Tuplets,
 };
 
 /// get_bars data for one track. Serialize gives the JSON format.
@@ -22,6 +22,8 @@ use crate::{
 pub struct BarsView {
     pub track: u32,
     pub name: String,
+    #[serde(flatten)]
+    pub mix: Mix,
     pub bars: Vec<BarView>,
 }
 
@@ -159,6 +161,7 @@ pub fn bars_view(
     Ok(BarsView {
         track,
         name: track_data.name.clone(),
+        mix: track_data.mix,
         bars,
     })
 }
@@ -363,7 +366,12 @@ pos 3/4 length 1/8 notes 2:8\n"
                     "instrument": "Clean electric",
                     "tuning": "standard",
                     "tuning_preset": "Standard",
-                    "capo": 0
+                    "capo": 0,
+                    "sound": "clean",
+                    "double_take": false,
+                    "volume": 80,
+                    "muted": false,
+                    "solo": false
                 }],
                 "tempo_changes": [{"bar": 1, "bpm": 96}],
                 "key_changes": [{"bar": 1, "key": "E minor"}],
@@ -518,6 +526,28 @@ pos 3/4 length 1/8 notes 2:8\n"
                 "at": {"track": 1, "bar": 3, "voice": 1, "pos": "1/4"},
                 "was": "length 1/4 notes 2:8 5:7"
             })
+        );
+    }
+
+    #[test]
+    fn get_bars_heads_a_track_with_the_playback_settings_that_are_not_default() {
+        let mut song = sample_song();
+        song.tracks[0].mix = Mix {
+            sound: crate::TrackSound::Distorted,
+            double_take: true,
+            volume: crate::Volume::new(60).unwrap(),
+            muted: true,
+            solo: true,
+        };
+        let view = bars_view(&song, 1, 1, Some(1)).unwrap();
+        assert_eq!(
+            bars_text(&view).lines().next().unwrap(),
+            "track 1 Lead guitar · clean electric sound distorted double-take volume 60 muted solo"
+        );
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            (&json["sound"], &json["volume"]),
+            (&serde_json::json!("distorted"), &serde_json::json!(60))
         );
     }
 }

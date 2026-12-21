@@ -1,8 +1,8 @@
 use crate::{
     AddTrack, Author, BeatPosition, ClearRange, Command, CommandError, DeleteTime, DeleteTrack,
-    Document, DuplicateTrack, Fraction, Fret, MAX_TEXT_CHARS, MAX_TRACKS, MoveTrack, NoteInput,
-    NoteValue, SetVoicesEnabled, Touched, Tuning, WriteBeat, decode_song, encode_song,
-    new_document_song, sample_song,
+    Document, DuplicateTrack, Fraction, Fret, MAX_TEXT_CHARS, MAX_TRACKS, Mix, MoveTrack,
+    NoteInput, NoteValue, SetVoicesEnabled, Touched, TrackSound, Tuning, Volume, WriteBeat,
+    decode_song, encode_song, new_document_song, sample_song,
 };
 
 fn add(name: &str, at: Option<u32>) -> Command {
@@ -213,4 +213,32 @@ fn a_copy_of_a_track_with_the_longest_name_still_fits() {
     let name = &doc.song().tracks[2].name;
     assert_eq!(name.chars().count(), MAX_TEXT_CHARS);
     assert!(name.ends_with(" copy"));
+}
+
+#[test]
+fn set_track_changes_only_the_given_playback_settings_and_undo_restores_them() {
+    let mut doc = Document::new(sample_song());
+    let command: Command = serde_json::from_str(
+        r#"{"tool":"set_track","sound":"distorted","double_take":true,"volume":55,"muted":true}"#,
+    )
+    .unwrap();
+    doc.apply(Author::User, "mix", &command).unwrap();
+    assert_eq!(
+        doc.song().tracks[0].mix,
+        Mix {
+            sound: TrackSound::Distorted,
+            double_take: true,
+            volume: Volume::new(55).unwrap(),
+            muted: true,
+            solo: false,
+        }
+    );
+    let solo: Command = serde_json::from_str(r#"{"tool":"set_track","solo":true}"#).unwrap();
+    doc.apply(Author::User, "solo", &solo).unwrap();
+    assert_eq!(doc.song().tracks[0].mix.sound, TrackSound::Distorted);
+    assert!(doc.song().tracks[0].mix.solo);
+    doc.undo().unwrap();
+    doc.undo().unwrap();
+    assert_eq!(doc.song().tracks[0].mix, Mix::default());
+    assert!(serde_json::from_str::<Command>(r#"{"tool":"set_track","volume":101}"#).is_err());
 }

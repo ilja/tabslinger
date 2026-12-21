@@ -30,6 +30,7 @@ pub(super) fn add_track(song: &mut Song, command: &AddTrack) -> Result<Applied, 
         instrument: bounded("instrument", &command.instrument)?,
         tuning: command.tuning,
         capo,
+        mix: Default::default(),
         bars: vec![Bar::empty(); song.bars.len()],
     };
     song.tracks.insert(index, track);

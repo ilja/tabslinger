@@ -412,7 +412,12 @@ mod tests {
                     "instrument": "Clean electric",
                     "tuning": "standard",
                     "tuning_preset": "Standard",
-                    "capo": 0
+                    "capo": 0,
+                    "sound": "clean",
+                    "double_take": false,
+                    "volume": 80,
+                    "muted": false,
+                    "solo": false
                 }],
                 "time_signatures": [{"bar": 1, "meter": "4/4"}],
                 "sections": [{"bar": 1, "name": "Intro"}]

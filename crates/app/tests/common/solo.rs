@@ -28,6 +28,7 @@ pub fn expected_song() -> Song {
             instrument: String::new(),
             tuning: tuning_preset("drop_d").expect("Drop D"),
             capo: 0,
+            mix: Default::default(),
             bars,
         }],
     }

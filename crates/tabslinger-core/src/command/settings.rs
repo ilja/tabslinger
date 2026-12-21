@@ -4,7 +4,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::position::one;
-use crate::{Key, TimeSignature, Tuning};
+use crate::{Key, MixChange, TimeSignature, Tuning};
 
 /// Set the given texts of the song; the others stay.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -100,6 +100,8 @@ pub struct SetTrack {
     /// What a tuning or capo change keeps. Default "frets".
     #[serde(default)]
     pub keep: KeepOnRetune,
+    #[serde(flatten)]
+    pub mix: MixChange,
 }
 
 #[cfg(test)]

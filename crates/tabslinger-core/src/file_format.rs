@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bar, Beat, BeatContent, BeatMarks, Duration, Endings, Fraction, Fret, Key, MasterBar, Mode,
-    Note, NoteMarks, PlayCount, Song, TimeSignature, Track, Tuning, Tuplets, Voice,
+    Bar, Beat, BeatContent, BeatMarks, Duration, Endings, Fraction, Fret, Key, MasterBar, Mix,
+    Mode, Note, NoteMarks, PlayCount, Song, TimeSignature, Track, TrackSound, Tuning, Tuplets,
+    Voice, Volume,
 };
 
 mod validate;
@@ -133,6 +134,16 @@ struct TrackFile {
     tuning: Tuning,
     #[serde(default, skip_serializing_if = "is_zero")]
     capo: u8,
+    #[serde(default, skip_serializing_if = "is_default")]
+    sound: TrackSound,
+    #[serde(default, skip_serializing_if = "is_false")]
+    double_take: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    volume: Volume,
+    #[serde(default, skip_serializing_if = "is_false")]
+    muted: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    solo: bool,
     bars: Vec<BarFile>,
 }
 
@@ -197,6 +208,10 @@ fn is_unmarked(marks: &NoteMarks) -> bool {
     *marks == NoteMarks::NONE
 }
 
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 fn is_zero(value: &u8) -> bool {
     *value == 0
 }
@@ -211,6 +226,11 @@ fn track_file(track: &Track) -> TrackFile {
         instrument: track.instrument.clone(),
         tuning: track.tuning,
         capo: track.capo,
+        sound: track.mix.sound,
+        double_take: track.mix.double_take,
+        volume: track.mix.volume,
+        muted: track.mix.muted,
+        solo: track.mix.solo,
         bars: track.bars.iter().map(bar_file).collect(),
     }
 }
@@ -306,6 +326,13 @@ fn into_song(file: SongFile) -> Song {
                 instrument: track.instrument,
                 tuning: track.tuning,
                 capo: track.capo,
+                mix: Mix {
+                    sound: track.sound,
+                    double_take: track.double_take,
+                    volume: track.volume,
+                    muted: track.muted,
+                    solo: track.solo,
+                },
                 bars: track
                     .bars
                     .into_iter()
@@ -655,5 +682,32 @@ mod tests {
             );
         }
         assert!(decode_with("/bars/0/meter", json!("64/64")).is_ok());
+    }
+
+    #[test]
+    fn a_track_without_playback_settings_loads_clean_at_volume_80_and_saves_without_them() {
+        let song = decode_song(&valid_file().to_string()).unwrap();
+        assert_eq!(song.tracks[0].mix, Mix::default());
+        assert_eq!(song.tracks[0].mix.volume.get(), 80);
+        let text = encode_song(&song);
+        for field in ["sound", "double_take", "volume", "muted", "solo"] {
+            assert!(!text.contains(field), "{field}");
+        }
+    }
+
+    #[test]
+    fn playback_settings_round_trip_and_a_volume_over_100_is_refused() {
+        let mut file = valid_file();
+        let track = file["tracks"][0].as_object_mut().unwrap();
+        track.insert("sound".into(), json!("distorted"));
+        track.insert("double_take".into(), json!(true));
+        track.insert("volume".into(), json!(0));
+        track.insert("muted".into(), json!(true));
+        track.insert("solo".into(), json!(true));
+        let song = decode_song(&file.to_string()).unwrap();
+        assert_eq!(song.tracks[0].mix.sound, TrackSound::Distorted);
+        assert_eq!(decode_song(&encode_song(&song)), Ok(song));
+        file["tracks"][0]["volume"] = json!(101);
+        assert!(decode_song(&file.to_string()).is_err());
     }
 }

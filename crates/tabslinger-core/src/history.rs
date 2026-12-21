@@ -196,6 +196,7 @@ pub fn diff_touched(before: &Song, after: &Song) -> Touched {
             instrument: before_instrument,
             tuning: before_tuning,
             capo: before_capo,
+            mix: before_mix,
             bars: before_bars,
         } = before_track;
         let Track {
@@ -203,12 +204,14 @@ pub fn diff_touched(before: &Song, after: &Song) -> Touched {
             instrument: after_instrument,
             tuning: after_tuning,
             capo: after_capo,
+            mix: after_mix,
             bars: after_bars,
         } = after_track;
         if before_name != after_name
             || before_instrument != after_instrument
             || before_tuning != after_tuning
             || before_capo != after_capo
+            || before_mix != after_mix
             || before_bars.len() != after_bars.len()
         {
             return Touched::AllBars;

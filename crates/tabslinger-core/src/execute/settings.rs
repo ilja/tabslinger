@@ -98,6 +98,7 @@ pub(super) fn set_track(song: &mut Song, command: &SetTrack) -> Result<Applied, 
     if !tuning.fits_capo(capo) {
         return Err(CommandError::TuningTooHigh { capo });
     }
+    track.mix = track.mix.changed(command.mix);
     let old = track.sounding_tuning();
     track.tuning = tuning;
     track.capo = capo;
@@ -149,6 +150,7 @@ mod tests {
             tuning,
             capo,
             keep: KeepOnRetune::Frets,
+            mix: Default::default(),
         })
     }
 

@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    Command, KeepOnRetune, Key, MAX_CAPO, MAX_TEMPO, MIN_TEMPO, NotePosition, SetKey, SetSection,
-    SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song, TimeSignature, Tuning,
-    parse_pitch_name,
+    Command, KeepOnRetune, Key, MAX_CAPO, MAX_TEMPO, MIN_TEMPO, MixChange, NotePosition, SetKey,
+    SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song, TimeSignature, TrackSound,
+    Tuning, Volume, parse_pitch_name,
 };
 
 /// An entry that is not a value; the text says what to type.
@@ -20,6 +20,8 @@ pub enum InvalidEntry {
     Note { string: usize },
     #[error("Capo is a fret from 0 to 12.")]
     Capo,
+    #[error("Volume is a number from 0 to 100.")]
+    Volume,
 }
 
 /// A time signature picked from a list, or typed.
@@ -131,6 +133,9 @@ pub struct SongDraft {
     pub tuning: TuningDraft,
     pub capo: String,
     pub keep: KeepOnRetune,
+    pub sound: TrackSound,
+    pub double_take: bool,
+    pub volume: String,
 }
 
 impl SongDraft {
@@ -148,6 +153,9 @@ impl SongDraft {
             tuning: TuningDraft::Preset(track.tuning),
             capo: track.capo.to_string(),
             keep: KeepOnRetune::default(),
+            sound: track.mix.sound,
+            double_take: track.mix.double_take,
+            volume: track.mix.volume.to_string(),
         }
     }
 
@@ -196,12 +204,25 @@ impl SongDraft {
             tuning: changed(self.tuning.parse(), before.tuning.parse())?,
             capo: changed(parse_capo(&self.capo), parse_capo(&before.capo))?,
             keep: self.keep,
+            mix: self.mix_change(before)?,
         };
         let unchanged = track.name.is_none()
             && track.instrument.is_none()
             && track.tuning.is_none()
-            && track.capo.is_none();
+            && track.capo.is_none()
+            && track.mix == MixChange::default();
         Ok((!unchanged).then_some(Command::SetTrack(track)))
+    }
+
+    /// The playback settings that differ from `before`. The dialog has no mute or solo.
+    fn mix_change(&self, before: &Self) -> Result<MixChange, InvalidEntry> {
+        Ok(MixChange {
+            sound: (self.sound != before.sound).then_some(self.sound),
+            double_take: (self.double_take != before.double_take).then_some(self.double_take),
+            volume: changed(parse_volume(&self.volume), parse_volume(&before.volume))?,
+            muted: None,
+            solo: None,
+        })
     }
 }
 
@@ -272,6 +293,14 @@ fn parse_tempo(text: &str) -> Result<u16, InvalidEntry> {
         .ok()
         .filter(|bpm| (MIN_TEMPO..=MAX_TEMPO).contains(bpm))
         .ok_or(InvalidEntry::Tempo)
+}
+
+fn parse_volume(text: &str) -> Result<Volume, InvalidEntry> {
+    text.trim()
+        .parse()
+        .ok()
+        .and_then(Volume::new)
+        .ok_or(InvalidEntry::Volume)
 }
 
 fn parse_capo(text: &str) -> Result<u8, InvalidEntry> {
@@ -348,6 +377,7 @@ mod tests {
                     tuning: tuning_preset("drop_d"),
                     capo: None,
                     keep: KeepOnRetune::Pitches,
+                    mix: MixChange::default(),
                 }),
             ]
         );
@@ -424,6 +454,7 @@ mod tests {
                 tuning: tuning_preset("drop_d"),
                 capo: None,
                 keep: KeepOnRetune::default(),
+                mix: MixChange::default(),
             })]
         );
     }
@@ -448,5 +479,34 @@ mod tests {
             unfit_message(&[note(2, 1), note(2, 2), note(5, 1)]).unwrap(),
             "3 notes in bars 2, 5 did not fit the new tuning and kept their frets."
         );
+    }
+
+    #[test]
+    fn sound_double_take_and_volume_go_into_one_set_track() {
+        let before = SongDraft::of(&sample_song(), 0);
+        assert_eq!(before.volume, "80");
+        let mut draft = before.clone();
+        draft.sound = TrackSound::Distorted;
+        draft.double_take = true;
+        draft.volume = " 65".into();
+        assert_eq!(
+            draft.commands(&before).unwrap(),
+            [Command::SetTrack(SetTrack {
+                track: 1,
+                name: None,
+                instrument: None,
+                tuning: None,
+                capo: None,
+                keep: KeepOnRetune::default(),
+                mix: MixChange {
+                    sound: Some(TrackSound::Distorted),
+                    double_take: Some(true),
+                    volume: Volume::new(65),
+                    ..MixChange::default()
+                },
+            })]
+        );
+        draft.volume = "101".into();
+        assert_eq!(draft.commands(&before), Err(InvalidEntry::Volume));
     }
 }

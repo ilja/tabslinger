@@ -10,8 +10,8 @@ use rune::TextEdit;
 use rune_kit::SelectState;
 use tabslinger_core::{
     Author, BarDraft, BarId, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key,
-    MeterDraft, Song, SongDraft, TimeSignature, TrackId, TuningDraft, TuningPreset, pitch_name,
-    unfit_message,
+    MeterDraft, Song, SongDraft, TimeSignature, TrackId, TrackSound, TuningDraft, TuningPreset,
+    pitch_name, unfit_message,
 };
 
 use crate::app_state::AppState;
@@ -66,6 +66,9 @@ struct Form {
     strings: [TextEdit; 6],
     capo: TextEdit,
     keep: KeepOnRetune,
+    sound: TrackSound,
+    double_take: bool,
+    volume: TextEdit,
     key_picker: SelectState,
     meter_picker: SelectState,
     tuning_picker: SelectState,
@@ -122,6 +125,9 @@ impl Form {
         self.track_name = TextEdit::new(&draft.track_name);
         self.instrument = TextEdit::new(&draft.instrument);
         self.capo = TextEdit::new(&draft.capo);
+        self.sound = draft.sound;
+        self.double_take = draft.double_take;
+        self.volume = TextEdit::new(&draft.volume);
         self.preset = tuning.preset();
         self.set_strings(tuning.open_midi);
     }
@@ -137,6 +143,9 @@ impl Form {
             before.instrument = fresh.instrument;
             before.tuning = fresh.tuning;
             before.capo = fresh.capo;
+            before.sound = fresh.sound;
+            before.double_take = fresh.double_take;
+            before.volume = fresh.volume;
         }
         self.error = Some("Its track is gone. The track fields now show another track.".into());
     }
@@ -154,6 +163,9 @@ impl Form {
             tuning: self.tuning_draft(),
             capo: self.capo.text.clone(),
             keep: self.keep,
+            sound: self.sound,
+            double_take: self.double_take,
+            volume: self.volume.text.clone(),
         }
     }
 

@@ -5,12 +5,12 @@ use tabslinger_core::{
     AddTrack, Author, Bar, Beat, BeatContent, BeatPosition, ClearMark, ClearRange, ClearTechnique,
     Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, DeleteTrack, Document, Duration,
     Endings, Fraction, Fret, InsertBars, InsertTime, KeepOnRetune, Key, MAX_CAPO, MAX_FRET,
-    MAX_TEMPO, MIN_TEMPO, MakeTuplet, Mark, MasterBar, Mode, MoveTrack, Note, NoteInput,
-    NotePosition, NoteValue, PlayCount, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey,
-    SetMark, SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie,
+    MAX_TEMPO, MIN_TEMPO, MakeTuplet, Mark, MasterBar, Mix, MixChange, Mode, MoveTrack, Note,
+    NoteInput, NotePosition, NoteValue, PlayCount, RangeEnd, RemoveTuplet, SetDuration, SetEnding,
+    SetKey, SetMark, SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie,
     SetTimeSignature, SetTrack, SetVoicesEnabled, Song, TUNING_PRESETS, Technique, TimeSignature,
-    Track, Tuning, Tuplet, Tuplets, Voice, WriteBeat, decode_song, encode_song, sample_song,
-    tuplet_groups,
+    Track, TrackSound, Tuning, Tuplet, Tuplets, Voice, Volume, WriteBeat, decode_song, encode_song,
+    sample_song, tuplet_groups,
 };
 
 #[derive(Clone, Debug)]
@@ -91,8 +91,9 @@ fn retune_strategy() -> impl Strategy<Value = Command> {
         )),
         prop::option::of(0u8..=MAX_CAPO + 1),
         prop_oneof![Just(KeepOnRetune::Frets), Just(KeepOnRetune::Pitches)],
+        mix_strategy(),
     )
-        .prop_map(|(track, tuning, capo, keep)| {
+        .prop_map(|(track, tuning, capo, keep, mix)| {
             Command::SetTrack(SetTrack {
                 track,
                 name: None,
@@ -100,7 +101,30 @@ fn retune_strategy() -> impl Strategy<Value = Command> {
                 tuning,
                 capo,
                 keep,
+                mix: MixChange {
+                    sound: Some(mix.sound),
+                    volume: Some(mix.volume),
+                    muted: Some(mix.muted),
+                    ..MixChange::default()
+                },
             })
+        })
+}
+
+fn mix_strategy() -> impl Strategy<Value = Mix> {
+    (
+        prop_oneof![Just(TrackSound::Clean), Just(TrackSound::Distorted)],
+        any::<bool>(),
+        0u8..=100,
+        any::<bool>(),
+        any::<bool>(),
+    )
+        .prop_map(|(sound, double_take, volume, muted, solo)| Mix {
+            sound,
+            double_take,
+            volume: Volume::new(volume).expect("a volume in range"),
+            muted,
+            solo,
         })
 }
 
@@ -677,9 +701,11 @@ fn track_strategy(bar_count: usize) -> impl Strategy<Value = Track> {
         text_strategy(),
         tuning_strategy(),
         0u8..=MAX_CAPO,
+        mix_strategy(),
         prop::collection::vec(prop::collection::vec(voice_strategy(), 1..=4), bar_count),
     )
-        .prop_map(|(name, tuning, capo, bars)| Track {
+        .prop_map(|(name, tuning, capo, mix, bars)| Track {
+            mix,
             instrument: name.clone(),
             name,
             tuning,

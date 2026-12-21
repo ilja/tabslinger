@@ -2,7 +2,8 @@
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Runtime};
 use tabslinger_core::{
-    Author, Command, Cursor, Document, EditorKey, KeepOnRetune, SetSongInfo, SetTempo, sample_song,
+    Author, Command, Cursor, Document, EditorKey, KeepOnRetune, SetSongInfo, SetTempo, TrackSound,
+    sample_song,
 };
 
 use crate::app_state::AppState;
@@ -310,4 +311,18 @@ fn bar_settings_follow_their_bar_past_an_inserted_one() {
     settle(&mut rt);
     let bars = &rt.state.open.document().song().bars;
     assert_eq!(bars[1].section.as_deref(), Some("Intro"));
+}
+
+#[test]
+fn sound_and_double_take_clicked_in_the_dialog_reach_the_track() {
+    let mut rt = runtime();
+    open_song_settings(&mut rt);
+    click(&mut rt, "Double take");
+    rt.update(|state, _| state.song_dialogs.form.sound = TrackSound::Distorted);
+    settle(&mut rt);
+    click(&mut rt, "song-dialog-ok");
+
+    let mix = rt.state.open.document().song().tracks[0].mix;
+    assert_eq!((mix.sound, mix.double_take), (TrackSound::Distorted, true));
+    assert_eq!(history(&rt.state), ["Song settings"]);
 }

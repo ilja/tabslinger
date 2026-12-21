@@ -20,6 +20,7 @@ pub fn new_document_song() -> Song {
             instrument: String::new(),
             tuning: Tuning::STANDARD,
             capo: 0,
+            mix: Default::default(),
             bars: vec![Bar::empty(); 4],
         }],
     }
@@ -40,6 +41,7 @@ pub fn sample_song() -> Song {
             instrument: "Clean electric".into(),
             tuning: Tuning::STANDARD,
             capo: 0,
+            mix: Default::default(),
             bars: sample_bars(),
         }],
     }
