@@ -44,6 +44,11 @@ pub(crate) fn placed_text(
         .color(color)
 }
 
+/// A text leaf kept to `width`, ending in an ellipsis when it is longer.
+pub(crate) fn cut_text(text: El, width: f32) -> El {
+    text.w(width.max(0.0)).truncate()
+}
+
 /// A text leaf centred on `center_x` with its baseline at `baseline_y`.
 pub(crate) fn centred_text(
     value: &str,
