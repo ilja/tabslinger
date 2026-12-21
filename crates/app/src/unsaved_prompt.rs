@@ -22,7 +22,7 @@ fn unsaved_question(state: &AppState, layer: &mut Vec<El>) {
         Button::new(label)
             .on_press(move |state: &mut AppState, tx: &mut Tx| state.answer_unsaved(answer, tx))
             .variant(match answer {
-                Answer::Save => ButtonVariant::Submit,
+                Answer::Save => ButtonVariant::Contrast,
                 Answer::Discard => ButtonVariant::Ghost,
                 Answer::Cancel => ButtonVariant::Neutral,
             })
@@ -56,7 +56,7 @@ fn file_error_message(state: &AppState, layer: &mut Vec<El>) {
     };
     let kit = state.appearance.kit();
     let ok = Button::new("OK")
-        .variant(ButtonVariant::Submit)
+        .variant(ButtonVariant::Contrast)
         .on_press(AppState::dismiss_file_error)
         .build(kit)
         .key("file-error-ok")
