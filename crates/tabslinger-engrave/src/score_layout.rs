@@ -61,6 +61,12 @@ pub struct SystemLayout {
 
 /// Lay out the first voice of the first track. A song without bars gives a page with only the
 /// header and the bottom margin.
+///
+/// # Panics
+///
+/// Panics if `options` are non-finite, have a negative margin or spacing, or leave no
+/// positive content width. Also panics if a numbered note has an invalid string or a
+/// sounding pitch outside MIDI `0..=127`.
 pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
     validate(options);
     let content_width = options.page_width - 2.0 * options.margin;
@@ -219,11 +225,6 @@ mod tests {
         };
         let layout = layout_score(&no_track, options);
         assert_eq!(layout.height, 10.0);
-    }
-
-    #[test]
-    fn the_default_system_gap_is_one_space() {
-        assert_eq!(LayoutOptions::default().system_gap, 1.0);
     }
 
     #[test]

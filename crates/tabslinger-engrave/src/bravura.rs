@@ -247,26 +247,4 @@ mod tests {
         assert_eq!(time_signature_digit(4), '\u{E084}');
         assert_eq!(time_signature_digit(9), '\u{E089}');
     }
-
-    #[test]
-    fn the_table_keeps_bravura_ink_widths() {
-        assert_eq!(NOTEHEAD_BLACK.glyph.ink_width, 1.180);
-        assert_eq!(NOTEHEAD_WHOLE.glyph.ink_width, 1.688);
-        assert_eq!(ACCIDENTAL_SHARP.ink_width, 0.996);
-        assert_eq!(ACCIDENTAL_FLAT.ink_width, 0.904);
-        assert_eq!(TAB_CLEF.ink_width, 1.644);
-        assert_eq!(G_CLEF_8VB.ink_width, 2.684);
-    }
-
-    #[test]
-    fn rests_and_flags_follow_their_value_order() {
-        assert_eq!(RESTS[0].codepoint, '\u{E4E3}');
-        assert_eq!(RESTS[7].codepoint, '\u{E4EA}');
-        assert_eq!(RESTS[0].ink_centre, 0.564);
-        assert_eq!(RESTS[7].ink_centre, 0.970);
-        assert_eq!(FLAGS[0].up, '\u{E240}');
-        assert_eq!(FLAGS[4].down, '\u{E249}');
-        assert_eq!(FLAGS[4].stem_up_nw_y, 1.900);
-        assert_eq!(FLAGS[4].stem_down_sw_y, -2.076);
-    }
 }

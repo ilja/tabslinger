@@ -6,7 +6,7 @@ use tabslinger_core::{
 
 use crate::beams::{
     BeamGroupPlan, BeatBeam, Direction, FlagLayout, StemAnchor, StemLayout, plan_bar, single_stem,
-    stem_anchor,
+    stem_anchor, whole_address,
 };
 use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
@@ -417,16 +417,6 @@ fn glyph(x: f64, y: f64, codepoint: char, address: Option<Address>) -> DrawItem 
         codepoint,
         em: bravura::EM,
         address,
-    }
-}
-
-fn whole_address(bar: usize, beat: usize) -> Address {
-    Address {
-        track: 0,
-        bar,
-        voice: 0,
-        beat,
-        string: None,
     }
 }
 

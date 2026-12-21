@@ -169,7 +169,7 @@ pub(crate) fn single_stem(
     direction: Direction,
     beam_count: usize,
 ) -> Option<SingleStem> {
-    let base = stem_base(heads, direction)?;
+    let base = stem_anchor(heads, direction)?;
     let tip = normal_tip(base.near_y, direction);
     let mut flag = None;
     let to_y = if beam_count > 0 {
@@ -199,23 +199,8 @@ pub(crate) fn single_stem(
     })
 }
 
-/// The stem centre and start of a beat whose stem joins a beam group.
+/// The stem centre and start of a beat.
 pub(crate) fn stem_anchor(heads: &[PlacedHead], direction: Direction) -> Option<StemAnchor> {
-    let base = stem_base(heads, direction)?;
-    Some(StemAnchor {
-        centre_x: base.centre_x,
-        start_y: base.start_y,
-        near_y: base.near_y,
-    })
-}
-
-struct StemBase {
-    near_y: f64,
-    centre_x: f64,
-    start_y: f64,
-}
-
-fn stem_base(heads: &[PlacedHead], direction: Direction) -> Option<StemBase> {
     let min_y = heads
         .iter()
         .map(|head| head.y)
@@ -228,13 +213,15 @@ fn stem_base(heads: &[PlacedHead], direction: Direction) -> Option<StemBase> {
         Direction::Up => (min_y, max_y),
         Direction::Down => (max_y, min_y),
     };
-    let far = heads.iter().find(|head| (head.y - far_y).abs() < 1e-9)?;
+    let far = heads
+        .iter()
+        .find(|head| !head.displaced && (head.y - far_y).abs() < 1e-9)?;
     let anchor = match direction {
         Direction::Up => far.glyph.stem_up_se?,
         Direction::Down => far.glyph.stem_down_nw?,
     };
     let q = direction.q();
-    Some(StemBase {
+    Some(StemAnchor {
         near_y,
         centre_x: far.pen_x + anchor.0 + q * bravura::STEM_THICKNESS / 2.0,
         start_y: far_y - anchor.1,
@@ -311,8 +298,10 @@ mod tests {
     use super::*;
     use crate::draw_item::DrawItem;
     use crate::notation::{PreparedBar, prepare_bar};
+    use crate::note_layout::{RawHead, place_heads};
     use tabslinger_core::{
-        Address, Beat, BeatContent, Duration, Fret, Key, Note, TimeSignature, Tuning, Voice,
+        Accidental, Address, Beat, BeatContent, Duration, Fret, Key, Note, TimeSignature, Tuning,
+        Voice,
     };
 
     fn beat(denominator: i64, content: BeatContent) -> Beat {
@@ -489,6 +478,33 @@ mod tests {
         assert_eq!(plan.beats[2].direction, Some(Direction::Down));
         assert_eq!(plan.groups.len(), 1);
         assert_eq!(plan.groups[0].beats, 1..3);
+    }
+
+    #[test]
+    fn an_up_stem_anchors_on_the_undisplaced_same_step_head() {
+        // F♮5 and F♯5 share step 0. Up stems walk the places top-down, so the
+        // natural head is displaced right and the sharp head stays in the column.
+        let heads = vec![
+            RawHead {
+                string: 1,
+                step: 0,
+                glyph: crate::bravura::NOTEHEAD_BLACK,
+                printed: Some(Accidental::Natural),
+                alteration: Some(Accidental::Natural),
+            },
+            RawHead {
+                string: 2,
+                step: 0,
+                glyph: crate::bravura::NOTEHEAD_BLACK,
+                printed: Some(Accidental::Sharp),
+                alteration: Some(Accidental::Sharp),
+            },
+        ];
+        let placed = place_heads(&heads, Direction::Up, false);
+        assert_close(placed[0].pen_x, -0.59 + 1.06);
+        assert_close(placed[1].pen_x, -0.59);
+        let stem = single_stem(&placed, Direction::Up, 0).unwrap();
+        assert_close(stem.stem.x, 0.53);
     }
 
     #[test]

@@ -17,7 +17,7 @@ pub(crate) const TAB_STEP: f64 = 1.375;
 pub(crate) const T: f64 = 5.75;
 /// Bottom line of the notation staff.
 const STAFF_BOTTOM: f64 = T + 4.0;
-/// Baseline of rests other than whole rests, and of half and shorter note stems' reference.
+/// Middle staff line: baseline of non-whole rests and minimum stem reach.
 pub(crate) const M: f64 = T + 2.0;
 /// Top string line.
 pub(crate) const TOP: f64 = T + 11.5;
@@ -308,11 +308,8 @@ fn string_y(string: u8) -> f64 {
 
 fn address(bar: usize, beat: usize, string: Option<u8>) -> Address {
     Address {
-        track: 0,
-        bar,
-        voice: 0,
-        beat,
         string,
+        ..crate::beams::whole_address(bar, beat)
     }
 }
 

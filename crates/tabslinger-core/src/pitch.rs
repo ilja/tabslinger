@@ -91,7 +91,12 @@ pub struct NotatedNote {
 }
 
 /// One entry per beat, in time order; rests are empty. Notes retain notes() order.
-/// Starts with the key signature on every call. Requires valid numbered notes.
+/// Starts with the key signature on every call.
+///
+/// # Panics
+///
+/// Panics if a numbered note has a string outside `1..=6` or a sounding pitch outside
+/// MIDI `0..=127`.
 pub fn notate_voice(voice: &Voice, tuning: Tuning, key: Key) -> Vec<Vec<NotatedNote>> {
     let mut positions = BTreeMap::new();
     voice

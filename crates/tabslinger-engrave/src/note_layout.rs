@@ -45,6 +45,7 @@ pub(crate) struct PlacedHead {
     pub(crate) glyph: Notehead,
     pub(crate) pen_x: f64,
     pub(crate) y: f64,
+    pub(crate) displaced: bool,
 }
 
 struct Place {
@@ -53,6 +54,7 @@ struct Place {
     alteration: Option<Accidental>,
     width: f64,
     offset: Option<f64>,
+    displaced: bool,
 }
 
 pub(crate) fn place_heads(heads: &[RawHead], direction: Direction, whole: bool) -> Vec<PlacedHead> {
@@ -70,6 +72,7 @@ pub(crate) fn place_heads(heads: &[RawHead], direction: Direction, whole: bool) 
                 alteration: head.alteration,
                 width: head.glyph.glyph.ink_width,
                 offset: None,
+                displaced: false,
             });
         }
     }
@@ -99,6 +102,7 @@ pub(crate) fn place_heads(heads: &[RawHead], direction: Direction, whole: bool) 
             _ => (false, 0.0),
         };
         places[index].offset = Some(offset);
+        places[index].displaced = displaced;
         previous = Some((step, displaced, width));
     }
     let mut placed = vec![
@@ -113,6 +117,7 @@ pub(crate) fn place_heads(heads: &[RawHead], direction: Direction, whole: bool) 
             glyph: bravura::NOTEHEAD_BLACK,
             pen_x: 0.0,
             y: 0.0,
+            displaced: false,
         };
         heads.len()
     ];
@@ -126,6 +131,7 @@ pub(crate) fn place_heads(heads: &[RawHead], direction: Direction, whole: bool) 
                 glyph: head.glyph,
                 pen_x,
                 y: T + f64::from(head.step) / 2.0,
+                displaced: place.displaced,
             };
         }
     }
@@ -217,7 +223,7 @@ pub(crate) fn layout_accidentals(
             .filter_map(|level| ledgers.get(level).map(|ledger| ledger.left))
             .fold(f64::INFINITY, f64::min);
         let base_right = if ledger_left.is_finite() {
-            ledger_left - LEDGER_CLEARANCE
+            (leftmost - gap).min(ledger_left - LEDGER_CLEARANCE)
         } else {
             leftmost - gap
         };
@@ -253,23 +259,33 @@ pub(crate) fn layout_accidentals(
     let mut out = vec![None; heads.len()];
     let mut previous_left: Option<f64> = None;
     for column in &columns {
-        let right = match previous_left {
-            Some(left) => left - ACCIDENTAL_COLUMN_GAP,
-            None => column
-                .signs
-                .iter()
-                .map(|&index| signs[index].base_right)
-                .fold(f64::INFINITY, f64::min),
-        };
-        for &index in &column.signs {
-            let sign = &signs[index];
-            out[sign.head_index] = Some(AccidentalLayout {
-                glyph: sign.glyph,
-                pen_x: right - sign.glyph.ink_width,
-                y: sign.y,
-            });
+        match previous_left {
+            Some(left) => {
+                let right = left - ACCIDENTAL_COLUMN_GAP;
+                for &index in &column.signs {
+                    let sign = &signs[index];
+                    out[sign.head_index] = Some(AccidentalLayout {
+                        glyph: sign.glyph,
+                        pen_x: right - sign.glyph.ink_width,
+                        y: sign.y,
+                    });
+                }
+                previous_left = Some(right - column.width);
+            }
+            None => {
+                let mut left = f64::INFINITY;
+                for &index in &column.signs {
+                    let sign = &signs[index];
+                    out[sign.head_index] = Some(AccidentalLayout {
+                        glyph: sign.glyph,
+                        pen_x: sign.base_right - sign.glyph.ink_width,
+                        y: sign.y,
+                    });
+                    left = left.min(sign.base_right - sign.glyph.ink_width);
+                }
+                previous_left = Some(left);
+            }
         }
-        previous_left = Some(right - column.width);
     }
     out
 }
@@ -518,6 +534,45 @@ mod tests {
         let ledgers = layout_ledgers(&placed);
         let accidentals = layout_accidentals(&placed, &ledgers);
         assert_close(accidentals[0].unwrap().pen_x, -2.136);
+    }
+
+    #[test]
+    fn a_displaced_ledger_head_keeps_its_accidental_clear_of_normal_heads() {
+        // E♭ major needs a printed natural on A5. Up stem displaces A5 above G5 onto the right.
+        let heads = sorted(vec![
+            raw(-2, 1, Some(Accidental::Natural), Some(Accidental::Natural)),
+            raw(-1, 2, None, Some(Accidental::Natural)),
+            raw(14, 3, None, Some(Accidental::Natural)),
+        ]);
+        let placed = place_heads(&heads, Direction::Up, false);
+        let ledgers = layout_ledgers(&placed);
+        let accidentals = layout_accidentals(&placed, &ledgers);
+        let sign = accidentals[0].unwrap();
+        let right = sign.pen_x + sign.glyph.ink_width;
+        // Clear both the leftmost normal head (-0.59) by the lone-natural gap and the ledger.
+        assert_close(right, -0.59 - LONE_NATURAL_GAP);
+    }
+
+    #[test]
+    fn the_first_accidental_column_aligns_each_sign_to_its_own_clearance() {
+        // Above-staff ledger sign and a normal sign far below share one column.
+        let heads = sorted(vec![
+            raw(-2, 1, Some(Accidental::Sharp), Some(Accidental::Sharp)),
+            raw(8, 2, Some(Accidental::Flat), Some(Accidental::Flat)),
+        ]);
+        let placed = place_heads(&heads, Direction::Down, false);
+        let ledgers = layout_ledgers(&placed);
+        let accidentals = layout_accidentals(&placed, &ledgers);
+        let ledger_sign = accidentals[0].unwrap();
+        let normal_sign = accidentals[1].unwrap();
+        assert_close(
+            ledger_sign.pen_x + ledger_sign.glyph.ink_width,
+            -0.99 - LEDGER_CLEARANCE,
+        );
+        assert_close(
+            normal_sign.pen_x + normal_sign.glyph.ink_width,
+            -0.59 - ACCIDENTAL_GAP,
+        );
     }
 
     #[test]

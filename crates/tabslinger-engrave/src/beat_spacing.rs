@@ -21,9 +21,9 @@ pub(crate) struct Column {
     pub(crate) beat: Option<usize>,
     pub(crate) duration: Fraction,
     pub(crate) mask: f64,
-    /// Ink reaching left of the column centre; zero until notation is drawn.
+    /// Ink reaching left of the column centre, from prepared notation.
     pub(crate) left: f64,
-    /// Ink reaching right of the column centre; zero until notation is drawn.
+    /// Ink reaching right of the column centre, from prepared notation.
     pub(crate) right: f64,
     pub(crate) step: f64,
 }
@@ -114,10 +114,16 @@ pub(crate) fn space_bar(bar: &Bar, prefix: f64, prepared: &PreparedBar) -> BarSp
         });
     }
     space_columns(&mut columns);
-    BarSpacing { prefix, columns }
+    let mut spacing = BarSpacing { prefix, columns };
+    let lead = spacing.lead();
+    let sum = spacing.step_sum();
+    if let Some(last) = spacing.columns.last_mut() {
+        last.step += (MIN_BAR - lead - sum).max(0.0);
+    }
+    spacing
 }
 
-/// Give every column its rhythm step, then widen the last one to the minimum bar width.
+/// Give every column its rhythm step.
 fn space_columns(columns: &mut [Column]) {
     for index in 0..columns.len() {
         let next = columns.get(index + 1);
@@ -126,13 +132,6 @@ fn space_columns(columns: &mut [Column]) {
         let ink_floor = columns[index].right + next.map_or(0.0, |column| column.left) + 0.4;
         let rhythmic = 4.0 + 1.6 * (8.0 * columns[index].duration.as_f64()).log2();
         columns[index].step = MIN_STEP.max(mask_floor).max(ink_floor).max(rhythmic);
-    }
-    let lead = columns
-        .first()
-        .map_or(LEAD, |column| LEAD.max(column.left + 0.4));
-    let sum: f64 = columns.iter().map(|column| column.step).sum();
-    if let Some(last) = columns.last_mut() {
-        last.step += (MIN_BAR - lead - sum).max(0.0);
     }
 }
 
