@@ -148,13 +148,7 @@ impl AppState {
 
     /// Put the draft in the song as one step and close the lens.
     pub fn apply_lens(&mut self) -> Result<(), StepError> {
-        let Some(open) = self.lens.take() else {
-            return Ok(());
-        };
-        let draft = open.lens.draft();
-        let result = self.commit(draft.label(), &draft.commands());
-        self.refresh_score();
-        result
+        self.close_applying(|draft| draft.commands())
     }
 
     /// Close the lens because the user went elsewhere: an untouched new draft is dropped.
@@ -167,7 +161,20 @@ impl AppState {
             self.cancel_lens();
             return Ok(());
         }
-        self.apply_lens()
+        self.close_applying(|draft| draft.commands_on_leaving())
+    }
+
+    fn close_applying(
+        &mut self,
+        commands: impl FnOnce(&dyn LensDraft) -> Vec<Command>,
+    ) -> Result<(), StepError> {
+        let Some(open) = self.lens.take() else {
+            return Ok(());
+        };
+        let draft = open.lens.draft();
+        let result = self.commit(draft.label(), &commands(draft));
+        self.refresh_score();
+        result
     }
 
     /// Close the lens and leave the song as it is.

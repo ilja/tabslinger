@@ -27,26 +27,13 @@ const BAD_REQUEST_MESSAGE: &str = "The request was not a v1 TabSlinger request."
 
 /// The socket both sides use. `TABSLINGER_MCP_SOCKET` (must be absolute) wins; otherwise macOS
 /// `$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`, and elsewhere
-/// `$XDG_RUNTIME_DIR/dev.ilja.tabslinger/mcp.sock` or
-/// `$HOME/.local/state/dev.ilja.tabslinger/mcp/mcp.sock`.
+/// `$HOME/.local/state/dev.ilja.tabslinger/mcp/mcp.sock`. Only `HOME` counts, because an MCP
+/// host may start the bridge without the desktop session's other variables.
 pub fn socket_path() -> io::Result<PathBuf> {
-    let runtime_dir = if cfg!(target_os = "macos") {
-        None
-    } else {
-        std::env::var_os("XDG_RUNTIME_DIR")
-    };
-    resolve_socket_path(
-        std::env::var_os(SOCKET_ENV),
-        runtime_dir,
-        std::env::var_os("HOME"),
-    )
+    resolve_socket_path(std::env::var_os(SOCKET_ENV), std::env::var_os("HOME"))
 }
 
-fn resolve_socket_path(
-    path: Option<OsString>,
-    runtime_dir: Option<OsString>,
-    home: Option<OsString>,
-) -> io::Result<PathBuf> {
+fn resolve_socket_path(path: Option<OsString>, home: Option<OsString>) -> io::Result<PathBuf> {
     if let Some(path) = path
         && !path.is_empty()
     {
@@ -57,11 +44,6 @@ fn resolve_socket_path(
             ));
         }
         return Ok(path);
-    }
-    if let Some(dir) = runtime_dir.map(PathBuf::from)
-        && dir.is_absolute()
-    {
-        return Ok(dir.join("dev.ilja.tabslinger").join("mcp.sock"));
     }
     let home = home.ok_or_else(|| io::Error::new(ErrorKind::NotFound, "HOME is not set"))?;
     let data = if cfg!(target_os = "macos") {
@@ -418,10 +400,17 @@ mod tests {
 
     #[test]
     fn a_relative_socket_override_is_rejected() {
-        assert!(resolve_socket_path(Some("x.sock".into()), None, None).is_err());
+        assert!(resolve_socket_path(Some("x.sock".into()), None).is_err());
         assert_eq!(
-            resolve_socket_path(Some("/tmp/x.sock".into()), None, None).unwrap(),
+            resolve_socket_path(Some("/tmp/x.sock".into()), None).unwrap(),
             PathBuf::from("/tmp/x.sock")
         );
+    }
+
+    #[test]
+    fn the_default_socket_path_depends_on_home_alone() {
+        let path = resolve_socket_path(None, Some("/home/a".into())).unwrap();
+        assert!(path.starts_with("/home/a"), "{path:?}");
+        assert!(path.ends_with("dev.ilja.tabslinger/mcp/mcp.sock"));
     }
 }

@@ -10,7 +10,7 @@ use rune::TextEdit;
 use rune_kit::SelectState;
 use tabslinger_core::{
     Author, BarDraft, BarId, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key,
-    MeterDraft, SongDraft, TimeSignature, TrackId, TuningDraft, TuningPreset, pitch_name,
+    MeterDraft, Song, SongDraft, TimeSignature, TrackId, TuningDraft, TuningPreset, pitch_name,
     unfit_message,
 };
 
@@ -116,6 +116,31 @@ impl Form {
         )
     }
 
+    /// Fill the track's part from the track at `index`.
+    fn set_track_values(&mut self, song: &Song, index: usize, draft: &SongDraft) {
+        let tuning = song.tracks[index].tuning;
+        self.track_name = TextEdit::new(&draft.track_name);
+        self.instrument = TextEdit::new(&draft.instrument);
+        self.capo = TextEdit::new(&draft.capo);
+        self.preset = tuning.preset();
+        self.set_strings(tuning.open_midi);
+    }
+
+    /// Move the track's part of Song Settings to another track; the song's entries stay.
+    fn repoint_track(&mut self, song: &Song, index: usize, id: TrackId) {
+        let fresh = SongDraft::of(song, index);
+        self.set_track_values(song, index, &fresh);
+        if let Some((_, Opened::Song(before, track))) = &mut self.opened {
+            *track = id;
+            before.track = fresh.track;
+            before.track_name = fresh.track_name;
+            before.instrument = fresh.instrument;
+            before.tuning = fresh.tuning;
+            before.capo = fresh.capo;
+        }
+        self.error = Some("Its track is gone. The track fields now show another track.".into());
+    }
+
     /// The entries as a draft for the track of `before`.
     fn song_draft(&self, before: &SongDraft) -> SongDraft {
         SongDraft {
@@ -179,19 +204,14 @@ impl AppState {
             .expect("the cursor is on a track");
         let song = self.open.document().song();
         let draft = SongDraft::of(song, index);
-        let track = &song.tracks[index];
         let mut form = Form {
             title: TextEdit::new(&draft.title),
             subtitle: TextEdit::new(&draft.subtitle),
             artist: TextEdit::new(&draft.artist),
-            track_name: TextEdit::new(&draft.track_name),
-            instrument: TextEdit::new(&draft.instrument),
-            capo: TextEdit::new(&draft.capo),
-            preset: track.tuning.preset(),
             ..Form::default()
         };
         form.set_bar_values(&draft.opening);
-        form.set_strings(track.tuning.open_midi);
+        form.set_track_values(song, index, &draft);
         form.opened = Some((self.open.id(), opened(Box::new(draft), id)));
         self.song_dialogs.form = form;
     }
@@ -219,13 +239,23 @@ impl AppState {
     }
 
     /// Keep the open dialog on its track or bar after the song changed under it, and close
-    /// it when that is gone. A dialog of another song says so on OK.
+    /// it when that is gone; Song Settings moves to the cursor's track instead. A dialog of another song says so on OK.
     pub(crate) fn follow_song_dialog(&mut self) {
         let document = self.open.document();
         let Some((opened_on, opened)) = &mut self.song_dialogs.form.opened else {
             return;
         };
         if *opened_on != self.open.id() {
+            return;
+        }
+        if let Opened::Song(_, id) = opened
+            && document.track_index(*id).is_none()
+        {
+            let index = self.open.session().cursor().track;
+            let id = document.track_id(index).expect("the cursor is on a track");
+            self.song_dialogs
+                .form
+                .repoint_track(document.song(), index, id);
             return;
         }
         let found = match opened {

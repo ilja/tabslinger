@@ -70,6 +70,11 @@ pub trait LensDraft {
     /// What puts the draft into the song; empty when it would change nothing.
     fn commands(&self) -> Vec<Command>;
 
+    /// What goes into the song when the user leaves the lens without asking for it.
+    fn commands_on_leaving(&self) -> Vec<Command> {
+        self.commands()
+    }
+
     /// What takes the technique off the song; empty when the song does not have it.
     fn removal(&self) -> Vec<Command>;
 

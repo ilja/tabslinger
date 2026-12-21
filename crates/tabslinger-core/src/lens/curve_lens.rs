@@ -209,6 +209,14 @@ impl CurveLensDraft {
         (slot.changed() || (slot.new && tab == self.tab)).then_some(slot)
     }
 
+    fn commands_for<'a>(&'a self, slot: impl Fn(CurveTab) -> Option<&'a Slot>) -> Vec<Command> {
+        [CurveTab::Bend, CurveTab::Whammy]
+            .into_iter()
+            .filter_map(|tab| Some(self.set_commands(tab, slot(tab)?)))
+            .flatten()
+            .collect()
+    }
+
     fn set_commands(&self, tab: CurveTab, slot: &Slot) -> Vec<Command> {
         match tab {
             CurveTab::Bend => {
@@ -310,11 +318,11 @@ impl LensDraft for CurveLensDraft {
     }
 
     fn commands(&self) -> Vec<Command> {
-        [CurveTab::Bend, CurveTab::Whammy]
-            .into_iter()
-            .filter_map(|tab| Some(self.set_commands(tab, self.applies(tab)?)))
-            .flatten()
-            .collect()
+        self.commands_for(|tab| self.applies(tab))
+    }
+
+    fn commands_on_leaving(&self) -> Vec<Command> {
+        self.commands_for(|tab| self.slot(tab).filter(|slot| slot.changed()))
     }
 
     fn removal(&self) -> Vec<Command> {
@@ -428,6 +436,27 @@ mod tests {
         let beat = &song.tracks[0].bars[5].voices[0].beats[0];
         assert_eq!(beat.marks.whammy, Some(WhammyCurve::dip()));
         assert!(beat.content.notes().all(|note| note.marks.bend.is_none()));
+    }
+
+    #[test]
+    fn leaving_an_edited_lens_adds_no_curve_to_a_tab_only_looked_at() {
+        let mut lens = bent();
+        assert!(lens.press(LensKey::Char('1')));
+        assert!(lens.press(LensKey::Char('w')));
+        let left = lens.commands_on_leaving();
+        assert_eq!(left.len(), 1);
+        assert!(matches!(
+            left[0],
+            Command::SetTechnique(SetTechnique {
+                technique: Technique::Bend { .. },
+                ..
+            })
+        ));
+        assert_eq!(
+            lens.commands().len(),
+            2,
+            "Enter adds the open tab's default"
+        );
     }
 
     #[test]

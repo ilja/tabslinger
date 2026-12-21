@@ -265,6 +265,22 @@ fn a_dialog_closes_when_an_agent_deletes_its_track() {
 }
 
 #[test]
+fn song_settings_keep_typed_text_when_an_agent_deletes_the_current_track() {
+    let mut rt = runtime();
+    agent_call(&mut rt, "add_track", serde_json::json!({"name": "Bass"}));
+    rt.update(|state, tx| state.go_to_track(1, tx));
+    open_song_settings(&mut rt);
+    type_text(&mut rt, "Night 3");
+    agent_call(&mut rt, "delete_track", serde_json::json!({"track": 2}));
+    assert!(rt.state.song_dialogs.is_open());
+    press(&mut rt, Key::Enter);
+
+    let song = rt.state.open.document().song();
+    assert_eq!(song.title, "Night 3");
+    assert_eq!(song.tracks[0].name, sample_song().tracks[0].name);
+}
+
+#[test]
 fn a_dialog_follows_its_track_when_an_agent_moves_it() {
     let mut rt = second_track_settings();
     agent_call(
