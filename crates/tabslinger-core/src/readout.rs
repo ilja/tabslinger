@@ -3,8 +3,12 @@
 
 use crate::{
     Accidental, Beat, BeatContent, Cursor, Fraction, Fret, Note, NoteValue, Song, Tuning, Tuplet,
-    WrittenPitch, pitch_name,
+    WrittenPitch, next_note, pitch_name,
 };
+
+mod mark_names;
+
+use mark_names::mark_names;
 
 /// Ticks of a quarter note in the transport counter.
 const TICKS_PER_QUARTER: i128 = 960;
@@ -28,6 +32,8 @@ pub struct CursorReadout {
     pub value: Option<NoteValue>,
     /// There is a beat under the cursor (not the append point).
     pub on_beat: bool,
+    /// The techniques of the note and its beat, in words.
+    pub marks: Vec<String>,
 }
 
 /// Read the cursor in `song`. `next_value` is the value a new beat would get.
@@ -53,6 +59,17 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
         .zip(master)
         .map(|(midi, master)| sounding_name(master.key.spell(midi)));
 
+    let next_fret = note.zip(track).and_then(|(note, track)| {
+        let index = bar?.voices.get(cursor.voice)?.beat_at(cursor.pos)?;
+        let (bar, beat) = next_note(&track.bars, cursor.bar, cursor.voice, index, note.string)?;
+        let beat = &track.bars[bar].voices[cursor.voice].beats[beat];
+        beat.content
+            .notes()
+            .find(|next| next.string == note.string)
+            .map(|next| next.fret)
+    });
+    let marks = beat.map_or_else(Vec::new, |beat| mark_names(note, beat, next_fret));
+
     CursorReadout {
         bar: cursor.bar + 1,
         beat: beats_in + 1,
@@ -65,6 +82,7 @@ pub fn cursor_readout(song: &Song, cursor: Cursor, next_value: NoteValue) -> Cur
             NoteValue::of_duration(beat.duration)
         }),
         on_beat: beat.is_some(),
+        marks,
     }
 }
 
@@ -177,6 +195,14 @@ impl CursorReadout {
         text
     }
 
+    /// The card's second line: "Half note · bend and release".
+    pub fn detail_text(&self) -> String {
+        if self.marks.is_empty() {
+            return self.value_text();
+        }
+        format!("{} · {}", self.value_text(), self.marks.join(", "))
+    }
+
     /// The note-length key in force: 1 (whole) to 8 (128th).
     pub fn length_key(&self) -> Option<u8> {
         let denom = self.value?.length.denom();
@@ -203,7 +229,7 @@ impl CursorReadout {
 }
 
 /// Guitar notation is written an octave above what sounds; this names what sounds.
-fn sounding_name(written: WrittenPitch) -> String {
+pub(crate) fn sounding_name(written: WrittenPitch) -> String {
     let sign = match written.alteration {
         Accidental::DoubleFlat => "𝄫",
         Accidental::Flat => "♭",
@@ -244,6 +270,15 @@ mod tests {
         assert_eq!(readout.length_key(), Some(2));
         assert!(readout.can_halve() && readout.can_double());
         assert!(!readout.dotted() && !readout.tied() && !readout.rest);
+    }
+
+    #[test]
+    fn the_second_line_lists_the_techniques_of_the_note() {
+        let bent = read(5, Fraction::new(1, 4), 2);
+        assert_eq!(bent.detail_text(), "Half note · bend and release");
+        let hammered = read(0, Fraction::new(1, 8), 4);
+        assert_eq!(hammered.detail_text(), "Eighth note · hammer-on");
+        assert_eq!(read(5, Fraction::ZERO, 3).detail_text(), "Quarter note");
     }
 
     #[test]

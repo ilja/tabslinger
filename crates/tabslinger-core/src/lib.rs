@@ -16,6 +16,7 @@ mod fill;
 mod fraction;
 mod history;
 mod key;
+mod lens;
 mod marks;
 mod open_document;
 mod pitch;
@@ -61,6 +62,12 @@ pub use history::{
     Author, BarRef, Revision, StepInfo, StepKind, Touched, TrackBars, diff_touched, touched_bars,
 };
 pub use key::{Key, Mode, ParseKeyError};
+pub use lens::{
+    CurveDraft, CurveLensDraft, CurvePreset, CurveSegment, CurveTab, HarmonicDraft, HarmonicKind,
+    LensDraft, LensKey, LensTargets, SegmentKind, SlideChoice, SlideDraft, TargetBeat, TargetNote,
+    TechniqueStatus, TimeAxis, beat_place, curve_path, draft_song, note_place, pitch_label,
+    technique_status,
+};
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use open_document::{DocumentId, OpenDocument};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};

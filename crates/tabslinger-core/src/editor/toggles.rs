@@ -58,6 +58,10 @@ pub enum LensKind {
     RightFinger,
     Dynamic,
     Tuplet,
+    /// Opened from the palette only.
+    ChordName,
+    /// Opened from the palette only.
+    Text,
 }
 
 impl LensKind {
@@ -86,10 +90,13 @@ impl EditorSession {
             return KeyEffect::Nothing;
         };
         let applies = if lens.needs_note() {
-            self.cursor_note().is_some()
+            self.cursor_note().is_some() || (self.selection.is_some() && !self.notes().is_empty())
         } else {
             beat.content != BeatContent::Rest
-                || matches!(lens, LensKind::Dynamic | LensKind::Tuplet)
+                || matches!(
+                    lens,
+                    LensKind::Dynamic | LensKind::Tuplet | LensKind::ChordName | LensKind::Text
+                )
         };
         if applies {
             KeyEffect::OpenLens {
