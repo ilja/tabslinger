@@ -347,3 +347,14 @@ fn a_typed_note_sounds_shortly_while_the_song_stands() {
     assert!(loudest(&out[3 * SECOND..]) < 1e-3);
     assert_eq!(remote.status().state, PlayState::Stopped);
 }
+
+#[test]
+fn a_volume_set_before_anything_sounds_holds_from_the_first_sample() {
+    let open = OpenDocument::new(sample_song());
+    let (mut remote, mut engine) = link(RATE);
+    remote.send(Command::Volume(0));
+    remote.send(Command::Metronome(true));
+    remote.send(Command::Load(playback(&open)));
+    remote.send(play(0.0));
+    assert_eq!(loudest(&render(&mut engine, HALF_SECOND, 512)), 0.0);
+}

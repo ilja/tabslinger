@@ -161,15 +161,24 @@ impl Engine {
             Command::Seek(seconds) => self.seek(seconds),
             Command::Loop(looping) => self.looping = looping,
             Command::Metronome(metronome) => self.metronome = metronome,
-            Command::Volume(volume) => {
-                let gain = f64::from(volume.min(100)) / 100.0;
-                self.volume.head_for(gain * gain);
-            }
+            Command::Volume(volume) => self.set_volume(volume),
             Command::Preview {
                 guitar,
                 string,
                 pick,
             } => self.sound(guitar, string, pick),
+        }
+    }
+
+    /// Moves to `volume` without a step in what sounds, or takes it at once in silence.
+    fn set_volume(&mut self, volume: u8) {
+        let gain = f64::from(volume.min(100)) / 100.0;
+        let silent =
+            !self.state.is_running() && self.gate.now() == 0.0 && self.preview.ringing == 0;
+        if silent {
+            self.volume.set(gain * gain);
+        } else {
+            self.volume.head_for(gain * gain);
         }
     }
 
