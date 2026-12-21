@@ -408,6 +408,7 @@ mod tests {
         Beat {
             duration: Duration::plain(denominator),
             content,
+            marks: Default::default(),
         }
     }
 
@@ -1106,6 +1107,7 @@ mod tests {
                 tuplets: Default::default(),
             },
             content: BeatContent::Rest,
+            marks: Default::default(),
         };
         let dotted_low = Beat {
             duration: Duration {
@@ -1117,6 +1119,7 @@ mod tests {
                 first: note(6, Fret::Number(0)),
                 others: Vec::new(),
             },
+            marks: Default::default(),
         };
         let sharp = beat(4, chord(&[(3, Fret::Number(8))]));
         let bars = vec![bar(vec![dotted_rest, dotted_low, sharp])];

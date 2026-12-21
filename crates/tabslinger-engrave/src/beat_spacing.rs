@@ -170,6 +170,7 @@ mod tests {
         Beat {
             duration: Duration::plain(denominator),
             content,
+            marks: Default::default(),
         }
     }
 
@@ -295,6 +296,7 @@ mod tests {
         let rest = Beat {
             duration: Duration::plain(4),
             content: BeatContent::Rest,
+            marks: Default::default(),
         };
         let spacing = space(
             &bar(vec![

@@ -327,6 +327,7 @@ mod tests {
         let rest = |denom| Beat {
             duration: Duration::plain(denom),
             content: BeatContent::Rest,
+            marks: Default::default(),
         };
         let mut multi = sample_song();
         multi.tracks[0].bars = vec![
@@ -383,6 +384,7 @@ mod tests {
                 first: Note::new(string, fret),
                 others: Vec::new(),
             },
+            marks: Default::default(),
         }
     }
 
@@ -395,6 +397,7 @@ mod tests {
                 first: Note::new(2, Fret::Number(fret)),
                 others: Vec::new(),
             },
+            marks: Default::default(),
         };
         let bar = |beats| Bar {
             voices: vec![Voice { beats }],
@@ -469,6 +472,7 @@ mod tests {
                     Beat {
                         duration: quarter,
                         content: BeatContent::Rest,
+                        marks: Default::default(),
                     },
                     2,
                     Fret::Muted,

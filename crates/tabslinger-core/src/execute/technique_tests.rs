@@ -327,3 +327,51 @@ fn marks_survive_the_file_and_hostile_marks_are_refused() {
         assert!(crate::decode_song(&text.replace(from, to)).is_err(), "{to}");
     }
 }
+
+fn points(values: &[(u8, i8)]) -> Value {
+    values
+        .iter()
+        .map(|&(time, quarter_tones)| json!({"time": time, "quarter_tones": quarter_tones}))
+        .collect()
+}
+
+#[test]
+fn a_bend_goes_on_a_note_and_a_whammy_on_the_beat() {
+    let mut song = sample_song();
+    let bend = json!({"type": "bend", "points": points(&[(0, 0), (4, 4), (8, 4), (12, 0)])});
+    ok(&mut song, set(6, "1/4", 2, bend));
+    let whammy = json!({"type": "whammy", "points": points(&[(0, 0), (6, -4), (12, 0)])});
+    let on_beat = json!({"tool": "set_technique", "bar": 6, "pos": "1/4", "technique": whammy});
+    ok(&mut song, on_beat);
+    assert_eq!(
+        text(&song, 6, 1),
+        "length 1/2 notes 2:10{bend 0@0 4@4 4@8 0@12} beat{whammy 0@0 -4@6 0@12}"
+    );
+    assert_eq!(
+        crate::decode_song(&crate::encode_song(&song)),
+        Ok(song.clone())
+    );
+
+    let with_string = set(
+        6,
+        "1/4",
+        2,
+        json!({"type": "whammy", "points": points(&[(0, 0), (12, 0)])}),
+    );
+    assert_eq!(code(&mut song, with_string), "string_not_allowed");
+    let on_rest = json!({"tool": "set_technique", "bar": 6, "pos": "1/4",
+        "technique": {"type": "whammy", "points": points(&[(0, 0), (12, 0)])}});
+    ok(
+        &mut song,
+        json!({"tool": "delete_beat", "bar": 6, "pos": "1/4"}),
+    );
+    assert_eq!(text(&song, 6, 1), "length 1/2 rest");
+    assert_eq!(code(&mut song, on_rest), "rest_beat");
+}
+
+#[test]
+fn a_muted_note_takes_no_bend() {
+    let mut song = sample_song();
+    let bend = json!({"type": "bend", "points": points(&[(0, 0), (12, 4)])});
+    assert_eq!(code(&mut song, set(5, "3/8", 5, bend)), "muted_note");
+}

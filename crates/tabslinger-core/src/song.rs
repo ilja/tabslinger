@@ -6,7 +6,7 @@ use std::fmt;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{BarFill, Duration, Fraction, Key, NoteMarks, TimeSignature, Tuning};
+use crate::{BarFill, BeatMarks, Duration, Fraction, Key, NoteMarks, TimeSignature, Tuning};
 
 /// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -134,6 +134,7 @@ impl BeatContent {
 pub struct Beat {
     pub duration: Duration,
     pub content: BeatContent,
+    pub marks: BeatMarks,
 }
 
 impl Beat {
@@ -142,6 +143,7 @@ impl Beat {
         Self {
             duration,
             content: BeatContent::Rest,
+            marks: BeatMarks::default(),
         }
     }
 }
@@ -258,6 +260,7 @@ mod tests {
         Beat {
             duration: Duration::plain(4),
             content: BeatContent::Rest,
+            marks: Default::default(),
         }
     }
 

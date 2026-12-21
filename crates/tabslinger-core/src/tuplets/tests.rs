@@ -17,6 +17,7 @@ fn voice(beats: &[(i64, u8, &str)]) -> Voice {
                     },
                 },
                 content: BeatContent::Rest,
+                marks: Default::default(),
             })
             .collect(),
     }

@@ -171,6 +171,7 @@ fn note(denominator: i64, strings: &[(u8, u8)]) -> Beat {
             first,
             others: notes.collect(),
         },
+        marks: Default::default(),
     }
 }
 
@@ -189,6 +190,7 @@ fn muted(denominator: i64, string: u8) -> Beat {
             first: Note::new(string, Fret::Muted),
             others: Vec::new(),
         },
+        marks: Default::default(),
     }
 }
 

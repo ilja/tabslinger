@@ -65,6 +65,7 @@ fn write_beat_into_empty_song_reports_created_and_warnings() {
                 first: Note::new(5, Fret::Number(9)),
                 others: vec![],
             },
+            marks: Default::default(),
         }]
     );
 
@@ -79,6 +80,7 @@ fn write_beat_into_empty_song_reports_created_and_warnings() {
             Beat {
                 duration: Duration::plain(2),
                 content: BeatContent::Rest,
+                marks: Default::default(),
             },
             Beat {
                 duration: Duration::plain(4),
@@ -86,6 +88,7 @@ fn write_beat_into_empty_song_reports_created_and_warnings() {
                     first: Note::new(1, Fret::Number(0)),
                     others: vec![],
                 },
+                marks: Default::default(),
             },
         ]
     );
@@ -151,6 +154,7 @@ fn writing_inside_a_beat_fills_a_sixteenth_gap_rest() {
         Beat {
             duration: Duration::plain(16),
             content: BeatContent::Rest,
+            marks: Default::default(),
         }
     );
     assert_eq!(
@@ -161,6 +165,7 @@ fn writing_inside_a_beat_fills_a_sixteenth_gap_rest() {
                 first: Note::new(1, Fret::Number(0)),
                 others: vec![],
             },
+            marks: Default::default(),
         }
     );
     assert_eq!(&voice.beats[3..], &before[2..]);
@@ -244,6 +249,7 @@ fn set_duration_across_a_barline_ties_the_remainder() {
                 },
                 others: vec![],
             },
+            marks: Default::default(),
         }
     );
     assert_eq!(

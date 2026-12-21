@@ -4,8 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Accent, Attack, BeatPosition, Fraction, FretNumber, Harmonic, LeftFinger, RightFinger, SlideIn,
-    SlideOut, TrillSpeed, Vibrato,
+    Accent, Attack, BeatPosition, BendCurve, Fraction, FretNumber, Harmonic, LeftFinger,
+    RightFinger, SlideIn, SlideOut, TrillSpeed, Vibrato, WhammyCurve,
 };
 
 /// One technique and its settings.
@@ -41,6 +41,13 @@ pub enum Technique {
         speed: TrillSpeed,
     },
     Harmonic(Harmonic),
+    Bend {
+        points: BendCurve,
+    },
+    /// The whole beat: no string.
+    Whammy {
+        points: WhammyCurve,
+    },
     LeftFinger {
         finger: LeftFinger,
     },
@@ -65,11 +72,18 @@ pub enum TechniqueKind {
     Attack,
     Trill,
     Harmonic,
+    Bend,
+    Whammy,
     LeftFinger,
     RightFinger,
 }
 
 impl TechniqueKind {
+    /// True for the techniques of a whole beat, which take no string.
+    pub fn is_beat(self) -> bool {
+        matches!(self, TechniqueKind::Whammy)
+    }
+
     /// True for the techniques a command may put on every beat of a range.
     pub fn takes_range(self) -> bool {
         matches!(
@@ -99,6 +113,8 @@ impl Technique {
             Technique::Attack { .. } => TechniqueKind::Attack,
             Technique::Trill { .. } => TechniqueKind::Trill,
             Technique::Harmonic(_) => TechniqueKind::Harmonic,
+            Technique::Bend { .. } => TechniqueKind::Bend,
+            Technique::Whammy { .. } => TechniqueKind::Whammy,
             Technique::LeftFinger { .. } => TechniqueKind::LeftFinger,
             Technique::RightFinger { .. } => TechniqueKind::RightFinger,
         }

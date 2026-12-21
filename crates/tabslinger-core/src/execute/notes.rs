@@ -98,6 +98,7 @@ pub(super) fn execute_delete_note(
     }
     if become_rest {
         beat.content = BeatContent::Rest;
+        beat.marks = std::mem::take(&mut beat.marks).without_playing();
     }
     Ok(Applied::default())
 }

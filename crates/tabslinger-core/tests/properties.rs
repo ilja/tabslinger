@@ -133,6 +133,8 @@ fn technique_strategy() -> impl Strategy<Value = Command> {
         r#"{"type":"harmonic","kind":"pinch"}"#,
         r#"{"type":"left_finger","finger":"thumb"}"#,
         r#"{"type":"right_finger","finger":"a"}"#,
+        r#"{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":12,"quarter_tones":4}]}"#,
+        r#"{"type":"whammy","points":[{"time":0,"quarter_tones":-8},{"time":12,"quarter_tones":0}]}"#,
     ]);
     let to = prop::option::weighted(0.3, (1u32..=10, pos_strategy()));
     (
@@ -549,8 +551,11 @@ fn content_strategy() -> impl Strategy<Value = BeatContent> {
 }
 
 fn beat_strategy() -> impl Strategy<Value = Beat> {
-    (duration_strategy(), content_strategy())
-        .prop_map(|(duration, content)| Beat { duration, content })
+    (duration_strategy(), content_strategy()).prop_map(|(duration, content)| Beat {
+        duration,
+        content,
+        marks: Default::default(),
+    })
 }
 
 fn voice_strategy() -> impl Strategy<Value = Voice> {

@@ -239,6 +239,7 @@ mod tests {
         Beat {
             duration: Duration::plain(denominator),
             content,
+            marks: Default::default(),
         }
     }
 

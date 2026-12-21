@@ -308,6 +308,7 @@ mod tests {
         Beat {
             duration: Duration::plain(denominator),
             content,
+            marks: Default::default(),
         }
     }
 
@@ -581,6 +582,7 @@ mod tests {
                 first: Note::new(6, Fret::Number(0)),
                 others: Vec::new(),
             },
+            marks: Default::default(),
         }]);
         let beat = &dotted.beats[0];
         let flag = beat.flag.unwrap();

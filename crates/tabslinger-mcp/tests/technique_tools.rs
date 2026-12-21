@@ -154,3 +154,47 @@ fn note_technique_tools_mark_notes_and_validate_finds_lost_targets() {
         "invalid_arguments"
     );
 }
+
+#[test]
+fn curve_tools_bend_a_note_and_dive_a_beat() {
+    let mut agent = Agent::new();
+    let points = json!([
+        {"time": 0, "quarter_tones": 0},
+        {"time": 4, "quarter_tones": 4},
+        {"time": 8, "quarter_tones": 4},
+        {"time": 12, "quarter_tones": 0}
+    ]);
+    agent.edit(
+        "set_technique",
+        json!({"bar": 6, "pos": "1/4", "string": 2,
+            "technique": {"type": "bend", "points": points}}),
+    );
+    agent.edit(
+        "set_technique",
+        json!({"bar": 8, "pos": "0", "technique": {"type": "whammy", "points": [
+            {"time": 0, "quarter_tones": 0}, {"time": 12, "quarter_tones": -8}
+        ]}}),
+    );
+    assert_eq!(
+        agent.bar(6)[1],
+        "pos 1/4 length 1/2 notes 2:10{bend 0@0 4@4 4@8 0@12}"
+    );
+    assert_eq!(
+        agent.bar(8)[0],
+        "pos 0 length 1 notes 3:9 4:9 5:7 beat{whammy 0@0 -8@12}"
+    );
+    assert_eq!(
+        agent.refuse(
+            "set_technique",
+            json!({"bar": 6, "pos": "1/4", "string": 2, "technique": {"type": "bend", "points": [
+                {"time": 0, "quarter_tones": 0}, {"time": 6, "quarter_tones": 4}
+            ]}})
+        ),
+        "invalid_arguments"
+    );
+    agent.edit(
+        "clear_technique",
+        json!({"bar": 8, "pos": "0", "type": "whammy"}),
+    );
+    assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
+}

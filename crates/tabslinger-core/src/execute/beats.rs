@@ -33,6 +33,7 @@ pub(super) fn execute_write_beat(
     let beat = Beat {
         duration,
         content: notes_content(&command.notes),
+        marks: Default::default(),
     };
     Ok(apply_pieces(song, track, voice, command.at, pieces, &beat))
 }
@@ -71,6 +72,7 @@ pub(super) fn execute_delete_beat(
     }
     let previous = beat.clone();
     beat.content = BeatContent::Rest;
+    beat.marks = std::mem::take(&mut beat.marks).without_playing();
     Ok(Applied {
         created: Vec::new(),
         unfit: Vec::new(),

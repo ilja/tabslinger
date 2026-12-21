@@ -55,6 +55,10 @@ pub enum CommandError {
     NoNextNote { bar: u32, pos: Fraction, string: u8 },
     #[error("This technique goes on one note; give its string.")]
     StringRequired,
+    #[error("This technique belongs to the whole beat; leave the string out.")]
+    StringNotAllowed,
+    #[error("The beat at bar {bar} pos {pos} is a rest; it plays nothing.")]
+    RestBeat { bar: u32, pos: Fraction },
     #[error("This technique does not take a range of beats.")]
     RangeNotAllowed,
     #[error("The range ends before it starts.")]
@@ -93,7 +97,7 @@ impl CommandError {
     /// invalid_string, invalid_fret, duplicate_string, invalid_length, invalid_dots,
     /// invalid_tuplet, no_tuplet, invalid_range, invalid_time, no_next_bar, no_tie_source,
     /// invalid_bar_range, cannot_delete_all_bars, muted_note, no_next_note, string_required,
-    /// range_not_allowed,
+    /// string_not_allowed, rest_beat, range_not_allowed,
     /// invalid_tempo, invalid_capo, tuning_too_high, text_too_long.
     pub fn code(&self) -> &'static str {
         match self {
@@ -114,6 +118,8 @@ impl CommandError {
             CommandError::MutedNote { .. } => "muted_note",
             CommandError::NoNextNote { .. } => "no_next_note",
             CommandError::StringRequired => "string_required",
+            CommandError::StringNotAllowed => "string_not_allowed",
+            CommandError::RestBeat { .. } => "rest_beat",
             CommandError::RangeNotAllowed => "range_not_allowed",
             CommandError::InvalidRange => "invalid_range",
             CommandError::InvalidTime { .. } => "invalid_time",

@@ -607,6 +607,7 @@ mod tests {
             &Beat {
                 duration: Duration::plain(8),
                 content: BeatContent::Rest,
+                marks: Default::default(),
             }
         );
         let revision = session.document().revision();
@@ -650,6 +651,7 @@ mod tests {
             Beat {
                 duration: Duration::plain(8),
                 content: BeatContent::Rest,
+                marks: Default::default(),
             }
         );
 
@@ -680,14 +682,17 @@ mod tests {
                         first: Note::new(3, Fret::Number(9)),
                         others: vec![],
                     },
+                    marks: Default::default(),
                 },
                 Beat {
                     duration: Duration::plain(8),
                     content: BeatContent::Rest,
+                    marks: Default::default(),
                 },
                 Beat {
                     duration: Duration::plain(4),
                     content: BeatContent::Rest,
+                    marks: Default::default(),
                 },
                 Beat {
                     duration: Duration::plain(4),
@@ -695,6 +700,7 @@ mod tests {
                         first: Note::new(2, Fret::Number(8)),
                         others: vec![],
                     },
+                    marks: Default::default(),
                 },
             ]
         );

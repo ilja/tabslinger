@@ -191,6 +191,7 @@ fn tied_beat(beat: &Beat) -> Beat {
     Beat {
         duration: beat.duration,
         content,
+        marks: beat.marks.sustained(),
     }
 }
 

@@ -439,7 +439,11 @@ mod tests {
     }
 
     fn beat(duration: Duration, content: BeatContent) -> Beat {
-        Beat { duration, content }
+        Beat {
+            duration,
+            content,
+            marks: Default::default(),
+        }
     }
 
     fn single(string: u8, fret: u8, duration: Duration) -> Beat {

@@ -210,6 +210,7 @@ mod tests {
                 first,
                 others: iter.collect(),
             },
+            marks: Default::default(),
         }
     }
 
@@ -221,6 +222,7 @@ mod tests {
         Beat {
             duration: Duration::plain(4),
             content: BeatContent::Rest,
+            marks: Default::default(),
         }
     }
 

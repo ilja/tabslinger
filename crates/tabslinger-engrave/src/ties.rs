@@ -239,6 +239,7 @@ mod tests {
                 first: note,
                 others: Vec::new(),
             },
+            marks: Default::default(),
         }
     }
 
@@ -246,6 +247,7 @@ mod tests {
         Beat {
             duration: Duration::plain(denominator),
             content: BeatContent::Rest,
+            marks: Default::default(),
         }
     }
 

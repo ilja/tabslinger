@@ -3,8 +3,8 @@
 use super::range::{range_beats, target};
 use super::{Applied, validate_string};
 use crate::{
-    Bar, BeatContent, BeatPosition, ClearTechnique, CommandError, Fret, Note, NoteMarks, RangeEnd,
-    SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
+    Bar, Beat, BeatContent, BeatMarks, BeatPosition, ClearTechnique, CommandError, Fret, Note,
+    NoteMarks, RangeEnd, SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
 };
 
 /// What a command does to the marks.
@@ -49,13 +49,20 @@ fn apply(
 ) -> Result<Applied, CommandError> {
     let target = target(song, at)?;
     string.map(validate_string).transpose()?;
+    if change.kind().is_beat() && string.is_some() {
+        return Err(CommandError::StringNotAllowed);
+    }
     if to.is_some() {
         if !change.kind().takes_range() {
             return Err(CommandError::RangeNotAllowed);
         }
         for (bar, beat) in range_beats(song, &target, to)? {
-            let bar = &mut song.tracks[target.track].bars[bar];
-            for note in notes_mut(&mut bar.voices[target.voice].beats[beat].content) {
+            let beat = &mut song.tracks[target.track].bars[bar].voices[target.voice].beats[beat];
+            if change.kind().is_beat() {
+                change_beat(beat, change);
+                continue;
+            }
+            for note in notes_mut(&mut beat.content) {
                 // A range passes over the notes that cannot take the mark.
                 let wanted = string.is_none_or(|string| string == note.string);
                 if wanted && check_fret(note.fret, change).is_ok() {
@@ -63,6 +70,18 @@ fn apply(
                 }
             }
         }
+        return Ok(Applied::default());
+    }
+    if change.kind().is_beat() {
+        let beat =
+            &mut song.tracks[target.track].bars[target.bar].voices[target.voice].beats[target.beat];
+        if matches!(change, Change::Set(_)) && beat.content == BeatContent::Rest {
+            return Err(CommandError::RestBeat {
+                bar: at.bar,
+                pos: at.pos,
+            });
+        }
+        change_beat(beat, change);
         return Ok(Applied::default());
     }
     let Some(string) = string else {
@@ -102,6 +121,27 @@ fn apply(
         }
     }
     Ok(Applied::default())
+}
+
+/// A beat technique on one beat; a rest takes none.
+fn change_beat(beat: &mut Beat, change: Change) {
+    match change {
+        Change::Set(_) if beat.content == BeatContent::Rest => {}
+        Change::Set(technique) => set_beat_mark(&mut beat.marks, technique),
+        Change::Clear(kind) => clear_beat_mark(&mut beat.marks, kind),
+    }
+}
+
+fn set_beat_mark(marks: &mut BeatMarks, technique: &Technique) {
+    if let Technique::Whammy { points } = technique {
+        marks.whammy = Some(*points);
+    }
+}
+
+fn clear_beat_mark(marks: &mut BeatMarks, kind: TechniqueKind) {
+    if kind == TechniqueKind::Whammy {
+        marks.whammy = None;
+    }
 }
 
 fn notes_mut(content: &mut BeatContent) -> impl Iterator<Item = &mut Note> {
@@ -162,6 +202,8 @@ fn set_mark(marks: &mut NoteMarks, technique: &Technique) {
         Technique::Attack { attack } => marks.attack = Some(attack),
         Technique::Trill { fret, speed } => marks.trill = Some(crate::Trill { fret, speed }),
         Technique::Harmonic(harmonic) => marks.harmonic = Some(harmonic),
+        Technique::Bend { points } => marks.bend = Some(points),
+        Technique::Whammy { .. } => {}
         Technique::LeftFinger { finger } => marks.left_finger = Some(finger),
         Technique::RightFinger { finger } => marks.right_finger = Some(finger),
     }
@@ -181,6 +223,8 @@ fn clear_mark(marks: &mut NoteMarks, kind: TechniqueKind) {
         TechniqueKind::Attack => marks.attack = None,
         TechniqueKind::Trill => marks.trill = None,
         TechniqueKind::Harmonic => marks.harmonic = None,
+        TechniqueKind::Bend => marks.bend = None,
+        TechniqueKind::Whammy => {}
         TechniqueKind::LeftFinger => marks.left_finger = None,
         TechniqueKind::RightFinger => marks.right_finger = None,
     }

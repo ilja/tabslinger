@@ -116,6 +116,7 @@ mod tests {
                 first: Note::new(1, Fret::Number(fret)),
                 others: Vec::new(),
             },
+            marks: Default::default(),
         }
     }
 

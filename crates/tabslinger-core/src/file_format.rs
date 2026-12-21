@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bar, Beat, BeatContent, Duration, Fraction, Fret, Key, MasterBar, Mode, Note, NoteMarks, Song,
-    TimeSignature, Track, Tuning, Tuplets, Voice,
+    Bar, Beat, BeatContent, BeatMarks, Duration, Fraction, Fret, Key, MasterBar, Mode, Note,
+    NoteMarks, Song, TimeSignature, Track, Tuning, Tuplets, Voice,
 };
 
 mod validate;
@@ -165,6 +165,8 @@ struct BeatFile {
     tuplet: Tuplets,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     notes: Vec<NoteFile>,
+    #[serde(default, skip_serializing_if = "is_plain")]
+    marks: BeatMarks,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -176,6 +178,10 @@ struct NoteFile {
     tied: bool,
     #[serde(default, skip_serializing_if = "is_unmarked")]
     marks: NoteMarks,
+}
+
+fn is_plain(marks: &BeatMarks) -> bool {
+    *marks == BeatMarks::default()
 }
 
 fn is_unmarked(marks: &NoteMarks) -> bool {
@@ -232,6 +238,7 @@ fn beat_file(beat: &Beat) -> BeatFile {
         duration: beat.duration.base,
         dots: beat.duration.dots,
         tuplet: beat.duration.tuplets,
+        marks: beat.marks.clone(),
         notes: beat
             .content
             .notes()
@@ -321,6 +328,7 @@ fn into_beat(beat: BeatFile) -> Beat {
             tuplets: beat.tuplet,
         },
         content,
+        marks: beat.marks,
     }
 }
 

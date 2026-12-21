@@ -2,9 +2,11 @@
 //! musical time, addresses and the sample songs. It depends on no UI, network or runtime crate.
 
 mod address;
+mod beat_marks;
 mod bounded;
 mod command;
 mod command_error;
+mod curve;
 mod document;
 mod editor;
 mod execute;
@@ -28,6 +30,7 @@ mod tuplets;
 mod unsaved_guard;
 
 pub use address::Address;
+pub use beat_marks::BeatMarks;
 pub use command::{
     ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime,
     InsertBars, InsertTime, KeepOnRetune, MakeTuplet, RangeEnd, RemoveTuplet, SetDuration, SetKey,
@@ -35,6 +38,7 @@ pub use command::{
     Technique, TechniqueKind, WriteBeat,
 };
 pub use command_error::CommandError;
+pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};
 pub use document::{
     AgentHistoryError, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,
 };

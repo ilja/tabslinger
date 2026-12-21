@@ -13,8 +13,8 @@ pub use validate::{DanglingTechnique, ValidateView, Warning, validate};
 use serde::Serialize;
 
 use crate::{
-    BarFill, Beat, CommandError, Fraction, Fret, Key, MAX_VOICES, MasterBar, NoteMarks, NoteValue,
-    Song, TimeSignature, Tuplets,
+    BarFill, Beat, BeatMarks, CommandError, Fraction, Fret, Key, MAX_VOICES, MasterBar, NoteMarks,
+    NoteValue, Song, TimeSignature, Tuplets,
 };
 
 /// get_bars data for one track. Serialize gives the JSON format.
@@ -62,6 +62,8 @@ pub struct BeatView {
     pub duration: Fraction,
     /// Ascending string; empty for a rest.
     pub notes: Vec<NoteView>,
+    #[serde(flatten)]
+    pub marks: BeatMarks,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -185,6 +187,7 @@ fn beat_view(beat: &Beat, pos: Fraction) -> BeatView {
         tuplet: beat.duration.tuplets,
         duration: beat.duration.length(),
         notes: note_views(beat),
+        marks: beat.marks.clone(),
     }
 }
 
@@ -284,6 +287,7 @@ pos 3/4 length 1/8 notes 2:8\n"
                 beats: vec![Beat {
                     duration: Duration::plain(4),
                     content: BeatContent::Rest,
+                    marks: Default::default(),
                 }],
             },
         ];
@@ -420,6 +424,7 @@ pos 3/4 length 1/8 notes 2:8\n"
                 first: crate::Note::new(1, Fret::Number(0)),
                 others: Vec::new(),
             },
+            marks: Default::default(),
         };
         assert_eq!(beat_text(&beat), "duration 1/10 notes 1:0");
 
@@ -430,6 +435,7 @@ pos 3/4 length 1/8 notes 2:8\n"
                 tuplets: Default::default(),
             },
             content: BeatContent::Rest,
+            marks: Default::default(),
         };
         assert_eq!(beat_text(&rest), "length 1/8 dots 1 rest");
 
@@ -439,6 +445,7 @@ pos 3/4 length 1/8 notes 2:8\n"
                 first: crate::Note::new(5, Fret::Number(7)),
                 others: vec![crate::Note::new(2, Fret::Number(8))],
             },
+            marks: Default::default(),
         };
         assert_eq!(beat_text(&chord), "length 1/4 notes 2:8 5:7");
 

@@ -2,8 +2,8 @@
 
 use super::{BarView, BarsView, BeatView, NoteView, beat_view};
 use crate::{
-    Accent, Attack, Beat, Fraction, Fret, Harmonic, LeftFinger, NoteMarks, RightFinger, SlideIn,
-    SlideOut, TrillSpeed, Vibrato,
+    Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Fret, Harmonic, LeftFinger, NoteMarks,
+    RightFinger, SlideIn, SlideOut, TrillSpeed, Vibrato,
 };
 
 /// The get_bars text format, every line ends in "\n".
@@ -77,7 +77,29 @@ fn beat_view_text(beat: &BeatView) -> String {
             text.push_str(&note_text(note));
         }
     }
+    let marks = beat_marks(&beat.marks);
+    if !marks.is_empty() {
+        text.push_str(&format!(" beat{}", braced(&marks)));
+    }
     text
+}
+
+fn beat_marks(marks: &BeatMarks) -> Vec<String> {
+    [marks
+        .whammy
+        .map(|curve| format!("whammy {}", curve_text(curve.points())))]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// "0@0 4@6 4@12": quarter tones at twelfths of the note.
+fn curve_text(points: &[CurvePoint]) -> String {
+    points
+        .iter()
+        .map(|point| format!("{}@{}", point.quarter_tones, point.time))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
@@ -152,6 +174,9 @@ fn note_marks(marks: NoteMarks) -> Vec<String> {
             Harmonic::Semi => "harm semi".to_string(),
             Harmonic::Feedback => "harm feedback".to_string(),
         }),
+        marks
+            .bend
+            .map(|curve| format!("bend {}", curve_text(curve.points()))),
         marks.left_finger.map(|finger| {
             let name = match finger {
                 LeftFinger::Thumb => "T",

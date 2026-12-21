@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::bounded_u8;
-use crate::{Bar, Fret};
+use crate::{Bar, BendCurve, Fret};
 
 bounded_u8!(
     /// A fret number, 0 to 24.
@@ -165,6 +165,8 @@ pub struct NoteMarks {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub harmonic: Option<Harmonic>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub bend: Option<BendCurve>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub left_finger: Option<LeftFinger>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub right_finger: Option<RightFinger>,
@@ -188,6 +190,7 @@ impl NoteMarks {
         attack: None,
         trill: None,
         harmonic: None,
+        bend: None,
         left_finger: None,
         right_finger: None,
     };
@@ -213,6 +216,7 @@ impl NoteMarks {
             vibrato: None,
             trill: None,
             harmonic: None,
+            bend: None,
             ..self
         }
     }

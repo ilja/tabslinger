@@ -4,8 +4,8 @@ use super::place::{Placement, plan_pieces, position, split_beat};
 use super::range::{Target, target};
 use super::{Applied, Replaced, validate_pos};
 use crate::{
-    Beat, BeatContent, BeatPosition, CommandError, DeleteTime, Duration, Fraction, InsertTime,
-    MakeTuplet, RemoveTuplet, Song, Tuplets, Voice, gap_durations, tuplet_groups,
+    Beat, BeatContent, BeatMarks, BeatPosition, CommandError, DeleteTime, Duration, Fraction,
+    InsertTime, MakeTuplet, RemoveTuplet, Song, Tuplets, Voice, gap_durations, tuplet_groups,
 };
 
 /// The time commands' view of the beat's voice.
@@ -239,7 +239,7 @@ pub(super) fn execute_delete_time(
     let mut applied = Applied::default();
     for index in target.beat..=last {
         let beat = &voice.beats[index];
-        if beat.content != BeatContent::Rest {
+        if beat.content != BeatContent::Rest || beat.marks != BeatMarks::default() {
             applied.replaced.push(Replaced::Beat {
                 at: target.position(starts[index]),
                 beat: beat.clone(),
