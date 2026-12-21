@@ -386,22 +386,13 @@ impl Engine {
             self.stop();
             return 0;
         }
+        let fading = deck.mixer.fading_out();
         let mut len = out.len().min((last - frame).min(BLOCK as u64) as usize);
-
-        let clicks = deck.timeline.clicks();
-        let next = clicks.partition_point(|click| self.frames(click.at) < frame);
-        if let Some(click) = clicks.get(next) {
-            let at = self.frames(click.at);
-            if at == frame {
-                if self.metronome {
-                    self.click.strike(click.accent);
-                }
-                if let Some(after) = clicks.get(next + 1) {
-                    len = len.min((self.frames(after.at) - frame).max(1) as usize);
-                }
-            } else {
-                len = len.min((at - frame) as usize);
-            }
+        if fading > 0 {
+            // The clicks of the jump's target wait until the jump is made.
+            len = len.min(fading as usize);
+        } else {
+            len = self.strike_click(frame, len);
         }
 
         let out = &mut out[..len];
@@ -415,6 +406,28 @@ impl Engine {
         }
         self.click.add(out);
         len
+    }
+
+    /// Strikes the click on `frame`, and returns `len` cut short of the next one.
+    fn strike_click(&mut self, frame: u64, len: usize) -> usize {
+        let Some(deck) = &self.deck else {
+            return len;
+        };
+        let clicks = deck.timeline.clicks();
+        let next = clicks.partition_point(|click| self.frames(click.at) < frame);
+        let Some(click) = clicks.get(next) else {
+            return len;
+        };
+        let at = self.frames(click.at);
+        if at != frame {
+            return len.min((at - frame) as usize);
+        }
+        if self.metronome {
+            self.click.strike(click.accent);
+        }
+        clicks.get(next + 1).map_or(len, |after| {
+            len.min((self.frames(after.at) - frame).max(1) as usize)
+        })
     }
 
     fn add_preview(&mut self, out: &mut [[f32; 2]]) {

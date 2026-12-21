@@ -358,3 +358,29 @@ fn a_volume_set_before_anything_sounds_holds_from_the_first_sample() {
     remote.send(play(0.0));
     assert_eq!(loudest(&render(&mut engine, HALF_SECOND, 512)), 0.0);
 }
+
+#[test]
+fn a_loop_strikes_its_downbeat_once_and_on_time() {
+    let mut song = quarters(1);
+    song.tracks[0].mix.muted = true;
+    let open = OpenDocument::new(song);
+    for block in [64, 441, 512] {
+        let (mut remote, mut engine) = link(RATE);
+        remote.send(Command::Loop(true));
+        remote.send(Command::Metronome(true));
+        remote.send(Command::Load(playback(&open)));
+        remote.send(play(0.0));
+        let out = render(&mut engine, 3 * SECOND, block);
+        // A click is over within a tenth of a second.
+        let click = SECOND / 10;
+        let (first, again) = (&out[..click], &out[2 * SECOND..2 * SECOND + click]);
+        assert!(loudest(first) > 0.1);
+        let apart = first
+            .iter()
+            .zip(again)
+            .map(|(a, b)| (a[0] - b[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(apart < 1e-6, "{apart} with blocks of {block}");
+        assert_eq!(loudest(&out[2 * SECOND - click..2 * SECOND]), 0.0);
+    }
+}

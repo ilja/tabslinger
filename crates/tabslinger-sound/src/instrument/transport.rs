@@ -36,6 +36,11 @@ impl Transport {
         self.leaving.map_or(self.frame, |(target, _)| target)
     }
 
+    /// The samples of fade out left before a jump; 0 when none waits.
+    pub fn fading_out(&self) -> u64 {
+        self.leaving.map_or(0, |(_, left)| left)
+    }
+
     /// Renames the next sample, for events that moved in time while they sound.
     pub fn set_frame(&mut self, frame: u64) {
         match &mut self.leaving {

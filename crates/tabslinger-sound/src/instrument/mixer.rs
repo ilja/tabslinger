@@ -187,6 +187,12 @@ impl Mixer {
         self.transport.frame()
     }
 
+    /// The samples of fade out left before a jump. Until then [`Self::frame`] names where the
+    /// jump goes.
+    pub(crate) fn fading_out(&self) -> u64 {
+        self.transport.fading_out()
+    }
+
     /// Continues at `seconds` at once, with all sound cleared. For a mix that is not heard.
     pub fn restart(&mut self, seconds: f64) {
         let frame = self.rate.output_samples(seconds);
