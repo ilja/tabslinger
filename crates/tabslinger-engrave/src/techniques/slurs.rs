@@ -21,6 +21,8 @@ const STUB: f64 = 2.5;
 const HEAD_GAP: f64 = 0.75;
 /// Gap between a staccato or accent and a slur.
 const SIGN_GAP: f64 = 0.25;
+/// Gap between a slur and the end of a stem or a beam.
+const STEM_GAP: f64 = 0.35;
 
 pub(crate) fn draw(system: &System<'_>, links: &[Link], ink: &mut Ink) {
     let mut lettered = Vec::new();
@@ -145,10 +147,12 @@ fn staff_slur(system: &System<'_>, run: &[&Link], ink: &mut Ink) {
             let beat = system.beat(note.bar, note.beat)?;
             let head = beat.head(string)?;
             let x = beat.x + head.pen_x + head.glyph.glyph.ink_width / 2.0;
+            let stem = stem_of(beat, x)?;
             Some(SlurHead {
                 x,
                 y: head.y,
-                stem: stem_of(beat, x)?,
+                stem,
+                stem_x: stem_tip(system, beat).map(|tip| tip.x),
                 beat: beat.prepared?,
             })
         })
@@ -165,31 +169,31 @@ fn staff_slur(system: &System<'_>, run: &[&Link], ink: &mut Ink) {
         -1.0
     };
     // A run that starts or ends on another system reaches out from the heads drawn here.
+    // At an end whose stem stands on the slur's side, the slur starts past the stem.
     let from = Point {
         x: if system.range.contains(&first.from.bar) {
-            first_x + 0.2
+            first_head
+                .stem_in_the_way(side)
+                .map_or(first_x + 0.2, |stem| (stem + STEM_GAP).max(first_x + 0.2))
         } else {
             first_x - STUB
         },
-        y: first_head.end(side),
+        y: first_head.past(side),
     };
     let to = Point {
         x: if system.range.contains(&last.to.bar) {
-            last_x - 0.2
+            last_head
+                .stem_in_the_way(side)
+                .map_or(last_x - 0.2, |stem| (stem - STEM_GAP).min(last_x - 0.2))
         } else {
             (last_x + STUB).min(system.right)
         },
-        y: last_head.end(side),
+        y: last_head.past(side),
     };
     let span = (to.x - from.x).max(0.1);
     let mut bulge = (0.3 * span.sqrt()).clamp(0.6, 1.6);
-    // Deep enough to pass the heads between the ends.
-    for head in heads.iter().skip(1).take(heads.len().saturating_sub(2)) {
-        let share = ((head.x - from.x) / span).clamp(0.2, 0.8);
-        let chord = from.y + (to.y - from.y) * share;
-        let needed = side * (head.end(side) - chord);
-        bulge = bulge.max(needed / (4.0 * share * (1.0 - share)));
-    }
+    let between = between(system, first.from, last.to, side);
+    bulge = bulge_past(&between, from, to, side).max(bulge);
     let address = system
         .beat(first.from.bar, first.from.beat)
         .and_then(|beat| beat.note_address(string));
@@ -205,19 +209,79 @@ struct SlurHead<'a> {
     x: f64,
     y: f64,
     stem: Direction,
+    stem_x: Option<f64>,
     beat: &'a PreparedBeat,
 }
 
 impl SlurHead<'_> {
-    /// Where the slur passes it on side `side`: past the head and what stands beyond it.
-    fn end(&self, side: f64) -> f64 {
-        let beyond = note_signs::reach(self.beat, side).map(|edge| edge + side * SIGN_GAP);
+    /// The x of its stem, when a slur on side `side` would meet it.
+    fn stem_in_the_way(&self, side: f64) -> Option<f64> {
+        self.stem_x.filter(|_| self.stem.q() == side)
+    }
+
+    /// The y that clears the head and its staccato or accent on side `side`.
+    fn past(&self, side: f64) -> f64 {
         let near = self.y + side * HEAD_GAP;
-        match beyond {
+        match note_signs::reach(self.beat, side).map(|edge| edge + side * SIGN_GAP) {
             Some(beyond) if side * beyond > side * near => beyond,
             _ => near,
         }
     }
+}
+
+/// What a slur from `from` to `to` passes on the way: the end of each stem on its side, and
+/// otherwise the outer notehead.
+fn between(system: &System<'_>, from: NoteAt, to: NoteAt, side: f64) -> Vec<Point> {
+    system
+        .beats
+        .iter()
+        .filter(|beat| {
+            let at = (beat.bar, beat.beat);
+            at > (from.bar, from.beat) && at < (to.bar, to.beat)
+        })
+        .filter_map(|beat| {
+            let prepared = beat.prepared?;
+            let head = prepared
+                .heads
+                .iter()
+                .max_by(|a, b| (side * a.y).total_cmp(&(side * b.y)))?;
+            let x = beat.x + head.pen_x + head.glyph.glyph.ink_width / 2.0;
+            match stem_tip(system, beat) {
+                Some(tip) if stem_of(beat, x).is_some_and(|stem| stem.q() == side) => Some(Point {
+                    x: tip.x,
+                    y: tip.y + side * STEM_GAP,
+                }),
+                _ => Some(Point {
+                    x,
+                    y: head.y + side * HEAD_GAP,
+                }),
+            }
+        })
+        .collect()
+}
+
+/// How deep a slur from `from` to `to` has to bulge to pass every point.
+fn bulge_past(points: &[Point], from: Point, to: Point, side: f64) -> f64 {
+    points
+        .iter()
+        .map(|point| {
+            let share = ((point.x - from.x) / (to.x - from.x)).clamp(0.15, 0.85);
+            let chord = from.y + (to.y - from.y) * share;
+            side * (point.y - chord) / (4.0 * share * (1.0 - share))
+        })
+        .fold(0.0, f64::max)
+}
+
+fn stem_tip(system: &System<'_>, beat: &PlacedBeat<'_>) -> Option<Point> {
+    let prepared = beat.prepared?;
+    let dx = prepared
+        .stem
+        .map(|stem| stem.x)
+        .or(prepared.stem_anchor.map(|anchor| anchor.centre_x))?;
+    system.stems.iter().find_map(|item| match item {
+        DrawItem::Line { to, .. } if (to.x - beat.x - dx).abs() < 1e-6 => Some(*to),
+        _ => None,
+    })
 }
 
 /// An up stem stands right of its heads, a down stem left; a whole note has none.

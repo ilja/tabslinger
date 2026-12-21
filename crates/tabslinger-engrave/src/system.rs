@@ -135,6 +135,7 @@ pub(crate) fn emit_system<'a>(
 
     let added = techniques::draw(
         &System {
+            stems: &layers.stems,
             bars: input.bars,
             range: range.clone(),
             beats: place.beats,

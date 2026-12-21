@@ -288,3 +288,63 @@ fn rasgueado_stands_below_the_bar_number_line() {
     let header = of(MarkClass::BarLine);
     assert!(of(MarkClass::Rasgueado).at.y >= header.at.y + header.height);
 }
+
+/// Whether an edge of the outline crosses the upright line at `x` from `top` to `bottom`.
+fn crosses(outline: &[crate::Point], x: f64, (top, bottom): (f64, f64)) -> bool {
+    outline.iter().enumerate().any(|(index, from)| {
+        let to = outline[(index + 1) % outline.len()];
+        let share = (x - from.x) / (to.x - from.x);
+        let y = from.y + (to.y - from.y) * share;
+        (0.0..=1.0).contains(&share) && y > top && y < bottom
+    })
+}
+
+#[test]
+fn a_slur_over_mixed_stems_crosses_none_of_them() {
+    // Low and high notes on one string, in both orders, so that stems point both ways.
+    for frets in [[2, 14, 2, 14], [14, 2, 14, 2]] {
+        for denominator in [4, 8] {
+            let mut bar = bar(|_, note, _| note.legato = true);
+            for (beat, fret) in bar.voices[0].beats.iter_mut().zip(frets) {
+                beat.duration = Duration::plain(denominator);
+                if let BeatContent::Notes { first, .. } = &mut beat.content {
+                    first.string = 4;
+                    first.fret = Fret::Number(fret);
+                }
+            }
+            let layout = layout(vec![bar]);
+            let items = &layout.systems[0].items;
+            let staff_bottom = layout.systems[0].frame.staff_bottom();
+            let slurs: Vec<&Vec<crate::Point>> = items
+                .iter()
+                .filter_map(|item| match item {
+                    DrawItem::Polygon { points, .. } if points[0].y < staff_bottom + 2.0 => {
+                        Some(points)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(!slurs.is_empty());
+            for item in items {
+                let DrawItem::Line {
+                    from,
+                    to,
+                    role: crate::LineRole::Stem,
+                    ..
+                } = item
+                else {
+                    continue;
+                };
+                // The ends of a stem may touch a slur; its middle may not cross one.
+                let span = (from.y.min(to.y) + 0.2, from.y.max(to.y) - 0.2);
+                for slur in &slurs {
+                    assert!(
+                        !crosses(slur, from.x, span),
+                        "{frets:?} 1/{denominator}: a slur crosses the stem at {}",
+                        from.x
+                    );
+                }
+            }
+        }
+    }
+}

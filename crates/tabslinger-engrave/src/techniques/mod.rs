@@ -104,6 +104,8 @@ pub(crate) struct System<'a> {
     pub(crate) beats: Vec<PlacedBeat<'a>>,
     pub(crate) left: f64,
     pub(crate) right: f64,
+    /// The stems of the system, which slurs pass clear of.
+    pub(crate) stems: &'a [DrawItem],
 }
 
 impl<'a> System<'a> {
