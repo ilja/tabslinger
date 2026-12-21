@@ -1,0 +1,26 @@
+#!/bin/sh
+# Installed by `just install-hooks`. Rejects a commit whose staged Rust files `rustfmt` would
+# change. It checks the staged content, not the working tree, so a partly staged file is judged
+# as it will be committed.
+
+if ! command -v rustfmt >/dev/null 2>&1; then
+    echo "pre-commit: rustfmt not found; install the toolchain in rust-toolchain.toml." >&2
+    exit 1
+fi
+
+unformatted=""
+for file in $(git diff --cached --name-only --diff-filter=ACMR -- '*.rs'); do
+    # rustfmt --check exits 0 on stdin, so compare its output with the staged text instead.
+    staged=$(git show ":$file")
+    formatted=$(printf '%s\n' "$staged" | rustfmt --edition 2024 --emit stdout 2>/dev/null)
+    if [ "$staged" != "$formatted" ]; then
+        unformatted="$unformatted
+  $file"
+    fi
+done
+
+if [ -n "$unformatted" ]; then
+    echo "pre-commit: these staged files are not formatted:$unformatted" >&2
+    echo "Run \`cargo fmt\` (or \`just fmt\`), stage the result and commit again." >&2
+    exit 1
+fi
