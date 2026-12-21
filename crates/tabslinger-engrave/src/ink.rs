@@ -200,7 +200,8 @@ pub(crate) fn text_bounds(at: Point, role: TextRole, value: &str, size: f64) -> 
         | TextRole::SectionName
         | TextRole::Tempo
         | TextRole::Italic
-        | TextRole::BoldItalic => at.x,
+        | TextRole::BoldItalic
+        | TextRole::Chord => at.x,
     };
     Bounds {
         at: Point {

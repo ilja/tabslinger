@@ -192,6 +192,9 @@ pub(crate) fn system_row(
                         .family(HEADER_FONT)
                         .lh(size_pts * LINE_HEIGHT_FACTOR)
                         .italic(),
+                    TextRole::Chord => TextStyle::new(size_pts, LETTER_WEIGHT)
+                        .family(HEADER_FONT)
+                        .lh(size_pts * LINE_HEIGHT_FACTOR),
                     TextRole::BoldItalic => TextStyle::new(size_pts, LETTER_WEIGHT)
                         .family(HEADER_FONT)
                         .lh(size_pts * LINE_HEIGHT_FACTOR)
@@ -211,7 +214,8 @@ pub(crate) fn system_row(
                     | TextRole::SectionName
                     | TextRole::Tempo
                     | TextRole::Italic
-                    | TextRole::BoldItalic => placed_text(value, x, y, style, scale, color),
+                    | TextRole::BoldItalic
+                    | TextRole::Chord => placed_text(value, x, y, style, scale, color),
                 };
                 row = row.child(leaf);
             }

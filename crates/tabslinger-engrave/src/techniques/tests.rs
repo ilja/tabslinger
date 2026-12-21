@@ -249,3 +249,42 @@ fn whammy_graphs_of_neighbouring_beats_share_their_zero_line() {
         "{zeros:?}"
     );
 }
+
+#[test]
+fn a_chord_name_stands_over_the_text_of_its_beat_and_below_the_bar_number() {
+    let layout = layout(vec![bar(|index, _, beat| {
+        if index == 1 {
+            beat.chord_name = tabslinger_core::MarkText::new("Am7");
+            beat.text = tabslinger_core::MarkText::new("softly");
+        }
+    })]);
+    let top = |class| {
+        layout.systems[0]
+            .marks
+            .iter()
+            .find(|mark| mark.class == class)
+            .expect("the mark")
+            .bounds
+            .at
+            .y
+    };
+    assert!(top(MarkClass::ChordName) < top(MarkClass::Text));
+    assert!(top(MarkClass::BarLine) < top(MarkClass::ChordName));
+}
+
+#[test]
+fn rasgueado_stands_below_the_bar_number_line() {
+    let layout = layout(vec![bar(|index, _, beat| {
+        beat.rasgueado = (index == 0).then_some(Rasgueado::Mi);
+    })]);
+    let marks = &layout.systems[0].marks;
+    let of = |class| {
+        marks
+            .iter()
+            .find(|mark| mark.class == class)
+            .unwrap()
+            .bounds
+    };
+    let header = of(MarkClass::BarLine);
+    assert!(of(MarkClass::Rasgueado).at.y >= header.at.y + header.height);
+}

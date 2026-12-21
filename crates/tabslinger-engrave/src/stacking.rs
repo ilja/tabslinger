@@ -8,6 +8,8 @@ use crate::metrics::{BODY, BOTTOM, STAFF_BOTTOM, T, TOP};
 const ROW_TOP: f64 = -0.125;
 /// Room between a mark and what it stacks on.
 const CLEARANCE: f64 = 0.25;
+/// Room between the bar number line and what stands under it.
+const HEADER_CLEARANCE: f64 = 0.5;
 /// Room kept between the staff side and the tab side of the space between the staves.
 const STAFF_TAB_CLEARANCE: f64 = 0.5;
 /// Room a mark hanging under the staff keeps from the tab, over the fret numbers.
@@ -31,6 +33,8 @@ pub enum MarkClass {
     Fermata,
     TupletAbove,
     Trill,
+    Text,
+    ChordName,
     Rasgueado,
     /// Bar numbers, pills, section and tempo marks.
     BarLine,
@@ -62,6 +66,8 @@ impl MarkClass {
             MarkClass::Fermata
             | MarkClass::TupletAbove
             | MarkClass::Trill
+            | MarkClass::Text
+            | MarkClass::ChordName
             | MarkClass::BarLine
             | MarkClass::Rasgueado
             | MarkClass::Grace
@@ -265,7 +271,7 @@ fn place_header(skyline: &mut Skyline, header: &[(usize, Bounds)]) -> f64 {
         .fold(f64::INFINITY, f64::min);
     let rise = header
         .iter()
-        .map(|(_, bounds)| highest - CLEARANCE - (bounds.at.y + bounds.height))
+        .map(|(_, bounds)| highest - HEADER_CLEARANCE - (bounds.at.y + bounds.height))
         .fold(0.0, f64::min);
     skyline
         .staff

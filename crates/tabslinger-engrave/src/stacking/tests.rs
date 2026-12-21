@@ -115,7 +115,7 @@ fn high_ink_lifts_the_bar_number_line_and_the_row_makes_room() {
         ..empty()
     };
     let stacked = stack(obstacles, Vec::new());
-    assert!((stacked.header_rise - (0.0 - CLEARANCE - 2.125)).abs() < 1e-9);
+    assert!((stacked.header_rise - (0.0 - HEADER_CLEARANCE - 2.125)).abs() < 1e-9);
     let header = boxes_of(&stacked, MarkClass::BarLine)[0];
     assert!((header.at.y - ROW_TOP).abs() < 1e-9);
     assert!(stacked.frame.staff_top > T);

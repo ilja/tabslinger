@@ -42,6 +42,8 @@ pub enum TextRole {
     Italic,
     /// Serif bold italic words: "P.M.", the size of a bend.
     BoldItalic,
+    /// Serif bold upright words: a chord name.
+    Chord,
 }
 
 /// What a line is. Its end points lie on its centre line. Staff, string and ledger lines are

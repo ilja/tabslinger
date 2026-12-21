@@ -2,9 +2,10 @@
 
 use crate::{
     Accent, Attack, Bar, Beat, BeatContent, BendCurve, Duration, Dynamic, Fret, FretNumber,
-    GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, LeftFinger, MasterBar, Mode,
-    Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber, Strum,
-    TimeSignature, Touch, Track, Tremolo, Trill, Tuning, Vibrato, Voice, WhammyCurve,
+    GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, LeftFinger, MarkText,
+    MasterBar, Mode, Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Song,
+    StringNumber, Strum, TimeSignature, Touch, Track, Tremolo, Trill, Tuning, Vibrato, Voice,
+    WhammyCurve,
 };
 
 pub fn technique_song() -> Song {
@@ -24,6 +25,7 @@ pub fn technique_song() -> Song {
         ("Grace", graces()),
         ("Accents", accents()),
         ("Picking", picking()),
+        ("Words", words()),
     ];
     let master = |name: &str| MasterBar {
         meter: TimeSignature::COMMON,
@@ -345,6 +347,31 @@ fn picking() -> Bar {
         with(plain(8, 4, 5), tremolo(Tremolo::ThirtySecond)),
         plain(8, 4, 5),
         with(plain(4, 1, 5), |marks| marks.fermata = true),
+    ])
+}
+
+fn words() -> Bar {
+    let chord = |name: &'static str| {
+        move |marks: &mut crate::BeatMarks| marks.chord_name = MarkText::new(name)
+    };
+    let low = |string: u8, fret: u8| {
+        beat(
+            4,
+            vec![
+                note(string, fret, |_| {}),
+                note(string + 1, fret + 2, |_| {}),
+                note(string + 2, fret + 2, |_| {}),
+            ],
+        )
+    };
+    bar(vec![
+        with(low(4, 2), chord("Em7")),
+        with(low(3, 5), |marks| {
+            marks.chord_name = MarkText::new("Cmaj7");
+            marks.text = MarkText::new("with feeling");
+        }),
+        with(plain(4, 1, 19), chord("F\u{266f}m7\u{266d}5")),
+        with(plain(4, 2, 8), |marks| marks.text = MarkText::new("rit.")),
     ])
 }
 

@@ -6,7 +6,11 @@ use crate::draw_item::TextRole;
 /// The width of `value` at `size`, in staff spaces.
 pub(crate) fn text_width(role: TextRole, value: &str, size: f64) -> f64 {
     let weight = match role {
-        TextRole::Fret | TextRole::Label | TextRole::BoldItalic | TextRole::SectionLetter => 1.08,
+        TextRole::Fret
+        | TextRole::Label
+        | TextRole::BoldItalic
+        | TextRole::Chord
+        | TextRole::SectionLetter => 1.08,
         TextRole::BarNumber => 1.1,
         TextRole::SectionName | TextRole::Tempo | TextRole::Italic => 1.0,
     };

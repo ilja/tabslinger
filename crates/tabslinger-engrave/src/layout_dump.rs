@@ -253,6 +253,7 @@ fn text_role(role: TextRole) -> &'static str {
         TextRole::Label => "Label",
         TextRole::Italic => "Italic",
         TextRole::BoldItalic => "BoldItalic",
+        TextRole::Chord => "Chord",
     }
 }
 
