@@ -2,7 +2,7 @@
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
-use tabslinger_core::{TrackSound, long_sample_song, sample_song};
+use tabslinger_core::{Fraction, TrackSound, long_sample_song, sample_song};
 use tabslinger_mcp::{Request, WIRE_VERSION};
 use tabslinger_sound::PlayState;
 
@@ -14,6 +14,8 @@ use crate::shell::action;
 const FRAME: f64 = 1.0 / 60.0;
 /// A bar of the sample song: 4/4 at 96 BPM.
 const BAR: f64 = 2.5;
+/// Longer than the output stays open with nothing to sound.
+const IDLE: f64 = 6.0;
 
 fn runtime_with(init: fn() -> AppState) -> Runtime<AppState> {
     let spec = AppSpec { init, ..app_spec() };
@@ -56,6 +58,10 @@ fn wait(rt: &mut Runtime<AppState>, seconds: f64) {
     }
 }
 
+fn output_rests(rt: &Runtime<AppState>) -> bool {
+    rt.state.player.output_rests()
+}
+
 fn playhead(rt: &Runtime<AppState>) -> Playhead {
     rt.state.player.playhead().expect("a playhead")
 }
@@ -82,8 +88,28 @@ fn shift_space_plays_from_the_cursor_and_stops_and_the_window_rests_again() {
     assert_eq!(state(&rt), PlayState::Stopped);
     assert_eq!(rt.state.player.playhead(), None);
     assert!(rt.find("strip-playhead").is_none());
-    assert_eq!(rt.next_wake(), None);
     assert!(!rt.animating());
+    wait(&mut rt, IDLE);
+    assert!(output_rests(&rt));
+    assert_eq!(rt.next_wake(), None);
+}
+
+#[test]
+fn the_output_rests_once_quiet_and_wakes_for_the_next_sound() {
+    let mut rt = runtime_with(AppState::blank);
+    text(&mut rt, "3");
+    wait(&mut rt, 1.0);
+    assert!(!output_rests(&rt), "the typed note still sounds");
+    wait(&mut rt, IDLE);
+    assert!(output_rests(&rt));
+
+    text(&mut rt, "5");
+    assert!(!output_rests(&rt));
+    wait(&mut rt, IDLE);
+    shift_space(&mut rt);
+    assert!(!output_rests(&rt));
+    wait(&mut rt, IDLE);
+    assert!(!output_rests(&rt), "a playing song keeps the output");
 }
 
 #[test]
@@ -97,6 +123,7 @@ fn a_played_song_shows_its_place_in_the_counter_until_it_ends() {
     // Eight bars and their ring.
     wait(&mut rt, 8.0 * BAR + 12.0);
     assert_eq!(state(&rt), PlayState::Stopped);
+    wait(&mut rt, IDLE);
     assert_eq!(rt.next_wake(), None);
 }
 
@@ -117,17 +144,28 @@ fn pause_holds_the_place_and_return_to_start_goes_back() {
     key(&mut rt, Key::Enter, Mods::NONE);
     wait(&mut rt, 0.2);
     assert_eq!(playhead(&rt).bar, 0);
+}
 
-    // Stopped, the play button then starts at the start.
-    for _ in 0..6 {
+#[test]
+fn return_to_start_while_stopped_moves_the_cursor_and_play_follows_the_cursor() {
+    let mut rt = runtime();
+    for _ in 0..12 {
         key(&mut rt, Key::Right, Mods::NONE);
     }
-    click(&mut rt, "transport-stop");
     key(&mut rt, Key::Enter, Mods::NONE);
+    let cursor = rt.state.open.session().cursor();
+    assert_eq!((cursor.bar, cursor.pos), (0, Fraction::ZERO));
+    assert_eq!(rt.state.player.playhead(), None);
+
+    for _ in 0..12 {
+        key(&mut rt, Key::Right, Mods::NONE);
+    }
+    assert_eq!(rt.state.player.playhead(), None);
+    let bar = rt.state.open.session().cursor().bar;
+    assert!(bar > 0);
     click(&mut rt, "transport-play");
     wait(&mut rt, 0.2);
-    assert_eq!(playhead(&rt).bar, 0);
-    assert!(playhead(&rt).pos < 0.2);
+    assert_eq!(playhead(&rt).bar, bar);
 }
 
 #[test]
@@ -215,6 +253,7 @@ fn a_typed_note_is_heard_in_the_sound_of_its_track_unless_switched_off() {
     text(&mut rt, "3");
     assert_eq!(rt.state.player.preview_sound, Some(TrackSound::Clean));
     assert_eq!(state(&rt), PlayState::Stopped);
+    wait(&mut rt, IDLE);
     assert_eq!(rt.next_wake(), None);
 
     let mut silent = runtime_with(AppState::blank);

@@ -83,7 +83,7 @@ pub fn transport(view: &Transport, compact: bool, kit: &Kit, chrome: &ChromeColo
                 skip_back(ink),
                 kit,
             )
-            .on_press(|s: &mut AppState| s.return_to_start()),
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.return_to_start(tx)),
         )
         .child(disabled_unless(
             icon_button("transport-stop", "Stop", "", stop(ink), kit)

@@ -444,7 +444,7 @@ pub const ACTIONS: &[Action] = &[
         "Return to Start",
         Group::Play,
         "↩",
-        |s, _| s.return_to_start(),
+        AppState::return_to_start,
     ),
     call("loop", "Loop", Group::Play, "", |s, _| {
         s.change_settings(|settings| settings.looping = !settings.looping);

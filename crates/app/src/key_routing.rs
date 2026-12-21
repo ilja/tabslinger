@@ -28,7 +28,7 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     state.dismiss_status(tx);
     if event.key == Key::Enter && event.mods == Mods::NONE {
-        state.return_to_start();
+        state.return_to_start(tx);
         return true;
     }
     let Some(key) = tabslinger_ui::editor_key(event) else {

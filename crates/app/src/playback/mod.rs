@@ -9,6 +9,7 @@ mod speakers;
 #[cfg(test)]
 mod tests;
 
+use rune::Tx;
 use tabslinger_core::{BarId, BeatRef, DocumentId, Fraction, Revision, TrackSound};
 use tabslinger_sound::{Command, PlayState, Playback, PlaybackSource, SongPos, Speed};
 
@@ -44,8 +45,6 @@ pub struct Player {
     loaded: Option<(DocumentId, Revision)>,
     /// What repeats and where play ends.
     range: Option<(Anchor, Option<Anchor>)>,
-    /// The play button starts at the song's start, as Return to Start left it.
-    at_start: bool,
     speed: u16,
     /// The sound of the guitar that sounds typed notes.
     preview_sound: Option<TrackSound>,
@@ -61,7 +60,6 @@ impl Default for Player {
             intent: PlayState::Stopped,
             loaded: None,
             range: None,
-            at_start: false,
             speed: 100,
             preview_sound: None,
             playhead: None,
@@ -100,9 +98,10 @@ impl Player {
         self.playhead
     }
 
-    /// The play button would start at the song's start.
-    pub fn is_at_start(&self) -> bool {
-        self.at_start
+    /// The output stream is paused, as nothing has sounded for a while.
+    #[cfg(test)]
+    pub fn output_rests(&self) -> bool {
+        self.line.as_ref().is_some_and(Line::is_resting)
     }
 
     fn send(&mut self, command: Command) {
@@ -135,32 +134,19 @@ impl AppState {
                 self.place_playhead();
             }
             PlayState::Paused => self.resume_playback(),
-            PlayState::Stopped if self.player.at_start => {
-                self.start_or_report(SongPos::default(), None, self.settings.count_in);
-            }
             PlayState::Stopped => self.play_from_cursor(),
         }
     }
 
     pub fn play_from_cursor(&mut self) {
-        let count_in = self.settings.count_in;
         let start = self.open.session().play_start();
         let pos = |place: BeatRef| SongPos {
             bar: place.bar,
             pos: place.pos,
         };
         let range = start.to.map(|to| (pos(start.from), Some(pos(to))));
-        self.start_or_report(pos(start.from), range, count_in);
-    }
-
-    /// Starts as [`Self::start_playback`] does; what stands in the way goes to the status bar.
-    fn start_or_report(
-        &mut self,
-        from: SongPos,
-        range: Option<(SongPos, Option<SongPos>)>,
-        count_in: bool,
-    ) {
-        if let Err(reason) = self.start_playback(from, range, count_in) {
+        let from = pos(start.from);
+        if let Err(reason) = self.start_playback(from, range, self.settings.count_in) {
             self.report_until_a_key(format!("Can’t play: {reason}"));
         }
     }
@@ -190,7 +176,6 @@ impl AppState {
         } else {
             PlayState::Playing
         };
-        self.player.at_start = false;
         self.player.follow.resume();
         self.player.ask(
             state,
@@ -204,7 +189,6 @@ impl AppState {
     }
 
     pub fn stop_playback(&mut self) {
-        self.player.at_start = false;
         self.player.ask(PlayState::Stopped, Command::Stop);
         self.place_playhead();
     }
@@ -214,12 +198,13 @@ impl AppState {
         self.player.ask(PlayState::Playing, Command::Resume);
     }
 
-    /// Moves play to the start of the song, or has the play button start there.
-    pub fn return_to_start(&mut self) {
-        match self.player.state() {
-            PlayState::Stopped => self.player.at_start = true,
-            _ => self.player.send(Command::Seek(0.0)),
+    /// Moves play to the start of the song; while it stands, moves the cursor to bar 1.
+    pub fn return_to_start(&mut self, tx: &mut Tx) {
+        if self.player.state() == PlayState::Stopped {
+            self.go_to_bar(0, tx);
+            return;
         }
+        self.player.send(Command::Seek(0.0));
         self.player.follow.resume();
         self.place_playhead();
     }

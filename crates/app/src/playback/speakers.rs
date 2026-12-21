@@ -11,8 +11,10 @@ const BLOCK: usize = 512;
 
 pub struct Speakers {
     /// Dropping the stream stops the sound and frees the engine.
-    _stream: Stream,
+    stream: Stream,
     errors: Receiver<cpal::Error>,
+    /// Why the stream did not start again after a rest.
+    stuck: Option<cpal::Error>,
 }
 
 impl Speakers {
@@ -37,16 +39,30 @@ impl Speakers {
         .and_then(|stream| stream.play().map(|()| stream))
         .map_err(|error| error.to_string())?;
         let speakers = Self {
-            _stream: stream,
+            stream,
             errors,
+            stuck: None,
         };
         Ok((remote, config.sample_rate, speakers))
     }
 
+    /// Pauses the stream. Only for when the engine renders silence, so that stopping and
+    /// starting again cannot click.
+    pub fn rest(&mut self) {
+        // A host that cannot pause goes on rendering silence.
+        let _ = self.stream.pause();
+    }
+
+    pub fn wake(&mut self) {
+        self.stuck = self.stream.play().err();
+    }
+
     /// Why the stream stopped working. A rerouted or late stream goes on.
     pub fn failure(&self) -> Option<String> {
-        self.errors
-            .try_iter()
+        self.stuck
+            .iter()
+            .cloned()
+            .chain(self.errors.try_iter())
             .find(|error| {
                 !matches!(
                     error.kind(),
@@ -104,12 +120,22 @@ mod tests {
     use tabslinger_core::{OpenDocument, sample_song};
     use tabslinger_sound::{Command, Playback, PlaybackSource, Speed};
 
+    /// macOS names the process for which an output stream holds off idle sleep.
+    fn holds_sleep() -> bool {
+        let listed = std::process::Command::new("pmset")
+            .args(["-g", "assertions"])
+            .output()
+            .expect("pmset");
+        let own = format!("Created for PID: {}", std::process::id());
+        String::from_utf8_lossy(&listed.stdout).contains(&own)
+    }
+
     #[test]
     #[ignore = "opens the real output device, at volume zero"]
-    fn the_device_plays_the_engine() {
+    fn the_device_plays_the_engine_again_after_a_rest() {
         let open = OpenDocument::new(sample_song());
         let song = open.document().song();
-        let (mut remote, rate, speakers) = Speakers::open().expect("an output device");
+        let (mut remote, rate, mut speakers) = Speakers::open().expect("an output device");
         remote.send(Command::Volume(0));
         remote.send(Command::Load(Playback::new(
             PlaybackSource {
@@ -131,6 +157,17 @@ mod tests {
         let seconds = remote.status().frame as f64 / f64::from(rate);
         println!("{rate} Hz, {seconds:.3} s after 1 s");
         assert!(seconds > 0.7);
+
+        speakers.rest();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let rested = remote.status().frame;
+        println!("holds sleep while resting: {}", holds_sleep());
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert_eq!(remote.status().frame, rested);
+        speakers.wake();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        println!("holds sleep while awake: {}", holds_sleep());
+        assert!(remote.status().frame > rested);
         assert_eq!(speakers.failure(), None);
     }
 }

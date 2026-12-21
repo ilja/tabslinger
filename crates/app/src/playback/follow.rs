@@ -46,6 +46,9 @@ impl AppState {
             return true;
         }
         line.pump(now);
+        if let Some(wait) = line.rest_when_quiet(now, self.player.intent.is_running()) {
+            tx.wake_after(wait);
+        }
         let status = line.remote().status();
         let ended = line.remote().is_current(status)
             && status.state == PlayState::Stopped
@@ -90,12 +93,10 @@ impl AppState {
             })
         };
         let bars = self.open.document().song().bars.len();
-        let start = Playhead { bar: 0, pos: 0.0 };
         let playhead = match read() {
             Some(playhead) if playhead.bar < bars => Some(playhead),
             // The strings ring on after the last bar.
             Some(_) => None,
-            None if player.state() == PlayState::Stopped && player.at_start => Some(start),
             None => None,
         };
         self.player.playhead = playhead;
