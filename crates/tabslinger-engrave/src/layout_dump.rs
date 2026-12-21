@@ -237,6 +237,7 @@ fn line_role(role: LineRole) -> &'static str {
     match role {
         LineRole::String => "String",
         LineRole::Barline => "Barline",
+        LineRole::Repeat => "Repeat",
         LineRole::Staff => "Staff",
         LineRole::Ledger => "Ledger",
         LineRole::Stem => "Stem",

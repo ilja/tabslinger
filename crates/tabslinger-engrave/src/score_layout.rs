@@ -10,6 +10,7 @@ use crate::frame::SystemFrame;
 use crate::marks::section_marks;
 use crate::notation::{PreparedBar, prepare_bar};
 use crate::prefix;
+use crate::repeats;
 use crate::stacking::MarkBox;
 use crate::system::{SystemInput, emit_system};
 use crate::system_breaks::{justify, split_systems};
@@ -152,6 +153,12 @@ pub fn layout_score(song: &Song, options: LayoutOptions) -> ScoreLayout {
         .enumerate()
         .map(|(index, (((bar, prefix), prepared), master))| {
             let mut spacing = space_bar(bar, master.meter, *prefix, prepared);
+            if master.repeat_start {
+                spacing.repeat_start = repeats::START_ROOM;
+            }
+            if master.repeat_end.is_some() {
+                spacing.repeat_end = repeats::END_ROOM;
+            }
             let section = sections[index].as_ref();
             spacing.widen_to(header_room(index, bar, &song.bars, section));
             spacing

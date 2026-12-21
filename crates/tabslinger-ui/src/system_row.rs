@@ -56,7 +56,7 @@ pub(crate) fn system_row(
             } => {
                 let color = match role {
                     LineRole::String | LineRole::Staff | LineRole::Ledger => kit.c.icon_muted,
-                    LineRole::Barline | LineRole::Stem => kit.c.black,
+                    LineRole::Barline | LineRole::Repeat | LineRole::Stem => kit.c.black,
                 };
                 let rect = line_box(*from, *to, *thickness, points_per_space, scale);
                 shape = shape.rect(rect, color);

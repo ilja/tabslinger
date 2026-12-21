@@ -52,6 +52,8 @@ pub enum TextRole {
 pub enum LineRole {
     String,
     Barline,
+    /// The other lines of a repeat sign, which bound no bar.
+    Repeat,
     Staff,
     Ledger,
     Stem,

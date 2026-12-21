@@ -36,6 +36,8 @@ pub enum MarkClass {
     Text,
     ChordName,
     Rasgueado,
+    PlayCount,
+    Ending,
     /// Bar numbers, pills, section and tempo marks.
     BarLine,
     // Under the staff, nearest first.
@@ -70,6 +72,8 @@ impl MarkClass {
             | MarkClass::ChordName
             | MarkClass::BarLine
             | MarkClass::Rasgueado
+            | MarkClass::PlayCount
+            | MarkClass::Ending
             | MarkClass::Grace
             | MarkClass::Articulation
             | MarkClass::Parentheses

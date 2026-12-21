@@ -34,7 +34,11 @@ pub(crate) struct Column {
 pub(crate) struct BarSpacing {
     /// Width of the printed meter, or zero when it is suppressed.
     pub(crate) prefix: f64,
+    /// Room of a repeat sign before the columns.
+    pub(crate) repeat_start: f64,
     pub(crate) columns: Vec<Column>,
+    /// Room of a repeat sign after them.
+    pub(crate) repeat_end: f64,
 }
 
 impl BarSpacing {
@@ -56,9 +60,9 @@ impl BarSpacing {
         self.columns.iter().map(|column| column.step).sum()
     }
 
-    /// Width of the meter prefix and the leading gap before the first column.
+    /// The width that does not stretch: the meter prefix, repeat signs and the leading gap.
     pub(crate) fn fixed(&self) -> f64 {
-        self.prefix + self.lead()
+        self.prefix + self.repeat_start + self.lead() + self.repeat_end
     }
 
     /// Gap before the first column, wide enough for its left ink.
@@ -137,7 +141,12 @@ pub(crate) fn space_bar(
         });
     }
     space_columns(&mut columns);
-    let mut spacing = BarSpacing { prefix, columns };
+    let mut spacing = BarSpacing {
+        prefix,
+        repeat_start: 0.0,
+        columns,
+        repeat_end: 0.0,
+    };
     let lead = spacing.lead();
     let sum = spacing.step_sum();
     if let Some(last) = spacing.columns.last_mut() {

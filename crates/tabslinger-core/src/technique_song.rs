@@ -1,11 +1,11 @@
 //! A song with one bar per group of techniques, that `--scene techniques` shows.
 
 use crate::{
-    Accent, Attack, Bar, Beat, BeatContent, BendCurve, Duration, Dynamic, Fret, FretNumber,
-    GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, LeftFinger, MarkText,
-    MasterBar, Mode, Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Song,
-    StringNumber, Strum, TimeSignature, Touch, Track, Tremolo, Trill, Tuning, Vibrato, Voice,
-    WhammyCurve,
+    Accent, Attack, Bar, Beat, BeatContent, BendCurve, Duration, Dynamic, Endings, Fret,
+    FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, Key, LeftFinger,
+    MarkText, MasterBar, Mode, Note, NoteMarks, PlayCount, Rasgueado, RightFinger, SlideIn,
+    SlideOut, Song, StringNumber, Strum, TimeSignature, Touch, Track, Tremolo, Trill, Tuning,
+    Vibrato, Voice, WhammyCurve,
 };
 
 pub fn technique_song() -> Song {
@@ -26,6 +26,9 @@ pub fn technique_song() -> Song {
         ("Accents", accents()),
         ("Picking", picking()),
         ("Words", words()),
+        ("Repeat", repeated(7)),
+        ("First ending", repeated(5)),
+        ("Second ending", repeated(3)),
     ];
     let master = |name: &str| MasterBar {
         meter: TimeSignature::COMMON,
@@ -36,7 +39,7 @@ pub fn technique_song() -> Song {
         repeat_end: None,
         ending: Default::default(),
     };
-    Song {
+    let mut song = Song {
         voices_enabled: false,
         title: "Techniques".into(),
         subtitle: "One bar for each group".into(),
@@ -49,7 +52,20 @@ pub fn technique_song() -> Song {
             capo: 0,
             bars: groups.into_iter().map(|(_, bar)| bar).collect(),
         }],
-    }
+    };
+    repeat_signs(&mut song.bars);
+    song
+}
+
+/// The last three bars repeat, with a first and a second ending.
+fn repeat_signs(bars: &mut [MasterBar]) {
+    let [.., first, ending, second] = bars else {
+        return;
+    };
+    first.repeat_start = true;
+    ending.ending = Endings::new([1, 2]).expect("ending numbers");
+    ending.repeat_end = PlayCount::new(3);
+    second.ending = Endings::new([3]).expect("ending numbers");
 }
 
 fn bar(beats: Vec<Beat>) -> Bar {
@@ -372,6 +388,16 @@ fn words() -> Bar {
         }),
         with(plain(4, 1, 19), chord("F\u{266f}m7\u{266d}5")),
         with(plain(4, 2, 8), |marks| marks.text = MarkText::new("rit.")),
+    ])
+}
+
+/// A plain bar whose notes start at fret `fret`.
+fn repeated(fret: u8) -> Bar {
+    bar(vec![
+        plain(4, 3, fret),
+        plain(4, 3, fret + 2),
+        plain(4, 2, fret),
+        plain(4, 2, fret + 1),
     ])
 }
 

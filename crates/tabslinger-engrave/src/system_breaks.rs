@@ -109,6 +109,8 @@ mod tests {
     fn spacing(steps: &[f64]) -> BarSpacing {
         BarSpacing {
             prefix: 0.0,
+            repeat_start: 0.0,
+            repeat_end: 0.0,
             columns: steps
                 .iter()
                 .map(|&step| Column {

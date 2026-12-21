@@ -19,6 +19,7 @@ use crate::notation::{PreparedBar, PreparedBeat};
 use crate::note_signs;
 use crate::overlays;
 use crate::prefix;
+use crate::repeats::{self, BarSpan};
 use crate::score_layout::BeatColumn;
 use crate::stacking::{self, Mark, MarkBox, MarkClass, Obstacles};
 use crate::staves;
@@ -85,6 +86,7 @@ struct Placement<'a> {
     factor: f64,
     cursor: f64,
     beats: Vec<PlacedBeat<'a>>,
+    spans: Vec<BarSpan>,
 }
 
 /// Lay out the system of the bars in `range`, `width` wide from `left`.
@@ -106,6 +108,7 @@ pub(crate) fn emit_system<'a>(
         factor,
         cursor: left + reserve,
         beats: Vec::new(),
+        spans: Vec::new(),
     };
     let mut layers = Layers::default();
     let mut columns = Vec::new();
@@ -145,6 +148,7 @@ pub(crate) fn emit_system<'a>(
     layers.tab_signs.extend(added.tab);
 
     let mut marks = std::mem::take(&mut layers.marks);
+    marks.extend(repeats::endings(input.masters, &place.spans));
     marks.extend(added.marks);
     let stacked = stacking::stack(layers.obstacles(), marks);
     let frame = stacked.frame;
@@ -192,6 +196,12 @@ pub(crate) fn emit_system<'a>(
 }
 
 impl Layers {
+    fn add_repeat(&mut self, sign: repeats::Sign) {
+        self.barlines.extend(sign.lines);
+        self.beat_glyphs.extend(sign.staff_dots);
+        self.tab_signs.extend(sign.tab_dots);
+    }
+
     /// The layers that stand on the notation staff and move with it.
     fn staff(&mut self) -> [&mut Vec<DrawItem>; 10] {
         [
@@ -299,8 +309,16 @@ fn emit_bar<'a>(
     layers.tempos.extend(header.tempo);
 
     let spacing = &input.spacings[bar_index];
+    let bar_left = place.cursor;
     let inline = emit_bar_prefix(input, bar_index, opens, place, layers, first_beat);
-    place.cursor += inline + spacing.fixed();
+    place.cursor += inline + spacing.prefix + spacing.repeat_start;
+    // At the system's start the bar begins after its clef, key and meter.
+    let span_left = if opens { place.cursor } else { bar_left };
+    if master.repeat_start && !joins_barline(input, range, bar_index) {
+        let left = place.cursor - spacing.repeat_start;
+        layers.add_repeat(repeats::start_after_prefix(left, first_beat));
+    }
+    place.cursor += spacing.lead();
     let mut beat_x = vec![0.0; bar_beats.len()];
     for column in &spacing.columns {
         let x = place.cursor;
@@ -342,14 +360,63 @@ fn emit_bar<'a>(
         .len()
         .checked_sub(1)
         .map(|beat| whole_address(bar_index, beat));
-    let end_x = if bar_index + 1 == range.end {
-        place.right
+    place.cursor += spacing.repeat_end;
+    emit_closing(
+        input,
+        range,
+        bar_index,
+        place,
+        layers,
+        (span_left, last_beat),
+    );
+}
+
+/// Whether the repeat start of bar `bar_index` shares the barline before it.
+fn joins_barline(input: &SystemInput<'_>, range: &Range<usize>, bar_index: usize) -> bool {
+    if bar_index == range.start || !input.masters[bar_index].repeat_start {
+        return false;
+    }
+    let before = prefix::key_before(input.masters, bar_index);
+    let key = input.masters[bar_index].key;
+    input.spacings[bar_index].prefix == 0.0 && prefix::key_room(before, key).inline == 0.0
+}
+
+/// The barline that closes a bar, with the repeat signs that meet there.
+fn emit_closing(
+    input: &SystemInput<'_>,
+    range: &Range<usize>,
+    bar_index: usize,
+    place: &mut Placement<'_>,
+    layers: &mut Layers,
+    (span_left, last_beat): (f64, Option<Address>),
+) {
+    let last = bar_index + 1 == range.end;
+    let end_x = if last { place.right } else { place.cursor };
+    let plays = input.masters[bar_index].repeat_end;
+    let starts = !last && joins_barline(input, range, bar_index + 1);
+    if plays.is_some() || starts {
+        // The thick line of a system's end stays within its staff lines.
+        let x = if last {
+            end_x - repeats::END_OVERHANG
+        } else {
+            end_x
+        };
+        layers.add_repeat(repeats::barline(x, plays.is_some(), starts, last_beat));
     } else {
-        place.cursor
-    };
-    layers
-        .barlines
-        .extend(staves::closing_barline(end_x, last_beat));
+        layers
+            .barlines
+            .extend(staves::closing_barline(end_x, last_beat));
+    }
+    if let Some(plays) = plays.map(|plays| plays.get()).filter(|&plays| plays > 2) {
+        layers
+            .marks
+            .push(repeats::play_count(bar_index, end_x, plays));
+    }
+    place.spans.push(BarSpan {
+        bar: bar_index,
+        left: span_left,
+        right: end_x,
+    });
 }
 
 /// The key signature and meter before a bar's first column. Returns the width a key change
