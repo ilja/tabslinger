@@ -1,9 +1,14 @@
 //! One struct per MCP editing tool.
 
-use crate::{BeatPosition, NotePosition, NoteValue};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::position::one;
+use crate::{BeatPosition, NoteInput, NotePosition, NoteValue};
 
 /// One MCP tool call; also a batch step.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "tool", rename_all = "snake_case")]
 pub enum Command {
     WriteBeat(WriteBeat),
     SetNote(SetNote),
@@ -34,64 +39,78 @@ impl Command {
 }
 
 /// Write a beat at `at`; empty `notes` is a rest.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WriteBeat {
+    #[serde(flatten)]
     pub at: BeatPosition,
+    #[serde(flatten)]
     pub value: NoteValue,
-    pub notes: Vec<crate::NoteInput>,
+    /// Notes of the beat; empty or missing writes a rest.
+    #[serde(default)]
+    pub notes: Vec<NoteInput>,
 }
 
 /// Put `fret` on the string of an existing beat (a rest becomes a note).
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SetNote {
+    #[serde(flatten)]
     pub at: NotePosition,
+    #[schemars(range(max = 24))]
     pub fret: u8,
 }
 
 /// Remove the note; the last note leaves a rest of the same length.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DeleteNote {
+    #[serde(flatten)]
     pub at: NotePosition,
 }
 
 /// Give the beat at `at` a new length, keeping its notes.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SetDuration {
+    #[serde(flatten)]
     pub at: BeatPosition,
+    #[serde(flatten)]
     pub value: NoteValue,
 }
 
 /// Turn the beat at `at` into a rest of the same length. Later beats never move.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DeleteBeat {
+    #[serde(flatten)]
     pub at: BeatPosition,
 }
 
 /// Tie the note at `at` from the previous note on its string, or untie it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SetTie {
+    #[serde(flatten)]
     pub at: NotePosition,
+    /// True ties the note from the previous note on its string.
     pub tied: bool,
 }
 
 /// Insert `count` empty bars before bar `bar` on every track; `bar` = bar count + 1 appends.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct InsertBars {
     pub bar: u32,
     pub count: u32,
 }
 
 /// Delete bars `bar .. bar + count` on every track.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DeleteBars {
     pub bar: u32,
     pub count: u32,
 }
 
 /// Empty voice `voice` of track `track` in bars `first_bar ..= last_bar`.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ClearRange {
+    #[serde(default = "one")]
     pub track: u32,
+    #[serde(default = "one")]
     pub voice: u32,
     pub first_bar: u32,
     pub last_bar: u32,
@@ -102,35 +121,57 @@ mod tests {
     use super::*;
     use crate::{Fraction, NoteInput as Input};
 
-    #[test]
-    fn command_tool_names_match_mcp() {
-        let beat = BeatPosition {
+    fn beat() -> BeatPosition {
+        BeatPosition {
             track: 1,
             bar: 1,
             voice: 1,
             pos: Fraction::ZERO,
-        };
-        let note = NotePosition { beat, string: 1 };
-        let value = NoteValue::plain(4);
-        let cases = [
+        }
+    }
+
+    fn note() -> NotePosition {
+        NotePosition {
+            beat: beat(),
+            string: 1,
+        }
+    }
+
+    fn cases() -> Vec<(Command, &'static str)> {
+        vec![
             (
                 Command::WriteBeat(WriteBeat {
-                    at: beat,
-                    value,
+                    at: beat(),
+                    value: NoteValue::plain(4),
                     notes: vec![Input { string: 1, fret: 0 }],
                 }),
                 "write_beat",
             ),
-            (Command::SetNote(SetNote { at: note, fret: 1 }), "set_note"),
-            (Command::DeleteNote(DeleteNote { at: note }), "delete_note"),
             (
-                Command::SetDuration(SetDuration { at: beat, value }),
+                Command::SetNote(SetNote {
+                    at: note(),
+                    fret: 1,
+                }),
+                "set_note",
+            ),
+            (
+                Command::DeleteNote(DeleteNote { at: note() }),
+                "delete_note",
+            ),
+            (
+                Command::SetDuration(SetDuration {
+                    at: beat(),
+                    value: NoteValue::plain(4),
+                }),
                 "set_duration",
             ),
-            (Command::DeleteBeat(DeleteBeat { at: beat }), "delete_beat"),
+            (
+                Command::DeleteBeat(DeleteBeat { at: beat() }),
+                "delete_beat",
+            ),
             (
                 Command::SetTie(SetTie {
-                    at: note,
+                    at: note(),
                     tied: true,
                 }),
                 "set_tie",
@@ -152,9 +193,147 @@ mod tests {
                 }),
                 "clear_range",
             ),
-        ];
-        for (command, name) in cases {
+        ]
+    }
+
+    #[test]
+    fn command_tool_names_match_mcp() {
+        for (command, name) in cases() {
             assert_eq!(command.tool(), name);
         }
+    }
+
+    #[test]
+    fn commands_round_trip_as_tagged_json() {
+        for (command, name) in cases() {
+            let value = serde_json::to_value(&command).unwrap();
+            assert_eq!(value["tool"], name);
+            let back: Command = serde_json::from_value(value).unwrap();
+            assert_eq!(back, command);
+        }
+    }
+
+    #[test]
+    fn write_beat_deserializes_the_design_example_and_fills_defaults() {
+        let command: Command = serde_json::from_str(
+            r#"{"tool":"write_beat","bar":2,"pos":"1/2","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":7}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            Command::WriteBeat(WriteBeat {
+                at: BeatPosition {
+                    track: 1,
+                    bar: 2,
+                    voice: 1,
+                    pos: Fraction::new(1, 2),
+                },
+                value: NoteValue {
+                    length: Fraction::new(1, 8),
+                    dots: 0,
+                    tuplet: Some(crate::Tuplet { n: 3, m: 2 }),
+                },
+                notes: vec![Input { string: 3, fret: 7 }],
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&command).unwrap(),
+            serde_json::json!({
+                "tool": "write_beat",
+                "track": 1,
+                "bar": 2,
+                "voice": 1,
+                "pos": "1/2",
+                "length": "1/8",
+                "dots": 0,
+                "tuplet": "3:2",
+                "notes": [{"string": 3, "fret": 7}]
+            })
+        );
+        let rest: Command =
+            serde_json::from_str(r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4"}"#)
+                .unwrap();
+        assert!(matches!(
+            rest,
+            Command::WriteBeat(WriteBeat { ref notes, .. }) if notes.is_empty()
+        ));
+    }
+
+    #[test]
+    fn bad_fraction_in_a_command_reports_the_fraction_error() {
+        let error = serde_json::from_str::<Command>(
+            r#"{"tool":"set_note","bar":2,"pos":"x","string":2,"fret":7}"#,
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("\"x\" is not a fraction such as 3/8"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn clear_range_defaults_track_and_voice_to_one() {
+        let command: Command =
+            serde_json::from_str(r#"{"tool":"clear_range","first_bar":1,"last_bar":2}"#).unwrap();
+        assert_eq!(
+            command,
+            Command::ClearRange(ClearRange {
+                track: 1,
+                voice: 1,
+                first_bar: 1,
+                last_bar: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn command_schema_is_a_tagged_one_of_without_root_object_type() {
+        let schema = schemars::schema_for!(Command);
+        let value = serde_json::to_value(&schema).unwrap();
+        assert!(value.get("type").is_none());
+        let variants = value["oneOf"].as_array().expect("oneOf variants");
+        assert!(!variants.is_empty());
+        for variant in variants {
+            assert_eq!(variant["properties"]["tool"]["type"], "string");
+        }
+        let write_beat = &value["$defs"]["WriteBeat"];
+        assert_eq!(write_beat["type"], "object");
+        assert_eq!(
+            write_beat["required"],
+            serde_json::json!(["bar", "pos", "length"])
+        );
+        assert_eq!(write_beat["properties"]["track"]["default"], 1);
+        assert_eq!(write_beat["properties"]["voice"]["default"], 1);
+        assert_eq!(write_beat["properties"]["dots"]["maximum"], 3);
+        assert_eq!(
+            write_beat["properties"]["notes"]["items"]["$ref"],
+            "#/$defs/NoteInput"
+        );
+        assert_eq!(
+            value["$defs"]["NoteInput"]["properties"]["fret"]["maximum"],
+            24
+        );
+        assert_eq!(
+            value["$defs"]["NoteInput"]["properties"]["string"]["minimum"],
+            1
+        );
+        assert_eq!(
+            value["$defs"]["NoteInput"]["properties"]["string"]["maximum"],
+            6
+        );
+        assert_eq!(
+            value["$defs"]["SetNote"]["properties"]["fret"]["maximum"],
+            24
+        );
+        assert_eq!(
+            value["$defs"]["ClearRange"]["properties"]["track"]["default"],
+            1
+        );
+        assert_eq!(
+            value["$defs"]["ClearRange"]["properties"]["voice"]["default"],
+            1
+        );
     }
 }

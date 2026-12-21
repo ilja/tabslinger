@@ -1,0 +1,18 @@
+//! MCP bridge, socket transport and tool dispatch for the running TabSlinger app.
+
+mod args;
+mod batch;
+mod bridge;
+mod call_tool;
+mod files;
+mod read_tools;
+mod replies;
+mod socket;
+mod tool_table;
+mod wire;
+
+pub use bridge::run_bridge;
+pub use call_tool::{Effect, ToolReply, call_tool};
+pub use socket::{CallError, SocketServer, call, serve, socket_path};
+pub use tool_table::{TOOLS, ToolDef, ToolKind};
+pub use wire::{Request, Response, WIRE_VERSION};

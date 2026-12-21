@@ -16,14 +16,14 @@ pub const SCENES: &[Scene] = &[
     }),
     ("editing", |s| {
         *s = AppState::with_song(sample_song());
-        s.session.set_cursor(Cursor {
+        s.open.session_mut().set_cursor(Cursor {
             track: 0,
             bar: 5,
             voice: 0,
             pos: Fraction::new(1, 4),
             string: 2,
         });
-        s.score.set_cursor(Some(s.session.cursor_address()));
+        s.score.set_cursor(Some(s.open.session().cursor_address()));
     }),
 ];
 
@@ -48,7 +48,7 @@ mod tests {
             .1;
         editing(&mut state);
         assert_eq!(
-            state.session.cursor_address(),
+            state.open.session().cursor_address(),
             Address {
                 track: 0,
                 bar: 5,

@@ -1,6 +1,10 @@
 //! Exact musical time: fractions of a whole note, and note lengths with dots.
 
+use std::borrow::Cow;
+
 use num_rational::Rational64;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// An exact amount of musical time, in whole notes. Always reduced.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -37,7 +41,7 @@ impl Fraction {
 impl std::ops::Add for Fraction {
     type Output = Self;
 
-    fn add(self, rhs: Self) -> Self {
+    fn add(self, rhs: Self) -> Self::Output {
         Self(self.0 + rhs.0)
     }
 }
@@ -45,7 +49,7 @@ impl std::ops::Add for Fraction {
 impl std::ops::Sub for Fraction {
     type Output = Self;
 
-    fn sub(self, rhs: Self) -> Self {
+    fn sub(self, rhs: Self) -> Self::Output {
         Self(self.0 - rhs.0)
     }
 }
@@ -53,7 +57,7 @@ impl std::ops::Sub for Fraction {
 impl std::ops::Mul for Fraction {
     type Output = Self;
 
-    fn mul(self, rhs: Self) -> Self {
+    fn mul(self, rhs: Self) -> Self::Output {
         Self(self.0 * rhs.0)
     }
 }
@@ -61,7 +65,7 @@ impl std::ops::Mul for Fraction {
 impl std::ops::Div for Fraction {
     type Output = Self;
 
-    fn div(self, rhs: Self) -> Self {
+    fn div(self, rhs: Self) -> Self::Output {
         Self(self.0 / rhs.0)
     }
 }
@@ -73,6 +77,37 @@ impl std::fmt::Display for Fraction {
         } else {
             write!(f, "{}/{}", self.numer(), self.denom())
         }
+    }
+}
+
+impl Serialize for Fraction {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Fraction {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+impl JsonSchema for Fraction {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Fraction".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "pattern": "^-?[0-9]+(/[0-9]+)?$",
+            "description": "An exact fraction of a whole note, as text: 0, 1/8, 3/8, 1/12."
+        })
     }
 }
 
@@ -241,5 +276,44 @@ mod tests {
             Fraction::new(1, 8) / Fraction::new(3, 2),
             Fraction::new(1, 12)
         );
+    }
+
+    #[test]
+    fn fractions_serialize_as_text_and_round_trip() {
+        for (fraction, text) in [
+            (Fraction::ZERO, "0"),
+            (Fraction::new(1, 1), "1"),
+            (Fraction::new(3, 8), "3/8"),
+            (Fraction::new(-1, 8), "-1/8"),
+        ] {
+            assert_eq!(serde_json::to_value(fraction).unwrap(), text);
+            assert_eq!(
+                serde_json::from_value::<Fraction>(serde_json::json!(text)).unwrap(),
+                fraction
+            );
+        }
+        let error = serde_json::from_value::<Fraction>(serde_json::json!("x")).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("\"x\" is not a fraction such as 3/8")
+        );
+    }
+
+    #[test]
+    fn fraction_schema_is_an_inline_pattern_string() {
+        let schema = schemars::schema_for!(Fraction);
+        let value = serde_json::to_value(&schema).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "Fraction",
+                "type": "string",
+                "pattern": "^-?[0-9]+(/[0-9]+)?$",
+                "description": "An exact fraction of a whole note, as text: 0, 1/8, 3/8, 1/12."
+            })
+        );
+        assert!(<Fraction as JsonSchema>::inline_schema());
     }
 }

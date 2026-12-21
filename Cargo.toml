@@ -3,6 +3,7 @@ members = [
   "crates/app",
   "crates/tabslinger-core",
   "crates/tabslinger-engrave",
+  "crates/tabslinger-mcp",
   "crates/tabslinger-ui",
 ]
 resolver = "2"
@@ -26,6 +27,15 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "bfed45cc194ed0810
 # Model
 num-rational = { version = "0.4.2", default-features = false, features = ["std"] }
 thiserror = "2.0.18"
+
+# Model, file format, schemas
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+schemars = "1.2.3"
+
+# MCP bridge (tabslinger-mcp only)
+rmcp = { version = "3.16.0", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1.55.0", default-features = false, features = ["rt"] }
 
 # Tests
 insta = { version = "1.49.0", default-features = false }

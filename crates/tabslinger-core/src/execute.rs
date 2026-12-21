@@ -1,5 +1,7 @@
 //! Running one editing command on a song.
 
+use serde::ser::SerializeMap;
+
 use crate::{
     Address, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, CommandError, DeleteBars,
     DeleteBeat, DeleteNote, Duration, Fraction, Fret, InsertBars, MAX_BARS, MAX_FRET, MAX_VOICES,
@@ -21,6 +23,27 @@ pub enum Replaced {
     Beat { at: BeatPosition, beat: Beat },
     /// A note `set_note` overwrote ("replaced fret 7 on string 2").
     Note { at: NotePosition, note: Note },
+}
+
+impl serde::Serialize for Replaced {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(2))?;
+        match self {
+            Replaced::Beat { at, beat } => {
+                map.serialize_entry("at", at)?;
+                map.serialize_entry("was", &crate::beat_text(beat))?;
+            }
+            Replaced::Note { at, note } => {
+                map.serialize_entry("at", at)?;
+                let was = match note.fret {
+                    Fret::Number(fret) => format!("fret {fret}"),
+                    Fret::Muted => "fret x".to_string(),
+                };
+                map.serialize_entry("was", &was)?;
+            }
+        }
+        map.end()
+    }
 }
 
 /// Run `command` on `song`. On error `song` may be partly changed: run it on a working copy

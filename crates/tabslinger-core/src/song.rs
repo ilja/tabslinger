@@ -1,5 +1,11 @@
 //! The song model: song > track > bar > voice > beat > note.
 
+use std::borrow::Cow;
+use std::fmt;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::{BarFill, Duration, Fraction, Key, TimeSignature, Tuning};
 
 /// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
@@ -7,6 +13,72 @@ use crate::{BarFill, Duration, Fraction, Key, TimeSignature, Tuning};
 pub enum Fret {
     Number(u8),
     Muted,
+}
+
+impl Serialize for Fret {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Fret::Number(fret) => serializer.serialize_u8(*fret),
+            Fret::Muted => serializer.serialize_str("x"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Fret {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FretVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for FretVisitor {
+            type Value = Fret;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a fret number 0 to 24 or \"x\" for a muted string")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Fret, E> {
+                u8::try_from(value)
+                    .map(Fret::Number)
+                    .map_err(|_| E::custom(format!("{value} is not a fret number")))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Fret, E> {
+                u8::try_from(value)
+                    .map(Fret::Number)
+                    .map_err(|_| E::custom(format!("{value} is not a fret number")))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Fret, E> {
+                if value == "x" {
+                    Ok(Fret::Muted)
+                } else {
+                    Err(E::custom(format!(
+                        "{value:?} is not a fret; use 0 to 24 or \"x\""
+                    )))
+                }
+            }
+        }
+
+        deserializer.deserialize_any(FretVisitor)
+    }
+}
+
+impl JsonSchema for Fret {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Fret".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "oneOf": [
+                {"type": "integer", "minimum": 0, "maximum": 24, "description": "Fret number."},
+                {"type": "string", "const": "x", "description": "A muted string."}
+            ]
+        })
+    }
 }
 
 /// One string of a beat. Strings count from 1 (the highest, drawn on top) to 6.
@@ -153,6 +225,35 @@ mod tests {
         assert_eq!(STRING_COUNT, 6);
         assert_eq!(MAX_FRET, 24);
         assert_eq!(MAX_VOICES, 4);
+    }
+
+    #[test]
+    fn frets_serialize_as_numbers_or_x_and_reject_other_strings() {
+        assert_eq!(serde_json::to_value(Fret::Number(7)).unwrap(), 7);
+        assert_eq!(serde_json::to_value(Fret::Muted).unwrap(), "x");
+        assert_eq!(
+            serde_json::from_value::<Fret>(serde_json::json!(7)).unwrap(),
+            Fret::Number(7)
+        );
+        assert_eq!(
+            serde_json::from_value::<Fret>(serde_json::json!("x")).unwrap(),
+            Fret::Muted
+        );
+        for bad in [
+            serde_json::json!("muted"),
+            serde_json::json!("X"),
+            serde_json::json!(-1),
+            serde_json::json!(256),
+        ] {
+            assert!(
+                serde_json::from_value::<Fret>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
+        let schema = serde_json::to_value(schemars::schema_for!(Fret)).unwrap();
+        assert_eq!(schema["oneOf"][0]["type"], "integer");
+        assert_eq!(schema["oneOf"][1]["const"], "x");
+        assert!(<Fret as JsonSchema>::inline_schema());
     }
 
     #[test]

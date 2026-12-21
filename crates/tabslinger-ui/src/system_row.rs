@@ -4,7 +4,7 @@ use rune::El;
 use rune::tok::TextStyle;
 use rune_kit::Kit;
 use tabslinger_core::Address;
-use tabslinger_engrave::{DrawItem, LineRole, Point, TextRole};
+use tabslinger_engrave::{DrawItem, LineRole, Point, SystemLayout, TextRole};
 
 use crate::score_marks::{
     cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill, paint_tie,
@@ -74,6 +74,24 @@ pub(crate) fn system_row(
                 shape = paint_pill(shape, *at, *width, *tone, label, kit, points_per_space);
             }
             DrawItem::Glyph { .. } | DrawItem::Text { .. } => {}
+        }
+    }
+    if !doc.flash.is_empty()
+        && let Some((top, bottom)) = barline_extent(system)
+    {
+        for (bar, left, right) in bar_spans(system) {
+            if doc.flash.contains(&bar) {
+                let fill = kit.c.bg_accent.alpha(0.18);
+                shape = shape.rect(
+                    rect_box(
+                        Point { x: left, y: top },
+                        right - left,
+                        bottom - top,
+                        points_per_space,
+                    ),
+                    fill,
+                );
+            }
         }
     }
     if let Some(geometry) = &cursor_geometry {
@@ -154,6 +172,54 @@ pub(crate) fn system_row(
 
 fn paints_as_cursor(address: Option<Address>, cursor: Option<Address>) -> bool {
     address.is_some() && address == cursor
+}
+
+/// Each bar of the system with its left and right x (sp): the distinct barline x values
+/// sorted, opening barline first, so bar i spans xs[i]..xs[i+1].
+pub(crate) fn bar_spans(system: &SystemLayout) -> Vec<(usize, f64, f64)> {
+    let mut xs: Vec<f64> = system
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            DrawItem::Line {
+                from,
+                to,
+                role: LineRole::Barline,
+                ..
+            } if (from.x - to.x).abs() < 1e-9 && (from.y - to.y).abs() > 1e-9 => Some(from.x),
+            _ => None,
+        })
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if xs.len() < 2 {
+        return Vec::new();
+    }
+    (0..system.bars.len())
+        .map(|i| (system.bars.start + i, xs[i], xs[i + 1]))
+        .collect()
+}
+
+/// The barlines' top and bottom y (sp).
+fn barline_extent(system: &SystemLayout) -> Option<(f64, f64)> {
+    let mut extent: Option<(f64, f64)> = None;
+    for item in &system.items {
+        if let DrawItem::Line {
+            from,
+            to,
+            role: LineRole::Barline,
+            ..
+        } = item
+        {
+            let top = from.y.min(to.y);
+            let bottom = from.y.max(to.y);
+            extent = Some(match extent {
+                Some((old_top, old_bottom)) => (old_top.min(top), old_bottom.max(bottom)),
+                None => (top, bottom),
+            });
+        }
+    }
+    extent
 }
 
 /// Axis-aligned box for a line, in logical points, with its short axis snapped to device pixels.
@@ -278,6 +344,40 @@ mod tests {
         let at = Point { x: 1.5, y: 2.0 };
         let box_ = rect_box(at, 1.7, 1.5, 8.0);
         assert!(close(box_, [12.0, 16.0, 13.6, 12.0]), "{box_:?}");
+    }
+
+    #[test]
+    fn bar_spans_cover_every_bar_of_the_first_system() {
+        let layout = tabslinger_engrave::layout_score(
+            &tabslinger_core::sample_song(),
+            tabslinger_engrave::LayoutOptions::default(),
+        );
+        let system = &layout.systems[0];
+        let spans = bar_spans(system);
+        assert_eq!(spans.len(), system.bars.len());
+        assert_eq!(spans.len(), 4);
+        let opening = system
+            .items
+            .iter()
+            .find_map(|item| match item {
+                DrawItem::Line {
+                    from,
+                    role: LineRole::Barline,
+                    ..
+                } => Some(from.x),
+                _ => None,
+            })
+            .expect("opening barline");
+        assert!((spans[0].1 - opening).abs() < 1e-9);
+        for pair in spans.windows(2) {
+            assert!(pair[0].1 < pair[0].2);
+            assert!((pair[0].2 - pair[1].1).abs() < 1e-9);
+            assert!(pair[1].1 > pair[0].1);
+        }
+        assert_eq!(
+            spans.iter().map(|span| span.0).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
     }
 
     #[test]

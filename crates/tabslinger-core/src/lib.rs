@@ -7,12 +7,15 @@ mod command_error;
 mod document;
 mod editor;
 mod execute;
+mod file_format;
 mod fill;
 mod fraction;
 mod history;
 mod key;
+mod open_document;
 mod pitch;
 mod position;
+mod read_model;
 mod sample_song;
 mod song;
 mod time_signature;
@@ -24,19 +27,31 @@ pub use command::{
     SetTie, WriteBeat,
 };
 pub use command_error::CommandError;
-pub use document::{Document, HistoryError, Outcome, StepError};
+pub use document::{
+    AgentHistoryError, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,
+};
 pub use editor::{Cursor, EditError, EditorKey, EditorSession, KeyEffect};
 pub use execute::{Applied, Replaced, execute};
+pub use file_format::{
+    FORMAT_VERSION, SongFileError, decode_song, encode_song, looks_like_document,
+};
 pub use fill::{BarFill, FillWarning, fill_durations, fill_warnings, tie_source};
 pub use fraction::{Duration, Fraction, ParseFractionError};
-pub use history::{Author, BarRef, Revision, StepInfo, Touched, diff_touched};
+pub use history::{
+    Author, BarRef, Revision, StepInfo, StepKind, Touched, TrackBars, diff_touched, touched_bars,
+};
 pub use key::{Key, Mode};
+pub use open_document::{DocumentId, OpenDocument};
 pub use pitch::{Accidental, Letter, NotatedNote, WrittenPitch, notate_voice};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue, Tuplet};
+pub use read_model::{
+    BarView, BarsView, BeatView, MeterChange, NoteView, OutlineView, TrackOutline, ValidateView,
+    VoiceView, bars_text, bars_view, beat_text, outline, validate,
+};
 pub use sample_song::{long_sample_song, new_document_song, sample_song};
 pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_FRET, MAX_VOICES, Note, STRING_COUNT, Song, Track,
     Voice,
 };
 pub use time_signature::TimeSignature;
-pub use tuning::Tuning;
+pub use tuning::{Tuning, parse_pitch_name, pitch_name};

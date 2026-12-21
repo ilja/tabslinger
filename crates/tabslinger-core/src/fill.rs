@@ -1,5 +1,7 @@
 //! Bar-fill warnings and the plain durations that fill gaps, pad bars and split at barlines.
 
+use serde::ser::SerializeStruct;
+
 use crate::{Address, Bar, BarRef, Duration, Fraction, Fret, Song, Touched};
 
 /// How a voice fills its bar.
@@ -29,6 +31,18 @@ impl FillWarning {
         } else {
             "bar_long"
         }
+    }
+}
+
+impl serde::Serialize for FillWarning {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("FillWarning", 5)?;
+        state.serialize_field("track", &self.track)?;
+        state.serialize_field("bar", &self.bar)?;
+        state.serialize_field("voice", &self.voice)?;
+        state.serialize_field("code", self.code())?;
+        state.serialize_field("delta", &self.delta)?;
+        state.end()
     }
 }
 

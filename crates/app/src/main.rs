@@ -1,15 +1,21 @@
 //! TabSlinger: a guitar tablature editor with standard notation above the tab.
 //!
 //! Rune's headless flags work in debug builds: `tabslinger --snap out.png`.
+//! `tabslinger mcp` runs the MCP bridge for the running app.
 
+mod agent_link;
 mod app_state;
 mod key_routing;
 mod score_scenes;
 mod window_shell_view;
 
-use rune::{App, AppSpec};
+use std::process::ExitCode;
 
-use crate::app_state::AppState;
+use rune::prefs::Prefs;
+use rune::{App, AppHandle, AppSpec};
+use tabslinger_mcp::SocketServer;
+
+use crate::app_state::{ALLOW_AGENT_EDITS_KEY, APP_ID, AppState};
 use crate::score_scenes::SCENES;
 use crate::window_shell_view::app_view;
 
@@ -27,24 +33,62 @@ pub fn app_spec() -> AppSpec<AppState> {
         min_size: Some(MIN_WINDOW_SIZE),
         families: UI_FONT_FAMILIES,
         on_key: Some(key_routing::on_key),
+        poll: Some(agent_link::poll),
         ..AppSpec::new("TabSlinger", WINDOW_SIZE, AppState::default, app_view)
     }
 }
 
-fn main() {
+fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        return tabslinger_mcp::run_bridge();
+    }
 
     tabslinger_ui::register_bundled_fonts();
-    App::new(app_spec()).standard_menus().run();
+    let prefs = Prefs::open(APP_ID);
+    let allowed = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
+    let app = App::new(app_spec())
+        .init(move || AppState::launch(prefs))
+        .standard_menus()
+        .menu_item(agent_link::agent_menu_item(allowed));
+    let handle = app.handle();
+    let menu = handle.clone();
+    handle.update(move |state, _| state.menu = Some(menu));
+    let _server = (!rune::is_headless())
+        .then(|| start_agent_server(handle))
+        .flatten();
+    app.run();
+    ExitCode::SUCCESS
+}
+
+/// Listen on the agent socket; errors leave the app running without agent access.
+fn start_agent_server(handle: AppHandle<AppState>) -> Option<SocketServer> {
+    let path = match tabslinger_mcp::socket_path() {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("tabslinger: agent socket path unavailable: {error}");
+            return None;
+        }
+    };
+    match tabslinger_mcp::serve(&path, agent_link::agent_handler(handle)) {
+        Ok(server) => Some(server),
+        Err(error) => {
+            eprintln!(
+                "tabslinger: agent server not started at {}: {error}",
+                path.display()
+            );
+            None
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
-    use tabslinger_core::{BarFill, Fraction, sample_song};
+    use tabslinger_core::{BarFill, Fraction, Fret, sample_song};
     use tabslinger_ui::{DrawItem, PillTone};
 
     fn press(rt: &mut Runtime<AppState>, event: KeyEvent) {
@@ -101,7 +145,7 @@ mod tests {
         press(&mut rt, Key::Up.into());
         press(&mut rt, text("7"));
         assert_eq!(
-            rt.state.session.document().song().tracks[0].bars[0],
+            rt.state.open.document().song().tracks[0].bars[0],
             sample_song().tracks[0].bars[0]
         );
         assert!(rt.state.score.layout.systems[0].items.iter().any(|item| {
@@ -125,9 +169,61 @@ mod tests {
                     mods: Mods::CMD,
                 },
             );
-            let bar = &rt.state.session.document().song().tracks[0].bars[0];
+            let bar = &rt.state.open.document().song().tracks[0].bars[0];
             assert_eq!(bar.voices[0].beats.len(), 7);
             assert_eq!(bar.fill(0), BarFill::Short(Fraction::new(1, 8)));
         }
+    }
+
+    #[test]
+    fn agent_write_shows_then_poll_expires_flash_and_badge() {
+        let spec = AppSpec {
+            init: AppState::blank,
+            ..app_spec()
+        };
+        let app = App::new(spec);
+        let handle = app.handle();
+        let mut rt = app.headless_runtime(WINDOW_SIZE, Env::new(false, 1.0));
+        rt.frame(0.0);
+        let request = tabslinger_mcp::Request {
+            v: tabslinger_mcp::WIRE_VERSION,
+            tool: "write_beat".into(),
+            arguments: serde_json::json!({
+                "document": "d1",
+                "expected_revision": 0,
+                "bar": 1,
+                "pos": "0",
+                "length": "1/4",
+                "notes": [{"string": 1, "fret": 3}]
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        handle.update(move |state, ui| {
+            let reply = state.agent_call(request, ui.clock());
+            if let Some(due) = state.next_agent_deadline() {
+                ui.wake_at(due);
+            }
+            let _ = tx.send(reply);
+        });
+        rt.frame(1.0 / 60.0);
+        let reply = rx.try_recv().expect("agent reply delivered");
+        assert!(!reply.is_error, "{}", reply.result);
+        let bar = &rt.state.open.document().song().tracks[0].bars[0];
+        assert_eq!(
+            bar.voices[0].beats[0].content.notes().next().unwrap().fret,
+            Fret::Number(3)
+        );
+        assert_eq!(rt.state.score.flash, vec![0]);
+        assert!(rt.state.badge_until.is_some());
+
+        rt.frame(1.1);
+        assert!(rt.state.score.flash.is_empty());
+        assert!(rt.state.badge_until.is_some());
+
+        rt.frame(2.0);
+        assert_eq!(rt.state.badge_until, None);
     }
 }

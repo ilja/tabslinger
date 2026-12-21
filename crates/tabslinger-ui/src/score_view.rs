@@ -22,6 +22,8 @@ pub struct ScoreView {
     /// Paper width in staff spaces: the page width, or more when a system is wider.
     pub(crate) paper_width: f64,
     pub(crate) cursor: Option<Address>,
+    /// Bars (zero-based, track 0) to highlight.
+    pub flash: Vec<usize>,
 }
 
 impl ScoreView {
@@ -35,12 +37,18 @@ impl ScoreView {
             layout,
             paper_width,
             cursor: None,
+            flash: Vec::new(),
         }
     }
 
     /// Place or clear the editing cursor.
     pub fn set_cursor(&mut self, cursor: Option<Address>) {
         self.cursor = cursor;
+    }
+
+    /// Bars (zero-based, track 0) to highlight; empty clears.
+    pub fn set_flash(&mut self, bars: Vec<usize>) {
+        self.flash = bars;
     }
 
     /// The row key of the system the cursor is on, for scrolling it into view.

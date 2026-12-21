@@ -1,5 +1,11 @@
 //! Revision, authors, history entries and which bars a step touched.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Serialize, Serializer};
+
 use crate::{Bar, Song, Track};
 
 pub type Revision = u64;
@@ -8,6 +14,53 @@ pub type Revision = u64;
 pub enum Author {
     User,
     Agent,
+}
+
+impl Serialize for Author {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Author::User => "user",
+            Author::Agent => "agent",
+        })
+    }
+}
+
+impl std::fmt::Display for Author {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Author::User => "user",
+            Author::Agent => "agent",
+        })
+    }
+}
+
+impl JsonSchema for Author {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Author".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "enum": ["user", "agent"],
+            "description": "Who made a history step."
+        })
+    }
+}
+
+/// What made a history entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum StepKind {
+    /// A command, a batch or a folded key run.
+    Edit,
+    /// An agent undo of the edit with revision `of`, applied as a new entry.
+    Undo { of: Revision },
+    /// An agent redo of the edit with revision `of`, applied as a new entry.
+    Redo { of: Revision },
 }
 
 /// Zero-based bar of a track.
@@ -26,6 +79,21 @@ pub enum Touched {
 }
 
 impl Touched {
+    /// Both sets of bars; `AllBars` absorbs. `Bars` come out sorted and deduplicated.
+    pub fn union(&self, other: &Touched) -> Touched {
+        match (self, other) {
+            (Touched::AllBars, _) | (_, Touched::AllBars) => Touched::AllBars,
+            (Touched::Bars(left), Touched::Bars(right)) => {
+                let mut bars = Vec::with_capacity(left.len() + right.len());
+                bars.extend(left.iter().copied());
+                bars.extend(right.iter().copied());
+                bars.sort_unstable();
+                bars.dedup();
+                Touched::Bars(bars)
+            }
+        }
+    }
+
     pub fn overlaps(&self, other: &Touched) -> bool {
         match (self, other) {
             (Touched::AllBars, Touched::AllBars) => true,
@@ -46,8 +114,50 @@ pub struct StepInfo {
     pub author: Author,
     pub label: String,
     pub touched: Touched,
-    /// False when undone and waiting for redo.
+    /// False when the user's linear undo took it back and it waits for redo.
     pub applied: bool,
+    pub kind: StepKind,
+    /// True for an agent `Edit` that an applied agent undo currently reverts.
+    pub undone: bool,
+}
+
+/// One track's touched bars, 1-based, as replies print them: `{"track":1,"bars":[2,3]}`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct TrackBars {
+    pub track: u32,
+    pub bars: Vec<u32>,
+}
+
+/// `Bars` grouped by track, tracks and bars ascending. `AllBars` lists every bar of every
+/// track of `song` (the song after the change).
+pub fn touched_bars(touched: &Touched, song: &Song) -> Vec<TrackBars> {
+    match touched {
+        Touched::AllBars => song
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(track, data)| TrackBars {
+                track: u32::try_from(track).expect("track index fits u32") + 1,
+                bars: (1..=u32::try_from(data.bars.len()).expect("bar count fits u32")).collect(),
+            })
+            .collect(),
+        Touched::Bars(refs) => {
+            let mut grouped: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+            for bar_ref in refs {
+                let track = u32::try_from(bar_ref.track).expect("track index fits u32") + 1;
+                let bar = u32::try_from(bar_ref.bar).expect("bar index fits u32") + 1;
+                grouped.entry(track).or_default().push(bar);
+            }
+            grouped
+                .into_iter()
+                .map(|(track, mut bars)| {
+                    bars.sort_unstable();
+                    bars.dedup();
+                    TrackBars { track, bars }
+                })
+                .collect()
+        }
+    }
 }
 
 /// `Bars` when equal title, subtitle, tempo, key, track count, names, tunings, bar counts and
@@ -148,12 +258,13 @@ pub(crate) struct Step {
     pub(crate) touched: Touched,
     pub(crate) before: Patch,
     pub(crate) after: Patch,
+    pub(crate) kind: StepKind,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BeatContent, TimeSignature, sample_song};
+    use crate::{BeatContent, TimeSignature, new_document_song, sample_song};
 
     #[test]
     fn touched_overlaps_matches_bar_refs_and_all_bars() {
@@ -168,6 +279,60 @@ mod tests {
         assert!(Touched::AllBars.overlaps(&a));
         assert!(a.overlaps(&Touched::AllBars));
         assert!(!Touched::AllBars.overlaps(&Touched::Bars(vec![])));
+    }
+
+    #[test]
+    fn authors_serialize_and_display_as_lowercase_names() {
+        assert_eq!(Author::User.to_string(), "user");
+        assert_eq!(Author::Agent.to_string(), "agent");
+        assert_eq!(serde_json::to_value(Author::User).unwrap(), "user");
+        assert_eq!(serde_json::to_value(Author::Agent).unwrap(), "agent");
+        let schema = serde_json::to_value(schemars::schema_for!(Author)).unwrap();
+        assert_eq!(schema["type"], "string");
+        assert_eq!(schema["enum"], serde_json::json!(["user", "agent"]));
+    }
+
+    #[test]
+    fn union_merges_bars_sorted_and_all_bars_absorbs() {
+        let left = Touched::Bars(vec![BarRef { track: 0, bar: 2 }]);
+        let right = Touched::Bars(vec![
+            BarRef { track: 0, bar: 1 },
+            BarRef { track: 0, bar: 2 },
+        ]);
+        assert_eq!(
+            left.union(&right),
+            Touched::Bars(vec![
+                BarRef { track: 0, bar: 1 },
+                BarRef { track: 0, bar: 2 }
+            ])
+        );
+        assert_eq!(Touched::AllBars.union(&right), Touched::AllBars);
+        assert_eq!(right.union(&Touched::AllBars), Touched::AllBars);
+    }
+
+    #[test]
+    fn touched_bars_groups_one_based_bars_by_track() {
+        let sample = sample_song();
+        assert_eq!(
+            touched_bars(
+                &Touched::Bars(vec![
+                    BarRef { track: 0, bar: 3 },
+                    BarRef { track: 0, bar: 1 },
+                ]),
+                &sample
+            ),
+            vec![TrackBars {
+                track: 1,
+                bars: vec![2, 4]
+            }]
+        );
+        assert_eq!(
+            touched_bars(&Touched::AllBars, &new_document_song()),
+            vec![TrackBars {
+                track: 1,
+                bars: vec![1, 2, 3, 4]
+            }]
+        );
     }
 
     #[test]

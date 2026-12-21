@@ -1,5 +1,6 @@
 //! Reusable Rune widgets and theme for TabSlinger.
 
+mod agent_badge;
 mod editor_keys;
 mod score_marks;
 mod score_text;
@@ -9,6 +10,7 @@ mod tabslinger_spacing;
 mod tabslinger_theme;
 mod title_block;
 
+pub use agent_badge::agent_badge;
 pub use editor_keys::editor_key;
 pub use score_view::{ScoreView, score_view};
 pub use tabslinger_engrave::{DrawItem, PillTone};

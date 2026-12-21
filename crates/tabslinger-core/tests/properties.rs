@@ -2,9 +2,10 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    Author, BeatContent, BeatPosition, ClearRange, Command, DeleteBars, DeleteBeat, DeleteNote,
-    Document, Fraction, InsertBars, NoteInput, NotePosition, NoteValue, SetDuration, SetNote,
-    SetTie, Song, Tuplet, WriteBeat, sample_song,
+    Author, Bar, Beat, BeatContent, BeatPosition, ClearRange, Command, DeleteBars, DeleteBeat,
+    DeleteNote, Document, Duration, Fraction, Fret, InsertBars, Key, Mode, Note, NoteInput,
+    NotePosition, NoteValue, SetDuration, SetNote, SetTie, Song, TimeSignature, Track, Tuning,
+    Tuplet, Voice, WriteBeat, decode_song, encode_song, sample_song,
 };
 
 #[derive(Clone, Debug)]
@@ -249,5 +250,151 @@ proptest! {
                 prop_assert_eq!(doc.history(), before_history);
             }
         }
+    }
+}
+
+fn meter_strategy() -> impl Strategy<Value = TimeSignature> {
+    prop::sample::select(vec![
+        TimeSignature {
+            numerator: 4,
+            denominator: 4,
+        },
+        TimeSignature {
+            numerator: 3,
+            denominator: 4,
+        },
+        TimeSignature {
+            numerator: 6,
+            denominator: 8,
+        },
+        TimeSignature {
+            numerator: 7,
+            denominator: 8,
+        },
+        TimeSignature {
+            numerator: 2,
+            denominator: 2,
+        },
+    ])
+}
+
+fn duration_strategy() -> impl Strategy<Value = Duration> {
+    let bases = vec![
+        Fraction::new(1, 1),
+        Fraction::new(1, 2),
+        Fraction::new(1, 4),
+        Fraction::new(1, 8),
+        Fraction::new(1, 16),
+        Fraction::new(1, 12),
+        Fraction::new(1, 10),
+        Fraction::new(3, 8),
+    ];
+    (prop::sample::select(bases), 0u8..=3).prop_map(|(base, dots)| Duration { base, dots })
+}
+
+fn content_strategy() -> impl Strategy<Value = BeatContent> {
+    (
+        any::<bool>(),
+        prop::sample::subsequence(vec![1u8, 2, 3, 4, 5, 6], 0..=6),
+    )
+        .prop_flat_map(|(reverse, strings)| {
+            let mut strings = strings;
+            if reverse {
+                strings.reverse();
+            }
+            let attrs = prop::collection::vec(
+                (
+                    prop_oneof![(0u8..=24).prop_map(Fret::Number), Just(Fret::Muted),],
+                    any::<bool>(),
+                ),
+                strings.len(),
+            );
+            attrs.prop_map(move |attrs| {
+                let mut notes = strings
+                    .iter()
+                    .zip(attrs)
+                    .map(|(&string, (fret, tied))| Note { string, fret, tied });
+                match notes.next() {
+                    None => BeatContent::Rest,
+                    Some(first) => BeatContent::Notes {
+                        first,
+                        others: notes.collect(),
+                    },
+                }
+            })
+        })
+}
+
+fn beat_strategy() -> impl Strategy<Value = Beat> {
+    (duration_strategy(), content_strategy())
+        .prop_map(|(duration, content)| Beat { duration, content })
+}
+
+fn voice_strategy() -> impl Strategy<Value = Voice> {
+    prop::collection::vec(beat_strategy(), 0..=8).prop_map(|beats| Voice { beats })
+}
+
+fn tuning_strategy() -> impl Strategy<Value = Tuning> {
+    prop_oneof![
+        Just(Tuning::STANDARD),
+        prop::collection::vec(0u8..=127, 6).prop_map(|midi| Tuning {
+            open_midi: midi.try_into().expect("six pitches"),
+        }),
+    ]
+}
+
+fn song_strategy() -> impl Strategy<Value = Song> {
+    (
+        prop::string::string_regex(r"\PC{0,20}").unwrap(),
+        prop::string::string_regex(r"\PC{0,20}").unwrap(),
+        1u16..=u16::MAX,
+        (-7i8..=7, prop_oneof![Just(Mode::Major), Just(Mode::Minor)]),
+    )
+        .prop_flat_map(|(title, subtitle, tempo_bpm, (fifths, mode))| {
+            let key = Key::new(fifths, mode).unwrap();
+            (1usize..=2, 1usize..=6).prop_flat_map(move |(track_count, bar_count)| {
+                let title = title.clone();
+                let subtitle = subtitle.clone();
+                let meters = prop::collection::vec(meter_strategy(), bar_count);
+                let tracks = prop::collection::vec(
+                    (
+                        tuning_strategy(),
+                        prop::collection::vec(
+                            prop::collection::vec(voice_strategy(), 1..=4),
+                            bar_count,
+                        ),
+                    ),
+                    track_count,
+                );
+                (meters, tracks).prop_map(move |(meters, tracks)| {
+                    let tracks = tracks
+                        .into_iter()
+                        .enumerate()
+                        .map(|(track_index, (tuning, bars))| Track {
+                            name: format!("Track {}", track_index + 1),
+                            tuning,
+                            bars: meters
+                                .iter()
+                                .zip(bars)
+                                .map(|(&meter, voices)| Bar { meter, voices })
+                                .collect(),
+                        })
+                        .collect();
+                    Song {
+                        title: title.clone(),
+                        subtitle: subtitle.clone(),
+                        tempo_bpm,
+                        key,
+                        tracks,
+                    }
+                })
+            })
+        })
+}
+
+proptest! {
+    #[test]
+    fn save_then_load_returns_the_same_song(song in song_strategy()) {
+        prop_assert_eq!(decode_song(&encode_song(&song)), Ok(song));
     }
 }

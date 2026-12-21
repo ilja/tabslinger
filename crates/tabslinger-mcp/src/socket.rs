@@ -1,0 +1,365 @@
+//! Unix domain socket transport between the MCP bridge and the app.
+
+use std::fs::{self, DirBuilder, Permissions};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use crate::wire::{Request, Response, WIRE_VERSION};
+
+pub const SOCKET_ENV: &str = "TABSLINGER_MCP_SOCKET";
+const MAX_SOCKET_PATH: usize = 104;
+const MAX_LINE: usize = 1_048_576 + 65_536;
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const BAD_REQUEST_MESSAGE: &str = "The request was not a v1 TabSlinger request.";
+const INCOMPATIBLE_MESSAGE: &str =
+    "TabSlinger is running an incompatible version. Restart the app and the MCP client.";
+const APP_TIMEOUT_MESSAGE: &str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.";
+
+/// The socket both sides use. `TABSLINGER_MCP_SOCKET` (absolute) wins; otherwise macOS
+/// `$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`.
+pub fn socket_path() -> io::Result<PathBuf> {
+    if let Some(path) = std::env::var_os(SOCKET_ENV)
+        && !path.is_empty()
+    {
+        return Ok(PathBuf::from(path));
+    }
+    let home = std::env::var_os("HOME")
+        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "HOME is not set"))?;
+    Ok(PathBuf::from(home)
+        .join("Library")
+        .join("Application Support")
+        .join("dev.ilja.tabslinger")
+        .join("mcp")
+        .join("mcp.sock"))
+}
+
+/// A listening socket; dropping it stops the accept thread and removes the socket file.
+pub struct SocketServer {
+    path: PathBuf,
+    stop: Arc<AtomicBool>,
+    accept: Option<JoinHandle<()>>,
+}
+
+impl SocketServer {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for SocketServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        let _ = UnixStream::connect(&self.path);
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn invalid_input(message: &str) -> io::Error {
+    io::Error::new(ErrorKind::InvalidInput, message)
+}
+
+/// Listen on `path` and answer each connection with `handler` on its own thread.
+/// Err(AddrInUse) when a live app already listens there.
+pub fn serve(
+    path: &Path,
+    handler: Arc<dyn Fn(Request) -> Response + Send + Sync>,
+) -> io::Result<SocketServer> {
+    if path.as_os_str().as_bytes().len() >= MAX_SOCKET_PATH {
+        return Err(invalid_input("socket path is too long"));
+    }
+    let dir = path
+        .parent()
+        .ok_or_else(|| invalid_input("socket path has no directory"))?;
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    match DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    let metadata = fs::symlink_metadata(dir)?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err(invalid_input("socket directory is not a directory"));
+    }
+    fs::set_permissions(dir, Permissions::from_mode(0o700))?;
+
+    match UnixStream::connect(path) {
+        Ok(_) => {
+            return Err(io::Error::new(
+                ErrorKind::AddrInUse,
+                "another TabSlinger is listening",
+            ));
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) if error.kind() == ErrorKind::ConnectionRefused => {
+            let metadata = fs::symlink_metadata(path)?;
+            if !metadata.file_type().is_socket() {
+                return Err(error);
+            }
+            fs::remove_file(path)?;
+        }
+        Err(error) => return Err(error),
+    }
+
+    let listener = UnixListener::bind(path)?;
+    fs::set_permissions(path, Permissions::from_mode(0o600))?;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_accept = Arc::clone(&stop);
+    let accept_handler = Arc::clone(&handler);
+    let accept = thread::Builder::new()
+        .name("tabslinger-mcp-accept".into())
+        .spawn(move || {
+            for incoming in listener.incoming() {
+                if stop_accept.load(Ordering::Acquire) {
+                    return;
+                }
+                let Ok(stream) = incoming else {
+                    continue;
+                };
+                let handler = Arc::clone(&accept_handler);
+                let _ = thread::Builder::new()
+                    .name("tabslinger-mcp-conn".into())
+                    .spawn(move || handle_connection(stream, handler));
+            }
+        })?;
+
+    Ok(SocketServer {
+        path: path.to_path_buf(),
+        stop,
+        accept: Some(accept),
+    })
+}
+
+fn handle_connection(stream: UnixStream, handler: Arc<dyn Fn(Request) -> Response + Send + Sync>) {
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    let mut line = String::new();
+    let mut reader = BufReader::new(&stream).take((MAX_LINE + 1) as u64);
+    let response = match reader.read_line(&mut line) {
+        Ok(_) if line.len() <= MAX_LINE + 1 && line.ends_with('\n') => {
+            match serde_json::from_str::<Request>(&line) {
+                Ok(request) if request.v == WIRE_VERSION => handler(request),
+                Ok(_) => Response::failure("incompatible_app", INCOMPATIBLE_MESSAGE),
+                Err(_) => Response::failure("bad_request", BAD_REQUEST_MESSAGE),
+            }
+        }
+        _ => Response::failure("bad_request", BAD_REQUEST_MESSAGE),
+    };
+    if let Ok(mut text) = serde_json::to_string(&response) {
+        text.push('\n');
+        let mut writer = &stream;
+        let _ = writer.write_all(text.as_bytes());
+        let _ = writer.flush();
+    }
+}
+
+#[derive(Debug)]
+pub enum CallError {
+    /// No socket file, or nobody listening (stale file).
+    NotRunning,
+    /// Connected but no complete reply in time, or the connection broke mid-call.
+    Timeout,
+    /// The reply was not a v1 Response.
+    Incompatible(String),
+}
+
+impl CallError {
+    /// The tool result for this error, with is_error true.
+    pub fn reply(&self) -> Response {
+        match self {
+            CallError::NotRunning => Response::failure(
+                "app_not_running",
+                "TabSlinger is not running. Ask the user to open it.",
+            ),
+            CallError::Timeout => Response::failure("app_timeout", APP_TIMEOUT_MESSAGE),
+            CallError::Incompatible(_) => {
+                Response::failure("incompatible_app", INCOMPATIBLE_MESSAGE)
+            }
+        }
+    }
+}
+
+/// Send one request and wait for its reply (blocking; the bridge runs it in spawn_blocking).
+pub fn call(path: &Path, request: &Request, timeout: Duration) -> Result<Response, CallError> {
+    let mut stream = UnixStream::connect(path).map_err(|_| CallError::NotRunning)?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|_| CallError::Timeout)?;
+    stream
+        .set_write_timeout(Some(IO_TIMEOUT))
+        .map_err(|_| CallError::Timeout)?;
+    let mut text = serde_json::to_string(request)
+        .map_err(|error| CallError::Incompatible(error.to_string()))?;
+    text.push('\n');
+    stream
+        .write_all(text.as_bytes())
+        .map_err(|_| CallError::Timeout)?;
+    let _ = stream.flush();
+    let _ = stream.shutdown(Shutdown::Write);
+
+    let mut line = String::new();
+    let mut reader = BufReader::new(&stream);
+    match reader.read_line(&mut line) {
+        Ok(0) => return Err(CallError::Timeout),
+        Ok(_) => {}
+        Err(_) => return Err(CallError::Timeout),
+    }
+    if !line.ends_with('\n') {
+        return Err(CallError::Timeout);
+    }
+    let response: Response =
+        serde_json::from_str(&line).map_err(|error| CallError::Incompatible(error.to_string()))?;
+    if response.v != WIRE_VERSION {
+        return Err(CallError::Incompatible(format!(
+            "wire version {}",
+            response.v
+        )));
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("tsm-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn echo_handler() -> Arc<dyn Fn(Request) -> Response + Send + Sync> {
+        Arc::new(|request| Response {
+            v: WIRE_VERSION,
+            is_error: false,
+            result: serde_json::json!({"ok": true, "document": "d1", "tool": request.tool}),
+        })
+    }
+
+    fn get_outline() -> Request {
+        Request {
+            v: WIRE_VERSION,
+            tool: "get_outline".into(),
+            arguments: serde_json::Map::new(),
+        }
+    }
+
+    fn raw_call(path: &Path, line: &[u8]) -> Response {
+        let mut stream = UnixStream::connect(path).unwrap();
+        let _ = stream.write_all(line);
+        let _ = stream.shutdown(Shutdown::Write);
+        let mut text = String::new();
+        BufReader::new(&stream).read_line(&mut text).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn serve_handles_calls_sets_modes_and_cleans_up_on_drop() {
+        let dir = temp_dir();
+        let path = dir.join("mcp.sock");
+        let server = serve(&path, echo_handler()).unwrap();
+        assert_eq!(server.path(), path);
+
+        let response = call(&path, &get_outline(), Duration::from_secs(2)).unwrap();
+        assert!(!response.is_error);
+        assert_eq!(response.result["document"], "d1");
+
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        drop(server);
+        assert!(!path.exists());
+        assert!(matches!(
+            call(&path, &get_outline(), Duration::from_secs(2)),
+            Err(CallError::NotRunning)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn second_serve_on_a_live_socket_reports_addr_in_use() {
+        let dir = temp_dir();
+        let path = dir.join("mcp.sock");
+        let server = serve(&path, echo_handler()).unwrap();
+        let error = serve(&path, echo_handler()).err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::AddrInUse);
+        assert!(call(&path, &get_outline(), Duration::from_secs(2)).is_ok());
+        drop(server);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn raw_bad_requests_get_bad_request_or_incompatible_app() {
+        let dir = temp_dir();
+        let path = dir.join("mcp.sock");
+        let server = serve(&path, echo_handler()).unwrap();
+
+        let wrong_version = raw_call(&path, b"{\"v\":2,\"tool\":\"get_outline\"}\n");
+        assert_eq!(wrong_version.result["code"], "incompatible_app");
+
+        let not_json = raw_call(&path, b"hello\n");
+        assert_eq!(not_json.result["code"], "bad_request");
+
+        let huge = vec![b'a'; 1_200_000];
+        let too_large = raw_call(&path, &huge);
+        assert_eq!(too_large.result["code"], "bad_request");
+
+        drop(server);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn serve_replaces_a_stale_socket_file() {
+        let dir = temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mcp.sock");
+        {
+            let _listener = UnixListener::bind(&path).unwrap();
+        }
+        assert!(path.exists());
+        let server = serve(&path, echo_handler()).unwrap();
+        let response = call(&path, &get_outline(), Duration::from_secs(2)).unwrap();
+        assert_eq!(response.result["tool"], "get_outline");
+        drop(server);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn call_times_out_when_the_app_never_replies() {
+        let dir = temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mcp.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let handle = thread::spawn(move || {
+            let _accepted = listener.accept();
+            thread::sleep(Duration::from_millis(400));
+        });
+        let result = call(&path, &get_outline(), Duration::from_millis(50));
+        assert!(matches!(result, Err(CallError::Timeout)));
+        handle.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

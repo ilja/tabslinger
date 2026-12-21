@@ -1,5 +1,11 @@
 //! The open-string pitches of a six-string guitar.
 
+use std::fmt;
+
+use serde::de::{self, MapAccess, Visitor};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::{Fret, Note};
 
 /// Open-string MIDI pitches, from string 1 (the highest, drawn on top) to string 6.
@@ -23,6 +29,114 @@ impl Tuning {
         let open = *self.open_midi.get(usize::from(string))?;
         let sum = u16::from(open) + u16::from(fret);
         u8::try_from(sum).ok().filter(|&midi| midi <= 127)
+    }
+}
+
+const PITCH_CLASSES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// "C-1" (0) to "G9" (127), sharps: 64 -> "E4", 38 -> "D2", 61 -> "C#4".
+pub fn pitch_name(midi: u8) -> String {
+    let octave = i16::from(midi / 12) - 1;
+    let pitch = PITCH_CLASSES[usize::from(midi % 12)];
+    format!("{pitch}{octave}")
+}
+
+/// Letter A-G, optional '#' or 'b', octave -1..=9; None outside MIDI 0..=127. "Db4" -> 61.
+pub fn parse_pitch_name(text: &str) -> Option<u8> {
+    let mut chars = text.chars();
+    let base = match chars.next()? {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let rest = chars.as_str();
+    let (alteration, octave_text) = if let Some(rest) = rest.strip_prefix('#') {
+        (1, rest)
+    } else if let Some(rest) = rest.strip_prefix('b') {
+        (-1, rest)
+    } else {
+        (0, rest)
+    };
+    let octave: i16 = octave_text.parse().ok()?;
+    if !(-1..=9).contains(&octave) {
+        return None;
+    }
+    let midi = (octave + 1) * 12 + base + alteration;
+    u8::try_from(midi).ok().filter(|&value| value <= 127)
+}
+
+impl Serialize for Tuning {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if *self == Self::STANDARD {
+            return serializer.serialize_str("standard");
+        }
+        let mut map = serializer.serialize_map(Some(6))?;
+        for (index, &midi) in self.open_midi.iter().enumerate() {
+            map.serialize_entry(&(index + 1).to_string(), &pitch_name(midi))?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Tuning {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct TuningVisitor;
+
+        impl<'de> Visitor<'de> for TuningVisitor {
+            type Value = Tuning;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("\"standard\" or a map of string numbers to pitch names")
+            }
+
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Tuning, E> {
+                if value == "standard" {
+                    Ok(Tuning::STANDARD)
+                } else {
+                    Err(E::custom(format!(
+                        "unknown tuning preset {value}; this version knows standard"
+                    )))
+                }
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Tuning, A::Error> {
+                let mut open_midi = [0_u8; 6];
+                let mut seen = [false; 6];
+                while let Some(key) = map.next_key::<String>()? {
+                    let string = key
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=6).contains(n))
+                        .ok_or_else(|| {
+                            de::Error::custom(format!("{key:?} is not a string number 1 to 6"))
+                        })?;
+                    if seen[string - 1] {
+                        return Err(de::Error::custom(format!(
+                            "string {string} appears twice in the tuning"
+                        )));
+                    }
+                    let pitch: String = map.next_value()?;
+                    let midi = parse_pitch_name(&pitch).ok_or_else(|| {
+                        de::Error::custom(format!("{pitch:?} is not a pitch name such as E4"))
+                    })?;
+                    seen[string - 1] = true;
+                    open_midi[string - 1] = midi;
+                }
+                if !seen.iter().all(|&present| present) {
+                    return Err(de::Error::custom("a tuning needs strings 1 to 6"));
+                }
+                Ok(Tuning { open_midi })
+            }
+        }
+
+        deserializer.deserialize_any(TuningVisitor)
     }
 }
 
@@ -90,5 +204,50 @@ mod tests {
         assert_eq!(high.sounding_midi(note(1, Fret::Number(1))), None);
         assert_eq!(high.sounding_midi(note(1, Fret::Number(255))), None);
         assert_eq!(ZERO_TUNING.sounding_midi(note(1, Fret::Number(128))), None);
+    }
+
+    #[test]
+    fn pitch_names_cover_midi_with_sharps() {
+        assert_eq!(pitch_name(64), "E4");
+        assert_eq!(pitch_name(40), "E2");
+        assert_eq!(pitch_name(38), "D2");
+        assert_eq!(pitch_name(61), "C#4");
+        assert_eq!(pitch_name(0), "C-1");
+        assert_eq!(pitch_name(127), "G9");
+        assert_eq!(parse_pitch_name("Db4"), Some(61));
+        assert_eq!(parse_pitch_name("B#9"), None);
+        assert_eq!(parse_pitch_name("H2"), None);
+        for midi in 0..=127 {
+            assert_eq!(parse_pitch_name(&pitch_name(midi)), Some(midi));
+        }
+    }
+
+    #[test]
+    fn tunings_serialize_standard_and_named_pitches() {
+        assert_eq!(serde_json::to_value(Tuning::STANDARD).unwrap(), "standard");
+        assert_eq!(
+            serde_json::from_value::<Tuning>(serde_json::json!("standard")).unwrap(),
+            Tuning::STANDARD
+        );
+        let drop_d = Tuning {
+            open_midi: [64, 59, 55, 50, 45, 38],
+        };
+        let value = serde_json::to_value(drop_d).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "1": "E4", "2": "B3", "3": "G3", "4": "D3", "5": "A2", "6": "D2"
+            })
+        );
+        assert_eq!(serde_json::from_value::<Tuning>(value).unwrap(), drop_d);
+        let error = serde_json::from_value::<Tuning>(serde_json::json!("drop_d")).unwrap_err();
+        assert!(error.to_string().contains("unknown tuning preset drop_d"));
+        assert!(serde_json::from_value::<Tuning>(serde_json::json!({"1": "E4"})).is_err());
+        assert!(
+            serde_json::from_value::<Tuning>(serde_json::json!({
+                "1":"E4","2":"B3","3":"G3","4":"D3","5":"A2","6":"D2","7":"E2"
+            }))
+            .is_err()
+        );
     }
 }

@@ -1,9 +1,13 @@
 //! The open song with revisions and undo/redo history.
 
+mod agent_history;
+
+pub use agent_history::{AgentHistoryError, HistoryOutcome};
+
 use crate::history::{Patch, Step};
 use crate::{
     Author, BeatPosition, Command, CommandError, FillWarning, Replaced, Revision, Song, StepInfo,
-    Touched, diff_touched, execute, fill_warnings,
+    StepKind, Touched, diff_touched, execute, fill_warnings,
 };
 
 /// The open song, its revision and its history. Pure: no clock, no I/O.
@@ -13,6 +17,33 @@ pub struct Document {
     revision: Revision,
     steps: Vec<Step>,
     applied: usize,
+    /// One entry per revision bump, oldest first, at most HISTORY_LIMIT: (new revision, touched).
+    changes: Vec<(Revision, Touched)>,
+}
+
+/// A working copy of the song at one revision, with what its commands did so far.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    base: Revision,
+    song: Song,
+    created: Vec<BeatPosition>,
+    replaced: Vec<Replaced>,
+}
+
+impl Plan {
+    /// The working song: later steps and batch reads see earlier steps.
+    pub fn song(&self) -> &Song {
+        &self.song
+    }
+
+    /// Run one command on the working copy. Consumes the plan: on error the copy may be
+    /// partly changed, so the caller has nothing left to commit.
+    pub fn run(mut self, command: &Command) -> Result<Plan, CommandError> {
+        let applied = execute(&mut self.song, command)?;
+        self.created.extend(applied.created);
+        self.replaced.extend(applied.replaced);
+        Ok(self)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -55,6 +86,7 @@ impl Document {
             revision: 0,
             steps: Vec::new(),
             applied: 0,
+            changes: Vec::new(),
         }
     }
 
@@ -68,15 +100,24 @@ impl Document {
 
     /// Oldest first, including undone steps.
     pub fn history(&self) -> Vec<StepInfo> {
+        let applied = &self.steps[..self.applied];
         self.steps
             .iter()
             .enumerate()
-            .map(|(index, step)| StepInfo {
-                revision: step.revision,
-                author: step.author,
-                label: step.label.clone(),
-                touched: step.touched.clone(),
-                applied: index < self.applied,
+            .map(|(index, step)| {
+                let is_applied = index < self.applied;
+                StepInfo {
+                    revision: step.revision,
+                    author: step.author,
+                    label: step.label.clone(),
+                    touched: step.touched.clone(),
+                    applied: is_applied,
+                    kind: step.kind,
+                    undone: is_applied
+                        && step.author == Author::Agent
+                        && matches!(step.kind, StepKind::Edit)
+                        && undone_in(applied, step.revision),
+                }
             })
             .collect()
     }
@@ -96,9 +137,8 @@ impl Document {
         label: &str,
         command: &Command,
     ) -> Result<Outcome, CommandError> {
-        let mut working = self.song.clone();
-        let applied = execute(&mut working, command)?;
-        Ok(self.commit(author, label, working, applied.created, applied.replaced))
+        let plan = self.plan().run(command)?;
+        Ok(self.commit_plan(author, label, plan))
     }
 
     /// Commands in order on one working copy (each sees the earlier ones), committed as one
@@ -109,15 +149,10 @@ impl Document {
         label: &str,
         commands: &[Command],
     ) -> Result<Outcome, StepError> {
-        let mut working = self.song.clone();
-        let mut created = Vec::new();
-        let mut replaced = Vec::new();
+        let mut plan = self.plan();
         for (index, command) in commands.iter().enumerate() {
-            match execute(&mut working, command) {
-                Ok(applied) => {
-                    created.extend(applied.created);
-                    replaced.extend(applied.replaced);
-                }
+            match plan.run(command) {
+                Ok(next) => plan = next,
                 Err(error) => {
                     return Err(StepError {
                         index,
@@ -127,7 +162,7 @@ impl Document {
                 }
             }
         }
-        Ok(self.commit(author, label, working, created, replaced))
+        Ok(self.commit_plan(author, label, plan))
     }
 
     /// Like `apply`, but when the newest step is applied and by `author`, fold the change into
@@ -160,11 +195,13 @@ impl Document {
         let step = self.steps.last().expect("foldable step exists");
         let before_patch = step.before.clone();
         let old_touched = step.touched.clone();
+        let old_kind = step.kind;
         let mut base = self.song.clone();
         before_patch.apply(&mut base);
         if working == base {
             self.song = working;
             self.revision += 1;
+            self.record_change(&old_touched);
             self.steps.pop();
             self.applied -= 1;
             let revision = self.revision;
@@ -181,6 +218,7 @@ impl Document {
         let touched = diff_touched(&base, &working);
         let (before, after) = patches_for(&base, &working, &touched);
         self.revision += 1;
+        self.record_change(&touched);
         let revision = self.revision;
         let replacement = Step {
             revision,
@@ -189,6 +227,7 @@ impl Document {
             touched: touched.clone(),
             before,
             after,
+            kind: old_kind,
         };
         if let Some(slot) = self.steps.last_mut() {
             *slot = replacement;
@@ -217,6 +256,7 @@ impl Document {
         before.apply(&mut self.song);
         self.applied = index;
         self.revision += 1;
+        self.record_change(&touched);
         let revision = self.revision;
         let warnings = fill_warnings(&self.song, &touched);
         Ok(Outcome {
@@ -241,6 +281,7 @@ impl Document {
         after.apply(&mut self.song);
         self.applied = index + 1;
         self.revision += 1;
+        self.record_change(&touched);
         let revision = self.revision;
         let warnings = fill_warnings(&self.song, &touched);
         Ok(Outcome {
@@ -253,6 +294,90 @@ impl Document {
         })
     }
 
+    /// Bars changed after `revision` up to now. `Bars(vec![])` when `revision` is current;
+    /// `AllBars` when `revision` is ahead of the document or older than the log.
+    pub fn changed_since(&self, revision: Revision) -> Touched {
+        if revision == self.revision {
+            return Touched::Bars(Vec::new());
+        }
+        if revision > self.revision {
+            return Touched::AllBars;
+        }
+        let Some((first, _)) = self.changes.first() else {
+            return Touched::AllBars;
+        };
+        if *first > revision.saturating_add(1) {
+            return Touched::AllBars;
+        }
+        self.changes
+            .iter()
+            .filter(|(logged, _)| *logged > revision)
+            .fold(Touched::Bars(Vec::new()), |acc, (_, touched)| {
+                acc.union(touched)
+            })
+    }
+
+    /// A working copy at the current revision.
+    pub fn plan(&self) -> Plan {
+        Plan {
+            base: self.revision,
+            song: self.song.clone(),
+            created: Vec::new(),
+            replaced: Vec::new(),
+        }
+    }
+
+    /// What `commit_plan` would return, without changing anything: `revision` is the current
+    /// one, `changed` tells whether the song differs, warnings are fill warnings of the touched
+    /// bars on the working song. Used for `dry_run` and `require_complete`.
+    pub fn preview(&self, plan: &Plan) -> Outcome {
+        if plan.song == self.song {
+            return Outcome {
+                revision: self.revision,
+                changed: false,
+                touched: Touched::Bars(Vec::new()),
+                created: plan.created.clone(),
+                replaced: plan.replaced.clone(),
+                warnings: Vec::new(),
+            };
+        }
+        let touched = diff_touched(&self.song, &plan.song);
+        let warnings = fill_warnings(&plan.song, &touched);
+        Outcome {
+            revision: self.revision,
+            changed: true,
+            touched,
+            created: plan.created.clone(),
+            replaced: plan.replaced.clone(),
+            warnings,
+        }
+    }
+
+    /// Commit the plan as one step of kind `Edit` (no step and no bump when unchanged).
+    /// Panics when `plan` was made at another revision.
+    pub fn commit_plan(&mut self, author: Author, label: &str, plan: Plan) -> Outcome {
+        assert!(
+            plan.base == self.revision,
+            "plan was made at another revision"
+        );
+        self.commit(
+            author,
+            label,
+            plan.song,
+            plan.created,
+            plan.replaced,
+            StepKind::Edit,
+        )
+    }
+
+    fn record_change(&mut self, touched: &Touched) {
+        self.changes.push((self.revision, touched.clone()));
+        if self.changes.len() > Self::HISTORY_LIMIT {
+            let excess = self.changes.len() - Self::HISTORY_LIMIT;
+            self.changes.drain(..excess);
+        }
+    }
+
     fn commit(
         &mut self,
         author: Author,
@@ -260,6 +385,7 @@ impl Document {
         working: Song,
         created: Vec<BeatPosition>,
         replaced: Vec<Replaced>,
+        kind: StepKind,
     ) -> Outcome {
         if working == self.song {
             return Outcome {
@@ -275,6 +401,7 @@ impl Document {
         let (before, after) = patches_for(&self.song, &working, &touched);
         self.revision += 1;
         let revision = self.revision;
+        self.record_change(&touched);
         let step = Step {
             revision,
             author,
@@ -282,6 +409,7 @@ impl Document {
             touched: touched.clone(),
             before,
             after,
+            kind,
         };
         self.steps.truncate(self.applied);
         self.steps.push(step);
@@ -302,6 +430,18 @@ impl Document {
             warnings,
         }
     }
+}
+
+fn undone_in(applied: &[Step], revision: Revision) -> bool {
+    applied
+        .iter()
+        .rev()
+        .find_map(|step| match step.kind {
+            StepKind::Undo { of } if of == revision => Some(true),
+            StepKind::Redo { of } if of == revision => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 fn patches_for(before: &Song, after: &Song, touched: &Touched) -> (Patch, Patch) {
@@ -339,7 +479,7 @@ mod tests {
     use super::*;
     use crate::{
         BarRef, ClearRange, Command, Fraction, Fret, Note, NoteInput, NotePosition, NoteValue,
-        SetNote, SetTie, StepError, Touched, WriteBeat, new_document_song, sample_song,
+        SetNote, SetTie, StepError, StepKind, Touched, WriteBeat, new_document_song, sample_song,
     };
 
     fn at(bar: u32, pos: Fraction) -> BeatPosition {
@@ -398,6 +538,8 @@ mod tests {
                 label: "Set fret 12".into(),
                 touched: Touched::Bars(vec![BarRef { track: 0, bar: 0 }]),
                 applied: true,
+                kind: StepKind::Edit,
+                undone: false,
             }
         );
         assert!(doc.can_undo());
@@ -498,6 +640,218 @@ mod tests {
         );
         assert_eq!(doc.history().len(), 1);
         assert_eq!(doc.history()[0].label, "Batch");
+    }
+
+    #[test]
+    fn agent_undo_redo_conflicts_and_changed_since() {
+        let mut doc = Document::new(new_document_song());
+        let wb = |bar: u32, fret: u8| write_beat(bar, Fraction::ZERO, fret);
+
+        assert_eq!(
+            doc.apply(Author::Agent, "a1", &wb(1, 1)).unwrap().revision,
+            1
+        );
+        assert_eq!(
+            doc.apply(Author::User, "u1", &wb(2, 2)).unwrap().revision,
+            2
+        );
+
+        let result = doc.agent_undo(None).unwrap();
+        assert_eq!(result.target, 1);
+        assert_eq!(result.label, "Undo a1");
+        assert_eq!(result.outcome.revision, 3);
+        assert_eq!(
+            doc.song().tracks[0].bars[0],
+            new_document_song().tracks[0].bars[0]
+        );
+        let bar_two = &doc.song().tracks[0].bars[1];
+        assert_eq!(
+            bar_two.voices[0].beats[0]
+                .content
+                .notes()
+                .next()
+                .unwrap()
+                .fret,
+            crate::Fret::Number(2)
+        );
+        assert_eq!(doc.history()[2].kind, StepKind::Undo { of: 1 });
+        assert_eq!(doc.history()[2].author, Author::Agent);
+        assert!(doc.history()[0].undone);
+
+        assert_eq!(
+            doc.agent_undo(None).unwrap_err(),
+            AgentHistoryError::NothingToUndo
+        );
+        let user_step = doc.agent_undo(Some(2)).unwrap_err();
+        assert_eq!(
+            user_step,
+            AgentHistoryError::UserStep {
+                revision: 2,
+                redo: false
+            }
+        );
+        assert_eq!(user_step.code(), "nothing_to_undo");
+        assert_eq!(
+            doc.agent_undo(Some(3)).unwrap_err(),
+            AgentHistoryError::NotAnEdit {
+                revision: 3,
+                redo: false
+            }
+        );
+        assert_eq!(
+            doc.agent_undo(Some(1)).unwrap_err(),
+            AgentHistoryError::AlreadyUndone { revision: 1 }
+        );
+        assert_eq!(
+            doc.agent_undo(Some(9)).unwrap_err(),
+            AgentHistoryError::UnknownStep {
+                revision: 9,
+                redo: false
+            }
+        );
+        assert_eq!(doc.revision(), 3);
+
+        let redo = doc.agent_redo(None).unwrap();
+        assert_eq!(redo.target, 1);
+        assert_eq!(redo.label, "Redo a1");
+        assert_eq!(redo.outcome.revision, 4);
+        assert_eq!(
+            doc.song().tracks[0].bars[0].voices[0].beats[0]
+                .content
+                .notes()
+                .next()
+                .unwrap()
+                .fret,
+            crate::Fret::Number(1)
+        );
+        assert!(!doc.history()[0].undone);
+        let not_undone = doc.agent_redo(Some(1)).unwrap_err();
+        assert_eq!(not_undone, AgentHistoryError::NotUndone { revision: 1 });
+        assert_eq!(not_undone.code(), "nothing_to_redo");
+
+        let set_note = Command::SetNote(SetNote {
+            at: note_pos(1, Fraction::ZERO, 1),
+            fret: 5,
+        });
+        assert_eq!(
+            doc.apply(Author::User, "u2", &set_note).unwrap().revision,
+            5
+        );
+        let song_before = doc.song().clone();
+        let conflict = doc.agent_undo(Some(1)).unwrap_err();
+        assert_eq!(
+            conflict,
+            AgentHistoryError::Conflict {
+                target: 1,
+                later: StepInfo {
+                    revision: 5,
+                    author: Author::User,
+                    label: "u2".into(),
+                    touched: Touched::Bars(vec![BarRef { track: 0, bar: 0 }]),
+                    applied: true,
+                    kind: StepKind::Edit,
+                    undone: false,
+                },
+            }
+        );
+        assert_eq!(conflict.code(), "conflict");
+        assert_eq!(
+            conflict.to_string(),
+            "Revision 5 (user: u2) changed the same bars after revision 1. Nothing changed."
+        );
+        assert_eq!(doc.song(), &song_before);
+        assert_eq!(doc.revision(), 5);
+
+        assert_eq!(doc.undo().unwrap().revision, 6);
+        let undo = doc.agent_undo(Some(1)).unwrap();
+        assert_eq!(undo.target, 1);
+        assert_eq!(undo.label, "Undo a1");
+        assert_eq!(undo.outcome.revision, 7);
+        assert_eq!(
+            doc.history()
+                .iter()
+                .map(|step| step.revision)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 7]
+        );
+        assert!(doc.history()[0].undone);
+
+        assert_eq!(doc.changed_since(7), Touched::Bars(vec![]));
+        assert_eq!(
+            doc.changed_since(5),
+            Touched::Bars(vec![BarRef { track: 0, bar: 0 }])
+        );
+        assert_eq!(
+            doc.changed_since(1),
+            Touched::Bars(vec![
+                BarRef { track: 0, bar: 0 },
+                BarRef { track: 0, bar: 1 }
+            ])
+        );
+        assert_eq!(doc.changed_since(99), Touched::AllBars);
+    }
+
+    #[test]
+    fn preview_and_commit_plan_work_without_changing_the_document() {
+        let original = new_document_song();
+        let mut doc = Document::new(original.clone());
+        let plan = doc.plan().run(&write_beat(1, Fraction::ZERO, 3)).unwrap();
+        let expected = Outcome {
+            revision: 0,
+            changed: true,
+            touched: Touched::Bars(vec![BarRef { track: 0, bar: 0 }]),
+            created: vec![at(1, Fraction::ZERO)],
+            replaced: vec![],
+            warnings: vec![FillWarning {
+                track: 1,
+                bar: 1,
+                voice: 1,
+                delta: Fraction::new(-3, 4),
+            }],
+        };
+        assert_eq!(doc.preview(&plan), expected);
+        assert_eq!(doc.song(), &original);
+        assert_eq!(doc.revision(), 0);
+        assert!(doc.history().is_empty());
+
+        let committed = Outcome {
+            revision: 1,
+            ..expected
+        };
+        assert_eq!(
+            doc.commit_plan(Author::Agent, "write_beat", plan),
+            committed
+        );
+        assert_eq!(doc.revision(), 1);
+        assert_eq!(doc.history().len(), 1);
+        assert_eq!(doc.history()[0].kind, StepKind::Edit);
+
+        let mut empty = Document::new(new_document_song());
+        let plan = empty
+            .plan()
+            .run(&Command::ClearRange(ClearRange {
+                track: 1,
+                voice: 1,
+                first_bar: 1,
+                last_bar: 1,
+            }))
+            .unwrap();
+        let preview = empty.preview(&plan);
+        assert!(!preview.changed);
+        assert_eq!(preview.revision, 0);
+        assert_eq!(preview.touched, Touched::Bars(vec![]));
+        assert!(preview.warnings.is_empty());
+        let outcome = empty.commit_plan(Author::Agent, "clear", plan);
+        assert!(!outcome.changed);
+        assert_eq!(outcome.revision, 0);
+        assert!(empty.history().is_empty());
+        assert_eq!(empty.revision(), 0);
+
+        let error = empty
+            .plan()
+            .run(&write_beat(9, Fraction::ZERO, 0))
+            .unwrap_err();
+        assert_eq!(error, CommandError::NoBar { bar: 9, bars: 4 });
     }
 
     #[test]

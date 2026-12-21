@@ -162,6 +162,14 @@ impl EditorSession {
         session
     }
 
+    /// Run `f` on the document (agent calls), end any digit run, keep the cursor valid.
+    pub fn edit_document<T>(&mut self, f: impl FnOnce(&mut Document) -> T) -> T {
+        self.digit = None;
+        let result = f(&mut self.document);
+        self.normalize_cursor();
+        result
+    }
+
     pub fn document(&self) -> &Document {
         &self.document
     }
