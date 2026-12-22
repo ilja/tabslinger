@@ -1,0 +1,114 @@
+/// From points to beats and back.
+namespace engrave
+
+fn column_x(system: SystemLayout, bar: u64, beat: u64) -> f64 {
+    for column in system.columns { if column.bar == bar && column.beat == beat { return column.x } }
+    std.f64.NAN
+}
+
+/// "bar beat string" of what `x`, `y` stands on, with "-" for no string.
+fn hit(system: SystemLayout, x: f64, y: f64) -> str {
+    let .Some(found) = hit_test_system(system, Point { x, y }, 0) else { return "none" }
+    "${found.bar} ${found.beat} ${if found.string is .Some(string) { "${string}" } else { "-" }}"
+}
+
+test "y picks the nearest string, and none on the notation" {
+    let system = laid_out(plain_sample()).systems[0].clone()
+    let x = column_x(system, 0, 1)
+    for string in 1..=6u8 { assert hit(system, x, string_y(string)) == "0 1 ${string}" }
+    let midway = TOP + 0.5 * TAB_STEP
+    assert hit(system, x, midway - 0.01) == "0 1 1" && hit(system, x, midway + 0.01) == "0 1 2"
+    let split = tab_split(system.frame)
+    assert hit(system, x, split - 0.01) == "0 1 -" && hit(system, x, split) == "0 1 1"
+    assert hit(system, x, BODY - 0.01) == "0 1 6" && hit(system, x, BODY) == "none" && hit(system, x, -0.01) == "none"
+}
+
+test "x picks the nearest column of the bar under it" {
+    let layout = laid_out(plain_sample())
+    let system = layout.systems[0].clone()
+    let spans = bar_spans(system)
+    assert [span.bar for span in spans] == [0, 1, 2, 3] && close(spans[0].left, layout.options.margin)
+    for i in 1..4u64 { assert spans[i].left == spans[i - 1].right && spans[i].left < spans[i].right }
+    // The clef and time signature belong to the first beat.
+    assert hit(system, spans[0].left + 1.0, TOP) == "0 0 1" && hit(system, spans[0].left - 0.1, TOP) == "none"
+    assert hit(system, spans[0].right - 0.1, TOP) == "0 7 1" && hit(system, spans[0].right, TOP) == "1 0 1"
+    // The short bar ends in its append column.
+    assert hit(system, column_x(system, 3, 4), TOP) == "3 4 1"
+    assert hit(system, spans[3].right, TOP) == "none" && hit(system, std.f64.NAN, TOP) == "none"
+}
+
+test "a point outside the staves clamps to their edge" {
+    let system = laid_out(plain_sample()).systems[0].clone()
+    let low = clamp_to_system(system, Point { x: -5.0, y: 90.0 })
+    let high = clamp_to_system(system, Point { x: 900.0, y: -3.0 })
+    assert hit(system, low.x, low.y) == "0 0 6" && hit(system, high.x, high.y) == "3 4 -"
+}
+
+test "the playhead moves from column to column and ends on the barline" {
+    let system = laid_out(plain_sample()).systems[0].clone()
+    let xs = [column.x for column in system.columns if column.bar == 0]
+    // Bar 1 of the sample is eight eighths.
+    let expected: [(f64, f64); 4] = [(0.0, xs[0]), (0.25, xs[2]), (0.3125, (xs[2] + xs[3]) / 2.0), (1.0, bar_spans(system)[0].right)]
+    for case in expected { assert close(playhead_x(system, 0, case.0, 1.0, { column => .Some(column.beat.to_f64() / 8.0) }) ?? 0.0, case.1) }
+    assert playhead_x(system, 9, 0.0, 1.0, { column => .Some(column.beat.to_f64() / 8.0) }).is_none()
+    // Without a beat that starts, it runs from barline to barline.
+    let middle = playhead_x(system, 0, 0.5, 1.0, { _ => .None }) ?? 0.0
+    assert close(middle, (bar_spans(system)[0].left + bar_spans(system)[0].right) / 2.0)
+}
+
+fn beat_place(bar: u64, beat: u64) -> core.BeatPlace { core.BeatPlace { bar, beat } }
+
+test "selected beats of one system share one box" {
+    let layout = laid_out(plain_sample())
+    let system = layout.systems[0].clone()
+    let one = column_bounds(column_x(system, 0, 2), system.frame)
+    let bounds = selection_bounds(system, 0, beat_place(0, 2), beat_place(1, 1)) ?? NO_BOX
+    assert bounds.at == one.at && bounds.height == one.height
+    assert close(bounds.right(), column_bounds(column_x(system, 1, 1), system.frame).right())
+    assert selection_bounds(system, 0, beat_place(0, 2), beat_place(0, 2)) == .Some(one)
+    assert selection_bounds(system, 0, beat_place(4, 0), beat_place(5, 0)).is_none()
+    // A range that runs on covers the later system from its first column.
+    let rest = selection_bounds(layout.systems[1], 0, beat_place(3, 0), beat_place(4, 1)) ?? NO_BOX
+    assert rest.at == column_bounds(column_x(layout.systems[1], 4, 0), layout.systems[1].frame).at
+}
+
+fn cursor_at(bar: u64, beat: u64, string: Option<u8>) -> core.Address { core.Address { track: 0, bar, voice: 0, beat, string } }
+
+const NOWHERE: CursorGeometry = CursorGeometry {
+    system: 99, column: NO_BOX, fret_box: NO_BOX, fret: .None, fret_baseline: Point { x: 0.0, y: 0.0 }
+}
+
+test "the cursor boxes its number and its column" {
+    let layout = laid_out(plain_sample())
+    let cursor = layout.locate_cursor(cursor_at(5, 1, .Some(2))) ?? NOWHERE.clone()
+    assert cursor.system == 1 && cursor.fret == .Some("10")
+    assert close(cursor.column.at.x, 52.725) && close(cursor.column.at.y, 3.0) && close(cursor.column.height, 22.125)
+    assert close(cursor.fret_box.at.x, 52.8625) && close(cursor.fret_box.at.y, 17.4375)
+    assert close(cursor.fret_box.width, 3.475) && cursor.fret_box.height == 2.375 && cursor.column.width == 3.75
+    assert close(cursor.fret_baseline.x, 54.6) && close(cursor.fret_baseline.y, 19.2)
+    let empty = layout.locate_cursor(cursor_at(5, 1, .Some(6))) ?? NOWHERE.clone()
+    assert empty.fret.is_none() && close(empty.fret_box.width, 2.575) && close(empty.fret_box.at.x, 54.6 - 2.575 / 2.0)
+    let append = layout.locate_cursor(cursor_at(3, 4, .Some(1))) ?? NOWHERE.clone()
+    assert near(append.column.at.x + 1.875, 134.230) && append.fret.is_none()
+}
+
+test "a cursor without a column is nowhere" {
+    let layout = laid_out(plain_sample())
+    // Bar 2 is full, so its fifth beat is no column; a bar, string, track or voice may be missing too.
+    for address in [
+        cursor_at(1, 4, .Some(1)), cursor_at(8, 0, .Some(1)), cursor_at(5, 1, .None),
+        core.Address { track: 1, ..cursor_at(5, 1, .Some(2)) }, core.Address { voice: 1, ..cursor_at(5, 1, .Some(2)) },
+    ] { assert layout.locate_cursor(address).is_none() }
+    let systems = [layout.system_of_bar(bar) ?? 9 for bar in [0u64, 3, 4, 5, 8, std.u64.MAX]]
+    assert systems == [0, 0, 1, 1, 9, 9]
+}
+
+test "a click finds the string on a system whose tab moved down" {
+    let layout = high_note_layout()
+    let system = layout.systems[0].clone()
+    let x = column_x(system, 0, 0)
+    let line = system.frame.tab_top + 2.0 * TAB_STEP
+    assert system.frame.tab_top > TOP && hit(system, x, line) == "0 0 3" && hit(system, x, system.frame.body - 0.01) == "0 0 6"
+    let cursor = layout.locate_cursor(cursor_at(0, 0, .Some(3))) ?? NOWHERE.clone()
+    assert close(cursor.fret_box.at.y + cursor.fret_box.height / 2.0, line) && cursor.column.bottom() > system.frame.tab_bottom()
+}

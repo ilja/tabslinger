@@ -1,0 +1,70 @@
+/// The page header and the room its texts share.
+namespace engrave
+
+fn tuning(id: str) -> core.Tuning { core.tuning_preset(id) ?? core.Tuning { open_midi: [65, 60, 56, 51, 46, 41] } }
+
+test "a tuning shows its preset name and strings, and a capo only when set" {
+    assert tuning_label(tuning("standard")) == "Standard — E A D G B E"
+    assert tuning_label(tuning("drop_d")) == "Drop D — D A D G B E"
+    assert tuning_label(tuning("")) == "Custom — F A♯ D♯ G♯ C F"
+    let track = core.sample_song().tracks[0].clone()
+    assert tuning_value(track) == "Standard — E A D G B E"
+    track.capo = 2
+    assert tuning_value(track) == "Standard — E A D G B E · Capo 2"
+}
+
+/// Columns for these widths of title, track name and tuning; each text ends left of the next one.
+fn columns_for(title: f64, track: f64, tuning: f64) -> [HeaderColumn; 5] needs { std.test.Asserts } {
+    let columns = header_columns(1140.0, [title, track, 50.0, 90.0, tuning])
+    for i in 1..5u64 { assert columns[i - 1].x + columns[i - 1].width < columns[i].x }
+    columns
+}
+
+test "the columns make room for long names" {
+    assert [column.x for column in columns_for(200.0, 80.0, 160.0)] == [32.0, 430.0, 638.0, 768.0, 898.0]
+    // A long title takes the room a short track name leaves.
+    let long = columns_for(480.0, 60.0, 160.0)
+    assert long[0].width >= 480.0 && long[1].width >= 60.0
+    // Names that cannot both fit share it, and the right columns give up their spare room.
+    let both = columns_for(900.0, 400.0, 160.0)
+    assert both[0].width > both[1].width && both[1].width > 100.0
+    assert both[2].width == 50.0 && both[3].width == 90.0 && both[4].width == 160.0
+    // A long tuning moves the columns before it left.
+    let tuned = columns_for(200.0, 80.0, 300.0)[4]
+    assert tuned.width >= 300.0 && tuned.x + tuned.width <= 1140.0 - 32.0
+}
+
+test "the values under the title and labels come from the song" {
+    let song = core.sample_song()
+    song.bars[1].tempo_bpm = 140
+    assert tempo_value(song) == "= 96" && key_value(song) == "E minor · 4/4"
+    song.bars[0].key = core.Key.new(-5, .Major) ?? core.C_MAJOR
+    assert key_value(song) == "D♭ major · 4/4"
+    song.bars.clear()
+    assert tempo_value(song).is_empty() && key_value(song).is_empty()
+    song.subtitle = ""
+    song.artist = "The Lively Ones"
+    assert under_title(song) == "The Lively Ones"
+    song.subtitle = "Surf classic"
+    assert under_title(song) == "Surf classic · The Lively Ones"
+    song.artist = ""
+    assert under_title(song) == "Surf classic"
+}
+
+fn has_title(items: [HeaderItem]) -> bool {
+    for item in items { if item is .Text { role, .. } { if role == .Title { return true } } }
+    false
+}
+
+test "an untitled song has no title and a song without tracks only the line" {
+    let song = core.sample_song()
+    let full = header_items(song, 0, 142.5) { _, text => core.char_count(text).to_f64() }
+    // Two names, the line, four dividers, and the tempo's note among four labels and values.
+    assert has_title(full) && full.len() == 2 + 1 + 4 + 9
+    song.title = ""
+    song.subtitle = ""
+    assert !has_title(header_items(song, 0, 142.5) { _, text => core.char_count(text).to_f64() })
+    song.tracks.clear()
+    let bare = header_items(song, 0, 142.5) { _, text => core.char_count(text).to_f64() }
+    assert bare == [HeaderItem.Rule { bounds: Bounds { at: Point { x: 4.0, y: 8.625 }, width: 134.5, height: 0.125 }, divider: false }]
+}
