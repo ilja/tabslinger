@@ -31,7 +31,8 @@ fn in_words(keys: &str) -> String {
         .filter(|(of, _)| signs.contains(*of))
         .map(|(_, word)| word)
         .collect();
-    format!("{held}{}", rest.replace('⌫', "Backspace"))
+    let key = rest.replace('⌫', "Backspace").replace('↩', "Enter");
+    format!("{held}{key}")
 }
 
 #[cfg(test)]
@@ -46,6 +47,7 @@ mod tests {
             ("⇧ ← →", "Shift+← →"),
             ("⇧A S D G H", "Shift+A S D G H"),
             ("⌫", "Backspace"),
+            ("⇧⌘↩", "Ctrl+Shift+Enter"),
             ("⌘+", "Ctrl++"),
             ("B", "B"),
         ] {
