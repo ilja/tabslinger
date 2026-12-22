@@ -1,0 +1,166 @@
+/// Random songs full of techniques, drawn from a tape: what a test finds with one shrinks.
+namespace engrave
+
+/// Each mark is on about one note or beat in six, so that they combine a few.
+fn rare(mut t: std.Tape) -> bool { t.pick(100) < 16 }
+
+fn one_of<T: std.Copy>(mut t: std.Tape, values: [T]) -> T requires values.len > 0 { values[t.pick(values.len)] }
+
+fn rarely<T: std.Copy>(mut t: std.Tape, values: [T]) -> Option<T> requires values.len > 0 {
+    if rare(mut t) { .Some(one_of(mut t, values)) } else { .None }
+}
+
+const STRUMS: [core.Strum; 2] = [.Down, .Up]
+/// A high fret for trills and touched harmonics.
+const HIGH_FRET: u8 = 19
+
+fn random_note_marks(mut t: std.Tape) -> core.NoteMarks {
+    let high = core.FretNumber.new(HIGH_FRET)
+    let marks = core.NoteMarks {
+        palm_mute: rare(mut t), let_ring: rare(mut t), ghost: rare(mut t), staccato: rare(mut t)
+    }
+    marks.slide_out = rarely<core.SlideOut>(mut t, [.Shift, .Legato, .Down, .Up])
+    marks.legato = rare(mut t) && marks.slide_out.is_none()
+    marks.slide_in = rarely<core.SlideIn>(mut t, [.Below, .Above])
+    marks.vibrato = rarely<core.Vibrato>(mut t, [.Slight, .Wide])
+    marks.attack = rarely<core.Attack>(mut t, [.Tap, .Slap, .Pop])
+    marks.accent = rarely<core.Accent>(mut t, [.Normal, .Heavy])
+    marks.left_finger = rarely<core.LeftFinger>(mut t, [.Thumb, .Index, .Little])
+    marks.right_finger = rarely<core.RightFinger>(mut t, [.P, .A])
+    marks.bend = rarely<core.BendCurve>(mut t, [core.BendCurve.full(), core.BendCurve.bend_release(), core.BendCurve.pre_bend_release()])
+    if high is .Some(fret) { marks.trill = rarely<core.Trill>(mut t, [core.Trill { fret }]) }
+    let harmonics: Vec<core.Harmonic> = [.Natural, .Pinch, .Feedback]
+    if high is .Some(fret) { harmonics.push(.Tapped(fret)) }
+    if core.Touch.new(12) is .Some(touch) { harmonics.push(.Artificial(touch)) }
+    marks.harmonic = rarely<core.Harmonic>(mut t, harmonics)
+    marks
+}
+
+/// Up to three notes on different strings. A scraped string of the lower three is muted.
+fn random_notes(mut t: std.Tape) -> Vec<core.Note> {
+    let notes: Vec<core.Note> = []
+    for _ in 0..t.pick(4) {
+        let string = t.pick(6).to_u8() + 1
+        if notes.any({ note => note.string == string }) { continue }
+        let note = marked_note(string, t.pick(25).to_u8(), random_note_marks(mut t))
+        if string >= core.FIRST_WOUND_STRING && rare(mut t) {
+            note.fret = .Muted
+            note.marks = core.NoteMarks {
+                ghost: note.marks.ghost, let_ring: note.marks.let_ring, staccato: note.marks.staccato, accent: note.marks.accent
+                left_finger: note.marks.left_finger, right_finger: note.marks.right_finger, pick_scrape: .Some(one_of(mut t, STRUMS))
+            }
+        }
+        notes.push(note)
+    }
+    notes
+}
+
+fn random_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
+    let grace: Vec<core.GraceNote> = []
+    for _ in 0..t.pick(3) {
+        let .Some(string) = core.StringNumber.new(t.pick(6).to_u8() + 1) else { continue }
+        grace.push(core.GraceNote {
+            string
+            fret: .Number(t.pick(25).to_u8())
+            length: one_of<core.GraceLength>(mut t, [.Sixteenth, .SixtyFourth])
+            transition: one_of<Option<core.GraceTransition>>(mut t, [.None, .Some(.Legato), .Some(.Slide), .Some(.Bend)])
+        })
+    }
+    grace
+}
+
+fn random_barre(mut t: std.Tape) -> Option<core.Barre> {
+    if !rare(mut t) { return .None }
+    let half = t.bool()
+    let .Some(fret) = core.BarreFret.new(if half { HIGH_FRET } else { 3 }) else { return .None }
+    .Some(core.Barre { fret, half })
+}
+
+fn random_beat_marks(mut t: std.Tape) -> core.BeatMarks {
+    let marks = core.BeatMarks {
+        whammy: rarely<core.WhammyCurve>(mut t, [core.WhammyCurve.dip(), core.WhammyCurve.pre_dive_return()])
+        strum: rarely(mut t, STRUMS)
+        rasgueado: rarely<core.Rasgueado>(mut t, [.MiiTriplet, .Peami])
+        tremolo: rarely<core.Tremolo>(mut t, [.Eighth, .ThirtySecond])
+        grace: random_grace(mut t)
+        grace_on_beat: rare(mut t)
+        dynamic: rarely<core.Dynamic>(mut t, [.Ppp, .F, .Fff])
+        hairpin: rarely<core.Hairpin>(mut t, [.Crescendo, .Diminuendo])
+        fermata: rare(mut t)
+        sound: rarely<core.TrackSound>(mut t, [.Clean, .Distorted])
+        pick_stroke: rarely(mut t, STRUMS)
+        barre: random_barre(mut t)
+        octave: rarely<core.Ottava>(mut t, [.Up8, .Down8, .Up15, .Down15])
+        swell: rarely<core.Swell>(mut t, [.In, .Out, .Both])
+        swell_joined: t.bool()
+        wah: rarely<core.Wah>(mut t, [.Open, .Closed, .Off])
+    }
+    if rare(mut t) { marks.chord_name = core.MarkText.new(if t.bool() { "F#m7b5" } else { "C" }) }
+    if rare(mut t) { marks.text = core.MarkText.new(if t.bool() { "let the strings ring out here" } else { "rit." }) }
+    let rake = core.RakeStrings.new(t.pick(5).to_u8() + 1)
+    if rare(mut t) {
+        if rake is .Some(strings) { marks.rake = .Some(core.Rake { direction: one_of(mut t, STRUMS), strings }) }
+        marks.strum = .None
+        marks.rasgueado = .None
+        marks.grace = []
+    }
+    if marks.rake.is_some() || marks.rasgueado.is_some() { marks.pick_stroke = .None }
+    let other = marks.strum.is_some() || marks.rasgueado.is_some() || marks.rake.is_some() || marks.tremolo.is_some() || marks.pick_stroke.is_some()
+    if rare(mut t) && !other { marks.arpeggio = .Some(core.Arpeggio { direction: one_of(mut t, STRUMS) }) }
+    marks
+}
+
+const QUINTUPLET: core.Tuplet = core.Tuplet { n: 5, m: 3 }
+
+fn random_beat(mut t: std.Tape) -> core.Beat {
+    let beat = beat_with(one_of<u64>(mut t, [1, 2, 4, 8, 16]), random_notes(mut t))
+    beat.duration.tuplets = match t.pick(10) {
+        0 | 1 => core.Tuplets.one(core.TRIPLET)
+        2 => core.Tuplets.one(QUINTUPLET)
+        3 => core.Tuplets.new(TRIPLETS) ?? core.Tuplets {}
+        _ => core.Tuplets {}
+    }
+    beat.marks = random_beat_marks(mut t)
+    beat
+}
+
+/// Mostly one voice, sometimes up to four that share the bar.
+fn random_bar(mut t: std.Tape) -> core.Bar {
+    let voices = one_of<u64>(mut t, [1, 1, 1, 2, 2, 3])
+    if voices == 3 { voices += t.pick(2) }
+    let most: u64 = if voices == 1 { 7 } else if voices == 2 { 6 } else { 4 }
+    bar_of_voices([[random_beat(mut t) for _ in 0..t.pick(most)] for _ in 0..voices])
+}
+
+fn random_master(mut t: std.Tape) -> core.MasterBar {
+    let master = core.MasterBar {
+        tempo_bpm: 90 + t.pick(3).to_u16()
+        repeat_start: rare(mut t)
+        swing: one_of<core.Swing>(mut t, [.Straight, .Eighths, .Sixteenths])
+        start_sign: rarely<core.StartSign>(mut t, [.Segno, .Coda])
+        end_sign: rarely<core.EndSign>(mut t, [.ToCoda, .Fine, .DsAlCoda])
+    }
+    if rare(mut t) { master.repeat_end = core.PlayCount.new(if t.bool() { 5 } else { 2 }) }
+    match t.pick(6) {
+        0 => master.ending = endings([1, 2, 3])
+        1 => master.ending = endings([4])
+        _ => {}
+    }
+    match t.pick(6) {
+        0 => master.section = .Some("Verse")
+        1 => master.section = .Some("A rather long section name")
+        _ => {}
+    }
+    master
+}
+
+/// A song of one to `most` bars.
+fn random_song(mut t: std.Tape, most: u64) -> core.Song requires most > 0 {
+    let song = song_of([])
+    song.voices_enabled = true
+    for _ in 0..1 + t.pick(most) {
+        song.bars.push(random_master(mut t))
+        song.tracks[0].bars.push(random_bar(mut t))
+    }
+    song
+}

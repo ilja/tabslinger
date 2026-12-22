@@ -1,0 +1,69 @@
+/// Marks in their places, and the room a system makes for them.
+namespace engrave
+
+fn box_at(x: f64, y: f64, width: f64, height: f64) -> Bounds { Bounds { at: Point { x, y }, width, height } }
+
+fn waiting(class: MarkClass, left: f64, right: f64) -> Mark { Mark { class, left, right, height: 1.0, bar: 0, ink: .Nothing } }
+
+fn stacked_boxes(stacked: Stacked, class: MarkClass) -> Vec<Bounds> { [mark.bounds for mark in stacked.boxes if mark.class == class] }
+
+const PLAIN: SystemFrame = SystemFrame { staff_top: T, tab_top: TOP, body: BODY }
+
+test "a system without marks keeps the plain frame" { assert stack(Obstacles {}, []).frame == PLAIN }
+
+test "later classes stack outward from earlier ones that they meet" {
+    let stacked = stack(Obstacles {}, [waiting(.PalmMute, 10.0, 20.0), waiting(.Vibrato, 18.0, 22.0), waiting(.LetRing, 40.0, 44.0)])
+    let vibrato = stacked_boxes(stacked, .Vibrato)[0]
+    assert close(stacked_boxes(stacked, .PalmMute)[0].bottom(), vibrato.at.y - CLEARANCE)
+    // Out of the others' way, it stays next to the tab.
+    assert stacked_boxes(stacked, .LetRing)[0].bottom() == vibrato.bottom()
+}
+
+test "marks of one class share a line clear of the highest obstacle" {
+    let marks: Vec<Mark> = [waiting(.PalmMute, 9.0, 13.0), waiting(.PalmMute, 30.0, 33.0)]
+    let placed = stacked_boxes(stack(Obstacles { tab: [box_at(10.0, TOP - 3.0, 2.0, 3.0)] }, move marks), .PalmMute)
+    assert placed[0].at.y == placed[1].at.y && placed[0].bottom() == TOP - 3.0 - CLEARANCE
+}
+
+test "a tall stack between the staves pushes the tab down" {
+    let classes: [MarkClass; 6] = [.Attack, .Harmonic, .Bend, .Vibrato, .LetRing, .PalmMute]
+    let marks = [waiting(class, 10.0, 14.0) for class in classes]
+    marks.push(waiting(.Dynamic, 11.0, 13.0))
+    let frame = stack(Obstacles {}, move marks).frame
+    // Six marks of 1.0 with their clearances over the tab, one dynamic under the staff.
+    let over_tab = 0.5 + 6.0 + 5.0 * CLEARANCE
+    assert frame.staff_top == T && close(frame.tab_top - frame.staff_bottom(), over_tab + 1.5 + 0.5)
+    assert close(frame.body, BODY + frame.tab_shift())
+}
+
+test "high ink lifts the bar number line and the row makes room" {
+    let header: Vec<HeaderBox> = [HeaderBox { bar: 0, bounds: box_at(4.0, ROW_TOP, 6.0, 2.25) }]
+    let stacked = stack(Obstacles { header, staff: [box_at(8.0, 0.0, 1.0, 1.0)] }, [])
+    assert close(stacked.header_rise, 0.0 - HEADER_CLEARANCE - 2.125)
+    assert close(stacked_boxes(stacked, .BarLine)[0].at.y, ROW_TOP) && stacked.frame.staff_top > T
+}
+
+test "marks below the tab make the row taller" {
+    let stacked = stack(Obstacles {}, [waiting(.Finger, 10.0, 11.0)])
+    let finger = stacked_boxes(stacked, .Finger)[0]
+    assert stacked.frame.body >= finger.bottom() && finger.at.y > BOTTOM
+}
+
+/// A bar with a note so high that it reaches over the bar number line.
+fn high_note_layout() -> ScoreLayout { laid_out(song_of([bar_of([single(1, 1, 24)]), bar_of([single(1, 1, 5)])])) }
+
+test "a high note moves the staves down and the numbers clear of it" {
+    let layout = high_note_layout()
+    let system: view SystemLayout = layout.systems[0]
+    assert system.frame.staff_top > 5.75 && system.frame.tab_top - system.frame.staff_top == 11.5
+    assert system.height == system.frame.body && system.frame.body > 25.75
+    let ink: Vec<Bounds> = []
+    for item in system.items {
+        // The bar number line, and the lines behind everything.
+        let behind = item is .BarPill { .. } | .SectionBox { .. } || is_text(item, .BarNumber) || is_text(item, .Tempo)
+            || is_line(item, .Staff) || is_line(item, .String) || is_line(item, .Barline)
+        if !behind { push_ink(item, mut ink) }
+    }
+    assert ink.all({ bounds => bounds.at.y >= -0.125 - 1e-9 })
+    for mark in system.marks { assert !ink.any({ bounds => meet(mark.bounds, bounds) }) }
+}

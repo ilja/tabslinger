@@ -1,0 +1,33 @@
+/// How wide a piece of text is, for layout without font metrics. The estimates lean wide,
+/// so that marks keep clear of each other with any of the fallback faces.
+namespace engrave
+
+/// The width of `value` at `size`, in staff spaces.
+fn text_width(role: TextRole, value: str, size: f64) -> f64 {
+    let weight = match role {
+        .Fret | .Label | .BoldItalic | .Chord | .SectionLetter => 1.08
+        .BarNumber => 1.1
+        .SectionName | .Tempo | .Italic => 1.0
+    }
+    let sum: f64 = 0.0
+    for c in value.chars() { sum += char_advance(c) }
+    sum * size * weight
+}
+
+/// The advance of one character as a share of the size.
+fn char_advance(c: u32) -> f64 { if c < 128 { ASCII_ADVANCES[c.to_u64()] } else if c == 0x2014 { 0.72 } else { 0.54 } }
+
+const ASCII_ADVANCES: [f64; 128] = ascii_advances()
+
+fn ascii_advances() -> [f64; 128] {
+    let advances: [f64; 128] = [0.54; 128]
+    let capitals: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for i in 0..capitals.len() { advances[capitals.byte(i).to_u64()] = 0.72 }
+    let narrow: str = "ijl.,:;'|!"
+    for i in 0..narrow.len() { advances[narrow.byte(i).to_u64()] = 0.3 }
+    let slim: str = " frtI()"
+    for i in 0..slim.len() { advances[slim.byte(i).to_u64()] = 0.4 }
+    let wide: str = "mwMW"
+    for i in 0..wide.len() { advances[wide.byte(i).to_u64()] = 0.9 }
+    advances
+}

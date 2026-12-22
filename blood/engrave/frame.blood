@@ -1,0 +1,26 @@
+/// Where the two staves of one system sit in its row.
+namespace engrave
+
+/// The staves of one system, in staff spaces from the top of its row. Marks above, between
+/// and below the staves push them apart.
+@derive(Copy, Eq)
+pub struct SystemFrame {
+    /// Top line of the notation staff.
+    staff_top: f64
+    /// Top string line of the tab.
+    tab_top: f64
+    /// Height of the row without the gap below it.
+    body: f64
+}
+
+/// Bottom line of the notation staff.
+pub fn SystemFrame.staff_bottom(f: SystemFrame) -> f64 { f.staff_top + (STAFF_BOTTOM - T) }
+
+/// Bottom string line of the tab.
+pub fn SystemFrame.tab_bottom(f: SystemFrame) -> f64 { f.tab_top + (BOTTOM - TOP) }
+
+/// How far the notation staff sits below its plain place.
+fn SystemFrame.staff_shift(f: SystemFrame) -> f64 { f.staff_top - T }
+
+/// How far the tab sits below its plain place.
+fn SystemFrame.tab_shift(f: SystemFrame) -> f64 { f.tab_top - TOP }

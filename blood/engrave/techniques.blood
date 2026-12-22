@@ -1,0 +1,191 @@
+/// Drawing what the techniques of one system add to its staves.
+namespace engrave
+
+/// Room a mark keeps from the ends of its system.
+const MARK_INSET: f64 = 0.25
+
+/// One beat of a system, where it is drawn.
+struct PlacedBeat {
+    bar: u64
+    voice: u64
+    beat: u64
+    /// Where it starts in its bar.
+    start: core.Fraction
+    data: view core.Beat
+    /// The column.
+    x: f64
+    /// Where its time ends: the next column or the closing barline.
+    end: f64
+    prepared: view PreparedBeat
+}
+
+/// The notes of a beat from the highest string down, as places in the beat.
+@derive(Copy)
+struct NoteOrder { count: u64 = 0, at: [u8; 6] = [0; 6] }
+
+fn PlacedBeat.order(b: PlacedBeat) -> NoteOrder {
+    let notes: [core.Note] = b.data.notes
+    let order = NoteOrder { count: std.num.min(notes.len, 6) }
+    for i in 0..order.count {
+        let slot = i
+        while slot > 0 && notes[order.at[slot - 1].to_u64()].string > notes[i].string {
+            order.at[slot] = order.at[slot - 1]
+            slot -= 1
+        }
+        order.at[slot] = i.to_u8()
+    }
+    order
+}
+
+/// The note at `place` of the order.
+fn PlacedBeat.note(b: PlacedBeat, order: NoteOrder, place: u64) -> core.Note { b.data.notes[order.at[place].to_u64()] }
+
+fn PlacedBeat.address(b: PlacedBeat) -> ItemAddress { beat_address(b.voice, b.bar, b.beat) }
+
+fn PlacedBeat.note_address(b: PlacedBeat, string: u8) -> Option<ItemAddress> { .Some(b.address().on(string)) }
+
+/// The address of its note on the highest string; none for a rest.
+fn PlacedBeat.first_address(b: PlacedBeat) -> Option<ItemAddress> {
+    let order = b.order()
+    if order.count == 0 { .None } else { b.note_address(b.note(order, 0).string) }
+}
+
+/// The x of the number of `string`, which stands aside for another voice.
+fn PlacedBeat.number_x(b: PlacedBeat, string: u8) -> f64 { b.prepared.tab_x(b.x, string) }
+
+/// The offset of the leftmost and rightmost number from the column.
+fn PlacedBeat.spread(b: PlacedBeat) -> (f64, f64) {
+    let low: f64 = 0.0
+    let high: f64 = 0.0
+    for note in b.data.notes {
+        let dx = b.number_x(note.string) - b.x
+        low = std.f64.min(dx, low)
+        high = std.f64.max(dx, high)
+    }
+    (low, high)
+}
+
+/// Half the width of the widest fret number.
+fn PlacedBeat.half_mask(b: PlacedBeat) -> f64 { std.f64.max(widest_mask(b.data.notes), MASK_PADDING + MASK_PER_CHAR) / 2.0 }
+
+/// The widest signs beside the numbers.
+fn PlacedBeat.number_signs(b: PlacedBeat) -> Room {
+    let widest = Room {}
+    for note in b.data.notes { widest.widen(sign_room(note)) }
+    widest
+}
+
+/// The x left of which nothing of the beat's numbers and signs stands.
+fn PlacedBeat.left_edge(b: PlacedBeat) -> f64 {
+    b.x - std.f64.max(b.half_mask() + b.number_signs().before - b.spread().0, b.prepared.lead_left)
+}
+
+/// The x right of which nothing of the beat's numbers and signs stands.
+fn PlacedBeat.right_edge(b: PlacedBeat) -> f64 { b.x + b.spread().1 + (b.half_mask() + b.number_signs().after) }
+
+/// Where a stem ends.
+@derive(Copy)
+struct StemEnd { voice: u64, bar: u64, beat: u64, at: Point }
+
+/// The beats of one voice of a system and the edges their marks stay within.
+struct System {
+    voice: u64
+    bars: [core.Bar]
+    range: BarRange
+    beats: [PlacedBeat]
+    /// The beats of every voice.
+    all: [PlacedBeat]
+    left: f64
+    right: f64
+    /// The stems of the system, which slurs pass clear of.
+    stems: [StemEnd]
+}
+
+/// How many beats this voice has in bar `bar`; none past the end of the track.
+fn System.beat_count(s: System, bar: u64) -> u64 {
+    if bar >= s.bars.len || s.voice >= s.bars[bar].voices.len() { 0 } else { s.bars[bar].voices[s.voice].beats.len() }
+}
+
+/// The first beat of this voice after the system, when it is on the very next bar.
+fn System.beat_after(s: System) -> Option<view core.Beat> {
+    if s.beat_count(s.range.end) == 0 { return .None }
+    let beats: [core.Beat] = s.bars[s.range.end].voices[s.voice].beats
+    .Some(beats[0])
+}
+
+/// The last beat of this voice before the system, when it is on the bar right before.
+fn System.beat_before(s: System) -> Option<view core.Beat> {
+    if s.range.start == 0 || s.beat_count(s.range.start - 1) == 0 { return .None }
+    let beats: [core.Beat] = s.bars[s.range.start - 1].voices[s.voice].beats
+    .Some(beats[beats.len - 1])
+}
+
+/// The place among this voice's beats of beat `beat` of bar `bar`.
+fn System.find(s: System, bar: u64, beat: u64) -> Option<u64> {
+    for i in 0..s.beats.len {
+        if s.beats[i].bar == bar { return if i + beat < s.beats.len && s.beats[i + beat].bar == bar { .Some(i + beat) } else { .None } }
+    }
+    .None
+}
+
+/// Where the numbers and signs of the column at `x` end, when voices share it.
+fn System.shared_column_end(s: System, x: f64) -> Option<f64> {
+    let count: u64 = 0
+    let end = std.f64.NEG_INFINITY
+    for placed in s.all {
+        if (placed.x - x).abs() >= 1e-9 { continue }
+        count += 1
+        end = std.f64.max(end, placed.right_edge())
+    }
+    if count > 1 { .Some(end) } else { .None }
+}
+
+/// Where the numbers and signs of the column after `x` start, in any voice.
+fn System.next_column(s: System, x: f64) -> Option<f64> {
+    let nearest = std.f64.INFINITY
+    for placed in s.all { if placed.x > x + 1e-9 { nearest = std.f64.min(nearest, placed.x) } }
+    if nearest == std.f64.INFINITY { return .None }
+    let edge = std.f64.INFINITY
+    for placed in s.all { if placed.x > x + 1e-9 && placed.x < nearest + 1e-9 { edge = std.f64.min(edge, placed.left_edge()) } }
+    .Some(edge)
+}
+
+/// The left edge of a box `width` wide, as close to `left` as the system allows.
+fn System.fit(s: System, left: f64, width: f64) -> f64 { std.f64.max(std.f64.min(left, s.right - MARK_INSET - width), s.left + MARK_INSET) }
+
+/// What the techniques add to a system, in the plain positions of the staves.
+struct TechniqueInk {
+    /// Slurs, slide lines and signs on the notation staff.
+    staff: Vec<DrawItem> = []
+    /// Paper behind the tab's numbers and signs.
+    masks: Vec<DrawItem> = []
+    /// Arcs, slide lines, brackets and arrows on the tab.
+    tab: Vec<DrawItem> = []
+    /// What stacks outside the staves.
+    marks: Vec<Mark> = []
+}
+
+/// True for a beat that no technique draws anything for.
+fn is_plain(beat: core.Beat) -> bool {
+    for note in beat.notes { if note.marks != (core.NoteMarks {}) { return false } }
+    beat.marks == NO_MARKS
+}
+
+const NO_MARKS: core.BeatMarks = core.BeatMarks {}
+
+fn draw_techniques(system: System, links: [Link], mut ink: TechniqueInk) {
+    let marked: Vec<u64> = [i for i in 0..system.beats.len if !is_plain(system.beats[i].data)]
+    draw_slurs(system, links, mut ink)
+    draw_slides(system, links, marked, mut ink)
+    for i in marked {
+        let beat = system.beats[i]
+        draw_tab_signs(beat, mut ink)
+        draw_labels(system, beat, mut ink)
+        draw_over_staff(system, beat, mut ink)
+        draw_bends(system, beat, mut ink)
+        draw_gestures(system, beat, mut ink)
+    }
+    if marked.is_empty() { return }
+    draw_whammy(system, marked, mut ink)
+    draw_ranges(system, mut ink)
+}

@@ -1,0 +1,64 @@
+/// The rake before a beat: small x's on the strings the pick crosses, in playing order, on the
+/// tab and, where there is room, as x heads on the staff.
+namespace engrave
+
+/// Room between the last x and the beat's signs.
+const RAKE_BEFORE_MAIN: f64 = 0.5
+/// Room between two x's.
+const BETWEEN_RAKED: f64 = 0.1
+/// The staff step of a muted note.
+const MUTED_STEP: i64 = 8
+
+/// Half the width of a small x head, which the smaller tab letter fits in.
+const RAKE_HALF_WIDTH: f64 = 1.160 * GRACE_SCALE / 2.0
+
+/// One raked string, `dx` from its beat's column to the centre of its x.
+@derive(Copy, Eq)
+struct RakeHead { string: u8, dx: f64 }
+
+/// Give `prepared` the x's of the rake of `beat`, in playing order, left of its own signs. A raked
+/// beat has no grace notes.
+fn add_rake(mut prepared: PreparedBeat, beat: core.Beat) {
+    if beat.marks.rake.is_none() { return }
+    let strings = beat.raked_strings()
+    if strings.is_empty() { return }
+    let signs = std.f64.max(prepared.left, widest_mask(beat.notes) / 2.0 + extra_room(beat).before)
+    let right = -(signs + RAKE_BEFORE_MAIN)
+    let heads: Vec<RakeHead> = Vec.with_capacity(strings.len())
+    for n in 0..strings.len() {
+        let dx = right - RAKE_HALF_WIDTH
+        right = dx - RAKE_HALF_WIDTH - BETWEEN_RAKED
+        heads.push(RakeHead { string: strings[strings.len() - 1 - n], dx })
+    }
+    heads.reverse()
+    prepared.rake = move heads
+    prepared.lead_left = -right
+}
+
+/// The small x head on the staff of the beat whose column is at `x`.
+fn RakeHead.on_staff(head: RakeHead, x: f64, address: ItemAddress) -> DrawItem {
+    .Glyph {
+        origin: Point { x: x + head.dx - RAKE_HALF_WIDTH, y: step_y(MUTED_STEP) }
+        codepoint: Notehead.Cross.codepoint()
+        em: GRACE_EM
+        address: .Some(address)
+    }
+}
+
+/// What the rake of one beat paints on the tab, in the plain positions of the staves.
+struct RakeInk { masks: Vec<DrawItem> = [], frets: Vec<DrawItem> = [] }
+
+/// Draw the x's of the beat whose column is at `x` on the tab.
+fn draw_rake(heads: [RakeHead], x: f64, beat: ItemAddress) -> RakeInk {
+    let ink = RakeInk {}
+    let address: Option<ItemAddress> = .Some(beat)
+    let width = 2.0 * RAKE_HALF_WIDTH
+    let height = MASK_HEIGHT * TAB_SCALE
+    for head in heads {
+        let centre = x + head.dx
+        let y = string_y(head.string)
+        ink.masks.push(.Rect { at: Point { x: centre - width / 2.0, y: y - height / 2.0 }, width, height, address })
+        ink.frets.push(.Text { at: Point { x: centre, y: y + 0.42 }, role: .Fret, value: "x", size: FRET_SIZE * TAB_SCALE, address })
+    }
+    ink
+}

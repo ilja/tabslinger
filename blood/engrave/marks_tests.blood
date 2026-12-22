@@ -1,0 +1,71 @@
+/// The bar number line: sections, tempo and pills.
+namespace engrave
+
+test "sections are lettered in order, and a long name is cut" {
+    let bars = masters(3)
+    bars[0].section = .Some("Intro")
+    bars[2].section = .Some("A name much longer than the line has room for")
+    let marks = section_marks(bars)
+    assert marks[1].is_none()
+    assert marks[2] == .Some(SectionMark { letter: "B", name: "A name much longer than\u{2026}" })
+    assert section_letter(25) == "Z" && section_letter(26) == "AA" && section_letter(51) == "AZ"
+}
+
+test "a tempo is marked only where it changes after bar one" {
+    let bars = masters(4)
+    bars[2].tempo_bpm = 112
+    bars[3].tempo_bpm = 112
+    let expected: Vec<Option<u16>> = [.None, .None, .Some(112), .None]
+    assert [tempo_change(bars, i) for i in 0..4u64] == expected
+}
+
+test "a bar without beats shows a whole rest without a ghost or a pill" {
+    let system = one_bar([]).systems[0].clone()
+    let rests: u64 = 0
+    for item in system.items {
+        assert !(item is .GhostRest { .. } | .BarPill { .. })
+        if item is .BarRest { origin, codepoint, .. } {
+            rests += 1
+            // It hangs from the second line, past the column the cursor takes.
+            assert codepoint == 0xE4E3 && close(origin.y, 6.75) && origin.x >= system.columns[0].x - 0.564 - 1e-9
+        }
+    }
+    assert rests == 1
+}
+
+test "a long bar has a pill and no ghost" {
+    let system = one_bar([single(4, 1, 5) for _ in 0..5]).systems[0].clone()
+    let pills: u64 = 0
+    for item in system.items {
+        assert !(item is .GhostRest { .. })
+        if item is .BarPill { at, width, tone, label, bar, voice } {
+            pills += 1
+            assert tone == .Long && label == "+1/4" && bar == 0 && voice == 0
+            assert close(width, 2.0 + 0.7875 * 4.0) && close(at.x, 6.375) && close(at.y, -0.125)
+        }
+    }
+    assert pills == 1 && system.columns.len() == 5
+}
+
+test "every bar is wide enough for its number line" {
+    let named = song_of([core.Bar.empty() for _ in 0..4])
+    for i in 0..4u64 {
+        named.bars[i].section = .Some("Second verse with solo")
+        named.bars[i].tempo_bpm = 100 + i.to_u16()
+    }
+    for song in [move named, song_of([core.Bar.empty() for _ in 0..4])] {
+        let layout = laid_out(song)
+        for system in layout.systems {
+            let lines = [mark.bounds for mark in system.marks if mark.class == .BarLine]
+            assert lines.len() == system.bars.end - system.bars.start
+            for i in 1..lines.len() { assert lines[i - 1].right() < lines[i].at.x }
+            assert lines[lines.len() - 1].right() <= layout.options.margin + system.width
+        }
+    }
+}
+
+test "narrow letters take less room than wide ones" {
+    assert text_width(.Italic, "iiii", 1.0) < text_width(.Italic, "aaaa", 1.0)
+    assert text_width(.Italic, "aaaa", 1.0) < text_width(.Italic, "MMMM", 1.0)
+    assert text_width(.Italic, "P.M.", 1.0) < text_width(.Italic, "let ring", 1.0)
+}

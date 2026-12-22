@@ -1,0 +1,62 @@
+/// Whole layouts against those of the Rust engraver, character by character. A long one is kept as
+/// one checksum for each system, so that a difference names its system; `engrave-dump` shows it.
+namespace engrave
+
+/// FNV-1a, 64 bits.
+@overflow(wrap)
+fn checksum(text: str) -> u64 {
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    let bytes: [u8] = text
+    for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x100_0000_01b3 }
+    hash
+}
+
+/// The page line of the dump, then the checksum of each system.
+fn summary(layout: ScoreLayout) -> str {
+    let text = dump_layout(ScoreLayout { options: layout.options, track: layout.track, height: layout.height, systems: [] }).trim()
+    for i in 0..layout.systems.len() {
+        let system = ""
+        dump_system(mut system, layout.systems[i], layout.track)
+        text.push("${if i == 0 { "|" } else { " " }}${checksum(system)}")
+    }
+    text
+}
+
+test "the sample songs are laid out as in Rust" {
+    assert summary(laid_out(core.sample_song())) == GOLDEN_SAMPLE_SUMS[0]
+    assert summary(laid_out(core.long_sample_song(300))) == GOLDEN_SAMPLE_SUMS[1]
+    assert summary(laid_out(core.technique_song())) == GOLDEN_SAMPLE_SUMS[2]
+}
+
+test "the systems kept in full read as in Rust" {
+    let sample = laid_out(core.sample_song())
+    let techniques = laid_out(core.technique_song())
+    let last = ""
+    dump_system(mut last, sample.systems[1], 0)
+    assert last == GOLDEN_SYSTEMS[0]
+    let kept: [u64; 3] = [0, 1, 3]
+    for i in 0..3u64 {
+        let system = ""
+        dump_system(mut system, techniques.systems[kept[i]], 0)
+        assert system == GOLDEN_SYSTEMS[i + 1]
+    }
+}
+
+test "random songs are laid out as in Rust" {
+    for i in 0..GOLDEN_RANDOM_SONGS.len() {
+        let song = core.decode_song(GOLDEN_RANDOM_SONGS[i])?
+        // The page line starts with the width of the page.
+        let page_width = std.num.parse_f64(GOLDEN_RANDOM_SUMS[i].split(" ")[1])?
+        let engraver = Engraver.new()
+        let layout = engraver.engrave_here(song, song.tracks.len() - 1, LayoutOptions { page_width }, [])
+        assert summary(layout) == GOLDEN_RANDOM_SUMS[i]
+    }
+}
+
+/// The mockup's music: the sample with a half and a quarter note in voice 2 of bar 5.
+test "two voices match their snapshot" {
+    let song = core.sample_song()
+    song.voices_enabled = true
+    song.tracks[0].bars[4].voices.push(core.Voice { beats: [single(2, 6, 7), single(4, 6, 10)] })
+    assert summary(laid_out(song)) == GOLDEN_SAMPLE_SUMS[3]
+}

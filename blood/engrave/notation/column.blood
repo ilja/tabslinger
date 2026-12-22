@@ -1,0 +1,234 @@
+/// Laying out the beats that start together: each voice's heads, stem and rest, with the
+/// accidentals and dots they share.
+namespace engrave
+
+/// One voice's beat before its column is laid out.
+struct Member {
+    /// The place of its voice among the bar's voices.
+    slot: u64
+    voice: u64
+    side: Option<Direction>
+    data: view core.Beat
+    raw: RawBeat
+    /// By step and string.
+    heads: [HeadLayout]
+    plan: BeatBeam
+    grace: [core.NotatedNote]
+}
+
+/// Where the heads of a member stand among those of the column, and which way its stem goes.
+struct PlacedMember {
+    first: u64
+    end: u64
+    direction: Direction
+    single: Option<SingleStem> = .None
+}
+
+/// Where its stem points, or would point on a whole note, whose heads are placed as with a stem
+/// up.
+fn Member.stem_direction(m: Member) -> Direction { m.plan.direction ?? Direction.Down }
+
+fn Member.is_whole(m: Member) -> bool { m.raw.graphics == 0 }
+
+/// Lists that the columns of a bar use one after the other: the heads of all members, and where
+/// those of each one stand.
+struct ColumnScratch { heads: Vec<HeadLayout> = [], placed: Vec<PlacedMember> = [] }
+
+/// Lay out the beats of one column, in voice order, and add each to its voice. Returns the width
+/// of the column's tab numbers.
+fn lay_out_column(members: [Member], mut scratch: ColumnScratch, mut voices: Vec<PreparedVoice>) -> f64 {
+    scratch.heads.clear()
+    scratch.placed.clear()
+    lay_out_members(members, mut scratch.heads, mut scratch.placed, mut voices)
+}
+
+fn lay_out_members(
+    members: [Member], mut heads: Vec<HeadLayout>, mut placed: Vec<PlacedMember>, mut voices: Vec<PreparedVoice>,
+) -> f64 {
+    let (tab_dx, mask) = tab_offsets(members)
+    for member in members {
+        let first = heads.len()
+        for head in member.heads { heads.push(head) }
+        // A whole note has no stem; its seconds are placed as with a stem up.
+        let direction = if member.is_whole() { Direction.Up } else { member.stem_direction() }
+        place_heads(mut heads[first..heads.len()], direction, member.is_whole())
+        placed.push(PlacedMember { first, end: heads.len(), direction })
+    }
+    if members.len > 1 { step_aside(members, placed, mut heads) }
+    for i in 0..members.len {
+        let member = members[i]
+        if member.is_whole() || member.plan.beamed || placed[i].first == placed[i].end { continue }
+        placed[i].single = single_stem(
+            heads[placed[i].first..placed[i].end], placed[i].direction, member.plan.beam_count, member.plan.strokes,
+        )
+    }
+    layout_accidentals(mut heads)
+    layout_shared_dots(members, placed, mut heads)
+    let taken = head_boxes(members, placed, heads)
+    let beats: Vec<PreparedBeat> = Vec.with_capacity(members.len)
+    for i in 0..members.len {
+        let own = heads[placed[i].first..placed[i].end]
+        let beat = if members[i].raw.is_rest { prepared_rest(members[i], mut taken) } else { prepared_notes(members[i], placed[i], own) }
+        beat.tab_dx = tab_dx[i]
+        beats.push(move beat)
+    }
+    // A ghost note's parentheses need their room in every voice of the column.
+    let ghosted = members.any({ member => has_ghosts(member.data.notes) })
+    if ghosted { for beat in mut beats { make_way_for_parentheses(mut beat) } }
+    add_column_signs(members, move beats, mask, ghosted, mut voices)
+    mask
+}
+
+/// Fingers and grace notes stand left of everything in the column, one voice's left of the voice's
+/// before.
+fn add_column_signs(members: [Member], move beats: Vec<PreparedBeat>, mask: f64, ghosted: bool, mut voices: Vec<PreparedVoice>) {
+    let left = column_left(members, beats, mask, ghosted)
+    // The room the grace notes of the voices before take, which stand nearer the column.
+    let graced: Option<f64> = .None
+    let index: u64 = 0
+    for beat in move beats {
+        let prepared = move beat
+        let member = members[index]
+        index += 1
+        prepared.left = left
+        add_note_signs(mut prepared, member.data)
+        add_arpeggio(mut prepared, member.data, mask)
+        add_grace(mut prepared, member.data, member.grace, graced)
+        add_rake(mut prepared, member.data)
+        if prepared.lead_left > 0.0 { graced = .Some(prepared.lead_left) }
+        left = std.f64.max(prepared.left, prepared.lead_left)
+        voices[member.slot].beats.push(move prepared)
+    }
+}
+
+fn column_left(members: [Member], beats: [PreparedBeat], mask: f64, ghosted: bool) -> f64 {
+    let left: f64 = 0.0
+    for beat in beats { left = std.f64.max(left, beat.left) }
+    if beats.len < 2 { return left }
+    // And left of the numbers that stand side by side, with their signs.
+    let signs: f64 = 0.0
+    for member in members { signs = std.f64.max(signs, extra_room(member.data).before) }
+    left = std.f64.max(left, mask / 2.0 + signs)
+    // And of tremolo strokes, on a stem that may stand left of the column.
+    let stroked = beats.any({ beat => beat.strokes > 0 })
+    if stroked { left = std.f64.max(left, STROKE_REACH) }
+    for beat in beats {
+        for head in beat.heads {
+            if stroked { left = std.f64.max(left, STROKE_REACH / 2.0 - head.pen_x) }
+            if ghosted { left = std.f64.max(left, PAREN_ROOM - head.pen_x) }
+        }
+    }
+    left
+}
+
+/// Move the heads of the voices that would meet the voices before them.
+fn step_aside(members: [Member], placed: [PlacedMember], mut heads: [HeadLayout]) {
+    let chords: Vec<Chord> = []
+    for i in 0..members.len {
+        let own = heads[placed[i].first..placed[i].end]
+        if own.len == 0 { continue }
+        let member = members[i]
+        let flags = if member.plan.beamed { 0u64 } else { member.plan.beam_count }
+        chords.push(Chord.new(own, member.data.notes, Writing {
+            direction: placed[i].direction
+            stem_direction: member.stem_direction()
+            whole: member.is_whole()
+            flags
+            beamed: member.plan.beamed && member.plan.beam_count > 0
+            strokes: member.plan.strokes
+            dots: member.raw.dots
+        }))
+    }
+    if chords.len() < 2 { return }
+    let offsets = chord_offsets(move chords)
+    let chord: u64 = 0
+    for i in 0..members.len {
+        if placed[i].first == placed[i].end { continue }
+        for j in placed[i].first..placed[i].end { heads[j].pen_x += offsets[chord] }
+        chord += 1
+    }
+}
+
+/// The dots of the column: in one row of columns right of every head and flag.
+fn layout_shared_dots(members: [Member], placed: [PlacedMember], mut heads: Vec<HeadLayout>) {
+    if members.all({ member => member.raw.dots == 0 }) { return }
+    let flag_right: Option<f64> = .None
+    let styles: Vec<DotStyle> = Vec.with_capacity(heads.len())
+    for i in 0..members.len {
+        if placed[i].single is .Some(single) {
+            if single.flag is .Some(flag) {
+                let right = flag.pen_x + flag.ink_width
+                flag_right = .Some(if flag_right is .Some(other) { std.f64.max(other, right) } else { right })
+            }
+        }
+        for _ in placed[i].first..placed[i].end {
+            styles.push(DotStyle { dots: members[i].raw.dots, below: members[i].side == .Some(Direction.Down) })
+        }
+    }
+    layout_dots(mut heads, styles, flag_right)
+}
+
+/// A beat with nothing in it yet.
+fn blank_beat(member: Member) -> PreparedBeat {
+    PreparedBeat { voice: member.voice, side: member.side, stem_direction: member.stem_direction() }
+}
+
+fn prepared_rest(member: Member, mut taken: Vec<Bounds>) -> PreparedBeat {
+    let (rest, ledger) = place_rest(member, mut taken)
+    let extents = Extents {}
+    extents.include(rest.pen_x, rest.pen_x + 2.0 * rest.glyph.ink_centre)
+    if rest.dots.right() is .Some(right) { extents.include(rest.dots.pen_x[0], right) }
+    let beat = blank_beat(member)
+    if ledger is .Some(line) {
+        extents.include(line.left, line.right)
+        beat.ledgers.push(line)
+    }
+    beat.rest = .Some(rest)
+    beat.left = extents.left()
+    beat.right = extents.right()
+    beat
+}
+
+fn prepared_notes(member: Member, placed: PlacedMember, heads: [HeadLayout]) -> PreparedBeat {
+    let ledgers = layout_ledgers(heads)
+    let extents = Extents {}
+    for head in heads {
+        extents.include(head.pen_x, head.right())
+        if head.accidental is .Some(sign) { extents.include(sign.pen_x, sign.pen_x + sign.glyph.ink_width) }
+        if head.dots.right() is .Some(right) { extents.include(head.dots.pen_x[0], right) }
+    }
+    for ledger in ledgers { extents.include(ledger.left, ledger.right) }
+    let beat = blank_beat(member)
+    beat.beam_count = member.plan.beam_count
+    beat.strokes = member.plan.strokes
+    if placed.single is .Some(single) {
+        beat.stem = .Some(single.stem)
+        beat.flag = single.flag
+        if single.flag is .Some(flag) { extents.include(flag.pen_x, flag.pen_x + flag.ink_width) }
+    } else if member.plan.beamed && !member.is_whole() {
+        beat.stem_anchor = stem_anchor(heads, placed.direction)
+    }
+    beat.heads = heads.to_vec()
+    beat.ledgers = move ledgers
+    beat.left = extents.left()
+    beat.right = extents.right()
+    beat
+}
+
+@derive(Copy)
+struct Extents { min: f64 = 0.0, max: f64 = 0.0 }
+
+fn Extents.include(mut e: Extents, left: f64, right: f64) {
+    e.min = std.f64.min(e.min, left)
+    e.max = std.f64.max(e.max, right)
+}
+
+fn Extents.left(e: Extents) -> f64 { std.f64.max(-e.min, 0.0) }
+fn Extents.right(e: Extents) -> f64 { std.f64.max(e.max, 0.0) }
+
+/// Room for the arrow of an arpeggio, left of the heads and their accidentals.
+fn add_arpeggio(mut beat: PreparedBeat, data: core.Beat, mask: f64) {
+    if data.marks.arpeggio.is_none() { return }
+    let numbers = mask / 2.0 + extra_room(data).before - ARPEGGIO_ROOM
+    beat.left = std.f64.max(beat.left, numbers) + ARPEGGIO_ROOM
+}

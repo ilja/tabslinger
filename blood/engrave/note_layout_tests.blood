@@ -1,0 +1,77 @@
+/// Heads, ledgers, accidentals and dots of one column.
+namespace engrave
+
+fn head_at(step: i64, string: u8, alteration: Option<core.Accidental>, printed: bool) -> HeadLayout {
+    HeadLayout { string, step, glyph: .Black, alteration, printed: if printed { alteration } else { .None } }
+}
+
+fn placed_heads(move heads: Vec<HeadLayout>, direction: Direction) -> Vec<HeadLayout> {
+    place_heads(mut heads, direction, false)
+    layout_accidentals(mut heads)
+    heads
+}
+
+fn sign_x(head: HeadLayout) -> f64 { if head.accidental is .Some(sign) { sign.pen_x } else { std.f64.NAN } }
+
+test "seconds stand on alternate sides of the stem, and a gap starts anew" {
+    let up = placed_heads([head_at(step, 1, .None, false) for step in 4..7i64], .Up)
+    // From the bottom: in the column, right of the stem, in the column.
+    assert close(up[0].pen_x, -0.59) && close(up[1].pen_x, -0.59 + 1.06) && close(up[2].pen_x, -0.59)
+    let down = placed_heads([head_at(step, 1, .None, false) for step in 4..7i64], .Down)
+    assert close(down[0].pen_x, -0.59) && close(down[1].pen_x, -0.59 - 1.06) && close(down[2].pen_x, -0.59)
+    let apart = placed_heads([head_at(4, 1, .None, false), head_at(6, 2, .None, false)], .Up)
+    assert close(apart[0].pen_x, -0.59) && close(apart[1].pen_x, -0.59)
+}
+
+test "whole seconds have no stem between them" {
+    let heads: Vec<HeadLayout> = [HeadLayout { string: 1, step: 4, glyph: .Whole }, HeadLayout { string: 2, step: 5, glyph: .Whole }]
+    place_heads(mut heads, .Up, true)
+    assert close(heads[0].pen_x, -0.844 + 1.688) && close(heads[1].pen_x, -0.844)
+}
+
+test "a unison shares its place, two alterations of a line do not" {
+    let same = placed_heads([head_at(4, 1, .Some(.Natural), false), head_at(4, 2, .Some(.Natural), false)], .Up)
+    assert same[0].pen_x == same[1].pen_x
+    let different = placed_heads([head_at(4, 1, .Some(.Natural), true), head_at(4, 2, .Some(.Sharp), true)], .Up)
+    assert (different[0].pen_x - different[1].pen_x).abs() > 1.0
+    assert different.any({ head => close(head.pen_x, -0.59) })
+}
+
+test "accidentals pack into columns and clear ledger lines" {
+    let three = placed_heads([head_at(0, 1, .Some(.Sharp), true), head_at(2, 2, .Some(.Flat), true), head_at(4, 3, .Some(.Natural), true)], .Up)
+    assert close(sign_x(three[0]), -1.886) && close(sign_x(three[1]), -2.94) && close(sign_x(three[2]), -3.762)
+    // Signs at least 3.5 spaces apart share a column.
+    let far = placed_heads([head_at(0, 1, .Some(.Sharp), true), head_at(8, 2, .Some(.Sharp), true)], .Up)
+    assert close(sign_x(far[0]), -1.886) && close(sign_x(far[1]), -1.886)
+    // A lone natural keeps a little more room.
+    assert close(sign_x(placed_heads([head_at(4, 1, .Some(.Natural), true)], .Up)[0]), -1.588)
+    assert close(sign_x(placed_heads([head_at(-2, 1, .Some(.Sharp), true)], .Up)[0]), -2.136)
+}
+
+test "each sign of the first column keeps its own distance" {
+    let heads = placed_heads([head_at(-2, 1, .Some(.Sharp), true), head_at(8, 2, .Some(.Flat), true)], .Down)
+    assert close(sign_x(heads[0]) + ACCIDENTAL_SHARP.ink_width, -0.99 - LEDGER_CLEARANCE)
+    assert close(sign_x(heads[1]) + ACCIDENTAL_FLAT.ink_width, -0.59 - ACCIDENTAL_GAP)
+    // The up stem puts A5 right of G5: its natural still clears the heads in the column.
+    let aside = placed_heads([head_at(-2, 1, .Some(.Natural), true), head_at(-1, 2, .Some(.Natural), false), head_at(14, 3, .Some(.Natural), false)], .Up)
+    assert close(sign_x(aside[0]) + ACCIDENTAL_NATURAL.ink_width, -0.59 - LONE_NATURAL_GAP)
+}
+
+test "dots stand right of every head, one row for each place" {
+    let heads = placed_heads([head_at(1, 1, .Some(.Natural), false), head_at(2, 2, .Some(.Natural), false)], .Up)
+    layout_dots(mut heads, [DotStyle { dots: 2 }, DotStyle { dots: 2 }], .None)
+    assert heads[0].dots.count == 2 && heads[1].dots.count == 2
+    assert close(heads[0].dots.pen_x[0], 1.95) && close(heads[0].dots.pen_x[1], 2.65) && close(heads[1].dots.pen_x[0], 1.95)
+    // Both would dot the same space; the lower one moves down.
+    assert close(heads[0].dots.y, T + 0.5) && close(heads[1].dots.y, T + 1.5)
+    let unison = placed_heads([head_at(1, 1, .Some(.Natural), false), head_at(1, 2, .Some(.Natural), false)], .Up)
+    layout_dots(mut unison, [DotStyle { dots: 1 }, DotStyle { dots: 1 }], .None)
+    assert unison[0].dots.y == unison[1].dots.y
+}
+
+test "every glyph that is measured has a box" {
+    for codepoint in [0xE4A0u32, 0xE4A2, 0xE4AC, 0xE4AD, 0xE4C0, 0xE566, 0xE520, 0xE530, 0xE047, 0xED16, 0xECA9] { assert sign_box(codepoint) != NO_BOX }
+    for rest in RESTS { assert sign_box(rest.codepoint).width > 0.9 }
+    assert sign_box(0xE0A4) == Bounds { at: Point { x: 0.0, y: -0.5 }, width: 1.18, height: 1.0 }
+    for unknown in [0u32, 0xE040, 0xED17, 0x1F600] { assert glyph_bounds(Point { x: 0.0, y: 0.0 }, unknown, EM).is_none() }
+}

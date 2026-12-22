@@ -1,0 +1,33 @@
+/// Where the rests of a column stand: in the middle for a voice alone, else on the voice's
+/// side, clear of the other voices.
+namespace engrave
+
+/// Baseline of a whole rest.
+const WHOLE_REST_Y: f64 = T + 1.0
+
+/// Where a rest usually stands.
+fn usual_rest_y(graphics: u64) -> f64 { if graphics == 0 { WHOLE_REST_Y } else { M } }
+
+/// The rest of a member that is one, and its ledger line outside the staff. `taken` holds what
+/// the rest keeps clear of, and gets its box.
+fn place_rest(member: Member, mut taken: Vec<Bounds>) -> (RestLayout, Option<LedgerLayout>) {
+    let glyph = RESTS[member.raw.graphics]
+    let pen_x = -glyph.ink_centre
+    let usual = usual_rest_y(member.raw.graphics)
+    let y = usual
+    if member.side is .Some(side) {
+        let place = clear_rest(glyph, usual, side, taken)
+        taken.push(place.ink)
+        y = place.y
+    }
+    let dots = rest_dots(pen_x + 2.0 * glyph.ink_centre, member.raw.dots)
+    dots.y += y - usual
+    let ledger: Option<LedgerLayout> = .None
+    // A whole or half rest needs its line also outside the staff.
+    if member.raw.graphics <= 1 && (y < T - 0.1 || y > T + 4.1) {
+        ledger = .Some(LedgerLayout {
+            left: pen_x - LEGER_LINE_EXTENSION, right: pen_x + 2.0 * glyph.ink_centre + LEGER_LINE_EXTENSION, y
+        })
+    }
+    (RestLayout { glyph, pen_x, y, dots }, ledger)
+}

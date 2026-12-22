@@ -1,0 +1,293 @@
+/// Keeping the voices that start together apart: heads step sideways, rests move up or
+/// down, and tab numbers on one string stand side by side.
+namespace engrave
+
+/// Room between the noteheads of two voices that stand side by side.
+const HEAD_GAP: f64 = 0.15
+/// Room between the numbers of two voices on one string.
+const NUMBER_GAP: f64 = 0.15
+/// Half the height of a head in parentheses.
+const GHOST_HALF: f64 = 0.75
+/// Half the width of tremolo strokes, and how far from the head they start.
+const STROKE_HALF: f64 = 0.6
+const STROKE_START: f64 = 0.75
+/// Farther than any beam stands from its heads.
+const BEAM_FAR: f64 = 100.0
+/// Slack for boxes that only touch.
+const TOUCH: f64 = 0.02
+
+/// What one voice's heads take: the heads themselves, and their stem and flag.
+struct Chord {
+    heads: Vec<ChordHead>
+    stem: Option<ChordStem>
+    /// The flag and the tremolo strokes, which other heads keep clear of.
+    extras: Vec<Bounds>
+    has_strokes: bool
+}
+
+@derive(Copy)
+struct ChordHead {
+    left: f64
+    right: f64
+    y: f64
+    step: i64
+    /// Stands in parentheses, which reach a step further up and down.
+    ghost: bool
+    /// How far its parenthesis reaches past `right`.
+    overhang: f64
+    /// Heads of this kind in one place are one head.
+    kind: HeadKind
+}
+
+@derive(Copy, Eq)
+struct HeadKind { glyph: Notehead, alteration: Option<core.Accidental>, dots: u8 }
+
+@derive(Copy)
+struct ChordStem {
+    x: f64
+    up: bool
+    /// The top and bottom it can grow to.
+    top: f64
+    bottom: f64
+}
+
+/// How a voice's chord is written.
+@derive(Copy)
+struct Writing {
+    direction: Direction
+    /// Where its stem points, or would point on a whole note.
+    stem_direction: Direction
+    whole: bool
+    /// Zero for a beamed beat, whose flags are beams.
+    flags: u64
+    beamed: bool
+    strokes: u64
+    dots: u8
+}
+
+fn Chord.new(heads: [HeadLayout], notes: [core.Note], writing: Writing) -> Chord {
+    let own = [ChordHead.new(head, is_ghost(notes, head.string), writing.dots) for head in heads]
+    let single: Option<SingleStem> = if writing.whole { .None } else { single_stem(heads, writing.direction, writing.flags, writing.strokes) }
+    let stem: Option<ChordStem> = .None
+    let extras: Vec<Bounds> = []
+    if single is .Some(found) {
+        let up = writing.direction == .Up
+        // Its beam is placed later and may be any way off.
+        let far = if writing.beamed { BEAM_FAR } else { 0.0 }
+        let top = std.f64.min(found.stem.from_y, found.stem.to_y)
+        let bottom = std.f64.max(found.stem.from_y, found.stem.to_y)
+        let line = ChordStem { x: found.stem.x, up, top: if up { top - far } else { top }, bottom: if up { bottom } else { bottom + far } }
+        if found.flag is .Some(flag) {
+            if glyph_bounds(Point { x: flag.pen_x, y: flag.pen_y }, flag.codepoint, EM) is .Some(ink) { extras.push(ink) }
+        }
+        if writing.strokes > 0 { extras.push(stem_strokes(line, own)) }
+        stem = .Some(line)
+    }
+    if writing.whole { if whole_note_strokes(own, writing) is .Some(ink) { extras.push(ink) } }
+    Chord { heads: move own, stem, extras: move extras, has_strokes: writing.strokes > 0 }
+}
+
+fn ChordHead.new(head: HeadLayout, ghost: bool, dots: u8) -> ChordHead {
+    let room = if ghost { PAREN_ROOM } else { 0.0 }
+    ChordHead {
+        ghost
+        overhang: if ghost { PAREN_OVERHANG } else { 0.0 }
+        left: head.pen_x - room
+        right: head.pen_x + head.glyph.width() + room
+        y: head.y
+        step: head.step
+        kind: HeadKind { glyph: head.glyph, alteration: head.alteration, dots }
+    }
+}
+
+fn ChordHead.half(h: ChordHead) -> f64 { if h.ghost { GHOST_HALF } else { 0.5 } }
+
+fn ChordHead.bounds(h: ChordHead) -> Bounds {
+    Bounds { at: Point { x: h.left, y: h.y - h.half() }, width: h.right + h.overhang - h.left, height: 2.0 * h.half() }
+}
+
+/// The boxes of the noteheads of the column, which its rests keep clear of. Only voices that share
+/// a column have any use for them.
+fn head_boxes(members: [Member], placed: [PlacedMember], heads: [HeadLayout]) -> Vec<Bounds> {
+    let boxes: Vec<Bounds> = []
+    if members.all({ member => !member.raw.is_rest || member.side.is_none() }) { return boxes }
+    for i in 0..members.len {
+        for head in heads[placed[i].first..placed[i].end] {
+            boxes.push(ChordHead.new(head, is_ghost(members[i].data.notes, head.string), 0).bounds())
+        }
+    }
+    boxes
+}
+
+fn Chord.widest(c: Chord) -> f64 {
+    let widest: f64 = 0.0
+    for head in c.heads { widest = std.f64.max(widest, head.right + head.overhang - head.left) }
+    widest
+}
+
+fn Chord.shift(mut c: Chord, dx: f64) {
+    for head in mut c.heads {
+        head.left += dx
+        head.right += dx
+    }
+    if c.stem is .Some(stem) { c.stem = .Some(ChordStem { x: stem.x + dx, ..stem }) }
+    for extra in mut c.extras { extra.at.x += dx }
+}
+
+fn Chord.meets(c: Chord, other: Chord) -> bool {
+    c.heads.any({ a => other.heads.any({ b => heads_meet(a, b) }) })
+        || c.stem_crosses(other)
+        || other.stem_crosses(c)
+        || c.stems_merge(other)
+        // Without slack: strokes are as wide as their boxes.
+        || c.extras.any({ a => other.extras.any({ b => meet(a, b) }) })
+        || c.extras_cover(other)
+        || other.extras_cover(c)
+}
+
+fn heads_meet(a: ChordHead, b: ChordHead) -> bool {
+    let ghosts = a.ghost || b.ghost
+    // A parenthesis has no slack: it is thin and reaches its box.
+    let slack = if ghosts { 0.0 } else { TOUCH }
+    let beside = a.left >= b.right + b.overhang - slack || b.left >= a.right + a.overhang - slack
+    let reach: i64 = if ghosts { 2 } else { 1 }
+    !beside && (a.step - b.step).abs() <= reach && !is_one_head(a, b)
+}
+
+/// Whether the stem of `c` runs through a head of `other`.
+fn Chord.stem_crosses(c: Chord, other: Chord) -> bool {
+    let .Some(stem) = c.stem else { return false }
+    other.heads.any({ head =>
+        stem.x > head.left - 0.05 && stem.x < head.right + 0.05 && head.y > stem.top + 0.5 && head.y < stem.bottom - 0.5
+    })
+}
+
+/// Two stems of one direction on one line read as one.
+fn Chord.stems_merge(c: Chord, other: Chord) -> bool {
+    let .Some(a) = c.stem else { return false }
+    let .Some(b) = other.stem else { return false }
+    a.up == b.up && (a.x - b.x).abs() < 0.3 && a.top < b.bottom && b.top < a.bottom
+}
+
+fn Chord.extras_cover(c: Chord, other: Chord) -> bool {
+    c.extras.any({ extra =>
+        other.heads.any({ head =>
+            extra.at.x < head.right - TOUCH
+                && head.left < extra.right() - TOUCH
+                && extra.at.y < head.y + head.half() - TOUCH
+                && head.y - head.half() < extra.bottom() - TOUCH
+        })
+    })
+}
+
+/// The room of the tremolo strokes on a stem, between the head at its start and its end.
+fn stem_strokes(stem: ChordStem, heads: [ChordHead]) -> Bounds {
+    let top = stem.top
+    let bottom = stem.bottom
+    if stem.up {
+        // An x head holds its stem higher than the strokes start.
+        let highest = std.f64.INFINITY
+        for head in heads { highest = std.f64.min(highest, head.y) }
+        bottom = std.f64.max(stem.bottom - STROKE_START, highest - STROKE_START)
+    } else {
+        top = stem.top + STROKE_START
+    }
+    Bounds { at: Point { x: stem.x - STROKE_HALF, y: top }, width: 2.0 * STROKE_HALF, height: std.f64.max(bottom - top, 0.0) }
+}
+
+/// The box of the tremolo strokes by a whole note.
+fn whole_note_strokes(heads: [ChordHead], writing: Writing) -> Option<Bounds> {
+    if heads.len == 0 { return .None }
+    let q = writing.stem_direction.q()
+    let outer = heads[0]
+    for head in heads { if q * head.y >= q * outer.y { outer = head } }
+    let .Some((top, height)) = whole_strokes(outer.y, writing.stem_direction, writing.strokes) else { return .None }
+    .Some(Bounds { at: Point { x: (outer.left + outer.right) / 2.0 - STROKE_HALF, y: top }, width: 2.0 * STROKE_HALF, height })
+}
+
+/// A unison of the same written value is drawn as one head with a stem each way.
+fn is_one_head(a: ChordHead, b: ChordHead) -> bool {
+    a.step == b.step && a.kind == b.kind && a.kind.glyph != .Whole && (a.left - b.left).abs() < TOUCH
+}
+
+/// The places a chord tries, in steps aside.
+const ASIDE: [f64; 7] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]
+
+/// How far each chord steps aside, the first one never. Voices come in their order.
+fn chord_offsets(move chords: Vec<Chord>) -> Vec<f64> {
+    let placed: Vec<Chord> = Vec.with_capacity(chords.len())
+    let offsets: Vec<f64> = Vec.with_capacity(chords.len())
+    for next in move chords {
+        let chord = move next
+        let widest = chord.widest()
+        for other in placed { widest = std.f64.max(widest, other.widest()) }
+        let step = widest + HEAD_GAP
+        // Strokes are wider than a narrow head, and two stems' strokes must not meet.
+        if chord.has_strokes || placed.any({ other => other.has_strokes }) { step = std.f64.max(step, 2.0 * STROKE_HALF) }
+        let at: f64 = 0.0
+        for steps in ASIDE {
+            chord.shift(steps * step - at)
+            at = steps * step
+            if !placed.any({ other => chord.meets(other) }) { break }
+        }
+        offsets.push(at)
+        placed.push(move chord)
+    }
+    offsets
+}
+
+/// A rest and its height: where it stands clear of `taken`.
+@derive(Copy)
+struct RestPlace { y: f64, ink: Bounds }
+
+/// Where the rest of a voice on `side` stands: two spaces out from its usual line, and
+/// further while it meets the noteheads and rests in `taken`.
+fn clear_rest(rest: Rest, usual: f64, side: Direction, taken: [Bounds]) -> RestPlace {
+    let q = side.q()
+    let y = usual + 2.0 * q
+    // Ends, since every step takes it further from a finite set of boxes.
+    loop {
+        let ink = glyph_bounds(Point { x: -rest.ink_centre, y }, rest.codepoint, EM) ?? NO_BOX
+        let in_the_way = taken.any({ other =>
+            ink.at.x < other.right() && other.at.x < ink.right() && ink.at.y < other.bottom() - TOUCH && other.at.y + TOUCH < ink.bottom()
+        })
+        if !in_the_way { return RestPlace { y, ink } }
+        y += q
+    }
+}
+
+/// The number of one voice on a string, with the room of the signs beside it.
+@derive(Copy)
+struct TabNumber { member: u64, mask: f64, room: Room }
+
+fn TabNumber.width(n: TabNumber) -> f64 { n.room.before + n.mask + n.room.after }
+
+/// Where the numbers of each beat stand on the tab, by string, from the column: voices that
+/// share a string stand side by side with their signs, the rest in the column. Also the
+/// width of the widest run of numbers.
+fn tab_offsets(members: [Member]) -> ([[f64; 6]; 4], f64) {
+    let offsets: [[f64; 6]; 4] = [[0.0; 6]; 4]
+    let widest: f64 = 0.0
+    for member in members { widest = std.f64.max(widest, widest_mask(member.data.notes)) }
+    if members.len < 2 { return (offsets, widest) }
+    for string in 1..=core.STRING_COUNT {
+        // Each voice's beat, the room of its number and of the signs beside it.
+        let numbers: Vec<TabNumber> = []
+        for i in 0..members.len {
+            for note in members[i].data.notes {
+                if note.string == string { numbers.push(TabNumber { member: i, mask: mask_width(note.fret), room: sign_room(note) }) }
+            }
+        }
+        if numbers.len() < 2 { continue }
+        let sum: f64 = 0.0
+        for number in numbers { sum += number.width() }
+        let total = sum + NUMBER_GAP * (numbers.len() - 1).to_f64()
+        widest = std.f64.max(widest, total)
+        let left = -total / 2.0
+        for number in numbers {
+            offsets[number.member][string_index(string)] = left + number.room.before + number.mask / 2.0
+            left += number.width() + NUMBER_GAP
+        }
+    }
+    (offsets, widest)
+}

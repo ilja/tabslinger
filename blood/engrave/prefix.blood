@@ -1,0 +1,113 @@
+/// Clef room, key signatures and time signatures, at a system's left edge and at a change.
+namespace engrave
+
+/// A letter of a key signature with the staff position of its sign.
+@derive(Copy)
+struct SignatureStep { letter: core.Letter, step: f64 }
+
+/// The sharps in the order they join a signature.
+const SHARPS: [SignatureStep; 7] = [
+    SignatureStep { letter: .F, step: 0.0 }, SignatureStep { letter: .C, step: 3.0 }, SignatureStep { letter: .G, step: -1.0 },
+    SignatureStep { letter: .D, step: 2.0 }, SignatureStep { letter: .A, step: 5.0 }, SignatureStep { letter: .E, step: 1.0 },
+    SignatureStep { letter: .B, step: 4.0 },
+]
+/// The flats in theirs.
+const FLATS: [SignatureStep; 7] = [
+    SignatureStep { letter: .B, step: 4.0 }, SignatureStep { letter: .E, step: 1.0 }, SignatureStep { letter: .A, step: 5.0 },
+    SignatureStep { letter: .D, step: 2.0 }, SignatureStep { letter: .G, step: 6.0 }, SignatureStep { letter: .C, step: 3.0 },
+    SignatureStep { letter: .F, step: 7.0 },
+]
+/// Distance from the system's left edge to the first key sign.
+const KEY_START: f64 = 4.75
+/// Distance between two key signs.
+const KEY_STEP: f64 = 1.25
+/// Room after a key change inside a system.
+const KEY_GAP: f64 = 0.5
+/// Room after the widest meter digit run.
+const METER_GAP: f64 = 0.87
+
+/// One sign of a key signature: its staff position and glyph.
+@derive(Copy, Eq)
+struct KeySign { step: f64, codepoint: u32 }
+
+/// The signs that write `key` after `before`: naturals for the letters `key` no longer alters,
+/// then `key`'s own sharps or flats.
+fn key_signs(before: core.Key, key: core.Key) -> Vec<KeySign> {
+    let signs: Vec<KeySign> = []
+    if before.fifths() != key.fifths() {
+        for i in 0..signature_length(before) {
+            let at = signature_step(before, i)
+            if key.alteration(at.letter) == .Natural { signs.push(KeySign { step: at.step, codepoint: ACCIDENTAL_NATURAL.codepoint }) }
+        }
+    }
+    let codepoint = if key.fifths() > 0 { ACCIDENTAL_SHARP.codepoint } else { ACCIDENTAL_FLAT.codepoint }
+    for i in 0..signature_length(key) { signs.push(KeySign { step: signature_step(key, i).step, codepoint }) }
+    signs
+}
+
+/// How many sharps or flats `key` has.
+fn signature_length(key: core.Key) -> u64 { key.fifths().abs().to_u64() }
+
+fn signature_step(key: core.Key, index: u64) -> SignatureStep { if key.fifths() > 0 { SHARPS[index] } else { FLATS[index] } }
+
+/// The room a bar takes for its key: at the left edge of a system it starts, or in front of it
+/// inside a system.
+@derive(Copy, Eq)
+struct KeyRoom {
+    /// Width reserved before the first bar: clef, key signs and the room after them.
+    opening: f64
+    /// Width of a key change drawn inside a system; zero without one.
+    inline: f64
+}
+
+fn key_room(before: core.Key, key: core.Key) -> KeyRoom {
+    let changes = before.fifths() != key.fifths()
+    let count = (if changes { key_signs(before, key).len() } else { signature_length(key) }).to_f64()
+    KeyRoom { opening: 6.75 + KEY_STEP * count, inline: if changes { KEY_STEP * count + KEY_GAP } else { 0.0 } }
+}
+
+/// The key of the bar before `bar`, or its own at the first bar.
+fn key_before(bars: [core.MasterBar], bar: u64) -> core.Key { bars[bar.saturating_sub(1)].key }
+
+/// The meter prefix of a bar: its width when the meter is printed, zero when unchanged.
+fn bar_prefix(bars: [core.MasterBar], bar: u64) -> f64 {
+    if bar > 0 && bars[bar - 1].meter == bars[bar].meter { 0.0 } else { meter_prefix(bars[bar].meter) }
+}
+
+/// Key signs from pen position `x`.
+fn push_key_signs(x: f64, signs: [KeySign], mut out: Vec<DrawItem>) {
+    for i in 0..signs.len {
+        out.push(.Glyph {
+            origin: Point { x: x + KEY_STEP * i.to_f64(), y: T + signs[i].step / 2.0 }, codepoint: signs[i].codepoint, em: EM, address: .None
+        })
+    }
+}
+
+/// Width of a printed meter: the wider digit run and the room after it.
+fn meter_prefix(meter: core.TimeSignature) -> f64 { meter_width(meter) + METER_GAP }
+
+/// The two meter rows, each run centred in the wider one's box, which starts at `box_x`.
+fn push_meter(box_x: f64, meter: core.TimeSignature, mut out: Vec<DrawItem>) {
+    let box_width = meter_width(meter)
+    push_digits(meter.numerator, box_x, T + 1.0, box_width, mut out)
+    push_digits(meter.denominator, box_x, T + 3.0, box_width, mut out)
+}
+
+fn push_digits(value: u8, box_x: f64, y: f64, box_width: f64, mut out: Vec<DrawItem>) {
+    let x = box_x + (box_width - run_width(value)) / 2.0
+    let digits = "${value}"
+    for i in 0..digits.len() {
+        let digit = digits.byte(i) - '0'
+        out.push(.Glyph { origin: Point { x, y }, codepoint: TIME_SIGNATURE_ZERO + digit.to_u32(), em: EM, address: .None })
+        x += TIME_SIGNATURE_ADVANCES[digit.to_u64()]
+    }
+}
+
+fn meter_width(meter: core.TimeSignature) -> f64 { std.f64.max(run_width(meter.numerator), run_width(meter.denominator)) }
+
+fn run_width(value: u8) -> f64 {
+    let digits = "${value}"
+    let width: f64 = 0.0
+    for i in 0..digits.len() { width += TIME_SIGNATURE_ADVANCES[(digits.byte(i) - '0').to_u64()] }
+    width
+}

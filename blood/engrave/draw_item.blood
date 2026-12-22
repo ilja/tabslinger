@@ -1,0 +1,231 @@
+/// The drawing list: what a system paints, in order.
+namespace engrave
+
+/// A point in a system, in staff spaces: x from the paper's left edge, y from the top of the
+/// system's row, growing right and down.
+@derive(Copy, Eq)
+pub struct Point { x: f64, y: f64 }
+
+/// An axis-aligned box: top-left corner and size.
+@derive(Copy, Eq)
+pub struct Bounds { at: Point, width: f64, height: f64 }
+
+/// How a bar fills its meter, as its pill shows it.
+@derive(Copy, Eq)
+pub enum PillTone { Short, Long }
+
+/// What a piece of text is. A fret, a section letter and a label are anchored at the centre
+/// of their baseline, the others at the left end of it.
+@derive(Copy, Eq)
+pub enum TextRole {
+    Fret
+    BarNumber
+    SectionLetter
+    SectionName
+    /// The "= 96" after a tempo mark's note glyph.
+    Tempo
+    /// A short bold sans letter: "H", "P", "T" or a picking finger.
+    Label
+    /// Serif italic words: "sl.", "let ring", "N.H.".
+    Italic
+    /// Serif bold italic words: "P.M.", the size of a bend.
+    BoldItalic
+    /// Serif bold upright words: a chord name.
+    Chord
+}
+
+/// What a line is. Its end points lie on its centre line. Staff, string and ledger lines are
+/// horizontal; barlines and stems are vertical.
+@derive(Copy, Eq)
+pub enum LineRole {
+    String
+    Barline
+    /// The other lines of a repeat sign, which bound no bar.
+    Repeat
+    Staff
+    Ledger
+    Stem
+}
+
+/// One piece of a stroked path, from where the piece before ends.
+@derive(Copy, Eq)
+pub enum Segment { Line(Point), Quad { control: Point, end: Point } }
+
+/// How a stroke is dashed.
+@derive(Copy, Eq)
+pub enum Dash {
+    Solid
+    /// The held part of a bend.
+    Fine
+    /// The line of a mark that runs over several beats.
+    Wide
+}
+
+/// The length of a dash and of the gap after it; none for a solid line.
+pub fn Dash.lengths(d: Dash) -> Option<(f64, f64)> {
+    match d { .Solid => .None, .Fine => .Some((0.3, 0.3)), .Wide => .Some((0.5, 0.38)) }
+}
+
+/// The beat or note an item belongs to, on the track of its layout. Small, as every item of a
+/// long score carries one.
+@derive(Copy, Eq)
+pub struct ItemAddress {
+    bar: u32
+    beat: u32
+    voice: u8
+    /// 1 to 6, or 0 for the whole beat.
+    string: u8 = 0
+}
+
+/// The address of a whole beat.
+fn beat_address(voice: u64, bar: u64, beat: u64) -> ItemAddress {
+    ItemAddress { bar: bar.to_u32(), beat: beat.to_u32(), voice: voice.to_u8() }
+}
+
+/// The note on `string` of the same beat.
+fn ItemAddress.on(a: ItemAddress, string: u8) -> ItemAddress { ItemAddress { string, ..a } }
+
+/// The place in the song, for a layout of track `track`.
+pub fn ItemAddress.in_track(a: ItemAddress, track: u64) -> core.Address {
+    core.Address {
+        track
+        bar: a.bar.to_u64()
+        voice: a.voice.to_u64()
+        beat: a.beat.to_u64()
+        string: if a.string == 0 { .None } else { .Some(a.string) }
+    }
+}
+
+/// The time a short voice is missing: a dashed box on the staff, one on the tab for a voice
+/// alone, and a faint rest glyph for the first rest Space would write. `bar` and `voice` are
+/// zero-based.
+@derive(Eq)
+pub struct GhostRest {
+    origin: Point
+    codepoint: u32
+    em: f64
+    staff: Bounds
+    tab: Option<Bounds>
+    bar: u64
+    voice: u64
+}
+
+/// One paint operation. Items paint in list order, so a later item covers an earlier one.
+/// Code points are of the music font; `glyph_text` makes them text.
+@derive(Eq)
+pub enum DrawItem {
+    /// A music-font symbol; `origin` is the pen position on the baseline, `em` the font size.
+    Glyph { origin: Point, codepoint: u32, em: f64, address: Option<ItemAddress> }
+    Text { at: Point, role: TextRole, value: str, size: f64, address: Option<ItemAddress> }
+    Line { from: Point, to: Point, role: LineRole, thickness: f64, address: Option<ItemAddress> }
+    /// A paper-coloured box that hides the string line behind a fret number; `at` is its top
+    /// left corner.
+    Rect { at: Point, width: f64, height: f64, address: Option<ItemAddress> }
+    /// A filled beam between two upright edges.
+    Beam { beam: Beam, address: Option<ItemAddress> }
+    /// A filled polygon: a tie, a slur, an arrow head or a bracket. A tie's outline runs
+    /// along the outer curve left to right, then back along the inner one. Address: the note
+    /// the shape belongs to; a tie belongs to its second note.
+    Polygon { points: Vec<Point>, address: Option<ItemAddress> }
+    /// An open path, stroked with round caps and joins.
+    Stroke { start: Point, segments: Vec<Segment>, thickness: f64, address: Option<ItemAddress> }
+    /// A path of one straight piece, which most strokes are.
+    Straight { from: Point, to: Point, thickness: f64, dash: Dash, address: Option<ItemAddress> }
+    /// Boxed, as it is large and rare.
+    GhostRest { ghost: Box<GhostRest> }
+    /// The whole-bar rest of a bar without beats, drawn faintly. `bar` and `voice` are
+    /// zero-based.
+    BarRest { origin: Point, codepoint: u32, em: f64, bar: u64, voice: u64 }
+    /// The outlined box around a section letter; `at` is its top left corner.
+    SectionBox { at: Point, width: f64, height: f64, bar: u64 }
+    /// The bar length pill: rounded box at `at` (top left), `width` wide, `PILL_HEIGHT` high.
+    /// `label` is "−1/8" (U+2212) or "+1/16".
+    BarPill { at: Point, width: f64, tone: PillTone, label: str, bar: u32, voice: u8 }
+}
+
+@derive(Copy, Eq)
+pub struct Beam {
+    left: f64
+    right: f64
+    /// The heights of the corners, as `corners` lists them.
+    heights: [f64; 4]
+}
+
+/// Upper left, upper right, lower right, lower left.
+pub fn Beam.corners(b: Beam) -> [Point; 4] {
+    [
+        Point { x: b.left, y: b.heights[0] }, Point { x: b.right, y: b.heights[1] },
+        Point { x: b.right, y: b.heights[2] }, Point { x: b.left, y: b.heights[3] },
+    ]
+}
+
+/// The text that paints a code point of the music font, without a heap allocation.
+pub fn glyph_text(codepoint: u32) -> str {
+    let text = ""
+    text.push_scalar(codepoint)
+    text
+}
+
+/// The voice of the beat or note the item belongs to; none for what every voice shares.
+pub fn DrawItem.voice(item: DrawItem) -> Option<u64> {
+    let address = match item {
+        .GhostRest { ghost } => return .Some(ghost.view().voice)
+        .BarRest { voice, .. } => return .Some(voice)
+        .BarPill { voice, .. } => return .Some(voice.to_u64())
+        .SectionBox { .. } => return .None
+        .Glyph { address, .. } | .Text { address, .. } | .Line { address, .. } | .Rect { address, .. }
+            | .Beam { address, .. } | .Polygon { address, .. } | .Stroke { address, .. } | .Straight { address, .. } => address
+    }
+    if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None }
+}
+
+fn lowered(p: Point, dy: f64) -> Point { Point { x: p.x, y: p.y + dy } }
+
+fn lowered_box(b: Bounds, dy: f64) -> Bounds { Bounds { at: lowered(b.at, dy), ..b } }
+
+/// `item` with everything it paints `dy` further down.
+fn DrawItem.moved_down(move item: DrawItem, dy: f64) -> DrawItem {
+    match move item {
+        .Glyph { origin, codepoint, em, address } => .Glyph { origin: lowered(origin, dy), codepoint, em, address }
+        .Text { at, role, value, size, address } => .Text { at: lowered(at, dy), role, value: move value, size, address }
+        .Line { from, to, role, thickness, address } => {
+            .Line { from: lowered(from, dy), to: lowered(to, dy), role, thickness, address }
+        }
+        .Rect { at, width, height, address } => .Rect { at: lowered(at, dy), width, height, address }
+        .Beam { beam, address } => {
+            let h = beam.heights
+            .Beam { beam: Beam { heights: [h[0] + dy, h[1] + dy, h[2] + dy, h[3] + dy], ..beam }, address }
+        }
+        .Polygon { points, address } => {
+            let outline = move points
+            for p in mut outline { p.y += dy }
+            .Polygon { points: move outline, address }
+        }
+        .Stroke { start, segments, thickness, address } => {
+            let path = move segments
+            for segment in mut path {
+                segment = match segment {
+                    .Line(end) => .Line(lowered(end, dy))
+                    .Quad { control, end } => .Quad { control: lowered(control, dy), end: lowered(end, dy) }
+                }
+            }
+            .Stroke { start: lowered(start, dy), segments: move path, thickness, address }
+        }
+        .Straight { from, to, thickness, dash, address } => {
+            .Straight { from: lowered(from, dy), to: lowered(to, dy), thickness, dash, address }
+        }
+        .GhostRest { ghost } => {
+            let g = ghost.get()
+            let tab: Option<Bounds> = if g.tab is .Some(tab) { .Some(lowered_box(tab, dy)) } else { .None }
+            .GhostRest(Box.new(GhostRest { origin: lowered(g.origin, dy), staff: lowered_box(g.staff, dy), tab, ..g }))
+        }
+        .BarRest { origin, codepoint, em, bar, voice } => .BarRest { origin: lowered(origin, dy), codepoint, em, bar, voice }
+        .SectionBox { at, width, height, bar } => .SectionBox { at: lowered(at, dy), width, height, bar }
+        .BarPill { at, width, tone, label, bar, voice } => {
+            .BarPill { at: lowered(at, dy), width, tone, label: move label, bar, voice }
+        }
+    }
+}
+
+/// Moves everything the item paints `dy` down.
+fn DrawItem.lower(mut item: DrawItem, dy: f64) { item = (move item).moved_down(dy) }

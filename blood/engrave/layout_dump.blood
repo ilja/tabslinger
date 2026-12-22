@@ -1,0 +1,204 @@
+/// A stable text form of a layout, for tests that compare it with the Rust engraver.
+namespace engrave
+
+/// The whole layout as text: one line per page, system, drawing item and column.
+pub fn dump_layout(layout: ScoreLayout) -> str {
+    let out = ""
+    let options = layout.options
+    out.push("page")
+    for value in [options.page_width, options.margin, options.header_height, options.system_gap, options.bottom_margin, layout.height] {
+        dump_length(mut out, value)
+    }
+    out.push("\n")
+    for system in layout.systems { dump_system(mut out, system, layout.track) }
+    out
+}
+
+/// One system as `dump_layout` writes it: its line, its items and its columns.
+fn dump_system(mut out: str, system: SystemLayout, track: u64) {
+    out.push("system ${system.bars.start} ${system.bars.end}")
+    for value in [system.y, system.height, system.width] { dump_length(mut out, value) }
+    out.push(if system.overfull { " true\n" } else { " false\n" })
+    for item in system.items {
+        dump_item(mut out, item, track)
+        out.push("\n")
+    }
+    for column in system.columns {
+        out.push("column ${column.bar} ${column.beat}")
+        dump_length(mut out, column.x)
+        dump_voice(mut out, column.voice)
+        out.push("\n")
+    }
+}
+
+fn dump_item(mut out: str, item: DrawItem, track: u64) {
+    match item {
+        .Line { from, to, role, thickness, address } => {
+            out.push("line ${line_role(role)}")
+            dump_point(mut out, from)
+            dump_point(mut out, to)
+            dump_length(mut out, thickness)
+            dump_address(mut out, address, track)
+        }
+        .Rect { at, width, height, address } => {
+            out.push("rect")
+            dump_box(mut out, Bounds { at, width, height })
+            dump_address(mut out, address, track)
+        }
+        .Beam { beam, address } => {
+            out.push("beam")
+            for corner in beam.corners() { dump_point(mut out, corner) }
+            dump_address(mut out, address, track)
+        }
+        .Glyph { origin, codepoint, em, address } => {
+            dump_glyph(mut out, "glyph", codepoint, origin, em)
+            dump_address(mut out, address, track)
+        }
+        .Text { at, role, value, size, address } => {
+            out.push("text ${text_role(role)}")
+            dump_point(mut out, at)
+            dump_length(mut out, size)
+            out.push(" ${std.text.fmt_quoted(value)}")
+            dump_address(mut out, address, track)
+        }
+        .Polygon { points, address } => {
+            out.push("polygon ${points.len()}")
+            for point in points { dump_point(mut out, point) }
+            dump_address(mut out, address, track)
+        }
+        .Stroke { start, segments, thickness, address } => {
+            out.push("stroke")
+            dump_length(mut out, thickness)
+            out.push(" solid")
+            dump_point(mut out, start)
+            for segment in segments { dump_segment(mut out, segment) }
+            dump_address(mut out, address, track)
+        }
+        .Straight { from, to, thickness, dash, address } => {
+            out.push("stroke")
+            dump_length(mut out, thickness)
+            if dash.lengths() is .Some((on, off)) {
+                out.push(" dash")
+                dump_length(mut out, on)
+                dump_length(mut out, off)
+            } else {
+                out.push(" solid")
+            }
+            dump_point(mut out, from)
+            dump_segment(mut out, .Line(to))
+            dump_address(mut out, address, track)
+        }
+        .BarRest { origin, codepoint, em, bar, voice } => {
+            dump_glyph(mut out, "bar-rest", codepoint, origin, em)
+            out.push(" ${bar} ${voice}")
+        }
+        .GhostRest { ghost } => {
+            let g = ghost.view()
+            dump_glyph(mut out, "ghost", g.codepoint, g.origin, g.em)
+            dump_box(mut out, g.staff)
+            if g.tab is .Some(tab) { dump_box(mut out, tab) } else { out.push(" -") }
+            out.push(" ${g.bar}")
+            dump_voice(mut out, g.voice)
+        }
+        .SectionBox { at, width, height, bar } => {
+            out.push("section")
+            dump_box(mut out, Bounds { at, width, height })
+            out.push(" ${bar}")
+        }
+        .BarPill { at, width, tone, label, bar, voice } => {
+            out.push(if tone == .Short { "pill Short" } else { "pill Long" })
+            dump_point(mut out, at)
+            dump_length(mut out, width)
+            out.push(" ${std.text.fmt_quoted(label)} ${bar}")
+            dump_voice(mut out, voice.to_u64())
+        }
+    }
+}
+
+/// Nothing for the first voice.
+fn dump_voice(mut out: str, voice: u64) { if voice > 0 { out.push(" voice ${voice}") } }
+
+/// Rounded to three decimals, without a negative zero.
+fn dump_length(mut out: str, value: f64) {
+    out.push(" ")
+    std.text.push_f64_ties_even(mut out, if value < 0.0 && value >= -0.0005 { 0.0 } else { value + 0.0 }, 3)
+}
+
+fn dump_point(mut out: str, point: Point) {
+    dump_length(mut out, point.x)
+    dump_length(mut out, point.y)
+}
+
+fn dump_box(mut out: str, b: Bounds) {
+    dump_point(mut out, b.at)
+    dump_length(mut out, b.width)
+    dump_length(mut out, b.height)
+}
+
+fn dump_segment(mut out: str, segment: Segment) {
+    match segment {
+        .Line(end) => {
+            out.push(" line")
+            dump_point(mut out, end)
+        }
+        .Quad { control, end } => {
+            out.push(" quad")
+            dump_point(mut out, control)
+            dump_point(mut out, end)
+        }
+    }
+}
+
+const HEX_DIGITS: str = "0123456789ABCDEF"
+
+fn dump_glyph(mut out: str, kind: str, codepoint: u32, origin: Point, em: f64) {
+    out.push("${kind} ${code_name(codepoint)}")
+    dump_point(mut out, origin)
+    dump_length(mut out, em)
+}
+
+/// "U+E0A4", with at least four digits.
+fn code_name(codepoint: u32) -> str {
+    let name = "U+"
+    for i in 0..8u32 {
+        let place = 7 - i
+        let left = codepoint >> (4 * place)
+        if left == 0 && place > 3 { continue }
+        name.push(HEX_DIGITS[(left & 15).to_u64()..(left & 15).to_u64() + 1])
+    }
+    name
+}
+
+fn dump_address(mut out: str, address: Option<ItemAddress>, track: u64) {
+    if address is .Some(at) {
+        out.push(" ${track}/${at.bar}/${at.voice}/${at.beat}/")
+        if at.string == 0 { out.push("-") } else { std.text.push_u64(mut out, at.string.to_u64()) }
+    } else {
+        out.push(" -")
+    }
+}
+
+fn line_role(role: LineRole) -> str {
+    match role {
+        .String => "String"
+        .Barline => "Barline"
+        .Repeat => "Repeat"
+        .Staff => "Staff"
+        .Ledger => "Ledger"
+        .Stem => "Stem"
+    }
+}
+
+fn text_role(role: TextRole) -> str {
+    match role {
+        .Fret => "Fret"
+        .BarNumber => "BarNumber"
+        .SectionLetter => "SectionLetter"
+        .SectionName => "SectionName"
+        .Tempo => "Tempo"
+        .Label => "Label"
+        .Italic => "Italic"
+        .BoldItalic => "BoldItalic"
+        .Chord => "Chord"
+    }
+}

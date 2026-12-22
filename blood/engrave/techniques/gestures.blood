@@ -1,0 +1,171 @@
+/// The arpeggio's wavy arrow, the line of a pick scrape and the wah signs.
+namespace engrave
+
+/// Room the wavy arrow takes left of what it stands by.
+const ARPEGGIO_ROOM: f64 = 1.3
+/// Room of a scrape's line after its note.
+const SCRAPE_ROOM: f64 = 3.2
+
+/// Distance of the arrow's middle from what it stands by.
+const ARPEGGIO_GAP: f64 = 0.65
+const WAVY_ARROW_NECK: f64 = 0.7
+/// Length and depth of one wave.
+const WAVE: f64 = 0.7
+const WAVE_DEPTH: f64 = 0.3
+const WAVE_THICKNESS: f64 = 0.16
+/// How far a scrape's line falls or rises.
+const SCRAPE_SLOPE: f64 = 1.3
+/// Width and height of the wah's "o" and "+".
+const WAH_SIGN: f64 = 0.95
+const WAH_THICKNESS: f64 = 0.16
+
+fn draw_gestures(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    if beat.data.marks.arpeggio is .Some(arpeggio) { draw_arpeggio(beat, arpeggio.direction, mut ink) }
+    draw_scrape(system, beat, mut ink)
+    let .Some(wah) = beat.data.marks.wah else { return }
+    if !system.said_below(beat, { marks => marks.wah.is_some() }) { ink.marks.push(wah_mark(system, beat, wah)) }
+}
+
+/// True when a lower voice says the same kind of thing at the beat's instant.
+fn System.said_below(s: System, beat: PlacedBeat, says: view core.BeatMarks -> bool) -> bool {
+    for voice in 0..beat.voice {
+        let other = s.bars[beat.bar].voices[voice].beat_at(beat.start)
+        if other is .Some(i) { if says(s.bars[beat.bar].voices[voice].beats[i].marks) { return true } }
+    }
+    false
+}
+
+/// A wavy line along `from .. to` with waves across it, as the pieces of one stroke.
+fn waves(from: Point, to: Point) -> Vec<Segment> {
+    let run = WavyLine { from, dx: to.x - from.x, dy: to.y - from.y, nx: 0.0, ny: 0.0 }
+    let length = std.f64.max(std.f64.hypot(run.dx, run.dy), std.f64.EPSILON)
+    let count = std.f64.max((length / (WAVE / 2.0)).round(), 2.0)
+    // Across the line.
+    run.nx = -run.dy / length
+    run.ny = run.dx / length
+    let segments: Vec<Segment> = Vec.with_capacity(count.to_u64())
+    for half in 0..count.to_u64() {
+        let start = half.to_f64() / count
+        let side = if half % 2 == 0 { WAVE_DEPTH } else { -WAVE_DEPTH }
+        segments.push(.Quad { control: run.at(start + 0.5 / count, side), end: run.at(start + 1.0 / count, 0.0) })
+    }
+    segments
+}
+
+@derive(Copy)
+struct WavyLine { from: Point, dx: f64, dy: f64, nx: f64, ny: f64 }
+
+fn WavyLine.at(l: WavyLine, share: f64, off: f64) -> Point {
+    Point { x: l.from.x + l.dx * share + l.nx * off, y: l.from.y + l.dy * share + l.ny * off }
+}
+
+/// The arrow of an arpeggio over `top .. bottom` at `x`. A down roll runs from the low strings
+/// to the high ones, so its arrow points up, as a strum's does.
+fn push_wavy_arrow(x: f64, top: f64, bottom: f64, direction: core.Strum, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
+    let upward = direction == .Down
+    let (tip, tail) = if upward { (top, bottom) } else { (bottom, top) }
+    let neck = tip + (if upward { WAVY_ARROW_NECK } else { -WAVY_ARROW_NECK })
+    let start = Point { x, y: tail }
+    out.push(.Stroke { start, segments: waves(start, Point { x, y: neck }), thickness: WAVE_THICKNESS, address })
+    out.push(arrow_head(Point { x, y: tip }, upward, address))
+}
+
+/// The arrow left of the chord on the tab and on the staff.
+fn draw_arpeggio(beat: PlacedBeat, direction: core.Strum, mut ink: TechniqueInk) {
+    let order = beat.order()
+    if order.count == 0 { return }
+    let address: Option<ItemAddress> = .Some(beat.address())
+    let x = beat.x - beat.half_mask() - beat.number_signs().before - ARPEGGIO_GAP
+    // At least two strings tall, so that a single note keeps a visible arrow.
+    let top = string_y(beat.note(order, 0).string) - 0.9
+    let bottom = string_y(beat.note(order, order.count - 1).string) + 0.9
+    push_wavy_arrow(x, top, bottom, direction, address, mut ink.tab)
+    if beat.prepared.heads.is_empty() { return }
+    let left = std.f64.INFINITY
+    let highest = std.f64.INFINITY
+    let lowest = std.f64.NEG_INFINITY
+    for head in beat.prepared.heads {
+        left = std.f64.min(left, head.left())
+        highest = std.f64.min(highest, head.y)
+        lowest = std.f64.max(lowest, head.y)
+    }
+    push_wavy_arrow(beat.x + left - ARPEGGIO_GAP, highest - 0.9, lowest + 0.9, direction, address, mut ink.staff)
+}
+
+/// A wavy line that falls or rises from the muted note toward the next column, and "P.S."
+fn draw_scrape(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    if !beat.data.notes.any({ note => note.marks.pick_scrape.is_some() }) { return }
+    let reach = (system.next_column(beat.x) ?? system.right) - 0.3
+    let order = beat.order()
+    for i in 0..order.count {
+        let note = beat.note(order, i)
+        let .Some(direction) = note.marks.pick_scrape else { continue }
+        let fall = if direction == .Down { SCRAPE_SLOPE } else { -SCRAPE_SLOPE }
+        let address = beat.note_address(note.string)
+        // Past the number, clear of the line above and below it.
+        let start = beat.number_x(note.string) + mask_width(note.fret) / 2.0 + 0.2
+        let y = string_y(note.string) - (if fall > 0.0 { 1.0 } else { -1.0 }) * MASK_HEIGHT / 4.0
+        ink.tab.push(scrape_line(Point { x: start, y }, reach, fall, address))
+        if beat.prepared.head(note.string) is .Some(head) {
+            ink.staff.push(scrape_line(Point { x: beat.x + head.pen_x + 1.6, y: head.y }, reach, fall, address))
+        }
+    }
+    let width = text_width(.Italic, "P.S.", WORD_SIZE)
+    let left = system.fit(beat.x - width / 2.0, width)
+    ink.marks.push(beat.mark(.Attack, left, left + width, WORD_BOX, .Words(PlacedWords {
+        x: centred_x(left + width / 2.0, .Italic, "P.S.", WORD_SIZE)
+        lift: WORD_DESCENT
+        role: .Italic
+        value: "P.S."
+        size: WORD_SIZE
+        address: .Some(beat.address())
+    })))
+}
+
+/// From `from` on to `reach`, or a little way past it.
+fn scrape_line(from: Point, reach: f64, fall: f64, address: Option<ItemAddress>) -> DrawItem {
+    let to = Point { x: std.f64.max(reach, from.x + 1.4), y: from.y + fall }
+    .Stroke { start: from, segments: waves(from, to), thickness: WAVE_THICKNESS, address }
+}
+
+/// "o", "+" or "wah off" over the tab.
+fn wah_mark(system: System, beat: PlacedBeat, wah: core.Wah) -> Mark {
+    let off = "wah off"
+    let width = if wah == .Off { text_width(.Italic, off, WORD_SIZE) } else { WAH_SIGN }
+    let left = system.fit(beat.x - width / 2.0, width)
+    let x = left + width / 2.0
+    let address: Option<ItemAddress> = .Some(beat.address())
+    let ink: MarkInk = if wah == .Off {
+        .Words(PlacedWords { x: centred_x(x, .Italic, off, WORD_SIZE), lift: WORD_DESCENT, role: .Italic, value: off, size: WORD_SIZE, address })
+    } else {
+        .Wah(WahSign { x, open: wah == .Open, address })
+    }
+    beat.mark(.Wah, left, left + width, WORD_BOX, move ink)
+}
+
+/// The "o" of an open wah, or the "+" of a closed one.
+@derive(Copy)
+struct WahSign { x: f64, open: bool, address: Option<ItemAddress> }
+
+fn WahSign.paint(s: WahSign, bottom: f64, mut out: Vec<DrawItem>) {
+    let y = bottom - WORD_BOX / 2.0
+    let half = (WAH_SIGN - WAH_THICKNESS) / 2.0
+    if !s.open {
+        out.push(line(Point { x: s.x - half, y }, Point { x: s.x + half, y }, WAH_THICKNESS, .Solid, s.address))
+        out.push(line(Point { x: s.x, y: y - half }, Point { x: s.x, y: y + half }, WAH_THICKNESS, .Solid, s.address))
+        return
+    }
+    let (left, right) = (s.x - half, s.x + half)
+    let (top, under) = (y - half, y + half)
+    out.push(.Stroke {
+        start: Point { x: s.x, y: top }
+        segments: [
+            .Quad { control: Point { x: right, y: top }, end: Point { x: right, y } },
+            .Quad { control: Point { x: right, y: under }, end: Point { x: s.x, y: under } },
+            .Quad { control: Point { x: left, y: under }, end: Point { x: left, y } },
+            .Quad { control: Point { x: left, y: top }, end: Point { x: s.x, y: top } },
+        ]
+        thickness: WAH_THICKNESS
+        address: s.address
+    })
+}

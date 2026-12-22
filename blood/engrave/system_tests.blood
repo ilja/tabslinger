@@ -1,0 +1,222 @@
+/// What one system paints, where, in which order and for which beat.
+namespace engrave
+
+/// The items of a song of one system that is not stretched.
+fn items_of(move bars: Vec<core.Bar>) -> Vec<DrawItem> { laid_out(song_of(move bars)).systems[0].items.clone() }
+
+test "staff, strings and barlines come first" {
+    let items = items_of([bar_of([single(1, 1, 0)]), bar_of([single(1, 2, 3)])])
+    let first_other = first_item(items, { item => !(item is .Line { .. }) })
+    assert first_other == 5 + 6 + 1 + 2 * 2
+    let staff = lines_of(items.view_of()[0..5], .Staff)
+    let strings = lines_of(items.view_of()[5..11], .String)
+    assert staff.len() == 5 && strings.len() == 6
+    let right = 4.0 + 33.35
+    for i in 0..5u64 {
+        let y = T + i.to_f64()
+        assert staff[i] == SeenLine { role: .Staff, from: Point { x: 4.0, y }, to: Point { x: right, y }, thickness: STAFF_LINE_THICKNESS, address: .None }
+    }
+    for i in 0..6u64 {
+        let y = string_y(i.to_u8() + 1)
+        assert strings[i] == SeenLine { role: .String, from: Point { x: 4.0, y }, to: Point { x: right, y }, thickness: STRING_THICKNESS, address: .None }
+    }
+    assert T == 5.75 && STAFF_BOTTOM == 9.75 && TOP == 17.25 && BOTTOM == 24.125
+    let barlines = lines_of(items, .Barline)
+    assert barlines[0].from == (Point { x: 4.0, y: T }) && barlines[0].to == (Point { x: 4.0, y: BOTTOM }) && barlines[0].address == place(0, 0, 0)
+    // Each closing barline has a staff segment above its tab segment.
+    let ends: [f64; 2] = [4.0 + 8.0 + 2.75 + LEAD + 8.8, right]
+    for i in 0..2u64 {
+        let (upper, lower) = (barlines[1 + 2 * i], barlines[2 + 2 * i])
+        assert close(upper.from.x, ends[i]) && upper.from.y == T && upper.to.y == STAFF_BOTTOM && upper.thickness == BAR_THICKNESS
+        assert lower.from.x == upper.from.x && lower.from.y == TOP && lower.to.y == BOTTOM
+        assert upper.address == place(i.to_u32(), 0, 0) && lower.address == upper.address
+    }
+}
+
+test "clefs, key and meter stand before the first beat" {
+    let glyphs = glyphs_of(items_of([bar_of([single(1, 1, 0)])]))
+    let expected: [(u32, f64, f64); 5] = [
+        (0xE052, 4.0 + 1.125, T + 3.0), (0xE262, 4.0 + 4.75, T), (0xE06D, 4.0 + 2.5 - 0.810, (TOP + BOTTOM) / 2.0),
+        (0xE084, 4.0 + 8.0 - 1.25, T + 1.0), (0xE084, 4.0 + 8.0 - 1.25, T + 3.0),
+    ]
+    assert glyphs.len() == 6
+    for i in 0..5u64 {
+        assert glyphs[i] == SeenGlyph { codepoint: expected[i].0, at: Point { x: expected[i].1, y: expected[i].2 }, em: 4.0, address: .None }
+    }
+    assert glyphs[5].codepoint == 0xE0A2 && glyphs[5].address == place(0, 0, 1)
+}
+
+test "a meter is printed at its change and at the start of a system" {
+    let song = song_of([bar_of([single(2, 1, 0)]) for _ in 0..5])
+    let meters: [core.TimeSignature; 5] = [COMMON, COMMON, meter(3, 4), meter(3, 4), meter(2, 4)]
+    for i in 0..5u64 { song.bars[i].meter = meters[i] }
+    let items = laid_out(song).systems[0].items.clone()
+    let ends = [line.from.x for line in lines_of(items, .Barline) if line.from.y == T]
+    // The new meter starts half a space after the barline; a narrower number is centred.
+    let expected: [f64; 6] = [10.75, 10.75, ends[2] + 0.598, ends[2] + 0.5, ends[4] + 0.548, ends[4] + 0.5]
+    let digits = glyphs_between(items, 0xE080, 0xE089)
+    assert digits.len() == 6
+    for i in 0..6u64 { assert close(digits[i].at.x, expected[i]) && close(digits[i].at.y, if i % 2 == 0 { T + 1.0 } else { T + 3.0 }) }
+}
+
+test "a key and meter change stand after their barline" {
+    let song = song_of([eight_eighths(), eight_eighths()])
+    song.bars[1].key = core.Key.new(-1, .Minor) ?? core.C_MAJOR
+    song.bars[1].meter = meter(2, 2)
+    let items = laid_out(song).systems[0].items.clone()
+    let barline = lines_of(items, .Barline)[1].from.x
+    // The natural that cancels F sharp, the new B flat, then the 2/2.
+    let after = [(glyph.codepoint, glyph.at.x - barline) for glyph in glyphs_of(items) if glyph.address.is_none() && glyph.at.x > barline]
+    let expected: [(u32, f64); 4] = [(0xE261, 0.5), (0xE260, 1.75), (0xE082, 3.5), (0xE082, 3.5)]
+    assert after.len() == 4
+    for i in 0..4u64 { assert after[i].0 == expected[i].0 && close(after[i].1, expected[i].1) }
+}
+
+test "each number stands on its mask, and all masks lie under the ink" {
+    let muted = core.Note { string: 6, fret: .Muted }
+    let items = items_of([bar_of([beat_with(4, [note_at(3, 10), note_at(1, 5)]), beat_with(4, [muted]), rest_beat(2)])])
+    let x = 4.0 + 8.0 + 2.75 + LEAD
+    let expected: [(str, f64, f64, u8, u32); 3] = [("5", x, 1.7, 1, 0), ("10", x, 2.6, 3, 0), ("x", x + 5.6, 1.7, 6, 1)]
+    let rects = [item.clone() for item in items if item is .Rect { .. }]
+    let frets = texts_of(items, .Fret)
+    assert rects.len() == 3 && frets.len() == 3
+    for i in 0..3u64 {
+        let address = place(0, expected[i].4, expected[i].3)
+        let y = string_y(expected[i].3)
+        if rects[i] is .Rect { at, width, height, address: own } {
+            assert close(at.x, expected[i].1 - expected[i].2 / 2.0) && at.y == y - MASK_HEIGHT / 2.0
+            assert close(width, expected[i].2) && height == MASK_HEIGHT && own == address
+        }
+        assert frets[i].value == expected[i].0 && frets[i].address == address && frets[i].size == FRET_SIZE
+        assert close(frets[i].at.x, expected[i].1) && close(frets[i].at.y, y + BASELINE_DELTA)
+    }
+    let last_mask: u64 = 0
+    for i in 0..items.len() { if items[i] is .Rect { .. } { last_mask = i } }
+    assert last_mask < first_item(items, { item => item is .Glyph { .. } | .Text { .. } })
+}
+
+test "barlines and numbers belong to beats, and those of an empty bar to none" {
+    let items = items_of([bar_of([single(4, 1, 5), single(4, 2, 7), rest_beat(2)]), bar_of([rest_beat(1)]), core.Bar { voices: [] }])
+    let barlines = lines_of(items, .Barline)
+    let expected = [place(0, 0, 0), place(0, 2, 0), place(0, 2, 0), place(1, 0, 0), place(1, 0, 0), .None, .None]
+    assert [line.address for line in barlines] == expected
+    let numbers = texts_of(items, .BarNumber)
+    assert [number.value.clone() for number in numbers] == ["1", "2", "3"]
+    assert numbers[0].at == (Point { x: 4.0 + BAR_OFFSET, y: 1.5 }) && numbers[0].address == place(0, 0, 0) && numbers[2].address.is_none()
+    assert first_item(items, { item => is_text(item, .BarNumber) }) < first_item(items, { item => is_text(item, .Fret) })
+}
+
+fn is_text(item: DrawItem, wanted: TextRole) -> bool { if item is .Text { role, .. } { role == wanted } else { false } }
+fn is_line(item: DrawItem, wanted: LineRole) -> bool { if item is .Line { role, .. } { role == wanted } else { false } }
+fn is_glyph(item: DrawItem, wanted: u32, owner: Option<ItemAddress>) -> bool {
+    if item is .Glyph { codepoint, address, .. } { codepoint == wanted && address == owner } else { false }
+}
+
+test "the layers of notation paint in order" {
+    let dotted_rest = rest_beat(4)
+    dotted_rest.duration.dots = 1
+    let dotted_low = single(4, 6, 0)
+    dotted_low.duration.dots = 1
+    let items = items_of([bar_of([dotted_rest, dotted_low, single(4, 3, 8)])])
+    let order = [
+        first_item(items, { item => is_line(item, .Ledger) }),
+        first_item(items, { item => is_line(item, .Stem) }),
+        first_item(items, { item => item is .Rect { .. } }),
+        first_item(items, { item => is_glyph(item, 0xE084, .None) }),
+        first_item(items, { item => is_glyph(item, 0xE4E5, place(0, 0, 0)) }),
+        first_item(items, { item => is_glyph(item, 0xE1E7, place(0, 0, 0)) }),
+        first_item(items, { item => is_glyph(item, 0xE0A4, place(0, 1, 6)) }),
+        first_item(items, { item => is_glyph(item, 0xE1E7, place(0, 1, 6)) }),
+        first_item(items, { item => is_glyph(item, 0xE0A4, place(0, 2, 3)) }),
+        first_item(items, { item => is_glyph(item, 0xE262, place(0, 2, 3)) }),
+        first_item(items, { item => is_text(item, .BarNumber) }),
+        first_item(items, { item => is_text(item, .Fret) }),
+        items.len(),
+    ]
+    for i in 1..order.len() { assert order[i - 1] < order[i] }
+    let ledgers = lines_of(items, .Ledger)
+    assert [line.from.y for line in ledgers] == [T + 5.0, T + 6.0, T + 7.0]
+    assert ledgers.all({ line => line.address == place(0, 1, 0) })
+}
+
+test "beams and stems paint after ledgers and before masks" {
+    let items = items_of([bar_of([single(8, 6, 0), single(8, 6, 0)])])
+    let order = [
+        first_item(items, { item => is_line(item, .Ledger) }), first_item(items, { item => item is .Beam { .. } }),
+        first_item(items, { item => is_line(item, .Stem) }), first_item(items, { item => item is .Rect { .. } }),
+        first_item(items, { item => item is .Glyph { .. } }), items.len(),
+    ]
+    for i in 1..order.len() { assert order[i - 1] < order[i] }
+    if items[order[1]] is .Beam { beam, address } { assert address == place(0, 0, 0) && beam.left < beam.right }
+}
+
+test "the missing time of a bar has no rest, dot or beat of its own" {
+    let items = items_of([bar_of([single(4, 1, 0)])])
+    assert glyphs_between(items, 0xE4E3, 0xE4EA).is_empty() && glyphs_between(items, 0xE1E7, 0xE1E7).is_empty()
+    assert glyphs_between(items, 0xE0A4, 0xE0A4).len() == 1
+    assert lines_of(items, .Barline)[1].address == place(0, 0, 0)
+}
+
+test "the sample paints the heads, signs and ledgers of its notes" {
+    let layout = laid_out(plain_sample())
+    assert [system.bars for system in layout.systems] == [range(0, 4), range(4, 8)]
+    assert near(layout.systems[1].width, 109.2) && layout.height == 66.5
+    let items: Vec<DrawItem> = []
+    for system in layout.systems {
+        assert lines_of(system.items, .Barline).len() == 9
+        items.append_cloned(system.items)
+    }
+    let counts = [glyphs_between(items, code, code).len() for code in [0xE0A4u32, 0xE0A3, 0xE0A2, 0xE0A9, 0xE1E7]]
+    assert counts == [39, 5, 3, 1, 0]
+    assert texts_of(items, .Fret).len() == 48 && lines_of(items, .Stem).len() == 42 && beams_of(items).len() == 15
+    let sharps = [glyph.address for glyph in glyphs_between(items, 0xE262, 0xE262)]
+    assert sharps == [.None, place(0, 6, 3), place(0, 7, 2), place(3, 1, 3), .None]
+    assert [glyph.address for glyph in glyphs_between(items, 0xE261, 0xE261)] == [place(0, 3, 3)]
+    assert [line.address for line in lines_of(items, .Ledger)] == [place(2, 2, 0), place(5, 1, 0), place(6, 4, 0)]
+    let first = glyphs_between(items, 0xE0A2, 0xE0A9)[0]
+    assert close(first.at.x, 16.660) && close(first.at.y, 9.250)
+    let ends = [line.from.x for line in lines_of(items, .Barline) if line.from.y == T && line.to.y == T + 4.0]
+    let expected: [f64; 8] = [51.412, 76.118, 109.524, 138.500, 46.500, 67.400, 101.900, 113.200]
+    for i in 0..8u64 { assert near(ends[i], expected[i]) }
+    // Every head stands on the column of its number.
+    let numbers = texts_of(items, .Fret)
+    for head in glyphs_between(items, 0xE0A2, 0xE0A9) {
+        let half = sign_box(head.codepoint).width / 2.0
+        assert numbers.any({ number => number.address == head.address && close(number.at.x, head.at.x + half) })
+    }
+}
+
+test "the short bar of the sample has a pill, a ghost rest and an append column" {
+    let layout = laid_out(plain_sample())
+    let system = layout.systems[0].clone()
+    let ghost_at = first_item(system.items, { item => item is .GhostRest { .. } })
+    let pill_at = first_item(system.items, { item => item is .BarPill { .. } })
+    assert first_item(system.items, { item => is_text(item, .Fret) }) < ghost_at && ghost_at < pill_at && pill_at < system.items.len()
+    if system.items[ghost_at] is .GhostRest { ghost } {
+        let g = ghost.get()
+        assert g.bar == 3 && g.voice == 0 && g.codepoint == 0xE4E6 && g.em == 4.0
+        assert near(g.origin.x, 133.736) && near(g.origin.y, 7.750)
+        assert near(g.staff.at.x, 132.980) && near(g.staff.at.y, 5.250) && g.staff.width == 2.5 && g.staff.height == 5.0
+        let tab = g.tab ?? NO_BOX
+        assert near(tab.at.x, 133.230) && near(tab.at.y, 16.625) && tab.width == 2.0 && tab.height == 8.125
+    }
+    if system.items[pill_at] is .BarPill { at, width, tone, label, bar, .. } {
+        assert bar == 3 && tone == .Short && label == "\u{2212}1/8"
+        assert near(at.x, 111.899) && near(at.y, -0.125) && near(width, 14.45)
+    }
+    assert system.columns.len() == 24 && layout.systems[1].columns.len() == 20
+    let append = system.columns[23]
+    assert append.bar == 3 && append.beat == 4 && near(append.x, 134.230)
+}
+
+test "the beams of the sample end where they should" {
+    // From the top line of the staff, the stem ends of each beamed group of bar one.
+    let layout = laid_out(plain_sample())
+    let stems = lines_of(layout.systems[0].items, .Stem)
+    let expected: [f64; 8] = [-0.5, -1.0, 5.0, 4.25, -1.0, -1.5, 4.5, 4.0]
+    for i in 0..8u64 {
+        assert stems[i].address == place(0, i.to_u32(), 0)
+        assert (stems[i].to.y - T - expected[i]).abs() < 1e-6
+    }
+    assert close(stems[0].from.x, 17.780)
+}

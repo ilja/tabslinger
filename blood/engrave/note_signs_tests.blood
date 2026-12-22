@@ -1,0 +1,119 @@
+/// The signs by the notes: accents, parentheses, fingers and tremolo strokes.
+namespace engrave
+
+fn signed(string: u8, denominator: u64, marks: core.NoteMarks) -> core.Beat requires denominator > 0 {
+    beat_with(denominator, [marked_note(string, 5, marks)])
+}
+
+test "staccato and accent stand away from the stem, the accent outside the staff" {
+    // String 1 is high, so the stem points down and the signs stand above.
+    let layout = one_bar([signed(1, 4, core.NoteMarks { staccato: true, accent: .Some(.Normal) })])
+    let system: view SystemLayout = layout.systems[0]
+    let top = boxes_of(layout, .Articulation)[0].at.y
+    assert top < glyphs_between(system.items, 0xE0A4, 0xE0A4)[0].at.y - 1.0 && top < system.frame.staff_top - 1.0
+    // A whole note takes its accent where a stem would leave room.
+    let whole = one_bar([signed(1, 1, core.NoteMarks { accent: .Some(.Normal) })])
+    assert boxes_of(whole, .Articulation)[0].bottom() < glyphs_between(whole.systems[0].items, 0xE0A2, 0xE0A2)[0].at.y
+}
+
+test "ghost parentheses stand on both sides of the head, a finger left of it" {
+    let ghost = one_bar([signed(3, 4, core.NoteMarks { ghost: true })])
+    let column = ghost.systems[0].columns[0].x
+    let parentheses = boxes_of(ghost, .Parentheses)
+    assert parentheses.len() == 2 && parentheses[0].right() < column - 0.4 && parentheses[1].at.x > column + 0.4
+    let fingered = one_bar([signed(3, 4, core.NoteMarks { left_finger: .Some(.Ring) })])
+    let finger = boxes_of(fingered, .LeftFinger)[0]
+    assert finger.right() < fingered.systems[0].columns[0].x - 0.59
+    assert (finger.at.y + finger.height / 2.0 - glyphs_between(fingered.systems[0].items, 0xE0A4, 0xE0A4)[0].at.y).abs() < 0.1
+}
+
+test "three tremolo strokes fit on a beamed stem" {
+    let layout = one_bar([with_marks(single(8, 1, 5), core.BeatMarks { tremolo: .Some(.ThirtySecond) }) for _ in 0..2])
+    let strokes = boxes_of(layout, .Tremolo)[0]
+    let stem = lines_of(layout.systems[0].items, .Stem)[0]
+    // Clear of the head at one end and of the beam at the other.
+    assert strokes.at.y > stem.from.y + 0.25 && strokes.bottom() < stem.to.y - 0.5 - 0.1
+}
+
+fn grace_note(string: u8, fret: u8, transition: Option<core.GraceTransition>) -> core.GraceNote fails { NotFound } {
+    core.GraceNote { string: core.StringNumber.new(string) ?? fail NotFound {}, fret: .Number(fret), transition }
+}
+
+/// Four quarter notes; the second has `grace` before it.
+fn graced_layout(grace: [core.GraceNote], on_beat: bool) -> ScoreLayout {
+    let beats = [single(4, 3, 9) for _ in 0..4]
+    beats[1].marks.grace = grace.to_vec()
+    beats[1].marks.grace_on_beat = on_beat
+    one_bar(beats)
+}
+
+test "grace notes stand small between the beat before and their own" {
+    let layout = graced_layout([grace_note(3, 5, .None)?, grace_note(3, 7, .None)?], false)
+    let small = [text.clone() for text in texts_of(layout.systems[0].items, .Fret) if text.value != "9"]
+    let columns: view Vec<BeatColumn> = layout.systems[0].columns
+    assert small.len() == 2 && small.all({ text => text.size < 1.2 })
+    assert columns[0].x < small[0].at.x && small[0].at.x < small[1].at.x && small[1].at.x < columns[1].x
+    // A chain of 32nds has three beams.
+    assert beams_of(layout.systems[0].items).len() == 3
+}
+
+test "only grace notes before the beat are slashed" {
+    let note = [grace_note(3, 5, .None)?]
+    assert solid_strokes(graced_layout(note, false).systems[0].items, .None) == 1
+    assert solid_strokes(graced_layout(note, true).systems[0].items, .None) == 0
+}
+
+test "a grace note reserves room on both staves" {
+    let layout = graced_layout([grace_note(3, 5, .Some(.Slide))?], true)
+    assert boxes_of(layout, .Grace)[0].right() < layout.systems[0].columns[1].x
+    assert boxes_of(layout, .GraceTab)[0].at.y > layout.systems[0].frame.staff_bottom()
+}
+
+/// Four notes on string 3; the second is raked.
+fn raked_layout(denominator: u64, direction: core.Strum, strings: u8) -> ScoreLayout requires denominator > 0 {
+    let beats = [single(denominator, 3, 9) for _ in 0..4]
+    if core.RakeStrings.new(strings) is .Some(count) { beats[1].marks.rake = .Some(core.Rake { direction, strings: count }) }
+    one_bar(beats)
+}
+
+/// The raked x's on the tab, left to right, as string and place.
+fn raked_crosses(layout: ScoreLayout) -> Vec<(u8, f64)> {
+    let found: Vec<(u8, f64)> = []
+    for text in texts_of(layout.systems[0].items, .Fret) {
+        for string in 1..=6u8 { if text.value == "x" && (string_y(string) - (text.at.y - 0.42)).abs() < 1e-6 { found.push((string, text.at.x)) } }
+    }
+    found.sort_by_key({ cross => cross.1 })
+    found
+}
+
+/// The small x heads on the staff.
+fn small_crosses(layout: ScoreLayout) -> u64 {
+    glyphs_between(layout.systems[0].items, 0xE0A9, 0xE0A9).filter({ glyph => glyph.em < 4.0 }).len()
+}
+
+test "the crossed strings show in playing order just before the note" {
+    let layout = raked_layout(16, .Down, 3)
+    let crosses = raked_crosses(layout)
+    let columns: view Vec<BeatColumn> = layout.systems[0].columns
+    assert [cross.0 for cross in crosses] == [6, 5, 4]
+    assert crosses[0].1 > columns[0].x && crosses[2].1 < columns[1].x
+    for i in 1..3u64 { assert crosses[i].1 - crosses[i - 1].1 < 1.0 }
+    assert [cross.0 for cross in raked_crosses(raked_layout(16, .Up, 5))] == [1, 2]
+}
+
+test "the bar makes room for a rake and a dashed line reaches the note" {
+    let plain = raked_layout(16, .Down, 0).systems[0].columns.clone()
+    let raked = raked_layout(16, .Down, 3)
+    let columns = raked.systems[0].columns.clone()
+    assert columns[1].x - columns[0].x > plain[1].x - plain[0].x
+    assert (boxes_of(raked, .Rake)[0].right() - columns[1].x).abs() < 0.2
+}
+
+test "a rake keeps the beams and leaves out the staff heads they would meet" {
+    // Without a beam in the way, the staff shows the x heads too.
+    assert small_crosses(raked_layout(4, .Down, 3)) == 3
+    let raked = raked_layout(8, .Down, 3)
+    assert beams_of(raked.systems[0].items).len() == beams_of(raked_layout(8, .Down, 0).systems[0].items).len()
+    assert glyphs_between(raked.systems[0].items, 0xE240, 0xE249).is_empty()
+    assert small_crosses(raked) == 0 && raked_crosses(raked).len() == 3
+}

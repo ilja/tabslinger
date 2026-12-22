@@ -1,0 +1,92 @@
+/// Repeat signs, endings and the signs that steer the song.
+namespace engrave
+
+fn repeated_song(count: u64) -> core.Song { song_of([bar_of([single(8, 3, 5) for _ in 0..8]) for _ in 0..count]) }
+
+/// None of the numbers for one that is not 1 to 8.
+fn endings(numbers: [u8]) -> core.Endings { core.Endings.new(numbers) ?? masters(1)[0].ending }
+
+fn repeat_dots(layout: ScoreLayout) -> u64 {
+    let dots: u64 = 0
+    for system in layout.systems { dots += glyphs_between(system.items, REPEAT_DOT, REPEAT_DOT).len() }
+    dots
+}
+
+test "a repeat has dots on both staves and leaves the bars their spans" {
+    let song = repeated_song(3)
+    song.bars[1].repeat_start = true
+    song.bars[1].repeat_end = core.PlayCount.new(2)
+    let layout = laid_out(song)
+    // Two dots a stave, at the start and at the end.
+    assert repeat_dots(layout) == 8 && words_of(layout, [TextRole.Tempo]).is_empty()
+    let spans = bar_spans(layout.systems[0])
+    assert spans.len() == 3 && spans[0].right == spans[1].left && spans[1].right == spans[2].left
+}
+
+test "an end and a start share one thick line" {
+    let song = repeated_song(2)
+    song.bars[0].repeat_end = core.PlayCount.new(2)
+    song.bars[1].repeat_start = true
+    let layout = laid_out(song)
+    // One over each stave.
+    assert lines_of(layout.systems[0].items, .Barline).filter({ line => line.thickness == 0.5 }).len() == 2
+    assert repeat_dots(layout) == 8
+}
+
+test "a passage played more than twice says how often" {
+    let song = repeated_song(1)
+    song.bars[0].repeat_end = core.PlayCount.new(4)
+    assert words_of(laid_out(song), [TextRole.Tempo]) == ["\u{d7}4"]
+}
+
+test "an ending over a system break is named again and closes only at its end" {
+    let song = repeated_song(8)
+    for i in 1..6u64 { song.bars[i].ending = endings([1, 2, 3]) }
+    song.bars[5].repeat_end = core.PlayCount.new(3)
+    let layout = laid_out(song)
+    assert layout.systems.len() == 3
+    assert words_of(layout, [TextRole.Tempo]) == ["1.\u{2013}3.", "\u{d7}3", "(1.\u{2013}3.)"]
+    let brackets: u64 = 0
+    for system in layout.systems { for mark in system.marks { if mark.class == .Ending { brackets += 1 } } }
+    assert brackets == 2
+}
+
+test "ending numbers in a row are joined" {
+    let cases: [([u8; 4], str); 4] = [([1, 1, 1, 1], "1."), ([1, 2, 3, 3], "1.\u{2013}3."), ([1, 3, 3, 1], "1., 3."), ([1, 2, 5, 6], "1., 2., 5., 6.")]
+    for case in cases { assert ending_label(endings(case.0)) == case.1 }
+}
+
+fn wide_spans(count: u64) -> Vec<BarSpan> {
+    [BarSpan { bar, left: 20.0 * bar.to_f64(), right: 20.0 * (bar + 1).to_f64() } for bar in 0..count]
+}
+
+test "a swing sign stands only where the feel changes" {
+    let bars = masters(4)
+    bars[1].swing = .Eighths
+    bars[2].swing = .Eighths
+    let marks: Vec<Mark> = []
+    push_course(bars, wide_spans(4), mut marks)
+    assert [mark.bar for mark in marks] == [1, 3]
+}
+
+test "every sign is drawn inside its box and end signs end at their barline" {
+    let bars = masters(10)
+    bars[0].start_sign = .Some(.Segno)
+    bars[0].swing = .Eighths
+    bars[1].start_sign = .Some(.Coda)
+    bars[1].swing = .Sixteenths
+    let ends: [core.EndSign; 8] = [.ToCoda, .Fine, .Dc, .DcAlFine, .DcAlCoda, .Ds, .DsAlFine, .DsAlCoda]
+    for i in 0..8u64 { bars[i + 2].end_sign = .Some(ends[i]) }
+    let marks: Vec<Mark> = []
+    push_course(bars, wide_spans(10), mut marks)
+    assert marks.len() == 11
+    for mark in move marks {
+        let (bar, left, right, height) = (mark.bar, mark.left, mark.right, mark.height)
+        let items: Vec<DrawItem> = []
+        (move mark).into_ink().paint(0.0, mut items)
+        let ink = union(ink_of(items)) ?? NO_BOX
+        assert ink.at.x >= left - 0.05 && ink.right() <= right + 0.05
+        assert ink.at.y >= -height - 0.05 && ink.bottom() <= 0.05
+        if bar > 2 { assert close(right, 20.0 * (bar + 1).to_f64() - COURSE_INSET) }
+    }
+}

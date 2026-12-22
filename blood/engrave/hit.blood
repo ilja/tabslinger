@@ -1,0 +1,146 @@
+/// From a point on a system to the beat and string there, and the box over a run of beats.
+namespace engrave
+
+/// Keeps a clamped point inside the half-open system area.
+const INSIDE: f64 = 1e-6
+
+/// What a point of a system stands on.
+@derive(Copy, Eq)
+pub struct SystemHit {
+    bar: u64
+    voice: u64
+    /// The beat in the voice, or the beat count at a short voice's append point.
+    beat: u64
+    /// 1 to 6 on the tab; none on the notation staff, which names no string.
+    string: Option<u8>
+}
+
+/// Above this y a point is on the notation staff, from it down on the tab.
+fn tab_split(frame: SystemFrame) -> f64 { (frame.staff_bottom() + frame.tab_top) / 2.0 }
+
+/// Half the width and height of the room a note takes for a click.
+const NOTE_REACH_X: f64 = 0.8
+const NOTE_REACH_Y: f64 = 0.6
+
+/// The voice of the note under `at`: `active` when it has one there, else the first other
+/// voice that does. None where no note is.
+pub fn voice_at(system: SystemLayout, at: Point, active: u64) -> Option<u64> {
+    let first: Option<u64> = .None
+    for item in system.items {
+        let centre = at
+        let owner: Option<ItemAddress> = .None
+        match item {
+            .Glyph { origin, codepoint, address, .. } => {
+                // Noteheads.
+                if codepoint < 0xE0A0 || codepoint > 0xE0FF { continue }
+                centre = Point { x: origin.x + 0.59, y: origin.y }
+                owner = address
+            }
+            .Text { at: baseline, role, address, .. } => {
+                if role != .Fret { continue }
+                centre = Point { x: baseline.x, y: baseline.y - BASELINE_DELTA }
+                owner = address
+            }
+            _ => continue
+        }
+        if (at.x - centre.x).abs() > NOTE_REACH_X || (at.y - centre.y).abs() > NOTE_REACH_Y { continue }
+        let .Some(address) = owner else { continue }
+        let voice = address.voice.to_u64()
+        if voice == active { return .Some(active) }
+        if first.is_none() { first = .Some(voice) }
+    }
+    first
+}
+
+/// The beat column of voice `voice` nearest to `at` in the bar under it; none outside the
+/// staves.
+pub fn hit_test_system(system: SystemLayout, at: Point, voice: u64) -> Option<SystemHit> {
+    if !(at.y >= 0.0 && at.y < system.frame.body) { return .None }
+    let spans = bar_spans(system)
+    let .Some(place) = spans.find_index({ span => at.x >= span.left && at.x < span.right }) else { return .None }
+    let bar = spans[place].bar
+    let nearest: Option<BeatColumn> = .None
+    for column in system.columns {
+        if column.bar != bar || column.voice != voice { continue }
+        if nearest is .Some(other) { if (other.x - at.x).abs() <= (column.x - at.x).abs() { continue } }
+        nearest = .Some(column)
+    }
+    let .Some(column) = nearest else { return .None }
+    let string: Option<u8> = .None
+    if at.y >= tab_split(system.frame) {
+        string = .Some(std.f64.clamp(((at.y - system.frame.tab_top) / TAB_STEP).round(), 0.0, 5.0).to_u8() + 1)
+    }
+    .Some(SystemHit { bar, voice, beat: column.beat, string })
+}
+
+/// The point of the staves nearest to `at`, for a drag that left them.
+pub fn clamp_to_system(system: SystemLayout, at: Point) -> Point {
+    let spans = bar_spans(system)
+    let x = at.x
+    if !spans.is_empty() { x = std.f64.min(std.f64.max(x, spans[0].left), spans[spans.len() - 1].right - INSIDE) }
+    Point { x, y: std.f64.min(std.f64.max(at.y, 0.0), system.frame.body - INSIDE) }
+}
+
+/// Each bar of the system with its left and right x: the distinct barline x values sorted,
+/// opening barline first, so bar i spans from the i-th to the one after it.
+pub fn bar_spans(system: SystemLayout) -> Vec<BarSpan> {
+    let xs: Vec<f64> = []
+    for item in system.items {
+        if item is .Line { from, to, role, .. } {
+            if role == .Barline && (from.x - to.x).abs() < 1e-9 && (from.y - to.y).abs() > 1e-9 { xs.push(from.x) }
+        }
+    }
+    xs.sort_by_key({ x => x })
+    xs.dedup_by({ a, b => (a - b).abs() < 1e-9 })
+    let spans: Vec<BarSpan> = []
+    for i in 1..xs.len() {
+        let bar = system.bars.start + i - 1
+        if bar < system.bars.end { spans.push(BarSpan { bar, left: xs[i - 1], right: xs[i] }) }
+    }
+    spans
+}
+
+/// A place on a system that the playhead passes at a time.
+@derive(Copy)
+struct PlayAnchor { time: f64, x: f64 }
+
+/// Where a playhead stands `pos` whole notes into `bar`, between the columns of its beats and
+/// the barlines; none when the bar is on another system. `onset` gives where the beat of a
+/// column starts, and `length` is the bar's.
+pub fn playhead_x(system: SystemLayout, bar: u64, pos: f64, length: f64, onset: BeatColumn -> Option<f64>) -> Option<f64> {
+    let spans = bar_spans(system)
+    let .Some(place) = spans.find_index({ span => span.bar == bar }) else { return .None }
+    let found: Vec<PlayAnchor> = []
+    for column in system.columns {
+        if column.bar != bar { continue }
+        if onset(column) is .Some(time) { if time < length { found.push(PlayAnchor { time, x: column.x }) } }
+    }
+    found.sort_by_key({ anchor => anchor.time })
+    let anchors: Vec<PlayAnchor> = Vec.with_capacity(found.len() + 2)
+    if found.is_empty() || found[0].time > 0.0 { anchors.push(PlayAnchor { time: 0.0, x: spans[place].left }) }
+    for i in 0..found.len() {
+        let earlier = anchors.len()
+        if i > 0 && found[i].time - anchors[earlier - 1].time < 1e-9 { continue }
+        anchors.push(found[i])
+    }
+    anchors.push(PlayAnchor { time: length, x: spans[place].right })
+    let next: u64 = 1
+    while next + 1 < anchors.len() && anchors[next].time <= pos { next += 1 }
+    let (from, to) = (anchors[next - 1], anchors[next])
+    let share = (pos - from.time) / (to.time - from.time)
+    .Some(from.x + (to.x - from.x) * std.f64.min(std.f64.max(share, 0.0), 1.0))
+}
+
+/// One box over the columns of this system from beat `first` to beat `last` of voice `voice`,
+/// both included; none when the system holds none of them.
+pub fn selection_bounds(system: SystemLayout, voice: u64, first: core.BeatPlace, last: core.BeatPlace) -> Option<Bounds> {
+    let bounds: Option<Bounds> = .None
+    for column in system.columns {
+        let after = column.bar > first.bar || (column.bar == first.bar && column.beat >= first.beat)
+        let before = column.bar < last.bar || (column.bar == last.bar && column.beat <= last.beat)
+        if column.voice != voice || !after || !before { continue }
+        let own = column_bounds(column.x, system.frame)
+        bounds = .Some(if bounds is .Some(all) { Bounds { width: own.right() - all.at.x, ..all } } else { own })
+    }
+    bounds
+}

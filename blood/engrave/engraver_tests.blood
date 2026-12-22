@@ -1,0 +1,91 @@
+/// Laying out again after an edit gives what a new layout gives, and keeps what the edit left alone.
+namespace engrave
+
+/// Changes one thing of the song that a player could, or nothing.
+fn random_edit(mut t: std.Tape, mut song: core.Song) {
+    let count = song.bars.len()
+    let bar = t.pick(count)
+    match t.pick(12) {
+        0 if count > 1 => {
+            let _ = song.bars.try_remove(bar)
+            let _ = song.tracks[0].bars.try_remove(bar)
+        }
+        1 => {
+            song.bars.push(random_master(mut t))
+            song.tracks[0].bars.push(random_bar(mut t))
+        }
+        2 => song.bars[bar] = random_master(mut t)
+        3 => song.bars[bar].key = core.Key.new(t.pick(15).to_i8() - 7, .Major) ?? core.C_MAJOR
+        4 => song.bars[bar].meter = one_of<core.TimeSignature>(mut t, [COMMON, core.TimeSignature { numerator: 6, denominator: 8 }])
+        5 => song.tracks[0].capo = t.pick(3).to_u8()
+        6 => song.voices_enabled = !song.voices_enabled
+        7 => song.tracks[0].bars[bar].trim_voices()
+        8 | 9 => song.tracks[0].bars[bar] = random_bar(mut t)
+        _ => {
+            for voice in mut song.tracks[0].bars[bar].voices { if !voice.beats.is_empty() { voice.beats[0] = random_beat(mut t) } }
+        }
+    }
+}
+
+test "after random edits an engraver gives what a new one gives" {
+    verify.property(seed: 21, trials: 40) { mut t =>
+        let song = random_song(mut t, 10)
+        let options = LayoutOptions { page_width: one_of<f64>(mut t, [142.5, 60.0]) }
+        let engraver = Engraver.new()
+        let layout = engraver.engrave_here(song, 0, options, [])
+        let same = true
+        for _ in 0..4 {
+            random_edit(mut t, mut song)
+            layout = engraver.engrave_here(song, 0, options, std.mem.take(mut layout.systems))
+            same = same && layout == laid_out_on(song, options)
+        }
+        same
+    }
+}
+
+test "a slur or tie into the next system is laid out again with it" {
+    let song = core.long_sample_song(40)
+    let engraver = Engraver.new()
+    let layout = engraver.engrave_here(song, 0, LayoutOptions {}, [])
+    // Slur the last beat of the first system into the first beat of the second one.
+    let next = layout.systems[0].bars.end
+    let slurred = song.tracks[0].bars[next].voices[0].beats[0].clone()
+    slurred.notes[0].fret = .Number(2)
+    slurred.notes[0].marks.legato = true
+    let last = song.tracks[0].bars[next - 1].voices[0].beats.len() - 1
+    song.tracks[0].bars[next - 1].voices[0].beats[last] = move slurred
+    assert engraver.engrave_here(song, 0, LayoutOptions {}, move layout.systems) == laid_out(song)
+}
+
+test "a system far from an edit is kept, and moved down the page when those above grow" {
+    let song = core.long_sample_song(40)
+    let engraver = Engraver.new()
+    let layout = engraver.engrave_here(song, 0, LayoutOptions {}, [])
+    let count = layout.systems.len()
+    // Items that no engraver paints show which systems are the old ones.
+    for system in mut layout.systems { system.items.push(rest_marker()) }
+    song.tracks[0].bars[0].voices[0].beats[0].notes[0] = note_at(1, 24)
+    let edited = engraver.engrave_here(song, 0, LayoutOptions {}, move layout.systems)
+    let kept = [system.items[system.items.len() - 1] == rest_marker() for system in edited.systems]
+    assert kept == [i > 0 for i in 0..count]
+    let fresh = laid_out(song)
+    assert edited.height == fresh.height && [system.y for system in edited.systems] == [system.y for system in fresh.systems]
+}
+
+fn rest_marker() -> DrawItem { .BarRest { origin: Point { x: 0.0, y: 0.0 }, codepoint: 0, em: 0.0, bar: 0, voice: 0 } }
+
+test "another track with the same music is another page" {
+    let song = core.long_sample_song(12)
+    song.tracks.push(song.tracks[0].clone())
+    let engraver = Engraver.new()
+    let first = engraver.engrave_here(song, 0, LayoutOptions {}, [])
+    let second = engraver.engrave_here(song, 1, LayoutOptions {}, move first.systems)
+    assert second.track == 1 && second.systems == laid_out(song).systems
+    assert engraver.engrave_here(song, 2, LayoutOptions {}, move second.systems).systems.is_empty()
+}
+
+test "threads change nothing" {
+    let song = core.long_sample_song(80)
+    let together = provide { std.tasks.PoolTasks } { layout_score(song, LayoutOptions {}) }
+    assert together == laid_out(song)
+}

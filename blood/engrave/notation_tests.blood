@@ -1,0 +1,59 @@
+/// The notation of beats and bars.
+namespace engrave
+
+test "unsupported values round up to a written one" {
+    for case in [(1i64, 1u64, 0u64), (1, 2, 1), (1, 4, 2), (1, 8, 3), (1, 128, 7), (1, 12, 3), (3, 16, 2), (1, 256, 7), (4, 1, 0)] {
+        assert graphics_index(core.Fraction.new(case.0, case.1)) == case.2
+    }
+}
+
+test "the open low e needs three ledger lines below the staff" {
+    let beat = prepared_beat(single(4, 6, 0))
+    let head = beat.heads[0]
+    assert head.step == 15 && head.glyph == .Black && close(head.y, T + 7.5) && close(head.pen_x, -0.59)
+    assert [ledger.y for ledger in beat.ledgers] == [T + 5.0, T + 6.0, T + 7.0]
+    assert beat.ledgers.all({ ledger => close(ledger.left, -0.99) && close(ledger.right, 0.99) })
+    assert close(beat.left, 0.99) && close(beat.right, 0.99)
+}
+
+test "the head follows the value, and a muted string has a cross" {
+    let muted = core.Note { string: 6, fret: .Muted }
+    let voice = prepared_bar(bar_of([single(1, 1, 0), single(2, 1, 0), single(4, 1, 0), beat_with(8, [muted])]), COMMON).voices[0].clone()
+    assert [beat.heads[0].glyph.codepoint() for beat in voice.beats] == [0xE0A2, 0xE0A3, 0xE0A4, 0xE0A9]
+    let cross = voice.beats[3].heads[0]
+    assert cross.step == 8 && close(cross.y, T + 4.0) && close(cross.pen_x, -0.58)
+}
+
+test "an accidental belongs to the note of its head" {
+    // String 3 fret 8 sounds D♯4 in E minor.
+    let items: Vec<DrawItem> = []
+    prepared_beat(single(4, 3, 8)).push_glyphs(0, 0, 10.0, mut items)
+    let glyphs = glyphs_of(items)
+    assert glyphs.len() == 2 && glyphs[1].codepoint == 0xE262
+    assert glyphs.all({ glyph => glyph.address == place(0, 0, 3) && close(glyph.at.y, T + 1.0) })
+}
+
+test "rests follow their value and carry their dots" {
+    let lengths: [u64; 9] = [1, 2, 4, 8, 16, 32, 64, 128, 12]
+    let expected: [u64; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 3]
+    for i in 0..9u64 {
+        let beat = prepared_beat(rest_beat(lengths[i]))
+        let glyph = RESTS[expected[i]]
+        let rest = beat.rest ?? RestLayout { glyph: RESTS[0], pen_x: 0.0, y: 0.0, dots: Dots {} }
+        assert rest.glyph == glyph && close(rest.pen_x, -glyph.ink_centre) && rest.dots.count == 0
+        assert close(rest.y, if i == 0 { T + 1.0 } else { M })
+        assert close(beat.left, glyph.ink_centre) && close(beat.right, glyph.ink_centre)
+    }
+    let dotted = core.Beat.rest(core.Duration { base: core.Fraction.new(3, 16), dots: 2 })
+    let beat = prepared_beat(dotted)
+    let dots = (beat.rest ?? RestLayout { glyph: RESTS[0], pen_x: 0.0, y: 0.0, dots: Dots {} }).dots
+    let right = RESTS[2].ink_centre
+    assert dots.count == 2 && close(dots.y, REST_DOT_Y)
+    assert close(dots.pen_x[0], right + DOT_GAP) && close(dots.pen_x[1], right + DOT_GAP + DOT_STEP)
+    assert close(beat.right, right + DOT_GAP + DOT_STEP + DOT_WIDTH)
+}
+
+test "a bar without beats has one column and no voice" {
+    let empty = prepared_bar(core.Bar { voices: [] }, COMMON)
+    assert empty.voices.is_empty() && empty.times == [core.ZERO] && empty.masks == [0.0]
+}

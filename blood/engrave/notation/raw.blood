@@ -1,0 +1,59 @@
+/// The beats of one voice before their columns are laid out: their values and spelled heads.
+namespace engrave
+
+/// `first_head` up to `end_head` are the heads of the beat among those of its voice; a rest has
+/// none.
+@derive(Copy)
+struct RawBeat { graphics: u64, dots: u8, first_head: u64, end_head: u64, is_rest: bool }
+
+struct RawVoice {
+    side: Option<Direction> = .None
+    beats: Vec<RawBeat>
+    /// The heads of all beats, those of one beat by step and string.
+    heads: Vec<HeadLayout>
+    reach: Vec<StepReach>
+    plans: Vec<BeatBeam> = []
+}
+
+fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
+    let count = std.num.min(voice.beats.len(), notated.len)
+    let raw = RawVoice { beats: Vec.with_capacity(count), heads: Vec.with_capacity(count), reach: Vec.with_capacity(count) }
+    for i in 0..count {
+        let beat = voice.beats[i]
+        let graphics = graphics_index(beat.duration.base)
+        let first = raw.heads.len()
+        let reach = StepReach {}
+        for note in notated[i].notes {
+            let harmonic = beat.notes.any({ own => own.string == note.string && own.marks.harmonic.is_some() })
+            let head = raw_head(note, graphics, harmonic)
+            reach.include(StepReach { top: head.step, bottom: head.step })
+            insert_head(mut raw.heads, first, head)
+        }
+        raw.beats.push(RawBeat { graphics, dots: beat.duration.dots, first_head: first, end_head: raw.heads.len(), is_rest: beat.is_rest() })
+        raw.reach.push(reach)
+    }
+    raw
+}
+
+/// Adds `head` among the heads from `first` on, which stay sorted by step and string.
+fn insert_head(mut heads: Vec<HeadLayout>, first: u64, head: HeadLayout) {
+    heads.push(head)
+    let at = heads.len() - 1
+    while at > first && comes_before(head, heads[at - 1]) {
+        heads[at] = heads[at - 1]
+        at -= 1
+    }
+    heads[at] = head
+}
+
+fn comes_before(a: HeadLayout, b: HeadLayout) -> bool { a.step < b.step || (a.step == b.step && a.string < b.string) }
+
+fn raw_head(note: core.NotatedNote, graphics: u64, harmonic: bool) -> HeadLayout {
+    let .Some(pitch) = note.pitch else { return HeadLayout { string: note.string, step: MUTED_STEP, glyph: .Cross } }
+    let glyph: Notehead = match graphics {
+        0 => if harmonic { .DiamondWhole } else { .Whole }
+        1 => if harmonic { .DiamondHalf } else { .Half }
+        _ => if harmonic { .DiamondBlack } else { .Black }
+    }
+    HeadLayout { string: note.string, step: pitch.staff_step(), glyph, printed: note.accidental, alteration: .Some(pitch.alteration) }
+}

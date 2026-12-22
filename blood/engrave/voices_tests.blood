@@ -1,0 +1,138 @@
+/// Bars that several voices share.
+namespace engrave
+
+/// Whether each stem of voice `voice` points up, in beat order.
+fn stems_up(layout: ScoreLayout, voice: u8) -> Vec<bool> {
+    [line.to.y < line.from.y for line in lines_of(layout.systems[0].items, .Stem) if in_voice(line.address, voice)]
+}
+
+fn in_voice(address: Option<ItemAddress>, voice: u8) -> bool { if address is .Some(at) { at.voice == voice } else { false } }
+
+/// The pen positions of the noteheads and rests of voice `voice`.
+fn heads_and_rests(layout: ScoreLayout, voice: u8) -> Vec<Point> {
+    let points: Vec<Point> = []
+    for glyph in glyphs_of(layout.systems[0].items) {
+        let head = glyph.codepoint >= 0xE0A0 && glyph.codepoint <= 0xE0FF
+        let rest = glyph.codepoint >= 0xE4E3 && glyph.codepoint <= 0xE4EA
+        if (head || rest) && in_voice(glyph.address, voice) { points.push(glyph.at) }
+    }
+    points
+}
+
+fn numbers_of(layout: ScoreLayout, voice: u8) -> Vec<Point> {
+    [text.at for text in texts_of(layout.systems[0].items, .Fret) if in_voice(text.address, voice)]
+}
+
+test "voices that share a bar point their stems apart" {
+    // High notes in voice 2 and low ones in voice 1, each against its usual direction.
+    let both = voices_layout([[single(4, 6, 3), single(4, 6, 3)], [single(4, 1, 8), single(4, 1, 8)]])
+    assert stems_up(both, 0) == [true, true] && stems_up(both, 1) == [false, false]
+    // A voice alone keeps the stems its notes ask for.
+    assert stems_up(voices_layout([[], [single(4, 1, 8)]]), 1) == [false]
+}
+
+test "rests move to their voice's side" {
+    let layout = voices_layout([[rest_beat(4)], [rest_beat(4)]])
+    let middle = layout.systems[0].frame.staff_top + 2.0
+    assert heads_and_rests(layout, 0)[0].y < middle && heads_and_rests(layout, 1)[0].y > middle
+}
+
+test "a unison shares its head only for one written value" {
+    // String 3 open and string 4 fret 5 are one pitch.
+    let shared = voices_layout([[single(4, 3, 0)], [single(4, 4, 5)]])
+    assert heads_and_rests(shared, 0)[0] == heads_and_rests(shared, 1)[0]
+    let apart = voices_layout([[single(4, 3, 0)], [single(2, 4, 5)]])
+    assert (heads_and_rests(apart, 0)[0].x - heads_and_rests(apart, 1)[0].x).abs() > 1.18
+}
+
+test "numbers stand side by side only on one string" {
+    let strings = voices_layout([[single(4, 1, 5)], [single(4, 6, 3)]])
+    assert numbers_of(strings, 0)[0].x == numbers_of(strings, 1)[0].x
+    let one = voices_layout([[single(4, 2, 5)], [single(4, 2, 10)]])
+    assert numbers_of(one, 1)[0].x - numbers_of(one, 0)[0].x > 1.7
+}
+
+test "beats of both voices stand in time order" {
+    let layout = voices_layout([[single(4, 1, 5), single(4, 1, 5), single(2, 1, 5)], [single(8, 6, 3) for _ in 0..8]])
+    let upper = [column.x for column in layout.systems[0].columns if column.voice == 0]
+    let lower = [column.x for column in layout.systems[0].columns if column.voice == 1]
+    assert upper == [lower[0], lower[2], lower[4]]
+}
+
+test "a click and the cursor work in the named voice" {
+    let layout = voices_layout([[single(4, 1, 5), single(4, 1, 5)], [single(2, 6, 3)]])
+    let system = layout.systems[0].clone()
+    let number = numbers_of(layout, 1)[0]
+    assert voice_at(system, Point { x: number.x, y: number.y - 0.55 }, 0) == .Some(1)
+    // Between the voices no note is under the pointer.
+    assert voice_at(system, Point { x: number.x, y: system.frame.tab_top + 2.75 }, 0).is_none()
+    let at = Point { x: system.columns[1].x, y: system.frame.tab_top }
+    // Voice 2 has no beat there: the half note it holds is the nearest.
+    let beats = [if hit_test_system(system, at, voice) is .Some(found) { found.beat } else { 9 } for voice in 0..2u64]
+    assert beats == [1, 0]
+    let cursor = layout.locate_cursor(core.Address { track: 0, bar: 0, voice: 1, beat: 0, string: .Some(6) }) ?? NOWHERE.clone()
+    assert cursor.fret == .Some("3")
+}
+
+test "a voice without beats takes its first one at the start" {
+    let layout = voices_layout([[single(1, 1, 5)]])
+    assert layout.locate_cursor(core.Address { track: 0, bar: 0, voice: 2, beat: 0, string: .Some(1) }).is_some()
+}
+
+test "signs that every voice shares belong to no voice" {
+    let song = song_of([bar_of_voices([[single(1, 1, 5)], [single(1, 6, 3)]])])
+    song.bars[0].repeat_start = true
+    song.bars[0].repeat_end = core.PlayCount.new(2)
+    let items = laid_out(song).systems[0].items.clone()
+    // Meter digits and repeat dots.
+    let shared = glyphs_between(items, 0xE080, 0xE089)
+    shared.append_copy(glyphs_between(items, REPEAT_DOT, REPEAT_DOT))
+    assert shared.len() == 10 && shared.all({ glyph => glyph.address.is_none() })
+}
+
+/// The H, P and sl. letters of the one system.
+fn letters_of(layout: ScoreLayout) -> Vec<str> { words_of(layout, [TextRole.Label, TextRole.Italic]) }
+
+/// A quarter on `string` that leads on to one on `to`.
+fn led(string: u8, from: u8, to: u8) -> Vec<core.Beat> {
+    [beat_with(4, [marked_note(string, from, core.NoteMarks { legato: true })]), single(4, string, to)]
+}
+
+test "two voices that hammer on one string at once write one letter" {
+    assert letters_of(voices_layout([led(2, 5, 7), led(2, 3, 4)])) == ["H"]
+    // The first voice's letter stands for a place where the two differ.
+    assert letters_of(voices_layout([led(2, 5, 7), led(2, 4, 3)])) == ["H"]
+    // Another string at the same time, or the same string a beat later, has its own.
+    assert letters_of(voices_layout([led(2, 5, 7), led(3, 3, 4)])) == ["H", "H"]
+    let later: Vec<core.Beat> = [single(4, 2, 2)]
+    later.append_cloned(led(2, 3, 4))
+    assert letters_of(voices_layout([led(2, 5, 7), move later])) == ["H", "H"]
+}
+
+test "grace notes of two voices at one instant do not cross" {
+    for transition in [core.GraceTransition.Legato, core.GraceTransition.Slide, core.GraceTransition.Bend] {
+        let first = with_marks(single(4, 2, 7), core.BeatMarks { grace: [grace_note(2, 5, .Some(transition))?] })
+        let second = with_marks(single(4, 2, 4), core.BeatMarks { grace: [grace_note(2, 2, .Some(transition))?] })
+        let layout = voices_layout([[move first], [move second]])
+        for class in [MarkClass.Grace, MarkClass.GraceTab] {
+            // What one voice draws ends before the other's starts, so no line runs through.
+            let boxes = boxes_of(layout, class)
+            assert boxes.len() == 2 && boxes[1].right() < boxes[0].at.x
+        }
+    }
+}
+
+test "grace notes stay clear of numbers that stand side by side" {
+    let graced = with_marks(single(2, 1, 0), core.BeatMarks {
+        strum: .Some(.Down), grace: [grace_note(6, 7, .None)?, grace_note(1, 0, .None)?]
+    })
+    let numbers = texts_of(voices_layout([[single(2, 6, 10)], [single(2, 6, 10), move graced]]).systems[0].items, .Fret)
+    let right: f64 = 0.0
+    let left = std.f64.INFINITY
+    for number in numbers {
+        let half = 0.3 * number.size * number.value.len().to_f64()
+        if number.value == "10" { right = std.f64.max(right, number.at.x + half) }
+        if number.value == "7" { left = number.at.x - half }
+    }
+    assert right < left && left < std.f64.INFINITY
+}

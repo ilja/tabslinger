@@ -1,0 +1,251 @@
+/// Laying out a track again after an edit: the bars and systems that the edit left alone are
+/// kept as they were.
+namespace engrave
+
+/// What every bar of a layout is made from. A change of it lays out all of them again.
+@derive(Copy, Eq)
+struct PageKey { track: u64, options: LayoutOptions, tuning: core.Tuning, voices_enabled: bool }
+
+/// What one bar is made from, beside the page and the master bar before it, which gives the key,
+/// meter and tempo that it changes from.
+struct BarKey { bar: core.Bar, master: core.MasterBar, section: Option<SectionMark> }
+
+@derive(Eq)
+struct SystemKey {
+    bars: BarRange
+    fit: SystemFit
+    last: bool
+    /// The links that start or end on the system.
+    links: Vec<Link>
+}
+
+/// Lays out one track, keeping what it prepared for the next time.
+pub struct Engraver {
+    priv page: Option<PageKey> = .None
+    priv bars: Vec<BarKey> = []
+    priv prepared: Vec<PreparedBar> = []
+    priv spacings: Vec<BarSpacing> = []
+    priv systems: Vec<SystemKey> = []
+}
+
+pub fn Engraver.new() -> Engraver { Engraver {} }
+
+/// So many changed bars or systems are worth more than one thread.
+const PARALLEL_BARS: u64 = 24
+const PARALLEL_SYSTEMS: u64 = 6
+
+/// Lay out track `track` of `song`. `previous` holds the systems of the layout this
+/// engraver made last, or nothing; those an edit left alone are moved into the result. The result
+/// does not depend on the layer of `Tasks`.
+///
+/// Traps unless `options.is_valid()`, and as `core.notate_voice`: no song that was read or edited
+/// does that.
+pub fn Engraver.engrave(
+    mut e: Engraver, song: core.Song, track: u64, options: LayoutOptions, move previous: Vec<SystemLayout>,
+) -> ScoreLayout needs { std.tasks.Tasks } {
+    let .Some(input) = page_input(song, track, options) else { return e.empty_page(track, options) }
+    e.turn_to(input.page)
+    let sections = section_marks(input.masters)
+    let bars = e.changed_bars(input, sections)
+    e.keep_bars(bars, if bars.jobs.len() < PARALLEL_BARS { [prepare_changed(input, sections, i) for i in bars.jobs] } else {
+        std.tasks.par_map(bars.jobs.view_of()) { i => prepare_changed(input, sections, i) }
+    })
+    let page = e.changed_systems(input, bars.changed, move previous)
+    let systems = e.system_input(input, sections)
+    let painted = if page.jobs.len() < PARALLEL_SYSTEMS { [paint_system(systems, page.keys[i], options.margin) for i in page.jobs] } else {
+        std.tasks.par_map(page.jobs.view_of()) { i => paint_system(systems, page.keys[i], options.margin) }
+    }
+    e.finish_page(input, move page, move painted)
+}
+
+/// `engrave` on the calling thread alone, for a caller without tasks.
+pub fn Engraver.engrave_here(
+    mut e: Engraver, song: core.Song, track: u64, options: LayoutOptions, move previous: Vec<SystemLayout>,
+) -> ScoreLayout {
+    let .Some(input) = page_input(song, track, options) else { return e.empty_page(track, options) }
+    e.turn_to(input.page)
+    let sections = section_marks(input.masters)
+    let bars = e.changed_bars(input, sections)
+    e.keep_bars(bars, [prepare_changed(input, sections, i) for i in bars.jobs])
+    let page = e.changed_systems(input, bars.changed, move previous)
+    let systems = e.system_input(input, sections)
+    let painted = [paint_system(systems, page.keys[i], options.margin) for i in page.jobs]
+    e.finish_page(input, move page, move painted)
+}
+
+fn Engraver.empty_page(mut e: Engraver, track: u64, options: LayoutOptions) -> ScoreLayout {
+    e = Engraver {}
+    ScoreLayout { options, track, height: options.header_height + options.bottom_margin, systems: [] }
+}
+
+/// The bars of the song and of its track.
+struct PageInput { page: PageKey, bars: [core.Bar], masters: [core.MasterBar] }
+
+/// What the page is made from; none for a track without bars.
+fn page_input(song: core.Song, track: u64, options: LayoutOptions) -> Option<PageInput> {
+    assert options.is_valid()
+    let count = if track < song.tracks.len() { std.num.min(song.tracks[track].bars.len(), song.bars.len()) } else { 0u64 }
+    if count == 0 { return .None }
+    let page = PageKey { track, options, tuning: song.tracks[track].sounding_tuning(), voices_enabled: song.voices_enabled }
+    .Some(PageInput { page, bars: song.tracks[track].bars.view_of()[0..count], masters: song.bars.view_of()[0..count] })
+}
+
+/// Forgets the bars of another page.
+fn Engraver.turn_to(mut e: Engraver, page: PageKey) { if e.page != .Some(page) { e = Engraver { page: .Some(page) } } }
+
+/// The bars to prepare again, and for every bar whether it is one of them.
+struct ChangedBars { changed: Vec<bool>, jobs: Vec<u64> }
+
+fn Engraver.changed_bars(mut e: Engraver, input: PageInput, sections: [Option<SectionMark>]) -> ChangedBars {
+    let count = input.bars.len
+    e.bars.truncate(count)
+    e.prepared.truncate(count)
+    e.spacings.truncate(count)
+    let found = ChangedBars { changed: Vec.with_capacity(count), jobs: [] }
+    let master_changed = false
+    for i in 0..count {
+        // The master bar before counts too: the keys hold what each one was.
+        let before_changed = master_changed
+        master_changed = i >= e.bars.len() || e.bars[i].master != input.masters[i]
+        let same = !before_changed && !master_changed && e.bars[i].bar == input.bars[i] && e.bars[i].section == sections[i]
+        found.changed.push(!same)
+        if !same { found.jobs.push(i) }
+    }
+    found
+}
+
+/// What a changed bar is replaced with.
+struct BarWork { key: BarKey, prepared: PreparedBar, spacing: BarSpacing }
+
+/// Puts the prepared bars, one for each of `bars.jobs`, in their places.
+fn Engraver.keep_bars(mut e: Engraver, bars: ChangedBars, move done: Vec<BarWork>) {
+    let next: u64 = 0
+    for work in move done {
+        let index = bars.jobs[next]
+        next += 1
+        let BarWork { key, prepared, spacing } = move work
+        if index < e.bars.len() {
+            e.bars[index] = move key
+            e.prepared[index] = move prepared
+            e.spacings[index] = move spacing
+        } else {
+            e.bars.push(move key)
+            e.prepared.push(move prepared)
+            e.spacings.push(move spacing)
+        }
+    }
+}
+
+/// Prepare and space one bar.
+fn prepare_changed(input: PageInput, sections: [Option<SectionMark>], index: u64) -> BarWork {
+    let bar = input.bars[index]
+    let master = input.masters[index]
+    let prepared = prepare_bar(bar, master.meter, input.page.tuning, master.key)
+    let spacing = space_bar(bar, master.meter, bar_prefix(input.masters, index), prepared)
+    if master.repeat_start { spacing.repeat_start = REPEAT_START_ROOM }
+    if master.repeat_end.is_some() { spacing.repeat_end = REPEAT_END_ROOM }
+    spacing.widen_to(header_room(index, prepared, input.masters, sections[index]))
+    spacing.widen_to(course_room(input.masters, index))
+    BarWork {
+        key: BarKey { bar: bar.clone(), master: master.clone(), section: sections[index].clone() }
+        prepared: move prepared
+        spacing: move spacing
+    }
+}
+
+/// The systems of the page: `jobs` are the places of those to paint, whose `kept` is empty.
+struct PagePlan { keys: Vec<SystemKey>, kept: Vec<Option<SystemLayout>>, jobs: Vec<u64> }
+
+/// Wrap the bars into systems and find those that differ from the last time.
+fn Engraver.changed_systems(e: Engraver, input: PageInput, changed: [bool], move previous: Vec<SystemLayout>) -> PagePlan {
+    let keys = e.system_keys(input)
+    let kept: Vec<Option<SystemLayout>> = Vec.with_capacity(keys.len())
+    let jobs: Vec<u64> = []
+    let old: Vec<Option<SystemLayout>> = Vec.with_capacity(previous.len())
+    for system in move previous { old.push(.Some(move system)) }
+    for i in 0..keys.len() {
+        let same = i < old.len() && i < e.systems.len() && e.systems[i] == keys[i] && !touches_change(changed, keys[i].bars)
+        if same { kept.push(std.mem.take(mut old[i])) } else {
+            kept.push(.None)
+            jobs.push(i)
+        }
+    }
+    PagePlan { keys: move keys, kept: move kept, jobs: move jobs }
+}
+
+fn Engraver.system_input(e: Engraver, input: PageInput, sections: [Option<SectionMark>]) -> SystemInput {
+    SystemInput {
+        voices_enabled: input.page.voices_enabled, masters: input.masters, bars: input.bars, spacings: e.spacings, prepared: e.prepared, sections
+    }
+}
+
+/// Puts the painted systems, one for each of `plan.jobs`, among the kept ones, down the page.
+fn Engraver.finish_page(mut e: Engraver, input: PageInput, move plan: PagePlan, move painted: Vec<SystemInk>) -> ScoreLayout {
+    let options = input.page.options
+    let PagePlan { keys, kept, jobs } = move plan
+    let next: u64 = 0
+    for ink in move painted {
+        let index = jobs[next]
+        next += 1
+        kept[index] = .Some(system_layout(move ink, keys[index], options))
+    }
+    let y = options.header_height
+    let systems: Vec<SystemLayout> = Vec.with_capacity(kept.len())
+    for slot in move kept {
+        let .Some(system) = move slot else { continue }
+        system.y = y
+        y += system.height
+        systems.push(move system)
+    }
+    e.systems = move keys
+    ScoreLayout { options, track: input.page.track, height: y + options.bottom_margin, systems: move systems }
+}
+
+/// The systems the prepared bars wrap into.
+fn Engraver.system_keys(e: Engraver, input: PageInput) -> Vec<SystemKey> {
+    let content_width = input.page.options.content_width()
+    let rooms: Vec<KeyRoom> = [key_room(key_before(input.masters, i), input.masters[i].key) for i in 0..input.masters.len]
+    let naturals = [spacing.natural() for spacing in e.spacings]
+    let ranges = split_systems(naturals, rooms, content_width)
+    let count = ranges.len()
+    let keys: Vec<SystemKey> = Vec.with_capacity(count)
+    // The system of every bar.
+    let places: Vec<u64> = Vec.with_capacity(input.bars.len)
+    for range in ranges {
+        for _ in range.start..range.end { places.push(keys.len()) }
+        keys.push(SystemKey { bars: range, fit: justify(range, e.spacings, rooms, content_width), last: keys.len() + 1 == count, links: [] })
+    }
+    for link in note_links(input.bars) {
+        let source = places[link.from.bar]
+        let target = places[link.to.bar]
+        keys[source].links.push(link)
+        if target != source { keys[target].links.push(link) }
+    }
+    keys
+}
+
+/// The bar before and after reach into a system with ties and lines.
+fn touches_change(changed: [bool], bars: BarRange) -> bool {
+    for i in bars.start.saturating_sub(1)..std.num.min(changed.len, bars.end + 1) { if changed[i] { return true } }
+    false
+}
+
+fn paint_system(input: SystemInput, key: SystemKey, margin: f64) -> SystemInk {
+    emit_system(input, key.bars, key.links, margin, key.fit.width, key.fit.factor)
+}
+
+/// The place on the page is set later, with the systems above.
+fn system_layout(move ink: SystemInk, key: SystemKey, options: LayoutOptions) -> SystemLayout {
+    let SystemInk { items, columns, frame, marks } = move ink
+    SystemLayout {
+        bars: key.bars
+        y: 0.0
+        height: frame.body + (if key.last { 0.0 } else { options.system_gap })
+        width: key.fit.width
+        overfull: key.fit.overfull
+        frame
+        items: move items
+        columns: move columns
+        marks: move marks
+    }
+}

@@ -1,0 +1,385 @@
+/// Painting one system: both staves, the left prefix and every bar.
+namespace engrave
+
+/// The shared inputs of the systems: the song's bars and one track's, with their spacing,
+/// prepared notation and section marks, one entry per bar in each.
+struct SystemInput {
+    /// Every voice has its columns, for the cursor.
+    voices_enabled: bool
+    masters: [core.MasterBar]
+    bars: [core.Bar]
+    spacings: [BarSpacing]
+    prepared: [PreparedBar]
+    sections: [Option<SectionMark>]
+}
+
+/// The drawing list of one system and the room it takes.
+struct SystemInk {
+    /// In paint order.
+    items: Vec<DrawItem>
+    columns: Vec<BeatColumn>
+    frame: SystemFrame
+    marks: Vec<MarkBox>
+}
+
+/// The items of a system by paint layer, bottom first, and what its marks are made from.
+struct Layers {
+    barlines: Vec<DrawItem> = []
+    ledgers: Vec<DrawItem> = []
+    primary_beams: Vec<DrawItem> = []
+    secondary_beams: Vec<DrawItem> = []
+    stems: Vec<DrawItem> = []
+    ties: Vec<DrawItem> = []
+    clefs: Vec<DrawItem> = []
+    keys: Vec<DrawItem> = []
+    meter: Vec<DrawItem> = []
+    beat_glyphs: Vec<DrawItem> = []
+    numbers: Vec<DrawItem> = []
+    frets: Vec<DrawItem> = []
+    ghosts: Vec<DrawItem> = []
+    pills: Vec<DrawItem> = []
+    tempos: Vec<DrawItem> = []
+    /// The masks, the signs on both staves and the marks that stack outside of them.
+    ink: TechniqueInk = TechniqueInk {}
+    /// The ends of all stems.
+    stem_ends: Vec<StemEnd> = []
+    /// The room of each bar's number line.
+    headers: Vec<HeaderBox> = []
+    /// The room of what stands by its notes.
+    fixed: Vec<MarkBox> = []
+}
+
+/// Where the next bar of a system starts.
+struct Placement {
+    left: f64
+    right: f64
+    factor: f64
+    cursor: f64
+    spans: Vec<BarSpan> = []
+    /// The columns of all bars, and where those of each bar begin and its last one ends.
+    xs: Vec<f64> = []
+    bars: Vec<BarColumns> = []
+}
+
+@derive(Copy)
+struct BarColumns { first: u64, end_x: f64 }
+
+/// Lay out the system of the bars in `range`, `width` wide from `left`. `links` are those that
+/// start or end on it.
+fn emit_system(input: SystemInput, range: BarRange, links: [Link], left: f64, width: f64, factor: f64) -> SystemInk {
+    let right = left + width
+    let key = input.masters[range.start].key
+    let before = key_before(input.masters, range.start)
+    let place = Placement { left, right, factor, cursor: left + key_room(before, key).opening }
+    let beats: u64 = 0
+    for bar in range.start..range.end { for voice in input.prepared[bar].voices { beats += voice.beats.len() } }
+    let layers = Layers.with_room(beats)
+    let columns: Vec<BeatColumn> = []
+    for bar in range.start..range.end { emit_bar(input, range, bar, mut place, mut layers, mut columns) }
+    layers.ties = tie_items(Ties { bars: input.bars, prepared: input.prepared, range, columns, right })
+    layers.clefs.push(guitar_clef(left))
+    push_key_signs(left + KEY_START, key_signs(before, key), mut layers.clefs)
+
+    let all = place_beats(input, range, place)
+    let whole = System { voice: 0, bars: input.bars, range, beats: [], all, left, right, stems: layers.stem_ends }
+    let ink = std.mem.replace(mut layers.ink, TechniqueInk {})
+    for voice in 0..core.MAX_VOICES {
+        let beats = [beat.clone() for beat in all if beat.voice == voice]
+        if !beats.is_empty() { draw_techniques(System { voice, beats, ..whole }, links, mut ink) }
+    }
+    draw_staff_signs(whole, mut ink.marks)
+    push_endings(input.masters, place.spans, mut ink.marks)
+    push_course(input.masters, place.spans, mut ink.marks)
+    let marks = std.mem.take(mut ink.marks)
+    layers.ink = move ink
+    let stacked = stack(layers.obstacles(), move marks)
+    let opening = opening_barline(left, first_beat(input, range.start))
+    opening.stretch(stacked.frame)
+    let Stacked { frame, header_rise, items: stacked_items, boxes } = move stacked
+    let items: Vec<DrawItem> = Vec.with_capacity(layers.count() + stacked_items.len() + 13)
+    push_rules(left, right, frame, mut items)
+    items.push(move opening)
+    (move layers).settle(left, frame, header_rise, mut items)
+    items.append_move(move stacked_items)
+    SystemInk { items: move items, columns: move columns, frame, marks: move boxes }
+}
+
+/// Layers with room for what `beats` beats usually paint.
+fn Layers.with_room(beats: u64) -> Layers {
+    Layers {
+        stems: Vec.with_capacity(beats)
+        beat_glyphs: Vec.with_capacity(2 * beats)
+        frets: Vec.with_capacity(2 * beats)
+        stem_ends: Vec.with_capacity(beats)
+        ink: TechniqueInk { masks: Vec.with_capacity(2 * beats) }
+    }
+}
+
+/// How many items the layers hold.
+fn Layers.count(l: Layers) -> u64 {
+    l.barlines.len() + l.ledgers.len() + l.primary_beams.len() + l.secondary_beams.len() + l.stems.len() + l.ties.len()
+        + l.ink.masks.len() + l.clefs.len() + l.keys.len() + l.meter.len() + l.beat_glyphs.len() + l.numbers.len()
+        + l.frets.len() + l.ink.staff.len() + l.ink.tab.len() + l.ghosts.len() + l.pills.len() + l.tempos.len()
+}
+
+fn Layers.add_repeat(mut l: Layers, move sign: RepeatSign) {
+    let RepeatSign { lines, staff_dots, tab_dots } = move sign
+    l.barlines.append_move(move lines)
+    l.beat_glyphs.append_move(move staff_dots)
+    l.ink.tab.append_move(move tab_dots)
+}
+
+/// What the marks have to stay clear of.
+fn Layers.obstacles(mut l: Layers) -> Obstacles {
+    let staff: Vec<Bounds> = Vec.with_capacity(2 * (l.stems.len() + l.beat_glyphs.len()) + 32)
+    push_all_ink(l.ledgers, mut staff)
+    push_all_ink(l.primary_beams, mut staff)
+    push_all_ink(l.secondary_beams, mut staff)
+    push_all_ink(l.stems, mut staff)
+    push_all_ink(l.ties, mut staff)
+    push_all_ink(l.clefs, mut staff)
+    push_all_ink(l.keys, mut staff)
+    push_all_ink(l.meter, mut staff)
+    push_all_ink(l.beat_glyphs, mut staff)
+    push_all_ink(l.ink.staff, mut staff)
+    // The fret digits stay inside their masks.
+    let tab: Vec<Bounds> = Vec.with_capacity(l.ink.masks.len() + 2 * l.ink.tab.len() + 32)
+    push_all_ink(l.ink.masks, mut tab)
+    push_all_ink(l.ink.tab, mut tab)
+    for item in l.ghosts {
+        if item is .GhostRest { ghost } {
+            staff.push(ghost.view().staff)
+            if ghost.view().tab is .Some(box) { tab.push(box) }
+        } else {
+            push_ink(item, mut staff)
+        }
+    }
+    Obstacles { header: std.mem.take(mut l.headers), staff: move staff, tab: move tab, fixed: std.mem.take(mut l.fixed) }
+}
+
+/// Adds `more` to `items`, `dy` further down.
+fn append_lowered(mut items: Vec<DrawItem>, move more: Vec<DrawItem>, dy: f64) {
+    let first = items.len()
+    items.append_move(move more)
+    if dy != 0.0 { for i in first..items.len() { items[i].lower(dy) } }
+}
+
+/// Moves every layer to the frame's staves and adds it to `items`, in paint order.
+fn Layers.settle(move l: Layers, left: f64, frame: SystemFrame, header_rise: f64, mut items: Vec<DrawItem>) {
+    let Layers {
+        barlines, ledgers, primary_beams, secondary_beams, stems, ties, clefs, keys, meter, beat_glyphs, numbers, frets, ghosts, pills, tempos, ink, ..
+    } = move l
+    let TechniqueInk { staff, masks, tab, .. } = move ink
+    let staff_shift = frame.staff_shift()
+    let tab_shift = frame.tab_shift()
+    let first = items.len()
+    items.append_move(move barlines)
+    if staff_shift != 0.0 || tab_shift != 0.0 { for i in first..items.len() { items[i].stretch(frame) } }
+    append_lowered(mut items, move ledgers, staff_shift)
+    append_lowered(mut items, move primary_beams, staff_shift)
+    append_lowered(mut items, move secondary_beams, staff_shift)
+    append_lowered(mut items, move stems, staff_shift)
+    append_lowered(mut items, move ties, staff_shift)
+    append_lowered(mut items, move masks, tab_shift)
+    append_lowered(mut items, move clefs, staff_shift)
+    append_lowered(mut items, move keys, staff_shift)
+    items.push(tab_clef(left).moved_down(tab_shift))
+    append_lowered(mut items, move meter, staff_shift)
+    append_lowered(mut items, move beat_glyphs, staff_shift)
+    append_lowered(mut items, move numbers, staff_shift + header_rise)
+    append_lowered(mut items, move frets, tab_shift)
+    append_lowered(mut items, move staff, staff_shift)
+    append_lowered(mut items, move tab, tab_shift)
+    for item in move ghosts { items.push(settled_ghost(move item, staff_shift, tab_shift)) }
+    append_lowered(mut items, move pills, staff_shift + header_rise)
+    append_lowered(mut items, move tempos, staff_shift + header_rise)
+}
+
+/// The two boxes of a ghost rest each move with their staff.
+fn settled_ghost(move item: DrawItem, staff_shift: f64, tab_shift: f64) -> DrawItem {
+    if item is .GhostRest { ghost } {
+        let g = ghost.get()
+        let tab: Option<Bounds> = if g.tab is .Some(tab) { .Some(lowered_box(tab, tab_shift)) } else { .None }
+        return .GhostRest(Box.new(GhostRest { origin: lowered(g.origin, staff_shift), staff: lowered_box(g.staff, staff_shift), tab, ..g }))
+    }
+    (move item).moved_down(staff_shift)
+}
+
+/// Add one bar to the layers and move the placement past it.
+fn emit_bar(
+    input: SystemInput, range: BarRange, bar: u64, mut place: Placement, mut layers: Layers, mut columns: Vec<BeatColumn>,
+) {
+    let prepared = input.prepared[bar]
+    let opens = bar == range.start
+    let first = first_beat(input, bar)
+    emit_header(input, bar, if opens { place.left } else { place.cursor }, first, mut layers)
+
+    let spacing = input.spacings[bar]
+    let bar_left = place.cursor
+    let inline = emit_bar_prefix(input, bar, opens, place.cursor, mut layers)
+    place.cursor += inline + spacing.prefix + spacing.repeat_start
+    // At the system's start the bar begins after its clef, key and meter.
+    let span_left = if opens { place.cursor } else { bar_left }
+    if input.masters[bar].repeat_start && !joins_barline(input, range, bar) {
+        layers.add_repeat(repeat_after_prefix(place.cursor - spacing.repeat_start, first))
+    }
+    let inside = place.cursor
+    place.cursor += spacing.lead()
+    let xs: Vec<f64> = Vec.with_capacity(spacing.columns.len())
+    for column in spacing.columns {
+        xs.push(place.cursor)
+        place.cursor += place.factor * column.step
+    }
+    let bar_end = place.cursor
+    place.bars.push(BarColumns { first: place.xs.len(), end_x: bar_end })
+    place.xs.append_copy(xs)
+    for i in 0..spacing.columns.len() {
+        for voice in prepared.voices {
+            if spacing.columns[i].beats[voice.voice] is .Some(beat) { emit_beat(input, bar, voice, beat.to_u64(), xs[i], mut layers) }
+        }
+    }
+    push_columns(input, bar, xs, mut columns)
+    push_ghosts(input, bar, xs, (inside + bar_end) / 2.0, mut layers.ghosts)
+    for voice in prepared.voices { emit_voice(bar, voice, xs, bar_end, mut layers) }
+    emit_rake_heads(bar, prepared, xs, mut layers)
+    if prepared.voices.len() > 1 { for voice in prepared.voices { emit_stem_signs(input, bar, voice, xs, mut layers) } }
+    let last_beat: Option<ItemAddress> = if prepared.voices.is_empty() { .None } else {
+        .Some(beat_address(prepared.voices[0].voice, bar, prepared.voices[0].beats.len() - 1))
+    }
+    place.cursor += spacing.repeat_end
+    emit_closing(input, range, bar, span_left, last_beat, mut place, mut layers)
+}
+
+/// The bar number line, at x `x`.
+fn emit_header(input: SystemInput, bar: u64, x: f64, first: Option<ItemAddress>, mut layers: Layers) {
+    let header = bar_header(bar, x, input.prepared[bar], input.masters, input.sections[bar], first)
+    layers.headers.push(HeaderBox { bar, bounds: header.bounds() })
+    let BarHeader { numbers, pills, tempo } = move header
+    layers.numbers.append_move(move numbers)
+    layers.pills.append_move(move pills)
+    layers.tempos.append_move(move tempo)
+}
+
+/// What the bar's number and signs stand for: the first beat of its first voice with beats.
+fn first_beat(input: SystemInput, bar: u64) -> Option<ItemAddress> {
+    if input.prepared[bar].voices.is_empty() { .None } else { .Some(beat_address(input.prepared[bar].voices[0].voice, bar, 0)) }
+}
+
+/// Draws the beams, stems and tuplets of one voice.
+fn emit_voice(bar: u64, voice: PreparedVoice, xs: [f64], bar_end: f64, mut layers: Layers) {
+    let beat_x: Vec<f64> = [xs[column] for column in voice.columns]
+    let drawn = draw_beams(bar, voice, beat_x)
+    emit_tremolos(bar, voice, beat_x, drawn.lines, mut layers)
+    for i in 0..drawn.lines.len() {
+        if drawn.lines[i] is .Some(line) { layers.stem_ends.push(StemEnd { voice: voice.voice, bar, beat: i, at: Point { x: line.x, y: line.to_y } }) }
+    }
+    let BarBeams { primary, secondary, stems, .. } = move drawn
+    layers.primary_beams.append_move(move primary)
+    layers.secondary_beams.append_move(move secondary)
+    layers.stems.append_move(move stems)
+    push_tuplets(bar, voice, beat_x, bar_end, mut layers.ink.marks)
+}
+
+/// A beat, lent by `bars` themselves: a view kept straight from three lists deep loses its lender.
+fn beat_of(bars: [core.Bar], bar: u64, voice: u64, beat: u64) -> view core.Beat {
+    let beats: [core.Beat] = bars[bar].voices[voice].beats
+    beats[beat]
+}
+
+fn prepared_beat_of(prepared: [PreparedBar], bar: u64, slot: u64, beat: u64) -> view PreparedBeat {
+    let beats: [PreparedBeat] = prepared[bar].voices[slot].beats
+    beats[beat]
+}
+
+/// The beats of the system, by bar, voice and time.
+fn place_beats(input: SystemInput, range: BarRange, place: Placement) -> Vec<PlacedBeat> {
+    let beats: Vec<PlacedBeat> = Vec.with_capacity(place.xs.len())
+    for bar in range.start..range.end {
+        let columns = place.bars[bar - range.start]
+        for slot in 0..input.prepared[bar].voices.len() {
+            let voice: view PreparedVoice = input.prepared[bar].voices[slot]
+            for i in 0..voice.beats.len() {
+                // Its time ends at the first column at or past its end, else with the bar.
+                let next = if i + 1 < voice.beats.len() { voice.columns[i + 1] } else {
+                    input.prepared[bar].first_column_from(voice.length(), voice.columns[i])
+                }
+                let end = if next < input.prepared[bar].times.len() { place.xs[columns.first + next] } else { columns.end_x }
+                beats.push(PlacedBeat {
+                    bar
+                    voice: voice.voice
+                    beat: i
+                    start: voice.starts[i]
+                    data: beat_of(input.bars, bar, voice.voice, i)
+                    x: place.xs[columns.first + voice.columns[i]]
+                    end: std.f64.min(end, place.right)
+                    prepared: prepared_beat_of(input.prepared, bar, slot, i)
+                })
+            }
+        }
+    }
+    beats
+}
+
+/// The first column past column `after` that starts at or after `time`; the number of columns
+/// without one.
+fn PreparedBar.first_column_from(b: PreparedBar, time: core.Fraction, after: u64) -> u64 {
+    let at = after + 1
+    while at < b.times.len() && b.times[at] < time { at += 1 }
+    at
+}
+
+/// Where each beat of each voice stands, and where a short voice takes its next one.
+fn push_columns(input: SystemInput, bar: u64, xs: [f64], mut columns: Vec<BeatColumn>) {
+    let prepared = input.prepared[bar]
+    let full = input.masters[bar].meter.length()
+    for voice in 0..(if input.voices_enabled { core.MAX_VOICES } else { 1 }) {
+        let length = core.ZERO
+        let count: u64 = 0
+        if prepared.voice_at(voice) is .Some(slot) {
+            let placed = prepared.voices[slot]
+            length = placed.length()
+            count = placed.columns.len()
+            for beat in 0..count { columns.push(BeatColumn { bar, voice, beat, x: xs[placed.columns[beat]] }) }
+        }
+        if length < full { columns.push(BeatColumn { bar, voice, beat: count, x: xs[prepared.column_at(length)] }) }
+    }
+}
+
+/// What stands for the time a voice is missing: a ghost rest, or a whole-bar rest at
+/// `middle` when the bar has no beats.
+fn push_ghosts(input: SystemInput, bar: u64, xs: [f64], middle: f64, mut ghosts: Vec<DrawItem>) {
+    let prepared = input.prepared[bar]
+    if prepared.voices.is_empty() {
+        if !input.bars[bar].voices.is_empty() { ghosts.push(bar_rest(bar, 0, middle)) }
+        return
+    }
+    for slot in 0..prepared.voices.len() {
+        let x = xs[prepared.column_at(prepared.voices[slot].length())]
+        if ghost_rest(bar, prepared, slot, input.masters[bar].meter, x) is .Some(ghost) { ghosts.push(move ghost) }
+    }
+}
+
+/// The key signature and meter before a bar's first column, from `cursor` on. Returns the width
+/// a key change takes inside the system.
+fn emit_bar_prefix(input: SystemInput, bar: u64, opens: bool, cursor: f64, mut layers: Layers) -> f64 {
+    let key = input.masters[bar].key
+    let before = key_before(input.masters, bar)
+    let inline = if opens { 0.0 } else { key_room(before, key).inline }
+    if inline > 0.0 { push_key_signs(cursor + 0.5, key_signs(before, key), mut layers.keys) }
+    if input.spacings[bar].prefix > 0.0 {
+        push_meter(if opens { cursor - 1.25 } else { cursor + 0.5 + inline }, input.masters[bar].meter, mut layers.meter)
+    }
+    inline
+}
+
+/// The fret numbers, ledger lines and glyphs of one beat in the column at `x`.
+fn emit_beat(input: SystemInput, bar: u64, voice: PreparedVoice, index: u64, x: f64, mut layers: Layers) {
+    let beat = input.bars[bar].voices[voice.voice].beats[index]
+    let prepared = voice.beats[index]
+    emit_numbers(beat, prepared, beat_address(voice.voice, bar, index), x, mut layers)
+    prepared.push_ledgers(bar, index, x, mut layers.ledgers)
+    prepared.push_glyphs(bar, index, x, mut layers.beat_glyphs)
+    emit_note_signs(prepared, x, bar, index, mut layers)
+    emit_grace(beat, prepared, x, bar, index, mut layers)
+    emit_rake(prepared, x, bar, index, mut layers)
+}

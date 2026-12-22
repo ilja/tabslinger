@@ -1,0 +1,282 @@
+/// The marks and signs of techniques, each at its note.
+namespace engrave
+
+/// Quarter notes on string 3, frets 5, 7, 9 and 7, with these marks on those `on` names by "x".
+fn marked_bar(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> core.Bar {
+    let frets: [u8; 4] = [5, 7, 9, 7]
+    let beats: Vec<core.Beat> = []
+    for i in 0..4u64 {
+        let marked = on.byte(i) == 'x'
+        let own = beat_with(4, [marked_note(3, frets[i], if marked { note } else { core.NoteMarks {} })])
+        if marked { own.marks = beat.clone() }
+        beats.push(move own)
+    }
+    bar_of(move beats)
+}
+
+fn marked_layout(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> ScoreLayout { laid_out(song_of([marked_bar(on, note, beat)])) }
+
+/// The class, bar and beat of every mark but the bar number lines.
+fn marks_of(layout: ScoreLayout) -> Vec<(MarkClass, u64, u64)> {
+    let marks: Vec<(MarkClass, u64, u64)> = []
+    for system in layout.systems { for mark in system.marks { if mark.class != .BarLine { marks.push((mark.class, mark.bar, mark.beat)) } } }
+    marks
+}
+
+const WORD_ROLES: [TextRole; 3] = [.Label, .Italic, .BoldItalic]
+
+const NOTHING: core.NoteMarks = core.NoteMarks {}
+
+test "each mark of a note stacks at its beat" {
+    let cases: [(core.NoteMarks, MarkClass, str); 8] = [
+        (core.NoteMarks { palm_mute: true }, .PalmMute, "P.M."),
+        (core.NoteMarks { let_ring: true }, .LetRing, "let ring"),
+        (core.NoteMarks { vibrato: .Some(.Wide) }, .Vibrato, ""),
+        (core.NoteMarks { bend: .Some(core.BendCurve.full()) }, .Bend, "full"),
+        (core.NoteMarks { harmonic: .Some(.Pinch) }, .Harmonic, "P.H."),
+        (core.NoteMarks { attack: .Some(.Tap) }, .Attack, "T"),
+        (core.NoteMarks { right_finger: .Some(.M) }, .Finger, "m"),
+        (core.NoteMarks { trill: .Some(core.Trill { fret: core.FretNumber.new(11) ?? fail NotFound {} }) }, .Trill, "(11)"),
+    ]
+    for case in cases {
+        let layout = marked_layout("-x--", case.0, core.BeatMarks {})
+        assert marks_of(layout) == [(case.1, 0, 1)]
+        assert std.text.join(words_of(layout, WORD_ROLES), "|") == case.2
+    }
+}
+
+test "each mark of a beat stacks at it" {
+    let cases: [(core.BeatMarks, MarkClass, str); 4] = [
+        (core.BeatMarks { whammy: .Some(core.WhammyCurve.dive()) }, .Whammy, "-2"),
+        (core.BeatMarks { rasgueado: .Some(.Mi) }, .Rasgueado, "rasg. mi"),
+        (core.BeatMarks { dynamic: .Some(.Mf) }, .Dynamic, ""),
+        (core.BeatMarks { sound: .Some(.Distorted) }, .Sound, "dist."),
+    ]
+    for case in cases {
+        let layout = marked_layout("-x--", NOTHING, case.0)
+        assert marks_of(layout) == [(case.1, 0, 1)]
+        assert std.text.join(words_of(layout, WORD_ROLES), "|") == case.2
+    }
+}
+
+test "neighbouring beats share one line, also over a barline" {
+    let note = core.NoteMarks { palm_mute: true }
+    let beat = core.BeatMarks { hairpin: .Some(.Crescendo) }
+    let layout = laid_out(song_of([marked_bar("--xx", note, beat), marked_bar("xx--", note, beat)]))
+    assert marks_of(layout) == [(MarkClass.Dynamic, 0, 2), (MarkClass.PalmMute, 0, 2)]
+    assert words_of(layout, WORD_ROLES) == ["P.M."]
+}
+
+test "a line that goes on is named again on the next system" {
+    let layout = laid_out(song_of([marked_bar("xxxx", core.NoteMarks { let_ring: true }, core.BeatMarks {}) for _ in 0..8]))
+    let words = words_of(layout, WORD_ROLES)
+    assert layout.systems.len() > 1 && words.len() == layout.systems.len() && words[0] == "let ring"
+    for i in 1..words.len() { assert words[i] == "(let ring)" }
+}
+
+test "signs on the numbers belong to their note" {
+    for marks in [
+        core.NoteMarks { legato: true }, core.NoteMarks { slide_out: .Some(.Shift) }, core.NoteMarks { slide_out: .Some(.Up) },
+        core.NoteMarks { slide_in: .Some(.Below) }, core.NoteMarks { ghost: true }, core.NoteMarks { harmonic: .Some(.Natural) },
+        core.NoteMarks { bend: .Some(core.BendCurve.full()) },
+    ] {
+        let system = marked_layout("-x--", marks, core.BeatMarks {}).systems[0].clone()
+        let signs: u64 = 0
+        for item in system.items {
+            let (y, owner) = match item {
+                .Stroke { start, address, .. } => (start.y, address)
+                .Straight { from, address, .. } => (from.y, address)
+                .Polygon { points, address } => (points[0].y, address)
+                _ => continue
+            }
+            if y <= system.frame.tab_top - 1.0 { continue }
+            signs += 1
+            assert owner == place(0, 1, 3)
+        }
+        assert signs > 0
+    }
+}
+
+test "strum arrows span the chord and point along the stroke" {
+    for strum in [core.Strum.Down, core.Strum.Up] {
+        let chord = with_marks(beat_with(4, [note_at(2, 5), note_at(5, 3)]), core.BeatMarks { strum: .Some(strum) })
+        let system = one_bar([move chord, single(4, 3, 7)]).systems[0].clone()
+        // String 2 on top, string 5 below.
+        let expected = if strum == .Down { system.frame.tab_top + 1.375 - 0.75 } else { system.frame.tab_top + 4.0 * 1.375 + 0.75 }
+        assert close(polygons_of(system.items)[0][0].y, expected)
+    }
+}
+
+test "whammy graphs of neighbouring beats share their zero line" {
+    let curves: [core.WhammyCurve; 4] = [core.WhammyCurve.dip(), core.WhammyCurve.dive(), core.WhammyCurve.dive_return(), core.WhammyCurve.pre_dive()]
+    let items = one_bar([with_marks(single(4, 3, 7), core.BeatMarks { whammy: .Some(curve) }) for curve in curves]).systems[0].items.clone()
+    // The first point of the first three is the unbent pitch.
+    let zeros: Vec<f64> = []
+    for item in items { if item is .Stroke { start, .. } { zeros.push(start.y) } }
+    assert zeros.len() == 4 && close(zeros[1], zeros[0]) && close(zeros[2], zeros[0]) && zeros[3] > zeros[0] + 1.0
+}
+
+test "words over the staff stack below the bar number" {
+    let marks = core.BeatMarks { chord_name: core.MarkText.new("Am7"), text: core.MarkText.new("softly"), rasgueado: .Some(.Mi) }
+    let layout = marked_layout("-x--", NOTHING, marks)
+    let name = boxes_of(layout, .ChordName)[0]
+    let header = boxes_of(layout, .BarLine)[0]
+    assert name.at.y < boxes_of(layout, .Text)[0].at.y && header.at.y < name.at.y
+    assert boxes_of(layout, .Rasgueado)[0].at.y >= header.bottom()
+}
+
+test "sound marks stand clear of a crowd and show once for two voices" {
+    let beats: Vec<core.Beat> = []
+    for i in 0..4u64 {
+        beats.push(with_marks(beat_with(4, [marked_note(3, 7, core.NoteMarks { palm_mute: true, let_ring: true })]), core.BeatMarks {
+            chord_name: core.MarkText.new("Am7"), dynamic: .Some(.Ff), sound: .Some(if i % 2 == 0 { .Distorted } else { .Clean })
+        }))
+    }
+    let marks = laid_out(song_of([bar_of_voices([beats.clone(), beats.clone()])])).systems[0].marks.clone()
+    let sounds = [mark.bounds for mark in marks if mark.class == .Sound]
+    assert sounds.len() == 4
+    for sound in sounds { for mark in marks { assert mark.bounds == sound || !meet(sound, mark.bounds) } }
+}
+
+/// Whether an edge of the outline crosses the upright line at `x` from `top` to `bottom`.
+fn crosses(outline: [Point], x: f64, top: f64, bottom: f64) -> bool {
+    for i in 0..outline.len {
+        let from = outline[i]
+        let to = outline[(i + 1) % outline.len]
+        let share = (x - from.x) / (to.x - from.x)
+        let y = from.y + (to.y - from.y) * share
+        if share >= 0.0 && share <= 1.0 && y > top && y < bottom { return true }
+    }
+    false
+}
+
+test "a slur over mixed stems crosses none of them" {
+    // Low and high notes on one string, in both orders, so that stems point both ways.
+    let orders: [[u8; 4]; 2] = [[2, 14, 2, 14], [14, 2, 14, 2]]
+    for frets in orders {
+        for denominator in [4u64, 8] {
+            let legato = core.NoteMarks { legato: true }
+            let system = one_bar([beat_with(denominator, [marked_note(4, fret, legato)]) for fret in frets]).systems[0].clone()
+            let slurs = [outline.clone() for outline in polygons_of(system.items) if outline[0].y < system.frame.staff_bottom() + 2.0]
+            assert !slurs.is_empty()
+            // The ends of a stem may touch a slur; its middle may not cross one.
+            for stem in lines_of(system.items, .Stem) {
+                let top = std.f64.min(stem.from.y, stem.to.y) + 0.2
+                let bottom = std.f64.max(stem.from.y, stem.to.y) - 0.2
+                for slur in slurs { assert !crosses(slur, stem.from.x, top, bottom) }
+            }
+        }
+    }
+}
+
+test "every bent note of a chord has its arrow and each curve one size" {
+    let cases: [(core.BendCurve, str); 2] = [(core.BendCurve.full(), "full"), (core.BendCurve.half(), "½|full")]
+    for case in cases {
+        let high = marked_note(2, 8, core.NoteMarks { bend: .Some(case.0) })
+        let low = marked_note(3, 7, core.NoteMarks { bend: .Some(core.BendCurve.full()) })
+        let layout = one_bar([beat_with(4, [high, low]), single(4, 3, 7)])
+        assert std.text.join(words_of(layout, WORD_ROLES), "|") == case.1
+        let strings: Vec<u8> = []
+        for item in layout.systems[0].items {
+            if item is .Stroke { address, .. } { if address is .Some(at) { if !strings.contains(at.string) { strings.push(at.string) } } }
+        }
+        assert strings == [2, 3]
+        // The sizes stand apart.
+        let sizes = texts_of(layout.systems[0].items, .BoldItalic)
+        if sizes.len() == 2 { assert (sizes[0].at.y - sizes[1].at.y).abs() > 1.2 }
+    }
+}
+
+test "bend sizes are written in whole tones" {
+    let written = [tones(quarters) for quarters in [1i8, 2, 3, 4, 6, 12, -8, -2, 0]]
+    assert std.text.join(written, " ") == "¼ ½ ¾ 1 1½ 3 -2 -½ 0"
+}
+
+test "a legato note joins only the note in the beat right after it" {
+    // The first note on string 2 has another string's beat before the next one.
+    let legato = core.NoteMarks { legato: true }
+    let bars = [
+        bar_of([beat_with(4, [marked_note(2, 5, legato)]), beat_with(4, [marked_note(3, 4, legato)]), beat_with(4, [marked_note(2, 7, legato)])]),
+        bar_of([single(4, 2, 5)]),
+    ]
+    let links = note_links(bars)
+    assert links.len() == 1 && links[0].from.beat == 2 && links[0].to.bar == 1 && links[0].kind == .Pull
+}
+
+/// Four quarter chords on strings 6 and 3, with these marks.
+fn chords_layout(marks: [core.BeatMarks], scrape: Option<core.Strum>) -> ScoreLayout {
+    let low = if scrape.is_some() { core.Note { string: 6, fret: .Muted, marks: core.NoteMarks { pick_scrape: scrape } } } else { note_at(6, 3) }
+    one_bar([with_marks(beat_with(4, [low, note_at(3, 12)]), own.clone()) for own in marks])
+}
+
+fn unmarked() -> Vec<core.BeatMarks> { [core.BeatMarks {} for _ in 0..4] }
+
+fn strokes_of(layout: ScoreLayout) -> u64 { solid_strokes(layout.systems[0].items, .None) }
+
+test "an arpeggio draws an arrow on the tab and the staff, and so does a scrape its line" {
+    let plain = strokes_of(chords_layout(unmarked(), .None))
+    let rolled = [core.BeatMarks { arpeggio: .Some(core.Arpeggio { direction: .Down }) } for _ in 0..4]
+    assert strokes_of(chords_layout(rolled, .None)) == plain + 8
+    let scraped = chords_layout(unmarked(), .Some(.Down))
+    assert boxes_of(scraped, .Attack).len() == 4 && strokes_of(scraped) == plain + 8
+    assert words_of(scraped, [TextRole.Italic]) == ["P.S.", "P.S.", "P.S.", "P.S."]
+}
+
+test "joined beats share a wedge and others have their own" {
+    for joined in [false, true] {
+        let marks = unmarked()
+        for i in 0..3u64 {
+            marks[i].swell = .Some(.In)
+            marks[i].swell_joined = joined && i > 0
+        }
+        let wedges = boxes_of(chords_layout(marks, .None), .Swell)
+        assert wedges.len() == (if joined { 1 } else { 3 })
+        if joined { assert wedges[0].width > 8.0 }
+    }
+}
+
+test "each wah mark stands over its beat" {
+    let positions: [core.Wah; 4] = [.Open, .Closed, .Off, .Open]
+    let marks: Vec<core.BeatMarks> = [core.BeatMarks { wah: .Some(wah) } for wah in positions]
+    let signs = boxes_of(chords_layout(marks, .None), .Wah)
+    assert signs.len() == 4
+    for i in 1..4u64 { assert signs[i - 1].at.x < signs[i].at.x }
+}
+
+/// Four quarter notes on string 1 with these marks.
+fn high_layout(marks: [core.BeatMarks]) -> ScoreLayout { one_bar([with_marks(single(4, 1, 12), own.clone()) for own in marks]) }
+
+/// The height of the first notehead on the staff.
+fn first_head_y(layout: ScoreLayout) -> f64 {
+    glyphs_between(layout.systems[0].items, 0xE0A2, 0xE0A4)[0].at.y - layout.systems[0].frame.staff_top
+}
+
+test "an octave sign writes the staff away and spans its beats" {
+    let plain = first_head_y(high_layout(unmarked()))
+    let cases: [(core.Ottava, f64, MarkClass); 2] = [(.Up8, 3.5, .OttavaAbove), (.Down15, -7.0, .OttavaBelow)]
+    for case in cases {
+        let marks = unmarked()
+        for i in 0..3u64 { marks[i].octave = .Some(case.0) }
+        let layout = high_layout(marks)
+        assert close(first_head_y(layout) - plain, case.1)
+        let bounds = boxes_of(layout, case.2)[0]
+        let columns = layout.systems[0].columns.clone()
+        assert bounds.at.x < columns[0].x && bounds.right() > columns[2].x && bounds.right() < columns[3].x
+    }
+}
+
+test "a barre reads its fret over the tab" {
+    let barre = core.Barre { fret: core.BarreFret.new(7) ?? fail NotFound {}, half: true }
+    let marks: Vec<core.BeatMarks> = [core.BeatMarks { barre: .Some(barre) } for _ in 0..4]
+    let layout = high_layout(marks)
+    assert boxes_of(layout, .Barre).len() == 1 && words_of(layout, [TextRole.BoldItalic]) == ["½C VII"]
+}
+
+test "each pick stroke stands over its column" {
+    let marks = unmarked()
+    for i in 0..4u64 { marks[i].pick_stroke = .Some(if i % 2 == 0 { .Down } else { .Up }) }
+    let layout = high_layout(marks)
+    let strokes = boxes_of(layout, .PickStroke)
+    assert strokes.len() == 4
+    for i in 0..4u64 { assert (strokes[i].at.x + strokes[i].width / 2.0 - layout.systems[0].columns[i].x).abs() < 0.01 }
+}

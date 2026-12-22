@@ -1,0 +1,60 @@
+/// The room a beat's techniques need beside its column, past the fret numbers.
+namespace engrave
+
+/// Room a slide line needs between two numbers.
+const SLIDE_LINE_ROOM: f64 = 2.3
+/// Room of the short slide before or after a number.
+const SLIDE_STUB_ROOM: f64 = 1.5
+/// Room for the arc and its letter between two numbers.
+const LEGATO_ROOM: f64 = 1.2
+const BEND_ROOM: f64 = 3.6
+const WHAMMY_ROOM: f64 = 3.0
+const STRUM_ROOM: f64 = 1.2
+
+/// The room left and right of the fret numbers of `beat`.
+fn extra_room(beat: core.Beat) -> Room {
+    // Lines start past the widest signs of the beat, so the two add up over its notes.
+    let left: f64 = 0.0
+    let signs: f64 = 0.0
+    let lines: f64 = 0.0
+    let scraped = false
+    for note in beat.notes {
+        let own = sign_room(note)
+        let leads = line_room(note)
+        left = std.f64.max(left, own.before + leads.before)
+        signs = std.f64.max(signs, own.after)
+        lines = std.f64.max(lines, leads.after)
+        scraped = scraped || note.marks.pick_scrape.is_some()
+    }
+    // Each further curve of a chord peaks beside the one before.
+    let right = signs + lines + BEND_TIER_SHIFT * bend_changes(beat.notes).to_f64()
+    if beat.marks.strum.is_some() { left += STRUM_ROOM }
+    if beat.marks.arpeggio.is_some() { left += ARPEGGIO_ROOM }
+    if scraped { right = std.f64.max(right, SCRAPE_ROOM) }
+    if beat.marks.whammy.is_some() { right = std.f64.max(right, WHAMMY_ROOM) }
+    Room { before: left, after: right }
+}
+
+/// How often the curve changes from one bent note to the next.
+fn bend_changes(notes: [core.Note]) -> u64 {
+    let changes: u64 = 0
+    let last: Option<core.BendCurve> = .None
+    for note in notes {
+        if note.marks.bend.is_none() { continue }
+        if last.is_some() && last != note.marks.bend { changes += 1 }
+        last = note.marks.bend
+    }
+    changes
+}
+
+/// The room of the lines that lead into and away from a number.
+fn line_room(note: core.Note) -> Room {
+    let slide: f64 = match note.marks.slide_out {
+        .Some(.Shift) | .Some(.Legato) => SLIDE_LINE_ROOM
+        .Some(.Down) | .Some(.Up) => SLIDE_STUB_ROOM
+        .None => 0.0
+    }
+    let legato = if note.marks.legato { LEGATO_ROOM } else { 0.0 }
+    let bend = if note.marks.bend.is_some() { BEND_ROOM } else { 0.0 }
+    Room { before: if note.marks.slide_in.is_some() { SLIDE_STUB_ROOM } else { 0.0 }, after: std.f64.max(std.f64.max(slide, legato), bend) }
+}
