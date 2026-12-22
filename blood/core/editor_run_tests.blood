@@ -1,0 +1,305 @@
+/// Editing sessions and lens drafts against the Rust ones: runs of random keys, clicks, agent
+/// edits and lenses, and what drafts and settings dialogs make of random keys and entries.
+namespace core
+
+/// Two tracks with notes in two voices.
+fn two_voice_song() -> Song needs { std.test.Asserts } {
+    let doc = Document.new(new_document_song())
+    let _ = apply_batch(mut doc, GOLDEN_TWO_VOICES) ?? Outcome { revision: 0 }
+    doc.song().to_owned()
+}
+
+/// The song that run `run` starts from, as the oracle picks it.
+fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
+    match run % 5 {
+        0 => sample_song()
+        1 => technique_golden_song() ?? new_document_song()
+        2 => new_document_song()
+        3 => long_sample_song(12)
+        _ => two_voice_song()
+    }
+}
+
+/// "Digit(5)" is "Digit" and "5".
+fn call_parts(text: str) -> (str, str) {
+    let open = text.find("(") catch { NotFound => return (text.clone(), "") }
+    let (name, inner): (view str, view str) = (text[0..open], text[open + 1..text.len() - 1])
+    (name.to_owned(), inner.to_owned())
+}
+
+const TOGGLE_WORDS: [(str, Toggle); 18] = [
+    ("HammerPull", .HammerPull), ("Vibrato", .Vibrato), ("Trill", .Trill), ("Attack(Tap)", .Attack(.Tap)), ("Attack(Slap)", .Attack(.Slap))
+    ("Attack(Pop)", .Attack(.Pop)), ("PalmMute", .PalmMute), ("LetRing", .LetRing), ("Dead", .Dead), ("Ghost", .Ghost), ("Accent", .Accent)
+    ("Staccato", .Staccato), ("TremoloPicking", .TremoloPicking), ("Strum", .Strum), ("Hairpin", .Hairpin), ("Fermata", .Fermata)
+    ("PickStroke", .PickStroke), ("AlternatePicking", .AlternatePicking)
+]
+
+/// In the order of `ALL_LENS_KINDS`.
+const LENS_WORDS: [str; 20] = [
+    "Slide", "Bend", "Whammy", "Grace", "Harmonic", "Rasgueado", "Rake", "Arpeggio", "Scrape", "Swell", "Wah", "LeftFinger", "RightFinger", "Dynamic"
+    "Sound", "Tuplet", "Barre", "Octave", "ChordName", "Text"
+]
+
+const PLAIN_KEY_WORDS: [(str, EditorKey); 26] = [
+    ("Left", .Left), ("Right", .Right), ("Up", .Up), ("Down", .Down), ("Halve", .Halve), ("Double", .Double), ("Dot", .Dot), ("Tie", .Tie), ("Rest", .Rest)
+    ("Delete", .Delete), ("Pad", .Pad), ("Undo", .Undo), ("Redo", .Redo), ("ExtendLeft", .ExtendLeft), ("ExtendRight", .ExtendRight)
+    ("ExtendString", .ExtendString), ("SelectAll", .SelectAll), ("ClearSelection", .ClearSelection), ("InsertBarBefore", .InsertBarBefore)
+    ("InsertBarAfter", .InsertBarAfter), ("DeleteBar", .DeleteBar), ("ClearBar", .ClearBar), ("InsertTime", .InsertTime), ("DeleteTime", .DeleteTime)
+    ("PreviousTrack", .PreviousTrack), ("NextTrack", .NextTrack)
+]
+
+fn lens_of_word(word: str) -> LensKind {
+    for i in 0..20u64 { if LENS_WORDS[i] == word { return ALL_LENS_KINDS[i] } }
+    .Text
+}
+
+/// The key as Rust writes it; None for a word that is no key.
+fn key_of_text(text: str) -> Option<EditorKey> {
+    let (name, inner) = call_parts(text)
+    let number = parse_small(inner) ?? 0
+    match name {
+        "Digit" => .Some(.Digit(number))
+        "NoteLength" => .Some(.NoteLength(number))
+        "StringChord" => .Some(.StringChord(number))
+        "Voice" => .Some(.Voice(number))
+        "Lens" => .Some(.Lens(lens_of_word(inner)))
+        "Toggle" => {
+            for i in 0..18u64 { if TOGGLE_WORDS[i].0 == inner { return .Some(.Toggle(TOGGLE_WORDS[i].1)) } }
+            .None
+        }
+        _ => {
+            for i in 0..26u64 { if PLAIN_KEY_WORDS[i].0 == name { return .Some(PLAIN_KEY_WORDS[i].1) } }
+            .None
+        }
+    }
+}
+
+fn lens_key_of(c: u32) -> LensKey {
+    match c {
+        '<' => .Left
+        '>' => .Right
+        '^' => .Up
+        '_' => .Down
+        '(' => .ShiftLeft
+        ')' => .ShiftRight
+        'T' => .Tab
+        'B' => .BackTab
+        'D' => .Delete
+        _ => .Char(c)
+    }
+}
+
+fn effect_words(effect: KeyEffect, song: Song) -> str {
+    match effect {
+        .Edited(outcome) => outcome_text(outcome, song)
+        .Cursor => "cursor"
+        .Nothing => "-"
+        .OpenLens { lens, at } => {
+            let word = ""
+            for i in 0..20u64 { if ALL_LENS_KINDS[i] == lens { word = LENS_WORDS[i].clone() } }
+            "${word} ${at.beat.track} ${at.beat.bar} ${at.beat.voice} ${at.beat.pos} ${at.string}"
+        }
+    }
+}
+
+fn LineHash.add_status(mut h: LineHash, key: EditorKey, targets: LensTargets) {
+    let status = technique_status(key, targets)
+    h.add("${status.lit} ${if status.blocked is .Some(reason) { "${reason}" } else { "-" }}")
+}
+
+/// The cursor, selection and note value, and the hash of every technique's status and of where
+/// play starts, as the oracle writes them.
+fn session_state_text(mut s: EditorSession) -> str {
+    let cursor = s.cursor()
+    let hash = LineHash {}
+    for i in 0..18u64 { hash.add_status(.Toggle(TOGGLE_WORDS[i].1), s.targets()) }
+    for lens in ALL_LENS_KINDS { hash.add_status(.Lens(lens), s.targets()) }
+    let play = s.play_start()
+    hash.add("${play.from.bar} ${play.from.pos} ${if play.to is .Some(to) { "${to.bar} ${to.pos}" } else { "-" }}")
+    hash.add("${s.selected_beats().len()}")
+    hash.add(std.json.encode([note.string for note in s.notes_at(cursor)]))
+    hash.add("${s.cursor_address().beat}")
+    let selection = if s.selection() is .Some(at) { "${at.anchor.bar} ${at.anchor.pos}-${at.focus.bar} ${at.focus.pos}" } else { "-" }
+    let value = s.note_value()
+    "${cursor.track} ${cursor.bar} ${cursor.voice} ${cursor.pos} ${cursor.string}|${selection}|${value.length} ${value.dots} ${value.tuplet}|${hash.text()}"
+}
+
+fn apply_to_session(mut s: EditorSession, author: Author, commands: [Command]) -> str {
+    let outcome = try { s.edit_document({ mut document => document.apply_all(author, "edit", commands)? })? } catch { e => return "!${e}" }
+    outcome_text(outcome, s.document().song())
+}
+
+fn word_number(words: [str], index: u64) -> u64 { if index < words.len { std.num.parse_u64(words[index]) ?? 0 } else { 0 } }
+
+/// A string by number; None for "-".
+fn word_string(words: [str], index: u64) -> Option<u8> { if index < words.len { parse_small(words[index]) } else { .None } }
+
+/// One step of a run: does `what` and gives its result.
+fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.test.Asserts } {
+    let words = what.split(" ")
+    match words[0] {
+        "key" => {
+            let .Some(key) = key_of_text(words[1]) else { return "no key ${words[1]}" }
+            let effect = try { s.press(key)? } catch { e => return "!${e}" }
+            return effect_words(effect, s.document().song())
+        }
+        "agent" => {
+            let json: view str = what[6..what.len()]
+            return apply_to_session(mut s, .Agent, [command_of(json)])
+        }
+        "lens" => {
+            let draft = LensDraft.open(lens_of_word(words[1]), LensTargets.of(s))
+            if draft == .None { return "closed" }
+            for c in words[2].chars() { let _ = draft.press(lens_key_of(c)) }
+            return apply_to_session(mut s, .User, draft.commands())
+        }
+        "click" => s.set_cursor(s.cursor_at(word_number(words, 1), word_number(words, 2), word_string(words, 3)))
+        "voice" => s.set_cursor(s.cursor_in(word_number(words, 1), word_number(words, 2), word_number(words, 3), word_string(words, 4)))
+        "drag" => s.select_range(s.cursor_at(word_number(words, 1), word_number(words, 2), .None), s.cursor_at(word_number(words, 3), word_number(words, 4), .None))
+        "extend" => s.extend_to(s.cursor_at(word_number(words, 1), word_number(words, 2), .None))
+        "strings" => s.set_string_keys(words[1] == "true")
+        _ => s.end_digit_run()
+    }
+    ""
+}
+
+/// Runs `golden` and says where it first comes out otherwise.
+fn check_key_run(index: u64, golden: str) needs { std.test.Asserts } {
+    let song = golden_run_song(index)
+    let start = song_hash(song)
+    let s = EditorSession.new(Document.new(move song))
+    for line in golden.split("\n") {
+        let part = line.split("\t")
+        let result = if part[0] == "end" {
+            while key_refusal(mut s, .Undo).is_empty() {}
+            song_hash(s.document().song())
+        } else { run_session_step(mut s, part[0]) }
+        if part[0] == "end" { assert result == start }
+        let state = session_state_text(mut s)
+        if result != part[1] || state != part[2] {
+            std.test.fail_msg("run ${index}: ${part[0]}\ngives ${result}  ${state}\nnot   ${part[1]}  ${part[2]}")
+            return
+        }
+    }
+}
+
+// In parts, so that they run side by side.
+test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 1" { for i in 0..100u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
+
+test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 2" { for i in 100..200u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
+
+test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 3" { for i in 200..300u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
+
+/// All a draft says of itself.
+fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
+    h.add(draft.label())
+    h.add("${draft.edited()}")
+    h.add("${draft.untouched_new()}")
+    h.add(std.json.encode(draft.commands()))
+    h.add(std.json.encode(draft.commands_on_leaving()))
+    h.add(std.json.encode(draft.removal()))
+}
+
+/// The bars the draft shows over the song.
+fn LineHash.add_shown(mut h: LineHash, bars: DraftBars) {
+    for at in bars.changed() {
+        h.add("${at.track} ${at.bar}")
+        if bars.bar(at) is .Some(bar) { h.add_bar(bar) }
+    }
+}
+
+/// What the lenses say about where they stand.
+fn lens_places_hash(targets: LensTargets, song: Song) -> str {
+    let hash = LineHash {}
+    hash.add(note_place(targets))
+    hash.add(beat_place(targets, song))
+    hash.add(shown_beat_place(targets, song))
+    let axis = TimeAxis.of(targets, song)
+    for mark in axis.marks() { hash.add("${(mark.time * 100.0).round().to_i64()} ${mark.label}") }
+    for time in 0..=12u64 { hash.add(axis.beat_text(time.to_f64())) }
+    hash.add(curve_path(.Bend, BendCurve.pre_bend_release().points(), targets, song))
+    hash.add(curve_path(.Bend, BendCurve.half().points(), targets, song))
+    hash.add(curve_path(.Whammy, WhammyCurve.dive().points(), targets, song))
+    hash.text()
+}
+
+/// Every lens on one cursor or selection. Each draft is shown over the document after each key.
+fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
+    let lines = golden.split("\n")
+    let head = lines[0].split("\t")
+    let at = head[1].split(" ")
+    let s = EditorSession.new(Document.new(golden_run_song(word_number(head, 0))))
+    let before = song_hash(s.document().song())
+    s.set_cursor(s.cursor_at(word_number(at, 0), word_number(at, 1), word_string(at, 2)))
+    if at.len() > 3 { s.extend_to(s.cursor_at(word_number(at, 3), word_number(at, 4), .None)) }
+    let targets = LensTargets.of(s)
+    if lens_places_hash(targets, s.document().song()) != head[2] { std.test.fail_msg("round ${index} at ${head[1]}: another place") }
+    for i in 1..lines.len() {
+        let part = lines[i].split("\t")
+        let draft = LensDraft.open(lens_of_word(part[0]), targets.clone())
+        let hash = LineHash {}
+        hash.add_draft(draft)
+        for c in part[1].chars() {
+            hash.add("${draft.press(lens_key_of(c))}")
+            hash.add_draft(draft)
+            hash.add_shown(s.draft_bars(draft.commands()))
+        }
+        let result = if draft == .None { "closed" } else { hash.text() }
+        let commands = if draft == .None { "" } else { std.json.encode(draft.commands()) }
+        if result != part[2] || commands != part[3] {
+            std.test.fail_msg("round ${index} at ${head[1]}: ${part[0]} ${part[1]}\ngives ${result} ${commands}\nnot   ${part[2]} ${part[3]}")
+        }
+    }
+    assert song_hash(s.document().song()) == before
+}
+
+test "drafts of every lens under random keys come out as in Rust" {
+    for i in 0..GOLDEN_LENS_ROUNDS.len() { check_lens_round(i, GOLDEN_LENS_ROUNDS[i]) }
+}
+
+/// What the dialog of `kind` makes of one typed field.
+fn settings_result(kind: str, value: str) -> str {
+    let song = sample_song()
+    if kind.starts_with("song") {
+        let before = SongDraft.of(song, 0)
+        let draft = before.clone()
+        match kind {
+            "song 0" => draft.opening.tempo = value.clone()
+            "song 1" => draft.capo = value.clone()
+            "song 2" => draft.volume = value.clone()
+            _ => {
+                let names: [str; 6] = ["", "", "", "", "", ""]
+                let typed = value.split(",")
+                for i in 0..6u64 { names[i] = typed[i].clone() }
+                draft.tuning = .Typed(names)
+            }
+        }
+        return song_draft_text(draft, before)
+    }
+    song.bars[1].repeat_end = PlayCount.new(4)
+    for bar in 1..3u64 { song.bars[bar].ending = Endings.new([1, 3]) ?? Endings {} }
+    let before = BarDraft.of(song, 1)
+    let draft = before.clone()
+    match kind {
+        "bar 5" | "bar 6" => {
+            let terms = value.split("/")
+            draft.values.meter = .Typed { numerator: terms[0].clone(), denominator: terms[1].clone() }
+        }
+        "bar 7" => draft.repeats.times = value.clone()
+        "bar 8" | "bar 9" => draft.repeats.ending = value.clone()
+        "bar 10" => draft.repeats.ending_last_bar = value.clone()
+        _ => draft.section = value.clone()
+    }
+    try { std.json.encode(draft.commands(before, 2)?) } catch { e => "!${e}" }
+}
+
+test "typed settings make the commands and refusals of Rust" {
+    let wrong: Vec<str> = []
+    for line in GOLDEN_SETTINGS {
+        let part = line.split("\t")
+        let field = part[0].split("|")
+        let result = settings_result(field[0], field[1].replace("\\t", "\t"))
+        if result != part[1] { wrong.push("${part[0]}\ngives ${result}\nnot   ${part[1]}") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}

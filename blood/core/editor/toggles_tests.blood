@@ -112,6 +112,38 @@ test "alternate picking goes down on the beat and up between" {
     assert s.document().song() == plain_sample_song()
 }
 
+/// Bar 1 holds two beats that end where no player's do; every position after them needs more
+/// than 64 bits.
+fn odd_gap_session() -> EditorSession {
+    let song = sample_song()
+    let gap = Duration { base: Fraction { num: 1, den: TIME_GRID } }
+    let beats: Vec<Beat> = [Beat { duration: gap, notes: [fretted(1, 3)] }, Beat { duration: Duration { base: Fraction { num: TIME_GRID.to_i64() * 31 - 1, den: TIME_GRID } }, notes: [fretted(1, 5)] }]
+    song.tracks[0].bars[0] = one_voice(move beats)
+    EditorSession.new(Document.new(move song))
+}
+
+test "keys on a beat whose position does not fit are refused or do nothing" {
+    let s = odd_gap_session()
+    s.set_cursor(s.cursor_at(0, 1, .None))
+    let place = "${s.cursor().pos}"
+    assert place == "1/147869238163046400" && !s.document().song().tracks[0].bars[0].voices[0].has_exact_positions()
+    for key in [EditorKey.Dot, .Halve, .InsertTime] { assert key_refusal(mut s, key) == "No note values add up to position ${place} in bar 1." }
+    assert key_refusal(mut s, .DeleteTime).contains("is not a time to shift")
+    // Marks calculate with no position.
+    let _ = pressed(mut s, .Toggle(.AlternatePicking))
+    assert cursor_track_text(s, 0, 1).contains("pick down") || cursor_track_text(s, 0, 1).contains("pick up")
+    let short = odd_gap_session()
+    agent_edit(mut short, r#"{"tool":"delete_note","bar":1,"pos":"0","string":1}"#)
+    assert LensDraft.open(.Tuplet, LensTargets.of(short)).commands().len() == 1
+}
+
+test "a voice that ends off the grid of note values cannot be padded" {
+    let song = sample_song()
+    song.tracks[0].bars[0] = one_voice([Beat.rest(Duration { base: Fraction { num: 1, den: TIME_GRID } })])
+    let s = EditorSession.new(Document.new(move song))
+    assert pressed(mut s, .Pad) == .Nothing
+}
+
 test "lens keys name the note, change nothing, and need something to work on" {
     let s = plain_session_at(1, 1, 8, 4)
     for lens in [LensKind.Slide, .Bend, .Whammy, .Grace, .Harmonic, .Rasgueado, .LeftFinger, .RightFinger, .Dynamic, .Tuplet] {

@@ -489,7 +489,7 @@ fn timing(random: &mut Random, song: &Song, place: &Place) -> Value {
     }
 }
 
-fn command(random: &mut Random, song: &Song) -> Value {
+pub fn command(random: &mut Random, song: &Song) -> Value {
     let place = place(random, song);
     if random.chance(6)
         && let Some(command) = clearing(random, song)
@@ -527,7 +527,7 @@ fn touched_text(touched: &Touched) -> String {
 
 /// "3+ 0:1 <hash>": the revision, whether the song changed, the touched bars, and the hash of
 /// all else the reply says and of the touched bars.
-fn outcome_text(outcome: &Outcome, song: &Song) -> String {
+pub fn outcome_text(outcome: &Outcome, song: &Song) -> String {
     let mut lines = vec![
         text(&outcome.created),
         text(&outcome.replaced),
@@ -659,12 +659,12 @@ fn step(random: &mut Random, document: &mut Document, amendable: &mut bool) -> S
     )
 }
 
-fn parsed(command: &Value) -> Command {
+pub fn parsed(command: &Value) -> Command {
     serde_json::from_value(command.clone()).unwrap_or_else(|error| panic!("{command}: {error}"))
 }
 
-/// Two tracks with notes in two voices, as the first step of a run on a new document.
-fn set_up(random: &mut Random, document: &mut Document) -> String {
+/// The commands that make two tracks with notes in two voices of a new document.
+pub fn two_voice_commands(random: &mut Random) -> Vec<Value> {
     let mut commands = vec![json!({"tool": "set_voices_enabled", "enabled": true})];
     for voice in 1..=2 {
         for bar in 1..=3 {
@@ -679,6 +679,12 @@ fn set_up(random: &mut Random, document: &mut Document) -> String {
         }
     }
     commands.push(json!({"tool": "duplicate_track", "track": 1}));
+    commands
+}
+
+/// Two tracks with notes in two voices, as the first step of a run on a new document.
+fn set_up(random: &mut Random, document: &mut Document) -> String {
+    let commands = two_voice_commands(random);
     let parsed: Vec<Command> = commands.iter().map(parsed).collect();
     let outcome = document
         .apply_all(Author::Agent, "batch", &parsed)

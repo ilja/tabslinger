@@ -342,9 +342,8 @@ fn EditorSession.press_pad(mut s: EditorSession) -> KeyEffect fails { EditError 
         if !voice.beats.is_empty() { beside = .Some(voice.beats[voice.beats.len() - 1].duration) }
         reach.add_beats(voice.beats)
     }
-    if length >= meter { return .Nothing }
-    // A voice from a file can end where no calculation with positions is exact.
-    reach.check(BeatPosition { pos: length, ..s.cursor.beat_position() }) catch { e => fail EditError.Command(e) }
+    // Only a gap from a file ends where positions do not fit, and no note values complete that.
+    if length >= meter || !reach.fits() { return .Nothing }
     let commands: Vec<Command> = []
     let pos = length
     for duration in gap_durations(length, meter.sub(length), .None, beside) {
