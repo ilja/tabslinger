@@ -1,0 +1,175 @@
+/// Opening and closing a lens. A small model says what each way out leaves in the song, and the
+/// real lens on a real document has to do the same along every path.
+namespace core
+
+/// The slide lens on the first eighth of bar 5, which a slide can lead on from.
+@derive(Copy, Eq, Hash)
+struct LensWorld {
+    /// The slide the note has; the song may have lost the note.
+    slide: Option<SlideWord> = .None
+    note_there: bool = true
+    /// The open lens: its choice, and whether the user made it.
+    lens: Option<SlideWord> = .None
+    picked: bool = false
+    /// The last thing the user did became a step of the history.
+    made_step: bool = false
+}
+
+@derive(Copy, Eq, Hash)
+enum SlideWord { Shift, InBelow, OutDown }
+
+@derive(Copy, Eq, Hash)
+enum LensAct {
+    Open, PickInBelow, Enter, Leave, Cancel, Remove
+    /// The agent changes the slide of the note, another bar, or takes the note away.
+    AgentSlides, AgentClears, AgentElsewhere, AgentDeletes
+    NewDocument
+}
+
+@derive(Copy)
+struct LensModel {}
+
+/// The lens closes and leaves `slide` on the note.
+fn LensWorld.closed(w: LensWorld, slide: Option<SlideWord>) -> LensWorld {
+    LensWorld { slide, note_there: w.note_there, made_step: slide != w.slide }
+}
+
+/// The agent gave the note `slide`: a draft nobody touched starts again from it.
+fn LensWorld.agent_gave(w: LensWorld, slide: Option<SlideWord>) -> LensWorld {
+    let next = LensWorld { slide, made_step: false, ..w }
+    if w.lens.is_some() && !w.picked && slide != w.slide { next.lens = .Some(slide ?? .Shift) }
+    next
+}
+
+impl verify.Model<LensWorld, LensAct> for LensModel {
+    fn init(_m: Self, mut out: Vec<LensWorld>) { out.push(LensWorld {}) }
+    fn actions(_m: Self, w: LensWorld, mut out: Vec<LensAct>) {
+        out.append_copy(if w.lens.is_some() { [LensAct.PickInBelow, .Enter, .Leave, .Cancel, .Remove] } else { [LensAct.Open] })
+        if w.note_there { out.append_copy([LensAct.AgentSlides, .AgentClears, .AgentDeletes]) }
+        out.append_copy([LensAct.AgentElsewhere, .NewDocument])
+    }
+    fn step(_m: Self, w: LensWorld, act: LensAct) -> Option<LensWorld> {
+        let still = LensWorld { made_step: false, ..w }
+        .Some(match act {
+            .Open => if w.note_there { LensWorld { lens: .Some(w.slide ?? .Shift), picked: false, ..still } } else { still }
+            .PickInBelow => LensWorld { lens: .Some(.InBelow), picked: true, ..still }
+            // Enter puts in the choice, which an untouched lens took from the note.
+            .Enter => w.closed(w.lens)
+            // An untouched new draft is dropped.
+            .Leave => w.closed(if w.picked { w.lens } else { w.slide })
+            .Cancel => w.closed(w.slide)
+            .Remove => w.closed(.None)
+            .AgentSlides => w.agent_gave(.Some(.OutDown))
+            .AgentClears => w.agent_gave(.None)
+            .AgentElsewhere => still
+            .AgentDeletes => LensWorld { note_there: false }
+            .NewDocument => LensWorld {}
+        })
+    }
+}
+
+impl verify.Named<LensAct> for LensModel {
+    fn action_name(_m: Self, a: LensAct) -> str {
+        match a {
+            .Open => "open", .PickInBelow => "pick", .Enter => "enter", .Leave => "leave", .Cancel => "cancel", .Remove => "remove"
+            .AgentSlides => "agent slides", .AgentClears => "agent clears", .AgentElsewhere => "agent elsewhere", .AgentDeletes => "agent deletes"
+            .NewDocument => "new document"
+        }
+    }
+}
+
+/// A document with a lens over it, as a window holds them.
+struct LensWindow { open: OpenDocument, lens: Option<OpenLens> = .None, made_step: bool = false, tempo: u16 = 100 }
+
+fn lens_window_document() -> OpenDocument {
+    let open = OpenDocument.new(plain_sample_song())
+    open.edit_session({ mut session => session.set_cursor(Cursor { bar: 4, string: 5 }) })
+    open
+}
+
+fn LensWindow.agent(mut w: LensWindow, command: Command) fails { verify.Refused } {
+    w.open.edit_session({ mut session => session.edit_document({ mut document => document.apply(.Agent, "Agent", command)? })? }) catch { _ => fail verify.Refused {} }
+    let followed: LensFollowed = .Same
+    if w.lens is .Some(_) {
+        let .Some(lens) = std.mem.replace(mut w.lens, Option<OpenLens>.None) else { return }
+        followed = lens.follow(w.open)
+        if followed is .Same | .Reopened { w.lens = .Some(move lens) }
+    }
+}
+
+fn LensWindow.close(mut w: LensWindow, edit: LensEdit) fails { verify.Refused } {
+    w.lens = .None
+    let outcome = w.open.edit_session({ mut session => session.apply_lens(edit)? }) catch { _ => fail verify.Refused {} }
+    w.made_step = outcome.changed
+}
+
+const SLIDE_NOTE: BeatPosition = BeatPosition { bar: 5, pos: ZERO }
+
+impl verify.Sut<LensWorld, LensAct> for LensWindow {
+    fn reset(mut w: Self) { w = LensWindow { open: lens_window_document() } }
+    fn apply(mut w: Self, act: LensAct) fails { verify.Refused } {
+        w.made_step = false
+        match act {
+            .Open => { w.lens = (try OpenLens.open(mut w.open, .Slide)).ok() }
+            .PickInBelow => {
+                let .Some(lens) = std.mem.replace(mut w.lens, Option<OpenLens>.None) else { fail verify.Refused {} }
+                let used = lens.press(.Char('3'))
+                w.lens = .Some(move lens)
+                if !used { fail verify.Refused {} }
+            }
+            .Enter => w.close(if w.lens is .Some(lens) { lens.applied() } else { fail verify.Refused {} })?
+            .Leave => w.close(if w.lens is .Some(lens) { lens.left() } else { fail verify.Refused {} })?
+            .Cancel => { w.lens = .None }
+            .Remove => w.close(if w.lens is .Some(lens) { lens.removed() } else { fail verify.Refused {} })?
+            .AgentSlides => w.agent(.SetTechnique(SetTechnique { at: SLIDE_NOTE, string: .Some(5), technique: .SlideOut(.Down) }))?
+            .AgentClears => {
+                w.agent(.ClearTechnique(ClearTechnique { at: SLIDE_NOTE, string: .Some(5), kind: .SlideOut }))?
+                w.agent(.ClearTechnique(ClearTechnique { at: SLIDE_NOTE, string: .Some(5), kind: .SlideIn }))?
+            }
+            .AgentElsewhere => {
+                w.tempo += 1
+                w.agent(.SetTempo(SetTempo { bpm: w.tempo }))?
+            }
+            .AgentDeletes => w.agent(.DeleteNote(DeleteNote { at: NotePosition { beat: SLIDE_NOTE, string: 5 } }))?
+            .NewDocument => {
+                let fresh = lens_window_document()
+                let _ = w.open.replace(fresh.document().song().to_owned(), .None)
+                w.open.edit_session({ mut session => session.set_cursor(Cursor { bar: 4, string: 5 }) })
+                let followed: LensFollowed = .OtherDocument
+                if w.lens is .Some(_) { if std.mem.replace(mut w.lens, Option<OpenLens>.None) is .Some(lens) { followed = lens.follow(w.open) } }
+                if followed != .OtherDocument { fail verify.Refused {} }
+            }
+        }
+    }
+    fn observe(w: Self) -> LensWorld {
+        let beat = w.open.document().song().tracks[0].bars[4].voices[0].beats[0]
+        let world = LensWorld { made_step: w.made_step, note_there: !beat.is_rest() }
+        if beat.note_on(5) is .Some(note) { world.slide = slide_word(SlideChoice.of(note.marks)) }
+        if w.lens is .Some(lens) {
+            world.picked = lens.draft().edited()
+            if lens.draft() is .Slide(draft) { world.lens = slide_word(.Some(draft.choice())) }
+        }
+        world
+    }
+}
+
+fn slide_word(choice: Option<SlideChoice>) -> Option<SlideWord> {
+    match choice { .Some(.Shift) => .Some(.Shift), .Some(.InBelow) => .Some(.InBelow), .Some(.OutDown) => .Some(.OutDown), _ => .None }
+}
+
+test "every way in and out of a lens leaves in the song what the model says" {
+    let spec = verify.spec<LensModel, LensWorld, LensAct>(LensModel {})
+    let space = spec.explore(.{ name: "open_lens", deadlock: true })
+    let window = LensWindow { open: lens_window_document() }
+    spec.conform(space, mut window, .{ name: "open_lens" })
+    assert space.states_len() > 10
+}
+
+test "a lens refuses to open with the reason, and names its steps" {
+    let open = OpenDocument.new(sample_song())
+    let words = try { let _ = OpenLens.open(mut open, .Bend)?; "" } catch { e => "${e}" }
+    assert words == "No note on this string"
+    open.edit_session({ mut session => session.set_cursor(Cursor { bar: 1, pos: Fraction.new(1, 2), string: 3 }) })
+    let lens = OpenLens.open(mut open, .Slide)?
+    assert lens.removed().label == "Remove slide" && lens.removed().commands.len() == 1 && lens.applied() == LensEdit { label: "Slide" }
+}

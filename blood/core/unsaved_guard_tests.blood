@@ -59,8 +59,9 @@ struct GuardWorld {
 enum GuardPanel {
     Closed
     Save
-    /// `edited` when the song changed behind the panel.
-    Open { edited: bool }
+    /// `edited` when the song changed behind the panel, `given_up` when the user answered before it
+    /// that the edits so far can go.
+    Open { edited: bool, given_up: bool }
 }
 
 @derive(Eq, Hash)
@@ -85,9 +86,7 @@ enum GuardFault {
 /// Does what the guard lets through. `given_up`: the user answered that the edits can go.
 fn GuardWorld.leave(mut w: GuardWorld, action: Pending, given_up: bool) {
     if action is .Browse {
-        w.panel = .Open { edited: false }
-        // The answer holds for the song as it was when the panel came up.
-        if given_up { w.dirty = false }
+        w.panel = .Open { edited: false, given_up }
         return
     }
     if w.dirty && !given_up { w.lost = true }
@@ -129,7 +128,7 @@ impl verify.Model<GuardWorld, GuardAct> for GuardModel {
         match act {
             .Edit => {
                 w.dirty = true
-                if w.panel is .Open { .. } { w.panel = .Open { edited: true } }
+                if w.panel is .Open { given_up, .. } { w.panel = .Open { edited: true, given_up } }
             }
             // Undoing an edit is a change as well.
             .Undo => w.dirty = true
@@ -147,9 +146,9 @@ impl verify.Model<GuardWorld, GuardAct> for GuardModel {
                 let panel = w.panel
                 w.panel = .Closed
                 if panel == .Save { w.finish_save(m, wrote) }
-                if panel is .Open { edited } {
+                if panel is .Open { edited, given_up } {
                     // Those edits are asked about too.
-                    if edited && m.broken != .ForgetsPanel { w.request(m, .OpenFile("a")) } else { w.leave(.OpenFile("a"), false) }
+                    if edited && m.broken != .ForgetsPanel { w.request(m, .OpenFile("a")) } else { w.leave(.OpenFile("a"), given_up) }
                 }
             }
             .PanelCancelled => {
