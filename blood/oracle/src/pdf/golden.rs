@@ -1,4 +1,4 @@
-//! The constants of the tests of `blood/pdf`: small fonts, and what Rust makes with them.
+//! The constants of the tests of `blood/pdf` and `blood/score-pdf`: small fonts, and what Rust makes with them.
 
 use std::io;
 
@@ -101,9 +101,14 @@ pub fn write() -> io::Result<()> {
     fonts.strings("SMALL_TWO", &base64(TWO));
     fonts.save("pdf/golden/fonts_golden_tests.blood")?;
 
-    let mut text = Golden::new("pdf", "Shaped text, the order of lines, and page breaks.");
+    let mut text = Golden::new("pdf", "Shaped text, and the order of lines.");
     text.strings("GOLDEN_SHAPES", &shapes());
     text.strings("GOLDEN_RUNS", &bidi());
-    text.strings("GOLDEN_BREAKS", &all_breaks());
-    text.save("pdf/golden/text_golden_tests.blood")
+    text.save("pdf/golden/text_golden_tests.blood")?;
+
+    let mut score = Golden::new("score_pdf", "Page breaks, and small fonts in base64.");
+    score.strings("GOLDEN_BREAKS", &all_breaks());
+    score.strings("SMALL_SANS", &base64(SANS));
+    score.strings("SMALL_MUSIC", &base64(MUSIC));
+    score.save("score-pdf/golden/score_golden_tests.blood")
 }

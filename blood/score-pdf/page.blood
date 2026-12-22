@@ -1,0 +1,226 @@
+/// Paints one page.
+namespace score_pdf
+
+const INK: pdf.Color = pdf.Color { red: 0x1b, green: 0x1a, blue: 0x18 }
+/// Bar numbers, the subtitle and the page number.
+const SECONDARY: pdf.Color = pdf.Color { red: 0x5d, green: 0x5a, blue: 0x53 }
+/// Staff and string lines: dark enough for a printer to draw them whole.
+const LINES: pdf.Color = pdf.Color { red: 0x6f, green: 0x6b, blue: 0x62 }
+const RULE: pdf.Color = pdf.Color { red: 0xb9, green: 0xb4, blue: 0xa8 }
+const WHITE: pdf.Color = pdf.Color { red: 0xff, green: 0xff, blue: 0xff }
+
+const SECTION_BOX_RADIUS: f64 = 0.375
+const SECTION_BOX_LINE: f64 = 0.1875
+const FOOTER_SIZE: f32 = 8.0
+/// The footer's baseline above the bottom of the page.
+const FOOTER_BASELINE: f32 = 22.0
+
+/// Staff spaces to points: where the drawing's corner is and how big a space is.
+@derive(Copy)
+struct Place { at: pdf.At, space: f32 }
+
+fn Place.point(place: Place, p: engrave.Point) -> pdf.At {
+    pdf.At.new(place.at.x + p.x.to_f32() * place.space, place.at.y + p.y.to_f32() * place.space)
+}
+
+fn Place.length(place: Place, length: f64) -> f32 { length.to_f32() * place.space }
+
+/// Page `index` of the score. There always is one, as every paper has a size.
+fn draw_page(score: ScorePages, fonts: pdf.Fonts, index: u64) -> Option<pdf.FinishedPage> {
+    let sheet = score.paper.points()
+    let .Some(page) = pdf.Page.new(sheet.x, sheet.y) else { return .None }
+    if index == 0 { draw_header(mut page, fonts, score) }
+    for row in score.sheets.pages[index] { draw_system(mut page, fonts, score.sheets.layout.systems[row.system], row) }
+    if score.count() > 1 { draw_footer(mut page, fonts, score, index + 1) }
+    .Some(page.finish())
+}
+
+fn header_style(role: engrave.HeaderRole) -> pdf.Style {
+    match role {
+        .Title | .Value => .SerifBold
+        .Subtitle => .SerifItalic
+        .Label => .SansBold
+    }
+}
+
+fn text_style(role: engrave.TextRole) -> pdf.Style {
+    match role {
+        .Fret | .SectionLetter | .Label => .SansBold
+        .BarNumber => .Mono
+        .SectionName | .Italic => .SerifItalic
+        .Tempo => .Serif
+        .Chord => .SerifBold
+        .BoldItalic => .SerifBoldItalic
+    }
+}
+
+/// The title and the track's facts.
+fn draw_header(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages) {
+    let layout = score.sheets.layout
+    let place = Place { at: score.sheets.header_at, space: SPACE }
+    let items = engrave.header_items(score.song, layout.track, layout.options.page_width) { role, text =>
+        pdf.advance(fonts.shape(header_style(role), text)).to_f64() * role.size()
+    }
+    for item in items {
+        match item {
+            .Text { at, role, value, width } => {
+                let runs = fonts.shape_within(header_style(role), value, (width / role.size()).to_f32())
+                let color = match role {
+                    .Title | .Value => INK
+                    .Subtitle | .Label => SECONDARY
+                }
+                draw_runs(mut page, fonts, runs, place.point(at), place.length(role.size()), color)
+            }
+            .Glyph { origin, codepoint, em } => draw_symbol(mut page, fonts, codepoint, origin, em, place)
+            .Rule { bounds, .. } => fill_bounds(mut page, bounds, place, RULE)
+        }
+    }
+}
+
+/// The song's name on the left and the page number on the right.
+fn draw_footer(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages, number: u64) {
+    let sheet = score.paper.points()
+    let y = sheet.y - FOOTER_BASELINE
+    let count = fonts.shape(.Sans, "${number} / ${score.count()}")
+    let count_width = pdf.advance(count) * FOOTER_SIZE
+    draw_runs(mut page, fonts, count, pdf.At.new(sheet.x - MARGIN - count_width, y), FOOTER_SIZE, SECONDARY)
+    // The first page has the title.
+    if number > 1 {
+        let room = (sheet.x - 3.0 * MARGIN - count_width) / FOOTER_SIZE
+        draw_runs(mut page, fonts, fonts.shape_within(.Sans, score.name, room), pdf.At.new(MARGIN, y), FOOTER_SIZE, SECONDARY)
+    }
+}
+
+/// Shapes first and text over them, as on screen.
+fn draw_system(mut page: pdf.Page, fonts: pdf.Fonts, system: engrave.SystemLayout, row: Row) {
+    let place = Place { at: row.at, space: row.space }
+    for item in system.items { draw_shape(mut page, item, place) }
+    for item in system.items { draw_words(mut page, fonts, item, place) }
+}
+
+fn draw_shape(mut page: pdf.Page, item: engrave.DrawItem, place: Place) {
+    match item {
+        .Line { from, to, role, thickness, .. } => {
+            let color = match role {
+                .String | .Staff | .Ledger => LINES
+                .Barline | .Repeat | .Stem => INK
+            }
+            fill_bounds(mut page, line_bounds(from, to, thickness), place, color)
+        }
+        .Rect { at, width, height, .. } => fill_bounds(mut page, engrave.Bounds { at, width, height }, place, WHITE)
+        .Beam { beam, .. } => page.fill_path(polygon(beam.corners(), place), INK)
+        .Polygon { points, .. } => page.fill_path(polygon(points, place), INK)
+        .Stroke { start, segments, thickness, .. } => {
+            page.stroke_path(open_path(start, segments, place), round_stroke(place.length(thickness), .None))
+        }
+        .Straight { from, to, thickness, dash, .. } => {
+            let dashes: Option<pdf.Dash> = if dash.lengths() is .Some((on, off)) {
+                .Some(pdf.Dash { on: place.length(on), off: place.length(off) })
+            } else { .None }
+            page.stroke_path(open_path(from, [engrave.Segment.Line(to)], place), round_stroke(place.length(thickness), dashes))
+        }
+        .SectionBox { at, width, height, .. } => {
+            let path = rounded(engrave.Bounds { at, width, height }, SECTION_BOX_RADIUS, place)
+            page.stroke_path(path, round_stroke(place.length(SECTION_BOX_LINE), .None))
+        }
+        .Glyph { .. } | .Text { .. } | .BarRest { .. } | .GhostRest { .. } | .BarPill { .. } => {}
+    }
+}
+
+fn draw_words(mut page: pdf.Page, fonts: pdf.Fonts, item: engrave.DrawItem, place: Place) {
+    match item {
+        .Glyph { origin, codepoint, em, .. } | .BarRest { origin, codepoint, em, .. } => {
+            draw_symbol(mut page, fonts, codepoint, origin, em, place)
+        }
+        .Text { at, role, value, size, .. } => {
+            let runs = fonts.shape(text_style(role), value)
+            let points = place.length(size)
+            let start = place.point(at)
+            if is_centred(role) { start.x -= pdf.advance(runs) * points / 2.0 }
+            draw_runs(mut page, fonts, runs, start, points, if role == .BarNumber { SECONDARY } else { INK })
+        }
+        _ => {}
+    }
+}
+
+fn draw_symbol(mut page: pdf.Page, fonts: pdf.Fonts, codepoint: u32, origin: engrave.Point, em: f64, place: Place) {
+    draw_runs(mut page, fonts, fonts.shape(.Music, engrave.glyph_text(codepoint)), place.point(origin), place.length(em), INK)
+}
+
+fn draw_runs(mut page: pdf.Page, fonts: pdf.Fonts, runs: Vec<pdf.Run>, start: pdf.At, size: f32, color: pdf.Color) {
+    let at = start
+    for run in runs {
+        page.draw_run(fonts, run, at, size, color)
+        at.x += run.advance() * size
+    }
+}
+
+fn fill_bounds(mut page: pdf.Page, bounds: engrave.Bounds, place: Place, color: pdf.Color) {
+    let corner = place.point(bounds.at)
+    page.fill_path(pdf.Path.rect(corner.x, corner.y, place.length(bounds.width), place.length(bounds.height)), color)
+}
+
+fn round_stroke(width: f32, dash: Option<pdf.Dash>) -> pdf.Stroke {
+    pdf.Stroke { color: INK, width, cap: .Round, join: .Round, dash }
+}
+
+/// Whether text of `role` is anchored at its middle rather than its left end.
+fn is_centred(role: engrave.TextRole) -> bool { role is .Fret | .SectionLetter | .Label }
+
+/// The box of a horizontal or vertical line.
+fn line_bounds(from: engrave.Point, to: engrave.Point, thickness: f64) -> engrave.Bounds {
+    let (width, height) = ((to.x - from.x).abs(), (to.y - from.y).abs())
+    let (x, y) = (std.f64.min(from.x, to.x), std.f64.min(from.y, to.y))
+    if height <= width { engrave.Bounds { at: engrave.Point { x, y: y - thickness / 2.0 }, width, height: thickness } } else {
+        engrave.Bounds { at: engrave.Point { x: x - thickness / 2.0, y }, width: thickness, height }
+    }
+}
+
+fn polygon(points: [engrave.Point], place: Place) -> pdf.Path {
+    let path = pdf.Path.new()
+    for i in 0..points.len {
+        let at = place.point(points[i])
+        if i == 0 { path.move_to(at.x, at.y) } else { path.line_to(at.x, at.y) }
+    }
+    path.close()
+    path
+}
+
+fn open_path(from: engrave.Point, segments: [engrave.Segment], place: Place) -> pdf.Path {
+    let path = pdf.Path.new()
+    let start = place.point(from)
+    path.move_to(start.x, start.y)
+    for segment in segments {
+        match segment {
+            .Line(to) => {
+                let end = place.point(to)
+                path.line_to(end.x, end.y)
+            }
+            .Quad { control, end } => {
+                let (bend, to) = (place.point(control), place.point(end))
+                path.quad_to(bend.x, bend.y, to.x, to.y)
+            }
+        }
+    }
+    path
+}
+
+fn rounded(bounds: engrave.Bounds, radius: f64, place: Place) -> pdf.Path {
+    let corner = place.point(bounds.at)
+    let (x, y) = (corner.x, corner.y)
+    let right = x + place.length(bounds.width)
+    let bottom = y + place.length(bounds.height)
+    let r = place.length(radius)
+    let path = pdf.Path.new()
+    path.move_to(x + r, y)
+    path.line_to(right - r, y)
+    path.quad_to(right, y, right, y + r)
+    path.line_to(right, bottom - r)
+    path.quad_to(right, bottom, right - r, bottom)
+    path.line_to(x + r, bottom)
+    path.quad_to(x, bottom, x, bottom - r)
+    path.line_to(x, y + r)
+    path.quad_to(x, y, x + r, y)
+    path.close()
+    path
+}

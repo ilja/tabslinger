@@ -1,0 +1,75 @@
+namespace export
+
+test "a chosen name gets the extension" {
+    assert with_extension("/x/song", "wav") == "/x/song.wav"
+    assert with_extension("/x/v1.2", "wav") == "/x/v1.2.wav"
+    assert with_extension("/x/Song.WAV", "wav") == "/x/Song.WAV"
+    assert with_extension("/x.wav/song", "wav") == "/x.wav/song.wav"
+    assert with_extension("/x/.wav", "wav") == "/x/.wav.wav"
+    assert with_extension("/x/song.", "pdf") == "/x/song..pdf"
+}
+
+test "the suggested name has no signs of a path" { assert suggested_name("AC/DC: Live", "pdf") == "AC-DC- Live.pdf" }
+
+test "a name is refused when the panel did not ask about the file that has it" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/x")?
+        std.sys.write_text("/x/song.pdf", "old")?
+        assert chosen_path("/x/song.pdf", "pdf")? == "/x/song.pdf"
+        assert chosen_path("/x/other", "pdf")? == "/x/other.pdf"
+        let reason = try { chosen_path("/x/song", "pdf")? } catch { e => "${e}" }
+        assert reason == "A file with that name exists. Choose it in the panel to replace it."
+    }
+}
+
+fn names_in(directory: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.text.join([entry.name.clone() for entry in std.sys.Fs.list(directory)?], " ")
+}
+
+/// Writes a part of a file, and ends as `outcome` says.
+fn write_part(path: str, move outcome: Outcome) -> Outcome needs { std.sys.Fs } {
+    try { std.sys.write_text(path, "RIFF")? } catch { error => return failure(error) }
+    outcome
+}
+
+test "a whole file takes its name, and a cancelled or failed one leaves nothing" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/x")?
+        assert write_whole("/x/song.wav", { temp => write_part(temp, .Cancelled) }) == .Cancelled
+        assert write_whole("/x/song.wav", { temp => write_part(temp, .Failed("too long")) }) == .Failed("too long")
+        assert names_in("/x")? == ""
+        let done = write_whole("/x/song.wav") { temp =>
+            // Until it is whole the name is free.
+            if mcp.exists("/x/song.wav") { .Cancelled } else { write_part(temp, .Done(2.5)) }
+        }
+        assert done == .Done(2.5) && names_in("/x")? == "song.wav"
+        let gone = write_whole("/gone/song.wav") { temp => write_part(temp, .Done(1.0)) }
+        assert gone == .Failed("No such file or directory (os error 2)")
+    }
+}
+
+test "a file that cannot take its name is removed" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/x/song.wav/inside")?
+        assert write_whole("/x/song.wav", { temp => write_part(temp, .Done(1.0)) }) is .Failed(_)
+        assert names_in("/x")? == "song.wav"
+    }
+}
+
+test "the window sees how far the thread is, and the thread that it should stop" {
+    let signals = ExportSignals.new()
+    assert signals.progress() == 0.0 && !signals.is_cancelled()
+    signals.report(0.25)
+    signals.cancel()
+    assert signals.progress() == 0.25 && signals.is_cancelled()
+    signals.report(std.f64.NAN)
+    signals.report(7.0)
+    assert signals.progress() == 1.0
+}
+
+test "an export ends once" {
+    let job = ExportJob.new("/x/song.wav")
+    assert job.is_running() && job.outcome().is_none()
+    assert job.finish(.Cancelled) && !job.finish(.Done(1.0))
+    assert !job.is_running() && job.outcome() == .Some(.Cancelled)
+}

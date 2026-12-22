@@ -1,0 +1,66 @@
+/// Page breaks against Rust, for songs without bars, with a few and with many.
+namespace score_pdf
+
+fn bits_shown(at: pdf.At) -> str { "${at.x.to_bits()} ${at.y.to_bits()}" }
+
+/// What the oracle takes for the breaks, each on both papers.
+fn songs_with_breaks() -> Vec<core.Song> {
+    let empty = core.sample_song()
+    empty.bars.clear()
+    for track in mut empty.tracks { track.bars.clear() }
+    [move empty, core.sample_song(), core.technique_song(), core.long_sample_song(120)]
+}
+
+test "songs break into pages as in Rust" {
+    let songs = songs_with_breaks()
+    let seen: u64 = 0
+    provide { std.tasks.PoolTasks } {
+        for song in songs {
+            for paper in PAPERS {
+                let sheets = Sheets.lay_out(song, 0, paper)
+                let pages = [std.text.join(["${r.system} ${bits_shown(r.at)} ${r.space.to_bits()}" for r in rows], ",") for rows in sheets.pages]
+                assert "${bits_shown(sheets.header_at)}|${std.text.join(pages, ";")}" == GOLDEN_BREAKS[seen]
+                seen += 1
+            }
+        }
+    }
+    assert seen == GOLDEN_BREAKS.len()
+}
+
+test "every system is whole on one page in the song's order" {
+    let song = core.long_sample_song(120)
+    provide { std.tasks.PoolTasks } {
+        for paper in PAPERS {
+            let sheets = Sheets.lay_out(song, 0, paper)
+            assert sheets.pages.len() > 2
+            let next: u64 = 0
+            for rows in sheets.pages {
+                let above = MARGIN
+                for row in rows {
+                    assert row.system == next
+                    next += 1
+                    let system = sheets.layout.systems[row.system]
+                    let end = row.at.y + (system.height - sheets.layout.options.system_gap).to_f32() * row.space
+                    assert row.at.y >= above - 0.01 && end <= paper.points().y - FOOTER + 0.01
+                    assert MARGIN + system.width.to_f32() * row.space <= paper.points().x - MARGIN + 0.01
+                    above = end
+                }
+            }
+            assert next == sheets.layout.systems.len()
+        }
+    }
+}
+
+test "a system too big for the page is made smaller, and one that leaves no room starts a page" {
+    let song = core.sample_song()
+    provide { std.tasks.PoolTasks } {
+        let layout = engrave.layout_score(song, engrave.LayoutOptions {})
+        layout.systems.truncate(1)
+        layout.systems[0].height = 400.0
+        let sheets = Sheets.place(move layout, .A4)
+        assert sheets.pages.len() == 2 && sheets.pages[0].is_empty()
+        assert sheets.pages[1][0].space < SPACE && sheets.pages[1][0].at.y == MARGIN
+    }
+}
+
+test "a paper is found again by its label" { assert [paper.label() for paper in PAPERS] == ["A4", "Letter"] }

@@ -1,0 +1,73 @@
+/// An export that takes a while: what the window and the thread that writes share, and the file,
+/// which is written under another name and takes the chosen one once it is whole.
+namespace export
+
+@derive(Eq)
+pub enum Outcome {
+    /// The length of the file in seconds.
+    Done(f64)
+    Cancelled
+    Failed(str)
+}
+
+const WHOLE: f64 = 1000.0
+
+/// What the window and the thread share: one says how far it is, the other that it should stop.
+pub struct ExportSignals { priv permille: std.sync.Atomic<u32>, priv cancelled: std.sync.Atomic<bool> }
+
+pub fn ExportSignals.new() -> ExportSignals {
+    ExportSignals { permille: std.sync.Atomic.new(0u32), cancelled: std.sync.Atomic.new(false) }
+}
+
+/// How far it is, 0 to 1.
+pub fn ExportSignals.progress(signals: ExportSignals) -> f64 { signals.permille.load(.Relaxed).to_f64() / WHOLE }
+
+/// Says how far it is, 0 to 1.
+pub fn ExportSignals.report(signals: ExportSignals, progress: f64) {
+    signals.permille.store((std.f64.clamp(progress, 0.0, 1.0) * WHOLE).to_u32(), .Relaxed)
+}
+
+pub fn ExportSignals.cancel(signals: ExportSignals) { signals.cancelled.store(true, .Relaxed) }
+
+pub fn ExportSignals.is_cancelled(signals: ExportSignals) -> bool { signals.cancelled.load(.Relaxed) }
+
+/// The running export, or the last one, as the window knows it.
+pub struct ExportJob { path: str, priv outcome: Option<Outcome> = .None }
+
+pub fn ExportJob.new(move path: str) -> ExportJob { ExportJob { path } }
+
+/// None while it runs.
+pub fn ExportJob.outcome(job: ExportJob) -> Option<Outcome> { job.outcome.clone() }
+
+pub fn ExportJob.is_running(job: ExportJob) -> bool { job.outcome.is_none() }
+
+/// Takes the outcome of the thread; true when it just arrived.
+pub fn ExportJob.finish(mut job: ExportJob, move outcome: Outcome) -> bool {
+    if !job.is_running() { return false }
+    job.outcome = .Some(move outcome)
+    true
+}
+
+/// Lets `write` fill a file beside `path`, which takes that name when the outcome is `Done`.
+/// Nothing half written stays.
+pub fn write_whole(path: str, write: (str) -> Outcome) -> Outcome needs { std.sys.Fs } {
+    let temp = temporary_beside(path)
+    let outcome = write(temp)
+    if outcome is .Done(_) {
+        try { std.sys.Fs.rename(temp, path)? } catch { error => outcome = failure(error) }
+    }
+    if !(outcome is .Done(_)) {
+        // The file may not exist.
+        if (try std.sys.Fs.remove(temp)) is .Err(_) {}
+    }
+    outcome
+}
+
+/// What went wrong, in the words that the user reads.
+pub fn failure(error: std.sys.IoError) -> Outcome { .Failed("${mcp.FileError.Io(error.clone())}") }
+
+fn temporary_beside(path: str) -> str needs { std.sys.Fs } {
+    let name = std.path.file_name(path) ?? ""
+    let (pid, _) = std.sys.Fs.temp_seed(name)
+    std.path.join(std.path.parent(path) ?? "", ".${name}.tmp-${pid}")
+}
