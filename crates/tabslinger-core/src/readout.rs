@@ -119,14 +119,11 @@ pub fn song_summary(song: &Song, cursor: Cursor) -> String {
         .filter(|track| track.capo > 0)
         .map(|track| format!("Capo {}", track.capo));
     // Only for a track that changes its sound: elsewhere Song Settings says it.
-    let sound = track.and_then(|track| {
-        let sounds = track.sounds();
-        sounds
-            .changes()
-            .then(|| match sounds.at(cursor.bar, cursor.pos) {
-                TrackSound::Clean => "Clean sound".to_string(),
-                TrackSound::Distorted => "Distorted sound".to_string(),
-            })
+    let sound = track.filter(|track| track.changes_sound()).map(|track| {
+        match track.sound_at(cursor.bar, cursor.pos) {
+            TrackSound::Clean => "Clean sound".to_string(),
+            TrackSound::Distorted => "Distorted sound".to_string(),
+        }
     });
     let parts: Vec<String> = [bar, tuning, capo, sound].into_iter().flatten().collect();
     parts.join(" · ")

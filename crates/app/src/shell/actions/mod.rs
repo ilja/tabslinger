@@ -7,6 +7,7 @@ mod table;
 mod tests;
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rune::{KeyPlatform, Tx};
 use tabslinger_core::{CursorReadout, EditorKey, LensTargets, MAX_TRACKS, technique_status};
@@ -132,7 +133,7 @@ pub struct SongPlace {
 #[derive(Debug)]
 pub struct Facts {
     pub readout: CursorReadout,
-    pub targets: LensTargets,
+    pub targets: Arc<LensTargets>,
     pub place: SongPlace,
 }
 
@@ -229,7 +230,7 @@ impl AppState {
     pub fn facts(&self) -> Facts {
         Facts {
             readout: self.readout(),
-            targets: LensTargets::of(self.open.session()),
+            targets: self.open.session().targets(),
             place: self.song_place(),
         }
     }

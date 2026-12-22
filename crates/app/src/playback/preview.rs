@@ -45,7 +45,7 @@ impl AppState {
         let Some(midi) = track.sounding_tuning().sounding_midi(note) else {
             return;
         };
-        let written = track.sounds().at(before.place.bar, before.place.pos);
+        let written = track.sound_at(before.place.bar, before.place.pos);
         // No device: typing goes on in silence, and play will say why.
         if self.open_line().is_err() {
             return;

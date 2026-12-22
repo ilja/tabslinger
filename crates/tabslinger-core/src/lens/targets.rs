@@ -3,7 +3,7 @@
 
 use crate::{
     Address, Bar, BarId, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
-    Fraction, Fret, Note, Song, Track, TrackId, TrackSound, next_note, tuplet_groups,
+    Fraction, Fret, Note, Song, Sounds, Track, TrackId, TrackSound, next_note, tuplet_groups,
 };
 
 /// The track and bar of a target, by id: numbers name other music after an edit.
@@ -95,13 +95,17 @@ impl LensTargets {
             selection,
             cursor: Some((cursor.beat_position(), cursor.string)),
         };
-        for address in addresses {
-            targets.take(document, address, cursor.string);
+        // Every address is in the cursor's track.
+        let track = document.song().tracks.get(cursor.track);
+        if let Some(sounds) = track.map(Track::sounds) {
+            for address in addresses {
+                targets.take(document, &sounds, address, cursor.string);
+            }
         }
         targets
     }
 
-    fn take(&mut self, document: &Document, address: Address, cursor_string: u8) {
+    fn take(&mut self, document: &Document, sounds: &Sounds, address: Address, cursor_string: u8) {
         let song = document.song();
         let Some(home) = Home::of(document, address) else {
             return;
@@ -129,8 +133,9 @@ impl LensTargets {
                 });
             }
         }
+        let track = &song.tracks[address.track];
         self.beats
-            .push(target_beat(&song.tracks[address.track], address, at, home));
+            .push(target_beat(track, sounds, address, at, home));
     }
 
     /// The note the lens shows: the one under the cursor, else the first.
@@ -166,13 +171,20 @@ impl LensTargets {
             .note()
             .map(|target| (target.home, target.at.pos, target.note.string));
         let shown_beat = self.beat().map(|target| (target.home, target.at.pos))?;
+        // The targets share a track; its sounds are read once.
+        let mut read: Option<(usize, Sounds)> = None;
         let beats: Vec<TargetBeat> = self
             .beats
             .iter()
             .filter_map(|target| {
                 let at = target.home.now(document, target.at)?;
                 let (address, _) = locate(song, at)?;
-                let now = target_beat(&song.tracks[address.track], address, at, target.home);
+                let track = &song.tracks[address.track];
+                if read.as_ref().is_none_or(|read| read.0 != address.track) {
+                    read = Some((address.track, track.sounds()));
+                }
+                let sounds = &read.as_ref().expect("just read").1;
+                let now = target_beat(track, sounds, address, at, target.home);
                 same_beat(&target.beat, &now.beat).then_some(now)
             })
             .collect();
@@ -229,7 +241,13 @@ fn same_beat(before: &Beat, now: &Beat) -> bool {
         })
 }
 
-fn target_beat(track: &Track, address: Address, at: BeatPosition, home: Home) -> TargetBeat {
+fn target_beat(
+    track: &Track,
+    sounds: &Sounds,
+    address: Address,
+    at: BeatPosition,
+    home: Home,
+) -> TargetBeat {
     let voice = &track.bars[address.bar].voices[address.voice];
     let starts = voice.starts();
     let tuplet_start = tuplet_groups(voice)
@@ -237,7 +255,6 @@ fn target_beat(track: &Track, address: Address, at: BeatPosition, home: Home) ->
         .filter(|group| (group.first_beat..=group.last_beat).contains(&address.beat))
         .max_by_key(|group| group.level)
         .map(|group| starts[group.first_beat]);
-    let sounds = track.sounds();
     TargetBeat {
         at,
         beat: voice.beats[address.beat].clone(),

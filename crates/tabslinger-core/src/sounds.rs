@@ -48,6 +48,29 @@ impl BarSounds {
 }
 
 impl Track {
+    /// What sounds at `pos` in bar `bar`, from 0, without building [`Track::sounds`].
+    pub fn sound_at(&self, bar: usize, pos: Fraction) -> TrackSound {
+        let held = bar.min(self.bars.len());
+        let inside = self.bars.get(bar).and_then(|data| {
+            let marks = bar_marks(data);
+            let before = marks.partition_point(|&(at, _)| at <= pos);
+            before.checked_sub(1).map(|last| marks[last].1)
+        });
+        inside.unwrap_or_else(|| {
+            self.bars[..held]
+                .iter()
+                .rev()
+                .filter(|data| marked(data))
+                .find_map(|data| bar_marks(data).last().map(|mark| mark.1))
+                .unwrap_or(self.mix.sound)
+        })
+    }
+
+    /// True when any beat of the track changes the sound.
+    pub fn changes_sound(&self) -> bool {
+        self.bars.iter().any(marked)
+    }
+
     pub fn sounds(&self) -> Sounds {
         let start = self.mix.sound;
         let mut holds = start;
@@ -65,6 +88,13 @@ impl Track {
             .collect();
         Sounds { bars, start }
     }
+}
+
+fn marked(bar: &Bar) -> bool {
+    bar.voices
+        .iter()
+        .flat_map(|voice| &voice.beats)
+        .any(|beat| beat.marks.sound.is_some())
 }
 
 /// Of two voices that disagree at one instant, the lowest wins.
@@ -145,8 +175,18 @@ mod tests {
                 "bar {bar} pos {pos}/4"
             );
         }
-        assert!(sounds.changes());
-        assert!(!plain_sample_song().tracks[0].sounds().changes());
+        for (bar, data) in song.tracks[0].bars.iter().enumerate() {
+            for pos in (0..4).map(quarter) {
+                assert_eq!(
+                    song.tracks[0].sound_at(bar, pos),
+                    sounds.at(bar, pos),
+                    "{data:?}"
+                );
+            }
+        }
+        assert_eq!(song.tracks[0].sound_at(999, Fraction::ZERO), Clean);
+        assert!(song.tracks[0].changes_sound());
+        assert!(!plain_sample_song().tracks[0].changes_sound());
     }
 
     #[test]

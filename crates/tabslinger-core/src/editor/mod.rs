@@ -8,6 +8,7 @@ mod selection;
 #[cfg(test)]
 mod string_key_tests;
 mod string_keys;
+mod targets_cache;
 mod toggles;
 mod tracks;
 
@@ -180,6 +181,8 @@ pub struct EditorSession {
     tracks: Vec<u64>,
     /// A S D F G H after a fret number move it to string 1 to 6.
     string_keys: bool,
+    /// The last [`EditorSession::targets`].
+    targets: targets_cache::TargetsCache,
 }
 
 impl EditorSession {
@@ -195,6 +198,7 @@ impl EditorSession {
             selection_bars: Default::default(),
             muted: Vec::new(),
             string_keys: false,
+            targets: Default::default(),
         };
         session.normalize_cursor();
         session
