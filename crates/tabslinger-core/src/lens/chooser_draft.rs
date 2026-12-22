@@ -13,6 +13,7 @@ use options::{
     DYNAMIC, LEFT, OCTAVE, RASGUEADO, RIGHT, SCRAPE, SOUND, SOUND_OF_SELECTION, SWELL, WAH,
 };
 
+mod beats;
 mod scrape;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -256,99 +257,6 @@ impl ChooserDraft {
                     to: None,
                     technique: self.technique()?,
                 }))
-            })
-            .collect()
-    }
-
-    /// Without a selection the sound holds from the beat on; on one it covers the selection.
-    fn set_sound(&self, sound: Option<TrackSound>) -> Vec<Command> {
-        let Some(first) = self.targets.beats.first() else {
-            return Vec::new();
-        };
-        let to = self.targets.selection_end();
-        if to.is_none() && first.sound_mark == sound {
-            return Vec::new();
-        }
-        vec![match sound {
-            Some(sound) => Command::SetMark(SetMark {
-                at: first.at,
-                to,
-                mark: Mark::Sound { sound },
-            }),
-            None => Command::ClearMark(ClearMark {
-                at: first.at,
-                to,
-                kind: MarkKind::Sound,
-            }),
-        }]
-    }
-
-    /// An octave sign covers the selection, or the one beat.
-    fn set_octave(&self, sign: Option<Ottava>) -> Vec<Command> {
-        let beats = &self.targets.beats;
-        // None takes what the staff shows, whichever voice holds it.
-        let written = |target: &TargetBeat| match sign {
-            Some(_) => target.beat.marks.octave == sign,
-            None => target.staff_octave.is_none(),
-        };
-        if beats.iter().all(written) {
-            return Vec::new();
-        }
-        let Some(first) = beats.first() else {
-            return Vec::new();
-        };
-        let to = self.targets.selection_end();
-        vec![match sign {
-            Some(shift) => Command::SetMark(SetMark {
-                at: first.at,
-                to,
-                mark: Mark::Octave { shift },
-            }),
-            None => Command::ClearMark(ClearMark {
-                at: first.at,
-                to,
-                kind: MarkKind::Octave,
-            }),
-        }]
-    }
-
-    /// A swell runs over the selection, or the one beat.
-    fn set_swell(&self, shape: Option<Swell>) -> Vec<Command> {
-        let beats = &self.targets.beats;
-        if beats.iter().all(|target| target.beat.marks.swell == shape) {
-            return Vec::new();
-        }
-        let Some(first) = beats.first() else {
-            return Vec::new();
-        };
-        let to = self.targets.selection_end();
-        vec![match shape {
-            Some(shape) => Command::SetMark(SetMark {
-                at: first.at,
-                to,
-                mark: Mark::Swell { shape },
-            }),
-            None => Command::ClearMark(ClearMark {
-                at: first.at,
-                to,
-                kind: MarkKind::Swell,
-            }),
-        }]
-    }
-
-    /// The pedal mark goes on every target beat.
-    fn set_wah(&self, pedal: Option<Wah>) -> Vec<Command> {
-        self.targets
-            .beats
-            .iter()
-            .filter(|target| target.beat.marks.wah != pedal)
-            .map(|target| match pedal {
-                Some(pedal) => Command::SetMark(SetMark {
-                    at: target.at,
-                    to: None,
-                    mark: Mark::Wah { pedal },
-                }),
-                None => clear_mark(target, MarkKind::Wah),
             })
             .collect()
     }
