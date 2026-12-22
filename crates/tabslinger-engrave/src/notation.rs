@@ -279,7 +279,7 @@ pub(crate) fn prepare_bar(
         .collect();
     let times = column_times(&voices, meter);
     let shared = voices.len() > 1;
-    let mut notated = notate_voices(&bar.voices, tuning, key);
+    let mut notated = notate_voices(bar, tuning, key);
     let mut members: Vec<Vec<Member<'_>>> = times.iter().map(|_| Vec::new()).collect();
     let mut prepared = Vec::with_capacity(voices.len());
     for (index, &(voice, data)) in voices.iter().enumerate() {

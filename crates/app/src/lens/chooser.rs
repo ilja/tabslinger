@@ -43,6 +43,10 @@ pub fn open_dynamic(targets: LensTargets) -> Option<Box<dyn Lens>> {
     open(targets, ChooserKind::Dynamic)
 }
 
+pub fn open_octave(targets: LensTargets) -> Option<Box<dyn Lens>> {
+    open(targets, ChooserKind::Octave)
+}
+
 pub fn open_sound(targets: LensTargets) -> Option<Box<dyn Lens>> {
     open(targets, ChooserKind::Sound)
 }
@@ -55,6 +59,7 @@ impl Lens for ChooserLens {
             ChooserKind::Rasgueado => LensKind::Rasgueado,
             ChooserKind::Dynamic => LensKind::Dynamic,
             ChooserKind::Sound => LensKind::Sound,
+            ChooserKind::Octave => LensKind::Octave,
         }
     }
 
@@ -74,6 +79,7 @@ impl Lens for ChooserLens {
             ChooserKind::Dynamic => "Dynamic",
             ChooserKind::Sound if self.draft.targets().selection => "Sound of the selection",
             ChooserKind::Sound => "Sound from here",
+            ChooserKind::Octave => "Octave sign",
         }
     }
 
@@ -84,6 +90,7 @@ impl Lens for ChooserLens {
             ChooserKind::Rasgueado => "⇧U",
             ChooserKind::Dynamic => "D",
             ChooserKind::Sound => "C",
+            ChooserKind::Octave => "⇧O",
         }
     }
 
@@ -100,6 +107,7 @@ impl Lens for ChooserLens {
             ),
             ChooserKind::Dynamic => (beat_place(targets, song), chosen.label.to_string()),
             ChooserKind::Sound => (beat_place(targets, song), chosen.label.to_lowercase()),
+            ChooserKind::Octave => (beat_place(targets, song), chosen.label.to_string()),
         }
     }
 
@@ -122,6 +130,7 @@ impl Lens for ChooserLens {
             ChooserKind::Rasgueado => 470.0,
             ChooserKind::Dynamic => 500.0,
             ChooserKind::Sound => 360.0,
+            ChooserKind::Octave => 420.0,
         }
     }
 
@@ -132,6 +141,7 @@ impl Lens for ChooserLens {
             ChooserKind::Rasgueado => &[("1–9 a–i", "Pattern"), ("← → ↑ ↓", "Choose")],
             ChooserKind::Dynamic => &[("1–8", "Loudness"), ("← →", "Choose")],
             ChooserKind::Sound => &[("1–3", "Sound"), ("← →", "Choose")],
+            ChooserKind::Octave => &[("1–5", "Sign"), ("← →", "Choose")],
         }
     }
 }

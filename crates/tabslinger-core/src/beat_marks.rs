@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::bounded_u8;
-use crate::{Dynamic, Fret, Hairpin, MarkText, Rake, TrackSound, WhammyCurve};
+use crate::{Barre, Dynamic, Fret, Hairpin, MarkText, Ottava, Rake, TrackSound, WhammyCurve};
 
 bounded_u8!(
     /// A string: 1 (highest) to 6.
@@ -108,6 +108,9 @@ pub struct BeatMarks {
     pub strum: Option<Strum>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rasgueado: Option<Rasgueado>,
+    /// The way the pick goes, as written over the tab.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pick_stroke: Option<Strum>,
     /// The pick dragged across muted strings onto the beat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rake: Option<Rake>,
@@ -121,6 +124,12 @@ pub struct BeatMarks {
     pub chord_name: Option<MarkText>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<MarkText>,
+    /// A barre held over this beat; neighbouring beats with the same one draw as one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub barre: Option<Barre>,
+    /// The staff is written an octave or two away over this beat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub octave: Option<Ottava>,
     /// The track's sound from this beat on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound: Option<TrackSound>,
@@ -131,8 +140,17 @@ impl BeatMarks {
     pub(crate) fn sustained(&self) -> Self {
         Self {
             hairpin: self.hairpin,
+            barre: self.barre,
+            octave: self.octave,
             ..Self::default()
         }
+    }
+
+    /// Take from `over` the barre and octave sign that are not set here: a beat written inside
+    /// a marked passage stays inside it.
+    pub(crate) fn take_staff_signs(&mut self, over: &Self) {
+        self.barre = self.barre.or(over.barre);
+        self.octave = self.octave.or(over.octave);
     }
 
     /// What a beat keeps when it becomes a rest: the score marks, as a rest plays nothing.
@@ -144,6 +162,8 @@ impl BeatMarks {
             chord_name: self.chord_name,
             text: self.text,
             sound: self.sound,
+            barre: self.barre,
+            octave: self.octave,
             ..Self::default()
         }
     }

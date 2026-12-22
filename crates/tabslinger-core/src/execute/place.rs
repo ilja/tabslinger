@@ -174,7 +174,8 @@ impl<'a> Placement<'a> {
                 Some(voice.beats[last].duration),
                 after_last,
             );
-            let replacement: Vec<Beat> = left.chain(beats).chain(right).collect();
+            let mut replacement: Vec<Beat> = left.chain(beats).chain(right).collect();
+            keep_staff_signs(&mut replacement, voice, &starts, starts[first]);
             for &index in &overlap {
                 self.applied.replaced.push(Replaced::Beat {
                     at: at(starts[index]),
@@ -194,6 +195,21 @@ impl<'a> Placement<'a> {
             let beats = run.iter().map(|(_, beat)| beat.clone()).collect();
             self.place(first.bar, first.start, beats);
         }
+    }
+}
+
+/// Give each new beat the barre and octave sign of the beat that held its start before, so
+/// that halving or retyping a beat leaves no hole in a marked passage.
+fn keep_staff_signs(new: &mut [Beat], voice: &Voice, starts: &[Fraction], from: Fraction) {
+    let mut pos = from;
+    for beat in new {
+        let over = starts.iter().rposition(|&start| start <= pos);
+        if let Some(old) = over.map(|index| &voice.beats[index])
+            && pos < starts[over.unwrap_or(0)] + old.duration.length()
+        {
+            beat.marks.take_staff_signs(&old.marks);
+        }
+        pos = pos + beat.duration.length();
     }
 }
 

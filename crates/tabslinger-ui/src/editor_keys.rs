@@ -107,6 +107,9 @@ fn letter_key(letter: &str, shift: bool) -> Option<EditorKey> {
         ("k", true) => EditorKey::Toggle(Toggle::Attack(Attack::Pop)),
         ("u", true) => EditorKey::Lens(LensKind::Rasgueado),
         ("x", true) => EditorKey::Lens(LensKind::Rake),
+        ("b", true) => EditorKey::Lens(LensKind::Barre),
+        ("i", true) => EditorKey::Toggle(Toggle::AlternatePicking),
+        ("o", true) => EditorKey::Lens(LensKind::Octave),
         ("f", true) => EditorKey::Lens(LensKind::RightFinger),
         ("a", true) => EditorKey::StringChord(1),
         ("s", true) => EditorKey::StringChord(2),
@@ -125,6 +128,7 @@ fn letter_key(letter: &str, shift: bool) -> Option<EditorKey> {
         ("d", false) => EditorKey::Lens(LensKind::Dynamic),
         ("g", false) => EditorKey::Lens(LensKind::Grace),
         ("h", false) => EditorKey::Toggle(Toggle::HammerPull),
+        ("i", false) => EditorKey::Toggle(Toggle::PickStroke),
         ("l", false) => EditorKey::Toggle(Toggle::LetRing),
         ("m", false) => EditorKey::Toggle(Toggle::Fermata),
         ("n", false) => EditorKey::Lens(LensKind::Harmonic),
@@ -281,6 +285,7 @@ mod tests {
             ("f", EditorKey::Lens(Lens::LeftFinger)),
             ("d", EditorKey::Lens(Lens::Dynamic)),
             ("m", EditorKey::Toggle(Toggle::Fermata)),
+            ("i", EditorKey::Toggle(Toggle::PickStroke)),
         ];
         for (letter, expected) in unshifted {
             assert_eq!(editor_key(&text(letter)), Some(expected), "{letter}");
@@ -299,6 +304,9 @@ mod tests {
             ("D", EditorKey::StringChord(3)),
             ("G", EditorKey::StringChord(5)),
             ("H", EditorKey::StringChord(6)),
+            ("B", EditorKey::Lens(Lens::Barre)),
+            ("I", EditorKey::Toggle(Toggle::AlternatePicking)),
+            ("O", EditorKey::Lens(Lens::Octave)),
         ] {
             let shifted = event(Key::Text(letter.into()), Mods::SHIFT);
             assert_eq!(editor_key(&shifted), Some(expected), "Shift+{letter}");

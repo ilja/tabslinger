@@ -4,7 +4,7 @@
 //! | Code | Warns when | Left out |
 //! |---|---|---|
 //! | `stretch` | Fretted notes sounding together cover more than 5 frets (lowest at fret 1 to 4), 6 (5 to 11) or 7 (12 and up), capo included. | Open, muted and tapped notes. |
-//! | `too_many_fingers` | They need more than 4 fingers, barres counted as one; 5 with a note on string 6 (thumb). | Open, muted and tapped notes. |
+//! | `too_many_fingers` | They need more than 4 fingers, barres counted as one, a written barre too; 5 with a note on string 6 (thumb). | Open, muted and tapped notes. |
 //! | `string_conflict` | Two voices need different frets on one string at the same time. | Tapped and muted notes. |
 //! | `fast_shift` | The hand jumps more than 7 frets between directly following fretted beats in under 80 ms. | Beats with an open string, a natural harmonic or a tap, rests between, slides. |
 //! | `let_ring_conflict` | A let-ring note is cut by another fret on its string inside its let-ring run. | Hammer-ons, pull-offs, slides and ties. |

@@ -3,7 +3,7 @@
 use rune::{Key, Mods, Runtime};
 use tabslinger_core::{
     Beat, Dynamic, Fraction, Fret, GraceTransition, Hairpin, LeftFinger, LensKind, MarkText,
-    Rasgueado, RightFinger, Strum,
+    Ottava, Rasgueado, RightFinger, Strum,
 };
 
 use super::tests::{click, element, note, press, runtime_at, send, typed};
@@ -240,4 +240,34 @@ fn the_hairpin_key_works_on_one_beat() {
     let mut rt = half_note();
     typed(&mut rt, "<");
     assert_eq!(beat(&rt, 5, 1).marks.hairpin, Some(Hairpin::Crescendo));
+}
+
+#[test]
+fn a_barre_is_typed_in_its_lens_over_a_selection_and_removed() {
+    let mut rt = half_note();
+    send(&mut rt, Key::Right, Mods::SHIFT);
+    shift(&mut rt, "B");
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Barre));
+    typed(&mut rt, "7");
+    typed(&mut rt, "f");
+    press(&mut rt, Key::Enter);
+    assert_eq!(revision(&rt), 1);
+    for index in [1, 2] {
+        let barre = beat(&rt, 5, index).marks.barre.expect("a barre");
+        assert_eq!(barre.label(), "C VII");
+    }
+
+    shift(&mut rt, "B");
+    send(&mut rt, Key::Delete, Mods::SHIFT);
+    assert_eq!(beat(&rt, 5, 1).marks.barre, None);
+    assert_eq!(beat(&rt, 5, 2).marks.barre, None);
+}
+
+#[test]
+fn an_octave_sign_is_chosen_by_number() {
+    let mut rt = half_note();
+    shift(&mut rt, "O");
+    typed(&mut rt, "2");
+    press(&mut rt, Key::Enter);
+    assert_eq!(beat(&rt, 5, 1).marks.octave, Some(Ottava::Down8));
 }

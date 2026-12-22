@@ -1,11 +1,15 @@
-//! The draft of the one-row choosers: left and right hand fingering, rasgueado, dynamic and
-//! the sound from a beat on.
+//! The draft of the one-row choosers: left and right hand fingering, rasgueado, dynamic, the
+//! octave sign and the sound from a beat on.
 
 use crate::{
     ClearMark, ClearTechnique, Command, Dynamic, LeftFinger, LensDraft, LensKey, LensTargets, Mark,
-    MarkKind, Rasgueado, RightFinger, SetMark, SetTechnique, TargetBeat, TargetNote, Technique,
-    TechniqueKind, TrackSound,
+    MarkKind, Ottava, Rasgueado, RightFinger, SetMark, SetTechnique, TargetBeat, TargetNote,
+    Technique, TechniqueKind, TrackSound,
 };
+
+mod options;
+
+use options::{DYNAMIC, LEFT, OCTAVE, RASGUEADO, RIGHT, SOUND, SOUND_OF_SELECTION};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChooserKind {
@@ -14,6 +18,7 @@ pub enum ChooserKind {
     Rasgueado,
     Dynamic,
     Sound,
+    Octave,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +29,8 @@ pub enum ChooserValue {
     Dynamic(Dynamic),
     /// None takes the mark away.
     Sound(Option<TrackSound>),
+    /// None takes the sign away.
+    Octave(Option<Ottava>),
 }
 
 /// One thing to choose.
@@ -36,95 +43,6 @@ pub struct ChooserOption {
     pub name: &'static str,
 }
 
-const fn option(
-    value: ChooserValue,
-    key: char,
-    label: &'static str,
-    name: &'static str,
-) -> ChooserOption {
-    ChooserOption {
-        value,
-        key,
-        label,
-        name,
-    }
-}
-
-macro_rules! options {
-    ($wrap:ident: $($value:ident $key:literal $label:literal $name:literal,)*) => {
-        &[$(option(ChooserValue::$wrap($wrap::$value), $key, $label, $name),)*]
-    };
-}
-
-const LEFT: &[ChooserOption] = options![LeftFinger:
-    Thumb 't' "T" "Thumb",
-    Index '1' "1" "Index",
-    Middle '2' "2" "Middle",
-    Ring '3' "3" "Ring",
-    Little '4' "4" "Little",
-];
-
-const RIGHT: &[ChooserOption] = options![RightFinger:
-    P 'p' "p" "Thumb",
-    I 'i' "i" "Index",
-    M 'm' "m" "Middle",
-    A 'a' "a" "Ring",
-    C 'c' "c" "Little",
-];
-
-const RASGUEADO: &[ChooserOption] = options![Rasgueado:
-    Ii '1' "ii" "down, up",
-    Mi '2' "mi" "two fingers",
-    MiiTriplet '3' "mii" "triplet",
-    MiiAnapaest '4' "mii" "anapaest",
-    PmpTriplet '5' "pmp" "triplet",
-    PmpAnapaest '6' "pmp" "anapaest",
-    PeiTriplet '7' "pei" "triplet",
-    PeiAnapaest '8' "pei" "anapaest",
-    PaiTriplet '9' "pai" "triplet",
-    PaiAnapaest 'a' "pai" "anapaest",
-    AmiTriplet 'b' "ami" "triplet",
-    AmiAnapaest 'c' "ami" "anapaest",
-    Ppp 'd' "ppp" "thumb",
-    Amii 'e' "amii" "four strokes",
-    Amip 'f' "amip" "four strokes",
-    Eami 'g' "eami" "four strokes",
-    Eamii 'h' "eamii" "five strokes",
-    Peami 'i' "peami" "five strokes",
-];
-
-const DYNAMIC: &[ChooserOption] = options![Dynamic:
-    Ppp '1' "ppp" "Softest",
-    Pp '2' "pp" "Very soft",
-    P '3' "p" "Soft",
-    Mp '4' "mp" "Medium soft",
-    Mf '5' "mf" "Medium loud",
-    F '6' "f" "Loud",
-    Ff '7' "ff" "Very loud",
-    Fff '8' "fff" "Loudest",
-];
-
-const fn sound(
-    sound: TrackSound,
-    key: char,
-    label: &'static str,
-    name: &'static str,
-) -> ChooserOption {
-    option(ChooserValue::Sound(Some(sound)), key, label, name)
-}
-
-const SOUND: &[ChooserOption] = &[
-    sound(TrackSound::Clean, '1', "Clean", "from here on"),
-    sound(TrackSound::Distorted, '2', "Distorted", "from here on"),
-    option(ChooserValue::Sound(None), '3', "None", "no mark here"),
-];
-
-const SOUND_OF_SELECTION: &[ChooserOption] = &[
-    sound(TrackSound::Clean, '1', "Clean", "in the selection"),
-    sound(TrackSound::Distorted, '2', "Distorted", "in the selection"),
-    option(ChooserValue::Sound(None), '3', "None", "no marks in it"),
-];
-
 impl ChooserKind {
     pub fn options(self) -> &'static [ChooserOption] {
         match self {
@@ -133,6 +51,7 @@ impl ChooserKind {
             Self::Rasgueado => RASGUEADO,
             Self::Dynamic => DYNAMIC,
             Self::Sound => SOUND,
+            Self::Octave => OCTAVE,
         }
     }
 
@@ -153,6 +72,7 @@ impl ChooserKind {
             Self::Dynamic => 4,
             // Depends on what holds at the beat: see `opening`.
             Self::Sound => 0,
+            Self::Octave => 0,
         }
     }
 
@@ -168,7 +88,7 @@ impl ChooserKind {
         self.index(match self {
             Self::LeftFinger => marks.left_finger.map(ChooserValue::LeftFinger),
             Self::RightFinger => marks.right_finger.map(ChooserValue::RightFinger),
-            Self::Rasgueado | Self::Dynamic | Self::Sound => None,
+            Self::Rasgueado | Self::Dynamic | Self::Sound | Self::Octave => None,
         })
     }
 
@@ -180,6 +100,7 @@ impl ChooserKind {
             Self::Sound => target
                 .sound_mark
                 .map(|sound| ChooserValue::Sound(Some(sound))),
+            Self::Octave => marks.octave.map(|sign| ChooserValue::Octave(Some(sign))),
             Self::LeftFinger | Self::RightFinger => None,
         })
     }
@@ -193,7 +114,7 @@ impl ChooserKind {
             Self::LeftFinger => Some(TechniqueKind::LeftFinger),
             Self::RightFinger => Some(TechniqueKind::RightFinger),
             Self::Rasgueado => Some(TechniqueKind::Rasgueado),
-            Self::Dynamic | Self::Sound => None,
+            Self::Dynamic | Self::Sound | Self::Octave => None,
         }
     }
 
@@ -280,7 +201,9 @@ impl ChooserDraft {
             ChooserValue::LeftFinger(finger) => Technique::LeftFinger { finger },
             ChooserValue::RightFinger(finger) => Technique::RightFinger { finger },
             ChooserValue::Rasgueado(pattern) => Technique::Rasgueado { pattern },
-            ChooserValue::Dynamic(_) | ChooserValue::Sound(_) => return None,
+            ChooserValue::Dynamic(_) | ChooserValue::Sound(_) | ChooserValue::Octave(_) => {
+                return None;
+            }
         })
     }
 
@@ -324,9 +247,35 @@ impl ChooserDraft {
         }]
     }
 
+    /// An octave sign covers the selection, or the one beat.
+    fn set_octave(&self, sign: Option<Ottava>) -> Vec<Command> {
+        let beats = &self.targets.beats;
+        if beats.iter().all(|target| target.beat.marks.octave == sign) {
+            return Vec::new();
+        }
+        let Some(first) = beats.first() else {
+            return Vec::new();
+        };
+        let to = self.targets.selection_end();
+        vec![match sign {
+            Some(shift) => Command::SetMark(SetMark {
+                at: first.at,
+                to,
+                mark: Mark::Octave { shift },
+            }),
+            None => Command::ClearMark(ClearMark {
+                at: first.at,
+                to,
+                kind: MarkKind::Octave,
+            }),
+        }]
+    }
+
     fn set_on_beats(&self) -> Vec<Command> {
-        if let ChooserValue::Sound(sound) = self.chosen().value {
-            return self.set_sound(sound);
+        match self.chosen().value {
+            ChooserValue::Sound(sound) => return self.set_sound(sound),
+            ChooserValue::Octave(sign) => return self.set_octave(sign),
+            _ => {}
         }
         let choice = Some(self.choice);
         let beats = self
@@ -375,6 +324,7 @@ impl LensDraft for ChooserDraft {
             ChooserKind::Rasgueado => "Rasgueado",
             ChooserKind::Dynamic => "Dynamic",
             ChooserKind::Sound => "Sound",
+            ChooserKind::Octave => "Octave sign",
         }
     }
 
@@ -423,6 +373,13 @@ impl LensDraft for ChooserDraft {
             })
         };
         match self.kind.technique_kind() {
+            None if self.kind == ChooserKind::Octave => {
+                if beats.count() > 0 {
+                    self.set_octave(None)
+                } else {
+                    Vec::new()
+                }
+            }
             None if self.kind == ChooserKind::Sound && self.targets.selection => {
                 if beats.count() > 0 {
                     self.set_sound(None)

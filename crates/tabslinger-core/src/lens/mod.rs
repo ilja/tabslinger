@@ -5,6 +5,7 @@
 //! open, and applies them as one history step when it closes.
 
 mod availability;
+mod barre_draft;
 mod chooser_draft;
 mod curve_draft;
 mod curve_lens;
@@ -20,6 +21,7 @@ mod text_draft;
 mod tuplet_draft;
 
 pub use availability::{TechniqueStatus, technique_status};
+pub use barre_draft::BarreDraft;
 pub use chooser_draft::{ChooserDraft, ChooserKind, ChooserOption, ChooserValue};
 pub use curve_draft::{CurveDraft, CurveSegment, SegmentKind};
 pub use curve_lens::{CurveLensDraft, CurvePreset, CurveTab};

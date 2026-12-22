@@ -68,6 +68,9 @@ fn toggle_status(toggle: Toggle, targets: &LensTargets) -> TechniqueStatus {
         Toggle::Strum => playing(targets, |beat| beat.beat.marks.strum.is_some()),
         Toggle::Hairpin => beats(targets, |beat| beat.beat.marks.hairpin.is_some()),
         Toggle::Fermata => beats(targets, |beat| beat.beat.marks.fermata),
+        Toggle::PickStroke | Toggle::AlternatePicking => {
+            playing(targets, |beat| beat.beat.marks.pick_stroke.is_some())
+        }
     }
 }
 
@@ -94,6 +97,8 @@ fn lens_status(lens: LensKind, targets: &LensTargets) -> TechniqueStatus {
         LensKind::Rake => rake_status(targets),
         LensKind::Dynamic => beats(targets, |beat| beat.beat.marks.dynamic.is_some()),
         LensKind::Sound => beats(targets, |beat| beat.sound_mark.is_some()),
+        LensKind::Barre => beats(targets, |beat| beat.beat.marks.barre.is_some()),
+        LensKind::Octave => beats(targets, |beat| beat.beat.marks.octave.is_some()),
         LensKind::Tuplet => beats(targets, |beat| !beat.beat.duration.tuplets.is_empty()),
         LensKind::ChordName => beats(targets, |beat| beat.beat.marks.chord_name.is_some()),
         LensKind::Text => beats(targets, |beat| beat.beat.marks.text.is_some()),

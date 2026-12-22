@@ -32,6 +32,7 @@ mod sample_song;
 mod settings_draft;
 mod song;
 mod sounds;
+mod staff_signs;
 mod technique_song;
 mod techniques;
 mod time_signature;
@@ -76,7 +77,7 @@ pub use history::{
 };
 pub use key::{Key, Mode, ParseKeyError};
 pub use lens::{
-    ChooserDraft, ChooserKind, ChooserOption, ChooserValue, CurveDraft, CurveLensDraft,
+    BarreDraft, ChooserDraft, ChooserKind, ChooserOption, ChooserValue, CurveDraft, CurveLensDraft,
     CurvePreset, CurveSegment, CurveTab, GraceDraft, GraceSlot, HarmonicDraft, HarmonicKind,
     LensDraft, LensKey, LensTargets, RakeDraft, SegmentKind, SlideChoice, SlideDraft,
     TUPLET_PRESETS, TargetBeat, TargetNote, TechniqueStatus, TextDraft, TextKind, TimeAxis,
@@ -111,6 +112,7 @@ pub use song::{
     MAX_TRACKS, MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,
 };
 pub use sounds::Sounds;
+pub use staff_signs::{Barre, BarreFret, HALF_BARRE_STRINGS, Ottava};
 pub use technique_song::technique_song;
 pub use techniques::{
     Accent, Attack, FretNumber, Harmonic, LeftFinger, NoteMarks, RightFinger, SlideIn, SlideOut,

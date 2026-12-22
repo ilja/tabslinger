@@ -68,6 +68,11 @@ pub enum Technique {
     Rasgueado {
         pattern: Rasgueado,
     },
+    /// The whole beat: a down or up pick stroke sign. No string.
+    /// It takes the place of rasgueado and rake, and of a strum the other way.
+    PickStroke {
+        direction: Strum,
+    },
     /// The whole beat: the pick dragged across muted strings onto its note. No string.
     /// It takes the place of strum, rasgueado and grace.
     Rake {
@@ -106,6 +111,7 @@ pub enum TechniqueKind {
     TremoloPicking,
     Strum,
     Rasgueado,
+    PickStroke,
     Rake,
     LeftFinger,
     RightFinger,
@@ -121,6 +127,7 @@ impl TechniqueKind {
                 | TechniqueKind::TremoloPicking
                 | TechniqueKind::Strum
                 | TechniqueKind::Rasgueado
+                | TechniqueKind::PickStroke
                 | TechniqueKind::Rake
         )
     }
@@ -137,6 +144,7 @@ impl TechniqueKind {
                 | TechniqueKind::Ghost
                 | TechniqueKind::Strum
                 | TechniqueKind::TremoloPicking
+                | TechniqueKind::PickStroke
                 | TechniqueKind::Rake
         )
     }
@@ -163,6 +171,7 @@ impl Technique {
             Technique::TremoloPicking { .. } => TechniqueKind::TremoloPicking,
             Technique::Strum { .. } => TechniqueKind::Strum,
             Technique::Rasgueado { .. } => TechniqueKind::Rasgueado,
+            Technique::PickStroke { .. } => TechniqueKind::PickStroke,
             Technique::Rake { .. } => TechniqueKind::Rake,
             Technique::LeftFinger { .. } => TechniqueKind::LeftFinger,
             Technique::RightFinger { .. } => TechniqueKind::RightFinger,
@@ -187,7 +196,7 @@ pub struct SetTechnique {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 6))]
     pub string: Option<u8>,
-    /// For palm_mute, let_ring, vibrato, staccato, accent, ghost, strum and tremolo_picking:
+    /// For palm_mute, let_ring, vibrato, staccato, accent, ghost, strum, tremolo_picking and pick_stroke:
     /// apply to every beat up to this one. For legato and slide_out: the second note of the
     /// pair, which must be the next note on the string.
     #[serde(default, skip_serializing_if = "Option::is_none")]

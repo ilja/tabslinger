@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    Cursor, Document, EditorKey, Fraction, beat_text, new_document_song, plain_sample_song,
+    Cursor, Document, EditorKey, Fraction, Strum, beat_text, new_document_song, plain_sample_song,
 };
 
 fn session() -> EditorSession {
@@ -269,4 +269,26 @@ fn a_muted_fret_follows_its_bar_and_is_forgotten_when_its_beat_changes() {
         "{}",
         text(&session, 3, 0)
     );
+}
+
+#[test]
+fn alternate_picking_goes_down_on_the_beat_and_up_between() {
+    let mut session = at(1, (0, 1), 6);
+    for _ in 0..3 {
+        session.press(EditorKey::ExtendRight).expect("key succeeds");
+    }
+    press(&mut session, Toggle::AlternatePicking);
+    let strokes = |session: &EditorSession| {
+        (0..4)
+            .map(|beat| {
+                session.document().song().tracks[0].bars[0].voices[0].beats[beat]
+                    .marks
+                    .pick_stroke
+            })
+            .collect::<Vec<_>>()
+    };
+    let (down, up) = (Some(Strum::Down), Some(Strum::Up));
+    assert_eq!(strokes(&session), [down, up, down, up]);
+    press(&mut session, Toggle::AlternatePicking);
+    assert_eq!(strokes(&session), [None; 4]);
 }

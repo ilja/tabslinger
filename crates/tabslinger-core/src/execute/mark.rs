@@ -3,8 +3,8 @@
 use super::range::{range_beats, target};
 use super::{Applied, bar_index, sound_range};
 use crate::{
-    Bar, BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd, SetEnding,
-    SetMark, SetRepeat, Song, TrackSound,
+    Bar, Barre, BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd,
+    SetEnding, SetMark, SetRepeat, Song, TrackSound,
 };
 
 pub(super) fn execute_set_mark(
@@ -25,6 +25,8 @@ pub(super) fn execute_set_mark(
             Mark::Fermata => marks.fermata = true,
             Mark::ChordName { name } => marks.chord_name = Some(name),
             Mark::Text { text } => marks.text = Some(text),
+            Mark::Barre { fret, half } => marks.barre = Some(Barre { fret, half }),
+            Mark::Octave { shift } => marks.octave = Some(shift),
             Mark::Sound { sound } => marks.sound = Some(sound),
         },
     )
@@ -62,12 +64,14 @@ pub(super) fn execute_clear_mark(
             MarkKind::Fermata => marks.fermata = false,
             MarkKind::ChordName => marks.chord_name = None,
             MarkKind::Text => marks.text = None,
+            MarkKind::Barre => marks.barre = None,
+            MarkKind::Octave => marks.octave = None,
             MarkKind::Sound => marks.sound = None,
         },
     )
 }
 
-/// Run `change` on the marks of the beat at `at`, or of every beat up to `to` for a hairpin.
+/// Run `change` on the marks of the beat at `at`, or of every beat up to `to` for a mark that runs over beats.
 fn change_marks(
     song: &mut Song,
     at: BeatPosition,
@@ -76,13 +80,21 @@ fn change_marks(
     change: impl Fn(&mut BeatMarks),
 ) -> Result<Applied, CommandError> {
     let target = target(song, at)?;
-    if to.is_some() && kind != MarkKind::Hairpin {
+    let ranged = matches!(kind, MarkKind::Hairpin | MarkKind::Barre | MarkKind::Octave);
+    if to.is_some() && !ranged {
         return Err(CommandError::RangeNotAllowed);
     }
     for (bar, beat) in range_beats(song, &target, to)? {
         change(&mut song.tracks[target.track].bars[bar].voices[target.voice].beats[beat].marks);
         if kind == MarkKind::Sound {
             settle_sound(&mut song.tracks[target.track].bars[bar], target.voice, beat);
+        }
+        if matches!(kind, MarkKind::Barre | MarkKind::Octave) {
+            settle_staff_sign(
+                &mut song.tracks[target.track].bars[bar],
+                (target.voice, beat),
+                kind,
+            );
         }
     }
     Ok(Applied::default())
@@ -100,6 +112,34 @@ fn settle_sound(bar: &mut Bar, voice: usize, beat: usize) {
         if let Some(beat) = data.beat_at(pos) {
             let marks = &mut data.beats[beat].marks;
             marks.sound = marks.sound.filter(|&sound| Some(sound) == kept);
+        }
+    }
+}
+
+/// The other voices give up a barre or octave sign over the same time that no longer says
+/// what the beat says, as one staff has one. A cleared sign takes them all.
+fn settle_staff_sign(bar: &mut Bar, (voice, beat): (usize, usize), kind: MarkKind) {
+    let start = bar.voices[voice].starts()[beat];
+    let end = start + bar.voices[voice].beats[beat].duration.length();
+    let kept = bar.voices[voice].beats[beat].marks.clone();
+    for (other, data) in bar.voices.iter_mut().enumerate() {
+        if other == voice {
+            continue;
+        }
+        let starts = data.starts();
+        for (data, from) in data.beats.iter_mut().zip(starts) {
+            if from < end && start < from + data.duration.length() {
+                let marks = &mut data.marks;
+                match kind {
+                    MarkKind::Barre => {
+                        marks.barre = marks.barre.filter(|&barre| Some(barre) == kept.barre);
+                    }
+                    MarkKind::Octave => {
+                        marks.octave = marks.octave.filter(|&sign| Some(sign) == kept.octave);
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }

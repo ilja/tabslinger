@@ -14,6 +14,8 @@ mod settings;
 mod sound_range;
 #[cfg(test)]
 mod sound_range_tests;
+#[cfg(test)]
+mod staff_sign_tests;
 mod technique;
 #[cfg(test)]
 mod technique_tests;

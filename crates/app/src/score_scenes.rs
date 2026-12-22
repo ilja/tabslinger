@@ -1,11 +1,12 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{
-    Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, Dynamic, EditorKey,
-    Endings, Fraction, Fret, LensKey, LensKind, Mark, MarkText, Note, NoteInput, NotePosition,
-    NoteValue, Pending, PlayCount, RangeEnd, SetEnding, SetMark, SetNote, SetRepeat, SetSign,
-    SetSwing, SetTechnique, SetVoicesEnabled, Sign, Strum, Swing, Technique, TrackSound, Voice,
-    WriteBeat, long_sample_song, sample_song, technique_song, tuning_preset,
+    Author, BarreFret, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, Dynamic,
+    EditorKey, Endings, Fraction, Fret, InsertBars, LensKey, LensKind, Mark, MarkText, Note,
+    NoteInput, NotePosition, NoteValue, Ottava, Pending, PlayCount, RangeEnd, SetEnding, SetMark,
+    SetNote, SetRepeat, SetSign, SetSwing, SetTechnique, SetVoicesEnabled, Sign, Strum, Swing,
+    Technique, TrackSound, Voice, WriteBeat, long_sample_song, sample_song, technique_song,
+    tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -151,6 +152,24 @@ pub const SCENES: &[Scene] = &[
     }),
     ("rakes", |s| rakes_sample(s, ThemeChoice::Dark)),
     ("rakes-light", |s| rakes_sample(s, ThemeChoice::Light)),
+    ("beat-signs", |s| beat_signs_sample(s, ThemeChoice::Dark)),
+    ("beat-signs-light", |s| {
+        beat_signs_sample(s, ThemeChoice::Light)
+    }),
+    ("lens-barre", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Barre);
+    }),
+    ("barre-lens-light", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Barre);
+        s.change_settings(|settings| settings.theme = ThemeChoice::Light);
+    }),
+    ("lens-octave", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Octave);
+    }),
+    ("octave-lens-light", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Octave);
+        s.change_settings(|settings| settings.theme = ThemeChoice::Light);
+    }),
     ("lens-dynamic", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Dynamic);
     }),
@@ -555,6 +574,90 @@ fn rakes_sample(state: &mut AppState, theme: ThemeChoice) {
         }
     }
     state.refresh_score();
+}
+
+/// Six bars of eighth notes with pick strokes, barres, octave signs and rakes.
+fn beat_signs_sample(state: &mut AppState, theme: ThemeChoice) {
+    *state = AppState::with_song(tabslinger_core::new_document_song());
+    state.change_settings(|settings| settings.theme = theme);
+    for command in beat_sign_commands() {
+        state
+            .open
+            .session_mut()
+            .edit_document(|document| document.apply(Author::User, "Scene", &command))
+            .expect("the scene's command");
+    }
+    state.refresh_score();
+}
+
+fn beat_sign_commands() -> Vec<Command> {
+    let at = |bar, step| BeatPosition {
+        track: 1,
+        bar,
+        voice: 1,
+        pos: Fraction::new(step, 8),
+    };
+    let technique = |bar, step, technique| {
+        Command::SetTechnique(SetTechnique {
+            at: at(bar, step),
+            string: None,
+            to: None,
+            technique,
+        })
+    };
+    let mut commands = vec![Command::InsertBars(InsertBars { bar: 2, count: 2 })];
+    for bar in 1..=6 {
+        for step in 0..8 {
+            let fret = [7, 9, 10, 9][step % 4] + if bar == 5 { 8 } else { 0 };
+            commands.push(Command::WriteBeat(WriteBeat {
+                at: at(bar, i64::try_from(step).expect("eight steps")),
+                value: NoteValue::plain(8),
+                notes: vec![NoteInput {
+                    string: if step < 4 { 2 } else { 3 },
+                    fret: Fret::Number(fret),
+                }],
+            }));
+        }
+    }
+    for step in 0..8 {
+        let direction = if step % 2 == 0 {
+            Strum::Down
+        } else {
+            Strum::Up
+        };
+        commands.push(technique(1, step, Technique::PickStroke { direction }));
+    }
+    let barre = |half| Mark::Barre {
+        fret: BarreFret::new(7).expect("a fret"),
+        half,
+    };
+    let octave = |shift| Mark::Octave { shift };
+    let signs = [
+        ((2, 0), (2, 7), barre(false)),
+        ((3, 0), (3, 3), barre(true)),
+        ((3, 4), (3, 7), octave(Ottava::Up8)),
+        ((4, 0), (4, 7), octave(Ottava::Down8)),
+        ((5, 0), (5, 3), octave(Ottava::Up15)),
+        ((5, 4), (5, 7), octave(Ottava::Down15)),
+    ];
+    commands.extend(signs.map(|((bar, from), (last, to), mark)| {
+        Command::SetMark(SetMark {
+            at: at(bar, from),
+            to: Some(RangeEnd {
+                bar: last,
+                pos: Fraction::new(to, 8),
+            }),
+            mark,
+        })
+    }));
+    commands.extend([1, 4, 6].map(|step| {
+        let rake = Technique::Rake {
+            direction: Strum::Down,
+            strings: Default::default(),
+        };
+        technique(6, step, rake)
+    }));
+    commands
 }
 
 /// The dark sample with the cursor on a note and a lens open there.

@@ -44,6 +44,10 @@ pub enum Toggle {
     Hairpin,
     /// M.
     Fermata,
+    /// I: down, up, off.
+    PickStroke,
+    /// Shift+I: down on the beat and up between, or off when the beats already have that.
+    AlternatePicking,
 }
 
 /// A panel next to the note, for techniques with settings.
@@ -62,6 +66,10 @@ pub enum LensKind {
     /// Clean or distorted from this beat on.
     Sound,
     Tuplet,
+    /// Full or half, at a fret.
+    Barre,
+    /// 8va, 8vb, 15ma or 15mb.
+    Octave,
     /// Opened from the palette only.
     ChordName,
     /// Opened from the palette only.
@@ -104,6 +112,8 @@ impl EditorSession {
                     lens,
                     LensKind::Dynamic
                         | LensKind::Sound
+                        | LensKind::Barre
+                        | LensKind::Octave
                         | LensKind::Tuplet
                         | LensKind::ChordName
                         | LensKind::Text
@@ -147,6 +157,8 @@ impl EditorSession {
             Toggle::Strum => ("Strum", self.strum()),
             Toggle::Hairpin => ("Hairpin", self.hairpin()),
             Toggle::Fermata => ("Fermata", self.fermata()),
+            Toggle::PickStroke => ("Pick stroke", self.pick_stroke()),
+            Toggle::AlternatePicking => ("Alternate picking", self.alternate_picking()),
         };
         self.apply_commands(label, &commands)
     }

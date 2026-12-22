@@ -141,6 +141,12 @@ fn beat_names(beat: &Beat, names: &mut Vec<String>) {
     if marks.rasgueado.is_some() {
         add("rasgueado");
     }
+    if let Some(direction) = marks.pick_stroke {
+        add(match direction {
+            Strum::Down => "down stroke",
+            Strum::Up => "up stroke",
+        });
+    }
     if let Some(rake) = marks.rake {
         add(match rake.direction {
             Strum::Down => "rake down",
@@ -167,6 +173,12 @@ fn beat_names(beat: &Beat, names: &mut Vec<String>) {
     }
     if marks.fermata {
         add("fermata");
+    }
+    if let Some(barre) = marks.barre {
+        add(&barre.label());
+    }
+    if let Some(sign) = marks.octave {
+        add(sign.name());
     }
     if let Some(sound) = marks.sound {
         add(match sound {

@@ -4,7 +4,10 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::position::one;
-use crate::{BeatPosition, Dynamic, Endings, Hairpin, MarkText, PlayCount, RangeEnd, TrackSound};
+use crate::{
+    BarreFret, BeatPosition, Dynamic, Endings, Hairpin, MarkText, Ottava, PlayCount, RangeEnd,
+    TrackSound,
+};
 
 /// One score mark and its value.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -23,6 +26,17 @@ pub enum Mark {
     Text {
         text: MarkText,
     },
+    /// A barre on a fret, drawn "C VII", or "½C VII" when half. It holds for every voice.
+    Barre {
+        fret: BarreFret,
+        #[serde(default)]
+        half: bool,
+    },
+    /// The staff is written away from the sounding octave: 8va, 8vb, 15ma or 15mb. The tab
+    /// and the sound stay. It holds for every voice.
+    Octave {
+        shift: Ottava,
+    },
     /// The track's amp from this beat on, "clean" or "distorted", until the next such mark.
     /// It holds for every voice.
     Sound {
@@ -39,6 +53,8 @@ pub enum MarkKind {
     Fermata,
     ChordName,
     Text,
+    Barre,
+    Octave,
     Sound,
 }
 
@@ -50,6 +66,8 @@ impl Mark {
             Mark::Fermata => MarkKind::Fermata,
             Mark::ChordName { .. } => MarkKind::ChordName,
             Mark::Text { .. } => MarkKind::Text,
+            Mark::Barre { .. } => MarkKind::Barre,
+            Mark::Octave { .. } => MarkKind::Octave,
             Mark::Sound { .. } => MarkKind::Sound,
         }
     }
@@ -60,7 +78,7 @@ impl Mark {
 pub struct SetMark {
     #[serde(flatten)]
     pub at: BeatPosition,
-    /// Every beat up to this one; only for a hairpin or a sound.
+    /// Every beat up to this one; only for a hairpin, barre, octave or sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<RangeEnd>,
     pub mark: Mark,

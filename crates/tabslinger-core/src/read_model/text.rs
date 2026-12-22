@@ -159,6 +159,9 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
             .rasgueado
             .map(|pattern| format!("rasg {}", serde_name(&pattern))),
         marks
+            .pick_stroke
+            .map(|direction| format!("pick {}", serde_name(&direction))),
+        marks
             .rake
             .map(|rake| format!("rake {} {}", serde_name(&rake.direction), rake.strings)),
         marks.dynamic.map(|level| serde_name(&level)),
@@ -167,6 +170,11 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
             Hairpin::Diminuendo => "dim".to_string(),
         }),
         marks.fermata.then(|| "fermata".to_string()),
+        marks.barre.map(|barre| {
+            let half = if barre.half { "half " } else { "" };
+            format!("{half}barre {}", barre.fret.get())
+        }),
+        marks.octave.map(|sign| sign.name().to_string()),
         marks
             .sound
             .map(|sound| format!("sound {}", serde_name(&sound))),

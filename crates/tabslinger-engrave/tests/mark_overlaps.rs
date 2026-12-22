@@ -3,11 +3,11 @@
 use proptest::option::of;
 use proptest::prelude::*;
 use tabslinger_core::{
-    Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, EndSign,
-    Endings, Fret, FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic,
-    LeftFinger, MarkText, Note, NoteMarks, PlayCount, Rake, RakeStrings, Rasgueado, RightFinger,
-    SlideIn, SlideOut, Song, StartSign, StringNumber, Strum, Swing, Touch, TrackSound, Tremolo,
-    Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
+    Accent, Attack, Bar, Barre, BarreFret, Beat, BeatContent, BeatMarks, BendCurve, Duration,
+    Dynamic, EndSign, Endings, Fret, FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin,
+    Harmonic, LeftFinger, MarkText, Note, NoteMarks, Ottava, PlayCount, Rake, RakeStrings,
+    Rasgueado, RightFinger, SlideIn, SlideOut, Song, StartSign, StringNumber, Strum, Swing, Touch,
+    TrackSound, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
 };
 use tabslinger_engrave::{
     Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, SystemLayout, TextRole,
@@ -110,6 +110,13 @@ fn grace_note() -> impl Strategy<Value = GraceNote> {
         })
 }
 
+fn barre(fret: u8, half: bool) -> Barre {
+    Barre {
+        fret: BarreFret::new(fret).expect("a fret"),
+        half,
+    }
+}
+
 fn of_rake() -> impl Strategy<Value = Option<Rake>> {
     proptest::option::weighted(
         0.2,
@@ -144,13 +151,28 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
         rare(vec!["rit.", "let the strings ring out here"]),
         rare(vec![TrackSound::Clean, TrackSound::Distorted]),
     );
-    (played, written).prop_map(|(played, written)| {
+    let signs = (
+        rare(vec![Strum::Down, Strum::Up]),
+        rare(vec![barre(3, false), barre(19, true)]),
+        rare(vec![
+            Ottava::Up8,
+            Ottava::Down8,
+            Ottava::Up15,
+            Ottava::Down15,
+        ]),
+    );
+    (played, written, signs).prop_map(|(played, written, signs)| {
+        let (pick_stroke, barre, octave) = signs;
         let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat, rake) = played;
         let (dynamic, hairpin, fermata, chord_name, text, sound) = written;
         let strum = strum.filter(|_| rake.is_none());
         let rasgueado = rasgueado.filter(|_| rake.is_none());
         let grace = if rake.is_none() { grace } else { Vec::new() };
+        let pick_stroke = pick_stroke.filter(|_| rake.is_none() && rasgueado.is_none());
         BeatMarks {
+            pick_stroke,
+            barre,
+            octave,
             grace,
             grace_on_beat,
             whammy,

@@ -1,7 +1,7 @@
 //! What sounds together: reach, fingers and two voices on one string.
 
 use super::{FINGERS, Place, Report, STRETCH_LIMITS, held_fret, is_tapped, neck_fret};
-use crate::{Bar, Fraction, Fret, Note, STRING_COUNT, Track};
+use crate::{Bar, Barre, Fraction, Fret, Note, STRING_COUNT, Track};
 
 /// A note of one bar with the time it is held.
 #[derive(Clone, Copy)]
@@ -45,8 +45,9 @@ fn check_bar(track: &Track, bar_index: usize, bar: &Bar, report: &mut Report<'_>
         };
         // Two frets on one string make reach and fingering meaningless.
         if !check_strings(&sounding, onset, place, report) {
-            check_stretch(track, &sounding, place, report);
-            check_fingers(&sounding, place, report);
+            let barre = bar.barre_at(onset);
+            check_stretch(track, &sounding, barre, place, report);
+            check_fingers(&sounding, barre, place, report);
         }
     }
 }
@@ -106,8 +107,16 @@ fn check_strings(
     clashed
 }
 
-fn check_stretch(track: &Track, sounding: &[Held], place: Place, report: &mut Report<'_>) {
-    let frets = sounding.iter().filter_map(|held| held_fret(held.note));
+fn check_stretch(
+    track: &Track,
+    sounding: &[Held],
+    barre: Option<Barre>,
+    place: Place,
+    report: &mut Report<'_>,
+) {
+    // The hand of a barre stays on its fret.
+    let held = sounding.iter().filter_map(|held| held_fret(held.note));
+    let frets = held.chain(barre.map(|barre| barre.fret.get()));
     let (Some(low), Some(high)) = (frets.clone().min(), frets.max()) else {
         return;
     };
@@ -128,7 +137,7 @@ fn check_stretch(track: &Track, sounding: &[Held], place: Place, report: &mut Re
     }
 }
 
-fn check_fingers(sounding: &[Held], place: Place, report: &mut Report<'_>) {
+fn check_fingers(sounding: &[Held], barre: Option<Barre>, place: Place, report: &mut Report<'_>) {
     // The fret on each string, 0 for open; tapped and muted strings are free.
     let mut strings = [None::<u8>; STRING_COUNT as usize];
     for held in sounding {
@@ -140,7 +149,13 @@ fn check_fingers(sounding: &[Held], place: Place, report: &mut Report<'_>) {
     }
     let thumb = strings[usize::from(STRING_COUNT - 1)].is_some_and(|fret| fret > 0);
     let available = FINGERS + usize::from(thumb);
-    let needed = fingers_needed(&strings);
+    // The barring finger counts once, however many strings it holds.
+    for (string, fret) in (1..).zip(&mut strings) {
+        let barred =
+            barre.is_some_and(|barre| barre.covers(string) && *fret == Some(barre.fret.get()));
+        fret.take_if(|_| barred);
+    }
+    let needed = fingers_needed(&strings) + usize::from(barre.is_some());
     if needed > available {
         let message = format!(
             "This shape needs {needed} fingers, even with barres. Drop a note, use an open string, \

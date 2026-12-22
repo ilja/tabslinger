@@ -232,7 +232,17 @@ pub(super) fn execute_insert_time(
     let old_length = voice.length();
     let room = command.length.min(meter - start);
     let mut beats = voice.beats[..target.beat].to_vec();
-    beats.extend(rests(start, room, None, None));
+    let mut inserted = rests(start, room, None, None);
+    // Time put inside a marked passage belongs to it.
+    if let (Some(before), Some(after)) = (target.beat.checked_sub(1), voice.beats.get(target.beat))
+    {
+        let (before, after) = (&voice.beats[before].marks, &after.marks);
+        for rest in &mut inserted {
+            rest.marks.barre = before.barre.filter(|_| before.barre == after.barre);
+            rest.marks.octave = before.octave.filter(|_| before.octave == after.octave);
+        }
+    }
+    beats.extend(inserted);
 
     let mut applied = Applied::default();
     let mut end = start + room;
@@ -282,7 +292,11 @@ pub(super) fn execute_delete_time(
     let last_end = starts[last] + voice.beats[last].duration.length();
     let cut = voice.beats[last].duration;
     let remainder = if last_end > cut_end {
-        rests(command.at.pos, last_end - cut_end, Some(cut), None)
+        let mut remainder = rests(command.at.pos, last_end - cut_end, Some(cut), None);
+        for rest in &mut remainder {
+            rest.marks.take_staff_signs(&voice.beats[last].marks);
+        }
+        remainder
     } else {
         Vec::new()
     };

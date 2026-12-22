@@ -184,16 +184,26 @@ fn set_beat_mark(marks: &mut BeatMarks, technique: &Technique) {
         // The picking hand starts a beat in one way.
         Technique::Strum { direction } => {
             marks.strum = Some(*direction);
+            marks.pick_stroke = marks.pick_stroke.filter(|pick| pick == direction);
             marks.rake = None;
         }
         Technique::Rasgueado { pattern } => {
             marks.rasgueado = Some(*pattern);
+            marks.pick_stroke = None;
+            marks.rake = None;
+        }
+        // One stroke, one direction.
+        Technique::PickStroke { direction } => {
+            marks.pick_stroke = Some(*direction);
+            marks.strum = marks.strum.filter(|strum| strum == direction);
+            marks.rasgueado = None;
             marks.rake = None;
         }
         &Technique::Rake { direction, strings } => {
             marks.rake = Some(Rake { direction, strings });
             marks.strum = None;
             marks.rasgueado = None;
+            marks.pick_stroke = None;
             marks.grace.clear();
             marks.grace_on_beat = false;
         }
@@ -211,6 +221,7 @@ fn clear_beat_mark(marks: &mut BeatMarks, kind: TechniqueKind) {
         TechniqueKind::TremoloPicking => marks.tremolo = None,
         TechniqueKind::Strum => marks.strum = None,
         TechniqueKind::Rasgueado => marks.rasgueado = None,
+        TechniqueKind::PickStroke => marks.pick_stroke = None,
         TechniqueKind::Rake => marks.rake = None,
         _ => {}
     }
@@ -277,6 +288,7 @@ fn set_mark(marks: &mut NoteMarks, technique: &Technique) {
         | Technique::TremoloPicking { .. }
         | Technique::Strum { .. }
         | Technique::Rasgueado { .. }
+        | Technique::PickStroke { .. }
         | Technique::Rake { .. } => {}
         Technique::LeftFinger { finger } => marks.left_finger = Some(finger),
         Technique::RightFinger { finger } => marks.right_finger = Some(finger),
@@ -303,6 +315,7 @@ fn clear_mark(marks: &mut NoteMarks, kind: TechniqueKind) {
         | TechniqueKind::TremoloPicking
         | TechniqueKind::Strum
         | TechniqueKind::Rasgueado
+        | TechniqueKind::PickStroke
         | TechniqueKind::Rake => {}
         TechniqueKind::LeftFinger => marks.left_finger = None,
         TechniqueKind::RightFinger => marks.right_finger = None,
