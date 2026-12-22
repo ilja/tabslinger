@@ -1,0 +1,26 @@
+/// What an exported file is called.
+namespace export
+
+/// `path`, ending in `wanted`.
+pub fn with_extension(path: str, wanted: str) -> str {
+    let has_it = (std.path.extension(path) ?? "").ascii_lower_str() == wanted.ascii_lower_str()
+    if has_it { path.clone() } else { "${path}.${wanted}" }
+}
+
+/// The name that the panel starts with for a document: without the signs that divide a path.
+pub fn suggested_name(document: str, extension: str) -> str { "${document}.${extension}".replace("/", "-").replace(":", "-") }
+
+/// The panel asked about replacing another name than the one that the file would get.
+@derive(Copy, Eq)
+pub struct NameTaken {}
+
+impl std.Show for NameTaken {
+    fn show(_e: Self, mut s: str) { s.push("A file with that name exists. Choose it in the panel to replace it.") }
+}
+
+/// The path to write for what was chosen in the panel, which asked only about replacing `chosen`.
+pub fn chosen_path(chosen: str, extension: str) -> str needs { std.sys.Fs } fails { NameTaken } {
+    let path = with_extension(chosen, extension)
+    if path != chosen && mcp.exists(path) { fail NameTaken {} }
+    path
+}
