@@ -888,3 +888,18 @@ fn the_bracket_of_a_short_tuplet_stays_inside_the_last_bar_of_a_row() {
         })],
     ]);
 }
+
+#[test]
+fn a_rest_clears_the_parentheses_of_another_voice() {
+    let low = with_marks(chord(1, vec![ghost(2, 1)]), |marks| {
+        marks.octave = Some(Ottava::Up15);
+    });
+    let mut scrape = marked(5, 0, |marks| marks.pick_scrape = Some(Strum::Down));
+    scrape.fret = Fret::Muted;
+    stays_apart(vec![
+        vec![chord(1, vec![ghost(1, 0), plain(4, 0)])],
+        vec![low],
+        vec![chord(2, vec![ghost(3, 20), plain(4, 0), scrape])],
+        vec![chord(16, Vec::new())],
+    ]);
+}

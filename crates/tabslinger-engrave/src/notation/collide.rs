@@ -155,7 +155,7 @@ impl Chord {
                     x: head.left,
                     y: head.y - half,
                 },
-                width: head.right - head.left,
+                width: head.right + head.overhang - head.left,
                 height: 2.0 * half,
             }
         })
