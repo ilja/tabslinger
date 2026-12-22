@@ -186,7 +186,13 @@ impl GuitarString {
                 self.hands.held = false;
                 self.scrape.release();
             }
-            EventKind::Scrape { up, over, velocity } => self.scrape(up, over, velocity),
+            EventKind::Damp => return self.clear(),
+            EventKind::Scrape {
+                up,
+                over,
+                velocity,
+                pitch,
+            } => self.scrape(up, over, velocity, pitch),
         }
         self.shape();
     }
@@ -214,8 +220,8 @@ impl GuitarString {
     }
 
     /// The fretting hand lies across the strings while the pick runs along this one.
-    fn scrape(&mut self, up: bool, over: f64, velocity: f64) {
-        self.finger = Finger::at(v::SCRAPE_STRING_PITCH[self.index.min(5)]);
+    fn scrape(&mut self, up: bool, over: f64, velocity: f64, pitch: f64) {
+        self.finger = Finger::at(pitch);
         self.hands = Hands {
             held: true,
             dead: true,

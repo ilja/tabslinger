@@ -371,7 +371,7 @@ fn held_note(cues: &[Cue], string: usize) -> Option<(f64, Option<Harmonic>, bool
             EventKind::Hammer { pitch, .. } | EventKind::Slide { pitch, .. } => {
                 moved = moved.or(Some(pitch));
             }
-            EventKind::Release => return None,
+            EventKind::Release | EventKind::Damp => return None,
             // No pitch: the two ways differ from each other and from every note.
             EventKind::Scrape { up, .. } => {
                 return Some((-1.0 - f64::from(u8::from(up)), None, true));

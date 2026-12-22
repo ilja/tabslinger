@@ -60,9 +60,16 @@ pub enum EventKind {
     Mute { depth: f64 },
     /// The finger lets go: the note stops in about a tenth of a second.
     Release,
+    /// The hand lies on the string: it is silent at once.
+    Damp,
     /// The edge of the pick is dragged along the winding for `over` seconds, falling in pitch,
-    /// or rising with `up`.
-    Scrape { up: bool, over: f64, velocity: f64 },
+    /// or rising with `up`. `pitch` is that of the open string under the pick.
+    Scrape {
+        up: bool,
+        over: f64,
+        velocity: f64,
+        pitch: f64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

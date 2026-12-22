@@ -270,5 +270,3 @@ pub(super) const WAH_GAIN: f64 = 2.6;
 pub(super) const WAH_DRY: f64 = 0.04;
 /// Above this many times its peak the pedal also takes the highs.
 pub(super) const WAH_TOP: f64 = 1.5;
-/// The open strings in standard tuning, which a scraped string rings with.
-pub(super) const SCRAPE_STRING_PITCH: [f64; 6] = [64.0, 59.0, 55.0, 50.0, 45.0, 40.0];

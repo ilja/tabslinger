@@ -61,7 +61,9 @@ fn events() -> TrackEvents {
             up: true,
             over: 0.05,
             velocity: 0.8,
+            pitch: 45.0,
         },
+        EventKind::Damp,
     ];
     let events = (0..600)
         .map(|i| Event {

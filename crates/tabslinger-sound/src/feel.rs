@@ -11,6 +11,9 @@ pub const ARPEGGIO_LEAST_STEP_S: f64 = 0.028;
 /// Seconds before its place that the volume knob or the wah pedal jumps, so that it has
 /// arrived when the earliest pick there lands.
 pub const PEDAL_LEAD_S: f64 = 0.012;
+/// How long before the end of a fade out the strings are damped: ahead of the knob's jump back,
+/// which takes a control period more than its lead, while the knob is all but shut.
+pub const DAMP_LEAD_S: f64 = PEDAL_LEAD_S + 0.002;
 /// Seconds between the strings of one rasgueado stroke, a fast flick of one finger.
 pub const RASGUEADO_STEP_S: f64 = 0.008;
 /// Longest part of a note's time that a strum may take to reach its last string.

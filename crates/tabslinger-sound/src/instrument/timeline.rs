@@ -85,8 +85,15 @@ pub(super) fn playable(string: usize, kind: EventKind) -> Option<(usize, EventKi
         },
         EventKind::Mute { depth: d } => EventKind::Mute { depth: depth(d) },
         EventKind::Release => EventKind::Release,
-        EventKind::Scrape { up, over, velocity } => EventKind::Scrape {
+        EventKind::Damp => EventKind::Damp,
+        EventKind::Scrape {
             up,
+            over,
+            velocity,
+            pitch: p,
+        } => EventKind::Scrape {
+            up,
+            pitch: pitch(p),
             over: seconds(over),
             velocity: unit(velocity),
         },

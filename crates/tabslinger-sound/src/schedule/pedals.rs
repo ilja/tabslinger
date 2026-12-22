@@ -8,14 +8,18 @@ use crate::feel::PEDAL_LEAD_S;
 use crate::time_map::SAME_TIME_S;
 use crate::{ControlPoint, TimeMap};
 
-/// The volume and wah points of track `track` within `span`, counted from its zero; none for a
+/// What the volume knob and the wah pedal of a track do.
+#[derive(Default)]
+pub struct Controls {
+    pub volume: Vec<ControlPoint>,
+    pub wah: Vec<ControlPoint>,
+    /// The times of the map, in order, at which a fade out has turned the knob down.
+    pub fade_ends: Vec<f64>,
+}
+
+/// The controls of track `track` within `span`, their points counted from its zero; none for a
 /// control the track never marks.
-pub fn pedals(
-    song: &Song,
-    track: usize,
-    map: &TimeMap,
-    span: Span,
-) -> (Vec<ControlPoint>, Vec<ControlPoint>) {
+pub fn pedals(song: &Song, track: usize, map: &TimeMap, span: Span) -> Controls {
     let data = &song.tracks[track];
     let meters: Vec<Fraction> = song.bars.iter().map(|bar| bar.meter.length()).collect();
     let marked = |has: fn(&tabslinger_core::BeatMarks) -> bool| {
@@ -25,15 +29,30 @@ pub fn pedals(
             .flat_map(|voice| &voice.beats)
             .any(|beat| has(&beat.marks))
     };
-    let mut volume = Vec::new();
+    let mut controls = Controls::default();
     if marked(|marks| marks.swell.is_some()) {
-        volume = points(&data.volume_line(&meters), map, span);
+        let line = data.volume_line(&meters);
+        controls.volume = points(&line, map, span);
+        controls.fade_ends = fade_ends(&line, map, span);
     }
-    let mut wah = Vec::new();
     if marked(|marks| marks.wah.is_some()) {
-        wah = points(&data.wah_line(&meters), map, span);
+        controls.wah = points(&data.wah_line(&meters), map, span);
     }
-    (volume, wah)
+    controls
+}
+
+fn fade_ends(line: &PedalLine, map: &TimeMap, span: Span) -> Vec<f64> {
+    let mut ends = Vec::new();
+    for (played, bar) in map.played().iter().enumerate() {
+        if map.seconds(played, Fraction::ZERO) >= span.end - SAME_TIME_S {
+            continue;
+        }
+        let fades = line
+            .in_bar(bar.bar)
+            .filter(|segment| segment.end == Some(0.0) && segment.start > Some(0.0));
+        ends.extend(fades.map(|segment| map.seconds(played, segment.to)));
+    }
+    ends
 }
 
 fn points(line: &PedalLine, map: &TimeMap, span: Span) -> Vec<ControlPoint> {

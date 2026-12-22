@@ -7,6 +7,7 @@ use super::strokes::Stroke;
 use crate::feel::{
     SLIDE_MAX_SHARE, SLIDE_OUT_FRETS, SLIDE_OUT_S, TRILL_SCALE, VIBRATO_SLIGHT, VIBRATO_WIDE,
 };
+use crate::time_map::SAME_TIME_S;
 use crate::{EventKind, Pick};
 
 /// What one string does from a pick until it is let go.
@@ -38,6 +39,15 @@ pub struct Tone {
 }
 
 impl Tone {
+    /// True when a hammer or a slide reaches another note at `at` or later.
+    pub fn plays_on_past(&self, at: f64) -> bool {
+        self.changes.iter().any(|&(start, kind)| match kind {
+            EventKind::Hammer { .. } => start >= at - SAME_TIME_S,
+            EventKind::Slide { over, .. } => start + over >= at - SAME_TIME_S,
+            _ => false,
+        })
+    }
+
     /// End the running vibrato and slide out of the note.
     pub fn finish(&mut self) {
         self.close_vibrato();

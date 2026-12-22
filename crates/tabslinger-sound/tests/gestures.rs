@@ -409,3 +409,107 @@ fn a_fade_in_set_on_each_beat_has_no_attack_on_any_of_them() {
     let (note, room) = (onset(faded(7)), onset(swelled(beat(2, &[]), Swell::In)));
     assert!(note < room * 1.3, "{note} over {room}");
 }
+
+#[test]
+fn a_faded_note_never_comes_back() {
+    let rest = || beat(4, &[]);
+    for sound in [AmpSound::Clean, AmpSound::Distorted] {
+        for let_ring in [false, true] {
+            let note = with(beat(4, &[(6, 3)]), |marks| marks.let_ring = let_ring);
+            let faded = swelled(note, Swell::Out);
+            // Over rests the knob stays down: all that is left is the room, dying away.
+            let rests = one_bar(vec![faded.clone(), rest(), rest(), rest()]);
+            let held = heard(&rests, sound, 1.5);
+            let loud = loudest(window(&held, RATE, 0.0, 0.5));
+            let tail = |from: f64| loudest(window(&held, RATE, from, from + 0.3)) / loud;
+            assert!(
+                tail(1.2) < tail(0.6),
+                "{sound:?} {} {}",
+                tail(0.6),
+                tail(1.2)
+            );
+            assert!(tail(1.2) < 0.05, "{sound:?} {} {}", tail(0.6), tail(1.2));
+            // Turned up again, by the next pick or a fade in, nothing more is heard than that.
+            let again = |second: Beat| {
+                let mut events = play(&one_bar(vec![faded.clone(), second]));
+                events
+                    .events
+                    .retain(|event| event.at < 0.4 || !matches!(event.kind, EventKind::Pick(_)));
+                let samples = render(&events, sound, RATE, 1.5, 512);
+                let apart: Vec<f64> = samples.iter().zip(&held).map(|(a, b)| a - b).collect();
+                // The fade itself ends 12 ms sooner with something after it, so compare past it.
+                loudest(window(&apart, RATE, 0.52, 1.5)) / loud
+            };
+            for second in [beat(4, &[(1, 0)]), swelled(rest(), Swell::In)] {
+                let back = again(second);
+                assert!(back < 0.01, "{sound:?} {let_ring}: {back}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fade_out_stops_the_strings_before_the_knob_returns_at_each_repeat() {
+    let mut song = one_bar(vec![
+        beat(4, &[(1, 0)]),
+        swelled(beat(4, &[(6, 3)]), Swell::Out),
+    ]);
+    song.bars[0].repeat_start = true;
+    song.bars[0].repeat_end = tabslinger_core::PlayCount::new(2);
+    let events = play(&song);
+    let damped: Vec<f64> = events
+        .events
+        .iter()
+        .filter(|event| event.kind == EventKind::Damp && event.string == 5)
+        .map(|event| event.at)
+        .collect();
+    assert_eq!(damped.len(), 2, "{damped:?}");
+    assert!(damped[0] < 1.0 - 0.012 && damped[1] < 3.0 - 0.012);
+}
+
+#[test]
+fn a_faded_note_stays_gone_across_the_jump_of_a_repeat() {
+    let note = with(beat(4, &[(6, 3)]), |marks| marks.let_ring = true);
+    let rest = || beat(4, &[]);
+    let mut song = one_bar(vec![rest(), rest(), rest(), swelled(note, Swell::Out)]);
+    song.bars[0].repeat_start = true;
+    song.bars[0].repeat_end = tabslinger_core::PlayCount::new(2);
+    let events = play(&song);
+    // The same, but with the knob left down after the first fade: only the room is heard.
+    let mut shut = events.clone();
+    let down = shut
+        .volume
+        .iter()
+        .position(|point| point.value == Some(0.0));
+    shut.volume.truncate(down.expect("a fade out") + 1);
+    for sound in [AmpSound::Clean, AmpSound::Distorted] {
+        let [samples, held] = [&events, &shut].map(|events| render(events, sound, RATE, 3.0, 512));
+        let loud = loudest(window(&held, RATE, 1.5, 2.0));
+        let apart: Vec<f64> = samples.iter().zip(&held).map(|(a, b)| a - b).collect();
+        let back = loudest(window(&apart, RATE, 2.0, 3.0)) / loud;
+        assert!(back < 0.01, "{sound:?}: {back}");
+    }
+}
+
+#[test]
+fn a_hammer_out_of_a_fade_out_still_sounds() {
+    let from = note_marks(beat(4, &[(3, 5)]), r#"{"legato":true}"#);
+    let song = one_bar(vec![swelled(from, Swell::Out), beat(4, &[(3, 7)])]);
+    let samples = heard(&song, AmpSound::Clean, 1.0);
+    assert!(rms(window(&samples, RATE, 0.52, 0.7)) > 0.01);
+}
+
+#[test]
+fn a_scrape_rings_on_the_open_string_of_the_track() {
+    let mut song = one_bar(vec![scraped(2, Strum::Down)]);
+    let standard = heard(&song, AmpSound::Clean, 1.0);
+    song.tracks[0].tuning = tabslinger_core::Tuning {
+        open_midi: [64, 59, 55, 50, 45, 38],
+    };
+    let events = play(&song);
+    assert!(matches!(
+        events.events[0].kind,
+        EventKind::Scrape { pitch, .. } if pitch == 38.0
+    ));
+    assert_ne!(standard, heard(&song, AmpSound::Clean, 1.0));
+}

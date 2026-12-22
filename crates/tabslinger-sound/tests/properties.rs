@@ -252,6 +252,7 @@ fn check_strings(events: &[Event]) {
                 assert!(pick.pitch.is_finite(), "{event:?}");
                 *sounds = true;
             }
+            EventKind::Damp => *sounds = false,
             EventKind::Release => {
                 assert!(*sounds, "released twice or never picked: {event:?}");
                 *sounds = false;
