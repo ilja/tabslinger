@@ -1,8 +1,10 @@
 //! Which sound a voice plays: what its track has written there, or what the user listens in.
 
 use super::{Take, Voice};
+use crate::events::EventKind;
 use crate::instrument::amp::AmpSound;
 use crate::instrument::rig::setup;
+use crate::instrument::string::GuitarString;
 use crate::instrument::voicing as v;
 
 impl Voice {
@@ -29,16 +31,40 @@ impl Voice {
         (seconds * self.rate.internal).ceil() as u64
     }
 
+    /// A note still to be struck by `ahead` is written where another sound than `sound` holds,
+    /// as after a jump to just before a mark. The amp waits for it, then crosses over.
+    pub(super) fn note_due_in_another_sound(&self, sound: AmpSound, ahead: u64) -> bool {
+        self.cues[self.next_cue..]
+            .iter()
+            .take_while(|cue| cue.at <= ahead)
+            .any(|cue| {
+                matches!(cue.kind, EventKind::Pick(_))
+                    && cue.written >= self.from
+                    && self.sound_at(cue.written) != sound
+            })
+    }
+
     /// Takes on `sound`: at once while nothing is heard, else by crossing over.
     pub(super) fn follow_sound(&mut self, sound: AmpSound) {
         if sound == self.rig.sound() {
             return;
         }
-        if self.still >= self.settle {
-            self.rig.set(sound);
+        // A note struck since a jump is heard before `still` says so.
+        if self.still >= self.settle && !self.strings.iter().any(GuitarString::awake) {
+            self.set_amp(sound);
         } else {
             self.rig.turn_to(sound);
+            self.set_feedback(sound);
         }
+    }
+
+    /// Takes on `sound` at once, which clicks if the amp is sounding.
+    pub(super) fn set_amp(&mut self, sound: AmpSound) {
+        self.rig.set(sound);
+        self.set_feedback(sound);
+    }
+
+    fn set_feedback(&mut self, sound: AmpSound) {
         let feedback = setup(sound).feedback;
         self.strings
             .iter_mut()

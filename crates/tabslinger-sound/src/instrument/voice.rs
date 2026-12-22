@@ -163,7 +163,8 @@ impl Voice {
             }
         }
         self.rig.clear();
-        self.follow_sound(self.sound_at(self.clock));
+        // The amp was just cleared, so it takes the sound at once, ringing strings or not.
+        self.set_amp(self.sound_at(self.clock));
         self.press_palm();
     }
 
@@ -333,7 +334,11 @@ impl Voice {
     }
 
     fn control(&mut self) {
-        self.follow_sound(self.sound_at(self.clock + self.lead()));
+        let ahead = self.clock + self.lead();
+        let coming = self.sound_at(ahead);
+        if !(self.is_silent() && self.note_due_in_another_sound(coming, ahead)) {
+            self.follow_sound(coming);
+        }
         self.strings.iter_mut().for_each(GuitarString::control);
         self.rig.flush();
     }

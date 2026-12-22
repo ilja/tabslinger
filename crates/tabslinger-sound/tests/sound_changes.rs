@@ -240,3 +240,17 @@ fn switching_while_the_song_plays_does_not_click() {
         largest_step(&out)
     );
 }
+
+#[test]
+fn a_play_that_starts_just_before_a_mark_starts_in_the_sound_written_there() {
+    // A 128th note is 16 ms here.
+    let mut song = halves(1);
+    for beat in &mut song.tracks[0].bars[0].voices[0].beats {
+        beat.duration = Duration::plain(128);
+    }
+    let mut marked = song.clone();
+    mark(&mut marked, 0, 1, Distorted);
+
+    let opening = |song: &Song| render(&mut engine_playing(song, None), SECOND / 80, 480);
+    assert!(opening(&marked) == opening(&song));
+}
