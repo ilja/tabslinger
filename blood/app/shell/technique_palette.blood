@@ -133,12 +133,12 @@ fn draw_tile(s: AppState, index: u64, width: f32, k: kit.Kit, chrome: kit.Chrome
         w: points(width), h: TILE_HEIGHT, radius: 5.0, checked: .Some(status.lit), disabled: status.blocked is .Some(_)
         fill: chrome.control_fill, border: if status.lit { chrome.accent } else { chrome.control_border }
     }
-    kit.bar_button(mut v, entry.id, entry.label, spec, k, .Run { action: index }) { mut v =>
+    let help: str = if status.blocked is .Some(reason) { reason.to_owned() } else { help_text(entry.label.replace("…", ""), entry.keys) }
+    helped(s, mut v, entry.id, entry.label, help, spec, k, .Run { action: index }) { mut v =>
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(TILE_LEFT, TILE_RIGHT) }) { mut v =>
             kit.frame_text(mut v, "name", entry.label, TILE_TEXT, 400, if status.lit { chrome.accent_weak } else { k.c.text_base })
             v.spacer("room", .Fill, points(1.0))
             if !entry.keys.is_empty() { kit.key_cap(mut v, "cap", entry.keys, kit.KeyCapColors.of(chrome)) }
         }
     }
-    if status.blocked is .Some(reason) { help(s, mut v, entry.id, reason, "") } else { help(s, mut v, entry.id, entry.label.replace("…", ""), entry.keys) }
 }

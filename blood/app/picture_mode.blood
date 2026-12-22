@@ -46,10 +46,17 @@ fn Offscreen.rest(mut o: Offscreen) needs { ui.WindowHost } {
 
 fn Offscreen.input(mut o: Offscreen, input: ui.Input) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
     o.running.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    if input is .Resize { width, height } { o.running.state.resize(ui.Size { w: width, h: height }) }
     o.scene.input_with(mut o.running, input, draw_running) { mut r, move msg, move cmds =>
         r.take(move msg)
         move cmds
     }
+    o.running.settle(mut o.scene)
+}
+
+/// Hands `msg` in as if something in the window had sent it.
+fn Offscreen.send(mut o: Offscreen, move msg: Msg) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    o.running.inbox.push(move msg)
     o.running.settle(mut o.scene)
 }
 

@@ -1,5 +1,176 @@
 /// Replays input events offscreen, and times the frames they cost.
+///
+/// A script has one event on a line. `down X Y`, `move X Y` and `up X Y` are the pointer, `wheel X
+/// Y DX DY` scrolls, `key ⇧⌘Z` presses a key as a cap shows it, `type TEXT` types into a field,
+/// `run ID` runs an action, `size W H` resizes the window, `frames N` lets N frames pass, `snap
+/// NAME` takes a picture. A `#` starts a remark.
 namespace app
 
-fn measure(move _state: AppState, _found: Resources, _size: ui.Size) -> u8 { 0 }
-fn play_script(move _state: AppState, _found: Resources, _options: Options) -> u8 { 0 }
+pub enum ScriptStep {
+    Input(ui.Input)
+    Run(u64)
+    Frames(u64)
+    Snap(str)
+}
+
+/// The number of the line that is no step.
+@derive(Copy, Eq)
+pub struct ScriptError { line: u64 }
+
+pub fn parse_script(text: str) -> Vec<ScriptStep> fails { ScriptError } {
+    let steps: Vec<ScriptStep> = []
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        steps.push(parse_step(line) ?? fail ScriptError { line: i + 1 })
+    }
+    steps
+}
+
+fn parse_step(line: str) -> ScriptStep fails { std.Malformed } {
+    let space = line.find(" ") ?? line.len()
+    let name = line[0..space].clone()
+    let rest = line[space..line.len()].trim()
+    let numbers = rest.split(" ")
+    match name {
+        "down" => .Input(.Down { x: script_number(numbers, 0)?, y: script_number(numbers, 1)? })
+        "move" => .Input(.Move { x: script_number(numbers, 0)?, y: script_number(numbers, 1)? })
+        "up" => .Input(.Up { x: script_number(numbers, 0)?, y: script_number(numbers, 1)? })
+        "wheel" => .Input(.Wheel {
+            x: script_number(numbers, 0)?, y: script_number(numbers, 1)?, dx: script_number(numbers, 2)?, dy: script_number(numbers, 3)?, precise: true
+        })
+        "size" => .Input(.Resize { width: script_number(numbers, 0)?, height: script_number(numbers, 1)? })
+        "type" => .Input(.Commit { text: rest })
+        "key" => {
+            let .Some(press) = key_press(rest, Platform.current()) else { fail std.Malformed { at: 0 } }
+            .Input(.Key { key: press.key, mods: press.mods })
+        }
+        "run" => {
+            for i in 0..ACTIONS.len() { if ACTIONS[i].id == rest { return .Run(i) } }
+            fail std.Malformed { at: 0 }
+        }
+        "frames" => .Frames(std.num.clamp(script_number(numbers, 0)?, 0.0, 100_000.0).to_u64())
+        "snap" => if rest.is_empty() { fail std.Malformed { at: 0 } } else { .Snap(rest) }
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+fn script_number(words: Vec<str>, at: u64) -> f32 fails { std.Malformed } {
+    if at >= words.len() { fail std.Malformed { at } }
+    let number = std.num.parse_f64(words[at])?.to_f32()
+    if number.is_finite() { number } else { fail std.Malformed { at } }
+}
+
+fn play_script(move state: AppState, found: Resources, options: Options) -> u8 needs { AppHost } {
+    let text = std.sys.Fs.read_text(options.script) catch { _ => return refuse("cannot read ${options.script}") }
+    let steps = parse_script(text) catch { ScriptError { line } => return refuse("line $line of ${options.script} is no step") }
+    let .Some(opened) = Offscreen.open(move state, found, options.size, options.retina) else { return refuse("no window offscreen") }
+    let o = move opened
+    defer o.close()
+    o.rest()
+    for step in steps {
+        match step {
+            .Input(input) => o.input(input)
+            .Run(action) => o.send(.Run { action })
+            .Frames(count) => { for _ in 0..count { let _ = o.frame() } }
+            .Snap(name) => {
+                o.rest()
+                if !o.window.screenshot("${options.out}-$name.png") { return refuse("no picture $name") }
+            }
+        }
+        let _ = o.frame()
+    }
+    0
+}
+
+/// The times of one kind of frame, in nanoseconds: the update with the drawing list, and what the
+/// GPU does with it.
+struct Times { name: str, made: Vec<u64> = [], drawn: Vec<u64> = [], allocations: u64 = 0 }
+
+fn millis(ns: u64) -> str {
+    let hundredths = (ns + 5_000) / 10_000
+    let rest = hundredths % 100
+    "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest"
+}
+
+fn spread(times: Vec<u64>) -> str {
+    if times.is_empty() { return "none" }
+    let ns = times.clone()
+    ns.sort()
+    let n = ns.len()
+    "${millis(ns[n / 2])} median, ${millis(ns[n * 95 / 100])} p95, ${millis(ns[n - 1])} max"
+}
+
+/// One frame offscreen that something changed: `msg` goes in, the frame is made and drawn.
+fn Offscreen.timed(mut o: Offscreen, move msg: Option<Msg>, mut times: Times) needs { AppHost } {
+    let allocations = std.perf.heap_allocs()
+    let start = std.perf.now_ns()
+    if move msg is .Some(sent) { o.send(move sent) }
+    o.scene.invalidate()
+    o.running.state.now += DEVICE_FRAME
+    let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
+    let made = std.perf.now_ns()
+    let _ = o.window.present_offscreen(mut o.scene, kind, false)
+    times.made.push(made - start)
+    times.drawn.push(std.perf.now_ns() - made)
+    times.allocations += std.perf.heap_allocs() - allocations
+}
+
+/// Times of the frames a player and a typist cause, on `state`.
+fn measure(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
+    let song = state.song().clone()
+    let bars = song.bars.len()
+    let text = core.encode_song(song)
+    let .Some(opened) = Offscreen.open(move state, found, size, true) else { return refuse("no window offscreen") }
+    let o = move opened
+    defer o.close()
+
+    let open = Times { name: "open: read, engrave on all cores and draw" }
+    for _ in 0..10 {
+        let start = std.perf.now_ns()
+        let read = core.decode_song(text) catch { _ => return refuse("the song does not read back") }
+        o.running.state.replace_song(move read, .None)
+        let ready = std.perf.now_ns() - start
+        o.timed(.None, mut open)
+        let last = open.made.len() - 1
+        open.made[last] += ready
+    }
+    o.rest()
+    let still = Times { name: "nothing changed, drawn again" }
+    for _ in 0..200 { o.timed(.None, mut still) }
+    let slow = Times { name: "scrolling, 12 points a frame" }
+    for _ in 0..400 { o.timed(.Some(.ScrollScore { dx: 0.0, dy: 12.0 }), mut slow) }
+    let fast = Times { name: "scrolling, 400 points a frame" }
+    for i in 0..60u64 { o.timed(.Some(.ScrollScore { dx: 0.0, dy: if i < 30 { 400.0 } else { -400.0 } }), mut fast) }
+    o.running.state.go_to_bar(0)
+    let playing = Times { name: "playhead moving" }
+    for i in 0..400u64 {
+        o.running.state.set_playhead(Playhead { bar: i / 50 % std.num.max(bars, 1u64), pos: (i % 50).to_f64() / 50.0 })
+        o.timed(.None, mut playing)
+    }
+    o.running.state.stop_playback()
+    // Typing needs the editor; the same command from the frame's side costs the same.
+    let typing = Times { name: "a note written, then undone" }
+    let at = core.BeatPosition { bar: 1, pos: core.ZERO }
+    for i in 0..200u64 {
+        if i % 2 == 0 {
+            let start = std.perf.now_ns()
+            o.running.state.scene_edit("Fret", [.SetNote(core.SetNote { at: core.NotePosition { beat: at, string: 1 }, fret: .Number(7) })])
+            let edited = std.perf.now_ns() - start
+            o.timed(.None, mut typing)
+            let last = typing.made.len() - 1
+            typing.made[last] += edited
+        } else { o.timed(.Some(run_msg("undo")), mut typing) }
+    }
+    let zoom = Times { name: "zoom steps" }
+    for i in 0..40u64 { o.timed(.Some(run_msg(if i % 2 == 0 { "zoom-out" } else { "zoom-in" })), mut zoom) }
+
+    std.sys.Stdio.eprintln("$bars bars, ${size.w}x${size.h} at 2x")
+    for t in [move open, move still, move slow, move fast, move playing, move typing, move zoom] {
+        std.sys.Stdio.eprintln("${t.name}: ${t.made.len()} frames, ${t.allocations} allocations")
+        std.sys.Stdio.eprintln("  made:  ${spread(t.made)} ms")
+        std.sys.Stdio.eprintln("  drawn: ${spread(t.drawn)} ms")
+    }
+    0
+}

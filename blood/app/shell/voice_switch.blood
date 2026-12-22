@@ -46,7 +46,8 @@ fn voice_button(s: AppState, voice: u64, voices: VoiceSwitch, k: kit.Kit, chrome
         fill: if current { k.c.text_base } else { ui.Color.clear() }
         border: if !current && filled { chrome.strong_border } else { ui.Color.clear() }
     }
-    kit.bar_button(mut v, id, entry.label, spec, k, run_msg(id)) { mut v =>
+    let held = if filled { "has notes" } else { "empty" }
+    helped(s, mut v, id, entry.label, "${help_text(entry.label, entry.keys)}, $held", spec, k, run_msg(id)) { mut v =>
         v.stack("face", ui.Box.fixed(VOICE_BUTTON, VOICE_BUTTON)) { mut v =>
             if !current && !filled {
                 v.canvas_static("edge", ui.Size { w: VOICE_BUTTON, h: VOICE_BUTTON }) { mut c => paint_empty_edge(mut c, chrome.strong_border) }
@@ -54,8 +55,6 @@ fn voice_button(s: AppState, voice: u64, voices: VoiceSwitch, k: kit.Kit, chrome
             v.row("number", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.mono_text(mut v, "digit", "${voice + 1}", 12.0, 700, ink) }
         }
     }
-    let held = if filled { "has notes" } else { "empty" }
-    kit.with_help(mut v, id, "${entry.label} (${kit.key_names(entry.keys)}), $held", s.help) { move msg => .Help { msg: move msg } }
 }
 
 /// The dashed edge of a voice without notes.

@@ -24,6 +24,10 @@ fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
         "" => return .None
         "↑" => .Up
         "↓" => .Down
+        "←" => .Left
+        "→" => .Right
+        "Esc" => .Escape
+        "Tab" => .Tab
         "⌫" => .Backspace
         "↩" => .Enter
         "Space" => .Space
@@ -39,22 +43,30 @@ fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
     .Some(KeyPress { key, mods })
 }
 
-/// Binds the keys, unless a dialog holds the window.
+/// The question mark shows the key sheet and takes it away again.
+fn bind_question_mark(mut v: ui.View<Msg>) {
+    for shift in [true, false] { v.key(.Char('?'), ui.Mods { shift }, .ShowPopup { popup: .Keys }) }
+}
+
+/// Undo and redo reach the song under the track picker, to take a track change back.
+fn bind_history(mut v: ui.View<Msg>) {
+    for id in ["undo", "redo"] {
+        let index = action_index(id)
+        if ACTION_KEYS[index] is .Some(press) { v.key(press.key, press.mods, .Press { key: if id == "undo" { .Undo } else { .Redo } }) }
+    }
+}
+
+/// Binds the keys, unless a dialog or a popup has them.
 fn bind_shortcuts(s: AppState, mut v: ui.View<Msg>) {
-    if s.has_modal() { return }
+    if s.has_dialog() { return }
     let platform = Platform.current()
-    // Undo and redo reach the song under the track picker, to take a track change back.
-    let picker = s.popup == .Some(.Tracks) && s.renaming is .None
     for i in 0..ACTIONS.len() {
         let action: view Action = ACTIONS[i]
-        let of_history = action.run is .Key(.Undo | .Redo)
-        if !action.in_menu || (s.popup is .Some(_) && !(picker && of_history)) { continue }
+        if !action.in_menu { continue }
         if platform == .Mac && !(action.run is .Key(_)) { continue }
         if ACTION_KEYS[i] is .Some(press) { v.key(press.key, press.mods, .Run { action: i }) }
     }
-    if s.popup is .Some(.Keys) { v.key(.Char('?'), ui.Mods { shift: true }, .ClosePopup) }
-    if s.popup is .Some(_) { return }
-    v.key(.Char('?'), ui.Mods { shift: true }, run_msg("keyboard-shortcuts"))
+    bind_question_mark(mut v)
     v.key(.Space, ui.Mods {}, run_msg("play-stop"))
     v.key(.Enter, ui.Mods {}, run_msg("return-to-start"))
 }

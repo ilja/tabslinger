@@ -50,7 +50,7 @@ fn transport_button(
         w: points(TRANSPORT_BUTTON_W), h: TRANSPORT_BUTTON_H, checked: on, disabled: !enabled
         fill: if on == .Some(true) { chrome.selected_fill } else { ui.Color.clear() }
     }
-    kit.bar_button(mut v, id, label, spec, k, run_msg(id)) { mut v =>
+    helped(s, mut v, id, label, help_text(label, keys), spec, k, run_msg(id)) { mut v =>
         if icon == .Stop {
             let square = v.style(ui.Style { bg: .Some(ink), radius: 2.0 })
             v.rect("icon", ui.Box { w: points(12.0), h: points(12.0), style: square })
@@ -58,13 +58,18 @@ fn transport_button(
         }
         v.canvas_static("icon", ui.Size { w: TRANSPORT_ICON, h: TRANSPORT_ICON }) { mut c => paint_transport_icon(mut c, icon, ink) }
     }
-    help(s, mut v, id, label, keys)
 }
 
-/// The tooltip of the control `key` that was drawn just before: "Play (Space)".
-fn help(s: AppState, mut v: ui.View<Msg>, key: str, label: str, keys: str) {
-    let shown = if keys.is_empty() { label.clone() } else { "$label (${kit.key_names(keys)})" }
-    kit.with_help(mut v, key, shown, s.help) { move msg => .Help { msg: move msg } }
+/// The tooltip of a control with a key: "Play (Space)".
+fn help_text(label: str, keys: str) -> str { if keys.is_empty() { label.clone() } else { "$label (${kit.key_names(keys)})" } }
+
+/// A button of the frame with a tooltip.
+@inline
+fn helped(
+    s: AppState, mut v: ui.View<Msg>, key: str, label: str, help: str, spec: kit.BarButtonSpec, k: kit.Kit, move msg: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    kit.helped_bar_button(mut v, key, label, help, s.help, spec, k, move msg, { move asked => .Help { msg: move asked } }) { mut v => body(mut v) }
 }
 
 fn transport_line(mut v: ui.View<Msg>, key: str, chrome: kit.ChromeColors) {

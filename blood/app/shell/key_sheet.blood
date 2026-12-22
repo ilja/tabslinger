@@ -93,6 +93,7 @@ fn draw_key_sheet(s: AppState, mut v: ui.View<Msg>) {
     let content: f32 = 0.0
     for blocks in columns { content = std.f32.max(content, column_height(blocks)) }
     kit.dialog(mut v, "keys", "Keyboard Shortcuts", "", kit.DialogSpec { width, footer: false }, k, .ClosePopup, .None, { mut v =>
+        bind_question_mark(mut v)
         kit.scroll_area(mut v, "sheet", s.popup_scroll, size, content, on) { mut v =>
             v.row("columns", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_16 }) { mut v =>
                 for i in 0..columns.len() {

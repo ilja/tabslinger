@@ -1,0 +1,107 @@
+namespace app
+
+const PLATFORMS: [Platform; 3] = [.Mac, .Linux, .Windows]
+
+test "every id and every key of a platform is there once" {
+    for platform in PLATFORMS {
+        for i in 0..ACTIONS.len() {
+            if !ACTIONS[i].on(platform) { continue }
+            for j in 0..i {
+                if !ACTIONS[j].on(platform) { continue }
+                assert ACTIONS[i].id != ACTIONS[j].id
+                if key_of(i, platform) is .Some(press) { assert key_of(j, platform) != .Some(press) }
+            }
+        }
+    }
+}
+
+fn key_of(i: u64, platform: Platform) -> Option<KeyPress> { key_press(ACTIONS[i].keys, platform) }
+
+test "every key cap names a key the window knows" {
+    for platform in PLATFORMS {
+        for action in ACTIONS {
+            // `ui` reports no F4, and Windows closes a window with it by itself.
+            if action.keys.is_empty() || action.id == "exit" { continue }
+            assert key_press(action.keys, platform) is .Some(_)
+        }
+    }
+}
+
+test "a cap is the chord it shows" {
+    assert key_press("⇧⌘↑", .Mac) == .Some(KeyPress { key: .Up, mods: ui.Mods { cmd: true, shift: true } })
+    assert key_press("⌃⌥1", .Mac) == .Some(KeyPress { key: .Char('1'), mods: ui.Mods { ctrl: true, opt: true } })
+    assert key_press("⌘S", .Linux) == .Some(KeyPress { key: .Char('s'), mods: ui.Mods { ctrl: true } })
+    assert key_press("", .Mac) is .None
+}
+
+test "only the mac leaves quit to the system" {
+    let names: Vec<str> = []
+    for platform in PLATFORMS { for action in ACTIONS { if action.run is .Call(.Quit) && action.on(platform) { names.push("${action.label} ${action.keys}") } } }
+    assert names == ["Quit ⌃Q", "Exit ⌥F4"]
+}
+
+/// Every item under `entries`, with its place among the menus.
+fn flat_items(entries: Vec<kit.MenuEntry>, mut items: Vec<kit.MenuItem>) {
+    for entry in entries {
+        match entry {
+            .Item { item } => items.push(item.clone())
+            .Menu { entries: inner, .. } => flat_items(inner, mut items)
+            .Separator => {}
+        }
+    }
+}
+
+fn items_of(platform: Platform, m: MenuState) -> Vec<kit.MenuItem> {
+    let items: Vec<kit.MenuItem> = []
+    flat_items(menu_entries(platform, m, []), mut items)
+    items
+}
+
+test "the menus list every action of the platform once" {
+    for platform in PLATFORMS {
+        let items = items_of(platform, MenuState {})
+        for i in 0..ACTIONS.len() {
+            let count: u64 = 0
+            for item in items { if item.id.to_u64() == i { count += 1 } }
+            assert count == (if ACTIONS[i].on(platform) { 1u64 } else { 0u64 })
+        }
+    }
+}
+
+fn dimmed(m: MenuState) -> Vec<str> {
+    let ids: Vec<str> = []
+    for item in items_of(.Mac, m) { if !item.enabled && item.id.to_u64() < ACTIONS.len() { ids.push(ACTIONS[item.id.to_u64()].id.clone()) } }
+    ids
+}
+
+test "track items dim at the ends, and voices until they are enabled" {
+    let place = SongPlace { bars: 4, can_undo: true, can_redo: true, can_select_all: true }
+    let one_track = dimmed(MenuState { place })
+    for id in ["track-up", "track-down", "delete-track", "voice-2"] { assert one_track.contains(id) }
+    assert dimmed(MenuState { place: SongPlace { track: 1, tracks: 3, voices_enabled: true, ..place } }).is_empty()
+    assert dimmed(MenuState { place: SongPlace { can_redo: false, track: 1, tracks: 3, voices_enabled: true, ..place } }) == ["redo"]
+}
+
+test "the setup for agents is offered only where they can connect" {
+    let index = action_index("connect-agent")
+    assert ACTIONS[index].on(.Mac) && ACTIONS[index].on(.Linux) && !ACTIONS[index].on(.Windows)
+}
+
+test "an item brings back what it stands for" {
+    assert menu_msg(action_index("zoom-in").to_u32()) is .Some(.Run { .. })
+    assert menu_msg(MENU_RECENT + 3) is .Some(.OpenRecent { index: 3 })
+    assert menu_msg(MENU_CLEAR_RECENT) is .Some(.ClearRecent)
+    assert menu_msg(MENU_APPEARANCE + 1) is .Some(.PickAppearance { index: 1 })
+    assert menu_msg(MENU_NOTHING) is .None
+}
+
+test "every key of an action is on the sheet" {
+    let shown: Vec<str> = []
+    for column in key_columns() { for block in column { for row in block.rows() { shown.push(row.0.clone()) } } }
+    for action in ACTIONS {
+        if action.keys.is_empty() || !action.on(Platform.current()) { continue }
+        // One line says these for all lengths and voices.
+        let summed = action.group is .Length | .Voice
+        assert summed || shown.contains(action.keys)
+    }
+}

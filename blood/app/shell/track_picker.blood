@@ -35,6 +35,7 @@ fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
     let anchor = ui.Rect.new(0.0, TOP_BAR_HEIGHT, s.track_block_width(), STRIP_HEIGHT)
     let spec = kit.PopoverSpec { width: PICKER_WIDTH, height: rows + kit.SPACE_4 + PICKER_FOOTER + 2.0 * kit.SPACE_8, pad: kit.SPACE_8 }
     kit.popover(mut v, "tracks", "Tracks", anchor, spec, k, .ClosePopup) { mut v =>
+        if s.renaming is .None { bind_history(mut v) }
         let size = ui.Size { w: PICKER_WIDTH - 2.0 * kit.SPACE_8, h: rows }
         kit.scroll_area(mut v, "track-rows", s.popup_scroll, size, content, on) { mut v =>
             for index in 0..count {
@@ -114,8 +115,7 @@ fn picker_toggle(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sign: st
         w: points(PICKER_BUTTON), h: PICKER_BUTTON, checked: .Some(on)
         border: if on { chrome.link } else { chrome.control_border }, fill: if on { chrome.selected_fill } else { ui.Color.clear() }
     }
-    kit.bar_button(mut v, key, name, spec, k, move msg) { mut v => kit.frame_text(mut v, "sign", sign, 12.0, 500, k.c.text_base) }
-    help(s, mut v, key, name, "")
+    helped(s, mut v, key, name, name, spec, k, move msg) { mut v => kit.frame_text(mut v, "sign", sign, 12.0, 500, k.c.text_base) }
 }
 
 @derive(Copy, Eq)
@@ -123,10 +123,9 @@ enum PickerSign { Copies, Up, Down, Cross }
 
 fn picker_icon_button(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sign: PickerSign, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
     let spec = kit.BarButtonSpec { w: points(PICKER_BUTTON), h: PICKER_BUTTON, border: chrome.control_border, disabled: !enabled }
-    kit.bar_button(mut v, key, name, spec, k, move msg) { mut v =>
+    helped(s, mut v, key, name, name, spec, k, move msg) { mut v =>
         v.canvas_static("sign", ui.Size { w: 12.0, h: 12.0 }) { mut c => paint_picker_sign(mut c, sign, k.c.text_base) }
     }
-    help(s, mut v, key, name, "")
 }
 
 fn paint_picker_sign(mut c: ui.canvas.Ctx, sign: PickerSign, ink: ui.Color) {

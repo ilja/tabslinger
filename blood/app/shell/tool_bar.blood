@@ -52,13 +52,12 @@ fn length_button(s: AppState, facts: Facts, index: u64, k: kit.Kit, chrome: kit.
         fill: if current { chrome.selected_fill } else { ui.Color.clear() }
         border: if current { chrome.selected_ring } else { ui.Color.clear() }
     }
-    kit.bar_button(mut v, id, entry.label, spec, k, run_msg(id)) { mut v =>
+    helped(s, mut v, id, entry.label, help_text(entry.label, entry.keys), spec, k, run_msg(id)) { mut v =>
         v.col("face", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 2.0 } }) { mut v =>
             glyph_box(s.measures, mut v, "glyph", LENGTH_GLYPHS[index], ui.Size { w: 24.0, h: 30.0 }, 19.0, 26.0, k.c.text_base)
             kit.mono_text(mut v, "key", kit.key_names(entry.keys), 9.5, 400, if current { k.c.text_base } else { k.c.text_muted })
         }
     }
-    help(s, mut v, id, entry.label, entry.keys)
 }
 
 fn is_lit(id: str, r: later.CursorReadout) -> bool {
@@ -74,14 +73,14 @@ fn chip_button(s: AppState, facts: Facts, id: str, compact: bool, k: kit.Kit, ch
         fill: if lit { chrome.selected_fill } else { chrome.control_fill }
         border: if lit { chrome.selected_ring } else { chrome.control_border }
     }
-    kit.bar_button(mut v, id, entry.label, spec, k, run_msg(id)) { mut v =>
+    let help = if compact { help_text(entry.label, entry.keys) } else { "" }
+    helped(s, mut v, id, entry.label, help, spec, k, run_msg(id)) { mut v =>
         v.row("face", ui.Box { w: .Hug, h: .Fill, gap: 7.0, align: .Center, pad: left_right(9.0, 7.0) }) { mut v =>
             draw_chip_icon(s.measures, id, k.c.text_base, chrome.kbd_text, mut v)
             if !compact { kit.frame_text(mut v, "name", entry.label, 12.5, 500, k.c.text_base) }
             kit.key_cap(mut v, "cap", entry.keys, kit.KeyCapColors.of(chrome))
         }
     }
-    if compact { help(s, mut v, id, entry.label, entry.keys) }
     v.spacer("after-$id", points(6.0), points(1.0))
 }
 
