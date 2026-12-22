@@ -81,6 +81,16 @@ pub(super) fn click(rt: &mut Runtime<AppState>, key: &str) {
     click_at(rt, x, y);
 }
 
+/// The marks stand at the foot of the palette, which scrolls.
+pub(super) fn click_tile(rt: &mut Runtime<AppState>, key: &str) {
+    let [x, y, width, height] = element(rt, "technique-list").expect("the palette").rect;
+    rt.wheel_xy(x + width / 2.0, y + height / 2.0, 0.0, -2000.0);
+    for frame in 0..60 {
+        rt.frame(10.0 + f64::from(frame) / 60.0);
+    }
+    click(rt, key);
+}
+
 pub(super) fn note(rt: &Runtime<AppState>, bar: usize, beat: usize) -> Note {
     let bar = &rt.state.open.document().song().tracks[0].bars[bar];
     bar.voices[0].beats[beat]

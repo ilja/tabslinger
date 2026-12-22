@@ -6,7 +6,7 @@ use tabslinger_core::{
     Ottava, Rasgueado, RightFinger, Strum, Swell, Wah,
 };
 
-use super::tests::{click, element, note, press, runtime_at, send, typed};
+use super::tests::{click, click_tile, element, note, press, runtime_at, send, typed};
 use crate::app_state::AppState;
 
 /// The bent half note of bar 6, on string 2.
@@ -195,16 +195,6 @@ fn a_dynamic_goes_on_every_selected_beat() {
     assert_eq!(revision(&rt), 1);
     assert_eq!(beat(&rt, 5, 1).marks.dynamic, Some(Dynamic::P));
     assert_eq!(beat(&rt, 5, 2).marks.dynamic, Some(Dynamic::P));
-}
-
-/// The marks stand at the foot of the palette, which scrolls.
-fn click_tile(rt: &mut Runtime<AppState>, key: &str) {
-    let [x, y, width, height] = element(rt, "technique-list").expect("the palette").rect;
-    rt.wheel_xy(x + width / 2.0, y + height / 2.0, 0.0, -2000.0);
-    for frame in 0..60 {
-        rt.frame(10.0 + f64::from(frame) / 60.0);
-    }
-    click(rt, key);
 }
 
 #[test]

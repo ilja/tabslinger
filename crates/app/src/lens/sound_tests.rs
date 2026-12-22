@@ -3,7 +3,7 @@
 use rune::{App, Env, Key, Mods, Runtime};
 use tabslinger_core::{Fraction, LensKind, TrackSound};
 
-use super::tests::{click, press, runtime_at, send, typed};
+use super::tests::{click, click_tile, press, runtime_at, send, typed};
 use crate::app_settings::Listening;
 use crate::app_spec;
 use crate::app_state::AppState;
@@ -75,7 +75,7 @@ fn a_sound_on_a_selection_ends_with_the_selection() {
 #[test]
 fn the_palette_button_opens_the_same_choice() {
     let mut rt = half_note();
-    click(&mut rt, "technique-Sound…");
+    click_tile(&mut rt, "technique-Sound…");
 
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Sound));
 }
