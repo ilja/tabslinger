@@ -40,7 +40,7 @@ fn add_held_notes(bar: Bar, mut notes: Vec<HeldNote>) {
         let start = ZERO
         for beat in bar.voices[voice].beats {
             let end = start.add(beat.duration.length())
-            for note in beat.notes { notes.push(HeldNote { voice, start, end, string: note.string, fret: note.fret, tapped: note.marks.attack == .Some(Attack.Tap) }) }
+            for note in beat.notes { notes.push(HeldNote { voice, start, end, string: note.string, fret: note.fret, tapped: note.is_tapped() }) }
             start = end
         }
     }

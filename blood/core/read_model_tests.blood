@@ -185,3 +185,7 @@ test "a rake without a string beside its note is lost" {
     beat.marks.rake = .Some(Rake { direction: .Up })
     assert lost_rake(beat).is_none()
 }
+
+test "quoted text has the escapes of Rust" {
+    for i in 0..GOLDEN_UNQUOTED.len() { assert debug_text(GOLDEN_UNQUOTED[i]) == GOLDEN_QUOTED[i] }
+}

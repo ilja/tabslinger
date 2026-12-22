@@ -26,6 +26,21 @@ impl Golden {
         self.source.push_str("]\n");
     }
 
+    /// `const NAME: [u32; N]`, sixteen in a line.
+    pub fn numbers(&mut self, name: &str, about: &str, values: &[u32]) {
+        let count = values.len();
+        write!(
+            self.source,
+            "\n/// {about}\nconst {name}: [u32; {count}] = ["
+        )
+        .expect("a string");
+        for (index, value) in values.iter().enumerate() {
+            let before = if index % 16 == 0 { "\n    " } else { " " };
+            write!(self.source, "{before}{value},").expect("a string");
+        }
+        self.source.push_str("\n]\n");
+    }
+
     /// Writes `path`, which counts from the `blood` directory.
     pub fn save(&self, path: &str) -> io::Result<()> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);

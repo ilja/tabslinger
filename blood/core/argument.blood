@@ -274,13 +274,26 @@ fn decimal(number: str) -> str {
     text
 }
 
+/// True for a character without a shape of its own, and for one that changes the one before.
+fn is_escaped(c: u32) -> bool {
+    if c < 128 { return c < 32 || c == 127 }
+    // How many bounds lie at or before `c`: an odd number inside of a run.
+    let low: u64 = 0
+    let high = ESCAPED_CHARS.len
+    while low < high {
+        let middle = (low + high) / 2
+        if ESCAPED_CHARS[middle] <= c { low = middle + 1 } else { high = middle }
+    }
+    low % 2 == 1
+}
+
 /// `text` in quotes with the escapes of Rust's `{:?}`.
 pub fn debug_text(text: str) -> str {
     let out = "\""
     for c in text.chars() {
         if c == '"' { out.push("\\\"") } else if c == '\\' { out.push("\\\\") } else if c == '\n' { out.push("\\n") }
         else if c == '\r' { out.push("\\r") } else if c == '\t' { out.push("\\t") } else if c == 0 { out.push("\\0") }
-        else if c < 32 || c == 127 { out.push("\\u{${std.text.fmt_hex_u64(c.to_u64(), 0)}}") } else { std.text.push_scalar(mut out, c) }
+        else if is_escaped(c) { out.push("\\u{${std.text.fmt_hex_u64(c.to_u64(), 0)}}") } else { std.text.push_scalar(mut out, c) }
     }
     out.push("\"")
     out

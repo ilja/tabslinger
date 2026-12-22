@@ -17,6 +17,17 @@ use crate::writer::Golden;
 
 /// How many of the runs of `commands` end in a song that is read here.
 const SONGS: u64 = 120;
+/// Texts whose quoted form Rust writes with escapes, and some it leaves as they are.
+const QUOTED: [&str; 8] = [
+    "Am7♭5 \"x\" \\ é 音",
+    "\0\u{1}\t\r\n\u{1b}\u{7f}\u{80}\u{9f}",
+    "a\u{a0}b\u{ad}c\u{2003}d\u{200b}e\u{2028}f",
+    "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{1f3b8} \u{2764}\u{fe0f}",
+    "e\u{301}\u{301} \u{302}",
+    "\u{202e}rtl\u{202c} \u{feff}",
+    "\u{e000}\u{fffd}\u{ffff}\u{10ffff}",
+    "\u{378}\u{e01ef}\u{e01f0}'",
+];
 const FINGERINGS: usize = 180;
 
 /// Every bar alone, every two neighbours, the whole song, and ranges that are not there.
@@ -246,8 +257,35 @@ fn fingering_line(random: &mut Random) -> String {
     )
 }
 
+/// Where the characters that `{:?}` writes as `\u{..}` begin and end, in turn.
+fn escaped_chars() -> Vec<u32> {
+    let is_escaped = |code: &u32| {
+        let escaped = |c| format!("{:?}", format!("a{c}")).contains("\\u{");
+        char::from_u32(*code).is_some_and(escaped)
+    };
+    let mut bounds = Vec::new();
+    let mut inside = false;
+    for code in (0..=u32::from(char::MAX)).chain([u32::from(char::MAX) + 1]) {
+        if is_escaped(&code) != inside {
+            bounds.push(code);
+            inside = !inside;
+        }
+    }
+    bounds
+}
+
 pub fn write() -> io::Result<()> {
+    let mut chars = Golden::new(
+        "core",
+        "The characters that quoted text in messages and marks escapes.",
+    );
+    let about = "Every first one of a run that is escaped, and the first after it, in turn.";
+    chars.numbers("ESCAPED_CHARS", about, &escaped_chars());
+    chars.save("core/escaped_chars.blood")?;
     let mut golden = Golden::new("core", "What is read of songs.");
+    let quoted = QUOTED.map(|text| format!("{text:?}"));
+    golden.strings("GOLDEN_UNQUOTED", &QUOTED.map(String::from));
+    golden.strings("GOLDEN_QUOTED", &quoted);
     for (name, song) in [("SAMPLE", sample_song()), ("TECHNIQUE", technique_song())] {
         let view = bars_view(&song, 1, 1, None).expect("the whole song");
         let whole = [
