@@ -1,0 +1,78 @@
+/// The one document an app window edits.
+namespace core
+
+/// Id of an open document: "d1", "d2", ... per app run.
+@derive(Copy, Eq, Hash)
+pub struct DocumentId { priv number: u64 }
+
+/// The number after the "d".
+pub fn DocumentId.number(id: DocumentId) -> u64 { id.number }
+
+impl std.Show for DocumentId {
+    fn show(id: Self, mut s: str) {
+        s.push("d")
+        std.text.push_u64(mut s, id.number)
+    }
+}
+
+/// Session, id, file and dirty state. Pure: paths are values, nothing here touches the disk.
+pub struct OpenDocument {
+    priv session: EditorSession
+    priv id: DocumentId
+    priv path: Option<str> = .None
+    /// The revision that matches the file (or the fresh document).
+    priv clean_revision: u64 = 0
+}
+
+/// Id d1, no path, clean at revision 0.
+pub fn OpenDocument.new(move song: Song) -> OpenDocument {
+    OpenDocument { session: EditorSession.new(Document.new(move song)), id: DocumentId { number: 1 } }
+}
+
+pub fn OpenDocument.id(o: OpenDocument) -> DocumentId { o.id }
+
+/// True when `text` is this document's id ("d2").
+pub fn OpenDocument.is_named(o: OpenDocument, text: str) -> bool { text == "${o.id}" }
+
+pub fn OpenDocument.session(o: OpenDocument) -> view EditorSession { o.session }
+
+/// Runs `change` on the session.
+pub fn OpenDocument.edit_session<T>(mut o: OpenDocument, change: (mut EditorSession) -> T fails E) -> T fails E { change(mut o.session)? }
+
+pub fn OpenDocument.document(o: OpenDocument) -> view Document { o.session.document }
+
+pub fn OpenDocument.path(o: OpenDocument) -> Option<view str> from { o } { if o.path is .Some(path) { .Some(path) } else { .None } }
+
+/// What the window and its questions call the song: its title, else its file name.
+pub fn OpenDocument.name(o: OpenDocument) -> str {
+    let title: view str = trimmed(o.session.document.song.title)
+    if !title.is_empty() { return title.to_owned() }
+    let .Some(path) = o.path else { return "Untitled" }
+    let .Some(file) = std.path.file_name_view(path) else { return "Untitled" }
+    let dot = file.rfind(".") catch { NotFound => 0 }
+    let stem: view str = file[0..if dot == 0 { file.len() } else { dot }]
+    stem.to_owned()
+}
+
+/// Revision differs from the clean revision.
+pub fn OpenDocument.is_dirty(o: OpenDocument) -> bool { o.session.document.revision() != o.clean_revision }
+
+/// New and open: a fresh session (cursor at the start) on `song`, the next id, revision 0, clean,
+/// `path`. Returns the new id.
+pub fn OpenDocument.replace(mut o: OpenDocument, move song: Song, move path: Option<str>) -> DocumentId {
+    let string_keys = o.session.string_keys
+    o.session = EditorSession.new(Document.new(move song))
+    o.session.set_string_keys(string_keys)
+    o.id.number += 1
+    o.path = move path
+    o.clean_revision = 0
+    o.id
+}
+
+/// After the shell wrote the current revision to `path`: remember the path, mark clean. Returns
+/// the saved revision. The id stays.
+pub fn OpenDocument.mark_saved(mut o: OpenDocument, move path: str) -> u64 {
+    o.path = .Some(path)
+    o.clean_revision = o.session.document.revision()
+    o.clean_revision
+}

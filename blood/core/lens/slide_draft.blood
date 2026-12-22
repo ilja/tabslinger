@@ -1,0 +1,137 @@
+/// The draft of the slide lens: one of six slides.
+namespace core
+
+@derive(Copy, Eq)
+pub enum SlideChoice { Shift, Legato, InBelow, InAbove, OutDown, OutUp }
+
+/// In the order of the number keys.
+pub const SLIDE_CHOICES: [SlideChoice; 6] = [.Shift, .Legato, .InBelow, .InAbove, .OutDown, .OutUp]
+
+pub fn SlideChoice.name(c: SlideChoice) -> str {
+    match c {
+        .Shift => "Shift"
+        .Legato => "Legato"
+        .InBelow => "In below"
+        .InAbove => "In above"
+        .OutDown => "Out down"
+        .OutUp => "Out up"
+    }
+}
+
+/// The place of the choice in `SLIDE_CHOICES`.
+fn SlideChoice.index(c: SlideChoice) -> u64 { match c { .Shift => 0, .Legato => 1, .InBelow => 2, .InAbove => 3, .OutDown => 4, .OutUp => 5 } }
+
+fn SlideChoice.technique(c: SlideChoice) -> Technique {
+    match c {
+        .Shift => .SlideOut(.Shift)
+        .Legato => .SlideOut(.Legato)
+        .InBelow => .SlideIn(.Below)
+        .InAbove => .SlideIn(.Above)
+        .OutDown => .SlideOut(.Down)
+        .OutUp => .SlideOut(.Up)
+    }
+}
+
+fn SlideChoice.needs_next_note(c: SlideChoice) -> bool { c is .Shift | .Legato }
+
+/// The slide of a note's marks; the one out of it leads when it has both.
+fn SlideChoice.of(marks: NoteMarks) -> Option<SlideChoice> {
+    if marks.slide_out is .Some(slide) { return .Some(match slide { .Shift => .Shift, .Legato => .Legato, .Down => .OutDown, .Up => .OutUp }) }
+    if marks.slide_in is .Some(slide) { return .Some(match slide { .Below => .InBelow, .Above => .InAbove }) }
+    .None
+}
+
+@derive(Eq)
+pub struct SlideDraft {
+    priv targets: LensTargets
+    /// The song's slide on the shown note.
+    priv initial: Option<SlideChoice>
+    priv choice: SlideChoice = .InBelow
+    /// The user picked or stepped a value.
+    priv picked: bool = false
+}
+
+/// None without a note.
+pub fn SlideDraft.open(move targets: LensTargets) -> Option<SlideDraft> {
+    let .Some(shown) = targets.note() else { return .None }
+    let draft = SlideDraft { targets, initial: SlideChoice.of(shown.note.marks) }
+    // A slide into a note is always possible.
+    draft.choice = draft.initial ?? if draft.blocked(.Shift).is_none() { SlideChoice.Shift } else { SlideChoice.InBelow }
+    .Some(draft)
+}
+
+pub fn SlideDraft.targets(d: SlideDraft) -> view LensTargets { d.targets }
+
+pub fn SlideDraft.choice(d: SlideDraft) -> SlideChoice { d.choice }
+
+/// Why `choice` cannot be picked.
+pub fn SlideDraft.blocked(d: SlideDraft, choice: SlideChoice) -> Option<TechniqueBlock> {
+    if !choice.needs_next_note() || d.initial == .Some(choice) { return .None }
+    if d.targets.notes.find_index({ note => note.next_note }).is_some() { .None } else { .Some(.NoNextNote) }
+}
+
+pub fn SlideDraft.pick(mut d: SlideDraft, choice: SlideChoice) {
+    if d.blocked(choice).is_some() { return }
+    d.choice = choice
+    d.picked = true
+}
+
+/// The next slide that can be picked, going around.
+fn SlideDraft.cycle(mut d: SlideDraft, step: u64) {
+    let index = d.choice.index()
+    for _ in 0..6u64 {
+        index = (index + step) % 6
+        if d.blocked(SLIDE_CHOICES[index]).is_none() { break }
+    }
+    d.choice = SLIDE_CHOICES[index]
+    d.picked = true
+}
+
+/// The note can take the choice and does not slide just that way already.
+fn SlideDraft.takes(d: SlideDraft, target: TargetNote) -> bool {
+    let marks = target.note.marks
+    let both = marks.slide_in.is_some() && marks.slide_out.is_some()
+    let has = SlideChoice.of(marks) == .Some(d.choice) && !both
+    !has && (!d.choice.needs_next_note() || target.next_note)
+}
+
+fn SlideDraft.press(mut d: SlideDraft, key: LensKey) -> bool {
+    match key {
+        .Char('s') | .Right | .Tab => d.cycle(1)
+        .Left | .BackTab => d.cycle(5)
+        .Char(typed) => {
+            let digit = typed_digit(typed) ?? 0
+            if digit < 1 || digit > 6 { return false }
+            d.pick(SLIDE_CHOICES[digit.to_u64() - 1])
+        }
+        _ => return false
+    }
+    true
+}
+
+fn SlideDraft.commands(d: SlideDraft) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    if !d.picked && d.initial.is_some() { return commands }
+    let slides_in = d.choice is .InBelow | .InAbove
+    for target in d.targets.notes {
+        if !d.takes(target) { continue }
+        // A note slides one way: the other side goes.
+        if slides_in && target.note.marks.slide_out.is_some() { commands.push(target.clear_technique(.SlideOut)) }
+        if !slides_in && target.note.marks.slide_in.is_some() { commands.push(target.clear_technique(.SlideIn)) }
+        commands.push(.SetTechnique(SetTechnique { at: target.at, string: .Some(target.note.string), technique: d.choice.technique() }))
+    }
+    commands
+}
+
+fn SlideDraft.removal(d: SlideDraft) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for target in d.targets.notes {
+        if target.note.marks.slide_out.is_some() { commands.push(target.clear_technique(.SlideOut)) }
+        if target.note.marks.slide_in.is_some() { commands.push(target.clear_technique(.SlideIn)) }
+    }
+    commands
+}
+
+fn TargetNote.clear_technique(t: TargetNote, kind: TechniqueKind) -> Command {
+    .ClearTechnique(ClearTechnique { at: t.at, string: .Some(t.note.string), kind })
+}

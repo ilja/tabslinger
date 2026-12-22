@@ -1,0 +1,57 @@
+/// The pick scrape of the chooser: it writes its muted note where there is none.
+namespace core
+
+/// The note the chooser shows: on a selection the first wound one.
+fn LensTargets.scraped_note(t: LensTargets) -> Option<TargetNote> {
+    for target in t.notes {
+        if target.note.string >= FIRST_WOUND_STRING && (t.selection || target.note.string == t.cursor_string()) { return .Some(target) }
+    }
+    .None
+}
+
+/// Where a scrape goes, with the note that is there.
+@derive(Copy)
+struct ScrapePlace { at: NotePosition, note: Option<Note> }
+
+/// The wound notes of a selection, else the cursor's string, with its note if it has one.
+fn LensTargets.scrape_places(t: LensTargets) -> Vec<ScrapePlace> {
+    let places: Vec<ScrapePlace> = []
+    if t.selection {
+        for target in t.notes {
+            if target.note.string < FIRST_WOUND_STRING { continue }
+            places.push(ScrapePlace { at: NotePosition { beat: target.at, string: target.note.string }, note: .Some(target.note) })
+        }
+        return places
+    }
+    let string = t.cursor_string()
+    let .Some(beat) = t.beat() else { return places }
+    if string >= FIRST_WOUND_STRING {
+        let note: Option<Note> = if t.scraped_note() is .Some(target) { .Some(target.note) } else { .None }
+        places.push(ScrapePlace { at: NotePosition { beat: beat.at, string }, note })
+    }
+    places
+}
+
+/// The way the note is scraped now.
+fn ScrapePlace.written(p: ScrapePlace) -> Option<Strum> { if p.note is .Some(note) { note.marks.pick_scrape } else { .None } }
+
+fn LensTargets.set_scrape(t: LensTargets, direction: Option<Strum>) -> Vec<Command> {
+    let .Some(chosen) = direction else { return t.remove_scrape() }
+    let commands: Vec<Command> = []
+    for place in t.scrape_places() {
+        if place.written() == direction { continue }
+        let muted = if place.note is .Some(note) { note.fret == .Muted } else { false }
+        if !muted { commands.push(.SetNote(SetNote { at: place.at, fret: .Muted })) }
+        commands.push(.SetTechnique(SetTechnique { at: place.at.beat, string: .Some(place.at.string), technique: .PickScrape(chosen) }))
+    }
+    commands
+}
+
+fn LensTargets.remove_scrape(t: LensTargets) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for place in t.scrape_places() {
+        if place.written().is_none() { continue }
+        commands.push(.ClearTechnique(ClearTechnique { at: place.at.beat, string: .Some(place.at.string), kind: .PickScrape }))
+    }
+    commands
+}

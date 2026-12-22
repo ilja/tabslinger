@@ -1,0 +1,197 @@
+/// The guard before a song is thrown away: its steps, and every order of what can happen.
+namespace core
+
+fn guard_asking(action: Pending) -> UnsavedGuard needs { std.test.Asserts } {
+    let guard: UnsavedGuard = .Idle
+    assert guard.request(action.clone(), true) == .Ask
+    guard
+}
+
+test "a clean song runs the action at once" {
+    let guard: UnsavedGuard = .Idle
+    assert guard.request(.NewSong, false) == .Run(.NewSong) && guard == .Idle
+}
+
+test "save continues once, and only after success" {
+    let guard = guard_asking(.Browse)
+    assert guard.answer(.Save) == .Save && guard.request(.NewSong, true) == .Stay
+    assert guard.saved(true) == .Some(.Browse) && guard.saved(true).is_none()
+    let failing = guard_asking(.Browse)
+    let _ = failing.answer(.Save)
+    assert failing.saved(false).is_none() && failing == .Idle
+}
+
+test "cancel drops the action" {
+    let guard = guard_asking(.Quit)
+    assert guard.answer(.Cancel) == .Stay && guard.answer(.Discard) == .Stay && guard.request(.Quit, true) == .Ask
+}
+
+test "a settled quit is not asked again, and one for another song guards the next" {
+    for action in [Pending.Quit, .CloseWindow] {
+        let guard = guard_asking(action)
+        assert guard.answer(.Discard) == .Run(action.clone()) && guard.request(.Quit, true) == .Run(.Quit)
+    }
+    let guard = guard_asking(.NewSong)
+    assert guard.answer(.Discard) == .Run(.NewSong) && guard.request(.Quit, true) == .Ask
+}
+
+test "the newest action is the one answered" {
+    let guard = guard_asking(.NewSong)
+    assert guard.request(.Quit, true) == .Ask && guard.is_asking() && guard.answer(.Discard) == .Run(.Quit)
+}
+
+/// The window around the guard: the song on screen, its file, and a file panel that may be up.
+@derive(Eq, Hash)
+struct GuardWorld {
+    guard: UnsavedGuard = .Idle
+    /// The song has edits its file does not.
+    dirty: bool = false
+    /// The song has a file, so that saving needs no panel.
+    has_file: bool = false
+    panel: GuardPanel = .Closed
+    /// The window is gone.
+    gone: bool = false
+    /// Edits were thrown away that no answer gave up.
+    lost: bool = false
+}
+
+@derive(Copy, Eq, Hash)
+enum GuardPanel {
+    Closed
+    Save
+    /// `edited` when the song changed behind the panel, `given_up` when the user answered before it
+    /// that the edits so far can go.
+    Open { edited: bool, given_up: bool }
+}
+
+@derive(Eq, Hash)
+enum GuardAct { Edit, Undo, Save, Ask(Pending), Answer(Answer), PanelChose { wrote: bool }, PanelCancelled }
+
+/// The app's file actions with the real guard, cut down to what can lose a song. `broken` plants
+/// one fault, to show that the search finds it.
+@derive(Copy)
+struct GuardModel { broken: GuardFault = .None }
+
+@derive(Copy, Eq)
+enum GuardFault {
+    None
+    /// The guard is told a dirty song is clean.
+    HidesEdits
+    /// A failed save goes on as if it had worked.
+    TrustsFailedSave
+    /// The song a file panel was opened for is not looked at again.
+    ForgetsPanel
+}
+
+/// Does what the guard lets through. `given_up`: the user answered that the edits can go.
+fn GuardWorld.leave(mut w: GuardWorld, action: Pending, given_up: bool) {
+    if action is .Browse {
+        w.panel = .Open { edited: false, given_up }
+        return
+    }
+    if w.dirty && !given_up { w.lost = true }
+    w.dirty = false
+    if action is .CloseWindow | .Quit { w.gone = true } else { w.has_file = action is .OpenFile(_) }
+}
+
+fn GuardWorld.finish_save(mut w: GuardWorld, m: GuardModel, wrote: bool) {
+    if wrote {
+        w.dirty = false
+        w.has_file = true
+    }
+    if w.guard.saved(wrote || m.broken == .TrustsFailedSave) is .Some(action) { w.leave(action, false) }
+}
+
+fn GuardWorld.request(mut w: GuardWorld, m: GuardModel, action: Pending) {
+    let dirty = w.dirty && m.broken != .HidesEdits
+    if w.guard.request(action.clone(), dirty) is .Run(allowed) { w.leave(allowed, false) }
+}
+
+impl verify.Model<GuardWorld, GuardAct> for GuardModel {
+    fn init(_m: Self, mut out: Vec<GuardWorld>) { for has_file in [false, true] { out.push(GuardWorld { has_file }) } }
+    fn actions(_m: Self, w: GuardWorld, mut out: Vec<GuardAct>) {
+        if w.gone { return }
+        // An agent edits also behind a question or a panel.
+        out.push(.Edit)
+        if w.panel != .Closed {
+            for wrote in [true, false] { out.push(.PanelChose { wrote }) }
+            out.push(.PanelCancelled)
+            return
+        }
+        for action in [Pending.NewSong, .Browse, .OpenFile("a"), .OpenFile("b"), .CloseWindow, .Quit] { out.push(.Ask(action.clone())) }
+        for answer in [Answer.Save, .Discard, .Cancel] { out.push(.Answer(answer)) }
+        out.push(.Save)
+        out.push(.Undo)
+    }
+    fn step(m: Self, before: GuardWorld, act: GuardAct) -> Option<GuardWorld> {
+        let w = before.clone()
+        match act {
+            .Edit => {
+                w.dirty = true
+                if w.panel is .Open { given_up, .. } { w.panel = .Open { edited: true, given_up } }
+            }
+            // Undoing an edit is a change as well.
+            .Undo => w.dirty = true
+            .Ask(action) => w.request(m, action)
+            .Save => if w.guard.is_asking() {
+                let _ = w.guard.answer(.Save)
+                w.write(m)
+            } else { w.write(m) }
+            .Answer(answer) => {
+                let step = w.guard.answer(answer)
+                if step is .Save { w.write(m) }
+                if step is .Run(action) { w.leave(action, true) }
+            }
+            .PanelChose { wrote } => {
+                let panel = w.panel
+                w.panel = .Closed
+                if panel == .Save { w.finish_save(m, wrote) }
+                if panel is .Open { edited, given_up } {
+                    // Those edits are asked about too.
+                    if edited && m.broken != .ForgetsPanel { w.request(m, .OpenFile("a")) } else { w.leave(.OpenFile("a"), given_up) }
+                }
+            }
+            .PanelCancelled => {
+                let panel = w.panel
+                w.panel = .Closed
+                if panel == .Save { w.finish_save(m, false) }
+            }
+        }
+        .Some(w)
+    }
+    fn check(_m: Self, w: GuardWorld, mut broken: Vec<verify.FailureId>) {
+        if w.lost { broken.push(verify.FailureId.invariant("song", .Custom("lost"))) }
+        if w.gone && w.dirty { broken.push(verify.FailureId.invariant("song", .Custom("closed with edits"))) }
+        if w.guard is .Leaving { if !w.gone { broken.push(verify.FailureId.invariant("guard", .Custom("open for a window that stays"))) } }
+        if w.guard is .Saving(_) { if w.panel != .Save { broken.push(verify.FailureId.invariant("guard", .Custom("waits for no save"))) } }
+    }
+}
+
+/// Saves to the song's file, or asks for one.
+fn GuardWorld.write(mut w: GuardWorld, m: GuardModel) { if w.has_file { w.finish_save(m, true) } else { w.panel = .Save } }
+
+impl verify.Named<GuardAct> for GuardModel {
+    fn action_name(_m: Self, a: GuardAct) -> str {
+        match a {
+            .Edit => "edit"
+            .Undo => "undo"
+            .Save => "save"
+            .Ask(action) => match action { .NewSong => "new song", .Browse => "open", .OpenFile(path) => "open ${path}", .CloseWindow => "close window", .Quit => "quit" }
+            .Answer(answer) => match answer { .Save => "answer save", .Discard => "answer discard", .Cancel => "answer cancel" }
+            .PanelChose { wrote } => if wrote { "choose a file" } else { "choose a file that fails" }
+            .PanelCancelled => "cancel the panel"
+        }
+    }
+}
+
+fn explored_guard(broken: GuardFault) -> verify.Proof<GuardAct> {
+    verify.spec<GuardModel, GuardWorld, GuardAct>(GuardModel { broken }).try_explore(.{ name: "unsaved_guard", deadlock: false }).verdict
+}
+
+test "no order of edits, saves, questions and answers loses a song without an answer" {
+    explored_guard(.None).assert_proved()
+}
+
+test "the search finds a guard that would lose a song" {
+    for fault in [GuardFault.HidesEdits, .TrustsFailedSave, .ForgetsPanel] { assert explored_guard(fault) is .Violated { .. } }
+}

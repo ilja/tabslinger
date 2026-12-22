@@ -1,0 +1,87 @@
+/// The lens on screen: how it opens, what its closing leaves in the song, and how it follows a
+/// song that changes under it.
+namespace core
+
+pub struct OpenLens {
+    priv kind: LensKind
+    priv draft: LensDraft
+    /// The document and revision its targets were read from.
+    priv document: DocumentId
+    priv revision: u64
+}
+
+/// Why a lens does not open.
+@derive(Copy, Eq)
+pub enum LensRefusal { Blocked(TechniqueBlock), NothingToEdit }
+
+impl std.Show for LensRefusal {
+    fn show(r: Self, mut s: str) { match r { .Blocked(reason) => std.Show.show(reason, mut s), .NothingToEdit => s.push("Nothing to edit here") } }
+}
+
+/// What the closing of a lens puts into the song, as one step; nothing without commands.
+@derive(Eq)
+pub struct LensEdit { label: str, commands: Vec<Command> = [] }
+
+/// What a change of the song did to an open lens.
+@derive(Copy, Eq)
+pub enum LensFollowed {
+    /// It shows the same.
+    Same
+    /// Nobody had touched it: it starts again from the song.
+    Reopened
+    /// Another document took the place of its own: close it.
+    OtherDocument
+    /// What it was editing is gone: close it and say so.
+    Lost
+}
+
+/// Open the lens of `kind` on the cursor note or the selection.
+pub fn OpenLens.open(mut open: OpenDocument, kind: LensKind) -> OpenLens fails { LensRefusal } {
+    let targets = open.session.targets()
+    if technique_status(.Lens(kind), targets).blocked is .Some(reason) { fail .Blocked(reason) }
+    let draft = LensDraft.open(kind, targets.to_owned())
+    if draft is .None { fail .NothingToEdit }
+    OpenLens { kind, draft, document: open.id, revision: open.session.document.revision() }
+}
+
+pub fn OpenLens.kind(l: OpenLens) -> LensKind { l.kind }
+
+pub fn OpenLens.draft(l: OpenLens) -> view LensDraft { l.draft }
+
+/// The draft, for a control that changes it.
+pub fn OpenLens.set_draft(mut l: OpenLens, move draft: LensDraft) { l.draft = move draft }
+
+pub fn OpenLens.press(mut l: OpenLens, key: LensKey) -> bool { l.draft.press(key) }
+
+/// Enter: put the draft in the song.
+pub fn OpenLens.applied(l: OpenLens) -> LensEdit { LensEdit { label: l.draft.label(), commands: l.draft.commands() } }
+
+/// The user went elsewhere: an untouched new draft is dropped.
+pub fn OpenLens.left(l: OpenLens) -> LensEdit {
+    LensEdit { label: l.draft.label(), commands: if l.draft.untouched_new() { [] } else { l.draft.commands_on_leaving() } }
+}
+
+/// Take the lens's technique off the song.
+pub fn OpenLens.removed(l: OpenLens) -> LensEdit { LensEdit { label: "Remove ${std.text.ascii_lower_str(l.draft.label())}", commands: l.draft.removal() } }
+
+/// Keep the lens true to a song that changed under it: follow its note, or start an untouched
+/// draft again from the song.
+pub fn OpenLens.follow(mut l: OpenLens, open: OpenDocument) -> LensFollowed {
+    if l.document != open.id { return .OtherDocument }
+    let document = open.session.document()
+    if l.revision == document.revision() { return .Same }
+    let .Some(targets) = l.draft.reread(document) else { return .Lost }
+    l.revision = document.revision()
+    if l.draft.edited() {
+        l.draft.retarget(targets.clone())
+        return .Same
+    }
+    l.draft = LensDraft.open(l.kind, targets.clone())
+    if l.draft is .None { .Lost } else { .Reopened }
+}
+
+/// Puts what a lens left into the song.
+pub fn EditorSession.apply_lens(mut s: EditorSession, edit: LensEdit) -> Outcome fails { StepError } {
+    if edit.commands.is_empty() { return Outcome { revision: s.document.revision() } }
+    s.edit_document({ mut document => document.apply_all(.User, edit.label, edit.commands)? })?
+}

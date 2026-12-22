@@ -1,0 +1,80 @@
+/// How long keys and lenses take in a song of 1000 bars. Run with `blood bench`.
+namespace core
+
+fn long_session() -> EditorSession {
+    let s = EditorSession.new(Document.new(long_sample_song(1000)))
+    s.set_cursor(Cursor { bar: 500 })
+    s
+}
+
+/// Presses a key that the song takes.
+fn bench_press(mut s: EditorSession, key: EditorKey) { assert (try s.press(key)).is_ok() }
+
+/// A fret goes on string 1 of a beat in the middle, as one step of the history.
+pub fn bench_key_writes_note(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    let digit: u8 = 3
+    while b.step() {
+        digit = if digit == 9 { 3u8 } else { digit + 1 }
+        bench_press(mut s, .Digit(digit))
+    }
+    s.document().revision()
+}
+
+/// Right and left in the middle of the song.
+pub fn bench_key_moves_cursor(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    while b.step() {
+        bench_press(mut s, .Right)
+        bench_press(mut s, .Left)
+    }
+    s.cursor().bar
+}
+
+/// Cmd+A and Escape.
+pub fn bench_key_selects_all(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    while b.step() {
+        bench_press(mut s, .SelectAll)
+        bench_press(mut s, .ClearSelection)
+    }
+    s.cursor().bar
+}
+
+/// Palm mute on every note of the song, and off again.
+pub fn bench_key_marks_all(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    bench_press(mut s, .SelectAll)
+    while b.step() { bench_press(mut s, .Toggle(.PalmMute)) }
+    s.document().revision()
+}
+
+/// What a redraw reads for the technique keys: once for a cursor move, once for the whole song.
+pub fn bench_targets_of_note(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    let read: u64 = 0
+    while b.step() { read += LensTargets.of(s).beats.len() }
+    read
+}
+
+pub fn bench_targets_of_all(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    bench_press(mut s, .SelectAll)
+    let read: u64 = 0
+    while b.step() { read += LensTargets.of(s).beats.len() }
+    read
+}
+
+/// A key in an open bend lens, and the bars that the score then shows.
+pub fn bench_lens_key_and_draft(mut b: std.perf.Bencher) -> u64 {
+    let s = long_session()
+    let draft = LensDraft.open(.Whammy, LensTargets.of(s))
+    let shown: u64 = 0
+    while b.step() {
+        let _ = draft.press(.ShiftRight)
+        let _ = draft.press(.ShiftLeft)
+        let bars = s.draft_bars(draft.commands())
+        shown += bars.changed().len() + s.with_draft(mut bars, { song => song.tracks[0].bars[500].voices[0].beats.len() })
+    }
+    shown
+}

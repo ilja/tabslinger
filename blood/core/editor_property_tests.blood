@@ -1,0 +1,81 @@
+/// Properties of the editing session: the selection stays on existing beats, whatever is pressed,
+/// pointed at or edited by an agent, and what the keys made saves, loads and is taken back.
+namespace core
+
+const SELECTION_KEYS: [EditorKey; 17] = [
+    .Left, .Right, .Up, .Down, .Halve, .Double, .Dot, .Tie, .Rest, .Delete, .Pad, .Undo, .Redo, .ExtendLeft, .ExtendRight, .SelectAll, .ClearSelection
+]
+
+const BAR_KEYS: [EditorKey; 9] = [
+    .InsertBarBefore, .InsertBarAfter, .DeleteBar, .ClearBar, .InsertTime, .DeleteTime, .PreviousTrack, .NextTrack, .ExtendString
+]
+
+/// Keys that mean something to one lens or another, as `lens_key_of` reads them.
+const LENS_KEY_LETTERS: str = "<>^_()TBD1234567890xhoftu:"
+
+fn draw_key(mut t: std.Tape) -> EditorKey {
+    match t.pick(8) {
+        0 => .Digit(t.pick(11).to_u8())
+        1 => .NoteLength(t.pick(10).to_u8())
+        2 | 3 => SELECTION_KEYS[t.pick(17)]
+        4 => .Toggle(TOGGLE_WORDS[t.pick(18)].1)
+        5 => BAR_KEYS[t.pick(9)]
+        6 => .Lens(ALL_LENS_KINDS[t.pick(20)])
+        _ => if t.bool() { .Voice(t.pick(6).to_u8()) } else { .StringChord(t.uint_span(1, 6).to_u8()) }
+    }
+}
+
+/// A key, a pointer or an agent's command. Refused ones are part of the sequence.
+fn draw_session_step(mut t: std.Tape, mut s: EditorSession) {
+    match t.pick(11) {
+        6 => s.set_cursor(s.cursor_in(t.pick(4), t.pick(11), t.pick(10), .Some(t.uint_span(1, 6).to_u8())))
+        7 => s.select_range(s.cursor_at(t.pick(10), t.pick(10), .None), s.cursor_at(t.pick(10), t.pick(10), .None))
+        8 => s.extend_to(s.cursor_at(t.pick(10), t.pick(10), .None))
+        9 => {
+            let command = if t.bool() { draw_command(mut t) } else if t.bool() {
+                Command.DeleteBars(DeleteBars { bar: draw_u32(mut t, 1, 10), count: draw_u32(mut t, 1, 8) })
+            } else { Command.InsertBars(InsertBars { bar: draw_u32(mut t, 1, 10), count: draw_u32(mut t, 1, 2) }) }
+            let _ = try s.edit_document({ mut document => document.apply(.Agent, "agent", command)? })
+        }
+        10 => {
+            let draft = LensDraft.open(ALL_LENS_KINDS[t.pick(20)], s.targets().to_owned())
+            for _ in 0..t.pick(4) { let _ = draft.press(lens_key_of(LENS_KEY_LETTERS.byte(t.pick(25)).to_u32())) }
+            let _ = s.draft_bars(draft.commands())
+            let _ = try s.apply_lens(LensEdit { label: draft.label(), commands: if t.bool() { draft.commands() } else { draft.removal() } })
+        }
+        _ => {
+            let key = draw_key(mut t)
+            let _ = try s.press(key)
+        }
+    }
+}
+
+/// The cursor stands on a place of its voice, and a selection on beats, with the cursor on its
+/// focus.
+fn stands_on_beats(s: EditorSession) -> bool {
+    let song = s.document().song()
+    let cursor = s.cursor()
+    if cursor.string < 1 || cursor.string > STRING_COUNT || !song.cursor_places(cursor).on_place { return false }
+    let .Some(selection) = s.selection() else { return true }
+    for end in [selection.anchor, selection.focus] {
+        if song.beat_under(Cursor { bar: end.bar, pos: end.pos, ..cursor }).is_none() { return false }
+    }
+    selection.focus == cursor.beat_ref() && !s.selected_beats().is_empty()
+}
+
+test "cursor and selection stand on beats, and all of it is taken back" {
+    verify.property(seed: 11, trials: 60) { mut t =>
+        let s = sample_session()
+        s.set_string_keys(t.bool())
+        let sound = true
+        for _ in 0..t.uint_span(1, 50) {
+            draw_session_step(mut t, mut s)
+            if !stands_on_beats(s) { sound = false }
+        }
+        // It saves and loads, and undo leads back to the start.
+        let song = s.document().song().to_owned()
+        if !((try decode_song(encode_song(song))).ok() == .Some(song)) { sound = false }
+        while key_refusal(mut s, .Undo).is_empty() { if !stands_on_beats(s) { sound = false } }
+        sound && s.document().song() == sample_song()
+    }
+}

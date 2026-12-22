@@ -1,0 +1,127 @@
+/// The draft of the harmonic lens: the kind of harmonic, and the fret an artificial or tapped one
+/// is touched at.
+namespace core
+
+const HIGHEST_TOUCH: u8 = 24
+const OCTAVE_FRETS: u8 = 12
+
+@derive(Copy, Eq)
+pub enum HarmonicKind { Natural, Artificial, Pinch, Tapped, Semi, Feedback }
+
+/// In the order of the number keys.
+pub const HARMONIC_KINDS: [HarmonicKind; 6] = [.Natural, .Artificial, .Pinch, .Tapped, .Semi, .Feedback]
+
+/// The score's label and the full name.
+pub fn HarmonicKind.names(k: HarmonicKind) -> (str, str) {
+    match k {
+        .Natural => ("N.H.", "Natural")
+        .Artificial => ("A.H.", "Artificial")
+        .Pinch => ("P.H.", "Pinch")
+        .Tapped => ("T.H.", "Tapped")
+        .Semi => ("S.H.", "Semi")
+        .Feedback => ("Fdbk.", "Feedback")
+    }
+}
+
+pub fn HarmonicKind.has_fret(k: HarmonicKind) -> bool { k is .Artificial | .Tapped }
+
+/// The place of the kind in `HARMONIC_KINDS`.
+fn HarmonicKind.index(k: HarmonicKind) -> u64 {
+    match k { .Natural => 0, .Artificial => 1, .Pinch => 2, .Tapped => 3, .Semi => 4, .Feedback => 5 }
+}
+
+pub fn Harmonic.kind(h: Harmonic) -> HarmonicKind {
+    match h { .Natural => .Natural, .Artificial(_) => .Artificial, .Pinch => .Pinch, .Tapped(_) => .Tapped, .Semi => .Semi, .Feedback => .Feedback }
+}
+
+@derive(Eq)
+pub struct HarmonicDraft {
+    priv targets: LensTargets
+    /// The song's shown note has a harmonic.
+    priv written: bool
+    priv kind: HarmonicKind = .Natural
+    /// The user picked or stepped a value.
+    priv picked: bool = false
+    /// Semitones above the fret, for an artificial harmonic.
+    priv touch: Touch = Touch {}
+    /// The fret a tapped harmonic is tapped at.
+    priv tapped: FretNumber
+    /// The fret of the shown note.
+    priv fret: u8
+}
+
+/// None when no target is pitched.
+pub fn HarmonicDraft.open(move targets: LensTargets) -> Option<HarmonicDraft> {
+    if targets.notes.find_index({ note => note.pitched() }).is_none() { return .None }
+    let .Some(shown) = targets.note() else { return .None }
+    let fret = if shown.note.fret is .Number(number) { number } else { 0u8 }
+    let .Some(tapped) = FretNumber.new(std.num.min(fret + OCTAVE_FRETS, HIGHEST_TOUCH)) else { return .None }
+    let draft = HarmonicDraft { targets, written: shown.note.marks.harmonic.is_some(), tapped, fret }
+    if shown.note.marks.harmonic is .Some(harmonic) {
+        draft.kind = harmonic.kind()
+        if harmonic is .Artificial(touch) { draft.touch = touch }
+        if harmonic is .Tapped(at) { draft.tapped = at }
+    }
+    .Some(draft)
+}
+
+pub fn HarmonicDraft.targets(d: HarmonicDraft) -> view LensTargets { d.targets }
+
+pub fn HarmonicDraft.kind(d: HarmonicDraft) -> HarmonicKind { d.kind }
+
+pub fn HarmonicDraft.pick(mut d: HarmonicDraft, kind: HarmonicKind) {
+    d.kind = kind
+    d.picked = true
+}
+
+/// The fret that is touched or tapped, for the kinds that have one.
+pub fn HarmonicDraft.touch_fret(d: HarmonicDraft, kind: HarmonicKind) -> Option<u8> {
+    match kind { .Artificial => .Some(d.fret + d.touch.value()), .Tapped => .Some(d.tapped.value()), _ => .None }
+}
+
+/// The stepper beside an artificial or tapped harmonic.
+pub fn HarmonicDraft.step(mut d: HarmonicDraft, up: bool) {
+    if d.kind.has_fret() { d.picked = true }
+    if d.kind == .Artificial { d.touch = Touch.new(if up { d.touch.value() + 1 } else { d.touch.value() - 1 }) ?? d.touch }
+    if d.kind == .Tapped { d.tapped = FretNumber.new(if up { d.tapped.value() + 1 } else { std.num.max(d.tapped.value(), 1) - 1 }) ?? d.tapped }
+}
+
+fn HarmonicDraft.harmonic(d: HarmonicDraft) -> Harmonic {
+    match d.kind {
+        .Natural => .Natural
+        .Artificial => .Artificial(d.touch)
+        .Pinch => .Pinch
+        .Tapped => .Tapped(d.tapped)
+        .Semi => .Semi
+        .Feedback => .Feedback
+    }
+}
+
+fn HarmonicDraft.press(mut d: HarmonicDraft, key: LensKey) -> bool {
+    match key {
+        .Up | .BackTab => d.pick(HARMONIC_KINDS[(d.kind.index() + 5) % 6])
+        .Down | .Tab => d.pick(HARMONIC_KINDS[(d.kind.index() + 1) % 6])
+        .Left => d.step(false)
+        .Right => d.step(true)
+        .Char(typed) => {
+            let digit = typed_digit(typed) ?? 0
+            if digit < 1 || digit > 6 { return false }
+            d.pick(HARMONIC_KINDS[digit.to_u64() - 1])
+        }
+        _ => return false
+    }
+    true
+}
+
+fn HarmonicDraft.commands(d: HarmonicDraft) -> Vec<Command> {
+    if !d.picked && d.written { return [] }
+    let harmonic = d.harmonic()
+    let commands: Vec<Command> = []
+    for target in d.targets.notes {
+        if !target.pitched() || target.note.marks.harmonic == .Some(harmonic) { continue }
+        commands.push(.SetTechnique(SetTechnique { at: target.at, string: .Some(target.note.string), technique: .Harmonic(harmonic) }))
+    }
+    commands
+}
+
+fn HarmonicDraft.removal(d: HarmonicDraft) -> Vec<Command> { clear_from_notes(d.targets.notes, .Harmonic, { marks => marks.harmonic.is_some() }) }

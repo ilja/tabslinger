@@ -1,0 +1,59 @@
+/// The draft of the chord name and text lenses: the words above one beat.
+namespace core
+
+@derive(Copy, Eq, Hash)
+pub enum TextKind { ChordName, Text }
+
+@derive(Eq)
+pub struct TextDraft {
+    priv targets: LensTargets
+    priv kind: TextKind
+    priv initial: Option<MarkText>
+    priv text: str
+}
+
+fn TextKind.of(k: TextKind, marks: BeatMarks) -> Option<MarkText> { match k { .ChordName => marks.chord_name.clone(), .Text => marks.text.clone() } }
+
+/// None without a beat.
+pub fn TextDraft.open(move targets: LensTargets, kind: TextKind) -> Option<TextDraft> {
+    let .Some(shown) = targets.beat() else { return .None }
+    let initial = kind.of(shown.beat.marks)
+    let text = if initial is .Some(written) { written.as_str().to_owned() } else { "" }
+    .Some(TextDraft { targets, kind, initial, text })
+}
+
+pub fn TextDraft.targets(d: TextDraft) -> view LensTargets { d.targets }
+
+pub fn TextDraft.kind(d: TextDraft) -> TextKind { d.kind }
+
+/// What was typed, as it was typed.
+pub fn TextDraft.text(d: TextDraft) -> view str { d.text }
+
+pub fn TextDraft.set_text(mut d: TextDraft, text: str) { d.text = text.clone() }
+
+/// The text the song gets: trimmed and cut to the length a beat holds.
+pub fn TextDraft.value(d: TextDraft) -> Option<MarkText> {
+    let kept: view str = trimmed(d.text)
+    let count: u64 = 0
+    for (at, _) in kept.char_indices() {
+        if count == MAX_MARK_CHARS { return MarkText.new(kept[0..at]) }
+        count += 1
+    }
+    MarkText.new(kept)
+}
+
+fn TextDraft.commands(d: TextDraft) -> Vec<Command> {
+    if !d.edited() { return [] }
+    let .Some(text) = d.value() else { return d.removal() }
+    let .Some(shown) = d.targets.beat() else { return [] }
+    let mark: Mark = match d.kind { .ChordName => .ChordName(text.clone()), .Text => .Text(text.clone()) }
+    [.SetMark(SetMark { at: shown.at, mark })]
+}
+
+fn TextDraft.removal(d: TextDraft) -> Vec<Command> {
+    let .Some(shown) = d.targets.beat() else { return [] }
+    if d.kind.of(shown.beat.marks).is_none() { return [] }
+    [.ClearMark(ClearMark { at: shown.at, kind: match d.kind { .ChordName => .ChordName, .Text => .Text } })]
+}
+
+fn TextDraft.edited(d: TextDraft) -> bool { d.value() != d.initial }

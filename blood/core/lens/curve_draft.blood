@@ -1,0 +1,144 @@
+/// A pitch curve while it is being edited: points are moved, added and removed, and the curve
+/// rules hold after every step.
+namespace core
+
+/// Which way a stretch between two points goes.
+@derive(Copy, Eq)
+pub enum SegmentKind { Rise, Hold, Fall }
+
+/// The stretch from point `first` to the next point, when it lasts some time.
+@derive(Copy, Eq)
+pub struct CurveSegment { first: u64, from: CurvePoint, to: CurvePoint, kind: SegmentKind }
+
+/// The points of one curve, and the point the keys act on.
+@derive(Copy, Eq)
+pub struct CurveDraft {
+    priv curve: CurvePoints
+    /// Lowest and highest pitch in quarter tones.
+    priv lowest: i8
+    priv highest: i8
+    priv selected: u64
+}
+
+pub fn CurveDraft.of_bend(bend: BendCurve) -> CurveDraft { CurveDraft { curve: bend.curve, lowest: 0, highest: 12, selected: peak_of(bend.points()) } }
+
+pub fn CurveDraft.of_whammy(whammy: WhammyCurve) -> CurveDraft {
+    CurveDraft { curve: whammy.curve, lowest: -24, highest: 12, selected: peak_of(whammy.points()) }
+}
+
+/// The draft of a bend as a command takes it.
+pub fn BendCurve.drafted(d: CurveDraft) -> BendCurve { BendCurve { curve: d.curve } }
+
+/// The draft of a whammy bar move as a command takes it.
+pub fn WhammyCurve.drafted(d: CurveDraft) -> WhammyCurve { WhammyCurve { curve: d.curve } }
+
+pub fn CurveDraft.points(d: CurveDraft) -> [CurvePoint] { d.curve.points[0..d.curve.len.to_u64()] }
+
+pub fn CurveDraft.range(d: CurveDraft) -> (i8, i8) { (d.lowest, d.highest) }
+
+pub fn CurveDraft.selected(d: CurveDraft) -> u64 { d.selected }
+
+fn CurveDraft.last(d: CurveDraft) -> u64 { d.curve.len.to_u64() - 1 }
+
+pub fn CurveDraft.select(mut d: CurveDraft, index: u64) { d.selected = std.num.min(index, d.last()) }
+
+/// Tab: the next point, or with `back` the one before, going around.
+pub fn CurveDraft.select_next(mut d: CurveDraft, back: bool) { d.selected = (d.selected + (if back { d.last() } else { 1u64 })) % (d.last() + 1) }
+
+/// Put point `index` as near to `time` and `pitch` as its neighbours and the range let it.
+pub fn CurveDraft.move_point(mut d: CurveDraft, index: u64, time: i64, pitch: i64) {
+    if index > d.last() { return }
+    let (early, late) = d.times_open_to(index, index)
+    d.curve.points[index] = curve_point(std.num.clamp(time, early, late).to_u8(), std.num.clamp(pitch, d.lowest.to_i64(), d.highest.to_i64()).to_i8())
+    d.selected = index
+}
+
+/// The arrow keys: move the selected point by steps.
+pub fn CurveDraft.nudge(mut d: CurveDraft, time: i64, pitch: i64) {
+    let point = d.curve.points[d.selected]
+    d.move_point(d.selected, point.time.to_i64() + time, point.quarter_tones.to_i64() + pitch)
+}
+
+/// Put a new point on the curve and select it; false when there is no room for it.
+pub fn CurveDraft.add_point(mut d: CurveDraft, time: u8, pitch: i8) -> bool {
+    let index: u64 = 0
+    while index < d.last() && d.curve.points[index].time <= time { index += 1 }
+    let points = d.points().to_vec()
+    points.insert(index, curve_point(time, std.num.clamp(pitch, d.lowest, d.highest))) ?? ()
+    d.accept(points, index)
+}
+
+/// Remove the selected point; false when the curve needs it.
+pub fn CurveDraft.delete_selected(mut d: CurveDraft) -> bool {
+    let points = d.points().to_vec()
+    let _ = points.try_remove(d.selected)
+    d.accept(points, std.num.min(d.selected, points.len().saturating_sub(1)))
+}
+
+/// The stretches that last some time, in order.
+pub fn CurveDraft.segments(d: CurveDraft) -> Vec<CurveSegment> {
+    let segments: Vec<CurveSegment> = []
+    for first in 0..d.last() {
+        let (from, to) = (d.curve.points[first], d.curve.points[first + 1])
+        if from.time >= to.time { continue }
+        let kind: SegmentKind = if from.quarter_tones < to.quarter_tones { .Rise } else if from.quarter_tones == to.quarter_tones { .Hold } else { .Fall }
+        segments.push(CurveSegment { first, from, to, kind })
+    }
+    segments
+}
+
+/// The stretch the keys move: the one that starts at the selected point, else the one that ends
+/// there.
+pub fn CurveDraft.selected_segment(d: CurveDraft) -> u64 { std.num.min(d.selected, d.last() - 1) }
+
+/// Move the stretch from point `first` in time, as far as its neighbours let it. The curve's own
+/// two ends stay where they are.
+pub fn CurveDraft.move_segment(mut d: CurveDraft, first: u64, time: i64) {
+    let from = std.num.max(first, 1)
+    let to = std.num.min(first + 1, d.last() - 1)
+    if from > to { return }
+    let (early, late) = d.times_open_to(from, to)
+    let lowest = early - d.curve.points[from].time.to_i64()
+    let highest = late - d.curve.points[to].time.to_i64()
+    let step = std.num.clamp(time, std.num.min(lowest, 0), std.num.max(highest, 0))
+    let points = d.points().to_vec()
+    for i in from..=to { points[i].time = (points[i].time.to_i64() + step).to_u8() }
+    // Both points of a jump moving onto a third one is no curve: they stay.
+    let _ = d.accept(points, d.selected)
+}
+
+/// The earliest time for point `from` and the latest for point `to`, when the points from `from`
+/// to `to` move together. The two ends of the curve do not move.
+fn CurveDraft.times_open_to(d: CurveDraft, from: u64, to: u64) -> (i64, i64) {
+    if from == 0 { return (0, 0) }
+    if to == d.last() { return (CURVE_END.to_i64(), CURVE_END.to_i64()) }
+    let points = d.curve.points
+    let (early, late) = (points[from - 1].time.to_i64(), points[to + 1].time.to_i64())
+    // Two points at one time make a jump; a third never joins them.
+    if from > 1 && points[from - 2].time == points[from - 1].time { early += 1 }
+    if to + 2 <= d.last() && points[to + 2].time == points[to + 1].time { late -= 1 }
+    (early, late)
+}
+
+/// Take `points` when they are a curve; they are within this draft's range.
+fn CurveDraft.accept(mut d: CurveDraft, points: [CurvePoint], selected: u64) -> bool {
+    let .Some(curve) = (try CurvePoints.new(points, std.i8.MIN, std.i8.MAX)).ok() else { return false }
+    d.curve = curve
+    d.selected = selected
+    true
+}
+
+/// The last point of the highest or deepest pitch, where editing usually starts.
+fn peak_of(points: [CurvePoint]) -> u64 {
+    let peak: u64 = 0
+    let far: i64 = 0
+    for i in 0..points.len {
+        let height = points[i].quarter_tones.to_i64()
+        if height < 0 { height = -height }
+        if height >= far {
+            far = height
+            peak = i
+        }
+    }
+    peak
+}

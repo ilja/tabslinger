@@ -1,0 +1,25 @@
+/// Ids, names and the dirty state of the open document.
+namespace core
+
+test "the name is the title, else the file, else Untitled" {
+    let open = OpenDocument.new(new_document_song())
+    assert open.name() == "Untitled"
+    let _ = open.mark_saved("/tmp/riff.tabslinger")
+    assert open.name() == "riff"
+    for (path, name) in [("/a/b.c.tabslinger", "b.c"), ("/a/.tabslinger", ".tabslinger"), ("/a/plain", "plain"), ("/", "Untitled")] {
+        let _ = open.mark_saved(path.clone())
+        assert open.name() == name
+    }
+    let _ = open.replace(sample_song(), .None)
+    assert open.name() == "Night Signal"
+}
+
+test "ids, dirty state and saves" {
+    let open = OpenDocument.new(new_document_song())
+    assert "${open.id()}" == "d1" && open.is_named("d1") && !open.is_named("d2") && !open.is_dirty() && open.path().is_none()
+    open.edit_session({ mut session => press_all(mut session, [.Digit(3)]) })
+    assert open.is_dirty() && open.mark_saved("/tmp/a.tabslinger") == 1 && !open.is_dirty()
+    assert (open.path() ?? "") == "/tmp/a.tabslinger" && open.id().number() == 1
+    let id = open.replace(new_document_song(), .None)
+    assert "${id}" == "d2" && open.id() == id && open.document().revision() == 0 && !open.is_dirty() && open.path().is_none() && !open.is_named("d1")
+}

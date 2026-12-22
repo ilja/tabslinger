@@ -1,0 +1,74 @@
+/// The draft of the arpeggio lens: which way the chord rolls and how fast.
+namespace core
+
+/// The speeds, slowest first, as the lens numbers them.
+const ARPEGGIO_SPEEDS: [ArpeggioSpeed; 3] = [.Sixteenth, .ThirtySecond, .SixtyFourth]
+
+@derive(Eq)
+pub struct ArpeggioDraft {
+    priv targets: LensTargets
+    priv arpeggio: Arpeggio
+    /// The user picked a direction or a speed.
+    priv picked: bool = false
+}
+
+/// None when no beat plays.
+pub fn ArpeggioDraft.open(move targets: LensTargets) -> Option<ArpeggioDraft> {
+    if !targets.has_playing_beat() { return .None }
+    let arpeggio = Arpeggio { direction: .Down }
+    if targets.beat() is .Some(target) { arpeggio = target.beat.marks.arpeggio ?? arpeggio }
+    .Some(ArpeggioDraft { targets, arpeggio })
+}
+
+pub fn ArpeggioDraft.targets(d: ArpeggioDraft) -> view LensTargets { d.targets }
+
+pub fn ArpeggioDraft.direction(d: ArpeggioDraft) -> Strum { d.arpeggio.direction }
+
+pub fn ArpeggioDraft.speed(d: ArpeggioDraft) -> ArpeggioSpeed { d.arpeggio.speed }
+
+pub fn ArpeggioDraft.pick_direction(mut d: ArpeggioDraft, direction: Strum) {
+    d.arpeggio.direction = direction
+    d.picked = true
+}
+
+pub fn ArpeggioDraft.pick_speed(mut d: ArpeggioDraft, speed: ArpeggioSpeed) {
+    d.arpeggio.speed = speed
+    d.picked = true
+}
+
+fn ArpeggioDraft.step(mut d: ArpeggioDraft, by: u64) {
+    let at: u64 = match d.arpeggio.speed { .Sixteenth => 0, .ThirtySecond => 1, .SixtyFourth => 2 }
+    d.pick_speed(ARPEGGIO_SPEEDS[(at + by) % 3])
+}
+
+fn Strum.turned(s: Strum) -> Strum { match s { .Down => .Up, .Up => .Down } }
+
+fn ArpeggioDraft.press(mut d: ArpeggioDraft, key: LensKey) -> bool {
+    match key {
+        .Right | .Tab => d.step(1)
+        .Left | .BackTab => d.step(2)
+        .Up | .Down => d.pick_direction(d.arpeggio.direction.turned())
+        .Char('d') => d.pick_direction(.Down)
+        .Char('u') => d.pick_direction(.Up)
+        .Char('1') => d.pick_speed(.Sixteenth)
+        .Char('2') => d.pick_speed(.ThirtySecond)
+        .Char('3') => d.pick_speed(.SixtyFourth)
+        _ => return false
+    }
+    true
+}
+
+fn ArpeggioDraft.commands(d: ArpeggioDraft) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    let all_roll = true
+    for target in d.targets.beats {
+        if !target.plays() { continue }
+        if target.beat.marks.arpeggio.is_none() { all_roll = false }
+        if target.beat.marks.arpeggio == .Some(d.arpeggio) { continue }
+        commands.push(.SetTechnique(SetTechnique { at: target.at, technique: .Arpeggio { direction: d.arpeggio.direction, speed: d.arpeggio.speed } }))
+    }
+    // Unpicked, beats that all roll already keep what they have.
+    if !d.picked && all_roll { [] } else { commands }
+}
+
+fn ArpeggioDraft.removal(d: ArpeggioDraft) -> Vec<Command> { clear_from_beats(d.targets.beats, .Arpeggio, { marks => marks.arpeggio.is_some() }) }

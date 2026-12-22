@@ -1,0 +1,45 @@
+/// Typing `10F` writes fret 10 on string 4.
+namespace core
+
+/// Turn the A S D F G H keys into string keys, or back into their technique meaning.
+pub fn EditorSession.set_string_keys(mut s: EditorSession, on: bool) { s.string_keys = on }
+
+pub fn EditorSession.string_keys(s: EditorSession) -> bool { s.string_keys }
+
+/// Move the fret just typed when `key` names a string; None when `key` means itself.
+fn EditorSession.press_string_key(mut s: EditorSession, key: EditorKey) -> Option<KeyEffect> fails { EditError } {
+    if !s.string_keys { return .None }
+    let .Some((string, advance)) = string_of_key(key) else { return .None }
+    let .Some(run) = s.live_run() else { return .None }
+    s.digit = .None
+    // Take the digits back, so that nothing stays on the string they were typed on.
+    let steps: u64 = 0
+    for index in s.document.forgotten..s.document.applied { if s.document.steps[index].revision > run.start { steps += 1 } }
+    let target = Cursor { string, ..s.cursor }
+    let value = s.value
+    let outcome = s.document.replace_newest(steps, .User, "Write fret ${run.fret}", { song =>
+        DigitRun { cursor: target, written: if song.beat_under(target).is_some() { .None } else { .Some(value) }, ..run }.command()
+    }) catch { e => fail EditError.Command(e) }
+    s.selection = .None
+    s.normalize_cursor()
+    if advance { let _ = s.move_right()? }
+    .Some(.Edited(move outcome))
+}
+
+/// The key moves a just typed fret to a string while string keys are on.
+pub fn EditorKey.moves_string(k: EditorKey) -> bool { string_of_key(k).is_some() }
+
+/// The string a key stands for after a fret number, and whether the cursor then advances.
+fn string_of_key(key: EditorKey) -> Option<(u8, bool)> {
+    match key {
+        .Toggle(.Attack(.Tap)) => .Some((1, true))
+        .Lens(.Slide) => .Some((2, true))
+        .Lens(.Dynamic) => .Some((3, true))
+        .Lens(.LeftFinger) => .Some((4, true))
+        .Lens(.Grace) => .Some((5, true))
+        .Toggle(.HammerPull) => .Some((6, true))
+        .StringChord(string) => .Some((string, false))
+        .Lens(.RightFinger) => .Some((4, false))
+        _ => .None
+    }
+}

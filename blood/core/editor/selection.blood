@@ -1,0 +1,200 @@
+/// The selected range of beats: its ends, growing it, and keeping it on existing beats.
+namespace core
+
+/// Where a beat starts in the cursor's track and voice. Orders in reading order.
+@derive(Copy, Eq, Ord, Hash)
+pub struct BeatRef { bar: u64, pos: Fraction }
+
+pub fn Cursor.beat_ref(c: Cursor) -> BeatRef { BeatRef { bar: c.bar, pos: c.pos } }
+
+/// A contiguous reading-order range of beats, all strings. `focus` is the cursor's end.
+@derive(Copy, Eq, Hash)
+pub struct Selection { anchor: BeatRef, focus: BeatRef }
+
+/// First and last beat in reading order.
+pub fn Selection.range(s: Selection) -> (BeatRef, BeatRef) { if s.focus < s.anchor { (s.focus, s.anchor) } else { (s.anchor, s.focus) } }
+
+pub fn EditorSession.selection(s: EditorSession) -> Option<Selection> { s.selection }
+
+/// The cursor on beat `beat` of `bar` (the beat count is the append point), keeping the current
+/// string when `string` is None.
+pub fn EditorSession.cursor_at(s: EditorSession, bar: u64, beat: u64, string: Option<u8>) -> Cursor { s.cursor_in(s.cursor.voice, bar, beat, string) }
+
+/// `cursor_at` in voice `voice`, as for a click on a note of that voice.
+pub fn EditorSession.cursor_in(s: EditorSession, voice: u64, bar: u64, beat: u64, string: Option<u8>) -> Cursor {
+    let pos = ZERO
+    if s.document.song.find_voice(s.cursor.track, bar, voice) is .Some(found) {
+        for i in 0..std.num.min(beat, found.beats.len()) { pos = pos.add(found.beats[i].duration.length()) }
+    }
+    Cursor { voice, bar, pos, string: string ?? s.cursor.string, ..s.cursor }
+}
+
+/// Select the beats from `anchor` to `focus` and put the cursor on the focus end. An end that is
+/// on no beat takes the nearest one; a range without beats only moves the cursor.
+pub fn EditorSession.select_range(mut s: EditorSession, anchor: Cursor, focus: Cursor) {
+    s.set_cursor(focus)
+    s.select_beats(anchor.beat_ref(), focus.beat_ref())
+}
+
+/// Select from where the selection started, or else from the cursor, to `focus`.
+pub fn EditorSession.extend_to(mut s: EditorSession, focus: Cursor) {
+    let anchor = s.cursor
+    if s.selection is .Some(selection) { anchor = Cursor { bar: selection.anchor.bar, pos: selection.anchor.pos, ..s.cursor } }
+    s.select_range(anchor, focus)
+}
+
+/// The selected beats in reading order.
+pub fn EditorSession.selected_beats(s: EditorSession) -> Vec<Address> { [beat.address for beat in s.selected_places()] }
+
+/// A beat that a key works on, by address and as commands name it.
+@derive(Copy)
+struct KeyBeat { address: Address, at: BeatPosition }
+
+/// The selected beats in reading order.
+fn EditorSession.selected_places(s: EditorSession) -> Vec<KeyBeat> {
+    let places: Vec<KeyBeat> = []
+    let .Some(selection) = s.selection else { return places }
+    let (first, last) = selection.range()
+    for bar in first.bar..=last.bar {
+        let .Some(voice) = s.voice_in(bar) else { continue }
+        let cursor = Cursor { bar, pos: ZERO, ..s.cursor }
+        for beat in 0..voice.beats.len() {
+            if cursor.beat_ref() > last { break }
+            if cursor.beat_ref() >= first {
+                places.push(KeyBeat {
+                    address: Address { track: cursor.track, bar, voice: cursor.voice, beat, string: .None }, at: cursor.beat_position()
+                })
+            }
+            cursor.pos = cursor.pos.add(voice.beats[beat].duration.length())
+        }
+    }
+    places
+}
+
+/// True when the cursor's track and voice have a beat.
+pub fn EditorSession.has_beats(s: EditorSession) -> bool { s.first_beat().is_some() }
+
+fn EditorSession.first_beat(s: EditorSession) -> Option<BeatRef> {
+    for bar in 0..s.bar_count() { if s.voice_in(bar) is .Some(voice) { if !voice.beats.is_empty() { return .Some(BeatRef { bar, pos: ZERO }) } } }
+    .None
+}
+
+/// The nearest beat after `place`, or before it.
+fn EditorSession.beat_beside(s: EditorSession, place: BeatRef, forward: bool) -> Option<BeatRef> {
+    let bar = place.bar
+    loop {
+        if s.voice_in(bar) is .Some(voice) {
+            let found: Option<Fraction> = .None
+            let start = ZERO
+            for beat in voice.beats {
+                let at = BeatRef { bar, pos: start }
+                if forward && at > place { return .Some(at) }
+                if !forward && at < place { found = .Some(start) }
+                start = start.add(beat.duration.length())
+            }
+            if found is .Some(pos) { return .Some(BeatRef { bar, pos }) }
+        }
+        if if forward { bar + 1 >= s.bar_count() } else { bar == 0 } { return .None }
+        bar = if forward { bar + 1 } else { bar - 1 }
+    }
+}
+
+/// The last beat of bar `bar` that starts at or before `pos`.
+fn EditorSession.beat_up_to(s: EditorSession, place: BeatRef) -> Option<BeatRef> {
+    let .Some(voice) = s.voice_in(place.bar) else { return .None }
+    let found: Option<BeatRef> = .None
+    let start = ZERO
+    for beat in voice.beats {
+        if start > place.pos { break }
+        found = .Some(BeatRef { bar: place.bar, pos: start })
+        start = start.add(beat.duration.length())
+    }
+    found
+}
+
+fn EditorSession.extend_selection(mut s: EditorSession, forward: bool) -> KeyEffect {
+    let cursor = s.cursor.beat_ref()
+    let beside = s.beat_beside(cursor, forward)
+    if s.beat_index().is_some() {
+        let anchor = if s.selection is .Some(selection) { selection.anchor } else { cursor }
+        return s.apply_selection(anchor, beside ?? cursor)
+    }
+    // Off a beat (the append point): take the neighbour on that side.
+    let .Some(beat) = beside else { return .Nothing }
+    s.apply_selection(beat, beat)
+}
+
+fn EditorSession.select_all(mut s: EditorSession) -> KeyEffect {
+    let .Some(first) = s.first_beat() else { return .Nothing }
+    let .Some(last) = s.beat_beside(BeatRef { bar: s.bar_count(), pos: ZERO }, false) else { return .Nothing }
+    s.apply_selection(first, last)
+}
+
+fn EditorSession.clear_selection(mut s: EditorSession) -> KeyEffect {
+    if s.selection.is_none() { return .Nothing }
+    s.selection = .None
+    .Cursor
+}
+
+/// After an edit: move both ends to beats that exist, or drop the selection.
+fn EditorSession.normalize_selection(mut s: EditorSession) {
+    let .Some(selection) = s.selection else { return }
+    s.selection = .None
+    let .Some(anchor) = s.beat_up_to(selection.anchor) else { return }
+    let .Some(focus) = s.beat_up_to(selection.focus) else { return }
+    s.selection = .Some(Selection { anchor, focus })
+    s.cursor.bar = focus.bar
+    s.cursor.pos = focus.pos
+}
+
+/// The bars of the cursor's track up to the end of the selection, and how many the track has.
+struct SelectedBars { count: u64, bars: Vec<Bar> }
+
+/// None without a selection.
+fn EditorSession.selected_bars(s: EditorSession) -> Option<SelectedBars> {
+    let .Some(selection) = s.selection else { return .None }
+    if s.cursor.track >= s.document.song.tracks.len() { return .None }
+    let bars = s.document.song.tracks[s.cursor.track].bars.view_of()
+    let end = std.num.min(selection.range().1.bar + 1, bars.len)
+    .Some(SelectedBars { count: bars.len, bars: bars[0..end].to_vec() })
+}
+
+/// After an edit that may have added or taken bars: drops a selection whose bar numbers now name
+/// other bars than `before`, and puts the cursor on a beat.
+fn EditorSession.follow_bars(mut s: EditorSession, before: Option<SelectedBars>) {
+    s.follow_track()
+    if before is .Some(old) { if s.has_other_bars(old) { s.selection = .None } }
+    s.place_cursor()
+}
+
+/// Bars were inserted or deleted at or before the end of what was selected.
+fn EditorSession.has_other_bars(s: EditorSession, before: SelectedBars) -> bool {
+    if s.cursor.track >= s.document.song.tracks.len() { return true }
+    let bars = s.document.song.tracks[s.cursor.track].bars.view_of()
+    if bars.len == before.count { return false }
+    if bars.len < before.bars.len() { return true }
+    for i in 0..before.bars.len() { if bars[i] != before.bars[i] { return true } }
+    false
+}
+
+/// The beat `place` stands on, else the nearest one on the given side.
+fn EditorSession.beat_near(s: EditorSession, place: BeatRef, forward: bool) -> Option<BeatRef> {
+    let under = s.beat_up_to(place)
+    if under.is_some() { under } else { s.beat_beside(place, forward) }
+}
+
+fn EditorSession.select_beats(mut s: EditorSession, anchor: BeatRef, focus: BeatRef) {
+    let forward = anchor <= focus
+    let .Some(from) = s.beat_near(anchor, forward) else { return }
+    let .Some(to) = s.beat_near(focus, !forward) else { return }
+    if from == to || (from < to) == forward { let _ = s.apply_selection(from, to) }
+}
+
+fn EditorSession.apply_selection(mut s: EditorSession, anchor: BeatRef, focus: BeatRef) -> KeyEffect {
+    let selection: Option<Selection> = .Some(Selection { anchor, focus })
+    if s.selection == selection { return .Nothing }
+    s.selection = selection
+    s.cursor.bar = focus.bar
+    s.cursor.pos = focus.pos
+    .Cursor
+}

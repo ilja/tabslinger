@@ -1,0 +1,31 @@
+/// Switching voice and track, and keeping the cursor on its track.
+namespace core
+
+fn EditorSession.switch_voice(mut s: EditorSession, number: u8) -> KeyEffect fails { EditError } {
+    if number < 1 || number.to_u64() > MAX_VOICES { return .Nothing }
+    if number > 1 && !s.document.song.voices_enabled { fail EditError.Command(.VoicesDisabled { voice: number.to_u32() }) }
+    let voice = number.to_u64() - 1
+    if voice == s.cursor.voice { return .Nothing }
+    s.cursor.voice = voice
+    s.selection = .None
+    s.place_cursor()
+    .Cursor
+}
+
+/// The same bar and string in the track before or after.
+fn EditorSession.switch_track(mut s: EditorSession, forward: bool) -> KeyEffect {
+    let track = s.cursor.track
+    if if forward { track + 1 >= s.document.song.tracks.len() } else { track == 0 } { return .Nothing }
+    s.cursor.track = if forward { track + 1 } else { track - 1 }
+    s.selection = .None
+    s.place_cursor()
+    .Cursor
+}
+
+/// Keep the cursor on its track after tracks were added, removed or reordered; on the first track
+/// when its own is gone.
+fn EditorSession.follow_track(mut s: EditorSession) {
+    let followed = if s.track is .Some(id) { s.document.track_index(id) } else { Option<u64>.None }
+    if followed.is_none() { s.selection = .None }
+    s.cursor.track = followed ?? 0
+}

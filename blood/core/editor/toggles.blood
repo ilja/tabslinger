@@ -1,0 +1,234 @@
+/// The technique keys: toggles and cycles on the cursor's note or on every selected note, and the
+/// keys that open a lens.
+namespace core
+
+/// A technique key that changes the song at once.
+@derive(Copy, Eq, Hash)
+pub enum Toggle {
+    /// H.
+    HammerPull
+    /// V: slight, wide, off.
+    Vibrato
+    /// Shift+T.
+    Trill
+    /// A, K and Shift+K.
+    Attack(Attack)
+    /// P.
+    PalmMute
+    /// L.
+    LetRing
+    /// X: mute the string, or give it its fret back.
+    Dead
+    /// O.
+    Ghost
+    /// `>`: normal, heavy, off.
+    Accent
+    /// `'`.
+    Staccato
+    /// Shift+R: 1/32, 1/16, 1/8, off.
+    TremoloPicking
+    /// U: down, up, off.
+    Strum
+    /// `<`: crescendo, diminuendo, off.
+    Hairpin
+    /// M.
+    Fermata
+    /// I: down, up, off.
+    PickStroke
+    /// Shift+I: down on the beat and up between, or off when the beats already have that.
+    AlternatePicking
+}
+
+/// A panel next to the note, for techniques with settings.
+@derive(Copy, Eq, Hash)
+pub enum LensKind {
+    Slide
+    Bend
+    Whammy
+    Grace
+    Harmonic
+    Rasgueado
+    Rake
+    /// The chord rolled string by string.
+    Arpeggio
+    /// The pick dragged along a wound string.
+    Scrape
+    /// The volume knob: fade in, out or both.
+    Swell
+    /// Open, closed or off from this beat on.
+    Wah
+    LeftFinger
+    RightFinger
+    Dynamic
+    /// Clean or distorted from this beat on.
+    Sound
+    Tuplet
+    /// Full or half, at a fret.
+    Barre
+    /// 8va, 8vb, 15ma or 15mb.
+    Octave
+    /// Opened from the palette only.
+    ChordName
+    /// Opened from the palette only.
+    Text
+}
+
+/// True when the lens works on one note, not on the beat.
+fn LensKind.needs_note(k: LensKind) -> bool { k is .Slide | .Bend | .Harmonic | .LeftFinger | .RightFinger }
+
+/// True when the lens has something to do on a rest.
+fn LensKind.takes_rest(k: LensKind) -> bool {
+    k is .Dynamic | .Sound | .Scrape | .Swell | .Wah | .Barre | .Octave | .Tuplet | .ChordName | .Text
+}
+
+/// A trill goes this many frets above the note.
+const TRILL_STEP: u8 = 2
+
+/// A note a key works on.
+@derive(Copy)
+struct KeyNote { place: KeyBeat, note: Note }
+
+fn EditorSession.lens_effect(s: EditorSession, lens: LensKind) -> KeyEffect {
+    let .Some(beat) = s.current_beat() else { return .Nothing }
+    let applies = if lens.needs_note() { s.cursor_note().is_some() || s.selection_has_notes() } else { !beat.is_rest() || lens.takes_rest() }
+    if applies { .OpenLens { lens, at: s.cursor.note_position() } } else { .Nothing }
+}
+
+fn EditorSession.selection_has_notes(s: EditorSession) -> bool {
+    for place in s.selected_places() { if !s.beat_of(place.address).is_rest() { return true } }
+    false
+}
+
+fn EditorSession.press_toggle(mut s: EditorSession, toggle: Toggle) -> KeyEffect fails { EditError } {
+    match toggle {
+        .HammerPull => s.apply_commands("Hammer-on or pull-off", s.hammer_pull())?
+        .Vibrato => s.apply_commands("Vibrato", s.vibrato_cycle())?
+        .Trill => s.apply_commands("Trill", s.trill_toggle()?)?
+        .Attack(attack) => {
+            let label = match attack { .Tap => "Tap", .Slap => "Slap", .Pop => "Pop" }
+            s.apply_commands(label, s.flag_toggle(.Attack(attack), { marks => marks.attack == .Some(attack) }))?
+        }
+        .PalmMute => s.apply_commands("Palm mute", s.flag_toggle(.PalmMute, { marks => marks.palm_mute }))?
+        .LetRing => s.apply_commands("Let ring", s.flag_toggle(.LetRing, { marks => marks.let_ring }))?
+        .Ghost => s.apply_commands("Ghost note", s.flag_toggle(.Ghost, { marks => marks.ghost }))?
+        .Staccato => s.apply_commands("Staccato", s.flag_toggle(.Staccato, { marks => marks.staccato }))?
+        .Accent => s.apply_commands("Accent", s.accent_cycle())?
+        .Dead => s.press_dead()?
+        .TremoloPicking => s.apply_commands("Tremolo picking", s.tremolo_cycle())?
+        .Strum => s.apply_commands("Strum", s.strum_cycle())?
+        .Hairpin => s.apply_commands("Hairpin", s.hairpin_cycle())?
+        .Fermata => s.apply_commands("Fermata", s.fermata_toggle())?
+        .PickStroke => s.apply_commands("Pick stroke", s.pick_stroke_cycle())?
+        .AlternatePicking => s.apply_commands("Alternate picking", s.alternate_picking())?
+    }
+}
+
+fn EditorSession.apply_commands(mut s: EditorSession, label: str, commands: [Command]) -> KeyEffect fails { EditError } {
+    if commands.len == 0 { return .Nothing }
+    let outcome = s.apply_step(label, commands)?
+    s.normalize_cursor()
+    if outcome.changed { .Edited(move outcome) } else { .Nothing }
+}
+
+/// Every note of the selected beats that `takes` holds for. Without a selection the note under the
+/// cursor, as it is, so that the command can say why it cannot.
+fn EditorSession.markable_notes(s: EditorSession, takes: (Address, Note) -> bool) -> Vec<KeyNote> {
+    if s.selection.is_none() {
+        let .Some(note) = s.cursor_note() else { return [] }
+        return [KeyNote { place: KeyBeat { address: s.cursor_address(), at: s.cursor.beat_position() }, note }]
+    }
+    let found: Vec<KeyNote> = []
+    for place in s.selected_places() {
+        for note in s.beat_of(place.address).notes { if takes(place.address, note) { found.push(KeyNote { place, note }) } }
+    }
+    found
+}
+
+/// The selected beats that play something, or with `rests` all of them; else the cursor's beat.
+fn EditorSession.markable_beats(s: EditorSession, rests: bool) -> Vec<KeyBeat> {
+    let places = if s.selection.is_some() { s.selected_places() } else if s.beat_index().is_some() {
+        [KeyBeat { address: s.cursor_address(), at: s.cursor.beat_position() }]
+    } else { [] }
+    places.retain { place => rests || !s.beat_of(place.address).is_rest() }
+    places
+}
+
+fn EditorSession.hammer_pull(s: EditorSession) -> Vec<Command> {
+    let notes = s.markable_notes { address, note =>
+        note.marks.legato || (note.fret != .Muted
+            && next_note(s.document.song.tracks[address.track].bars, address.bar, address.voice, address.beat, note.string).is_some())
+    }
+    toggle_marks(notes, .Legato, { marks => marks.legato })
+}
+
+fn EditorSession.vibrato_cycle(s: EditorSession) -> Vec<Command> {
+    let notes = s.markable_notes { _, note => note.fret != .Muted }
+    match shared_value(notes, { found => found.note.marks.vibrato }) {
+        .Some(.Some(.Slight)) => mark_notes(notes, { _ => .Some(Technique.Vibrato(.Wide)) })
+        .Some(.Some(.Wide)) => clear_notes(notes, .Vibrato)
+        _ => mark_notes(notes, { _ => .Some(Technique.Vibrato(.Slight)) })
+    }
+}
+
+fn EditorSession.trill_toggle(s: EditorSession) -> Vec<Command> fails { EditError } {
+    let notes = s.markable_notes { _, note => note.fret != .Muted }
+    let too_high: Option<u8> = .None
+    let all_trill = true
+    for found in notes {
+        if found.note.marks.trill.is_none() { all_trill = false }
+        if found.note.fret is .Number(fret) { if fret + TRILL_STEP > MAX_FRET && too_high.is_none() { too_high = .Some(fret) } }
+    }
+    if all_trill { return clear_notes(notes, .Trill) }
+    let commands = mark_notes(notes) { note =>
+        // A muted string gets the command's refusal.
+        let above = if note.fret is .Number(fret) { fret + TRILL_STEP } else { 0u8 }
+        if note.marks.trill.is_some() { return Option<Technique>.None }
+        if FretNumber.new(above) is .Some(fret) { .Some(Technique.Trill { fret, speed: .Sixteenth }) } else { .None }
+    }
+    if commands.is_empty() { if too_high is .Some(fret) { fail EditError.NoTrillRoom { fret } } }
+    commands
+}
+
+/// Sets `technique` on every note, or clears it when all have it.
+fn EditorSession.flag_toggle(s: EditorSession, technique: Technique, has: NoteMarks -> bool) -> Vec<Command> {
+    toggle_marks(s.markable_notes({ _, _ => true }), technique, has)
+}
+
+fn EditorSession.accent_cycle(s: EditorSession) -> Vec<Command> {
+    let notes = s.markable_notes { _, _ => true }
+    match shared_value(notes, { found => found.note.marks.accent }) {
+        .Some(.Some(.Normal)) => mark_notes(notes, { _ => .Some(Technique.Accent(.Heavy)) })
+        .Some(.Some(.Heavy)) => clear_notes(notes, .Accent)
+        _ => mark_notes(notes, { _ => .Some(Technique.Accent(.Normal)) })
+    }
+}
+
+/// The value every item has, or None when they differ or there is none.
+fn shared_value<T, V: std.Eq>(items: [T], value: T -> V) -> Option<V> {
+    if items.len == 0 { return .None }
+    let first = value(items[0])
+    for item in items { if value(item) != first { return .None } }
+    .Some(first)
+}
+
+fn mark_notes(notes: [KeyNote], technique: Note -> Option<Technique>) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for found in notes {
+        if technique(found.note) is .Some(chosen) {
+            commands.push(.SetTechnique(SetTechnique { at: found.place.at, string: .Some(found.note.string), technique: chosen.clone() }))
+        }
+    }
+    commands
+}
+
+fn clear_notes(notes: [KeyNote], kind: TechniqueKind) -> Vec<Command> {
+    [.ClearTechnique(ClearTechnique { at: found.place.at, string: .Some(found.note.string), kind }) for found in notes]
+}
+
+/// Set the mark on every note, or clear it when all have it.
+fn toggle_marks(notes: [KeyNote], technique: Technique, has: NoteMarks -> bool) -> Vec<Command> {
+    let all = true
+    for found in notes { if !has(found.note.marks) { all = false } }
+    if all { return clear_notes(notes, technique.kind()) }
+    mark_notes(notes) { note => if has(note.marks) { Option<Technique>.None } else { .Some(technique.clone()) } }
+}

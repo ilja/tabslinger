@@ -1,6 +1,374 @@
-/// The cursor alone, for the readouts. The port of the editor brings this file whole.
+/// The keyboard cursor, editor keys and the editing session that maps keys to commands.
 namespace core
 
-/// Where the next key goes. Indices count from zero; strings count from 1.
-@derive(Copy, Eq)
-pub struct Cursor { track: u64, bar: u64, voice: u64, pos: Fraction, string: u8 }
+/// A key as the editor understands it. The UI maps platform key events to these.
+@derive(Copy, Eq, Hash)
+pub enum EditorKey {
+    /// A fret digit 0 to 9.
+    Digit(u8)
+    Left
+    Right
+    Up
+    Down
+    /// Ctrl+1 to Ctrl+8: whole (1) to 128th (8).
+    NoteLength(u8)
+    /// `[` and `]`.
+    Halve
+    Double
+    /// `.`: cycle 0, 1, 2 dots.
+    Dot
+    /// Cmd+Shift+Return and Cmd+Return.
+    InsertBarBefore
+    InsertBarAfter
+    /// Cmd+Shift+Delete and Cmd+Delete, on every bar the selection touches.
+    DeleteBar
+    ClearBar
+    /// Make room in, or take time out of, the cursor's bar.
+    InsertTime
+    DeleteTime
+    /// `T`.
+    Tie
+    /// `R`.
+    Rest
+    /// Delete or Backspace.
+    Delete
+    /// Shift+Space: pad the bar with rests.
+    Pad
+    /// Shift+Left and Shift+Right: grow or shrink the selection by one beat.
+    ExtendLeft
+    ExtendRight
+    /// Shift+Up and Shift+Down, which select nothing.
+    ExtendString
+    /// Cmd+A: every beat of the cursor's voice.
+    SelectAll
+    /// Ctrl+Alt+1 to Ctrl+Alt+4: the voice 1 to 4.
+    Voice(u8)
+    /// Cmd+Shift+Up and Cmd+Shift+Down.
+    PreviousTrack
+    NextTrack
+    /// Escape.
+    ClearSelection
+    Undo
+    Redo
+    /// A technique key that changes the song.
+    Toggle(Toggle)
+    /// A technique key that opens a lens.
+    Lens(LensKind)
+    /// Shift+A, S, D, G or H: the typed fret as a chord note on string 1, 2, 3, 5 or 6.
+    StringChord(u8)
+}
+
+/// The keyboard cursor: zero-based track, bar and voice, a beat start or the bar's append point
+/// (`pos` = voice length, only while the voice is short), and a string 1 to 6. The default is the
+/// start of the song.
+@derive(Copy, Eq, Hash)
+pub struct Cursor { track: u64 = 0, bar: u64 = 0, voice: u64 = 0, pos: Fraction = ZERO, string: u8 = 1 }
+
+/// The 1-based command position of the cursor's beat.
+pub fn Cursor.beat_position(c: Cursor) -> BeatPosition {
+    BeatPosition { track: number_of(c.track), bar: number_of(c.bar), voice: number_of(c.voice), pos: c.pos }
+}
+
+pub fn Cursor.note_position(c: Cursor) -> NotePosition { NotePosition { beat: c.beat_position(), string: c.string } }
+
+/// Where a cursor stands among the places of its voice, which are the start of each beat and,
+/// while the voice is shorter than its bar, its end. A voice without beats has the bar's start.
+@derive(Copy)
+struct CursorPlaces { before: Option<Fraction> = .None, on_place: bool = false, after: Option<Fraction> = .None, last: Fraction = ZERO }
+
+/// `place` comes after all places so far.
+fn CursorPlaces.add(mut p: CursorPlaces, place: Fraction, pos: Fraction) {
+    p.last = place
+    if place < pos { p.before = .Some(place) } else if place == pos { p.on_place = true } else if p.after.is_none() { p.after = .Some(place) }
+}
+
+fn Song.cursor_places(s: Song, cursor: Cursor) -> CursorPlaces {
+    let places = CursorPlaces {}
+    let end = ZERO
+    if s.find_voice(cursor.track, cursor.bar, cursor.voice) is .Some(voice) {
+        for beat in voice.beats {
+            places.add(end, cursor.pos)
+            end = end.add(beat.duration.length())
+        }
+    }
+    if end == ZERO || (cursor.bar < s.bars.len() && end < s.bars[cursor.bar].meter.length()) { places.add(end, cursor.pos) }
+    places
+}
+
+/// Voice `voice` of a bar, when the song has it.
+fn Song.find_voice(s: Song, track: u64, bar: u64, voice: u64) -> Option<view Voice> from { s } {
+    if track >= s.tracks.len() || bar >= s.tracks[track].bars.len() { return .None }
+    s.tracks[track].bars[bar].voices.get_view(voice)
+}
+
+@derive(Eq)
+pub enum KeyEffect {
+    /// The song changed (or a key was folded into the last step).
+    Edited(Outcome)
+    /// Only the cursor or the current note value changed.
+    Cursor
+    /// The key does nothing here.
+    Nothing
+    /// Show the lens for the note or beat at `at`; the song did not change.
+    OpenLens { lens: LensKind, at: NotePosition }
+}
+
+@derive(Eq)
+pub enum EditError {
+    Command(CommandError)
+    Step(StepError)
+    History(HistoryError)
+    NoTrillRoom { fret: u8 }
+}
+
+impl std.Show for EditError {
+    fn show(e: Self, mut s: str) {
+        s.push(match e {
+            .Command(error) => "${error}"
+            .Step(error) => "${error}"
+            .History(error) => "${error}"
+            .NoTrillRoom(fret) => "A trill goes two frets up; fret ${fret} has none that high above it."
+        })
+    }
+}
+
+/// The document with a cursor, a selection and the state of typing.
+pub struct EditorSession {
+    priv document: Document
+    priv cursor: Cursor = Cursor {}
+    /// The track the cursor is on, to find it again after tracks moved.
+    priv track: Option<TrackId> = .None
+    priv value: NoteValue
+    priv digit: Option<DigitRun> = .None
+    priv selection: Option<Selection> = .None
+    /// The frets X muted, to give them back.
+    priv muted: Map<MutedPlace, u8>
+    /// A S D F G H after a fret number move it to string 1 to 6.
+    priv string_keys: bool = false
+    /// The last `EditorSession.targets`, and what it was read from.
+    priv targets: LensTargets = LensTargets {}
+    priv targets_key: Option<TargetsKey> = .None
+}
+
+/// Cursor at the start of the song, note value a plain quarter, no digit run.
+pub fn EditorSession.new(move document: Document) -> EditorSession {
+    let session = EditorSession { track: document.track_id(0), document, value: NoteValue.plain(4), muted: Map.new() }
+    session.normalize_cursor()
+    session
+}
+
+/// Run `f` on the document (agent calls), end any digit run, keep the cursor valid.
+pub fn EditorSession.edit_document<T>(mut s: EditorSession, f: (mut Document) -> T fails E) -> T fails E {
+    s.digit = .None
+    let before = s.watched_parts()
+    errdefer follow_document(mut s, before)
+    let result = f(mut s.document)?
+    follow_document(mut s, before)
+    result
+}
+
+/// What an edit of any kind may have moved or changed under the session.
+struct WatchedParts {
+    bars: Option<SelectedBars>
+    /// The beat under each remembered fret.
+    muted: Vec<Option<Beat>>
+}
+
+fn EditorSession.watched_parts(s: EditorSession) -> WatchedParts { WatchedParts { bars: s.selected_bars(), muted: s.muted_beats() } }
+
+fn follow_document(mut s: EditorSession, before: WatchedParts) {
+    s.forget_changed_mutes(before.muted)
+    s.follow_bars(before.bars)
+}
+
+/// Stop joining typed digits, as before a command from the pointer or a menu: its key is then not
+/// taken for a string key.
+pub fn EditorSession.end_digit_run(mut s: EditorSession) { s.digit = .None }
+
+pub fn EditorSession.document(s: EditorSession) -> view Document { s.document }
+
+pub fn EditorSession.cursor(s: EditorSession) -> Cursor { s.cursor }
+
+/// Place the cursor; normalized; ends a digit run and drops the selection.
+pub fn EditorSession.set_cursor(mut s: EditorSession, cursor: Cursor) {
+    s.cursor = cursor
+    s.digit = .None
+    s.selection = .None
+    s.place_cursor()
+}
+
+/// The note value new beats get.
+pub fn EditorSession.note_value(s: EditorSession) -> NoteValue { s.value }
+
+/// The cursor as a drawing address: the beat index, or the beat count at the append point.
+pub fn EditorSession.cursor_address(s: EditorSession) -> Address {
+    let beat: u64 = 0
+    if s.voice_in(s.cursor.bar) is .Some(voice) { beat = voice.beat_at(s.cursor.pos) ?? voice.beats.len() }
+    Address { track: s.cursor.track, bar: s.cursor.bar, voice: s.cursor.voice, beat, string: .Some(s.cursor.string) }
+}
+
+/// The song's part of a key: runs it, or says why the song refuses it.
+pub fn EditorSession.press(mut s: EditorSession, key: EditorKey) -> KeyEffect fails { EditError } {
+    if s.press_string_key(key)? is .Some(effect) { return effect }
+    if !(key is .Digit(_)) { s.digit = .None }
+    if key is .Left | .Right | .Up | .Down { s.selection = .None }
+    match key {
+        .ExtendLeft => s.extend_selection(false)
+        .ExtendRight => s.extend_selection(true)
+        .ExtendString | .StringChord(_) => .Nothing
+        .Voice(voice) => s.switch_voice(voice)?
+        .PreviousTrack => s.switch_track(false)
+        .NextTrack => s.switch_track(true)
+        .SelectAll => s.select_all()
+        .ClearSelection => s.clear_selection()
+        .Up => s.move_to_string(s.cursor.string - 1)
+        .Down => s.move_to_string(s.cursor.string + 1)
+        .Left => s.move_left()
+        .Right => s.move_right()?
+        .Digit(digit) => s.press_digit(digit)?
+        .NoteLength(length) => s.press_note_length(length)?
+        .Halve => s.press_halve_double(false)?
+        .Double => s.press_halve_double(true)?
+        .Dot => s.press_dot()?
+        .Tie => s.press_tie()?
+        .Rest => s.press_rest()?
+        .Delete => s.press_delete()?
+        .Pad => s.press_pad()?
+        .InsertBarBefore => s.insert_bar_before()?
+        .InsertBarAfter => s.insert_bar_after()?
+        .DeleteBar => s.delete_bar()?
+        .ClearBar => s.clear_bar()?
+        .InsertTime => s.insert_time()?
+        .DeleteTime => s.delete_time()?
+        .Toggle(toggle) => s.press_toggle(toggle)?
+        .Lens(lens) => s.lens_effect(lens)
+        .Undo => s.step_history(false)?
+        .Redo => s.step_history(true)?
+    }
+}
+
+fn EditorSession.move_to_string(mut s: EditorSession, string: u8) -> KeyEffect {
+    if string < 1 || string > STRING_COUNT { return .Nothing }
+    s.cursor.string = string
+    .Cursor
+}
+
+fn EditorSession.step_history(mut s: EditorSession, redo: bool) -> KeyEffect fails { EditError } {
+    // Only a step that adds or takes bars can leave the selection on other bars than it was.
+    let bars = if s.document.step_changes_bar_count(redo) { s.selected_bars() } else { Option<SelectedBars>.None }
+    let outcome = (if redo { s.document.redo()? } else { s.document.undo()? }) catch { e => fail EditError.History(e) }
+    s.follow_bars(bars)
+    .Edited(move outcome)
+}
+
+/// True when undo, or `redo`, goes over a step that added or removed bars.
+fn Document.step_changes_bar_count(d: Document, redo: bool) -> bool {
+    if redo && !d.can_redo() || !redo && !d.can_undo() { return false }
+    let patch = d.steps[if redo { d.applied } else { d.applied - 1 }].patch
+    patch.origins.bars.len() != patch.origins.bars_before
+}
+
+/// After an edit: the cursor stays with its track and goes to a place that exists there, and
+/// the selection to beats that do.
+fn EditorSession.normalize_cursor(mut s: EditorSession) {
+    s.follow_track()
+    s.place_cursor()
+}
+
+/// Puts the cursor on a place that exists, and the selection on beats that do.
+fn EditorSession.place_cursor(mut s: EditorSession) {
+    if !s.document.song.voices_enabled && s.cursor.voice != 0 {
+        s.cursor.voice = 0
+        s.selection = .None
+    }
+    let cursor = s.cursor
+    let tracks = s.document.song.tracks.len()
+    cursor.track = std.num.min(cursor.track, tracks.saturating_sub(1))
+    let bars = if tracks == 0 { 0u64 } else { s.document.song.tracks[cursor.track].bars.len() }
+    cursor.bar = std.num.min(cursor.bar, bars.saturating_sub(1))
+    cursor.string = std.num.clamp(cursor.string, 1, STRING_COUNT)
+    let places = s.document.song.cursor_places(cursor)
+    if !places.on_place { cursor.pos = places.before ?? ZERO }
+    s.cursor = cursor
+    s.track = s.document.track_id(cursor.track)
+    s.normalize_selection()
+}
+
+/// The cursor's voice in bar `bar` of its track.
+fn EditorSession.voice_in(s: EditorSession, bar: u64) -> Option<view Voice> from { s } {
+    s.document.song.find_voice(s.cursor.track, bar, s.cursor.voice)
+}
+
+/// Where the beat under the cursor is in its voice; None at the append point.
+fn EditorSession.beat_index(s: EditorSession) -> Option<u64> {
+    let .Some(voice) = s.voice_in(s.cursor.bar) else { return .None }
+    voice.beat_at(s.cursor.pos)
+}
+
+fn EditorSession.bar_count(s: EditorSession) -> u64 { s.document.song.bars.len() }
+
+fn EditorSession.move_left(mut s: EditorSession) -> KeyEffect {
+    if s.document.song.cursor_places(s.cursor).before is .Some(pos) {
+        s.cursor.pos = pos
+        return .Cursor
+    }
+    if s.cursor.bar == 0 { return .Nothing }
+    s.cursor.bar -= 1
+    s.cursor.pos = s.document.song.cursor_places(s.cursor).last
+    .Cursor
+}
+
+fn EditorSession.move_right(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    if s.document.song.cursor_places(s.cursor).after is .Some(pos) {
+        s.cursor.pos = pos
+        return .Cursor
+    }
+    if s.cursor.bar + 1 >= s.bar_count() { return s.append_bar()? }
+    s.cursor.bar += 1
+    s.cursor.pos = ZERO
+    .Cursor
+}
+
+fn EditorSession.press_pad(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    let bar = s.cursor.bar
+    if bar >= s.bar_count() { return .Nothing }
+    let meter = s.document.song.bars[bar].meter.length()
+    let length = ZERO
+    let beside: Option<Duration> = .None
+    let reach = TimeReach {}
+    reach.add(meter)
+    if s.voice_in(bar) is .Some(voice) {
+        length = voice.length()
+        if !voice.beats.is_empty() { beside = .Some(voice.beats[voice.beats.len() - 1].duration) }
+        reach.add_beats(voice.beats)
+    }
+    // Only a gap from a file ends where positions do not fit, and no note values complete that.
+    if length >= meter || !reach.fits() { return .Nothing }
+    let commands: Vec<Command> = []
+    let pos = length
+    for duration in gap_durations(length, meter.sub(length), .None, beside) {
+        let .Some(value) = NoteValue.of_duration(duration) else { return .Nothing }
+        commands.push(.WriteBeat(WriteBeat { at: BeatPosition { pos, ..s.cursor.beat_position() }, value }))
+        pos = pos.add(duration.length())
+    }
+    let outcome = s.apply_step("Pad bar", commands)?
+    s.normalize_cursor()
+    .Edited(move outcome)
+}
+
+/// Runs `commands` as one step of the user.
+fn EditorSession.apply_step(mut s: EditorSession, label: str, commands: [Command]) -> Outcome fails { EditError } {
+    s.document.apply_all(.User, label, commands) catch { e => fail EditError.Step(e) }
+}
+
+/// Runs one command as a step of the user.
+fn EditorSession.apply_command(mut s: EditorSession, label: str, command: Command) -> Outcome fails { EditError } {
+    s.document.apply(.User, label, command) catch { e => fail EditError.Command(e) }
+}
+
+/// One command as a step of the user, with the cursor kept on a beat.
+fn EditorSession.apply_edit(mut s: EditorSession, label: str, command: Command) -> KeyEffect fails { EditError } {
+    let outcome = s.apply_command(label, command)?
+    s.normalize_cursor()
+    .Edited(move outcome)
+}

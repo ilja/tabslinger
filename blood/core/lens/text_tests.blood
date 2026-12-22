@@ -1,0 +1,30 @@
+/// What a lens says about its target.
+namespace core
+
+test "the title names the note and the pitches of its bend" {
+    let targets = half_note_targets()
+    assert note_place(targets) == "string 2 · fret 10" && beat_place(targets, sample_song()) == "bar 6 · beat 2"
+    assert curve_path(.Bend, BendCurve.bend_release().points(), targets, sample_song()) == "A4 → B4 → A4"
+    assert curve_path(.Bend, BendCurve.half().points(), targets, sample_song()) == "A4 → B♭4"
+    assert curve_path(.Whammy, WhammyCurve.dip().points(), targets, sample_song()) == "0 → −1 → 0"
+    assert note_place(lens_targets_at(4, 3, 8, 5)) == "string 5 · dead note"
+}
+
+test "a one-beat lens names its beat within a selection" {
+    let s = session_at(5, 0, 1, 3)
+    s.select_range(s.cursor(), s.cursor_at(5, 1, .None))
+    let targets = LensTargets.of(s)
+    assert beat_place(targets, sample_song()) == "2 beats" && note_place(targets) == "2 notes"
+    assert shown_beat_place(targets, sample_song()) == "bar 6 · beat 2"
+}
+
+test "the time axis names the beats the note covers" {
+    let axis = TimeAxis.of(half_note_targets(), sample_song())
+    assert ["${mark.time} ${mark.label}" for mark in axis.marks()] == ["0.0 beat 2", "6.0 beat 3", "12.0 end of note"]
+    assert axis.beat_text(9.0) == "beat 3.5" && axis.beat_text(1.0) == "beat 2.17" && axis.beat_text(0.25) == "beat 2.04"
+}
+
+test "heights read as parts of a tone" {
+    assert [pitch_label(.Bend, quarters) for quarters in [0i8, 1, 4, 6, 8, 12]] == ["0", "¼", "Full", "1½", "2", "3"]
+    assert [pitch_label(.Whammy, quarters) for quarters in [-4i8, -2, 4, -7]] == ["−1", "−½", "1", "−1¾"]
+}

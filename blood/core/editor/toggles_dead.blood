@@ -1,0 +1,76 @@
+/// X: muting strings and giving them their frets back.
+namespace core
+
+/// Where X muted a fret: by track and bar id, so that it follows them.
+@derive(Copy, Eq, Hash)
+struct MutedPlace { track: TrackId, bar: BarId, voice: u32, pos: Fraction, string: u8 }
+
+fn MutedPlace.of(document: Document, at: NotePosition) -> Option<MutedPlace> {
+    let .Some(track) = document.track_id(at.beat.track.to_u64().saturating_sub(1)) else { return .None }
+    let .Some(bar) = document.bar_id(at.beat.bar.to_u64().saturating_sub(1)) else { return .None }
+    .Some(MutedPlace { track, bar, voice: at.beat.voice, pos: at.beat.pos, string: at.string })
+}
+
+/// The beat it was muted on, as `document` has it now.
+fn MutedPlace.beat(p: MutedPlace, document: Document) -> Option<view Beat> from { document } {
+    let .Some(track) = document.track_index(p.track) else { return .None }
+    let .Some(bar) = document.bar_index(p.bar) else { return .None }
+    document.song.beat_under(Cursor { track, bar, voice: p.voice.to_u64().saturating_sub(1), pos: p.pos })
+}
+
+/// Mute the strings, or when they are all muted give them their frets back. An empty string gets
+/// a muted note.
+fn EditorSession.press_dead(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    let notes = s.markable_notes { _, _ => true }
+    if notes.is_empty() { return s.write_muted()? }
+    let unmute = true
+    for found in notes { if found.note.fret != .Muted { unmute = false } }
+    let commands: Vec<Command> = []
+    let muted: Vec<(NotePosition, u8)> = []
+    for found in notes {
+        let at = NotePosition { beat: found.place.at, string: found.note.string }
+        if found.note.fret is .Number(fret) {
+            muted.push((at, fret))
+            commands.push(.SetNote(SetNote { at, fret: .Muted }))
+        } else if unmute {
+            commands.push(.SetNote(SetNote { at, fret: .Number(s.muted_fret(at)) }))
+        }
+    }
+    let effect = s.apply_commands("Dead note", commands)?
+    for (at, fret) in muted { if MutedPlace.of(s.document, at) is .Some(place) { s.muted.insert(place, fret) } }
+    effect
+}
+
+fn EditorSession.write_muted(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    if s.selection.is_some() { return .Nothing }
+    let at = s.cursor.note_position()
+    let command = if s.beat_index().is_some() { Command.SetNote(SetNote { at, fret: .Muted }) } else {
+        Command.WriteBeat(WriteBeat { at: at.beat, value: s.value, notes: [NoteInput { string: at.string, fret: .Muted }] })
+    }
+    let effect = s.apply_commands("Dead note", [command])?
+    // A new muted note has no fret to give back.
+    if MutedPlace.of(s.document, at) is .Some(place) { let _ = s.muted.remove(place) }
+    effect
+}
+
+/// The fret the note at `at` had before X muted it, else the open string.
+fn EditorSession.muted_fret(s: EditorSession, at: NotePosition) -> u8 {
+    let .Some(place) = MutedPlace.of(s.document, at) else { return 0 }
+    s.muted.lookup(place) ?? 0
+}
+
+/// The beat under each remembered fret.
+fn EditorSession.muted_beats(s: EditorSession) -> Vec<Option<Beat>> {
+    [if place.beat(s.document) is .Some(beat) { .Some(beat.to_owned()) } else { Option<Beat>.None } for place in s.muted.keys_view()]
+}
+
+/// Forget the frets whose beat is no longer as `before` had it: another edit changed it.
+fn EditorSession.forget_changed_mutes(mut s: EditorSession, before: [Option<Beat>]) {
+    let gone: Vec<MutedPlace> = []
+    for i in 0..before.len {
+        let place = s.muted.keys_view()[i]
+        let same = if place.beat(s.document) is .Some(now) { if before[i] is .Some(was) { was == now } else { false } } else { before[i].is_none() }
+        if !same { gone.push(place) }
+    }
+    for place in gone { let _ = s.muted.remove(place) }
+}

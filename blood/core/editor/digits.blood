@@ -1,0 +1,58 @@
+/// Typing fret numbers, one or two digits.
+namespace core
+
+/// The fret number being typed at one spot, until another key is pressed.
+@derive(Copy)
+struct DigitRun {
+    cursor: Cursor
+    fret: u8
+    /// The revision before the first digit: every later step is part of this typing.
+    start: u64
+    revision: u64
+    /// The second digit goes into the step of the first.
+    folds: bool
+    /// The value of the beat the first digit wrote; None when the beat was there.
+    written: Option<NoteValue>
+}
+
+/// The command that puts `fret` on the cursor's string, on the beat there or on a new one.
+fn DigitRun.command(r: DigitRun) -> Command {
+    if r.written is .Some(value) {
+        return .WriteBeat(WriteBeat { at: r.cursor.beat_position(), value, notes: [NoteInput { string: r.cursor.string, fret: .Number(r.fret) }] })
+    }
+    .SetNote(SetNote { at: r.cursor.note_position(), fret: .Number(r.fret) })
+}
+
+/// The run still goes on at the cursor, and nothing else changed the song since.
+fn EditorSession.live_run(s: EditorSession) -> Option<DigitRun> {
+    let .Some(run) = s.digit else { return .None }
+    if run.cursor == s.cursor && run.revision == s.document.revision() { .Some(run) } else { .None }
+}
+
+fn EditorSession.press_digit(mut s: EditorSession, digit: u8) -> KeyEffect fails { EditError } {
+    if digit > 9 { return .Nothing }
+    s.selection = .None
+    let live = s.live_run()
+    s.digit = .None
+    let start = if live is .Some(run) { run.start } else { s.document.revision() }
+    if live is .Some(run) {
+        // A two-digit fret is 10 or more, so that a third digit starts a new one.
+        let longer = DigitRun { fret: 10 * run.fret + digit, ..run }
+        if run.fret is 1 | 2 && longer.fret <= MAX_FRET { return s.write_run(longer, run.folds)? }
+    }
+    let written: Option<NoteValue> = if s.beat_index().is_some() { .None } else { .Some(s.value) }
+    s.write_run(DigitRun { cursor: s.cursor, fret: digit, start, revision: 0, folds: false, written }, false)?
+}
+
+/// Writes the fret of `run` as a step, or with `amend` into the last one, and goes on from there.
+fn EditorSession.write_run(mut s: EditorSession, run: DigitRun, amend: bool) -> KeyEffect fails { EditError } {
+    let label = "Write fret ${run.fret}"
+    let outcome = if amend {
+        s.document.amend_last(.User, label, run.command()) catch { e => fail EditError.Command(e) }
+    } else {
+        s.apply_command(label, run.command())?
+    }
+    s.normalize_cursor()
+    s.digit = .Some(DigitRun { cursor: s.cursor, revision: outcome.revision, folds: outcome.changed, ..run })
+    .Edited(move outcome)
+}

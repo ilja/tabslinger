@@ -1,0 +1,68 @@
+/// Adding, removing and clearing whole bars, and shifting time within one.
+namespace core
+
+/// Right from the end of the last bar: a new empty bar, unless that bar is empty.
+fn EditorSession.append_bar(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    let .Some(voice) = s.voice_in(s.cursor.bar) else { return .Nothing }
+    if voice.beats.is_empty() { return .Nothing }
+    s.insert_bar_at(s.bar_count(), "Add bar")?
+}
+
+/// An empty bar before the first selected bar, or the cursor's, and the cursor on it.
+fn EditorSession.insert_bar_before(mut s: EditorSession) -> KeyEffect fails { EditError } { s.insert_bar_at(s.marked_bars().0, "Insert bar")? }
+
+fn EditorSession.insert_bar_after(mut s: EditorSession) -> KeyEffect fails { EditError } { s.insert_bar_at(s.marked_bars().1 + 1, "Insert bar")? }
+
+/// Delete the selected bars, or the cursor's, on every track.
+fn EditorSession.delete_bar(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    if s.bar_count() <= 1 { return .Nothing }
+    let (first, last) = s.marked_bars()
+    s.change_bars(first, counted_bars("Delete", last - first + 1), .DeleteBars(DeleteBars { bar: number_of(first), count: number_of(last - first) }))?
+}
+
+/// Empty the cursor's voice in the selected bars, or the cursor's bar.
+fn EditorSession.clear_bar(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    let (first, last) = s.marked_bars()
+    let holds_beats = false
+    for bar in first..=last { if s.voice_in(bar) is .Some(voice) { if !voice.beats.is_empty() { holds_beats = true } } }
+    if !holds_beats { return .Nothing }
+    let command = ClearRange { track: number_of(s.cursor.track), voice: number_of(s.cursor.voice), first_bar: number_of(first), last_bar: number_of(last) }
+    s.change_bars(first, counted_bars("Clear", last - first + 1), .ClearRange(command))?
+}
+
+/// A rest of the current note length before the cursor's beat; later beats move right.
+fn EditorSession.insert_time(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    if s.beat_index().is_none() { return .Nothing }
+    let duration = s.value.duration() catch { e => fail EditError.Command(e) }
+    s.apply_edit("Insert time", .InsertTime(InsertTime { at: s.cursor.beat_position(), length: duration.length() }))?
+}
+
+/// Cut the cursor's beat out of its bar; later beats move left.
+fn EditorSession.delete_time(mut s: EditorSession) -> KeyEffect fails { EditError } {
+    let .Some(beat) = s.current_beat() else { return .Nothing }
+    let length = beat.duration.length()
+    s.apply_edit("Delete time", .DeleteTime(DeleteTime { at: s.cursor.beat_position(), length }))?
+}
+
+/// The first and last bar the selection touches, else the cursor's, from 0.
+fn EditorSession.marked_bars(s: EditorSession) -> (u64, u64) {
+    let .Some(selection) = s.selection else { return (s.cursor.bar, s.cursor.bar) }
+    let (first, last) = selection.range()
+    (first.bar, last.bar)
+}
+
+fn EditorSession.insert_bar_at(mut s: EditorSession, index: u64, label: str) -> KeyEffect fails { EditError } {
+    s.change_bars(index, label, .InsertBars(InsertBars { bar: number_of(index), count: 1 }))?
+}
+
+/// Run a bar command as one step and put the cursor at the start of bar `bar`.
+fn EditorSession.change_bars(mut s: EditorSession, bar: u64, label: str, move command: Command) -> KeyEffect fails { EditError } {
+    let outcome = s.apply_step(label, [command])?
+    s.selection = .None
+    s.cursor.bar = bar
+    s.cursor.pos = ZERO
+    s.normalize_cursor()
+    .Edited(move outcome)
+}
+
+fn counted_bars(verb: str, bars: u64) -> str { if bars == 1 { "${verb} bar" } else { "${verb} ${bars} bars" } }

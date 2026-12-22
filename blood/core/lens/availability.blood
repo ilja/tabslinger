@@ -1,0 +1,162 @@
+/// How a technique stands on the targets: whether they carry it, and why it cannot be put on.
+namespace core
+
+/// Why a technique key does nothing here.
+@derive(Copy, Eq, Hash)
+pub enum TechniqueBlock {
+    NoNote, NoBeat, Silent, NoChord, NotWound, NoRakeRoom, NoNextNote
+    DeadHammer, DeadVibrato, DeadTrill, DeadBend, DeadHarmonic
+}
+
+impl std.Show for TechniqueBlock {
+    fn show(b: Self, mut s: str) {
+        s.push(match b {
+            .NoNote => "No note on this string"
+            .NoBeat => "No beat here"
+            .Silent => "A rest plays nothing"
+            .NoChord => "An arpeggio needs a chord"
+            .NotWound => "A pick scrape is on strings 4, 5 or 6"
+            .NoRakeRoom => "No string beside the note to rake"
+            .NoNextNote => "No next note on this string"
+            .DeadHammer => "A dead note takes no hammer-on"
+            .DeadVibrato => "A dead note takes no vibrato"
+            .DeadTrill => "A dead note takes no trill"
+            .DeadBend => "A dead note takes no bend"
+            .DeadHarmonic => "A dead note takes no harmonic"
+        })
+    }
+}
+
+@derive(Copy, Eq)
+pub struct TechniqueStatus {
+    /// Every note or beat the key works on has the technique.
+    lit: bool = false
+    /// Why the key cannot put it on. A lit technique can always be taken off.
+    blocked: Option<TechniqueBlock> = .None
+}
+
+/// The status of the technique that `key` sets, on `targets`.
+pub fn technique_status(key: EditorKey, targets: LensTargets) -> TechniqueStatus {
+    match key {
+        .Toggle(toggle) => toggle_status(toggle, targets)
+        .Lens(lens) => lens_status(lens, targets)
+        _ => TechniqueStatus {}
+    }
+}
+
+fn toggle_status(toggle: Toggle, targets: LensTargets) -> TechniqueStatus {
+    match toggle {
+        .HammerPull => {
+            let status = pitched_status(targets, .DeadHammer, { marks => marks.legato })
+            status.or_blocked(targets.notes.find_index({ note => note.pitched() && note.next_note }).is_some(), .NoNextNote)
+        }
+        .Vibrato => pitched_status(targets, .DeadVibrato, { marks => marks.vibrato.is_some() })
+        .Trill => pitched_status(targets, .DeadTrill, { marks => marks.trill.is_some() })
+        .Attack(attack) => note_status(targets, { marks => marks.attack == .Some(attack) })
+        .PalmMute => note_status(targets, { marks => marks.palm_mute })
+        .LetRing => note_status(targets, { marks => marks.let_ring })
+        .Ghost => note_status(targets, { marks => marks.ghost })
+        .Staccato => note_status(targets, { marks => marks.staccato })
+        .Accent => note_status(targets, { marks => marks.accent.is_some() })
+        .Dead => {
+            let lit = !targets.notes.is_empty() && targets.notes.find_index({ note => note.pitched() }).is_none()
+            TechniqueStatus { lit }.or_blocked(!targets.selection || !targets.notes.is_empty(), .NoNote)
+        }
+        .TremoloPicking => playing_status(targets, { beat => beat.marks.tremolo.is_some() })
+        .Strum => playing_status(targets, { beat => beat.marks.strum.is_some() })
+        .Hairpin => beat_status(targets, { beat => beat.marks.hairpin.is_some() })
+        .Fermata => beat_status(targets, { beat => beat.marks.fermata })
+        .PickStroke | .AlternatePicking => playing_status(targets, { beat => beat.marks.pick_stroke.is_some() })
+    }
+}
+
+fn lens_status(lens: LensKind, targets: LensTargets) -> TechniqueStatus {
+    match lens {
+        .Slide => note_status(targets, { marks => marks.slide_in.is_some() || marks.slide_out.is_some() })
+        .Bend => pitched_status(targets, .DeadBend, { marks => marks.bend.is_some() })
+        .Harmonic => pitched_status(targets, .DeadHarmonic, { marks => marks.harmonic.is_some() })
+        .LeftFinger => note_status(targets, { marks => marks.left_finger.is_some() })
+        .RightFinger => note_status(targets, { marks => marks.right_finger.is_some() })
+        .Whammy => playing_status(targets, { beat => beat.marks.whammy.is_some() })
+        .Grace => playing_status(targets, { beat => !beat.marks.grace.is_empty() })
+        .Rasgueado => playing_status(targets, { beat => beat.marks.rasgueado.is_some() })
+        .Rake => {
+            let status = playing_status(targets, { beat => !beat.raked_strings().is_empty() })
+            status.or_blocked(targets.beats.find_index({ target => target.beat.rake_room(.Down) > 0 || target.beat.rake_room(.Up) > 0 }).is_some(), .NoRakeRoom)
+        }
+        .Arpeggio => {
+            let status = playing_status(targets, { beat => beat.marks.arpeggio.is_some() })
+            status.or_blocked(targets.beats.find_index({ target => target.beat.notes.len() > 1 }).is_some(), .NoChord)
+        }
+        .Scrape => scrape_status(targets)
+        .Swell => beat_status(targets, { beat => beat.marks.swell.is_some() })
+        .Wah => beat_status(targets, { beat => beat.marks.wah.is_some() })
+        .Dynamic => beat_status(targets, { beat => beat.marks.dynamic.is_some() })
+        .Sound => {
+            let lit = !targets.beats.is_empty() && targets.beats.find_index({ target => target.sound_mark.is_none() }).is_none()
+            TechniqueStatus { lit }.or_blocked(!targets.beats.is_empty(), .NoBeat)
+        }
+        .Barre => beat_status(targets, { beat => beat.marks.barre.is_some() })
+        .Octave => beat_status(targets, { beat => beat.marks.octave.is_some() })
+        .Tuplet => beat_status(targets, { beat => !beat.duration.tuplets.is_empty() })
+        .ChordName => beat_status(targets, { beat => beat.marks.chord_name.is_some() })
+        .Text => beat_status(targets, { beat => beat.marks.text.is_some() })
+    }
+}
+
+fn scrape_status(targets: LensTargets) -> TechniqueStatus {
+    // Without a selection the scrape writes its note on the cursor's string.
+    let possible = !targets.selection && targets.cursor_string() >= FIRST_WOUND_STRING
+    let count: u64 = 0
+    let scraped: u64 = 0
+    for target in targets.notes {
+        if targets.selection {
+            if target.note.string < FIRST_WOUND_STRING { continue }
+            possible = true
+        }
+        count += 1
+        if target.note.marks.pick_scrape.is_some() { scraped += 1 }
+    }
+    TechniqueStatus { lit: count > 0 && scraped == count }.or_blocked(!targets.beats.is_empty(), .NoBeat).or_blocked(possible, .NotWound)
+}
+
+/// Blocked for `reason` unless `possible`, lit or already blocked.
+fn TechniqueStatus.or_blocked(s: TechniqueStatus, possible: bool, reason: TechniqueBlock) -> TechniqueStatus {
+    if possible || s.lit || s.blocked.is_some() { s } else { TechniqueStatus { blocked: .Some(reason) } }
+}
+
+fn note_status(targets: LensTargets, has: NoteMarks -> bool) -> TechniqueStatus {
+    let lit = !targets.notes.is_empty()
+    for target in targets.notes { if !has(target.note.marks) { lit = false } }
+    TechniqueStatus { lit }.or_blocked(!targets.notes.is_empty(), .NoNote)
+}
+
+/// A mark that needs a pitch; muted strings are passed over.
+fn pitched_status(targets: LensTargets, muted: TechniqueBlock, has: NoteMarks -> bool) -> TechniqueStatus {
+    let count: u64 = 0
+    let marked: u64 = 0
+    for target in targets.notes {
+        if !target.pitched() { continue }
+        count += 1
+        if has(target.note.marks) { marked += 1 }
+    }
+    TechniqueStatus { lit: count > 0 && marked == count }.or_blocked(!targets.notes.is_empty(), .NoNote).or_blocked(count > 0, muted)
+}
+
+fn beat_status(targets: LensTargets, has: Beat -> bool) -> TechniqueStatus {
+    let lit = !targets.beats.is_empty()
+    for target in targets.beats { if !has(target.beat) { lit = false } }
+    TechniqueStatus { lit }.or_blocked(!targets.beats.is_empty(), .NoBeat)
+}
+
+/// A mark of beats that play something; rests are passed over.
+fn playing_status(targets: LensTargets, has: Beat -> bool) -> TechniqueStatus {
+    let count: u64 = 0
+    let marked: u64 = 0
+    for target in targets.beats {
+        if !target.plays() { continue }
+        count += 1
+        if has(target.beat) { marked += 1 }
+    }
+    TechniqueStatus { lit: count > 0 && marked == count }.or_blocked(!targets.beats.is_empty(), .NoBeat).or_blocked(count > 0, .Silent)
+}

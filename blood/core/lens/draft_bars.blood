@@ -1,0 +1,48 @@
+/// The song as an open lens shows it: the bars its draft changes, laid over the document. Nothing
+/// copies the song, and the document, its history and saving only ever see the song itself.
+namespace core
+
+/// The bars that commands would change, as they would leave them.
+pub struct DraftBars {
+    /// Leads from the song of the document to the shown one, and back while that is shown.
+    priv patch: Patch
+}
+
+/// What `commands` would make of the song, which stays as it is. A command the song no longer
+/// takes is left out, as applying would refuse it.
+pub fn Document.draft_bars(mut d: Document, commands: [Command]) -> DraftBars {
+    let patch = Patch {}
+    for command in commands {
+        let step = Patch {}
+        let taken = (try execute_onto(mut d.song, mut step, command)).is_ok()
+        // No lens moves bars, and a patch takes in only steps that move none.
+        if taken && !step.origins.moved { patch.fold(move step) } else { step.swap(mut d.song) }
+    }
+    patch.settle(d.song)
+    patch.swap(mut d.song)
+    DraftBars { patch }
+}
+
+/// Runs `show`, such as the engraver, on the song with the bars of `draft` in their places. The
+/// document has to be the one the draft was made on, at the same revision.
+pub fn Document.with_draft<T>(mut d: Document, mut draft: DraftBars, show: Song -> T) -> T {
+    draft.patch.swap(mut d.song)
+    let shown = show(d.song)
+    draft.patch.swap(mut d.song)
+    shown
+}
+
+/// The places of the changed bars, by track and bar.
+pub fn DraftBars.changed(b: DraftBars) -> Vec<BarRef> { [saved.at for saved in b.patch.bars] }
+
+/// The changed bar at `at`; None where the document's own shows.
+pub fn DraftBars.bar(b: DraftBars, at: BarRef) -> Option<view Bar> from { b } {
+    let (place, saved) = b.patch.bar_place(at)
+    if saved { .Some(b.patch.bars[place].bar) } else { .None }
+}
+
+/// `Document.draft_bars` for the document of the session.
+pub fn EditorSession.draft_bars(mut s: EditorSession, commands: [Command]) -> DraftBars { s.document.draft_bars(commands) }
+
+/// `Document.with_draft` for the document of the session.
+pub fn EditorSession.with_draft<T>(mut s: EditorSession, mut draft: DraftBars, show: Song -> T) -> T { s.document.with_draft(mut draft, show) }

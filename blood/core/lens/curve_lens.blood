@@ -1,0 +1,226 @@
+/// The draft of the bend and whammy lens: one curve for the note's bend and one for the beat's
+/// whammy bar, with the presets each starts from.
+namespace core
+
+@derive(Copy, Eq, Hash)
+pub enum CurveTab { Bend, Whammy }
+
+/// A named curve a lens starts from.
+@derive(Eq)
+pub struct CurvePreset { name: str, draft: CurveDraft }
+
+pub const CURVE_PRESET_COUNT: u64 = 5
+
+/// Preset `index` of the tab, 0 to 4.
+pub fn CurveTab.preset(t: CurveTab, index: u64) -> CurvePreset {
+    match t {
+        .Bend => {
+            let (name, bend) = match index {
+                0 => ("Full", BendCurve.full())
+                1 => ("Half", BendCurve.half())
+                2 => ("Bend + release", BendCurve.bend_release())
+                3 => ("Pre-bend", BendCurve.pre_bend())
+                _ => ("Pre-bend + release", BendCurve.pre_bend_release())
+            }
+            CurvePreset { name, draft: CurveDraft.of_bend(bend) }
+        }
+        .Whammy => {
+            let (name, whammy) = match index {
+                0 => ("Dip", WhammyCurve.dip())
+                1 => ("Dive", WhammyCurve.dive())
+                2 => ("Dive + return", WhammyCurve.dive_return())
+                3 => ("Pre-dive", WhammyCurve.pre_dive())
+                _ => ("Pre-dive + return", WhammyCurve.pre_dive_return())
+            }
+            CurvePreset { name, draft: CurveDraft.of_whammy(whammy) }
+        }
+    }
+}
+
+pub fn CurveTab.presets(t: CurveTab) -> Vec<CurvePreset> { [t.preset(i) for i in 0..CURVE_PRESET_COUNT] }
+
+/// One tab's curve.
+@derive(Copy, Eq)
+struct CurveSlot {
+    draft: CurveDraft
+    /// The curve the draft started with: the song's, or the first preset.
+    start: CurvePoints
+    /// The song had no curve.
+    is_new: bool
+    /// The user chose a preset or changed a point.
+    picked: bool = false
+    preset: Option<u64>
+}
+
+/// The user picked something, by a key or by dragging the graph.
+fn CurveSlot.changed(s: CurveSlot) -> bool { s.picked || s.draft.curve != s.start }
+
+fn CurveSlot.open(tab: CurveTab, written: Option<CurveDraft>) -> CurveSlot {
+    let draft = written ?? tab.preset(0).draft
+    let preset: Option<u64> = .None
+    for i in 0..CURVE_PRESET_COUNT { if preset.is_none() && tab.preset(i).draft.curve == draft.curve { preset = .Some(i) } }
+    CurveSlot { draft, start: draft.curve, is_new: written.is_none(), preset }
+}
+
+@derive(Eq)
+pub struct CurveLensDraft {
+    priv targets: LensTargets
+    priv tab: CurveTab
+    /// None when no target can bend, or play.
+    priv bend: Option<CurveSlot> = .None
+    priv whammy: Option<CurveSlot> = .None
+}
+
+/// Open on `tab`; None when the targets cannot take its curve.
+pub fn CurveLensDraft.open(move targets: LensTargets, tab: CurveTab) -> Option<CurveLensDraft> {
+    let bend: Option<CurveSlot> = .None
+    if targets.notes.find_index({ note => note.pitched() }).is_some() {
+        let written: Option<CurveDraft> = .None
+        if targets.note() is .Some(shown) { if shown.note.marks.bend is .Some(curve) { written = .Some(CurveDraft.of_bend(curve)) } }
+        bend = .Some(CurveSlot.open(.Bend, written))
+    }
+    let whammy: Option<CurveSlot> = .None
+    if targets.has_playing_beat() {
+        let written: Option<CurveDraft> = .None
+        if targets.beat() is .Some(shown) { if shown.beat.marks.whammy is .Some(curve) { written = .Some(CurveDraft.of_whammy(curve)) } }
+        whammy = .Some(CurveSlot.open(.Whammy, written))
+    }
+    if (if tab == .Bend { bend } else { whammy }).is_none() { return .None }
+    .Some(CurveLensDraft { targets, tab, bend, whammy })
+}
+
+/// One of the beats plays something.
+fn LensTargets.has_playing_beat(t: LensTargets) -> bool { t.beats.find_index({ beat => beat.plays() }).is_some() }
+
+pub fn CurveLensDraft.targets(d: CurveLensDraft) -> view LensTargets { d.targets }
+
+pub fn CurveLensDraft.tab(d: CurveLensDraft) -> CurveTab { d.tab }
+
+pub fn CurveLensDraft.has(d: CurveLensDraft, tab: CurveTab) -> bool { d.slot(tab).is_some() }
+
+pub fn CurveLensDraft.switch(mut d: CurveLensDraft, tab: CurveTab) { if d.has(tab) { d.tab = tab } }
+
+/// The curve on the open tab.
+pub fn CurveLensDraft.curve(d: CurveLensDraft) -> CurveDraft { d.open_slot().draft }
+
+/// Puts back the curve on the open tab after its points moved, as a drag of the graph does.
+pub fn CurveLensDraft.set_curve(mut d: CurveLensDraft, curve: CurveDraft) { d.set_slot(CurveSlot { draft: curve, ..d.open_slot() }) }
+
+/// Change the open curve; a change of its points counts as the user's pick.
+fn CurveLensDraft.change_curve(mut d: CurveLensDraft, change: (mut CurveDraft) -> ()) {
+    let slot = d.open_slot()
+    let before = slot.draft.curve
+    change(mut slot.draft)
+    if slot.draft.curve != before { slot.picked = true }
+    d.set_slot(slot)
+}
+
+/// The preset the open curve started from.
+pub fn CurveLensDraft.preset(d: CurveLensDraft) -> Option<u64> { d.open_slot().preset }
+
+/// The open curve differs from its preset.
+pub fn CurveLensDraft.changed_from_preset(d: CurveLensDraft) -> bool {
+    let slot = d.open_slot()
+    let .Some(index) = slot.preset else { return false }
+    d.tab.preset(index).draft.curve != slot.draft.curve
+}
+
+pub fn CurveLensDraft.use_preset(mut d: CurveLensDraft, index: u64) {
+    if index >= CURVE_PRESET_COUNT { return }
+    d.set_slot(CurveSlot { draft: d.tab.preset(index).draft, preset: .Some(index), picked: true, ..d.open_slot() })
+}
+
+fn CurveLensDraft.slot(d: CurveLensDraft, tab: CurveTab) -> Option<CurveSlot> { match tab { .Bend => d.bend, .Whammy => d.whammy } }
+
+/// The open tab always has a curve.
+fn CurveLensDraft.open_slot(d: CurveLensDraft) -> CurveSlot { d.slot(d.tab) ?? CurveSlot.open(d.tab, .None) }
+
+fn CurveLensDraft.set_slot(mut d: CurveLensDraft, slot: CurveSlot) { if d.tab == .Bend { d.bend = .Some(slot) } else { d.whammy = .Some(slot) } }
+
+/// What puts the curve of `tab` into the song, on every target that has another one.
+fn CurveLensDraft.set_commands(d: CurveLensDraft, tab: CurveTab, slot: CurveSlot, mut commands: Vec<Command>) {
+    match tab {
+        .Bend => {
+            let points = BendCurve.drafted(slot.draft)
+            for target in d.targets.notes {
+                if !target.pitched() || target.note.marks.bend == .Some(points) { continue }
+                commands.push(.SetTechnique(SetTechnique { at: target.at, string: .Some(target.note.string), technique: .Bend(points) }))
+            }
+        }
+        .Whammy => {
+            let points = WhammyCurve.drafted(slot.draft)
+            for target in d.targets.beats {
+                if !target.plays() || target.beat.marks.whammy == .Some(points) { continue }
+                commands.push(.SetTechnique(SetTechnique { at: target.at, technique: .Whammy(points) }))
+            }
+        }
+    }
+}
+
+fn CurveLensDraft.press_char(mut d: CurveLensDraft, typed: u32) -> bool {
+    let (other, key): (CurveTab, u32) = if d.tab == .Bend { (.Whammy, 'w') } else { (.Bend, 'b') }
+    if typed == key {
+        d.switch(other)
+        return true
+    }
+    if typed < '1' || typed > '5' { return false }
+    d.use_preset(typed.to_u64() - 49)
+    true
+}
+
+fn CurveLensDraft.label(d: CurveLensDraft) -> str { match d.tab { .Bend => "Bend", .Whammy => "Whammy bar" } }
+
+fn CurveLensDraft.press(mut d: CurveLensDraft, key: LensKey) -> bool {
+    match key {
+        .Left => d.change_curve({ mut curve => curve.nudge(-1, 0) })
+        .Right => d.change_curve({ mut curve => curve.nudge(1, 0) })
+        .Up => d.change_curve({ mut curve => curve.nudge(0, 1) })
+        .Down => d.change_curve({ mut curve => curve.nudge(0, -1) })
+        .ShiftLeft => d.change_curve({ mut curve => curve.move_segment(curve.selected_segment(), -1) })
+        .ShiftRight => d.change_curve({ mut curve => curve.move_segment(curve.selected_segment(), 1) })
+        .Tab => d.change_curve({ mut curve => curve.select_next(false) })
+        .BackTab => d.change_curve({ mut curve => curve.select_next(true) })
+        .Delete => d.change_curve({ mut curve => { let _ = curve.delete_selected() } })
+        .Char(typed) => return d.press_char(typed)
+    }
+    true
+}
+
+/// A tab is applied when the user picked on it, or when it is the open one and adds a curve the
+/// song does not have; not so `on_leaving`.
+fn CurveLensDraft.commands(d: CurveLensDraft, on_leaving: bool) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for tab in [CurveTab.Bend, CurveTab.Whammy] {
+        let .Some(slot) = d.slot(tab) else { continue }
+        if slot.changed() || (slot.is_new && tab == d.tab && !on_leaving) { d.set_commands(tab, slot, mut commands) }
+    }
+    commands
+}
+
+fn CurveLensDraft.removal(d: CurveLensDraft) -> Vec<Command> {
+    match d.tab {
+        .Bend => clear_from_notes(d.targets.notes, .Bend, { marks => marks.bend.is_some() })
+        .Whammy => clear_from_beats(d.targets.beats, .Whammy, { marks => marks.whammy.is_some() })
+    }
+}
+
+fn CurveLensDraft.edited(d: CurveLensDraft) -> bool {
+    for tab in [CurveTab.Bend, CurveTab.Whammy] { if d.slot(tab) is .Some(slot) { if slot.changed() { return true } } }
+    false
+}
+
+/// Takes the technique off the notes that have it.
+fn clear_from_notes(notes: [TargetNote], kind: TechniqueKind, has: NoteMarks -> bool) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for target in notes {
+        if has(target.note.marks) { commands.push(.ClearTechnique(ClearTechnique { at: target.at, string: .Some(target.note.string), kind })) }
+    }
+    commands
+}
+
+/// Takes the technique off the beats that have it.
+fn clear_from_beats(beats: [TargetBeat], kind: TechniqueKind, has: BeatMarks -> bool) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for target in beats { if has(target.beat.marks) { commands.push(.ClearTechnique(ClearTechnique { at: target.at, kind })) } }
+    commands
+}

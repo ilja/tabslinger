@@ -1,0 +1,109 @@
+/// What a lens says about its target: the place in its title, pitches along a curve and the time
+/// axis under it.
+namespace core
+
+const QUARTERS_PER_TONE: i64 = 4
+const TIME_STEPS: f64 = 12.0
+
+/// "string 2 · fret 10", or "5 notes" for a selection.
+pub fn note_place(targets: LensTargets) -> str {
+    if targets.selection { return counted_things(targets.notes.len(), "note") }
+    let .Some(target) = targets.note() else { return "" }
+    match target.note.fret { .Number(fret) => "string ${target.note.string} · fret ${fret}", .Muted => "string ${target.note.string} · dead note" }
+}
+
+/// "bar 6 · beat 2", or "3 beats" for a selection.
+pub fn beat_place(targets: LensTargets, song: Song) -> str {
+    if targets.selection { counted_things(targets.beats.len(), "beat") } else { shown_beat_place(targets, song) }
+}
+
+/// "bar 6 · beat 2" of the beat the lens shows, for a lens that changes only that one.
+pub fn shown_beat_place(targets: LensTargets, song: Song) -> str {
+    let .Some(target) = targets.beat() else { return "" }
+    let beat = (target.at.pos.to_f64() * song.beats_per_whole(target.at.bar)).floor().to_i64() + 1
+    "bar ${target.at.bar} · beat ${beat}"
+}
+
+/// The denominator of the time signature of bar `number`, from 1.
+fn Song.beats_per_whole(s: Song, number: u32) -> f64 {
+    let bar = number.to_u64().saturating_sub(1)
+    if bar < s.bars.len() { s.bars[bar].meter.denominator.to_f64() } else { 4.0 }
+}
+
+fn counted_things(count: u64, thing: str) -> str { if count == 1 { "1 ${thing}" } else { "${count} ${thing}s" } }
+
+/// A bend or whammy height: "0", "¼", "½", "Full", "1½", "−2".
+pub fn pitch_label(tab: CurveTab, quarter_tones: i8) -> str {
+    let quarters = quarter_tones.to_i64()
+    if tab == .Bend && quarters == QUARTERS_PER_TONE { return "Full" }
+    let height = if quarters < 0 { -quarters } else { quarters }
+    let tones = height / QUARTERS_PER_TONE
+    let part = match height % QUARTERS_PER_TONE { 0 => "", 1 => "¼", 2 => "½", _ => "¾" }
+    if height == 0 { return "0" }
+    "${if quarters < 0 { "−" } else { "" }}${if tones == 0 { "" } else { "${tones}" }}${part}"
+}
+
+/// The pitches the curve passes, such as "A4 → B4 → A4" for the sounding note, or the heights in
+/// tones for the whammy bar.
+pub fn curve_path(tab: CurveTab, points: [CurvePoint], targets: LensTargets, song: Song) -> str {
+    let names: Vec<str> = []
+    for i in 0..points.len {
+        let height = points[i].quarter_tones
+        if i > 0 && points[i - 1].quarter_tones == height { continue }
+        let bent = if tab == .Bend { bent_pitch(targets, song, height) } else { Option<str>.None }
+        names.push(if bent is .Some(name) { name.clone() } else { pitch_label(tab, height) })
+    }
+    std.text.join(names, " → ")
+}
+
+/// The sounding name of the shown note raised by `quarter_tones`.
+fn bent_pitch(targets: LensTargets, song: Song, quarter_tones: i8) -> Option<str> {
+    let .Some(target) = targets.note() else { return .None }
+    let (track, bar) = (target.at.track.to_u64().saturating_sub(1), target.at.bar.to_u64().saturating_sub(1))
+    if track >= song.tracks.len() || bar >= song.bars.len() { return .None }
+    let .Some(midi) = song.tracks[track].sounding_tuning().sounding_midi(target.note) else { return .None }
+    let raised = midi.to_i64() + quarter_tones.to_i64() / 2
+    if raised < 0 || raised > 127 { return .None }
+    .Some("${sounding_name(song.bars[bar].key.spell(raised.to_u8()))}${if quarter_tones % 2 == 0 { "" } else { "+¼" }}")
+}
+
+/// Where a note lies in its bar, to name the times of a curve over it.
+@derive(Copy)
+pub struct TimeAxis {
+    /// Beats from the bar's start to the note's start and end, counted from beat 1.
+    priv start: f64 = 1.0
+    priv end: f64 = 2.0
+}
+
+/// A label under a curve, at its time in twelfths of the note.
+@derive(Eq)
+pub struct TimeMark { time: f64, label: str }
+
+pub fn TimeAxis.of(targets: LensTargets, song: Song) -> TimeAxis {
+    let .Some(target) = targets.beat() else { return TimeAxis {} }
+    if target.at.bar.to_u64() > song.bars.len() { return TimeAxis {} }
+    let beats = song.beats_per_whole(target.at.bar)
+    let start = target.at.pos.to_f64() * beats + 1.0
+    TimeAxis { start, end: start + target.beat.duration.length().to_f64() * beats }
+}
+
+/// "beat 3.25" at `time` twelfths of the note.
+pub fn TimeAxis.beat_text(a: TimeAxis, time: f64) -> str {
+    let hundredths = ((a.start + (a.end - a.start) * time / TIME_STEPS) * 100.0).round().to_i64()
+    let rest = hundredths % 100
+    if rest == 0 { return "beat ${hundredths / 100}" }
+    if rest % 10 == 0 { return "beat ${hundredths / 100}.${rest / 10}" }
+    "beat ${hundredths / 100}.${if rest < 10 { "0" } else { "" }}${rest}"
+}
+
+/// The labels under the curve: the start, the beats that begin inside the note, and the end.
+pub fn TimeAxis.marks(a: TimeAxis) -> Vec<TimeMark> {
+    let marks: Vec<TimeMark> = [TimeMark { time: 0.0, label: a.beat_text(0.0) }]
+    let beat = a.start.floor() + 1.0
+    while beat < a.end {
+        marks.push(TimeMark { time: (beat - a.start) / (a.end - a.start) * TIME_STEPS, label: "beat ${beat.to_i64()}" })
+        beat += 1.0
+    }
+    marks.push(TimeMark { time: TIME_STEPS, label: "end of note" })
+    marks
+}

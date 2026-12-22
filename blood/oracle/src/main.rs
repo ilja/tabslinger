@@ -9,6 +9,7 @@
 
 mod calls;
 mod commands;
+mod editor;
 mod engrave;
 mod files;
 mod kit;
@@ -52,6 +53,7 @@ fn write() -> std::io::Result<()> {
     calls::write()?;
     commands::write()?;
     engrave::write()?;
+    editor::write()?;
     files::write()?;
     kit::write()?;
     mcp::write()?;
