@@ -15,6 +15,8 @@ use tabslinger_core::{CursorReadout, EditorKey, LensTargets, MAX_TRACKS, techniq
 use crate::app_state::AppState;
 use crate::shell::course::CourseMark;
 
+#[cfg(test)]
+use menu::menu_items_on;
 pub use menu::{MenuState, menu_items};
 use table::{ACTIONS, own_actions};
 
@@ -22,7 +24,7 @@ use table::{ACTIONS, own_actions};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     File,
-    /// Undo, redo and select all, which the system's Edit menu already has.
+    /// Undo, redo and select all, which the Mac's own Edit menu already has.
     History,
     Edit,
     Song,
@@ -66,10 +68,11 @@ impl Group {
     }
 
     /// The native menu and submenu; None for actions the menu bar does not list.
-    pub fn menu(self) -> Option<(&'static str, Option<&'static str>)> {
+    pub fn menu_on(self, platform: KeyPlatform) -> Option<(&'static str, Option<&'static str>)> {
         Some(match self {
-            Self::History => return None,
-            Self::File
+            Self::History if platform == KeyPlatform::Mac => return None,
+            Self::History
+            | Self::File
             | Self::Edit
             | Self::Song
             | Self::Track
@@ -117,9 +120,13 @@ pub enum Rule {
     VoicesOn,
     /// The song has a bar to spare.
     SeveralBars,
+    CanUndo,
+    CanRedo,
+    /// The current voice has a beat.
+    CanSelectAll,
 }
 
-/// What the rules about tracks and voices look at.
+/// What the rules about tracks, voices and the whole song look at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SongPlace {
     /// The current track, from 0, and how many there are.
@@ -127,6 +134,9 @@ pub struct SongPlace {
     pub tracks: usize,
     pub bars: usize,
     pub voices_enabled: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub can_select_all: bool,
 }
 
 /// What the rules look at.
@@ -150,6 +160,9 @@ impl Rule {
             ),
             Self::VoicesOn => (place.voices_enabled, "Enable Multiple Voices first"),
             Self::SeveralBars => (place.bars > 1, "A song keeps at least one bar"),
+            Self::CanUndo => (place.can_undo, "Nothing to undo."),
+            Self::CanRedo => (place.can_redo, "Nothing to redo."),
+            Self::CanSelectAll => (place.can_select_all, "There is no beat to select"),
             Self::Always | Self::Technique | Self::Halve | Self::Double | Self::OnBeat => {
                 return None;
             }
@@ -224,6 +237,9 @@ impl AppState {
             tracks: song.tracks.len(),
             bars: song.bars.len(),
             voices_enabled: song.voices_enabled,
+            can_undo: session.document().can_undo(),
+            can_redo: session.document().can_redo(),
+            can_select_all: session.has_beats(),
         }
     }
 

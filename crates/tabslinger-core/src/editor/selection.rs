@@ -101,6 +101,18 @@ impl EditorSession {
         })
     }
 
+    /// True when the cursor's track and voice have a beat.
+    pub fn has_beats(&self) -> bool {
+        let song = self.document.song();
+        let bars = song
+            .tracks
+            .get(self.cursor.track)
+            .map_or(0, |track| track.bars.len());
+        (0..bars).any(|bar| {
+            voice_of(song, self.cursor, bar).is_some_and(|voice| !voice.beats.is_empty())
+        })
+    }
+
     pub(super) fn extend_selection(&mut self, forward: bool) -> KeyEffect {
         let beats = self.all_beats();
         let cursor = BeatRef::from(self.cursor);

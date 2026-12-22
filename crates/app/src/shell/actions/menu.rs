@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::{MenuItem, Shortcut};
+use rune::{KeyPlatform, MenuItem, Shortcut};
 use tabslinger_core::Pending;
 
-use super::{Action, Run, SongPlace, actions};
+use super::{Action, Run, SongPlace, actions_on};
 use crate::app_settings::{Listening, ThemeChoice};
 use crate::app_state::AppState;
 use crate::shell::Popup;
@@ -17,8 +17,9 @@ const MENUS: [&str; 9] = [
     "File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help",
 ];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 13] = [
+const AFTER_SEPARATOR: [&str; 14] = [
     "swing-straight",
+    "delete",
     "hear-as-written",
     "insert-time",
     "bar-settings",
@@ -70,16 +71,25 @@ impl MenuState {
 
 /// Every custom item, menu by menu. `recent` are the files to offer under Open Recent.
 pub fn menu_items(state: MenuState, recent: &[PathBuf]) -> Vec<MenuItem<AppState>> {
-    let mut items = app_menu(state);
+    menu_items_on(KeyPlatform::current(), state, recent)
+}
+
+/// The items `platform` shows.
+pub(super) fn menu_items_on(
+    platform: KeyPlatform,
+    state: MenuState,
+    recent: &[PathBuf],
+) -> Vec<MenuItem<AppState>> {
+    let mut items = app_menu(platform, state);
     for menu in MENUS {
-        items.extend(menu_of(menu, state, recent));
+        items.extend(menu_of(platform, menu, state, recent));
     }
     items
 }
 
 /// The Mac's application menu has Settings and About. Elsewhere they are in Edit and Help.
-fn app_menu(state: MenuState) -> Vec<MenuItem<AppState>> {
-    if !cfg!(target_os = "macos") {
+fn app_menu(platform: KeyPlatform, state: MenuState) -> Vec<MenuItem<AppState>> {
+    if platform != KeyPlatform::Mac {
         return Vec::new();
     }
     let about = MenuItem::about("About TabSlinger", |s: &mut AppState, _| {
@@ -88,14 +98,19 @@ fn app_menu(state: MenuState) -> Vec<MenuItem<AppState>> {
     vec![about, item(super::action("settings"), state)]
 }
 
-fn menu_of(menu: &'static str, state: MenuState, recent: &[PathBuf]) -> Vec<MenuItem<AppState>> {
+fn menu_of(
+    platform: KeyPlatform,
+    menu: &'static str,
+    state: MenuState,
+    recent: &[PathBuf],
+) -> Vec<MenuItem<AppState>> {
     let mut items = Vec::new();
     if menu == "View" {
         items.push(appearance_menu(state.theme).menu(menu));
     }
-    let listed = actions().filter_map(|action| {
-        let (top, sub) = action.group.menu()?;
-        let in_app_menu = cfg!(target_os = "macos") && action.id == "settings";
+    let listed = actions_on(platform).filter_map(|action| {
+        let (top, sub) = action.group.menu_on(platform)?;
+        let in_app_menu = platform == KeyPlatform::Mac && action.id == "settings";
         (top == menu && !in_app_menu).then_some((sub, action))
     });
     let mut submenu: (Option<&str>, Vec<MenuItem<AppState>>) = (None, Vec::new());
@@ -109,7 +124,7 @@ fn menu_of(menu: &'static str, state: MenuState, recent: &[PathBuf]) -> Vec<Menu
         } else {
             &mut items
         };
-        if AFTER_SEPARATOR.contains(&&*action.id) {
+        if AFTER_SEPARATOR.contains(&&*action.id) && !target.is_empty() {
             target.push(MenuItem::separator().menu(menu));
         }
         let entry = item(action, state);

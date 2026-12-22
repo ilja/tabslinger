@@ -182,6 +182,9 @@ fn menu_state() -> MenuState {
             tracks: 1,
             bars: 4,
             voices_enabled: false,
+            can_undo: true,
+            can_redo: true,
+            can_select_all: true,
         },
         bar: Default::default(),
     }
@@ -189,17 +192,52 @@ fn menu_state() -> MenuState {
 
 #[test]
 fn the_menus_list_every_action_of_their_groups_once() {
-    let items = menu_items(menu_state(), &[]);
+    for platform in PLATFORMS {
+        listed_once(platform);
+    }
+}
+
+fn listed_once(platform: KeyPlatform) {
+    let items = menu_items_on(platform, menu_state(), &[]);
     let listed: Vec<&str> = flat(&items)
         .into_iter()
         .filter(|item| !item.is_separator())
         .map(MenuItem::item_id)
         .collect();
-    for action in actions().filter(|action| action.group.menu().is_some()) {
+    for action in actions_on(platform).filter(|action| action.group.menu_on(platform).is_some()) {
         let count = listed.iter().filter(|&&id| id == action.id).count();
-        assert_eq!(count, 1, "{}", action.id);
+        assert_eq!(count, 1, "{} on {platform:?}", action.id);
     }
-    assert!(!listed.contains(&"undo"), "the system menu has undo");
+}
+
+#[test]
+fn the_edit_menu_has_undo_redo_and_select_all_only_where_the_system_menu_lacks_them() {
+    let entries = |platform, state| {
+        menu_items_on(platform, state, &[])
+            .iter()
+            .filter(|item| ["undo", "redo", "select-all"].contains(&item.item_id()))
+            .map(|item| (item.item_id().to_string(), item.is_enabled()))
+            .collect::<Vec<_>>()
+    };
+    let none_to_redo = MenuState {
+        place: SongPlace {
+            can_redo: false,
+            ..menu_state().place
+        },
+        ..menu_state()
+    };
+
+    assert_eq!(entries(KeyPlatform::Mac, menu_state()), []);
+    for platform in [KeyPlatform::Linux, KeyPlatform::Windows] {
+        assert_eq!(
+            entries(platform, none_to_redo),
+            [
+                ("undo".to_string(), true),
+                ("redo".to_string(), false),
+                ("select-all".to_string(), true),
+            ]
+        );
+    }
 }
 
 #[test]
@@ -223,6 +261,7 @@ fn track_items_dim_at_the_ends_and_voices_until_enabled() {
             tracks: 3,
             bars: 4,
             voices_enabled: true,
+            ..menu_state().place
         },
         ..menu_state()
     });

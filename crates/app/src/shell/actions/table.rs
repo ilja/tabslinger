@@ -154,14 +154,32 @@ pub const ACTIONS: &[Action] = &[
         "",
         |s, _| s.show_export(),
     ),
-    key("undo", "Undo", Group::History, "⌘Z", EditorKey::Undo),
-    key("redo", "Redo", Group::History, "⇧⌘Z", EditorKey::Redo),
-    key(
-        "select-all",
-        "Select all",
-        Group::History,
-        "⌘A",
-        EditorKey::SelectAll,
+    when(
+        shortcut(
+            key("undo", "Undo", Group::History, "⌘Z", EditorKey::Undo),
+            "mod+z",
+        ),
+        Rule::CanUndo,
+    ),
+    when(
+        shortcut(
+            key("redo", "Redo", Group::History, "⇧⌘Z", EditorKey::Redo),
+            "mod+shift+z",
+        ),
+        Rule::CanRedo,
+    ),
+    when(
+        shortcut(
+            key(
+                "select-all",
+                "Select all",
+                Group::History,
+                "⌘A",
+                EditorKey::SelectAll,
+            ),
+            "mod+a",
+        ),
+        Rule::CanSelectAll,
     ),
     key("delete", "Delete note", Group::Edit, "⌫", EditorKey::Delete),
     key(
