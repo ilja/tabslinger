@@ -1,0 +1,60 @@
+/// The wah and the volume knob over two bars of quarters.
+namespace core
+
+/// Four quarters in each of two 4/4 bars, after the commands that set `marks`.
+fn quarters_with(marks: [str]) -> Song needs { std.test.Asserts } {
+    let song = new_document_song()
+    for bar in 0..2 { song.tracks[0].bars[bar] = one_voice([plain(4, 5, 0) for _ in 0..4]) }
+    for mark in marks { assert run(mut song, "{\"tool\":\"set_mark\",${mark}}") == "" }
+    song
+}
+
+fn meter_lengths(song: Song) -> Vec<Fraction> { [bar.meter.length() for bar in song.bars] }
+
+/// The value at each eighth of the first `bars` bars, "-" when off.
+fn pedal_values(line: PedalLine, bars: u64) -> str {
+    let values: Vec<str> = []
+    for bar in 0..bars { for i in 0..8i64 {
+        values.push(if line.at(bar, Fraction.new(i, 8)) is .Some(value) { "${std.json.encode(value)}" } else { "-" })
+    } }
+    std.text.join(values, " ")
+}
+
+fn volume_of(song: Song) -> PedalLine { song.tracks[0].volume_line(meter_lengths(song)) }
+
+test "the wah holds its mark and moves to the next over a quarter before it" {
+    let song = quarters_with([
+        r#""bar":1,"pos":"1/4","mark":{"type":"wah","pedal":"closed"}"#, r#""bar":1,"pos":"3/4","mark":{"type":"wah","pedal":"open"}"#
+        r#""bar":2,"pos":"1/2","mark":{"type":"wah","pedal":"off"}"#
+    ])
+    let line = song.tracks[0].wah_line(meter_lengths(song))
+    assert pedal_values(line, 2) == "- - 0.0 0.0 0.0 0.5 1.0 1.0 1.0 1.0 1.0 1.0 - - - -"
+    assert line.at(99, ZERO).is_none() && line.in_bar(99).is_empty()
+}
+
+test "a swell runs over its range and a fade out stays down until the next pick" {
+    let song = quarters_with([
+        r#""bar":1,"pos":"1/2","mark":{"type":"swell","shape":"out"}"#, r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/4"},"mark":{"type":"swell","shape":"in"}"#
+    ])
+    // In over two quarters, out over one, then picked again at the next beat.
+    assert pedal_values(volume_of(song), 1) == "0.0 0.25 0.5 0.75 1.0 0.5 1.0 1.0"
+    song.tracks[0].bars[0].voices[0].beats[3].notes = []
+    assert pedal_values(volume_of(song), 2) == "0.0 0.25 0.5 0.75 1.0 0.5 0.0 0.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0"
+}
+
+test "a fade in and out peaks in the middle of its range" {
+    let song = quarters_with([r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/4"},"mark":{"type":"swell","shape":"both"}"#])
+    assert pedal_values(volume_of(song), 1).starts_with("0.0 0.5 1.0 0.5 1.0")
+}
+
+test "the segments of a bar cut a swell at the barline" {
+    let song = quarters_with([r#""bar":1,"pos":"3/4","mark":{"type":"swell","shape":"in"}"#, r#""bar":2,"pos":"0","mark":{"type":"swell","shape":"in"}"#])
+    song.tracks[0].bars[1].voices[0].beats[0].marks.swell_joined = true
+    let second = volume_of(song).in_bar(1)
+    assert second[0] == PedalSegment { from: ZERO, to: Fraction.new(1, 4), start: .Some(0.5), end: .Some(1.0) }
+}
+
+test "swells set beat by beat each rise from silence" {
+    let song = quarters_with([r#""bar":1,"pos":"0","mark":{"type":"swell","shape":"in"}"#, r#""bar":1,"pos":"1/4","mark":{"type":"swell","shape":"in"}"#])
+    assert pedal_values(volume_of(song), 1).starts_with("0.0 0.5 0.0 0.5")
+}

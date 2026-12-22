@@ -1,0 +1,176 @@
+/// One song for each rule of playability, and for what each leaves out.
+namespace core
+
+fn on(string: u8, fret: u8) -> Note { Note { string, fret: .Number(fret) } }
+
+fn with_marks(string: u8, fret: u8, marks: NoteMarks) -> Note { Note { string, fret: .Number(fret), marks } }
+
+const TAPPED: NoteMarks = NoteMarks { attack: .Some(.Tap) }
+const RINGING: NoteMarks = NoteMarks { let_ring: true }
+
+/// A song whose first bar holds these voices.
+fn song_with(move voices: Vec<Vec<Beat>>) -> Song {
+    let song = new_document_song()
+    song.tracks[0].bars[0].voices = [Voice { beats: beats.clone() } for beats in voices]
+    song
+}
+
+/// "stretch, fast_shift".
+fn codes(song: Song) -> str { std.text.join([w.code.clone() for w in playability_warnings(song, .AllBars)], ", ") }
+
+fn codes_in_bar(song: Song, bar: u64) -> str {
+    std.text.join([w.code.clone() for w in playability_warnings(song, .Bars([BarRef { track: 0, bar }]))], ", ")
+}
+
+fn chord_codes(notes: [Note]) -> str { codes(song_with([[chord(1, notes)]])) }
+
+test "the sample songs have no warnings" {
+    assert codes(sample_song()) == "" && codes(long_sample_song(40)) == ""
+}
+
+test "a stretch depends on the position" {
+    for (low, high, code) in [(1u8, 6u8, "stretch"), (1, 5, ""), (5, 10, ""), (5, 11, "stretch"), (12, 18, ""), (12, 19, "stretch")] {
+        assert chord_codes([on(5, low), on(2, high)]) == code
+    }
+}
+
+test "a stretch leaves out open and tapped strings and counts the capo" {
+    assert chord_codes([on(1, 0), on(5, 7), on(4, 9)]) == ""
+    assert chord_codes([on(5, 2), with_marks(2, 12, TAPPED)]) == ""
+    let song = song_with([[chord(1, [on(5, 1), on(2, 6)])]])
+    song.tracks[0].capo = 4
+    // 6 frets fit from the fifth fret.
+    assert codes(song) == ""
+}
+
+test "a stretch counts notes both voices hold but not let ring" {
+    assert codes(song_with([[chord(1, [on(1, 9)])], [chord(2, [on(6, 1)]), chord(2, [])]])) == "stretch"
+    assert codes(song_with([[chord(2, [with_marks(6, 1, RINGING)]), chord(2, [on(1, 9)])]])) == ""
+}
+
+test "five separate frets need too many fingers, unless the thumb takes one" {
+    assert chord_codes([on(1, 5), on(2, 4), on(3, 3), on(4, 2), on(5, 1)]) == "too_many_fingers"
+    assert chord_codes([on(2, 4), on(3, 3), on(4, 2), on(5, 1)]) == ""
+    assert chord_codes([on(2, 5), on(3, 4), on(4, 3), on(5, 2), on(6, 1)]) == ""
+}
+
+test "a barre saves fingers unless a string under it needs a lower fret" {
+    assert chord_codes([on(1, 1), on(2, 1), on(3, 2), on(4, 3), on(5, 3), on(6, 1)]) == ""
+    assert chord_codes([on(1, 5), on(2, 7), on(3, 7), on(4, 7), on(5, 5)]) == ""
+    // Fret 1 on string 2 keeps a finger from lying across strings 1 to 3 at fret 3.
+    assert chord_codes([on(1, 3), on(2, 1), on(3, 3), on(4, 4), on(5, 5)]) == "too_many_fingers"
+    assert chord_codes([on(1, 3), on(2, 4), on(3, 3), on(4, 2), on(5, 1)]) == ""
+}
+
+test "a barring finger counts once" {
+    let song = plain_sample_song()
+    let fingers = "too_many_fingers"
+    assert run(mut song, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/8","notes":[{"string":1,"fret":5},{"string":3,"fret":6},{"string":4,"fret":7},{"string":5,"fret":8},{"string":2,"fret":5}]}"#) == ""
+    assert !codes(song).contains(fingers)
+    assert run(mut song, mark_json(1, 1, "0", r#"{"type":"barre","fret":5}"#)) == ""
+    assert !codes(song).contains(fingers)
+    // The barre lies on a fret that no string plays: it takes a finger of its own.
+    assert run(mut song, mark_json(1, 1, "0", r#"{"type":"barre","fret":4}"#)) == ""
+    assert codes(song).contains(fingers)
+}
+
+test "voices cannot hold two frets on one string" {
+    for (second, code) in [(on(2, 7), "string_conflict"), (on(2, 5), ""), (on(3, 7), ""), (with_marks(2, 12, TAPPED), "")] {
+        let song = song_with([[chord(2, [on(2, 5)]), chord(2, [])], [chord(4, []), chord(4, [second]), chord(2, [])]])
+        assert codes(song) == code
+    }
+    let warnings = playability_warnings(song_with([[chord(2, [on(2, 5)]), chord(2, [])], [chord(4, []), chord(4, [on(2, 7)]), chord(2, [])]]), .AllBars)
+    assert warnings.len() == 1 && warnings[0].voice == 2 && warnings[0].pos == Fraction.new(1, 4)
+    assert codes(song_with([[chord(2, [on(2, 5)]), chord(2, [])], [chord(2, []), chord(2, [on(2, 7)])]])) == ""
+}
+
+/// A bar of 32nds: `beats`, then rests.
+fn fast(move beats: Vec<Beat>) -> Song {
+    while beats.len() < 32 { beats.push(chord(32, [])) }
+    song_with([beats])
+}
+
+test "a fast jump of more than seven frets is flagged" {
+    let harmonic = with_marks(1, 12, NoteMarks { harmonic: .Some(.Natural) })
+    for (from, to, code) in [
+        (on(1, 2), on(1, 10), "fast_shift"), (on(1, 10), on(2, 2), "fast_shift"), (on(1, 2), on(1, 9), ""), (on(1, 0), on(1, 10), "")
+        (with_marks(1, 2, NoteMarks { slide_out: .Some(.Shift) }), on(1, 10), ""), (on(1, 2), with_marks(1, 10, TAPPED), ""), (harmonic, on(1, 2), "")
+        (on(1, 2), with_marks(1, 10, NoteMarks { slide_in: .Some(.Below) }), "")
+    ] { assert codes(fast([chord(32, [from]), chord(32, [to])])) == code }
+    assert codes(fast([chord(32, [on(1, 2)]), chord(32, []), chord(32, [on(1, 10)])])) == ""
+}
+
+test "a jump with 80 ms or more is fine" {
+    // A sixteenth lasts 125 ms at 120 and 75 ms at 200.
+    for (tempo, code) in [(120u16, ""), (200, "fast_shift")] {
+        let song = song_with([[chord(16, [on(1, 2)]), chord(16, [on(1, 10)])]])
+        song.bars[0].tempo_bpm = tempo
+        assert codes(song) == code
+    }
+}
+
+test "a tie keeps the hand where it is" {
+    let tied = Note { tied: true, ..on(1, 2) }
+    assert codes(fast([chord(32, [on(1, 2)]), chord(32, [on(1, 10)])])) == "fast_shift"
+    assert codes(fast([chord(32, [on(1, 2)]), chord(32, [tied]), chord(32, [on(1, 10)])])) == ""
+}
+
+test "a jump across a barline counts for both bars" {
+    let song = new_document_song()
+    let first = [chord(32, []) for _ in 0..31]
+    first.push(chord(32, [on(1, 2)]))
+    song.tracks[0].bars[0].voices[0].beats = move first
+    song.tracks[0].bars[1].voices[0].beats = [chord(32, [on(1, 12)])]
+    for bar in 0..2u64 {
+        let warnings = playability_warnings(song, .Bars([BarRef { track: 0, bar }]))
+        assert warnings.len() == 1 && warnings[0].bar == 2
+    }
+    assert codes_in_bar(song, 2) == ""
+    // A bar and a track that are not there.
+    assert playability_warnings(song, .Bars([BarRef { track: 0, bar: 99 }, BarRef { track: 7, bar: 0 }])).is_empty()
+    // A short bar leaves time before the next one.
+    let _ = try song.tracks[0].bars[0].voices[0].beats.remove(0)
+    assert codes(song) == ""
+}
+
+test "a let-ring note cut on its string is flagged" {
+    let hammer = with_marks(2, 3, NoteMarks { let_ring: true, legato: true })
+    let (low, open, high) = (with_marks(2, 3, RINGING), with_marks(1, 0, RINGING), with_marks(2, 5, RINGING))
+    for (line, code) in [
+        ([low, open, high], "let_ring_conflict"), ([low, open, with_marks(3, 5, RINGING)], "")
+        // Struck again, the run ended, and outside the run.
+        ([low, low, low], ""), ([low, on(1, 0), high], ""), ([low, on(2, 5), on(2, 5)], ""), ([hammer, high, high], "")
+    ] { assert codes(song_with([[chord(8, [note]) for note in line]])) == code }
+}
+
+fn bend_to(string: u8, fret: u8, quarter_tones: i8) -> Note fails { CurveError } {
+    with_marks(string, fret, NoteMarks { bend: .Some(BendCurve.new([CurvePoint { time: 0, quarter_tones }, CurvePoint { time: 12, quarter_tones }])?) })
+}
+
+test "bends are limited on the low strings and everywhere" {
+    for (string, fret, top, code) in [
+        (4u8, 4u8, 6i8, "bend_range"), (4, 4, 4, ""), (4, 5, 6, ""), (3, 4, 6, ""), (1, 12, 8, "bend_range")
+    ] { assert chord_codes([bend_to(string, fret, top)?]) == code }
+}
+
+test "only places in touched bars are reported" {
+    let song = new_document_song()
+    song.tracks[0].bars[0].voices[0].beats = [chord(1, [with_marks(2, 3, RINGING)])]
+    song.tracks[0].bars[1].voices[0].beats = [chord(2, [with_marks(2, 5, RINGING)]), chord(2, [bend_to(1, 12, 8)?])]
+    assert codes_in_bar(song, 0) == "let_ring_conflict"
+    assert codes_in_bar(song, 1) == "let_ring_conflict, bend_range"
+    assert codes_in_bar(song, 2) == ""
+}
+
+test "a plan is told what it makes hard to play, in the bars it changes" {
+    let doc = Document.new(new_document_song())
+    let stretch = r#""length":"1","notes":[{"string":5,"fret":1},{"string":2,"fret":9}]}"#
+    let written = doc.apply(.User, "write", command_of("{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"0\",${stretch}"))?
+    assert written.changed
+    let plan = doc.plan()
+    assert doc.playability_of(mut plan).is_empty()
+    let more = doc.run(move plan, command_of("{\"tool\":\"write_beat\",\"bar\":3,\"pos\":\"0\",${stretch}"))?
+    let warnings = doc.playability_of(mut more)
+    doc.drop_plan(move more)
+    assert warnings.len() == 1 && warnings[0].bar == 3 && warnings[0].code == "stretch"
+}

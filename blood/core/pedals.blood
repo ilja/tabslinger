@@ -1,0 +1,210 @@
+/// What the volume knob and the wah pedal do along a track, in written places. Both hold for
+/// the whole guitar, whichever voice carries the mark.
+namespace core
+
+/// The longest the pedal takes to move to the next mark, in whole notes.
+const GLIDE: Fraction = Fraction { num: 1, den: 4 }
+
+/// A stretch over which a control moves in a straight line, from `start` at `from` to `end` at
+/// `to`. None is a wah that is off.
+@derive(Copy, Eq)
+pub struct PedalSegment { from: Fraction, to: Fraction, start: Option<f64>, end: Option<f64> }
+
+/// `from` is before `to`.
+fn PedalSegment.value(s: PedalSegment, at: Fraction) -> Option<f64> {
+    let .Some(start) = s.start else { return .None }
+    let .Some(end) = s.end else { return .None }
+    let share = at.sub(s.from).to_f64() / s.to.sub(s.from).to_f64()
+    .Some(start + (end - start) * share)
+}
+
+fn segment_holding(from: Fraction, to: Fraction, value: Option<f64>) -> PedalSegment { PedalSegment { from, to, start: value, end: value } }
+
+fn segment_moving(from: Fraction, to: Fraction, start: f64, end: f64) -> PedalSegment {
+    PedalSegment { from, to, start: .Some(start), end: .Some(end) }
+}
+
+/// One control along the whole track.
+@derive(Eq)
+pub struct PedalLine {
+    /// Start of each bar, and the end of the last, in whole notes from the start of the score.
+    priv bar_starts: Vec<Fraction>
+    /// In time order, without gaps, over the whole score.
+    priv segments: Vec<PedalSegment>
+}
+
+/// The first segment that ends after `at`, or how many there are.
+fn PedalLine.segment_after(p: PedalLine, at: Fraction) -> u64 {
+    let low: u64 = 0
+    let high = p.segments.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if p.segments[middle].to <= at { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// The value at `pos` of bar `bar` (from 0); None past the last bar too.
+pub fn PedalLine.at(p: PedalLine, bar: u64, pos: Fraction) -> Option<f64> {
+    if bar >= p.bar_starts.len() || p.segments.is_empty() { return .None }
+    let at = p.bar_starts[bar].add(pos)
+    let segment = p.segments[std.num.min(p.segment_after(at), p.segments.len() - 1)]
+    segment.value(at.min(segment.to))
+}
+
+/// The segments that lie in bar `bar`, cut at its ends, with positions in the bar.
+pub fn PedalLine.in_bar(p: PedalLine, bar: u64) -> Vec<PedalSegment> {
+    if bar + 1 >= p.bar_starts.len() { return [] }
+    let (start, end) = (p.bar_starts[bar], p.bar_starts[bar + 1])
+    let inside: Vec<PedalSegment> = []
+    for i in p.segment_after(start)..p.segments.len() {
+        let segment = p.segments[i]
+        if segment.from >= end { break }
+        let (from, to) = (segment.from.max(start), segment.to.min(end))
+        inside.push(PedalSegment { from: from.sub(start), to: to.sub(start), start: segment.value(from), end: segment.value(to) })
+    }
+    inside
+}
+
+/// Where each bar starts, and where the last ends: a bar lasts as long as its longest voice.
+/// `meters` holds the length of each bar.
+fn bar_starts(bars: [Bar], meters: [Fraction]) -> Vec<Fraction> {
+    let at = ZERO
+    let starts: Vec<Fraction> = Vec.with_capacity<Fraction>(bars.len + 1)
+    starts.push(at)
+    for i in 0..std.num.min(bars.len, meters.len) {
+        let longest = meters[i]
+        for voice in bars[i].voices { longest = longest.max(voice.length()) }
+        at = at.add(longest)
+        starts.push(at)
+    }
+    starts
+}
+
+/// What a beat says to the pedals, with its time from the start of the score.
+@derive(Copy)
+struct PedalBeat { from: Fraction, to: Fraction, wah: Option<Wah>, swell: Option<Swell>, joined: bool, picked: bool }
+
+/// The beats of every voice that move a pedal, or that are picked when `picks` is set, in time
+/// order, the first voice first.
+fn pedal_beats(track: Track, starts: [Fraction], picks: bool) -> Vec<PedalBeat> {
+    let all: Vec<PedalBeat> = []
+    for bar in 0..std.num.min(track.bars.len(), starts.len) {
+        for voice in track.bars[bar].voices {
+            let from = starts[bar]
+            for beat in voice.beats {
+                let to = from.add(beat.duration.length())
+                let picked = picks && beat.is_picked()
+                if picked || beat.marks.wah.is_some() || beat.marks.swell.is_some() {
+                    all.push(PedalBeat { from, to, wah: beat.marks.wah, swell: beat.marks.swell, joined: beat.marks.swell_joined, picked })
+                }
+                from = to
+            }
+        }
+    }
+    // Stable, so the voices keep their order at one time.
+    all.sort_by { a, b => std.Ord.cmp(a.from, b.from) }
+    all
+}
+
+/// Where the wah stands from a time on.
+@derive(Copy)
+struct WahStand { from: Fraction, value: Option<f64> }
+
+/// The wah pedal along the track: 0 closed to 1 open. It moves to the next mark over at
+/// most a quarter note before it. `meters` holds the length of each bar.
+pub fn Track.wah_line(t: Track, meters: [Fraction]) -> PedalLine {
+    let starts = bar_starts(t.bars, meters)
+    let marks: Vec<WahStand> = [WahStand { from: ZERO, value: .None }]
+    let marked = false
+    for beat in pedal_beats(t, starts, false) {
+        let .Some(wah) = beat.wah else { continue }
+        // Of the voices at one instant the first counts.
+        if marked && marks[marks.len() - 1].from == beat.from { continue }
+        if beat.from == ZERO { marks.clear() }
+        marked = true
+        marks.push(WahStand { from: beat.from, value: match wah { .Open => .Some(1.0), .Closed => .Some(0.0), .Off => .None } })
+    }
+    let segments: Vec<PedalSegment> = []
+    for i in 0..marks.len() {
+        let WahStand { from, value } = marks[i]
+        let next = if i + 1 < marks.len() { marks[i + 1] } else { WahStand { from: starts[starts.len() - 1], value } }
+        if from >= next.from { continue }
+        if value.is_none() || next.value.is_none() || value == next.value {
+            segments.push(segment_holding(from, next.from, value))
+            continue
+        }
+        let leave = if next.from.sub(from) > GLIDE { next.from.sub(GLIDE) } else { from }
+        if leave > from { segments.push(segment_holding(from, leave, value)) }
+        segments.push(PedalSegment { from: leave, to: next.from, start: value, end: next.value })
+    }
+    PedalLine { bar_starts: starts, segments }
+}
+
+/// A swell over one or more beats.
+@derive(Copy)
+struct SwellRun { from: Fraction, to: Fraction, swell: Swell }
+
+/// Beats that join the one before, and voices that say the same at once, are one swell.
+fn swell_runs(beats: [PedalBeat]) -> Vec<SwellRun> {
+    let runs: Vec<SwellRun> = []
+    for beat in beats {
+        let .Some(swell) = beat.swell else { continue }
+        let run = SwellRun { from: beat.from, to: beat.to, swell }
+        if !runs.is_empty() {
+            let last = runs.len() - 1
+            let before = runs[last]
+            if before.swell == swell && (beat.from < before.to || (beat.joined && beat.from == before.to)) {
+                runs[last].to = before.to.max(beat.to)
+                continue
+            }
+            if beat.from < before.to {
+                // Another voice says otherwise meanwhile: the first one keeps its time.
+                if beat.to <= before.to { continue }
+                run.from = before.to
+            }
+        }
+        runs.push(run)
+    }
+    runs
+}
+
+/// The knob between swells, from `at` to `to`: down until the first pick from `down` on, then up.
+/// `next` is the beat to look from, as the rests come in order.
+fn add_rest(mut segments: Vec<PedalSegment>, beats: [PedalBeat], mut next: u64, at: Fraction, to: Fraction, down: Option<Fraction>) {
+    let up = at
+    if down is .Some(since) {
+        while next < beats.len && !(beats[next].picked && beats[next].from >= since) { next += 1 }
+        up = if next < beats.len { beats[next].from.max(at).min(to) } else { to }
+    }
+    if up > at { segments.push(segment_holding(at, up, .Some(0.0))) }
+    if to > up { segments.push(segment_holding(up, to, .Some(1.0))) }
+}
+
+/// The volume knob along the track: 1 full to 0 silent. After a fade out it stays down
+/// until the next beat that is picked. `meters` holds the length of each bar.
+pub fn Track.volume_line(t: Track, meters: [Fraction]) -> PedalLine {
+    let starts = bar_starts(t.bars, meters)
+    let end = starts[starts.len() - 1]
+    let beats = pedal_beats(t, starts, true)
+    let segments: Vec<PedalSegment> = []
+    let next: u64 = 0
+    let at = ZERO
+    let down: Option<Fraction> = .None
+    for run in swell_runs(beats) {
+        if run.from > at { add_rest(mut segments, beats, mut next, at, run.from, down) }
+        match run.swell {
+            .In => segments.push(segment_moving(run.from, run.to, 0.0, 1.0))
+            .Out => segments.push(segment_moving(run.from, run.to, 1.0, 0.0))
+            .Both => {
+                let half = run.from.add(run.to.sub(run.from).mul(Fraction { num: 1, den: 2 }))
+                segments.push(segment_moving(run.from, half, 0.0, 1.0))
+                segments.push(segment_moving(half, run.to, 1.0, 0.0))
+            }
+        }
+        down = if run.swell == .In { .None } else { .Some(run.to) }
+        at = run.to
+    }
+    if end > at { add_rest(mut segments, beats, mut next, at, end, down) }
+    PedalLine { bar_starts: starts, segments }
+}

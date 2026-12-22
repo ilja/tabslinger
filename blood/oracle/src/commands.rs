@@ -691,9 +691,8 @@ fn set_up(random: &mut Random, document: &mut Document) -> String {
     )
 }
 
-/// The steps of run `run`, then "end" with the history and the song after undoing all, and after
-/// redoing all.
-fn run_lines(run: u64) -> Vec<String> {
+/// The document after run `run`, and its steps.
+pub fn run_document(run: u64) -> (Document, Vec<String>) {
     let mut random = Random(run + 1);
     let mut document = Document::new(song_of(run));
     let mut amendable = false;
@@ -704,6 +703,13 @@ fn run_lines(run: u64) -> Vec<String> {
     for _ in 0..STEPS {
         lines.push(step(&mut random, &mut document, &mut amendable));
     }
+    (document, lines)
+}
+
+/// The steps of run `run`, then "end" with the history and the song after undoing all, and after
+/// redoing all.
+fn run_lines(run: u64) -> Vec<String> {
+    let (mut document, mut lines) = run_document(run);
     let history = hash(&history_lines(&document));
     while document.undo().is_ok() {}
     let undone = hash(&song_lines(document.song()));

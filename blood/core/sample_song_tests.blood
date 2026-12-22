@@ -36,6 +36,20 @@ test "the plain sample has the notes and no marks" {
     assert encode_song(sample_song()).contains("marks")
 }
 
+test "the sample carries the techniques of the mockup" {
+    let song = sample_song()
+    for (bar, beat, text) in [
+        (1u64, 1u64, "length 1/8 notes 4:7{legato}"), (2, 1, "length 1/8 notes 3:7{slide legato}"), (2, 3, "length 1/4 notes 2:8{vib slight}")
+        (3, 1, "length 1/8 tuplet 3:2 notes 2:8"), (6, 1, "length 1/2 notes 2:10{bend 0@0 4@4 4@8 0@12}")
+        (8, 0, "length 1 notes 3:9 4:9 5:7 beat{fermata}")
+    ] { assert text_at(song, bar, beat) == text }
+    for beat in song.tracks[0].bars[4].voices[0].beats { for note in beat.notes { assert note.marks.palm_mute } }
+    for beat in song.tracks[0].bars[6].voices[0].beats { for note in beat.notes { assert note.marks.let_ring } }
+    let found = validate(song, .None, .None)?
+    // Only bar 4 is short.
+    assert found.fill_warnings.len() == 1 && found.dangling_techniques.is_empty() && found.playability.is_empty()
+}
+
 test "a long song repeats the sample's bars" {
     let sample = sample_bars()
     let lengths: [u64; 4] = [0, 8, 9, 300]

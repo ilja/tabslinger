@@ -1,0 +1,43 @@
+/// Which sound holds where.
+namespace core
+
+/// Four quarter rests with these sound marks.
+fn sounding_quarters(marks: [Option<TrackSound>]) -> Voice {
+    Voice { beats: [Beat { duration: Duration.plain(4), marks: BeatMarks { sound: mark } } for mark in marks] }
+}
+
+fn silent_song() -> Song {
+    let song = plain_sample_song()
+    for bar in mut song.tracks[0].bars { bar.voices = [Voice {}] }
+    song
+}
+
+fn quarter(n: i64) -> Fraction { Fraction.new(n, 4) }
+
+test "a mark holds until the next and the track sound before the first" {
+    let song = silent_song()
+    song.tracks[0].bars[1].voices = [sounding_quarters([.None, .Some(TrackSound.Distorted), .None, .None])]
+    song.tracks[0].bars[3].voices = [sounding_quarters([.None, .None, .Some(TrackSound.Clean), .None])]
+    let sounds = song.tracks[0].sounds()
+    for (bar, n, distorted) in [
+        (0u64, 0i64, false), (1, 0, false), (1, 1, true), (2, 3, true), (3, 1, true), (3, 2, false), (4, 0, false), (999, 0, false)
+    ] { assert (sounds.at(bar, quarter(n)) == .Distorted) == distorted }
+    for bar in 0..12u64 { for n in 0..4i64 { assert song.tracks[0].sound_at(bar, quarter(n)) == sounds.at(bar, quarter(n)) } }
+    assert sounds.changes() && !silent_song().tracks[0].sounds().changes()
+    assert sounds.marks(1).len == 1 && sounds.marks(0).len == 0 && sounds.marks(999).len == 0
+}
+
+test "a track without bars has its own sound" {
+    let track = Track { name: "", instrument: "", bars: [], mix: Mix { sound: .Distorted } }
+    assert track.sounds().at(0, ZERO) == .Distorted && track.sound_at(3, ZERO) == .Distorted && track.sounds().marks(0).len == 0
+}
+
+test "every voice follows one sound and the lowest wins a disagreement" {
+    let song = silent_song()
+    song.tracks[0].bars[0].voices = [
+        sounding_quarters([.None, .Some(TrackSound.Distorted), .None, .None])
+        sounding_quarters([.None, .Some(TrackSound.Clean), .None, .Some(TrackSound.Clean)])
+    ]
+    let marks = song.tracks[0].sounds().marks(0).to_vec()
+    assert marks == [SoundMark { pos: quarter(1), sound: .Distorted }, SoundMark { pos: quarter(3), sound: .Clean }]
+}

@@ -31,3 +31,72 @@ pub fn Track.sound_at(t: Track, bar: u64, pos: Fraction) -> TrackSound {
     }
     t.mix.sound
 }
+
+/// A sound from `pos` in its bar on.
+@derive(Copy, Eq)
+pub struct SoundMark { pos: Fraction, sound: TrackSound }
+
+/// The sounds of one track, by written place. Repeats do not move a mark.
+@derive(Eq)
+pub struct Sounds {
+    priv bars: Vec<BarSounds>
+    priv start: TrackSound
+    /// What `marks` lends for a bar that is not there.
+    priv none: Vec<SoundMark> = []
+}
+
+@derive(Eq)
+struct BarSounds {
+    /// What holds where the bar starts, before its own marks.
+    entering: TrackSound
+    /// In order of position, one for each instant.
+    marks: Vec<SoundMark>
+}
+
+fn BarSounds.leaving(b: BarSounds) -> TrackSound { if b.marks.is_empty() { b.entering } else { b.marks[b.marks.len() - 1].sound } }
+
+pub fn Track.sounds(t: Track) -> Sounds {
+    let holds = t.mix.sound
+    let bars: Vec<BarSounds> = Vec.with_capacity<BarSounds>(t.bars.len())
+    for bar in t.bars {
+        let sounds = BarSounds { entering: holds, marks: bar.sound_marks() }
+        holds = sounds.leaving()
+        bars.push(move sounds)
+    }
+    Sounds { bars, start: t.mix.sound }
+}
+
+/// Of two voices that disagree at one instant, the lowest wins.
+fn Bar.sound_marks(b: Bar) -> Vec<SoundMark> {
+    let marks: Vec<SoundMark> = []
+    for voice in b.voices {
+        let pos = ZERO
+        for beat in voice.beats {
+            if beat.marks.sound is .Some(sound) { marks.push(SoundMark { pos, sound }) }
+            pos = pos.add(beat.duration.length())
+        }
+    }
+    // Stable, so the lowest voice stays first of its instant.
+    marks.sort_by { a, b => std.Ord.cmp(a.pos, b.pos) }
+    marks.dedup_by { a, b => a.pos == b.pos }
+    marks
+}
+
+/// What sounds at `pos` in bar `bar`, from 0.
+pub fn Sounds.at(s: Sounds, bar: u64, pos: Fraction) -> TrackSound {
+    if bar >= s.bars.len() { return if s.bars.is_empty() { s.start } else { s.bars[s.bars.len() - 1].leaving() } }
+    let sound = s.bars[bar].entering
+    for mark in s.bars[bar].marks { if mark.pos <= pos { sound = mark.sound } }
+    sound
+}
+
+/// The marks of bar `bar`, in order of position; none for a bar that is not there.
+pub fn Sounds.marks(s: Sounds, bar: u64) -> [SoundMark] from { s } {
+    if bar < s.bars.len() { s.bars[bar].marks } else { s.none }
+}
+
+/// True when any beat of the track changes the sound.
+pub fn Sounds.changes(s: Sounds) -> bool {
+    for bar in s.bars { if !bar.marks.is_empty() { return true } }
+    false
+}

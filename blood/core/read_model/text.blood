@@ -1,14 +1,78 @@
-/// The get_bars text format: one line per item, every mark after what it belongs to. Only the
-/// text of a beat, which replies about replaced beats need; the read models build on it.
+/// The get_bars text format: one line per item, every mark after what it belongs to.
 namespace core
+
+/// The get_bars text format; every line ends in a line feed.
+pub fn bars_text(view_of: BarsView) -> str {
+    let text = ""
+    push_track_line(mut text, view_of)
+    for bar in view_of.bars {
+        push_bar_line(mut text, bar)
+        for voice in bar.voices() {
+            text.push("voice ")
+            std.text.push_u64(mut text, voice.voice.to_u64())
+            if voice.fill is .Some(delta) {
+                text.push(if delta < ZERO { " short " } else { " long " })
+                std.Show.show(if delta < ZERO { delta.neg() } else { delta }, mut text)
+            }
+            text.push("\n")
+            let .Some(line) = voice.line else { continue }
+            let pos = ZERO
+            for beat in line.beats {
+                text.push("pos ")
+                std.Show.show(pos, mut text)
+                text.push(" ")
+                push_beat_text(mut text, beat)
+                text.push("\n")
+                pos = pos.add(beat.duration.length())
+            }
+        }
+    }
+    text
+}
+
+/// "track 2 Rhythm sound distorted double-take volume 60 muted solo", with only the playback
+/// settings that differ from a new track's.
+fn push_track_line(mut text: str, view_of: BarsView) {
+    let mix = view_of.mix
+    text.push("track ${view_of.track} ${view_of.name}")
+    if mix.sound == .Distorted { text.push(" sound distorted") }
+    if mix.double_take { text.push(" double-take") }
+    if mix.volume != (Volume {}) { text.push(" volume ${mix.volume}") }
+    if mix.muted { text.push(" muted") }
+    if mix.solo { text.push(" solo") }
+    text.push("\n")
+}
+
+/// "bar 1 meter 4/4 key E minor tempo 96 section Intro", with only what the view holds.
+fn push_bar_line(mut text: str, bar: BarView) {
+    text.push("bar ")
+    std.text.push_u64(mut text, bar.bar.to_u64())
+    if bar.meter is .Some(meter) { text.push(" meter ${meter}") }
+    if bar.key is .Some(key) { text.push(" key ${key.label()}") }
+    if bar.tempo_bpm is .Some(tempo) { text.push(" tempo ${tempo}") }
+    if bar.master.repeat_start { text.push(" repeat-start") }
+    if bar.master.repeat_end is .Some(count) { text.push(" repeat-end x${count}") }
+    if !bar.master.ending.is_empty() { text.push(" ending ${std.text.join(["${n}" for n in bar.master.ending.numbers()], ",")}") }
+    if bar.swing is .Some(swing) { text.push(" swing ${swing.name()}") }
+    if bar.master.start_sign is .Some(sign) { text.push(" sign ${sign.sign().name()}") }
+    if bar.master.end_sign is .Some(sign) { text.push(" sign ${sign.sign().name()}") }
+    if bar.master.section is .Some(name) { text.push(" section ${name}") }
+    text.push("\n")
+}
 
 /// One beat after its "pos": "length 1/4 notes 2:8 3:7", "length 1/8 tuplet 3:2 rest",
 /// "duration 1/10 notes 1:0{pm}". Also the `was` text of a replaced beat.
 pub fn beat_text(beat: Beat) -> str {
     let text = ""
+    push_beat_text(mut text, beat)
+    text
+}
+
+fn push_beat_text(mut text: str, beat: Beat) {
     let d = beat.duration
     if d.base.is_note_value() {
-        text.push("length ${d.base}")
+        text.push("length ")
+        std.Show.show(d.base, mut text)
         if d.dots > 0 { text.push(" dots ${d.dots}") }
         if !d.tuplets.is_empty() { text.push(" tuplet ${d.tuplets}") }
     } else {
@@ -17,17 +81,39 @@ pub fn beat_text(beat: Beat) -> str {
     if beat.is_rest() { text.push(" rest") } else {
         text.push(" notes")
         // Strings in ascending order, whatever order the notes were written in.
-        for string in 1..=STRING_COUNT { if beat.note_on(string) is .Some(note) { text.push(" ${note_text(note)}") } }
+        for string in 1..=STRING_COUNT {
+            if beat.note_on(string) is .Some(note) {
+                text.push(" ")
+                push_note_text(mut text, note)
+            }
+        }
     }
-    let marks = beat_mark_words(beat.marks)
-    if !marks.is_empty() { text.push(" beat${braced(marks)}") }
-    text
+    if beat.marks != (BeatMarks {}) { push_braced(mut text, " beat", beat_mark_words(beat.marks)) }
 }
 
 /// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
-fn note_text(note: Note) -> str { "${note.string}:${note.fret}${if note.tied { "~" } else { "" }}${braced(note_mark_words(note.marks))}" }
+fn note_text(note: Note) -> str {
+    let text = ""
+    push_note_text(mut text, note)
+    text
+}
 
-fn braced(words: Vec<str>) -> str { if words.is_empty() { "" } else { "{${std.text.join(words, "; ")}}" } }
+fn push_note_text(mut text: str, note: Note) {
+    std.text.push_u64(mut text, note.string.to_u64())
+    text.push(":")
+    std.Show.show(note.fret, mut text)
+    if note.tied { text.push("~") }
+    if note.marks != (NoteMarks {}) { push_braced(mut text, "", note_mark_words(note.marks)) }
+}
+
+/// `before` and the words in braces; nothing when there are none.
+fn push_braced(mut text: str, before: str, words: Vec<str>) {
+    if words.is_empty() { return }
+    text.push(before)
+    text.push("{")
+    text.push(std.text.join(words, "; "))
+    text.push("}")
+}
 
 /// "0@0 4@6 4@12": quarter tones at twelfths of the note.
 fn curve_text(points: [CurvePoint]) -> str { std.text.join(["${point.quarter_tones}@${point.time}" for point in points], " ") }

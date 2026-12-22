@@ -170,6 +170,67 @@ test "edits keep every voice well formed" {
     }
 }
 
+test "every song that edits reach saves, loads and can be read" {
+    verify.property(seed: 9, trials: 40) { mut t =>
+        let doc = Document.new(sample_song())
+        for _ in 0..t.pick(31) { let _ = draw_edit(mut t, mut doc) }
+        read_everything(doc.song())
+        true
+    }
+}
+
+const DRAWN_TUPLETS: [str; 5] = ["", "3:2", "5:4", "3:2/3:2", "7:4/5:4/3:2"]
+const DRAWN_GAPS: [str; 3] = ["1/12", "1/10", "3/8"]
+
+fn draw_beat(mut t: std.Tape) -> Beat {
+    let duration = if t.pick(4) == 0 { Duration { base: Fraction.parse(DRAWN_GAPS[t.pick(3)]) ?? ZERO } } else {
+        Duration { base: Fraction.new(1, 1u64 << t.pick(5)), dots: t.pick(4).to_u8(), tuplets: Tuplets.parse(DRAWN_TUPLETS[t.pick(5)]) ?? Tuplets {} }
+    }
+    let beat = Beat { duration }
+    for string in 1..=STRING_COUNT {
+        if t.bool() { beat.notes.push(Note { string, fret: if t.pick(9) == 8 { .Muted } else { .Number(t.pick(25).to_u8()) }, tied: t.bool() }) }
+    }
+    if t.bool() { beat.notes.reverse() }
+    beat
+}
+
+fn draw_track(mut t: std.Tape, bars: u64) -> Track {
+    let track = Track { name: draw_text(mut t), instrument: draw_text(mut t), bars: [] }
+    for i in 0..6 { if t.bool() { track.tuning.open_midi[i] = t.uint_span(0, MAX_OPEN_MIDI.to_u64()).to_u8() } }
+    let capo = t.pick(MAX_CAPO.to_u64() + 1).to_u8()
+    // A capo that would push the top fret past MIDI is not a valid track.
+    if track.tuning.fits_capo(capo) { track.capo = capo }
+    track.mix = Mix { double_take: t.bool(), volume: Volume.new(t.pick(101).to_u8()) ?? Volume {}, muted: t.bool(), solo: t.bool() }
+    for _ in 0..bars {
+        let bar = Bar { voices: [] }
+        for _ in 0..=t.pick(4) { bar.voices.push(Voice { beats: [draw_beat(mut t) for _ in 0..t.pick(6)] }) }
+        bar.trim_voices()
+        track.bars.push(move bar)
+    }
+    track
+}
+
+fn draw_master_bar(mut t: std.Tape) -> MasterBar {
+    MasterBar {
+        meter: METERS[t.pick(5)], key: Key.new(t.pick(15).to_i8() - 7, if t.bool() { .Major } else { .Minor }) ?? C_MAJOR
+        tempo_bpm: t.uint_span(MIN_TEMPO.to_u64(), MAX_TEMPO.to_u64()).to_u16(), section: if t.bool() { .Some(draw_text(mut t)) } else { .None }
+        repeat_start: t.bool(), repeat_end: PlayCount.new(t.pick(17).to_u8()), ending: Endings.new([t.uint_span(1, 8).to_u8()]) ?? Endings {}
+        swing: SWINGS[t.pick(3)], start_sign: if t.bool() { .Some(.Segno) } else { .Some(.Coda) }
+        end_sign: if t.bool() { .None } else { .Some([EndSign.ToCoda, EndSign.Fine, EndSign.Dc, EndSign.DsAlCoda][t.pick(4)]) }
+    }
+}
+
+test "any song saves, loads and can be read" {
+    verify.property(seed: 10, trials: 60) { mut t =>
+        let count = t.uint_span(1, 4)
+        let song = Song { title: draw_text(mut t), subtitle: draw_text(mut t), artist: draw_text(mut t), bars: [draw_master_bar(mut t) for _ in 0..count], tracks: [] }
+        for _ in 0..=t.pick(2) { song.tracks.push(draw_track(mut t, count)) }
+        song.normalize_voices()
+        read_everything(song)
+        true
+    }
+}
+
 /// The beats of the voice from `end` on: where each starts, and its notes.
 fn notes_from(voice: Voice, end: Fraction) -> Vec<str> {
     let later: Vec<str> = []

@@ -1,0 +1,179 @@
+/// What the window frame says about the cursor: where it is, the note under it and the note
+/// value in force there.
+namespace core
+
+/// Ticks of a whole note in the transport counter: 960 to a quarter.
+const TICKS_PER_WHOLE: u64 = 3840
+
+/// The cursor's place and what is there, ready to print. Bar and beat count from 1.
+@derive(Eq)
+pub struct CursorReadout {
+    bar: u64
+    /// The beat of the time signature that the cursor is in.
+    beat: u64
+    tick: u64
+    string: u8
+    /// The note on the cursor's string.
+    note: Option<Note> = .None
+    /// Sounding pitch of that note, spelled in the song's key, e.g. "A4".
+    pitch: Option<str> = .None
+    /// The beat under the cursor is a rest.
+    rest: bool = false
+    /// The value of the beat under the cursor, or of the next new beat at the append point.
+    /// None for a length no note value writes.
+    value: Option<NoteValue>
+    /// There is a beat under the cursor (not the append point).
+    on_beat: bool = false
+    /// The techniques of the note and its beat, in words.
+    marks: Vec<str> = []
+    /// The cursor's voice, from 1; None while the song has one voice.
+    voice: Option<u64>
+}
+
+/// How many whole `1/unit` lie in `f`.
+fn units_in(f: Fraction, unit: u64) -> u64 {
+    if f <= ZERO { return 0 }
+    // The part below 1 times a `unit` that divides the time grid stays in 64 bits.
+    let part = Fraction { num: f.num % f.den.to_i64(), den: f.den }.mul(Fraction { num: unit.to_i64(), den: 1 })
+    (f.num / f.den.to_i64()).saturating_mul(unit.to_i64()).saturating_add(part.num / part.den.to_i64()).to_u64()
+}
+
+/// Read the cursor in `song`. `next_value` is the value a new beat would get.
+pub fn cursor_readout(song: Song, cursor: Cursor, next_value: NoteValue) -> CursorReadout {
+    let denominator: u64 = if cursor.bar < song.bars.len() { song.bars[cursor.bar].meter.denominator.to_u64() } else { 4 }
+    let beats_in = units_in(cursor.pos, denominator)
+    let read = CursorReadout {
+        bar: cursor.bar + 1
+        beat: beats_in + 1
+        tick: units_in(cursor.pos.sub(Fraction.new(beats_in.to_i64(), denominator)), TICKS_PER_WHOLE)
+        string: cursor.string
+        value: .Some(next_value)
+        voice: if song.voices_enabled { .Some(cursor.voice + 1) } else { .None }
+    }
+    let .Some(track) = song.tracks.get_view(cursor.track) else { return read }
+    let .Some(bar) = track.bars.get_view(cursor.bar) else { return read }
+    let .Some(voice) = bar.voices.get_view(cursor.voice) else { return read }
+    let .Some(index) = voice.beat_at(cursor.pos) else { return read }
+    let beat: view Beat = voice.beats[index]
+    read.on_beat = true
+    read.rest = beat.is_rest()
+    read.value = NoteValue.of_duration(beat.duration)
+    read.note = beat.note_on(cursor.string)
+    let next_fret: Option<Fret> = .None
+    if read.note is .Some(note) {
+        if track.sounding_tuning().sounding_midi(note) is .Some(midi) && cursor.bar < song.bars.len() {
+            read.pitch = .Some(sounding_name(song.bars[cursor.bar].key.spell(midi)))
+        }
+        if note.marks.legato {
+            if next_note(track.bars, cursor.bar, cursor.voice, index, note.string) is .Some(at) {
+                if track.bars[at.bar].voices[cursor.voice].beats[at.beat].note_on(note.string) is .Some(next) { next_fret = .Some(next.fret) }
+            }
+        }
+    }
+    read.marks = mark_names(read.note, beat, next_fret)
+    read
+}
+
+/// The counter at `pos` whole notes into bar `bar` (from 0) in `meter`, for a place between
+/// written ones.
+pub fn counter_at(bar: u64, pos: f64, meter: TimeSignature) -> str requires meter.denominator > 0 {
+    // A hair under a tick is the tick itself.
+    let ticks = (std.num.max(pos, 0.0) * TICKS_PER_WHOLE.to_f64() + 1.0e-3).to_u64()
+    let per_beat = TICKS_PER_WHOLE / meter.denominator.to_u64()
+    counter(bar + 1, ticks / per_beat + 1, ticks % per_beat)
+}
+
+/// "006.02.000".
+fn counter(bar: u64, beat: u64, tick: u64) -> str {
+    "${if bar < 100 { "0" } else { "" }}${if bar < 10 { "0" } else { "" }}${bar}.${if beat < 10 { "0" } else { "" }}${beat}.${if tick < 100 { "0" } else { "" }}${if tick < 10 { "0" } else { "" }}${tick}"
+}
+
+/// "Drop D tuning", or the open strings from the lowest up.
+pub fn tuning_name(tuning: Tuning) -> str {
+    if tuning.preset() is .Some(preset) { return "${preset.label} tuning" }
+    std.text.join([pitch_name(tuning.open_midi[5 - i]) for i in 0..6u64], " ")
+}
+
+/// "bar 6 · beat 2 · string 2 · fret 10", with " · voice 1" while voices are on.
+pub fn CursorReadout.position_text(r: CursorReadout) -> str {
+    let place = "bar ${r.bar} · beat ${r.beat} · string ${r.string}"
+    if r.note is .Some(note) { place.push(" · fret ${note.fret}") }
+    if r.voice is .Some(voice) { place.push(" · voice ${voice}") }
+    place
+}
+
+/// The transport counter, "006.02.000": bar, beat and ticks.
+pub fn CursorReadout.counter_text(r: CursorReadout) -> str { counter(r.bar, r.beat, r.tick) }
+
+/// The pitch or kind of thing under the cursor: "A4", "Dead note", "Rest" or "No note".
+pub fn CursorReadout.note_name(r: CursorReadout) -> str {
+    if r.pitch is .Some(pitch) { return pitch.clone() }
+    if r.note.is_some() { "Dead note" } else if r.rest { "Rest" } else { "No note" }
+}
+
+/// What follows the name: ", string 2, fret 10".
+pub fn CursorReadout.note_place(r: CursorReadout) -> str {
+    let .Some(note) = r.note else { return " on string ${r.string}" }
+    if note.fret is .Number(fret) { ", string ${r.string}, fret ${fret}" } else { ", string ${r.string}" }
+}
+
+const DOT_WORDS: [str; 4] = ["", "dotted ", "double-dotted ", "triple-dotted "]
+
+/// "Half note", "Dotted eighth note", "Eighth note triplet".
+pub fn CursorReadout.value_text(r: CursorReadout) -> str {
+    let .Some(value) = r.value else { return "Irregular length" }
+    let length = match value.length.den {
+        1 => "whole"
+        2 => "half"
+        4 => "quarter"
+        8 => "eighth"
+        16 => "16th"
+        32 => "32nd"
+        64 => "64th"
+        _ => "128th"
+    }
+    let tuplet = if value.tuplet.is_empty() { "" } else if value.tuplet == Tuplets.one(TRIPLET) { " triplet" } else { " in ${value.tuplet}" }
+    let text = "${DOT_WORDS[std.num.min(value.dots, 3).to_u64()]}${length} note${tuplet}"
+    let first = text.byte(0)
+    let capital = ""
+    std.text.push_byte(mut capital, if first >= 'a' { (first - 32) & 127 } else { first & 127 })
+    capital.push(text[1..text.len()])
+    capital
+}
+
+/// The card's second line: "Half note · bend and release".
+pub fn CursorReadout.detail_text(r: CursorReadout) -> str {
+    if r.marks.is_empty() { r.value_text() } else { "${r.value_text()} · ${std.text.join(r.marks, ", ")}" }
+}
+
+/// The note-length key in force: 1 (whole) to 8 (128th).
+pub fn CursorReadout.length_key(r: CursorReadout) -> Option<u8> {
+    let .Some(value) = r.value else { return .None }
+    let key: u8 = 1
+    let longer = value.length.den
+    while longer > 1 {
+        longer /= 2
+        key += 1
+    }
+    .Some(key)
+}
+
+pub fn CursorReadout.dotted(r: CursorReadout) -> bool { if r.value is .Some(value) { r.on_beat && value.dots > 0 } else { false } }
+
+pub fn CursorReadout.in_tuplet(r: CursorReadout) -> bool { if r.value is .Some(value) { r.on_beat && !value.tuplet.is_empty() } else { false } }
+
+pub fn CursorReadout.tied(r: CursorReadout) -> bool { if r.note is .Some(note) { note.tied } else { false } }
+
+/// Halving still gives a note value.
+pub fn CursorReadout.can_halve(r: CursorReadout) -> bool { (r.length_key() ?? 8) < 8 }
+
+/// Doubling still gives a note value.
+pub fn CursorReadout.can_double(r: CursorReadout) -> bool { (r.length_key() ?? 1) > 1 }
+
+const LETTER_NAMES: [str; 7] = ["C", "D", "E", "F", "G", "A", "B"]
+
+/// Guitar notation is written an octave above what sounds; this names what sounds.
+fn sounding_name(written: WrittenPitch) -> str {
+    let sign = match written.alteration { .DoubleFlat => "𝄫", .Flat => "♭", .Natural => "", .Sharp => "♯", .DoubleSharp => "𝄪" }
+    "${LETTER_NAMES[written.letter.index()]}${sign}${written.octave.to_i64() - 1}"
+}

@@ -11,6 +11,7 @@ mod kit;
 mod mcp;
 mod model;
 mod random;
+mod read_model;
 mod song_text;
 mod writer;
 
@@ -38,5 +39,6 @@ fn write() -> std::io::Result<()> {
     files::write()?;
     kit::write()?;
     mcp::write()?;
-    model::write()
+    model::write()?;
+    read_model::write()
 }

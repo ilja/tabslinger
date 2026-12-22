@@ -1,0 +1,78 @@
+/// What the window says about places of the sample song.
+namespace core
+
+fn readout_at(song: Song, bar: u64, pos: Fraction, string: u8) -> CursorReadout {
+    cursor_readout(song, Cursor { track: 0, bar, voice: 0, pos, string }, NoteValue.plain(8))
+}
+
+fn read_sample(bar: u64, pos: str, string: u8) -> CursorReadout { readout_at(sample_song(), bar, Fraction.parse(pos) ?? ZERO, string) }
+
+test "a fretted note reads its place, pitch and value" {
+    let r = read_sample(5, "1/4", 2)
+    assert r.position_text() == "bar 6 · beat 2 · string 2 · fret 10"
+    assert r.counter_text() == "006.02.000" && r.note_name() == "A4" && r.note_place() == ", string 2, fret 10"
+    assert r.value_text() == "Half note" && r.length_key() == .Some(2)
+    assert r.can_halve() && r.can_double() && !r.dotted() && !r.tied() && !r.rest && !r.in_tuplet()
+}
+
+test "the second line lists the techniques of the note" {
+    assert read_sample(5, "1/4", 2).detail_text() == "Half note · bend and release"
+    assert read_sample(0, "1/8", 4).detail_text() == "Eighth note · hammer-on"
+    assert read_sample(5, "0", 3).detail_text() == "Quarter note"
+    let song = sample_song()
+    song.tracks[0].bars[0].voices[0].beats[2].notes = [Note { string: 4, fret: .Number(5) }]
+    assert readout_at(song, 0, Fraction.new(1, 8), 4).detail_text() == "Eighth note · pull-off"
+}
+
+test "a triplet and an irregular length have their words" {
+    let triplet = read_sample(2, "1/4", 2)
+    assert triplet.value_text() == "Eighth note triplet" && triplet.in_tuplet()
+    let song = sample_song()
+    song.tracks[0].bars[0].voices[0].beats[0].duration = Duration { base: Fraction.new(1, 16), dots: 2, tuplets: Tuplets.one(Tuplet { n: 5, m: 4 }) }
+    assert readout_at(song, 0, ZERO, 1).value_text() == "Double-dotted 16th note in 5:4"
+    song.tracks[0].bars[0].voices[0].beats[0].duration = Duration { base: Fraction.new(1, 10) }
+    let gap = readout_at(song, 0, ZERO, 1)
+    assert gap.value_text() == "Irregular length" && !gap.can_halve() && !gap.can_double()
+}
+
+test "an empty string and an offbeat read without a fret" {
+    let r = read_sample(0, "1/8", 1)
+    assert r.position_text() == "bar 1 · beat 1 · string 1" && r.counter_text() == "001.01.480"
+    assert r.note_name() == "No note" && r.note_place() == " on string 1"
+}
+
+test "a muted string is a dead note" {
+    let r = read_sample(4, "3/8", 5)
+    assert r.note_name() == "Dead note" && r.note_place() == ", string 5" && r.position_text().ends_with("fret x")
+}
+
+test "the append point takes the next value" {
+    assert read_sample(3, "3/4", 1).on_beat
+    let append = readout_at(new_document_song(), 0, ZERO, 1)
+    assert !append.on_beat && append.value_text() == "Eighth note" && append.length_key() == .Some(4)
+}
+
+test "the place names the voice only while voices are on" {
+    let song = sample_song()
+    assert !readout_at(song, 0, ZERO, 1).position_text().contains("voice")
+    song.voices_enabled = true
+    assert readout_at(song, 0, ZERO, 1).position_text() == "bar 1 · beat 1 · string 1 · voice 1"
+}
+
+test "the counter of a place between beats counts as the cursor does" {
+    assert counter_at(5, 0.125, COMMON_TIME) == read_sample(5, "1/8", 2).counter_text()
+    assert counter_at(0, 0.3749999999, TimeSignature { numerator: 6, denominator: 8 }) == "001.04.000"
+    assert counter_at(0, -1.0, COMMON_TIME) == "001.01.000" && counter_at(0, std.f64.INFINITY, COMMON_TIME) != ""
+}
+
+test "a cursor anywhere reads without a trap" {
+    for pos in ["-1/8", "9223372036854775807", "9223372036854775807/147869238163046400", "147869238163046399/147869238163046400"] {
+        assert read_sample(0, pos, 200).position_text() != ""
+    }
+    assert read_sample(999, "0", 1).note_name() == "No note"
+}
+
+test "a tuning is named by its preset, else by its strings" {
+    assert tuning_name(tuning_preset("drop_d") ?? STANDARD_TUNING) == "Drop D tuning"
+    assert tuning_name(Tuning { open_midi: [64, 59, 55, 50, 45, 39] }) == "D#2 A2 D3 G3 B3 E4"
+}

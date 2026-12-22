@@ -1,0 +1,91 @@
+/// The techniques of one note and its beat, in words.
+namespace core
+
+/// Names of the note's techniques, then the beat's. `next_fret` is the fret of the next note
+/// on the string, which tells a hammer-on from a pull-off.
+fn mark_names(note: Option<Note>, beat: Beat, next_fret: Option<Fret>) -> Vec<str> {
+    let names: Vec<str> = []
+    if note is .Some(held) { add_note_names(held, next_fret, mut names) }
+    add_beat_names(beat.marks, mut names)
+    names
+}
+
+fn is_pull_off(note: Note, next_fret: Option<Fret>) -> bool {
+    let .Number(from) = note.fret else { return false }
+    if next_fret is .Some(.Number(to)) { to < from } else { false }
+}
+
+fn add_note_names(note: Note, next_fret: Option<Fret>, mut names: Vec<str>) {
+    let m = note.marks
+    if m.legato { names.push(if is_pull_off(note, next_fret) { "pull-off" } else { "hammer-on" }) }
+    if m.slide_in is .Some(slide) { names.push(match slide { .Below => "slide in from below", .Above => "slide in from above" }) }
+    if m.slide_out is .Some(slide) {
+        names.push(match slide { .Shift => "shift slide", .Legato => "legato slide", .Down => "slide out down", .Up => "slide out up" })
+    }
+    if m.bend is .Some(curve) { names.push(bend_name(curve)) }
+    if m.harmonic is .Some(harmonic) {
+        names.push(match harmonic {
+            .Natural => "natural harmonic"
+            .Artificial(_) => "artificial harmonic"
+            .Pinch => "pinch harmonic"
+            .Tapped(_) => "tapped harmonic"
+            .Semi => "semi harmonic"
+            .Feedback => "feedback"
+        })
+    }
+    if m.vibrato is .Some(width) { names.push(match width { .Slight => "vibrato", .Wide => "wide vibrato" }) }
+    if m.trill is .Some(trill) { names.push("trill to ${trill.fret}") }
+    if m.pick_scrape is .Some(direction) { names.push("pick scrape ${way(direction)}") }
+    if m.palm_mute { names.push("palm mute") }
+    if m.let_ring { names.push("let ring") }
+    if m.ghost { names.push("ghost note") }
+    if m.staccato { names.push("staccato") }
+    if m.accent is .Some(accent) { names.push(match accent { .Normal => "accent", .Heavy => "heavy accent" }) }
+    if m.attack is .Some(attack) { names.push(match attack { .Tap => "tap", .Slap => "slap", .Pop => "pop" }) }
+    if m.left_finger is .Some(finger) {
+        names.push(match finger {
+            .Thumb => "left thumb"
+            .Index => "left finger 1"
+            .Middle => "left finger 2"
+            .Ring => "left finger 3"
+            .Little => "left finger 4"
+        })
+    }
+    if m.right_finger is .Some(finger) {
+        names.push(match finger { .P => "right hand p", .I => "right hand i", .M => "right hand m", .A => "right hand a", .C => "right hand c" })
+    }
+}
+
+fn way(direction: Strum) -> str { match direction { .Down => "down", .Up => "up" } }
+
+/// "bend", "bend and release", "pre-bend" or "pre-bend and release".
+fn bend_name(curve: BendCurve) -> str {
+    let points = curve.points()
+    let releases = false
+    for i in 1..points.len { if points[i].quarter_tones < points[i - 1].quarter_tones { releases = true } }
+    let bend = if points[0].quarter_tones > 0 { "pre-bend" } else { "bend" }
+    if releases { "${bend} and release" } else { bend }
+}
+
+fn add_beat_names(m: BeatMarks, mut names: Vec<str>) {
+    if !m.grace.is_empty() { names.push(if m.grace.len() == 1 { "grace note" } else { "grace notes" }) }
+    if m.whammy.is_some() { names.push("whammy bar") }
+    if m.tremolo.is_some() { names.push("tremolo picking") }
+    if m.strum is .Some(strum) { names.push("strum ${way(strum)}") }
+    if m.rasgueado.is_some() { names.push("rasgueado") }
+    if m.pick_stroke is .Some(direction) { names.push("${way(direction)} stroke") }
+    if m.rake is .Some(rake) { names.push("rake ${way(rake.direction)}") }
+    if m.arpeggio is .Some(arpeggio) { names.push("arpeggio ${way(arpeggio.direction)}") }
+    if m.dynamic is .Some(level) {
+        names.push(match level { .Ppp => "ppp", .Pp => "pp", .P => "p", .Mp => "mp", .Mf => "mf", .F => "f", .Ff => "ff", .Fff => "fff" })
+    }
+    if m.hairpin is .Some(hairpin) { names.push(match hairpin { .Crescendo => "crescendo", .Diminuendo => "diminuendo" }) }
+    if m.fermata { names.push("fermata") }
+    if m.barre is .Some(barre) { names.push(barre.label()) }
+    if m.octave is .Some(sign) { names.push(sign.name()) }
+    if m.swell is .Some(swell) {
+        names.push(match swell { .In => "volume swell in", .Out => "volume swell out", .Both => "volume swell in and out" })
+    }
+    if m.wah is .Some(wah) { names.push(match wah { .Open => "wah open", .Closed => "wah closed", .Off => "wah off" }) }
+    if m.sound is .Some(sound) { names.push(match sound { .Clean => "clean sound", .Distorted => "distorted sound" }) }
+}

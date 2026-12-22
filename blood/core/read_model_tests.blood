@@ -1,0 +1,187 @@
+/// The read models of the sample and of small songs. `read_model_golden_tests.blood` compares
+/// them on many songs with those of Rust.
+namespace core
+
+/// Bars `first ..= last` of track 1 as text.
+fn bars_of(song: Song, first: u32, last: u32) -> str {
+    try { bars_text(bars_view(song, 1, first, .Some(last))?) } catch { e => "!${e}" }
+}
+
+fn bars_json_of(song: Song, first: u32, last: u32) -> str {
+    try { bars_view(song, 1, first, .Some(last))?.json() } catch { e => "!${e}" }
+}
+
+test "sample bars three and four print the expected text" {
+    assert bars_of(sample_song(), 3, 4) == """
+        track 1 Lead guitar · clean electric
+        bar 3 meter 4/4 key E minor tempo 96
+        voice 1
+        pos 0 length 1/4 notes 4:9
+        pos 1/4 length 1/8 tuplet 3:2 notes 2:8
+        pos 1/3 length 1/8 tuplet 3:2 notes 2:10
+        pos 5/12 length 1/8 tuplet 3:2 notes 2:8
+        pos 1/2 length 1/4 notes 3:9
+        pos 3/4 length 1/8 notes 2:7
+        pos 7/8 length 1/8 notes 3:9
+        bar 4
+        voice 1 short 1/8
+        pos 0 length 1/4 notes 4:9
+        pos 1/4 length 1/4 notes 3:8
+        pos 1/2 length 1/4 notes 3:9
+        pos 3/4 length 1/8 notes 2:8
+
+        """
+}
+
+test "notes print by string, and muted and marked ones with their marks" {
+    assert bars_of(sample_song(), 2, 2).contains("\npos 0 length 1/2 notes 2:8 3:9 4:9 5:7\n")
+    assert bars_of(sample_song(), 5, 5).contains("\npos 3/8 length 1/8 notes 5:x{pm}\n")
+}
+
+test "a beat in JSON has its value, its time and its notes" {
+    assert bars_json_of(sample_song(), 4, 4).ends_with(r#"{"pos":"3/4","length":"1/8","dots":0,"duration":"1/8","notes":[{"string":2,"fret":8,"tied":false}]}]}]}]}"#)
+}
+
+test "a track and bars that are not there are refused" {
+    let song = sample_song()
+    assert (try bars_view(song, 1, 0, .None)) is .Err(.InvalidBarRange { first: 0, last: 8, bars: 8 })
+    assert (try bars_view(song, 1, 3, .Some(2))) is .Err(.InvalidBarRange { first: 3, last: 2, bars: 8 })
+    assert (try bars_view(song, 1, 1, .Some(4_294_967_295))) is .Err(.InvalidBarRange { .. })
+    for track in [0u32, 2, 4_294_967_295u32] { assert (try bars_view(song, track, 1, .None)) is .Err(.NoTrack(_)) }
+}
+
+test "voice one is always there and other voices only when they hold a beat" {
+    let song = new_document_song()
+    song.tracks[0].bars[0].voices = [Voice {}, Voice {}, Voice { beats: [Beat.rest(Duration.plain(4))] }]
+    assert bars_of(song, 1, 1).ends_with("\nvoice 1 short 1\nvoice 3 short 3/4\npos 0 length 1/4 rest\n")
+    // No command or file leaves a bar without voices.
+    song.tracks[0].bars[1].voices.clear()
+    assert bars_of(song, 2, 2).ends_with("\nvoice 1 short 1\n")
+    assert bars_json_of(song, 2, 2).ends_with(r#""voices":[{"voice":1,"fill":"-1","beats":[]}]}]}"#)
+}
+
+test "bars name their settings where they change" {
+    let lines = bars_of(long_sample_song(12), 10, 12).split("\n").filter({ line => line.starts_with("bar ") })
+    assert lines == ["bar 10 meter 4/4 key E minor tempo 96", "bar 11 meter 2/2 key D minor tempo 112 section Chorus", "bar 12"]
+    assert bars_json_of(long_sample_song(12), 12, 12).contains(r#"{"bar":12,"meter":"2/2","key":"D minor","tempo_bpm":112,"voices""#)
+    assert bars_json_of(long_sample_song(12), 11, 12).contains(r#"{"bar":12,"voices""#)
+}
+
+test "get_bars heads a track with the playback settings that are not default" {
+    let song = sample_song()
+    song.tracks[0].mix = Mix { sound: .Distorted, double_take: true, volume: Volume.new(60) ?? Volume {}, muted: true, solo: true }
+    assert bars_of(song, 1, 1).starts_with("track 1 Lead guitar · clean electric sound distorted double-take volume 60 muted solo\n")
+    assert bars_json_of(song, 1, 1).contains(r#","sound":"distorted","double_take":true,"volume":60,"muted":true,"solo":true,"bars":["#)
+}
+
+test "a beat prints on its own, and replaced ones in JSON" {
+    let gap = Beat { duration: Duration.plain(10), notes: [Note { string: 1, fret: .Number(0) }] }
+    assert beat_text(gap) == "duration 1/10 notes 1:0"
+    assert beat_text(Beat.rest(Duration { base: Fraction.new(1, 8), dots: 1 })) == "length 1/8 dots 1 rest"
+    let pair = Beat { duration: Duration.plain(4), notes: [Note { string: 5, fret: .Number(7) }, Note { string: 2, fret: .Number(8) }] }
+    assert beat_text(pair) == "length 1/4 notes 2:8 5:7"
+    let at = BeatPosition { bar: 3, pos: Fraction.new(3, 8) }
+    let note = Replaced.Note { at: NotePosition { beat: at, string: 2 }, note: Note { string: 2, fret: .Number(7) } }
+    assert std.json.encode(note) == r#"{"at":{"track":1,"bar":3,"voice":1,"pos":"3/8","string":2},"was":"fret 7"}"#
+    let muted = Replaced.Note { at: NotePosition { beat: at, string: 2 }, note: Note { string: 2, fret: .Muted } }
+    assert std.json.encode(muted).ends_with(r#""was":"fret x"}"#)
+    assert std.json.encode(Replaced.Beat { at, beat: pair }) == r#"{"at":{"track":1,"bar":3,"voice":1,"pos":"3/8"},"was":"length 1/4 notes 2:8 5:7"}"#
+}
+
+test "the outline of the sample" {
+    assert std.json.encode(outline(sample_song())) == r#"{"title":"Night Signal","subtitle":"Study for lead guitar","artist":"","bar_count":8,"voices_enabled":false,"tracks":[{"track":1,"name":"Lead guitar · clean electric","instrument":"Clean electric","tuning":"standard","tuning_preset":"Standard","capo":0,"sound":"clean","double_take":false,"volume":80,"muted":false,"solo":false}],"tempo_changes":[{"bar":1,"bpm":96}],"key_changes":[{"bar":1,"key":"E minor"}],"time_signatures":[{"bar":1,"meter":"4/4"}],"sections":[{"bar":1,"name":"Intro"}]}"#
+}
+
+test "the outline lists meter changes and other tunings" {
+    let song = sample_song()
+    for i in 2..6 { song.bars[i].meter = TimeSignature { numerator: 3, denominator: 4 } }
+    song.tracks[0].tuning = Tuning { open_midi: [64, 59, 55, 50, 45, 38] }
+    let view_of = outline(song)
+    assert std.json.encode(view_of.time_signatures) == r#"[{"bar":1,"meter":"4/4"},{"bar":3,"meter":"3/4"},{"bar":7,"meter":"4/4"}]"#
+    assert std.json.encode(view_of.tracks[0].tuning) == r#"{"1":"E4","2":"B3","3":"G3","4":"D3","5":"A2","6":"D2"}"#
+    assert view_of.tracks[0].tuning_preset == "Drop D"
+}
+
+test "validate reports sample bar four short" {
+    let song = sample_song()
+    assert std.json.encode(validate(song, .None, .None)?) == r#"{"errors":[],"fill_warnings":[{"track":1,"bar":4,"voice":1,"code":"bar_short","delta":"-1/8"}],"dangling_techniques":[],"playability":[],"truncated":0}"#
+    assert validate(song, .None, .Some(3))?.fill_warnings.is_empty()
+    for (first, last) in [(5u32, 4u32), (1, 9), (0, 1), (9, 9)] {
+        assert (try validate(song, .Some(first), .Some(last))) is .Err(.InvalidBarRange { .. })
+    }
+}
+
+test "validate lists at most 200 entries" {
+    let song = new_document_song()
+    song.bars = [MasterBar {} for _ in 0..250]
+    song.tracks[0].bars = [Bar.empty() for _ in 0..250]
+    let view_of = validate(song, .None, .None)?
+    assert view_of.fill_warnings.len() == 200 && view_of.truncated == 50
+}
+
+test "entries past the limit go from the end: playability first, then lost marks, then signs" {
+    let lost = DanglingTechnique { track: 1, bar: 1, voice: 1, pos: ZERO, string: 1 }
+    let view_of = ValidateView {
+        fill_warnings: [FillWarning { track: 1, bar: 1, voice: 1, delta: ZERO } for _ in 0..3]
+        signs: [SignWarning { code: "", bar: 1, message: "" } for _ in 0..3]
+        dangling_techniques: [lost.clone() for _ in 0..3]
+        playability: [PlayabilityWarning { code: "", track: 1, bar: 1, voice: 1, pos: ZERO, message: "" } for _ in 0..3]
+    }
+    view_of.keep_first(7)
+    assert view_of.fill_warnings.len() == 3 && view_of.signs.len() == 3 && view_of.dangling_techniques.len() == 1
+    assert view_of.playability.is_empty() && view_of.truncated == 5
+}
+
+/// "bar code message" of each sign warning.
+fn sign_lines(song: Song) -> Vec<str> { ["${w.bar} ${w.code} ${w.message}" for w in sign_warnings(song.bars)] }
+
+fn with_signs(signs: [(u32, Sign)]) -> Song needs { std.test.Asserts } {
+    let song = new_document_song()
+    for (bar, sign) in signs { assert takes(mut song, .SetSign(SetSign { bar, sign })) }
+    song
+}
+
+test "jumps without targets and unused signs are reported" {
+    assert sign_lines(new_document_song()).is_empty()
+    assert sign_lines(with_signs([(1, Sign.ToCoda), (2, Sign.Ds), (3, Sign.Segno)])) == [
+        "1 no_target To Coda has no Coda after it."
+        "1 unused_sign No D.C. or D.S. al Coda uses this To Coda."
+        "2 no_target D.S. has no Segno at or before it."
+        "3 unused_sign No D.S. leads to this Segno."
+    ]
+    let song = with_signs([(1, Sign.Coda), (2, Sign.DcAlFine), (3, Sign.DcAlCoda), (4, Sign.ToCoda)])
+    assert validate(song, .Some(2), .Some(3))?.signs.len() == 1
+}
+
+test "a complete course has no warning" {
+    assert sign_lines(with_signs([(1, Sign.Segno), (2, Sign.ToCoda), (3, Sign.DsAlCoda), (4, Sign.Coda)])).is_empty()
+}
+
+test "validate reports a hammer-on whose target was removed" {
+    let song = plain_sample_song()
+    for json in [
+        technique_json(1, "1/8", 4, r#"{"type":"legato"}"#), r#"{"tool":"delete_beat","bar":1,"pos":"1/4"}"#
+        r#"{"tool":"delete_beat","bar":1,"pos":"5/8"}"#, r#"{"tool":"clear_range","first_bar":2,"last_bar":8}"#
+    ] { assert run(mut song, json) == "" }
+    assert std.json.encode(validate(song, .None, .None)?.dangling_techniques) == r#"[{"code":"dangling_technique","track":1,"bar":1,"voice":1,"pos":"1/8","string":4}]"#
+    assert validate(song, .Some(2), .None)?.dangling_techniques.is_empty()
+    assert text_at(song, 1, 1) == "length 1/8 notes 4:7{legato}"
+}
+
+test "a hammer-on over a tied note is not lost" {
+    let song = new_document_song()
+    for (pos, fret) in [("0", 5u8), ("1/4", 5), ("1/2", 7)] {
+        assert run(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"${pos}\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":${fret}}]}") == ""
+    }
+    assert run(mut song, r#"{"tool":"set_tie","bar":1,"pos":"1/4","string":1,"tied":true}"#) == ""
+    assert run(mut song, technique_json(1, "0", 1, r#"{"type":"legato"}"#)) == ""
+    assert validate(song, .None, .None)?.dangling_techniques.is_empty()
+}
+
+test "a rake without a string beside its note is lost" {
+    let beat = Beat { duration: Duration.plain(1), notes: [Note { string: 6, fret: .Number(3) }, Note { string: 4, fret: .Number(3) }] }
+    beat.marks.rake = .Some(Rake { direction: .Down })
+    assert lost_rake(beat) == .Some(6)
+    beat.marks.rake = .Some(Rake { direction: .Up })
+    assert lost_rake(beat).is_none()
+}
