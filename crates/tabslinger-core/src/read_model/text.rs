@@ -158,6 +158,9 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
         marks
             .rasgueado
             .map(|pattern| format!("rasg {}", serde_name(&pattern))),
+        marks
+            .rake
+            .map(|rake| format!("rake {} {}", serde_name(&rake.direction), rake.strings)),
         marks.dynamic.map(|level| serde_name(&level)),
         marks.hairpin.map(|hairpin| match hairpin {
             Hairpin::Crescendo => "cresc".to_string(),

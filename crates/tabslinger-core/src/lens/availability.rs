@@ -1,10 +1,13 @@
 //! How a technique stands on the targets: whether they carry it, and why it cannot be put on.
 
-use crate::{Accent, EditorKey, LensKind, LensTargets, NoteMarks, TargetBeat, TargetNote, Toggle};
+use crate::{
+    Accent, EditorKey, LensKind, LensTargets, NoteMarks, Strum, TargetBeat, TargetNote, Toggle,
+};
 
 const NO_NOTE: &str = "No note on this string";
 const NO_BEAT: &str = "No beat here";
 const SILENT: &str = "A rest plays nothing";
+const NO_RAKE_ROOM: &str = "No string beside the note to rake";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct TechniqueStatus {
@@ -88,12 +91,24 @@ fn lens_status(lens: LensKind, targets: &LensTargets) -> TechniqueStatus {
         LensKind::Whammy => playing(targets, |beat| beat.beat.marks.whammy.is_some()),
         LensKind::Grace => playing(targets, |beat| !beat.beat.marks.grace.is_empty()),
         LensKind::Rasgueado => playing(targets, |beat| beat.beat.marks.rasgueado.is_some()),
+        LensKind::Rake => rake_status(targets),
         LensKind::Dynamic => beats(targets, |beat| beat.beat.marks.dynamic.is_some()),
         LensKind::Sound => beats(targets, |beat| beat.sound_mark.is_some()),
         LensKind::Tuplet => beats(targets, |beat| !beat.beat.duration.tuplets.is_empty()),
         LensKind::ChordName => beats(targets, |beat| beat.beat.marks.chord_name.is_some()),
         LensKind::Text => beats(targets, |beat| beat.beat.marks.text.is_some()),
     }
+}
+
+fn rake_status(targets: &LensTargets) -> TechniqueStatus {
+    let status = playing(targets, |beat| !beat.beat.raked_strings().is_empty());
+    let room = targets.beats.iter().any(|target| {
+        [Strum::Down, Strum::Up]
+            .into_iter()
+            .any(|direction| target.beat.rake_room(direction) > 0)
+    });
+    let no_room = (!room).then_some(NO_RAKE_ROOM);
+    unless_lit(status.lit, status.blocked.or(no_room))
 }
 
 fn all<T>(targets: &[T], has: impl Fn(&T) -> bool) -> bool {
@@ -163,6 +178,12 @@ mod tests {
             status(5, Fraction::ZERO, 3, tap),
             TechniqueStatus::default()
         );
+    }
+
+    #[test]
+    fn a_rake_needs_a_string_beside_the_note() {
+        let rake = EditorKey::Lens(LensKind::Rake);
+        assert_eq!(status(5, Fraction::new(1, 4), 2, rake), Default::default());
     }
 
     #[test]

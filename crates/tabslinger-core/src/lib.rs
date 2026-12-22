@@ -25,6 +25,7 @@ mod overview;
 mod pitch;
 mod playability;
 mod position;
+mod rake;
 mod read_model;
 mod readout;
 mod sample_song;
@@ -77,9 +78,9 @@ pub use key::{Key, Mode, ParseKeyError};
 pub use lens::{
     ChooserDraft, ChooserKind, ChooserOption, ChooserValue, CurveDraft, CurveLensDraft,
     CurvePreset, CurveSegment, CurveTab, GraceDraft, GraceSlot, HarmonicDraft, HarmonicKind,
-    LensDraft, LensKey, LensTargets, SegmentKind, SlideChoice, SlideDraft, TUPLET_PRESETS,
-    TargetBeat, TargetNote, TechniqueStatus, TextDraft, TextKind, TimeAxis, TupletDraft,
-    beat_place, curve_path, draft_song, note_place, pitch_label, shown_beat_place,
+    LensDraft, LensKey, LensTargets, RakeDraft, SegmentKind, SlideChoice, SlideDraft,
+    TUPLET_PRESETS, TargetBeat, TargetNote, TechniqueStatus, TextDraft, TextKind, TimeAxis,
+    TupletDraft, beat_place, curve_path, draft_song, note_place, pitch_label, shown_beat_place,
     technique_status,
 };
 pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
@@ -91,6 +92,7 @@ pub use pitch::{
 };
 pub use playability::{PlayabilityWarning, playability_warnings};
 pub use position::{BeatPosition, NoteInput, NotePosition, NoteValue};
+pub use rake::{Rake, RakeStrings};
 pub use read_model::{
     BarView, BarsView, BeatView, DanglingTechnique, KeyChange, MeterChange, NoteView, OutlineView,
     SectionStart, TempoChange, TrackOutline, ValidateView, VoiceView, bars_text, bars_view,

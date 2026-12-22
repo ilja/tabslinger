@@ -22,5 +22,5 @@ pub(crate) fn add_grace(
         .map(|note| mask_width(note.fret))
         .fold(0.0_f64, f64::max);
     let before = prepared.left.max(mask / 2.0 + extra_room(beat).0);
-    (prepared.grace, prepared.grace_left) = grace::place(notes, before, inner);
+    (prepared.grace, prepared.lead_left) = grace::place(notes, before, inner);
 }

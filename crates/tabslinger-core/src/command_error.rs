@@ -1,7 +1,6 @@
 //! Errors from validating and running an editing command.
 
-use crate::Fraction;
-use crate::{Sign, SignPlace};
+use crate::{Fraction, Sign, SignPlace, Strum};
 
 /// A command that cannot run; Display text is the MCP `message`.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
@@ -72,6 +71,18 @@ pub enum CommandError {
     StringNotAllowed,
     #[error("The beat at bar {bar} pos {pos} is a rest; it plays nothing.")]
     RestBeat { bar: u32, pos: Fraction },
+    #[error(
+        "No string lies beside the note at bar {bar} pos {pos} to rake {}.",
+        match direction {
+            Strum::Down => "down from",
+            Strum::Up => "up from",
+        }
+    )]
+    NoRakeString {
+        bar: u32,
+        pos: Fraction,
+        direction: Strum,
+    },
     #[error("This technique does not take a range of beats.")]
     RangeNotAllowed,
     #[error("Bar {bar} already has {held} at its {}; a bar takes one sign there. Clear it first.", .at.word())]
@@ -142,6 +153,7 @@ impl CommandError {
             CommandError::StringRequired => "string_required",
             CommandError::StringNotAllowed => "string_not_allowed",
             CommandError::RestBeat { .. } => "rest_beat",
+            CommandError::NoRakeString { .. } => "no_rake_string",
             CommandError::RangeNotAllowed => "range_not_allowed",
             CommandError::SignTaken { .. } => "sign_taken",
             CommandError::NotNextNote { .. } => "not_next_note",

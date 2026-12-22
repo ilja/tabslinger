@@ -55,6 +55,7 @@ pub enum LensKind {
     Grace,
     Harmonic,
     Rasgueado,
+    Rake,
     LeftFinger,
     RightFinger,
     Dynamic,

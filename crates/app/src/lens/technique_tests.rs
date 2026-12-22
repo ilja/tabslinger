@@ -3,7 +3,7 @@
 use rune::{Key, Mods, Runtime};
 use tabslinger_core::{
     Beat, Dynamic, Fraction, Fret, GraceTransition, Hairpin, LeftFinger, LensKind, MarkText,
-    Rasgueado, RightFinger,
+    Rasgueado, RightFinger, Strum,
 };
 
 use super::tests::{click, element, note, press, runtime_at, send, typed};
@@ -159,6 +159,27 @@ fn a_rasgueado_is_picked_from_the_grid() {
     shift(&mut rt, "U");
     assert_eq!(rt.state.lens_kind(), None);
     assert_eq!(beat(&rt, 5, 1).marks.rasgueado, Some(Rasgueado::AmiTriplet));
+}
+
+#[test]
+fn a_rake_is_chosen_by_key_and_pointer_and_applied_as_one_step() {
+    let mut rt = half_note();
+    shift(&mut rt, "X");
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Rake));
+    typed(&mut rt, "u");
+    assert_cancels(&mut rt);
+
+    shift(&mut rt, "X");
+    click(&mut rt, "rake-strings-2");
+    shift(&mut rt, "X");
+    assert_eq!(rt.state.lens_kind(), None);
+    assert_eq!(revision(&rt), 1);
+    let rake = beat(&rt, 5, 1).marks.rake.expect("a rake");
+    assert_eq!((rake.direction, rake.strings.get()), (Strum::Down, 2));
+
+    shift(&mut rt, "X");
+    send(&mut rt, Key::Delete, Mods::SHIFT);
+    assert_eq!(beat(&rt, 5, 1).marks.rake, None);
 }
 
 #[test]

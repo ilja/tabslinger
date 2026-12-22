@@ -26,6 +26,7 @@ mod frame;
 mod grace;
 mod harmonic;
 mod keys;
+mod rake;
 mod slide;
 #[cfg(test)]
 mod sound_tests;
@@ -108,6 +109,7 @@ fn opener(kind: LensKind) -> Opener {
         LensKind::Grace => grace::open,
         LensKind::Harmonic => harmonic::open,
         LensKind::Rasgueado => chooser::open_rasgueado,
+        LensKind::Rake => rake::open,
         LensKind::LeftFinger => chooser::open_left_finger,
         LensKind::RightFinger => chooser::open_right_finger,
         LensKind::Dynamic => chooser::open_dynamic,

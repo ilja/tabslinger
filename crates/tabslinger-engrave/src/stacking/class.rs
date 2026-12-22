@@ -38,6 +38,8 @@ pub enum MarkClass {
     Vibrato,
     LetRing,
     PalmMute,
+    /// "rake" over the muted strings, up to the note.
+    Rake,
     /// "clean" or "dist.", from where the amp changes.
     Sound,
     // Below the tab.
@@ -77,6 +79,7 @@ impl MarkClass {
             | MarkClass::Vibrato
             | MarkClass::LetRing
             | MarkClass::PalmMute
+            | MarkClass::Rake
             | MarkClass::Sound
             | MarkClass::GraceTab => Zone::AboveTab,
             MarkClass::Finger => Zone::BelowTab,

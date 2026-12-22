@@ -8,8 +8,8 @@ pub use signs::SignWarning;
 use signs::sign_warnings;
 
 use crate::{
-    BarRef, CommandError, FillWarning, Fraction, PlayabilityWarning, Song, Touched, fill_warnings,
-    next_note, playability_warnings,
+    BarRef, Beat, CommandError, FillWarning, Fraction, PlayabilityWarning, Song, Strum, Touched,
+    fill_warnings, next_note, playability_warnings,
 };
 
 /// Most entries `validate` lists, over all groups.
@@ -29,7 +29,8 @@ pub struct ValidateView {
     pub truncated: usize,
 }
 
-/// A hammer-on or slide with no note on its string in the following beat; it stays in the song and is not drawn.
+/// A hammer-on or slide with no note on its string in the following beat, or a rake with no
+/// string beside its note; it stays in the song and is neither drawn nor played.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct DanglingTechnique {
     pub code: &'static str,
@@ -97,6 +98,17 @@ impl ValidateView {
     }
 }
 
+/// The string a rake should start beside, when the beat's rake finds none to cross.
+fn lost_rake(beat: &Beat) -> Option<u8> {
+    let rake = beat.marks.rake?;
+    let strings = beat.content.notes().map(|note| note.string);
+    let outermost = match rake.direction {
+        Strum::Down => strings.max(),
+        Strum::Up => strings.min(),
+    };
+    outermost.filter(|_| beat.rake_room(rake.direction) == 0)
+}
+
 fn dangling(song: &Song) -> impl Iterator<Item = DanglingTechnique> + '_ {
     let number = |index: usize| u32::try_from(index).expect("index fits u32") + 1;
     song.tracks
@@ -130,13 +142,15 @@ fn dangling(song: &Song) -> impl Iterator<Item = DanglingTechnique> + '_ {
                                                 )
                                                 .is_none()
                                         })
-                                        .map(move |note| DanglingTechnique {
+                                        .map(|note| note.string)
+                                        .chain(lost_rake(beat))
+                                        .map(move |string| DanglingTechnique {
                                             code: "dangling_technique",
                                             track: number(track),
                                             bar: number(bar),
                                             voice: number(voice),
                                             pos,
-                                            string: note.string,
+                                            string,
                                         })
                                 })
                         })

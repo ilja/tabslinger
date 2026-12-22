@@ -14,6 +14,7 @@ use crate::bravura::{self, Glyph, Notehead, Rest};
 use crate::draw_item::{DrawItem, LineRole, Point};
 use crate::grace::GraceHead;
 use crate::note_signs::Sign;
+use crate::rake::RakeHead;
 
 mod collide;
 mod column;
@@ -95,8 +96,9 @@ pub(crate) struct PreparedBeat {
     pub(crate) flag: Option<FlagLayout>,
     pub(crate) stem_anchor: Option<StemAnchor>,
     pub(crate) grace: Vec<GraceHead>,
-    /// The room the grace notes take left of the column, or zero without any.
-    pub(crate) grace_left: f64,
+    pub(crate) rake: Vec<RakeHead>,
+    /// The room the grace notes or the rake take left of the column, or zero without either.
+    pub(crate) lead_left: f64,
     /// Staccato, accents, parentheses and fingers.
     pub(crate) signs: Vec<Sign>,
     /// Where the number of each string stands from the column.

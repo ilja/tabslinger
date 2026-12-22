@@ -12,6 +12,7 @@ use crate::note_layout::{
     place_heads,
 };
 use crate::note_signs;
+use crate::rake::add_rake;
 use crate::techniques::extra_room;
 
 use super::collide::{self, Chord, Writing};
@@ -168,10 +169,11 @@ pub(super) fn lay_out(members: Vec<Member<'_>>) -> (Vec<(usize, PreparedBeat)>, 
             let direction = member.plan.direction.unwrap_or(Direction::Down);
             note_signs::add(&mut beat, member.data, direction);
             add_grace(&mut beat, member.data, member.grace, graced);
-            if !beat.grace.is_empty() {
-                graced = Some(beat.grace_left);
+            add_rake(&mut beat, member.data);
+            if beat.lead_left > 0.0 {
+                graced = Some(beat.lead_left);
             }
-            left = beat.left.max(beat.grace_left);
+            left = beat.left.max(beat.lead_left);
             (member.slot, beat)
         })
         .collect();
@@ -261,7 +263,8 @@ fn blank(placed: &Placed<'_>) -> PreparedBeat {
         flag: None,
         stem_anchor: None,
         grace: Vec::new(),
-        grace_left: 0.0,
+        rake: Vec::new(),
+        lead_left: 0.0,
         signs: Vec::new(),
         tab_dx: Default::default(),
     }

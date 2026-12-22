@@ -256,6 +256,32 @@ fn beat_technique_tools_add_grace_notes_and_strums() {
 }
 
 #[test]
+fn a_rake_is_set_printed_refused_and_cleared() {
+    let mut agent = Agent::new();
+    agent.edit(
+        "set_technique",
+        json!({"bar": 8, "pos": "0", "technique": {"type": "rake", "direction": "up"}}),
+    );
+    assert_eq!(
+        agent.bar(8)[0],
+        "pos 0 length 1 notes 3:9 4:9 5:7 beat{rake up 3}"
+    );
+    assert_eq!(
+        agent.refuse(
+            "set_technique",
+            json!({"bar": 8, "pos": "0",
+                "technique": {"type": "rake", "direction": "up", "strings": 6}})
+        ),
+        "invalid_arguments"
+    );
+    agent.edit(
+        "clear_technique",
+        json!({"bar": 8, "pos": "0", "type": "rake"}),
+    );
+    assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
+}
+
+#[test]
 fn mark_repeat_and_ending_tools_print_on_beats_and_bars() {
     let mut agent = Agent::new();
     agent.edit(

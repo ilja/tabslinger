@@ -10,6 +10,7 @@ mod curve_draft;
 mod curve_lens;
 mod grace_draft;
 mod harmonic_draft;
+mod rake_draft;
 mod slide_draft;
 mod targets;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub use curve_draft::{CurveDraft, CurveSegment, SegmentKind};
 pub use curve_lens::{CurveLensDraft, CurvePreset, CurveTab};
 pub use grace_draft::{GraceDraft, GraceSlot};
 pub use harmonic_draft::{HarmonicDraft, HarmonicKind};
+pub use rake_draft::RakeDraft;
 pub use slide_draft::{SlideChoice, SlideDraft};
 pub use targets::{LensTargets, TargetBeat, TargetNote};
 pub use text::{TimeAxis, beat_place, curve_path, note_place, pitch_label, shown_beat_place};

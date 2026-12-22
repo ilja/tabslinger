@@ -503,6 +503,7 @@ pub const ACTIONS: &[Action] = &[
     toggle("Pop", Group::RightHand, "⇧K", Toggle::Attack(Attack::Pop)),
     toggle("Strum", Group::RightHand, "U", Toggle::Strum),
     lens("Rasgueado", Group::RightHand, "⇧U", LensKind::Rasgueado),
+    lens("Rake…", Group::RightHand, "⇧X", LensKind::Rake),
     toggle("Accent", Group::RightHand, ">", Toggle::Accent),
     toggle("Staccato", Group::RightHand, "'", Toggle::Staccato),
     toggle(

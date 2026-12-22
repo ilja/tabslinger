@@ -4,8 +4,8 @@ use tabslinger_core::{
     Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, Dynamic, EditorKey,
     Endings, Fraction, Fret, LensKey, LensKind, Mark, MarkText, Note, NoteInput, NotePosition,
     NoteValue, Pending, PlayCount, RangeEnd, SetEnding, SetMark, SetNote, SetRepeat, SetSign,
-    SetSwing, SetTechnique, SetVoicesEnabled, Sign, Swing, Technique, TrackSound, Voice, WriteBeat,
-    long_sample_song, sample_song, technique_song, tuning_preset,
+    SetSwing, SetTechnique, SetVoicesEnabled, Sign, Strum, Swing, Technique, TrackSound, Voice,
+    WriteBeat, long_sample_song, sample_song, technique_song, tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -142,6 +142,15 @@ pub const SCENES: &[Scene] = &[
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Rasgueado);
         type_in_lens(s, "b");
     }),
+    ("lens-rake", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Rake);
+    }),
+    ("rake-lens-light", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Rake);
+        s.change_settings(|settings| settings.theme = ThemeChoice::Light);
+    }),
+    ("rakes", |s| rakes_sample(s, ThemeChoice::Dark)),
+    ("rakes-light", |s| rakes_sample(s, ThemeChoice::Light)),
     ("lens-dynamic", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Dynamic);
     }),
@@ -504,6 +513,46 @@ fn sounds_sample(state: &mut AppState, theme: ThemeChoice) {
             .open
             .session_mut()
             .edit_document(|document| document.apply(Author::User, "Marks", &command));
+    }
+    state.refresh_score();
+}
+
+/// The sample with a rake on every beat that has room for one, among its other marks.
+fn rakes_sample(state: &mut AppState, theme: ThemeChoice) {
+    *state = AppState::with_song(sample_song());
+    state.change_settings(|settings| settings.theme = theme);
+    let bars = u32::try_from(state.open.document().song().bars.len()).expect("few bars");
+    let rake = |bar, direction| {
+        Command::SetTechnique(SetTechnique {
+            at: BeatPosition {
+                track: 1,
+                bar,
+                voice: 1,
+                pos: Fraction::ZERO,
+            },
+            string: None,
+            to: None,
+            technique: Technique::Rake {
+                direction,
+                strings: Default::default(),
+            },
+        })
+    };
+    for bar in 1..=bars {
+        let direction = if bar % 2 == 0 { Strum::Up } else { Strum::Down };
+        let beats =
+            state.open.document().song().tracks[0].bars[bar as usize - 1].voices[0].starts();
+        for pos in beats.into_iter().skip(1).step_by(2) {
+            let mut command = rake(bar, direction);
+            if let Command::SetTechnique(command) = &mut command {
+                command.at.pos = pos;
+            }
+            // A beat with no string beside it is left as it is.
+            let _ = state
+                .open
+                .session_mut()
+                .edit_document(|document| document.apply(Author::User, "Rake", &command));
+        }
     }
     state.refresh_score();
 }

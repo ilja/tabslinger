@@ -133,7 +133,7 @@ pub(crate) fn space_bar(
                 .left
                 .max(prepared_beat.left)
                 .max(past(before, other_before))
-                .max(prepared_beat.grace_left);
+                .max(prepared_beat.lead_left);
             column.right = column
                 .right
                 .max(prepared_beat.right)

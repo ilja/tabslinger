@@ -32,7 +32,7 @@ mod by_notes;
 mod tests;
 
 use barlines::{emit_closing, joins_barline};
-use by_notes::{emit_grace, emit_signs, emit_stem_signs, emit_tremolos};
+use by_notes::{emit_grace, emit_rake, emit_signs, emit_stem_signs, emit_tremolos};
 
 /// The shared inputs of one system: the song's bars and one track's, with their spacing,
 /// prepared notation and section marks.
@@ -570,4 +570,5 @@ fn emit_beat(
     prepared.push_glyphs(bar_index, beat_index, x, &mut layers.beat_glyphs);
     emit_signs(prepared, x, (bar_index, beat_index), layers);
     emit_grace(beat, prepared, x, (bar_index, beat_index), layers);
+    emit_rake(prepared, x, (bar_index, beat_index), layers);
 }

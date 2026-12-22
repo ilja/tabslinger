@@ -4,7 +4,7 @@ use super::range::{range_beats, target};
 use super::{Applied, validate_fret, validate_string};
 use crate::{
     Beat, BeatContent, BeatMarks, BeatPosition, ClearTechnique, CommandError, Fret, Note,
-    NoteMarks, RangeEnd, SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
+    NoteMarks, Rake, RangeEnd, SetTechnique, SlideOut, Song, Technique, TechniqueKind, next_note,
 };
 
 /// What a command does to the marks.
@@ -88,6 +88,15 @@ fn apply(
                 pos: at.pos,
             });
         }
+        if let Change::Set(&Technique::Rake { direction, .. }) = change
+            && beat.rake_room(direction) == 0
+        {
+            return Err(CommandError::NoRakeString {
+                bar: at.bar,
+                pos: at.pos,
+                direction,
+            });
+        }
         change_beat(beat, change);
         return Ok(Applied::default());
     }
@@ -154,6 +163,8 @@ fn apply(
 fn change_beat(beat: &mut Beat, change: Change) {
     match change {
         Change::Set(_) if beat.content == BeatContent::Rest => {}
+        // A range passes over the beats with no string to rake.
+        Change::Set(&Technique::Rake { direction, .. }) if beat.rake_room(direction) == 0 => {}
         Change::Set(technique) => set_beat_mark(&mut beat.marks, technique),
         Change::Clear(kind) => clear_beat_mark(&mut beat.marks, kind),
     }
@@ -165,10 +176,27 @@ fn set_beat_mark(marks: &mut BeatMarks, technique: &Technique) {
         Technique::Grace { notes, on_beat } => {
             marks.grace.clone_from(notes);
             marks.grace_on_beat = *on_beat && !notes.is_empty();
+            if !notes.is_empty() {
+                marks.rake = None;
+            }
         }
         Technique::TremoloPicking { speed } => marks.tremolo = Some(*speed),
-        Technique::Strum { direction } => marks.strum = Some(*direction),
-        Technique::Rasgueado { pattern } => marks.rasgueado = Some(*pattern),
+        // The picking hand starts a beat in one way.
+        Technique::Strum { direction } => {
+            marks.strum = Some(*direction);
+            marks.rake = None;
+        }
+        Technique::Rasgueado { pattern } => {
+            marks.rasgueado = Some(*pattern);
+            marks.rake = None;
+        }
+        &Technique::Rake { direction, strings } => {
+            marks.rake = Some(Rake { direction, strings });
+            marks.strum = None;
+            marks.rasgueado = None;
+            marks.grace.clear();
+            marks.grace_on_beat = false;
+        }
         _ => {}
     }
 }
@@ -183,6 +211,7 @@ fn clear_beat_mark(marks: &mut BeatMarks, kind: TechniqueKind) {
         TechniqueKind::TremoloPicking => marks.tremolo = None,
         TechniqueKind::Strum => marks.strum = None,
         TechniqueKind::Rasgueado => marks.rasgueado = None,
+        TechniqueKind::Rake => marks.rake = None,
         _ => {}
     }
 }
@@ -247,7 +276,8 @@ fn set_mark(marks: &mut NoteMarks, technique: &Technique) {
         | Technique::Grace { .. }
         | Technique::TremoloPicking { .. }
         | Technique::Strum { .. }
-        | Technique::Rasgueado { .. } => {}
+        | Technique::Rasgueado { .. }
+        | Technique::Rake { .. } => {}
         Technique::LeftFinger { finger } => marks.left_finger = Some(finger),
         Technique::RightFinger { finger } => marks.right_finger = Some(finger),
     }
@@ -272,7 +302,8 @@ fn clear_mark(marks: &mut NoteMarks, kind: TechniqueKind) {
         | TechniqueKind::Grace
         | TechniqueKind::TremoloPicking
         | TechniqueKind::Strum
-        | TechniqueKind::Rasgueado => {}
+        | TechniqueKind::Rasgueado
+        | TechniqueKind::Rake => {}
         TechniqueKind::LeftFinger => marks.left_finger = None,
         TechniqueKind::RightFinger => marks.right_finger = None,
     }

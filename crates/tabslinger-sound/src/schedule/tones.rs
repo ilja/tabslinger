@@ -127,7 +127,8 @@ impl Player<'_> {
             .filter(|_| place.first)
             .filter(|left| self.holder[string] == Some(left.tone))
             .filter(|left| self.follows(voice, left.strike, index, note));
-        let carried = from.and_then(|left| self.carry(left, note, at, velocity, end));
+        let raked = strike.raked;
+        let carried = from.and_then(|left| self.carry(left, note, raked, at, velocity, end));
         let tone = carried.unwrap_or_else(|| {
             let tone = picked(self.open[string], string, voice, note, at, velocity);
             self.tones.push(tone);
@@ -187,7 +188,15 @@ impl Player<'_> {
 
     /// Carry the tone the voice left into `note`, when it leads there or is tied. None when the
     /// note is picked.
-    fn carry(&mut self, left: Left, note: Note, at: f64, velocity: f64, end: f64) -> Option<usize> {
+    fn carry(
+        &mut self,
+        left: Left,
+        note: Note,
+        raked: bool,
+        at: f64,
+        velocity: f64,
+        end: f64,
+    ) -> Option<usize> {
         let tone = &mut self.tones[left.tone];
         let string = tone.string;
         let (pitch, fret) = match note.fret {
@@ -195,9 +204,11 @@ impl Player<'_> {
             Fret::Muted => (self.open[string], 0),
         };
         if !note.tied {
+            // A rake ends on a picked note: nothing hammers or slides into it unpicked.
+            let lead = left.lead.filter(|&lead| !raked || lead == Lead::ShiftSlide);
             // A ringing note is still there when the next one comes.
             let arrival = tone.end.min(at);
-            match left.lead? {
+            match lead? {
                 Lead::ShiftSlide => {
                     tone.slide(pitch, SLIDE_GLIDE_S, arrival);
                     return None;

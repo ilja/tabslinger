@@ -141,6 +141,12 @@ fn beat_names(beat: &Beat, names: &mut Vec<String>) {
     if marks.rasgueado.is_some() {
         add("rasgueado");
     }
+    if let Some(rake) = marks.rake {
+        add(match rake.direction {
+            Strum::Down => "rake down",
+            Strum::Up => "rake up",
+        });
+    }
     if let Some(level) = marks.dynamic {
         add(match level {
             Dynamic::Ppp => "ppp",

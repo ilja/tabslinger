@@ -37,6 +37,13 @@ pub const HAMMER_SCALE: f64 = 0.9;
 pub const TRILL_SCALE: f64 = 0.85;
 /// Velocity of a grace note, as a part of its beat.
 pub const GRACE_SCALE: f64 = 0.9;
+/// Seconds between the strings of a rake.
+pub const RAKE_STEP_S: f64 = 0.028;
+/// Longest part of the beat before that a rake may take.
+pub const RAKE_MAX_SHARE: f64 = 0.5;
+/// Velocity of the first and the last muted pick of a rake, as parts of the note's.
+pub const RAKE_FIRST_SCALE: f64 = 0.25;
+pub const RAKE_LAST_SCALE: f64 = 0.45;
 /// Palm mute depth, 0 (open) to 1 (tightest).
 pub const PALM_MUTE_DEPTH: f64 = 0.75;
 /// Part of its length that a staccato note sounds.

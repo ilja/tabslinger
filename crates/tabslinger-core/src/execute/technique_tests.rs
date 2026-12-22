@@ -517,3 +517,121 @@ fn a_hammer_on_or_slide_may_name_its_second_note_with_to() {
         ok(&mut song, command);
     }
 }
+
+fn set_rake(bar: u32, pos: &str, rake: Value) -> Value {
+    let mut technique = json!({"type": "rake"});
+    technique
+        .as_object_mut()
+        .expect("an object")
+        .extend(rake.as_object().expect("an object").clone());
+    json!({"tool": "set_technique", "bar": bar, "pos": pos, "technique": technique})
+}
+
+/// Bar 1 with one quarter on `string` and three rests.
+fn one_note(string: u8) -> Song {
+    let mut song = new_document_song();
+    let command = json!({"tool": "write_beat", "bar": 1, "pos": "0", "length": "1/4",
+        "notes": [{"string": string, "fret": 5}]});
+    ok(&mut song, command);
+    song
+}
+
+#[test]
+fn a_rake_takes_the_place_of_strum_rasgueado_and_grace_and_they_of_it() {
+    let others = [
+        json!({"type": "strum", "direction": "down"}),
+        json!({"type": "rasgueado", "pattern": "ii"}),
+        json!({"type": "grace", "notes": [{"string": 1, "fret": 3}]}),
+    ];
+    for other in others {
+        let mut song = one_note(2);
+        let set_other = json!({"tool": "set_technique", "bar": 1, "pos": "0", "technique": other});
+        ok(&mut song, set_other.clone());
+        ok(&mut song, set_rake(1, "0", json!({"direction": "down"})));
+        assert_eq!(text(&song, 1, 0), "length 1/4 notes 2:5 beat{rake down 3}");
+        ok(&mut song, set_other);
+        assert!(!text(&song, 1, 0).contains("rake"));
+    }
+}
+
+#[test]
+fn a_rake_keeps_the_marks_of_its_note() {
+    let mut song = one_note(2);
+    ok(
+        &mut song,
+        set(1, "0", 2, json!({"type": "vibrato", "width": "wide"})),
+    );
+    ok(
+        &mut song,
+        set_rake(1, "0", json!({"direction": "up", "strings": 1})),
+    );
+    assert_eq!(
+        text(&song, 1, 0),
+        "length 1/4 notes 2:5{vib wide} beat{rake up 1}"
+    );
+    let clear = json!({"tool": "clear_technique", "bar": 1, "pos": "0", "type": "rake"});
+    ok(&mut song, clear);
+    assert_eq!(text(&song, 1, 0), "length 1/4 notes 2:5{vib wide}");
+}
+
+#[test]
+fn a_rake_needs_a_beat_that_plays_and_a_string_beside_it() {
+    let mut song = one_note(6);
+    let rest = json!({"tool": "write_beat", "bar": 1, "pos": "1/4", "length": "1/4", "notes": []});
+    ok(&mut song, rest);
+    let down = set_rake(1, "0", json!({"direction": "down"}));
+    assert_eq!(code(&mut song, down), "no_rake_string");
+    let on_rest = set_rake(1, "1/4", json!({"direction": "down"}));
+    assert_eq!(code(&mut song, on_rest), "rest_beat");
+    let six = set_rake(1, "0", json!({"direction": "up", "strings": 6}));
+    assert!(serde_json::from_value::<Command>(six).is_err());
+}
+
+#[test]
+fn a_rake_follows_its_beat_through_edits() {
+    let mut song = one_note(5);
+    ok(&mut song, set_rake(1, "0", json!({"direction": "down"})));
+    let beat = |song: &Song| song.tracks[0].bars[0].voices[0].beats[0].clone();
+    assert_eq!(beat(&song).raked_strings(), [6]);
+
+    // The note moves to the lowest string: the rake stays, with nothing to cross.
+    ok(&mut song, set_note_on(6));
+    ok(
+        &mut song,
+        json!({"tool": "delete_note", "bar": 1, "pos": "0", "string": 5}),
+    );
+    assert!(beat(&song).raked_strings().is_empty());
+    let view = validate(&song, None, None).unwrap();
+    assert_eq!(view.dangling_techniques.len(), 1);
+    assert_eq!(view.dangling_techniques[0].string, 6);
+
+    // A rest drops it.
+    ok(
+        &mut song,
+        json!({"tool": "delete_note", "bar": 1, "pos": "0", "string": 6}),
+    );
+    assert_eq!(beat(&song).marks.rake, None);
+}
+
+fn set_note_on(string: u8) -> Value {
+    json!({"tool": "set_note", "bar": 1, "pos": "0", "string": string, "fret": 3})
+}
+
+#[test]
+fn a_range_rakes_every_beat_that_has_room() {
+    let mut song = new_document_song();
+    for (pos, string) in [("0", 2), ("1/4", 6), ("1/2", 3)] {
+        let command = json!({"tool": "write_beat", "bar": 1, "pos": pos, "length": "1/4",
+            "notes": [{"string": string, "fret": 5}]});
+        ok(&mut song, command);
+    }
+    let mut command = set_rake(1, "0", json!({"direction": "down"}));
+    command["to"] = json!({"bar": 1, "pos": "1/2"});
+    ok(&mut song, command);
+    let raked: Vec<bool> = song.tracks[0].bars[0].voices[0]
+        .beats
+        .iter()
+        .map(|beat| beat.marks.rake.is_some())
+        .collect();
+    assert_eq!(raked, [true, false, true]);
+}

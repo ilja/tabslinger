@@ -8,7 +8,9 @@ use tabslinger_core::{
 
 use super::loudness::Loudness;
 use crate::TimeMap;
-use crate::feel::{GRACE_MAX_SHARE, GRACE_SCALE};
+use crate::feel::{
+    GRACE_MAX_SHARE, GRACE_SCALE, RAKE_FIRST_SCALE, RAKE_LAST_SCALE, RAKE_MAX_SHARE, RAKE_STEP_S,
+};
 use crate::time_map::SAME_TIME_S;
 
 /// Something one voice does at one time: a beat, a rest or a grace note.
@@ -29,6 +31,8 @@ pub struct Strike<'song> {
     pub marks: &'song BeatMarks,
     /// How the notes of a grace strike lead on; a beat's notes say it in their marks.
     pub grace_lead: Option<GraceTransition>,
+    /// A rake is dragged onto this strike, so the pick starts its notes.
+    pub raked: bool,
     /// The velocity of a plain note.
     pub velocity: f64,
 }
@@ -112,9 +116,15 @@ pub fn strikes<'song>(
                         },
                         marks: &beat.marks,
                         grace_lead: None,
+                        raked: false,
                         velocity: loudness.velocity(bar.bar, written),
                     };
-                    push_with_grace(&mut strikes, strike);
+                    let rake = beat.raked_strings();
+                    if rake.is_empty() {
+                        push_with_grace(&mut strikes, strike);
+                    } else {
+                        push_with_rake(&mut strikes, strike, &rake, span.0);
+                    }
                 }
             }
             strikes
@@ -177,6 +187,45 @@ fn push_with_grace<'song>(strikes: &mut Vec<Strike<'song>>, mut strike: Strike<'
             ..strike
         });
         at += length;
+    }
+    strikes.push(strike);
+}
+
+/// Add `strike` after the muted picks of its rake across `strings`. They take time from the
+/// strike before them, which keeps its first part, and never start before play does.
+fn push_with_rake<'song>(
+    strikes: &mut Vec<Strike<'song>>,
+    mut strike: Strike<'song>,
+    strings: &[u8],
+    play_from: f64,
+) {
+    let floor = strikes.last().map_or(play_from, |before| {
+        if before.end >= strike.start - SAME_TIME_S {
+            before.start + (before.end - before.start) * RAKE_MAX_SHARE
+        } else {
+            before.end
+        }
+    });
+    let taken = (RAKE_STEP_S * strings.len() as f64).min(strike.start - floor);
+    if taken > SAME_TIME_S {
+        strike.raked = true;
+        let step = taken / strings.len() as f64;
+        let grow = (RAKE_LAST_SCALE - RAKE_FIRST_SCALE) / (strings.len() - 1).max(1) as f64;
+        for (index, &string) in strings.iter().enumerate() {
+            let at = strike.start - taken + step * index as f64;
+            // The last hit, next to the note, is the loudest.
+            let from_last = (strings.len() - 1 - index) as f64;
+            strikes.push(Strike {
+                grace: true,
+                start: at,
+                end: at + step,
+                notes: vec![Note::new(string, Fret::Muted)],
+                marks: &NO_MARKS,
+                raked: false,
+                velocity: strike.velocity * (RAKE_LAST_SCALE - grow * from_last),
+                ..strike
+            });
+        }
     }
     strikes.push(strike);
 }

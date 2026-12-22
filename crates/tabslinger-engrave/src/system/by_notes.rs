@@ -9,6 +9,7 @@ use crate::grace::{self, MainNote};
 use crate::ink;
 use crate::notation::{PreparedBar, PreparedBeat, PreparedVoice};
 use crate::note_signs;
+use crate::rake;
 use crate::stacking::{MarkBox, MarkClass};
 use crate::system::Layers;
 
@@ -67,6 +68,32 @@ pub(super) fn emit_grace(
     layers.masks.extend(ink.masks);
     layers.frets.extend(ink.frets);
     layers.tab_signs.extend(ink.tab);
+}
+
+pub(super) fn emit_rake(
+    prepared: &PreparedBeat,
+    x: f64,
+    (bar, index): (usize, usize),
+    layers: &mut Layers,
+) {
+    if prepared.rake.is_empty() {
+        return;
+    }
+    let address = beat_address(prepared.voice, bar, index);
+    // Where voices share the staff, another voice's beams run where the x heads would
+    // stand; the tab alone shows the rake there.
+    let staff = prepared.side.is_none();
+    let ink = rake::draw(&prepared.rake, x, staff, address);
+    layers
+        .fixed
+        .extend(fixed_mark(MarkClass::Grace, bar, index, ink.staff.iter()));
+    let tab = ink.masks.iter().chain(&ink.frets);
+    layers
+        .fixed
+        .extend(fixed_mark(MarkClass::GraceTab, bar, index, tab));
+    layers.beat_glyphs.extend(ink.staff);
+    layers.masks.extend(ink.masks);
+    layers.frets.extend(ink.frets);
 }
 
 /// The tremolo strokes of one bar, on the stems that its beams settled.

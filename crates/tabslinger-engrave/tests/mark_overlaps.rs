@@ -5,9 +5,9 @@ use proptest::prelude::*;
 use tabslinger_core::{
     Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, EndSign,
     Endings, Fret, FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic,
-    LeftFinger, MarkText, Note, NoteMarks, PlayCount, Rasgueado, RightFinger, SlideIn, SlideOut,
-    Song, StartSign, StringNumber, Strum, Swing, Touch, TrackSound, Tremolo, Trill, Tuplet,
-    Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
+    LeftFinger, MarkText, Note, NoteMarks, PlayCount, Rake, RakeStrings, Rasgueado, RightFinger,
+    SlideIn, SlideOut, Song, StartSign, StringNumber, Strum, Swing, Touch, TrackSound, Tremolo,
+    Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
 };
 use tabslinger_engrave::{
     Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, SystemLayout, TextRole,
@@ -110,6 +110,22 @@ fn grace_note() -> impl Strategy<Value = GraceNote> {
         })
 }
 
+fn of_rake() -> impl Strategy<Value = Option<Rake>> {
+    proptest::option::weighted(
+        0.2,
+        (
+            proptest::sample::select(vec![Strum::Down, Strum::Up]),
+            1u8..=5,
+        ),
+    )
+    .prop_map(|rake| {
+        rake.map(|(direction, strings)| Rake {
+            direction,
+            strings: RakeStrings::new(strings).expect("a count"),
+        })
+    })
+}
+
 fn beat_marks() -> impl Strategy<Value = BeatMarks> {
     let played = (
         rare(vec![WhammyCurve::dip(), WhammyCurve::pre_dive_return()]),
@@ -118,6 +134,7 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
         rare(vec![Tremolo::Eighth, Tremolo::ThirtySecond]),
         proptest::collection::vec(grace_note(), 0..3),
         proptest::bool::weighted(0.16),
+        of_rake(),
     );
     let written = (
         rare(vec![Dynamic::Ppp, Dynamic::F, Dynamic::Fff]),
@@ -128,8 +145,11 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
         rare(vec![TrackSound::Clean, TrackSound::Distorted]),
     );
     (played, written).prop_map(|(played, written)| {
-        let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat) = played;
+        let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat, rake) = played;
         let (dynamic, hairpin, fermata, chord_name, text, sound) = written;
+        let strum = strum.filter(|_| rake.is_none());
+        let rasgueado = rasgueado.filter(|_| rake.is_none());
+        let grace = if rake.is_none() { grace } else { Vec::new() };
         BeatMarks {
             grace,
             grace_on_beat,
@@ -137,6 +157,7 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
             tremolo,
             strum,
             rasgueado,
+            rake,
             dynamic,
             hairpin,
             fermata,
@@ -320,6 +341,62 @@ fn check_words(system: &SystemLayout) -> Result<(), TestCaseError> {
             prop_assert!(
                 !meet(*bounds, *other),
                 "{value} at {bounds:?} meets {other_value} at {other:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The x's of a rake, on the tab and the staff, stay clear of every number, head, accidental,
+/// stem and beam.
+fn check_rakes(system: &SystemLayout) -> Result<(), TestCaseError> {
+    let cross = |item: &DrawItem| -> Option<Bounds> {
+        match item {
+            DrawItem::Text {
+                role: TextRole::Fret,
+                value,
+                size,
+                ..
+            } if value == "x" && *size < 1.5 => word_box(item).map(|(bounds, _)| bounds),
+            DrawItem::Glyph {
+                origin,
+                codepoint: '\u{E0A9}',
+                em,
+                ..
+            } if *em < 3.0 => Some(Bounds {
+                at: tabslinger_engrave::Point {
+                    x: origin.x,
+                    y: origin.y - 0.3,
+                },
+                width: 0.76,
+                height: 0.6,
+            }),
+            _ => None,
+        }
+    };
+    for (index, item) in system.items.iter().enumerate() {
+        let Some(bounds) = cross(item) else {
+            continue;
+        };
+        for (other_index, other) in system.items.iter().enumerate() {
+            if index == other_index {
+                continue;
+            }
+            let number = match other {
+                DrawItem::Text {
+                    role: TextRole::Fret,
+                    ..
+                } => word_box(other).is_some_and(|(other, _)| meet(bounds, other)),
+                _ => false,
+            };
+            let full = sign_box(other).is_some_and(|(other, _)| meet(bounds, other));
+            let small_head = cross(other).is_some_and(|other| meet(bounds, other));
+            let stroke = matches!(item, DrawItem::Glyph { .. })
+                && matches!(other, DrawItem::Line { .. } | DrawItem::Beam { .. })
+                && covers(bounds, other);
+            prop_assert!(
+                !(number || full || small_head || stroke),
+                "{item:?} meets {other:?}"
             );
         }
     }
@@ -523,6 +600,7 @@ proptest! {
             check_words(system)?;
             check_voices(system)?;
             check_ink(system)?;
+            check_rakes(system)?;
         }
     }
 }

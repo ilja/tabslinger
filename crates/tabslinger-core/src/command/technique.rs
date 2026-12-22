@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Accent, Attack, BeatPosition, BendCurve, Fraction, FretNumber, GraceNote, Harmonic, LeftFinger,
-    Rasgueado, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato, WhammyCurve,
+    RakeStrings, Rasgueado, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
+    WhammyCurve,
 };
 
 /// One technique and its settings.
@@ -67,6 +68,14 @@ pub enum Technique {
     Rasgueado {
         pattern: Rasgueado,
     },
+    /// The whole beat: the pick dragged across muted strings onto its note. No string.
+    /// It takes the place of strum, rasgueado and grace.
+    Rake {
+        /// down comes from the lower-sounding strings, up from the higher-sounding ones.
+        direction: Strum,
+        #[serde(default)]
+        strings: RakeStrings,
+    },
     LeftFinger {
         finger: LeftFinger,
     },
@@ -97,6 +106,7 @@ pub enum TechniqueKind {
     TremoloPicking,
     Strum,
     Rasgueado,
+    Rake,
     LeftFinger,
     RightFinger,
 }
@@ -111,6 +121,7 @@ impl TechniqueKind {
                 | TechniqueKind::TremoloPicking
                 | TechniqueKind::Strum
                 | TechniqueKind::Rasgueado
+                | TechniqueKind::Rake
         )
     }
 
@@ -126,6 +137,7 @@ impl TechniqueKind {
                 | TechniqueKind::Ghost
                 | TechniqueKind::Strum
                 | TechniqueKind::TremoloPicking
+                | TechniqueKind::Rake
         )
     }
 }
@@ -151,6 +163,7 @@ impl Technique {
             Technique::TremoloPicking { .. } => TechniqueKind::TremoloPicking,
             Technique::Strum { .. } => TechniqueKind::Strum,
             Technique::Rasgueado { .. } => TechniqueKind::Rasgueado,
+            Technique::Rake { .. } => TechniqueKind::Rake,
             Technique::LeftFinger { .. } => TechniqueKind::LeftFinger,
             Technique::RightFinger { .. } => TechniqueKind::RightFinger,
         }

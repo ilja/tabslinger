@@ -25,6 +25,7 @@ mod note_layout;
 mod note_signs;
 mod overlays;
 mod prefix;
+mod rake;
 mod repeats;
 mod score_layout;
 mod stacking;

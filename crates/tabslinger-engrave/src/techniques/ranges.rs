@@ -3,6 +3,7 @@
 use tabslinger_core::{Beat, Hairpin, Vibrato};
 
 use crate::draw_item::{DrawItem, Point, TextRole};
+use crate::rake::half_width as rake_half_width;
 use crate::stacking::{Mark, MarkClass};
 use crate::techniques::labels::{DYNAMIC_BOX, dynamic_width};
 use crate::techniques::{Ink, PlacedBeat, System, line};
@@ -53,6 +54,9 @@ pub(crate) fn draw(system: &System<'_>, ink: &mut Ink) {
             "let ring",
             TextRole::Italic,
         ));
+    }
+    for beat in &system.beats {
+        ink.marks.extend(rake(system, beat));
     }
     for width in [Vibrato::Slight, Vibrato::Wide] {
         for run in runs(system, |beat| {
@@ -189,6 +193,59 @@ fn dashed(system: &System<'_>, run: &Run, class: MarkClass, word: &str, role: Te
             items
         }),
     }
+}
+
+/// "rake" with a dashed line from before the first x up to the note.
+fn rake(system: &System<'_>, beat: &PlacedBeat<'_>) -> Option<Mark> {
+    let first_x = beat.x + beat.prepared?.rake.first()?.dx - rake_half_width();
+    let width = text_width(TextRole::BoldItalic, "rake", WORD_SIZE);
+    // The word starts over the first x, or further left where the line needs that room.
+    let start = first_x.min(beat.x - width - WORD_GAP - SHORTEST_LINE);
+    let left = system.fit(start, width + WORD_GAP + SHORTEST_LINE);
+    let line_start = left + width + WORD_GAP;
+    let right = beat.x.max(line_start + SHORTEST_LINE);
+    let address = Some(beat.address());
+    Some(Mark {
+        class: MarkClass::Rake,
+        left,
+        right,
+        height: WORD_BOX,
+        bar: beat.bar,
+        beat: beat.beat,
+        draw: Box::new(move |bottom| {
+            let baseline = bottom - WORD_DESCENT;
+            let y = baseline - LINE_LIFT;
+            vec![
+                DrawItem::Text {
+                    at: Point {
+                        x: left,
+                        y: baseline,
+                    },
+                    role: TextRole::BoldItalic,
+                    value: "rake".to_string(),
+                    size: WORD_SIZE,
+                    address,
+                },
+                line(
+                    Point { x: line_start, y },
+                    Point { x: right, y },
+                    LINE_THICKNESS,
+                    Some(DASH),
+                    address,
+                ),
+                line(
+                    Point { x: right, y },
+                    Point {
+                        x: right,
+                        y: y + HOOK,
+                    },
+                    LINE_THICKNESS,
+                    None,
+                    address,
+                ),
+            ]
+        }),
+    })
 }
 
 /// Wiggles from the first note to the end of the last one's time.
