@@ -1,0 +1,33 @@
+/// Signs and jumps, and where a technique leads. The Rust code tests these through its commands.
+namespace core
+
+test "every sign stands at one end of its bar and comes back from there" {
+    for sign in SIGNS {
+        let back = match sign.placed() { .Start(start) => start.sign(), .End(end) => end.sign() }
+        assert back == sign
+        assert std.json.encode(sign) == "\"${sign.name()}\""
+    }
+    for swing in SWINGS { assert std.json.encode(swing) == "\"${swing.name()}\"" }
+}
+
+test "a jump finds the last segno before it and a coda after it" {
+    let bars = [MasterBar {} for _ in 0..5]
+    bars[0].start_sign = .Some(.Segno)
+    bars[2].start_sign = .Some(.Segno)
+    bars[4].start_sign = .Some(.Coda)
+    assert segno_for(bars, 1) == .Some(0) && segno_for(bars, 3) == .Some(2)
+    assert segno_for(bars, 5).is_none()
+    assert coda_for(bars, 0) == .Some(4) && coda_for(bars, 4).is_none()
+}
+
+test "a technique leads past the tie to the next note on its string" {
+    let held = Note { tied: true, ..fretted(3, 5) }
+    let bars = [
+        one_voice([plain(2, 3, 5), chord(2, [held])]), Bar.empty(), one_voice([plain(4, 3, 7), plain(4, 2, 7)]),
+    ]
+    assert next_note(bars, 0, 0, 0, 3).is_none()
+    let joined = [bars[0].clone(), bars[2].clone()]
+    assert next_note(joined, 0, 0, 0, 3) == .Some(BeatPlace { bar: 1, beat: 0 })
+    assert next_note(joined, 1, 0, 0, 3).is_none()
+    assert next_note(joined, 0, 3, 0, 3).is_none()
+}

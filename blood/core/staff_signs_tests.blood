@@ -1,0 +1,29 @@
+/// Barres and octave signs.
+namespace core
+
+fn barre(fret: u8, half: bool) -> Barre { Barre { fret: BarreFret.new(fret) ?? FIRST_FRET, half } }
+
+test "a barre is labelled with a roman fret" {
+    let frets: [u8; 7] = [1, 4, 7, 9, 12, 19, 24]
+    let labels = [barre(fret, false).label() for fret in frets]
+    assert labels == ["C I", "C IV", "C VII", "C IX", "C XII", "C XIX", "C XXIV"]
+    assert barre(7, true).label() == "½C VII"
+}
+
+test "a barre is suggested from the lowest fretted notes" {
+    let low = chord(4, [fretted(1, 5), fretted(2, 6), fretted(3, 0), fretted(6, 5)])
+    assert Barre.suggested([low]) == barre(5, false)
+    let high = chord(4, [fretted(1, 7), fretted(3, 7), fretted(4, 9)])
+    assert Barre.suggested([high]) == barre(7, true)
+    let open = plain(4, 2, 0)
+    assert Barre.suggested([open]) == barre(1, false)
+}
+
+test "a sign of one voice holds for the time of every voice" {
+    let bar = Bar { voices: [
+        Voice { beats: [plain(4, 1, 0), plain(4, 1, 0)] },
+        Voice { beats: [marked(plain(4, 1, 0), BeatMarks { octave: .Some(.Up8) })] },
+    ] }
+    assert bar.octave_at(Fraction.new(1, 8)) == .Some(Ottava.Up8)
+    assert bar.octave_at(Fraction.new(1, 4)).is_none()
+}

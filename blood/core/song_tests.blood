@@ -1,0 +1,16 @@
+/// Frets; the voices are in `model_tests.blood`.
+namespace core
+
+test "frets are numbers or x, and other values are refused" {
+    assert std.json.encode(Fret.Number(7)) == "7" && std.json.encode(Fret.Muted) == "\"x\""
+    assert std.json.decode<Fret>("7")? == .Number(7) && std.json.decode<Fret>("\"x\"")? == .Muted
+    assert words_of<Fret>("\"X\"") == "\"X\" is not a fret; use 0 to 24 or \"x\""
+    assert words_of<Fret>("-1") == "-1 is not a fret number"
+    assert words_of<Fret>("18446744073709551615") == "18446744073709551615 is not a fret number"
+    assert words_of<Fret>("null") == "expected a fret number 0 to 24 or \"x\" for a muted string, found null at line 1 column 1"
+}
+
+test "an empty voice has no length and no beats" {
+    let empty = Voice {}
+    assert empty.length() == ZERO && empty.starts().is_empty() && empty.beat_at(ZERO).is_none()
+}

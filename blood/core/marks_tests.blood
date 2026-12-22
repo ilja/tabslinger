@@ -1,0 +1,20 @@
+/// Texts and ending numbers.
+namespace core
+
+test "texts are trimmed and bounded" {
+    let text_of = MarkText.new(" \t\u{a0}Am7\u{3000}\n")
+    assert if text_of is .Some(text) { text.as_str() == "Am7" } else { false }
+    assert MarkText.new("  \u{2003} ").is_none() && MarkText.new("").is_none()
+    let accents = ""
+    for _ in 0..64 { accents.push("é") }
+    assert MarkText.new(accents).is_some()
+    assert MarkText.new("${accents}x").is_none()
+}
+
+test "ending numbers are a set of 1 to 8" {
+    let endings = Endings.new([3, 1, 3]) ?? Endings {}
+    assert endings.numbers() == [1, 3]
+    assert Endings.new([0]).is_none() && Endings.new([9]).is_none()
+    let none = Endings.new([]) ?? endings
+    assert none.is_empty()
+}

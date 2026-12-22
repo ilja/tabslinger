@@ -1,0 +1,58 @@
+/// The strings a rake crosses.
+namespace core
+
+fn raked(strings: [u8], direction: Strum, count: u8) -> Beat {
+    Beat {
+        duration: Duration.plain(4)
+        notes: [fretted(string, 5) for string in strings]
+        marks: BeatMarks { rake: .Some(Rake { direction, strings: RakeStrings.new(count) ?? RakeStrings {} }) }
+    }
+}
+
+test "the strings directly beside the note are crossed toward it" {
+    assert raked([2], .Down, 3).raked_strings() == [5, 4, 3]
+    assert raked([4], .Up, 3).raked_strings() == [1, 2, 3]
+    assert raked([3], .Down, 1).raked_strings() == [4]
+    // A chord is raked beside its outermost note.
+    assert raked([1, 3], .Down, 2).raked_strings() == [5, 4]
+    assert raked([3, 5], .Up, 5).raked_strings() == [1, 2]
+}
+
+test "fewer strings are used where no more exist" {
+    assert raked([5], .Down, 3).raked_strings() == [6]
+    assert raked([6], .Down, 3).raked_strings().is_empty()
+    assert raked([1], .Up, 3).raked_strings().is_empty()
+    assert raked([], .Down, 3).raked_strings().is_empty()
+    assert raked([2], .Down, 1).rake_room(.Down) == 4
+    assert raked([2], .Down, 1).rake_room(.Up) == 1
+}
+
+test "another way to start the beat keeps the rake silent" {
+    let strummed = raked([2], .Down, 3)
+    strummed.marks.strum = .Some(.Down)
+    assert strummed.raked_strings().is_empty()
+    let stroked = raked([2], .Down, 3)
+    stroked.marks.pick_stroke = .Some(.Down)
+    assert stroked.raked_strings().is_empty()
+}
+
+test "a pick stroke counts only where nothing else says how the pick goes" {
+    let marks = BeatMarks { pick_stroke: .Some(.Up) }
+    assert marks.played_pick_stroke() == .Some(Strum.Up)
+    marks.strum = .Some(.Up)
+    assert marks.played_pick_stroke() == .Some(Strum.Up)
+    marks.strum = .Some(.Down)
+    assert marks.played_pick_stroke().is_none()
+    marks.strum = .None
+    marks.rasgueado = .Some(.Ii)
+    assert marks.played_pick_stroke().is_none()
+}
+
+test "a rake is saved and a beat without one saves as before" {
+    let song = new_document_song()
+    assert !encode_song(song).contains("rake")
+    song.tracks[0].bars[0].voices[0].beats = [raked([2], .Up, 1)]
+    let saved = encode_song(song)
+    assert saved.contains("\"direction\": \"up\"")
+    assert decode_song(saved)? == song
+}
