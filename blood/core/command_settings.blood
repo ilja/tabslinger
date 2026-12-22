@@ -1,0 +1,70 @@
+/// The commands for song, bar and track settings.
+namespace core
+
+/// Set the given texts of the song; the others stay.
+@derive(Eq, Argument)
+pub struct SetSongInfo {
+    @Argument(omit: true) title: Option<str> = .None
+    @Argument(omit: true) subtitle: Option<str> = .None
+    @Argument(omit: true) artist: Option<str> = .None
+}
+
+/// Set the tempo from bar `bar` up to the next tempo change.
+@derive(Copy, Eq, Argument)
+pub struct SetTempo {
+    /// Bar number, from 1. Default 1.
+    bar: u32 = 1
+    /// Quarter notes per minute.
+    bpm: u16
+}
+
+/// Set the key from bar `bar` up to the next key change.
+@derive(Copy, Eq, Argument)
+pub struct SetKey {
+    /// Bar number, from 1. Default 1.
+    bar: u32 = 1
+    key: Key
+}
+
+/// Set the time signature from bar `bar` up to the next change. Beats never move.
+@derive(Copy, Eq, Argument)
+pub struct SetTimeSignature {
+    /// Bar number, from 1. Default 1.
+    bar: u32 = 1
+    sig: TimeSignature
+}
+
+/// Start a section at bar `bar`, or remove it with `name` null.
+@derive(Eq, Argument)
+pub struct SetSection {
+    /// Bar number, from 1.
+    bar: u32
+    /// The section name, or null to remove the section. Leaving it out is an error, not a removal.
+    name: Option<str>
+}
+
+/// What a tuning or capo change keeps.
+@derive(Copy, Eq, std.Json, Argument)
+@std.Json(rename_all: "lowercase")
+pub enum KeepOnRetune {
+    /// Notes keep their string and fret and sound different.
+    @Argument(default: true) Frets
+    /// Notes keep their sounding pitch and get new frets or strings.
+    Pitches
+}
+
+/// Change the given settings of a track; the others stay.
+@derive(Eq, Argument)
+pub struct SetTrack {
+    /// Track number, from 1. Default 1.
+    track: u32 = 1
+    @Argument(omit: true) name: Option<str> = .None
+    /// The sound for later playback.
+    @Argument(omit: true) instrument: Option<str> = .None
+    @Argument(omit: true) tuning: Option<Tuning> = .None
+    /// Capo fret, 0 for none. Frets count from the capo.
+    @Argument(omit: true) capo: Option<u8> = .None
+    /// What a tuning or capo change keeps. Default "frets".
+    keep: KeepOnRetune = .Frets
+    @Argument(flatten: true) mix: MixChange = MixChange {}
+}

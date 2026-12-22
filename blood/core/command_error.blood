@@ -1,0 +1,139 @@
+/// Errors from validating and running an editing command.
+namespace core
+
+/// A command that cannot run; its text is the MCP `message`.
+@derive(Eq)
+pub enum CommandError {
+    NoTrack { track: u32 }
+    CannotDeleteLastTrack
+    TooManyTracks { max: u64 }
+    VoicesDisabled { voice: u32 }
+    VoicesInUse { track: u32, bar: u32 }
+    NoBar { bar: u32, bars: u64 }
+    NoVoice { voice: u32 }
+    PosOutsideBar { bar: u32, pos: Fraction, length: Fraction }
+    InvalidPos { bar: u32, pos: Fraction }
+    NoBeatAt { bar: u32, pos: Fraction, voice: u32, starts: Vec<Fraction> }
+    NoNoteAt { bar: u32, pos: Fraction, voice: u32, string: u8 }
+    InvalidString { string: u8 }
+    InvalidFret { fret: u8 }
+    DuplicateString { string: u8 }
+    InvalidLength { length: Fraction }
+    InvalidDots { dots: u8 }
+    InvalidTuplet { n: u8, m: u8 }
+    SplitsTuplet { bar: u32, pos: Fraction }
+    NoTuplet { bar: u32, pos: Fraction }
+    MutedNote { bar: u32, pos: Fraction, string: u8 }
+    ScrapeString { string: u8 }
+    ScrapeNeedsDeadNote { bar: u32, pos: Fraction, string: u8 }
+    NoNextNote { bar: u32, pos: Fraction, string: u8 }
+    StringRequired
+    StringNotAllowed
+    RestBeat { bar: u32, pos: Fraction }
+    NoRakeString { bar: u32, pos: Fraction, direction: Strum }
+    RangeNotAllowed
+    SignTaken { bar: u32, held: Sign, at: SignPlace }
+    NotNextNote { bar: u32, pos: Fraction, string: u8 }
+    InvalidRange
+    InvalidTime { length: Fraction }
+    NoNextBar { bar: u32 }
+    NoTieSource { bar: u32, pos: Fraction, voice: u32, string: u8, fret: str }
+    InvalidBarRange { first: u32, last: u32, bars: u64 }
+    CannotDeleteAllBars
+    InvalidTempo { bpm: u16 }
+    InvalidCapo { capo: u8 }
+    TuningTooHigh { capo: u8 }
+    TextTooLong { field: str }
+}
+
+impl std.Show for CommandError {
+    fn show(e: Self, mut s: str) {
+        s.push(match e {
+            .NoTrack(track) => "There is no track ${track}."
+            .CannotDeleteLastTrack => "A song keeps at least one track."
+            .TooManyTracks(max) => "A song has at most ${max} tracks."
+            .VoicesDisabled(voice) => "Voice ${voice} is off: multiple voices are not enabled for this song."
+            .VoicesInUse { track, bar } => "Track ${track} bar ${bar} has notes in voices 2 to 4; clear them first."
+            .NoBar { bar, bars } => "There is no bar ${bar}; the song has ${bars} bars."
+            .NoVoice(voice) => "There is no voice ${voice}; voices are 1 to 4."
+            .PosOutsideBar { bar, pos, length } => "Position ${pos} is outside bar ${bar}, which lasts ${length}."
+            .InvalidPos { bar, pos } => "No note values add up to position ${pos} in bar ${bar}."
+            .NoBeatAt { bar, pos, voice, starts } => "No beat at bar ${bar} pos ${pos} voice ${voice}. Beats there: ${std.text.join(["${start}" for start in starts], ", ")}."
+            .NoNoteAt { bar, pos, voice, string } => "No note on string ${string} at bar ${bar} pos ${pos} voice ${voice}."
+            .InvalidString(string) => "There is no string ${string}; strings are 1 to 6."
+            .InvalidFret(fret) => "Fret ${fret} is out of range; frets are 0 to 24."
+            .DuplicateString(string) => "String ${string} appears twice in one beat."
+            .InvalidLength(length) => "Length ${length} is not a note value; use 1, 1/2, 1/4 ... 1/128."
+            .InvalidDots(dots) => "${dots} dots; a note takes at most 3."
+            .InvalidTuplet { n, m } => "Tuplet ${n}:${m} cannot be added here; tuplets nest three deep and must stay exact."
+            .SplitsTuplet { bar, pos } => "The range takes only part of the tuplet at bar ${bar} pos ${pos}; take the whole group or stay inside it."
+            .NoTuplet { bar, pos } => "The beat at bar ${bar} pos ${pos} is in no tuplet."
+            .MutedNote { bar, pos, string } => "The note on string ${string} at bar ${bar} pos ${pos} is muted; it has no pitch for this."
+            .ScrapeString(string) => "A pick scrape is on a wound string, 4, 5 or 6, not ${string}."
+            .ScrapeNeedsDeadNote { bar, pos, string } => "The note on string ${string} at bar ${bar} pos ${pos} is fretted; a pick scrape takes a muted note (fret \"x\")."
+            .NoNextNote { bar, pos, string } => "The beat after bar ${bar} pos ${pos} has no note on string ${string} in this voice."
+            .StringRequired => "This technique goes on one note; give its string."
+            .StringNotAllowed => "This technique belongs to the whole beat; leave the string out."
+            .RestBeat { bar, pos } => "The beat at bar ${bar} pos ${pos} is a rest; it plays nothing."
+            .NoRakeString { bar, pos, direction } => "No string lies beside the note at bar ${bar} pos ${pos} to rake ${if direction == .Down { "down from" } else { "up from" }}."
+            .RangeNotAllowed => "This technique does not take a range of beats."
+            .SignTaken { bar, held, at } => "Bar ${bar} already has ${held} at its ${at.word()}; a bar takes one sign there. Clear it first."
+            .NotNextNote { bar, pos, string } => "The next note on string ${string} is not at bar ${bar} pos ${pos}."
+            .InvalidRange => "The range ends before it starts."
+            .InvalidTime(length) => "Length ${length} is not a time to shift; use more than 0 and at most one bar."
+            .NoNextBar(bar) => "The beat crosses the end of bar ${bar} and there is no next bar."
+            .NoTieSource { bar, pos, voice, string, fret } => "Nothing to tie from: the beat before bar ${bar} pos ${pos} voice ${voice} has no fret ${fret} on string ${string}."
+            .InvalidBarRange { first, last, bars } => "Bars ${first} to ${last} do not exist; the song has ${bars} bars."
+            .CannotDeleteAllBars => "A song keeps at least one bar."
+            .InvalidTempo(bpm) => "Tempo ${bpm} is out of range; tempo is 20 to 400 bpm."
+            .InvalidCapo(capo) => "Capo ${capo} is out of range; a capo is on fret 0 to 12."
+            .TuningTooHigh(capo) => "The tuning is too high for capo ${capo}: the top fret would sound above G9."
+            .TextTooLong(field) => "The ${field} is longer than 200 characters."
+        })
+    }
+}
+
+/// The MCP code: "no_track", "no_bar", ...
+pub fn CommandError.code(e: CommandError) -> str {
+    match e {
+        .NoTrack(_) => "no_track"
+        .CannotDeleteLastTrack => "cannot_delete_last_track"
+        .TooManyTracks(_) => "too_many_tracks"
+        .VoicesDisabled(_) => "voices_disabled"
+        .VoicesInUse { .. } => "voices_in_use"
+        .NoBar { .. } => "no_bar"
+        .NoVoice(_) => "no_voice"
+        .PosOutsideBar { .. } => "pos_outside_bar"
+        .InvalidPos { .. } => "invalid_pos"
+        .NoBeatAt { .. } => "no_beat_at"
+        .NoNoteAt { .. } => "no_note_at"
+        .InvalidString(_) => "invalid_string"
+        .InvalidFret(_) => "invalid_fret"
+        .DuplicateString(_) => "duplicate_string"
+        .InvalidLength(_) => "invalid_length"
+        .InvalidDots(_) => "invalid_dots"
+        .InvalidTuplet { .. } => "invalid_tuplet"
+        .SplitsTuplet { .. } | .InvalidRange => "invalid_range"
+        .NoTuplet { .. } => "no_tuplet"
+        .MutedNote { .. } => "muted_note"
+        .ScrapeString(_) => "scrape_string"
+        .ScrapeNeedsDeadNote { .. } => "scrape_needs_dead_note"
+        .NoNextNote { .. } => "no_next_note"
+        .StringRequired => "string_required"
+        .StringNotAllowed => "string_not_allowed"
+        .RestBeat { .. } => "rest_beat"
+        .NoRakeString { .. } => "no_rake_string"
+        .RangeNotAllowed => "range_not_allowed"
+        .SignTaken { .. } => "sign_taken"
+        .NotNextNote { .. } => "not_next_note"
+        .InvalidTime(_) => "invalid_time"
+        .NoNextBar(_) => "no_next_bar"
+        .NoTieSource { .. } => "no_tie_source"
+        .InvalidBarRange { .. } => "invalid_bar_range"
+        .CannotDeleteAllBars => "cannot_delete_all_bars"
+        .InvalidTempo(_) => "invalid_tempo"
+        .InvalidCapo(_) => "invalid_capo"
+        .TuningTooHigh(_) => "tuning_too_high"
+        .TextTooLong(_) => "text_too_long"
+    }
+}

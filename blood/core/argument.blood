@@ -1,0 +1,509 @@
+/// Arguments of commands as JSON. They read by the rules and in the words of Rust's serde: names,
+/// defaults, unknown fields and refusals are what agents already get from the Rust app.
+namespace core
+
+/// A value in the arguments of a command. `@derive(Argument)` writes it for a struct, for an enum
+/// of plain names that has `std.Json`, and for an enum whose member `tag` names the variant.
+@deriver(
+    derive_argument,
+    attrs: ArgumentAttrs,
+    uses: [
+        ArgumentErrors, ArgumentErrors.raise, read_object, read_tagged, Members.has, Members.tag, probe_member, refuse_others,
+        required_member, optional_member, flattened_member, given_member, read_word, refuse_value, word, write_word, JsonWriter.open,
+        JsonWriter.open_tagged, JsonWriter.close, JsonWriter.member, JsonWriter.optional, JsonWriter.flattened,
+    ],
+)
+pub trait Argument {
+    /// The value at `n`.
+    fn read(n: std.json.Value) -> Self from {} fails { std.json.Bad }
+    /// A struct or tagged enum from the members of an object that may hold more than its own.
+    fn read_members(_m: Members) -> Self from {} fails { std.json.Bad } { fail bad_value(0, "a value has no members") }
+    fn write(x: Self, mut w: JsonWriter)
+    /// The members alone, into the object that is being written.
+    fn write_members(_x: Self, mut _w: JsonWriter) {}
+    /// What a member marked `default` holds when it is left out.
+    fn left_out() -> Self from {} fails { std.json.Bad } { fail bad_value(0, "a value has no default") }
+    /// True for what a member marked `omit` is not written for.
+    fn is_left_out(_x: Self) -> bool { false }
+    /// The tag of an enum value: "set_note".
+    fn tag(_x: Self) -> str from {} { "" }
+}
+
+pub struct ArgumentAttrs {
+    /// The name in JSON, where it is not the field's.
+    rename: str = ""
+    /// The member may be left out: the field's declared default counts, or on a variant's field
+    /// what its type leaves out. On a variant: this one is the default of its enum.
+    default: bool = false
+    /// The member is not written while it holds nothing.
+    omit: bool = false
+    /// The members of this struct are members of the outer one.
+    flatten: bool = false
+    /// Null is a value of its own, not a member that is left out.
+    nullable: bool = false
+    /// On a struct: a member it does not know is refused.
+    deny_unknown: bool = false
+    /// On an enum: the member that names the variant.
+    tag: str = ""
+    /// On such an enum inside of other arguments: serde also takes the variant's number for its
+    /// name, and a list for the object.
+    nested: bool = false
+}
+
+/// One member of an object, or an element of a list that stands for a struct.
+struct Member { key: str, value: std.json.Value }
+
+/// The members of an object in the order of their keys, each key once.
+pub struct Members {
+    list: Vec<Member>
+    /// How many fields the struct has that a list gave these for; none for an object.
+    listed: Option<u64> = .None
+    /// How many values the list has.
+    given: u64 = 0
+    /// How the struct is called in a refusal.
+    what: str = ""
+}
+
+/// The members of the object `n`, or the fields `names` that the list `n` gives in order.
+fn Members.of(n: std.json.Value, what: str, names: [str]) -> Members fails { std.json.Bad } {
+    let list: Vec<Member> = []
+    if n is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let member = Member { key: keys[i].clone(), value: values[i].clone() }
+            let at = list.len()
+            while at > 0 && comes_before(member.key, list[at - 1].key) { at -= 1 }
+            // A key given twice holds its last value.
+            if at > 0 && list[at - 1].key == member.key { list[at - 1] = move member } else { list.insert(at, move member) ?? () }
+        }
+        return Members { list, what: what.clone() }
+    }
+    let .List(items) = n else { fail invalid_type(n, what) }
+    if names.len() == 0 { fail invalid_type(n, what) }
+    Members.from_list(items.view_of(), what, names)
+}
+
+fn Members.from_list(items: [std.json.Value], what: str, names: [str]) -> Members {
+    let list: Vec<Member> = []
+    for i in 0..std.num.min(items.len, names.len) { list.push(Member { key: names[i].clone(), value: items[i].clone() }) }
+    Members { list, listed: .Some(names.len), given: items.len, what: what.clone() }
+}
+
+/// Refuses a list with more values than the struct has fields.
+fn Members.finish(m: Members) fails { std.json.Bad } {
+    let .Some(fields) = m.listed else { return }
+    if m.given > fields { fail bad_value(0, "invalid length ${m.given}, expected ${counted(fields, "element")} in sequence") }
+}
+
+/// The struct `what` with the fields `names` at `n`; no names when a list cannot stand for it.
+pub fn read_object<T: Argument>(n: std.json.Value, what: str, names: [str]) -> T from {} fails { std.json.Bad } {
+    let members = Members.of(n, what, names)?
+    let value = Argument.read_members<T>(members)?
+    members.finish()?
+    value
+}
+
+/// The enum `what` at `n`, whose member `tag` is one of `tags`. `fields` has the fields of each
+/// variant, joined by commas.
+pub fn read_tagged<T: Argument>(n: std.json.Value, what: str, tag: str, tags: [str], fields: [str], nested: bool) -> T from {} fails { std.json.Bad } {
+    let .List(items) = n else { return Argument.read_members<T>(Members.of(n, "internally tagged enum ${what}", [])?)? }
+    if !nested { fail invalid_type(n, "internally tagged enum ${what}") }
+    if items.len() == 0 { fail missing_member(tag) }
+    let index = tag_index(items[0], tags, nested)?
+    let names: Vec<str> = if fields[index].is_empty() { [] } else { fields[index].split(",") }
+    let members = Members.from_list(items.view_of()[1..items.len()], "struct variant ${what}", names)
+    members.list.push(Member { key: tag.clone(), value: .Str(tags[index].clone()) })
+    let value = Argument.read_members<T>(members)?
+    members.finish()?
+    value
+}
+
+/// Which of `tags` the value `n` names.
+fn tag_index(n: std.json.Value, tags: [str], nested: bool) -> u64 fails { std.json.Bad } {
+    if n is .Str(name) { return word_of(name, tags)? }
+    let .Number(number) = n else { fail invalid_type(n, "variant identifier") }
+    if !nested || !is_whole(number.text) || number.text.starts_with("-") { fail invalid_type(n, "variant identifier") }
+    let index = parse_signed(number.text) ?? std.i64.MAX
+    if index >= tags.len.to_i64() { fail bad_value(0, "invalid value: ${described(n)}, expected variant index 0 <= i < ${tags.len}") }
+    index.to_u64()
+}
+
+/// True when `a` sorts before `b`, byte by byte.
+fn comes_before(a: [u8], b: [u8]) -> bool { std.slice.cmp(a, b) is .Less }
+
+fn counted(count: u64, word: str) -> str { "${count} ${word}${if count == 1 { "" } else { "s" }}" }
+
+fn Members.find(m: Members, name: str) -> Option<view std.json.Value> from { m } {
+    for i in 0..m.list.len() { if m.list[i].key == name { return .Some(m.list[i].value) } }
+    .None
+}
+
+pub fn Members.has(m: Members, name: str) -> bool { m.find(name).is_some() }
+
+/// Which of `tags` the member `name` holds.
+pub fn Members.tag(m: Members, name: str, tags: [str], nested: bool) -> u64 fails { std.json.Bad } {
+    let .Some(value) = m.find(name) else { fail missing_member(name) }
+    tag_index(value, tags, nested)?
+}
+
+/// The refusal that counts among those of the members of one object: the first by key.
+pub struct ArgumentErrors { priv key: str = "", priv first: Option<std.json.Bad> = .None }
+
+fn ArgumentErrors.add(mut e: ArgumentErrors, key: str, move bad: std.json.Bad) {
+    if e.first.is_some() && !comes_before(key, e.key) { return }
+    e.key = key.clone()
+    e.first = .Some(bad)
+}
+
+pub fn ArgumentErrors.raise(mut e: ArgumentErrors) fails { std.json.Bad } {
+    if std.mem.take(mut e.first) is .Some(bad) { fail bad }
+}
+
+/// Notes the refusal of member `name`, if it is there and does not read.
+pub fn probe_member<T: Argument>(m: Members, name: str, mut e: ArgumentErrors) {
+    let .Some(value) = m.find(name) else { return }
+    try { let _ = Argument.read<T>(value)? } catch { bad => e.add(name, move bad) }
+}
+
+/// Notes a member that is not one of `names`.
+pub fn refuse_others(m: Members, names: [str], mut e: ArgumentErrors) {
+    for member in m.list {
+        let known = false
+        for name in names { if name == member.key { known = true } }
+        if !known { e.add(member.key, bad_value(0, "unknown field `${member.key}`, expected ${one_of(names)}")) }
+    }
+}
+
+pub fn required_member<T: Argument>(m: Members, name: str) -> T from {} fails { std.json.Bad } {
+    let .Some(value) = m.find(name) else {
+        if m.listed is .Some(fields) { fail bad_value(0, "invalid length ${m.given}, expected ${m.what} with ${counted(fields, "element")}") }
+        fail missing_member(name)
+    }
+    Argument.read<T>(value)?
+}
+
+/// Member `name`, or what its type leaves out.
+pub fn optional_member<T: Argument>(m: Members, name: str) -> T from {} fails { std.json.Bad } {
+    let .Some(value) = m.find(name) else { return Argument.left_out<T>()? }
+    Argument.read<T>(value)?
+}
+
+/// Member `name` that is there, null or not.
+pub fn given_member<T: Argument>(m: Members, name: str) -> Option<T> from {} fails { std.json.Bad } { .Some(required_member<T>(m, name)?) }
+
+pub fn flattened_member<T: Argument>(m: Members) -> T from {} fails { std.json.Bad } { Argument.read_members<T>(m)? }
+
+fn missing_member(name: str) -> std.json.Bad { bad_value(0, "missing field `${name}`") }
+
+fn unknown_variant(name: str, names: [str]) -> std.json.Bad {
+    bad_value(0, "unknown variant `${name}`, expected ${one_of(names)}")
+}
+
+/// "`a`", "`a` or `b`", or "one of `a`, `b`, `c`".
+fn one_of(names: [str]) -> str {
+    let quoted = ["`${name}`" for name in names]
+    match quoted.len() {
+        0 => "there are no variants"
+        1 => quoted[0].clone()
+        2 => "${quoted[0]} or ${quoted[1]}"
+        _ => "one of ${std.text.join(quoted, ", ")}"
+    }
+}
+
+/// Which of the plain names `names` the value is.
+pub fn read_word(n: std.json.Value, names: [str]) -> u64 fails { std.json.Bad } {
+    match n {
+        .Str(word) => word_of(word, names)?
+        // {"down": null} names a variant too.
+        .Object { keys, values } => {
+            if keys.len() != 1 { fail bad_value(0, "invalid value: map, expected map with a single key") }
+            let found = word_of(keys[0], names)?
+            if !(values[0] is .Null) { fail invalid_type(values[0], "unit variant") }
+            found
+        }
+        _ => fail invalid_type(n, "string or map")
+    }
+}
+
+fn word_of(word: str, names: [str]) -> u64 fails { std.json.Bad } {
+    for i in 0..names.len() { if names[i] == word { return i } }
+    fail unknown_variant(word, names)
+}
+
+/// For the members and the default of a type that has none.
+pub fn refuse_value<T>(message: str) -> T from {} fails { std.json.Bad } { fail bad_value(0, message) }
+
+/// The plain name of an enum value in JSON.
+pub fn word<T: std.Json>(x: T) -> str { std.json.decode<str>(std.json.encode(x)) ?? "" }
+
+pub fn write_word<T: std.Json>(x: T, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+
+/// Reads a value whose own JSON refuses it in the right words.
+fn read_own<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
+    try { std.json.decode<T>(std.json.encode(n))? } catch {
+        std.json.Bad { expected, found: .Other, .. } => fail bad_value(0, expected)
+        std.json.Bad { expected, .. } => fail invalid_type(n, expected)
+    }
+}
+
+/// "invalid type: string "x", expected u32".
+fn invalid_type(n: std.json.Value, expected: str) -> std.json.Bad { bad_value(0, "invalid type: ${described(n)}, expected ${expected}") }
+
+fn described(n: std.json.Value) -> str {
+    match n {
+        .Null => "null"
+        .Bool(on) => "boolean `${on}`"
+        .Number(number) => if is_whole(number.text) { "integer `${number.text}`" } else { "floating point `${decimal(number.text)}`" }
+        .Str(text) => "string ${debug_text(text)}"
+        .List(_) => "sequence"
+        .Object { .. } => "map"
+    }
+}
+
+/// True for a number serde keeps as an integer.
+fn is_whole(number: str) -> bool {
+    if number.starts_with("-") { return parse_signed(number).is_some() && number != "-0" }
+    let _ = std.num.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => return false }
+    true
+}
+
+/// A float as Rust writes it: "1.5", "1000.0".
+fn decimal(number: str) -> str {
+    let value = std.num.parse_f64(number) catch { std.Malformed { .. } => return number.clone() }
+    let text = std.json.encode(value)
+    if !text.contains(".") && !text.contains("e") { text.push(".0") }
+    text
+}
+
+/// `text` in quotes with the escapes of Rust's `{:?}`.
+pub fn debug_text(text: str) -> str {
+    let out = "\""
+    for c in text.chars() {
+        if c == '"' { out.push("\\\"") } else if c == '\\' { out.push("\\\\") } else if c == '\n' { out.push("\\n") }
+        else if c == '\r' { out.push("\\r") } else if c == '\t' { out.push("\\t") } else if c == 0 { out.push("\\0") }
+        else if c < 32 || c == 127 { out.push("\\u{${std.text.fmt_hex_u64(c.to_u64(), 0)}}") } else { std.text.push_scalar(mut out, c) }
+    }
+    out.push("\"")
+    out
+}
+
+/// A whole number from `low` to `high`, which `kind` names in a refusal.
+fn read_whole(n: std.json.Value, low: i64, high: i64, kind: str) -> i64 fails { std.json.Bad } {
+    let .Number(number) = n else { fail invalid_type(n, kind) }
+    if !is_whole(number.text) { fail invalid_type(n, kind) }
+    let value = parse_signed(number.text) ?? fail bad_value(0, "invalid value: ${described(n)}, expected ${kind}")
+    if value < low || value > high { fail bad_value(0, "invalid value: ${described(n)}, expected ${kind}") }
+    value
+}
+
+impl Argument for u8 {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_whole(n, 0, 255, "u8")?.to_u8() }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn left_out() -> Self fails { std.json.Bad } { 0 }
+}
+
+impl Argument for i8 {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_whole(n, -128, 127, "i8")?.to_i8() }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for u16 {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_whole(n, 0, 65_535, "u16")?.to_u16() }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for u32 {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_whole(n, 0, 4_294_967_295, "u32")?.to_u32() }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for bool {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { if n is .Bool(on) { on } else { fail invalid_type(n, "a boolean") } }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(if x { "true" } else { "false" }) }
+    fn left_out() -> Self fails { std.json.Bad } { false }
+}
+
+impl Argument for str {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { if n is .Str(text) { text.clone() } else { fail invalid_type(n, "a string") } }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl<T: Argument> Argument for Vec<T> {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } {
+        let .List(items) = n else { fail invalid_type(n, "a sequence") }
+        let list: Vec<T> = Vec.with_capacity<T>(items.len())
+        for i in 0..items.len() { list.push(Argument.read<T>(items[i])?) }
+        list
+    }
+    fn write(x: Self, mut w: JsonWriter) {
+        w.raw("[")
+        for i in 0..x.len() {
+            if i > 0 { w.raw(",") }
+            Argument.write<T>(x[i], mut w)
+        }
+        w.raw("]")
+    }
+}
+
+impl<T: Argument> Argument for Option<T> {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { if n is .Null { .None } else { .Some(Argument.read<T>(n)?) } }
+    fn write(x: Self, mut w: JsonWriter) { if x is .Some(value) { Argument.write<T>(value, mut w) } else { w.raw("null") } }
+    fn is_left_out(x: Self) -> bool { x.is_none() }
+}
+
+impl Argument for Fraction {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<Fraction>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for Tuplet {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<Tuplet>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for Tuplets {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<Tuplets>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+    fn is_left_out(x: Self) -> bool { x.is_empty() }
+}
+
+impl Argument for TimeSignature {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<TimeSignature>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for Fret {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<Fret>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for MarkText {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<MarkText>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for Key {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<Key>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for Tuning {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_own<Tuning>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+/// Reads a number that a type bounds further: first as the number, then by the type.
+fn read_small<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
+    let _ = Argument.read<u8>(n)?
+    read_own<T>(n)?
+}
+
+impl Argument for Volume {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<Volume>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for PlayCount {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<PlayCount>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for RakeStrings {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<RakeStrings>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn left_out() -> Self fails { std.json.Bad } { RakeStrings {} }
+}
+
+impl Argument for BarreFret {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<BarreFret>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for StringNumber {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<StringNumber>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for FretNumber {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<FretNumber>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for Touch {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<Touch>(n)? }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn left_out() -> Self fails { std.json.Bad } { Touch {} }
+}
+
+impl Argument for Endings {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } {
+        let numbers = Argument.read<Vec<u8>>(n)?
+        Endings.new(numbers) ?? fail bad_value(0, "ending numbers are 1 to 8")
+    }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+fn read_points(n: std.json.Value, lowest: i8, highest: i8) -> CurvePoints fails { std.json.Bad } {
+    let points = Argument.read<Vec<CurvePoint>>(n)?
+    try { CurvePoints.new(points, lowest, highest)? } catch { e => fail bad_value(0, "${e}") }
+}
+
+impl Argument for BendCurve {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { BendCurve { curve: read_points(n, 0, 12)? } }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+impl Argument for WhammyCurve {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { WhammyCurve { curve: read_points(n, -24, 12)? } }
+    fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
+}
+
+/// JSON being written, with the commas between the members.
+pub struct JsonWriter { priv text: str = "", priv fresh: bool = true }
+
+fn JsonWriter.raw(mut w: JsonWriter, text: str) { w.text.push(text) }
+
+pub fn JsonWriter.open(mut w: JsonWriter) {
+    w.raw("{")
+    w.fresh = true
+}
+
+pub fn JsonWriter.open_tagged(mut w: JsonWriter, key: str, tag: str) {
+    w.key(key)
+    w.raw("\"${tag}\"")
+}
+
+pub fn JsonWriter.close(mut w: JsonWriter) {
+    w.raw("}")
+    w.fresh = false
+}
+
+fn JsonWriter.key(mut w: JsonWriter, name: str) {
+    if !w.fresh { w.raw(",") }
+    w.raw("\"${name}\":")
+    w.fresh = false
+}
+
+pub fn JsonWriter.member<T: Argument>(mut w: JsonWriter, name: str, x: T) {
+    w.key(name)
+    Argument.write<T>(x, mut w)
+}
+
+/// Writes nothing for a value that holds nothing.
+pub fn JsonWriter.optional<T: Argument>(mut w: JsonWriter, name: str, x: T) {
+    if !Argument.is_left_out<T>(x) { w.member<T>(name, x) }
+}
+
+pub fn JsonWriter.flattened<T: Argument>(mut w: JsonWriter, x: T) { Argument.write_members<T>(x, mut w) }
+
+/// The value `text` holds, for the `std.Json` of an argument type.
+fn argument_from_json<T: Argument>(bytes: [u8], mut at: u64) -> T from {} fails { std.json.Bad } {
+    let start = std.json.skip_ws(bytes, at)
+    let value: std.json.Value = std.Json.from_json(bytes, mut at)?
+    try { Argument.read<T>(value)? } catch { std.json.Bad { expected, .. } => fail bad_value(start, expected) }
+}
+
+fn argument_to_json<T: Argument>(x: T, mut out: [u8], mut at: u64) {
+    let w = JsonWriter {}
+    Argument.write<T>(x, mut w)
+    std.json.put(mut out, mut at, w.text)
+}

@@ -17,7 +17,7 @@ impl std.Json for Fret {
         let start = std.json.skip_ws(bytes, at)
         if start < bytes.len && bytes[start] == '"' {
             let text = read_json_text(bytes, mut at, "a fret")?
-            if text != "x" { fail bad_value(start, "\"${text}\" is not a fret; use 0 to 24 or \"x\"") }
+            if text != "x" { fail bad_value(start, "${debug_text(text)} is not a fret; use 0 to 24 or \"x\"") }
             return .Muted
         }
         let number: i64 = try { std.Json.from_json(bytes, mut at)? } catch {

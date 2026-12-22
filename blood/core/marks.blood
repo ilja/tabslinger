@@ -2,12 +2,12 @@
 namespace core
 
 /// Loudness, from ppp to fff.
-@derive(Copy, Eq, Hash, std.Json)
+@derive(Copy, Eq, Hash, std.Json, Argument)
 @std.Json(rename_all: "lowercase")
 pub enum Dynamic { Ppp, Pp, P, Mp, Mf, F, Ff, Fff }
 
 /// A wedge over beats; neighbouring beats with the same value draw as one.
-@derive(Copy, Eq, Hash, std.Json)
+@derive(Copy, Eq, Hash, std.Json, Argument)
 @std.Json(rename_all: "lowercase")
 pub enum Hairpin { Crescendo, Diminuendo }
 
@@ -18,12 +18,36 @@ pub const MAX_MARK_CHARS: u64 = 64
 pub struct MarkText { priv text: str }
 
 pub fn MarkText.new(text: str) -> Option<MarkText> {
-    let trimmed = std.text.trim(text)
+    let trimmed = trim_space(text)
     let count = char_count(trimmed)
     if count >= 1 && count <= MAX_MARK_CHARS { .Some(MarkText { text: move trimmed }) } else { .None }
 }
 
 pub fn MarkText.as_str(m: MarkText) -> view str { m.text }
+
+/// True for what Unicode calls white space.
+fn is_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == 32 || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A)
+        || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000
+}
+
+/// `text` without white space around it. `std.text.trim` knows only that of ASCII.
+fn trim_space(text: str) -> str {
+    let first = text.len()
+    let past: u64 = 0
+    let at: u64 = 0
+    for c in text.chars() {
+        let next = at + (if c < 0x80 { 1u64 } else if c < 0x800 { 2u64 } else if c < 0x1_0000 { 3u64 } else { 4u64 })
+        if !is_space(c) {
+            first = std.num.min(first, at)
+            past = next
+        }
+        at = next
+    }
+    if past == 0 { return "" }
+    let inner: view str = text[first..past]
+    inner.to_owned()
+}
 
 /// How many characters `text` has.
 pub fn char_count(text: str) -> u64 {
@@ -36,7 +60,7 @@ impl std.Json for MarkText {
     fn to_json(m: Self, mut out: [u8], mut at: u64) { std.Json.to_json(m.text, mut out, mut at) }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
-        let text = read_json_text(bytes, mut at, "a text")?
+        let text = read_json_text(bytes, mut at, "a string")?
         MarkText.new(text) ?? fail bad_value(start, "a text has 1 to 64 characters")
     }
     fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }

@@ -128,8 +128,8 @@ impl std.Json for Fraction {
     fn to_json(f: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${f}", mut out, mut at) }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
-        let text = read_json_text(bytes, mut at, "a fraction as text, such as \"3/8\"")?
-        let .Some(f) = Fraction.parse(text) else { fail bad_value(start, "\"${text}\" is not a fraction such as 3/8") }
+        let text = read_json_text(bytes, mut at, "a string")?
+        let .Some(f) = Fraction.parse(text) else { fail bad_value(start, "${debug_text(text)} is not a fraction such as 3/8") }
         f
     }
     fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }

@@ -1,0 +1,34 @@
+/// Keys as text: "E minor", "Bb major", "F# minor". The smallest version that commands need; the
+/// one of the file format part replaces it.
+namespace core
+
+const MAJOR_TONICS: [str; 15] = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"]
+const MINOR_TONICS: [str; 15] = ["Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#"]
+
+/// The label with "b" and "#" for flat and sharp.
+fn Key.ascii_label(k: Key) -> str {
+    let index = (k.fifths() + 7).to_u64()
+    if k.mode() == .Major { "${MAJOR_TONICS[index]} major" } else { "${MINOR_TONICS[index]} minor" }
+}
+
+pub fn Key.parse(text: str) -> Option<Key> {
+    let wanted = trim_space(text).replace("♭", "b").replace("♯", "#")
+    for fifths in -7..=7i8 {
+        for mode in [Mode.Major, Mode.Minor] {
+            let .Some(key) = Key.new(fifths, mode) else { continue }
+            if key.ascii_label().eq_ignore_ascii_case(wanted) { return .Some(key) }
+        }
+    }
+    .None
+}
+
+impl std.Json for Key {
+    fn to_json(k: Self, mut out: [u8], mut at: u64) { std.Json.to_json(k.ascii_label(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a string")?
+        Key.parse(text) ?? fail bad_value(start, "${debug_text(text)} is not a key such as \"E minor\", \"Bb major\" or \"F# minor\".")
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a key") }
+}

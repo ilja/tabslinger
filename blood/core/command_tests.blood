@@ -1,0 +1,81 @@
+/// The JSON of commands and positions.
+namespace core
+
+fn command_of(json: str) -> Command needs { std.test.Asserts } {
+    try { std.json.decode<Command>(json)? } catch { std.json.Bad { expected, .. } => {
+        std.test.fail_msg("${json}: ${expected}")
+        Command.SetVoicesEnabled(SetVoicesEnabled { enabled: false })
+    } }
+}
+
+/// What is wrong with a command, or "" for one that reads.
+fn refusal_of(json: str) -> str {
+    try { let _ = std.json.decode<Command>(json)?; "" } catch { std.json.Bad { expected, .. } => expected }
+}
+
+test "note values convert to and from durations" {
+    assert NoteValue.plain(4).duration()? == Duration.plain(4)
+    let triplet = NoteValue { tuplet: Tuplets.one(TRIPLET), ..NoteValue.plain(8) }
+    let duration = triplet.duration()?
+    assert duration.base == Fraction.new(1, 8)
+    assert duration.length() == Fraction.new(1, 12)
+    assert NoteValue.of_duration(duration) == .Some(triplet)
+    for denominator in [12u64, 256] { assert NoteValue.of_duration(Duration.plain(denominator)).is_none() }
+}
+
+test "note values refuse a length that is none and a fourth dot" {
+    let no_value = try { let _ = NoteValue { length: Fraction.new(3, 8) }.duration()?; "" } catch { e => "${e}" }
+    assert no_value == "Length 3/8 is not a note value; use 1, 1/2, 1/4 ... 1/128."
+    let dotted = try { let _ = NoteValue { dots: 4, ..NoteValue.plain(4) }.duration()?; "" } catch { e => e.code() }
+    assert dotted == "invalid_dots"
+}
+
+test "positions fill defaults and flatten" {
+    let beat = std.json.decode<BeatPosition>("{\"bar\":2,\"pos\":\"1/2\"}")?
+    assert beat == BeatPosition { bar: 2, pos: Fraction.new(1, 2) }
+    let text = "{\"track\":2,\"bar\":3,\"voice\":4,\"pos\":\"3/8\",\"string\":2}"
+    let note = std.json.decode<NotePosition>(text)?
+    assert note == NotePosition { beat: BeatPosition { track: 2, bar: 3, voice: 4, pos: Fraction.new(3, 8) }, string: 2 }
+    assert std.json.encode(note) == text
+}
+
+test "a note value omits a missing tuplet and fills defaults" {
+    assert std.json.decode<NoteValue>("{\"length\":\"1/4\"}")? == NoteValue.plain(4)
+    assert std.json.encode(NoteValue.plain(4)) == "{\"length\":\"1/4\",\"dots\":0}"
+    let triplet = std.json.decode<NoteValue>("{\"length\":\"1/8\",\"tuplet\":\"3:2\"}")?
+    assert std.json.encode(triplet) == "{\"length\":\"1/8\",\"dots\":0,\"tuplet\":\"3:2\"}"
+}
+
+test "write_beat reads the design example and fills defaults" {
+    let command = command_of("{\"tool\":\"write_beat\",\"bar\":2,\"pos\":\"1/2\",\"length\":\"1/8\",\"tuplet\":\"3:2\",\"notes\":[{\"string\":3,\"fret\":7}]}")
+    assert command == .WriteBeat(WriteBeat {
+        at: BeatPosition { bar: 2, pos: Fraction.new(1, 2) }
+        value: NoteValue { tuplet: Tuplets.one(TRIPLET), ..NoteValue.plain(8) }
+        notes: [NoteInput { string: 3, fret: .Number(7) }]
+    })
+    assert command.tool() == "write_beat"
+    assert std.json.encode(command) == "{\"tool\":\"write_beat\",\"track\":1,\"bar\":2,\"voice\":1,\"pos\":\"1/2\",\"length\":\"1/8\",\"dots\":0,\"tuplet\":\"3:2\",\"notes\":[{\"string\":3,\"fret\":7}]}"
+    let rest = command_of("{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"0\",\"length\":\"1/4\"}")
+    assert if rest is .WriteBeat(beat) { beat.notes.is_empty() } else { false }
+}
+
+test "what a command leaves out counts as its default" {
+    assert command_of("{\"tool\":\"clear_range\",\"first_bar\":1,\"last_bar\":2}") == .ClearRange(ClearRange { first_bar: 1, last_bar: 2 })
+    assert std.json.decode<Technique>("{\"type\":\"trill\",\"fret\":9}")? == .Trill { fret: FretNumber.new(9) ?? FretNumber { value: 0 }, speed: .Sixteenth }
+    assert std.json.decode<Technique>("{\"type\":\"harmonic\",\"kind\":\"artificial\"}")? == .Harmonic(.Artificial(Touch {}))
+}
+
+test "a refused command says why" {
+    assert refusal_of("{\"tool\":\"set_note\",\"bar\":2,\"pos\":\"x\",\"string\":2,\"fret\":7}") == "\"x\" is not a fraction such as 3/8"
+    assert refusal_of("{\"bar\":2}") == "missing field `tool`"
+    assert refusal_of("{\"tool\":\"set_section\",\"bar\":2}") == "missing field `name`"
+    assert refusal_of("{\"tool\":\"set_section\",\"bar\":2,\"name\":null}") == ""
+    assert refusal_of("{\"tool\":\"set_track\",\"volume\":101}") == "101 is out of range; use 0 to 100"
+}
+
+test "a missing beat names the beats that are there" {
+    let quarter = Fraction.new(1, 4)
+    let error = CommandError.NoBeatAt { bar: 2, pos: Fraction.new(3, 8), voice: 1, starts: [ZERO, quarter] }
+    assert error.code() == "no_beat_at"
+    assert "${error}" == "No beat at bar 2 pos 3/8 voice 1. Beats there: 0, 1/4."
+}

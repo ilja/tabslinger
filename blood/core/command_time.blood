@@ -1,0 +1,31 @@
+/// The commands for tuplets and for shifting time within a bar.
+namespace core
+
+/// Put the beats that start from `pos` to `to_pos` of one bar in a tuplet.
+@derive(Copy, Eq, Argument)
+pub struct MakeTuplet {
+    @Argument(flatten: true) at: BeatPosition
+    /// Start of the last beat of the range.
+    to_pos: Fraction
+    tuplet: Tuplet
+}
+
+/// Take the beat at `pos` and its whole group out of their innermost tuplet.
+@derive(Copy, Eq, Argument)
+pub struct RemoveTuplet {
+    @Argument(flatten: true) at: BeatPosition
+}
+
+/// Insert rests of `length` before the beat at `pos`; later beats of the bar move right.
+@derive(Copy, Eq, Argument)
+pub struct InsertTime {
+    @Argument(flatten: true) at: BeatPosition
+    length: Fraction
+}
+
+/// Cut `length` out of the bar from the beat at `pos`; later beats of the bar move left.
+@derive(Copy, Eq, Argument)
+pub struct DeleteTime {
+    @Argument(flatten: true) at: BeatPosition
+    length: Fraction
+}

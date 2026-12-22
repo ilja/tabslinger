@@ -1,0 +1,40 @@
+/// The JSON of a tuning: a preset's id, or pitch names by string. The smallest version that
+/// commands need; the one of the file format part replaces it.
+namespace core
+
+impl std.Json for Tuning {
+    fn to_json(t: Self, mut out: [u8], mut at: u64) {
+        if t == STANDARD_TUNING {
+            std.Json.to_json("standard", mut out, mut at)
+            return
+        }
+        let strings = ["\"${i + 1}\":\"${pitch_name(t.open_midi[i])}\"" for i in 0..6u64]
+        std.json.put(mut out, mut at, "{${std.text.join(strings, ",")}}")
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = std.json.skip_ws(bytes, at)
+        let n: std.json.Value = std.Json.from_json(bytes, mut at)?
+        if n is .Str(id) {
+            let ids = [TUNING_PRESETS[i].id.clone() for i in 0..12u64]
+            return tuning_preset(id) ?? fail bad_value(start, "unknown tuning preset ${id}; presets are ${std.text.join(ids, ", ")}")
+        }
+        if !(n is .Object { .. }) { fail invalid_type(n, "a preset id or a map of string numbers to pitch names") }
+        let tuning = Tuning { open_midi: [0; 6] }
+        let seen: [bool; 6] = [false; 6]
+        let members = Members.of(n, "a tuning", [])?
+        for member in members.list {
+            let string = parse_small(member.key) ?? 0
+            if string < 1 || string > STRING_COUNT { fail bad_value(start, "${debug_text(member.key)} is not a string number 1 to 6") }
+            if seen[(string - 1).to_u64()] { fail bad_value(start, "string ${string} appears twice in the tuning") }
+            let pitch = Argument.read<str>(member.value)?
+            let midi = parse_pitch_name(pitch) ?? fail bad_value(start, "${debug_text(pitch)} is not a pitch name such as E4")
+            if midi > MAX_OPEN_MIDI { fail bad_value(start, "${pitch} is too high: fret ${MAX_FRET} would sound above G9") }
+            seen[(string - 1).to_u64()] = true
+            tuning.open_midi[(string - 1).to_u64()] = midi
+        }
+        for present in seen { if !present { fail bad_value(start, "a tuning needs strings 1 to 6") } }
+        tuning
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a tuning") }
+}
