@@ -1,5 +1,6 @@
-//! Every string of every track sounding at once, at 48 kHz, on the audio thread's one core.
-//! The floors are for the app as released.
+//! A full band of eight tracks, every string sounding, at 48 kHz, on the audio thread's one
+//! core. The floors are for the app as released, at about 60% of what a virtual machine on a
+//! laptop's Ryzen 7 reaches.
 
 use std::time::Instant;
 
@@ -71,10 +72,10 @@ fn speed(count: usize, sound: AmpSound, double_take: bool, mute: bool) -> f64 {
 fn full_mixes_render_faster_than_real_time() {
     use AmpSound::{Clean, Distorted};
     let cases = [
-        ("4 double take distorted", 4, Distorted, true, false, 5.0),
-        ("32 clean", 32, Clean, false, false, 2.0),
-        ("32 distorted", 32, Distorted, false, false, 2.0),
-        ("32 double take distorted", 32, Distorted, true, false, 1.2),
+        ("4 double take distorted", 4, Distorted, true, false, 3.0),
+        ("8 clean", 8, Clean, false, false, 3.5),
+        ("8 distorted", 8, Distorted, false, false, 3.0),
+        ("8 double take distorted", 8, Distorted, true, false, 1.5),
         ("32 muted", 32, Distorted, true, true, 30.0),
     ];
     let mut slow = Vec::new();
