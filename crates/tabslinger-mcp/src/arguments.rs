@@ -16,7 +16,9 @@ const STEPS_KEY: &str = "steps";
 /// The message for arguments of a tool call that `tool` does not have.
 pub(crate) fn unknown_in_call(tool: &ToolDef, arguments: &Map<String, Value>) -> Option<String> {
     let mut arguments = arguments.clone();
-    arguments.remove(STEPS_KEY).filter(|_| tool.name == "batch");
+    if tool.name == "batch" {
+        arguments.remove(STEPS_KEY);
+    }
     unknown(tool.name, &(tool.schema)(), &[], arguments)
 }
 
@@ -239,6 +241,24 @@ mod tests {
             assert_eq!(reply["failed_step"], 2, "{reply}");
             assert_eq!(reply["message"], message);
         }
+        assert_eq!(open.document().revision(), 0);
+    }
+
+    #[test]
+    fn steps_sent_to_a_tool_other_than_batch_are_refused() {
+        let mut open = OpenDocument::new(sample_song());
+        let reply = call(
+            &mut open,
+            "set_tempo",
+            json!({"document": "d1", "expected_revision": 0, "bar": 1, "bpm": 90,
+                "steps": [{"tool": "set_tempo", "bar": 3, "bpm": 140}]}),
+        );
+        assert_eq!(reply["code"], "invalid_arguments", "{reply}");
+        let message = reply["message"].as_str().expect("a message");
+        assert!(
+            message.starts_with("set_tempo has no argument steps."),
+            "{message}"
+        );
         assert_eq!(open.document().revision(), 0);
     }
 
