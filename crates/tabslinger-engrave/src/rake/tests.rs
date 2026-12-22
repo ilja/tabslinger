@@ -5,11 +5,15 @@ use tabslinger_core::{
 use crate::metrics::string_y;
 use crate::{DrawItem, LayoutOptions, MarkClass, ScoreLayout, TextRole, layout_score};
 
-/// Four quarter notes on string 3; the second is raked.
+/// Four sixteenths on string 3; the second is raked.
 fn layout(rake: Option<(Strum, u8)>) -> ScoreLayout {
+    of_length(16, rake)
+}
+
+fn of_length(length: i64, rake: Option<(Strum, u8)>) -> ScoreLayout {
     let mut beats: Vec<Beat> = (0..4)
         .map(|_| Beat {
-            duration: Duration::plain(16),
+            duration: Duration::plain(length),
             content: BeatContent::Notes {
                 first: Note::new(3, Fret::Number(9)),
                 others: Vec::new(),
@@ -91,7 +95,8 @@ fn the_bar_makes_room_and_a_dashed_line_reaches_the_note() {
         .expect("the word");
     let note = system.columns[1].x;
     assert!((mark.bounds.at.x + mark.bounds.width - note).abs() < 0.2);
-    let staff_heads = system
+    // Without a beam in the way, the staff shows the x heads too.
+    let staff_heads = of_length(4, Some((Strum::Down, 3))).systems[0]
         .items
         .iter()
         .filter(
@@ -99,4 +104,57 @@ fn the_bar_makes_room_and_a_dashed_line_reaches_the_note() {
         )
         .count();
     assert_eq!(staff_heads, 3);
+}
+
+/// Four eighths on string 3, the third raked.
+fn eighths(raked: bool) -> ScoreLayout {
+    let mut beats: Vec<Beat> = (0..4)
+        .map(|_| Beat {
+            duration: Duration::plain(8),
+            content: BeatContent::Notes {
+                first: Note::new(3, Fret::Number(9)),
+                others: Vec::new(),
+            },
+            marks: Default::default(),
+        })
+        .collect();
+    if raked {
+        beats[1].marks.rake = Some(Rake {
+            direction: Strum::Down,
+            strings: RakeStrings::new(3).expect("a count"),
+        });
+    }
+    let bar = Bar {
+        voices: vec![Voice { beats }],
+    };
+    layout_score(&crate::test_song::song(vec![bar]), LayoutOptions::default())
+}
+
+fn count(layout: &ScoreLayout, wanted: impl Fn(&DrawItem) -> bool) -> usize {
+    layout.systems[0]
+        .items
+        .iter()
+        .filter(|item| wanted(item))
+        .count()
+}
+
+#[test]
+fn a_rake_keeps_the_beams_and_leaves_out_the_staff_heads_they_would_meet() {
+    let beam = |item: &DrawItem| matches!(item, DrawItem::Beam { .. });
+    let flag = |item: &DrawItem| {
+        matches!(
+            item,
+            DrawItem::Glyph {
+                codepoint: '\u{E240}'..='\u{E249}',
+                ..
+            }
+        )
+    };
+    let head = |item: &DrawItem| matches!(item, DrawItem::Glyph { codepoint: '\u{E0A9}', em, .. } if *em < 4.0);
+    let raked = eighths(true);
+    assert_eq!(count(&raked, beam), count(&eighths(false), beam));
+    assert_eq!(count(&raked, flag), 0);
+    // The beam runs where the x heads would stand, so the tab alone shows the rake.
+    assert_eq!(count(&raked, head), 0);
+    assert_eq!(crosses(&raked).len(), 3);
 }

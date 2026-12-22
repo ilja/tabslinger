@@ -166,8 +166,7 @@ pub(crate) fn plan_bar(
         }
         let mut end = index + 1;
         if let Some(key) = keys[index] {
-            // No beam runs over the x's of a rake.
-            while end < count && keys[end] == Some(key) && beats[end].raked_strings().is_empty() {
+            while end < count && keys[end] == Some(key) {
                 end += 1;
             }
         }

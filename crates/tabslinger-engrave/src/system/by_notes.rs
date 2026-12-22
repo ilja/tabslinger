@@ -4,7 +4,7 @@
 use tabslinger_core::Beat;
 
 use crate::beams::beat_address;
-use crate::draw_item::{DrawItem, Point};
+use crate::draw_item::{Bounds, DrawItem, Point};
 use crate::grace::{self, MainNote};
 use crate::ink;
 use crate::notation::{PreparedBar, PreparedBeat, PreparedVoice};
@@ -80,20 +80,50 @@ pub(super) fn emit_rake(
         return;
     }
     let address = beat_address(prepared.voice, bar, index);
-    // Where voices share the staff, another voice's beams run where the x heads would
-    // stand; the tab alone shows the rake there.
-    let staff = prepared.side.is_none();
-    let ink = rake::draw(&prepared.rake, x, staff, address);
-    layers
-        .fixed
-        .extend(fixed_mark(MarkClass::Grace, bar, index, ink.staff.iter()));
+    let ink = rake::draw(&prepared.rake, x, address);
     let tab = ink.masks.iter().chain(&ink.frets);
     layers
         .fixed
         .extend(fixed_mark(MarkClass::GraceTab, bar, index, tab));
-    layers.beat_glyphs.extend(ink.staff);
     layers.masks.extend(ink.masks);
     layers.frets.extend(ink.frets);
+}
+
+/// The x heads of the rakes of one bar, once its stems, beams and the heads of every voice
+/// stand. A head that would meet one of those is left out; the tab always shows the rake.
+pub(super) fn emit_rake_heads(bar: usize, all: &PreparedBar, xs: &[f64], layers: &mut Layers) {
+    let taken = ink::ink_of(
+        layers
+            .stems
+            .iter()
+            .chain(&layers.primary_beams)
+            .chain(&layers.secondary_beams)
+            .chain(&layers.beat_glyphs),
+    );
+    for voice in &all.voices {
+        for (index, beat) in voice.beats.iter().enumerate() {
+            let address = beat_address(voice.voice, bar, index);
+            let x = xs[voice.columns[index]];
+            let heads: Vec<DrawItem> = rake::staff_heads(&beat.rake, x, address)
+                .filter(|head| {
+                    let own = ink::ink_of(std::iter::once(head));
+                    !own.iter()
+                        .any(|&own| taken.iter().any(|&other| meet(own, other)))
+                })
+                .collect();
+            layers
+                .fixed
+                .extend(fixed_mark(MarkClass::Grace, bar, index, heads.iter()));
+            layers.beat_glyphs.extend(heads);
+        }
+    }
+}
+
+fn meet(a: Bounds, b: Bounds) -> bool {
+    a.at.x < b.at.x + b.width
+        && b.at.x < a.at.x + a.width
+        && a.at.y < b.at.y + b.height
+        && b.at.y < a.at.y + a.height
 }
 
 /// The tremolo strokes of one bar, on the stems that its beams settled.
@@ -181,13 +211,7 @@ fn move_clear(items: &mut [DrawItem], side: f64, marks: &[MarkBox]) {
         let Some(own) = ink::union(&ink::ink_of(items.iter())) else {
             return;
         };
-        let meets = marks.iter().any(|mark| {
-            let other = mark.bounds;
-            own.at.x < other.at.x + other.width
-                && other.at.x < own.at.x + own.width
-                && own.at.y < other.at.y + other.height
-                && other.at.y < own.at.y + own.height
-        });
+        let meets = marks.iter().any(|mark| meet(own, mark.bounds));
         if !meets {
             return;
         }

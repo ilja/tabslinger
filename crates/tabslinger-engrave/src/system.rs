@@ -406,6 +406,7 @@ fn emit_bar<'a>(
             .marks
             .extend(tuplet_marks::marks(bar_index, voice, &beat_x));
     }
+    by_notes::emit_rake_heads(bar_index, prepared, &xs, layers);
     if prepared.voices.len() > 1 {
         push_stem_signs(input, bar_index, &xs, layers);
     }

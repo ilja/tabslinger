@@ -1,5 +1,5 @@
 //! The rake before a beat: small x's on the strings the pick crosses, in playing order, on the
-//! tab and as x heads on the staff.
+//! tab and, where there is room, as x heads on the staff.
 
 use tabslinger_core::{Address, Beat};
 
@@ -73,32 +73,37 @@ fn widest_mask(beat: &Beat) -> f64 {
     notes.map(|note| mask_width(note.fret)).fold(0.0, f64::max)
 }
 
-/// What the rake of one beat paints, in the plain positions of the staves.
+/// The small x heads on the staff of the beat whose column is at `x`.
+pub(crate) fn staff_heads(
+    heads: &[RakeHead],
+    x: f64,
+    address: Address,
+) -> impl Iterator<Item = DrawItem> {
+    let glyph = bravura::NOTEHEAD_X_BLACK.glyph;
+    heads.iter().map(move |head| DrawItem::Glyph {
+        origin: Point {
+            x: x + head.dx - glyph.ink_width * SCALE / 2.0,
+            y: T + f64::from(MUTED_STEP) / 2.0,
+        },
+        codepoint: glyph.codepoint,
+        em: bravura::EM * SCALE,
+        address: Some(address),
+    })
+}
+
+/// What the rake of one beat paints on the tab, in the plain positions of the staves.
 #[derive(Default)]
 pub(crate) struct RakeInk {
-    pub(crate) staff: Vec<DrawItem>,
     pub(crate) masks: Vec<DrawItem>,
     pub(crate) frets: Vec<DrawItem>,
 }
 
-/// Draw the x's of the beat whose column is at `x`, on the staff too when `staff`.
-pub(crate) fn draw(heads: &[RakeHead], x: f64, staff: bool, address: Address) -> RakeInk {
+/// Draw the x's of the beat whose column is at `x` on the tab.
+pub(crate) fn draw(heads: &[RakeHead], x: f64, address: Address) -> RakeInk {
     let mut ink = RakeInk::default();
     let address = Some(address);
-    let glyph = bravura::NOTEHEAD_X_BLACK.glyph;
     for head in heads {
         let centre = x + head.dx;
-        if staff {
-            ink.staff.push(DrawItem::Glyph {
-                origin: Point {
-                    x: centre - glyph.ink_width * SCALE / 2.0,
-                    y: T + f64::from(MUTED_STEP) / 2.0,
-                },
-                codepoint: glyph.codepoint,
-                em: bravura::EM * SCALE,
-                address,
-            });
-        }
         let y = string_y(head.string);
         let width = 2.0 * half_width();
         let height = MASK_HEIGHT * TAB_SCALE;
