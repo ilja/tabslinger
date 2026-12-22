@@ -94,7 +94,7 @@ fn every_editor_key_in_the_table_is_what_its_cap_presses() {
                 Run::Key(key) => Some(key),
                 // The window takes Shift+Space before the editor sees a space.
                 Run::Call(_) if action.id == "play-stop" => continue,
-                Run::Call(_) => None,
+                Run::Call(_) | Run::Course(_) => None,
             };
             assert_eq!(
                 editor_key_on(platform, &pressed(platform, action.keys)),
@@ -183,6 +183,7 @@ fn menu_state() -> MenuState {
             bars: 4,
             voices_enabled: false,
         },
+        bar: Default::default(),
     }
 }
 

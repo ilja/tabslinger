@@ -3,9 +3,9 @@
 use tabslinger_core::{
     Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, Dynamic, EditorKey,
     Endings, Fraction, Fret, LensKey, LensKind, Mark, MarkText, Note, NoteInput, NotePosition,
-    NoteValue, Pending, PlayCount, RangeEnd, SetEnding, SetMark, SetNote, SetRepeat, SetTechnique,
-    SetVoicesEnabled, Technique, TrackSound, Voice, WriteBeat, long_sample_song, sample_song,
-    technique_song, tuning_preset,
+    NoteValue, Pending, PlayCount, RangeEnd, SetEnding, SetMark, SetNote, SetRepeat, SetSign,
+    SetSwing, SetTechnique, SetVoicesEnabled, Sign, Swing, Technique, TrackSound, Voice, WriteBeat,
+    long_sample_song, sample_song, technique_song, tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
@@ -165,7 +165,46 @@ pub const SCENES: &[Scene] = &[
         repeated_first_bar(s);
         s.show_bar_settings();
     }),
+    ("signs", |s| signs_sample(s, ThemeChoice::Dark)),
+    ("signs-light", |s| signs_sample(s, ThemeChoice::Light)),
+    ("bar-settings-signs", |s| {
+        signs_sample(s, ThemeChoice::Dark);
+        s.show_bar_settings();
+    }),
+    ("bar-settings-signs-light", |s| {
+        signs_sample(s, ThemeChoice::Light);
+        s.show_bar_settings();
+    }),
 ];
+
+/// Every sign, both swings and their end, over the sample song made longer.
+fn signs_sample(state: &mut AppState, theme: ThemeChoice) {
+    *state = AppState::with_song(long_sample_song(16));
+    state.change_settings(|settings| settings.theme = theme);
+    let sign = |bar, sign| Command::SetSign(SetSign { bar, sign });
+    let swing = |bar, swing| Command::SetSwing(SetSwing { bar, swing });
+    let commands = [
+        swing(1, Swing::Eighths),
+        swing(6, Swing::Sixteenths),
+        swing(9, Swing::Straight),
+        sign(1, Sign::Segno),
+        sign(1, Sign::ToCoda),
+        sign(3, Sign::Fine),
+        sign(4, Sign::Dc),
+        sign(5, Sign::DsAlCoda),
+        sign(6, Sign::Coda),
+        sign(8, Sign::DcAlFine),
+        sign(10, Sign::Ds),
+        sign(11, Sign::DsAlFine),
+        sign(12, Sign::DcAlCoda),
+    ];
+    state
+        .open
+        .session_mut()
+        .edit_document(|document| document.apply_all(Author::User, "Course", &commands))
+        .expect("the sample takes signs");
+    state.refresh_score();
+}
 
 /// Repeat signs and a first ending on the cursor's bar.
 fn repeated_first_bar(state: &mut AppState) {

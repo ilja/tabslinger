@@ -10,13 +10,15 @@ use super::{Action, Run, SongPlace, actions};
 use crate::app_settings::{Listening, ThemeChoice};
 use crate::app_state::AppState;
 use crate::shell::Popup;
+use crate::shell::course::BarCourse;
 
 /// The custom menus in the order the menu bar lists them.
 const MENUS: [&str; 9] = [
     "File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help",
 ];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 12] = [
+const AFTER_SEPARATOR: [&str; 13] = [
+    "swing-straight",
     "hear-as-written",
     "insert-time",
     "bar-settings",
@@ -37,6 +39,7 @@ pub struct MenuState {
     pub allow_agent_edits: bool,
     pub theme: ThemeChoice,
     pub place: SongPlace,
+    pub bar: BarCourse,
     pub looping: bool,
     pub metronome: bool,
     pub count_in: bool,
@@ -46,8 +49,11 @@ pub struct MenuState {
 
 impl MenuState {
     /// The checkmark of an action that has one.
-    fn checks(self, id: &str) -> Option<bool> {
-        match id {
+    fn checks(self, action: &Action) -> Option<bool> {
+        if let Run::Course(mark) = action.run {
+            return Some(self.bar.holds(mark));
+        }
+        match &*action.id {
             "allow-agent-edits" => Some(self.allow_agent_edits),
             "enable-voices" => Some(self.place.voices_enabled),
             "loop" => Some(self.looping),
@@ -139,7 +145,7 @@ fn item(action: &'static Action, state: MenuState) -> MenuItem<AppState> {
     // Only the rules that do not follow the cursor's note dim an item; the others report in
     // the status bar, as their keys do.
     .enabled(action.rule.blocked_by_song(state.place).is_none());
-    if let Some(checked) = state.checks(&action.id) {
+    if let Some(checked) = state.checks(action) {
         item = item.checked(checked);
     }
     if let Some(accelerator) = action.accelerator {

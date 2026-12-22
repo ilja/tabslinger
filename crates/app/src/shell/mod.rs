@@ -8,6 +8,7 @@ mod command_palette;
 #[cfg(test)]
 mod command_tests;
 mod commands;
+mod course;
 mod key_sheet;
 mod menu_bar;
 mod playability;

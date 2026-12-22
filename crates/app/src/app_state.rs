@@ -318,6 +318,7 @@ impl AppState {
             allow_agent_edits: self.allow_agent_edits,
             theme: self.settings.theme,
             place: self.song_place(),
+            bar: self.bar_course(),
             looping: self.looping(),
             metronome: self.settings.metronome,
             count_in: self.settings.count_in,

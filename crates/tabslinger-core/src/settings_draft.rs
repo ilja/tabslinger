@@ -4,9 +4,10 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    Command, KeepOnRetune, Key, MAX_CAPO, MAX_TEMPO, MIN_TEMPO, MixChange, NotePosition, SetKey,
-    SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song, TimeSignature, TrackSound,
-    Tuning, Volume, parse_pitch_name,
+    ClearSign, Command, EndSign, KeepOnRetune, Key, MAX_CAPO, MAX_TEMPO, MIN_TEMPO, MixChange,
+    NotePosition, SetKey, SetSection, SetSign, SetSongInfo, SetSwing, SetTempo, SetTimeSignature,
+    SetTrack, Sign, SignPlace, Song, StartSign, Swing, TimeSignature, TrackSound, Tuning, Volume,
+    parse_pitch_name,
 };
 
 mod repeat;
@@ -242,6 +243,9 @@ pub struct BarDraft {
     pub values: BarValues,
     pub section: String,
     pub repeats: RepeatDraft,
+    pub swing: Swing,
+    pub start_sign: Option<StartSign>,
+    pub end_sign: Option<EndSign>,
 }
 
 impl BarDraft {
@@ -251,6 +255,9 @@ impl BarDraft {
             values: BarValues::of(song, index),
             section: song.bars[index].section.clone().unwrap_or_default(),
             repeats: RepeatDraft::of(song, index),
+            swing: song.bars[index].swing,
+            start_sign: song.bars[index].start_sign,
+            end_sign: song.bars[index].end_sign,
         }
     }
 
@@ -265,8 +272,40 @@ impl BarDraft {
             }));
         }
         commands.extend(self.repeats.commands(&before.repeats, bar)?);
+        if self.swing != before.swing {
+            let swing = self.swing;
+            commands.push(Command::SetSwing(SetSwing { bar, swing }));
+        }
+        commands.extend(sign_commands(
+            bar,
+            SignPlace::Start,
+            before.start_sign.map(Sign::from),
+            self.start_sign.map(Sign::from),
+        ));
+        commands.extend(sign_commands(
+            bar,
+            SignPlace::End,
+            before.end_sign.map(Sign::from),
+            self.end_sign.map(Sign::from),
+        ));
         Ok(commands)
     }
+}
+
+/// The commands that put `now` at one end of bar `bar` where `before` stood.
+fn sign_commands(
+    bar: u32,
+    at: SignPlace,
+    before: Option<Sign>,
+    now: Option<Sign>,
+) -> impl Iterator<Item = Command> {
+    let changed = before != now;
+    let clear = (changed && before.is_some())
+        .then_some(Command::ClearSign(ClearSign { bar, at: Some(at) }));
+    let set = now
+        .filter(|_| changed)
+        .map(|sign| Command::SetSign(SetSign { bar, sign }));
+    clear.into_iter().chain(set)
 }
 
 /// What to tell the user about notes a retune could not keep at their pitch.
@@ -410,6 +449,38 @@ mod tests {
             [
                 Command::SetTempo(SetTempo { bar: 3, bpm: 80 }),
                 Command::SetSection(SetSection { bar: 3, name: None }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bar_draft_swaps_a_sign_by_clearing_its_end_first() {
+        let mut song = sample_song();
+        song.bars[2].end_sign = Some(EndSign::Fine);
+        let before = BarDraft::of(&song, 2);
+        let mut draft = before.clone();
+        draft.swing = Swing::Eighths;
+        draft.start_sign = Some(StartSign::Segno);
+        draft.end_sign = Some(EndSign::Dc);
+        assert_eq!(
+            draft.commands(&before, 3).unwrap(),
+            [
+                Command::SetSwing(SetSwing {
+                    bar: 3,
+                    swing: Swing::Eighths
+                }),
+                Command::SetSign(SetSign {
+                    bar: 3,
+                    sign: Sign::Segno
+                }),
+                Command::ClearSign(ClearSign {
+                    bar: 3,
+                    at: Some(SignPlace::End)
+                }),
+                Command::SetSign(SetSign {
+                    bar: 3,
+                    sign: Sign::Dc
+                }),
             ]
         );
     }

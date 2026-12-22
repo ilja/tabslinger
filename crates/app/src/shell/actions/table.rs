@@ -4,12 +4,13 @@
 use std::borrow::Cow;
 
 use rune::{KeyPlatform, Tx};
-use tabslinger_core::{Attack, EditorKey, LensKind, Pending, Toggle};
+use tabslinger_core::{Attack, EditorKey, LensKind, Pending, Sign, Swing, Toggle};
 
 use super::{Action, Group, Rule, Run};
 use crate::app_settings::Listening;
 use crate::app_state::AppState;
 use crate::shell::Popup;
+use crate::shell::course::CourseMark;
 
 const fn action(
     id: &'static str,
@@ -28,6 +29,10 @@ const fn action(
         rule: Rule::Always,
         run,
     }
+}
+
+const fn course(id: &'static str, label: &'static str, group: Group, mark: CourseMark) -> Action {
+    action(id, label, group, "", Run::Course(mark))
 }
 
 const fn call(
@@ -357,6 +362,84 @@ pub const ACTIONS: &[Action] = &[
     call("bar-settings", "Bar Settings…", Group::Bar, "", |s, _| {
         s.show_bar_settings();
     }),
+    course(
+        "swing-straight",
+        "Swing: straight",
+        Group::Swing,
+        CourseMark::Swing(Swing::Straight),
+    ),
+    course(
+        "swing-eighths",
+        "Swing: eighths",
+        Group::Swing,
+        CourseMark::Swing(Swing::Eighths),
+    ),
+    course(
+        "swing-sixteenths",
+        "Swing: sixteenths",
+        Group::Swing,
+        CourseMark::Swing(Swing::Sixteenths),
+    ),
+    course(
+        "sign-segno",
+        "Sign: Segno",
+        Group::Signs,
+        CourseMark::Sign(Sign::Segno),
+    ),
+    course(
+        "sign-coda",
+        "Sign: Coda",
+        Group::Signs,
+        CourseMark::Sign(Sign::Coda),
+    ),
+    course(
+        "sign-to-coda",
+        "Sign: To Coda",
+        Group::Signs,
+        CourseMark::Sign(Sign::ToCoda),
+    ),
+    course(
+        "sign-fine",
+        "Sign: Fine",
+        Group::Signs,
+        CourseMark::Sign(Sign::Fine),
+    ),
+    course(
+        "sign-dc",
+        "Sign: D.C.",
+        Group::Signs,
+        CourseMark::Sign(Sign::Dc),
+    ),
+    course(
+        "sign-dc-al-fine",
+        "Sign: D.C. al Fine",
+        Group::Signs,
+        CourseMark::Sign(Sign::DcAlFine),
+    ),
+    course(
+        "sign-dc-al-coda",
+        "Sign: D.C. al Coda",
+        Group::Signs,
+        CourseMark::Sign(Sign::DcAlCoda),
+    ),
+    course(
+        "sign-ds",
+        "Sign: D.S.",
+        Group::Signs,
+        CourseMark::Sign(Sign::Ds),
+    ),
+    course(
+        "sign-ds-al-fine",
+        "Sign: D.S. al Fine",
+        Group::Signs,
+        CourseMark::Sign(Sign::DsAlFine),
+    ),
+    course(
+        "sign-ds-al-coda",
+        "Sign: D.S. al Coda",
+        Group::Signs,
+        CourseMark::Sign(Sign::DsAlCoda),
+    ),
     length("length-1", "Whole note", "⌃1", "ctrl+1", 1),
     length("length-2", "Half note", "⌃2", "ctrl+2", 2),
     length("length-3", "Quarter note", "⌃3", "ctrl+3", 3),

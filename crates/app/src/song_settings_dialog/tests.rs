@@ -2,8 +2,8 @@
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use tabslinger_core::{
-    Author, Command, Cursor, Document, EditorKey, InsertBars, KeepOnRetune, SetSongInfo, SetTempo,
-    TrackSound, sample_song,
+    Author, Command, Cursor, Document, EditorKey, EndSign, InsertBars, KeepOnRetune, SetSongInfo,
+    SetTempo, StartSign, Swing, TrackSound, sample_song,
 };
 
 use crate::app_state::AppState;
@@ -379,4 +379,44 @@ fn the_ending_stays_with_its_bar_when_an_agent_inserts_one_before() {
     let bars = &rt.state.open.document().song().bars;
     assert!(bars[0].ending.is_empty());
     assert_eq!(bars[1].ending.numbers().collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn swing_and_signs_chosen_in_bar_settings_are_one_undo_step() {
+    let mut rt = runtime();
+    open_bar_settings(&mut rt);
+    let choose = |rt: &mut Runtime<AppState>, select: &str, downs: usize| {
+        click(rt, select);
+        for _ in 0..downs {
+            press(rt, Key::Down);
+        }
+        press(rt, Key::Enter);
+    };
+    choose(&mut rt, "settings-start-sign-trigger", 2);
+    choose(&mut rt, "settings-end-sign-trigger", 3);
+    rt.update(|state, _| state.song_dialogs.form.swing = Swing::Eighths);
+    settle(&mut rt);
+    click(&mut rt, "song-dialog-ok");
+
+    let bar = &rt.state.open.document().song().bars[0];
+    assert_eq!(bar.start_sign, Some(StartSign::Segno));
+    assert_eq!(bar.end_sign, Some(EndSign::Fine));
+    assert_eq!(bar.swing, Swing::Eighths);
+    assert_eq!(history(&rt.state), ["Bar settings"]);
+}
+
+#[test]
+fn bar_settings_fit_the_smallest_window() {
+    let spec = AppSpec {
+        init: AppState::default,
+        ..app_spec()
+    };
+    let mut rt = App::new(spec).headless_runtime((960.0, 600.0), Env::new(false, 1.0));
+    settle(&mut rt);
+    open_bar_settings(&mut rt);
+    click(&mut rt, "Repeat end");
+    for key in ["song-dialog-ok", "song-dialog-cancel"] {
+        let [_, y, _, height] = element(&rt, key);
+        assert!(y + height <= 600.0, "{key} at {y}");
+    }
 }

@@ -122,6 +122,7 @@ pub fn run() -> ExitCode {
             bars: 1,
             voices_enabled: false,
         },
+        bar: Default::default(),
         looping: settings.looping,
         metronome: settings.metronome,
         count_in: settings.count_in,

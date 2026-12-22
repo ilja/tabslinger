@@ -81,3 +81,28 @@ fn the_palette_inserts_a_bar() {
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(bars(&rt), 5);
 }
+
+#[test]
+fn the_palette_toggles_a_sign_and_refuses_a_second_one_at_the_same_end() {
+    let mut rt = blank();
+    let choose = |rt: &mut Runtime<AppState>, name: &str| {
+        press(rt, Key::Command('p'), Mods::CMD);
+        type_text(rt, name);
+        press(rt, Key::Enter, Mods::NONE);
+    };
+    let course = |rt: &Runtime<AppState>| rt.state.bar_course();
+
+    choose(&mut rt, "sign: fine");
+    choose(&mut rt, "sign: segno");
+    choose(&mut rt, "swing: eighths");
+    assert_eq!(course(&rt).end_sign, Some(tabslinger_core::EndSign::Fine));
+    assert_eq!(course(&rt).swing, tabslinger_core::Swing::Eighths);
+
+    choose(&mut rt, "sign: to coda");
+    assert_eq!(course(&rt).end_sign, Some(tabslinger_core::EndSign::Fine));
+    assert!(rt.state.status_error.is_some());
+
+    choose(&mut rt, "sign: fine");
+    choose(&mut rt, "sign: segno");
+    assert_eq!((course(&rt).start_sign, course(&rt).end_sign), (None, None));
+}

@@ -6,7 +6,8 @@ use rune_kit::{
     SelectOption, SelectState, Switch, TextInput,
 };
 use tabslinger_core::{
-    KeepOnRetune, Key, Mode, SongDraft, TUNING_PRESETS, TimeSignature, TrackSound, note_midi,
+    EndSign, KeepOnRetune, Key, Mode, Sign, SongDraft, StartSign, Swing, TUNING_PRESETS,
+    TimeSignature, TrackSound, note_midi,
 };
 use tabslinger_ui::{SPACE_8, SPACE_12, SPACE_16};
 
@@ -20,6 +21,8 @@ const SELECT_MENU_HEIGHT: f32 = 320.0;
 const TERM_WIDTH: f32 = 72.0;
 /// The select value that shows the fields for typing a value.
 const OTHER: &str = "other";
+/// The select value of a bar end without a sign.
+const NONE: &str = "none";
 
 const COMMON_METERS: [(u8, u8); 8] = [
     (4, 4),
@@ -168,10 +171,12 @@ fn double_take_switch(form: &Form, kit: &Kit) -> El {
         .key("Double take")
 }
 
+/// Two columns of groups: how the bar is timed, and how the song goes through it.
 fn bar_dialog(state: &AppState, kit: &Kit, bar: u32, layer: &mut Vec<El>) {
     let form = &state.song_dialogs.form;
     let mut menus = Vec::new();
-    let body = column()
+    let time = column()
+        .child(heading(kit, "Time"))
         .child(entry(
             kit,
             "Tempo",
@@ -179,15 +184,120 @@ fn bar_dialog(state: &AppState, kit: &Kit, bar: u32, layer: &mut Vec<El>) {
         ))
         .child(labelled(kit, "Key", key_select(form, kit, &mut menus)))
         .child(meter_entry(form, kit, &mut menus))
+        .child(labelled(kit, "Swing", swing_control(form, kit)))
         .child(entry(
             kit,
             "Section name",
             input("Section name", &form.section, |f| &mut f.section),
         ));
-    let body = repeat_entries(body, form, kit);
+    let course = repeat_entries(column().child(heading(kit, "Repeats and signs")), form, kit)
+        .child(labelled(
+            kit,
+            "At the start",
+            start_sign_select(form, kit, &mut menus),
+        ))
+        .child(labelled(
+            kit,
+            "At the end",
+            end_sign_select(form, kit, &mut menus),
+        ));
+    let body = row()
+        .w_full()
+        .gap(SPACE_16)
+        .items_start()
+        .child(time)
+        .child(course);
     let title = format!("Bar Settings — Bar {bar}");
-    mount(kit, &title, BAR_WIDTH, body, form, layer);
+    mount(kit, &title, SONG_WIDTH, body, form, layer);
     layer.append(&mut menus);
+}
+
+fn heading(kit: &Kit, title: &'static str) -> El {
+    text(title).font(kit.ty.ui_medium).color(kit.c.text_muted)
+}
+
+fn swing_control(form: &Form, kit: &Kit) -> El {
+    let selected = Swing::ALL.iter().position(|&swing| swing == form.swing);
+    SegmentedControl::new(&["Straight", "8ths", "16ths"], selected)
+        .label("Swing")
+        .on_pick(|state: &mut AppState, index: usize, _: &mut Tx| {
+            state.song_dialogs.form.swing = Swing::ALL[index];
+        })
+        .build(kit)
+}
+
+fn start_sign_select(form: &Form, kit: &Kit, menus: &mut Vec<El>) -> El {
+    let signs = [StartSign::Segno, StartSign::Coda];
+    sign_select(
+        ("settings-start-sign", "At the start"),
+        signs.map(|sign| (sign, Sign::from(sign))),
+        form.start_sign,
+        &form.start_sign_picker,
+        |f| &mut f.start_sign_picker,
+        |form, sign| form.start_sign = sign,
+        kit,
+        menus,
+    )
+}
+
+fn end_sign_select(form: &Form, kit: &Kit, menus: &mut Vec<El>) -> El {
+    use EndSign as E;
+    let signs = [
+        E::ToCoda,
+        E::Fine,
+        E::Dc,
+        E::DcAlFine,
+        E::DcAlCoda,
+        E::Ds,
+        E::DsAlFine,
+        E::DsAlCoda,
+    ];
+    sign_select(
+        ("settings-end-sign", "At the end"),
+        signs.map(|sign| (sign, Sign::from(sign))),
+        form.end_sign,
+        &form.end_sign_picker,
+        |f| &mut f.end_sign_picker,
+        |form, sign| form.end_sign = sign,
+        kit,
+        menus,
+    )
+}
+
+/// "None" and the signs one end of a bar can hold.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one select: its names, choices, value, state and setter"
+)]
+fn sign_select<T: Copy + PartialEq + 'static, const N: usize>(
+    (key, label): (&str, &str),
+    signs: [(T, Sign); N],
+    current: Option<T>,
+    open: &SelectState,
+    lens: fn(&mut Form) -> &mut SelectState,
+    set: fn(&mut Form, Option<T>),
+    kit: &Kit,
+    menus: &mut Vec<El>,
+) -> El {
+    let mut options = vec![SelectOption::new(NONE, "None")];
+    options.extend(
+        signs
+            .iter()
+            .map(|(_, sign)| SelectOption::new(sign.name(), sign.to_string())),
+    );
+    let chosen = signs
+        .iter()
+        .find(|(value, _)| Some(*value) == current)
+        .map_or(NONE, |(_, sign)| sign.name());
+    picker(key, label, options, chosen, open, lens)
+        .on_choose(move |state: &mut AppState, id: &str, _: &mut Tx| {
+            let value = signs
+                .iter()
+                .find(|(_, sign)| sign.name() == id)
+                .map(|&(value, _)| value);
+            set(&mut state.song_dialogs.form, value);
+        })
+        .build(kit, menus)
 }
 
 /// The repeat signs and the ending of the bar.
@@ -269,6 +379,7 @@ fn mount(kit: &Kit, title: &str, width: f32, body: El, form: &Form, layer: &mut 
         .width(width)
         .fit()
         .body_padded(true)
+        .body_scrollable(true)
         .child(content)
         .footer(footer)
         .on_close(AppState::close_song_dialog)

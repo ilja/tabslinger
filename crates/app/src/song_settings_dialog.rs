@@ -9,9 +9,9 @@ pub use view::song_dialog_view;
 use rune::TextEdit;
 use rune_kit::SelectState;
 use tabslinger_core::{
-    Author, BarDraft, BarId, BarValues, Command, DocumentId, InvalidEntry, KeepOnRetune, Key,
-    MeterDraft, RepeatDraft, Song, SongDraft, TimeSignature, TrackId, TrackSound, TuningDraft,
-    TuningPreset, pitch_name, unfit_message,
+    Author, BarDraft, BarId, BarValues, Command, DocumentId, EndSign, InvalidEntry, KeepOnRetune,
+    Key, MeterDraft, RepeatDraft, Song, SongDraft, StartSign, Swing, TimeSignature, TrackId,
+    TrackSound, TuningDraft, TuningPreset, pitch_name, unfit_message,
 };
 
 use crate::app_state::AppState;
@@ -58,6 +58,9 @@ struct Form {
     numerator: TextEdit,
     denominator: TextEdit,
     section: TextEdit,
+    swing: Swing,
+    start_sign: Option<StartSign>,
+    end_sign: Option<EndSign>,
     repeat_start: bool,
     repeat_end: bool,
     times: TextEdit,
@@ -77,6 +80,8 @@ struct Form {
     key_picker: SelectState,
     meter_picker: SelectState,
     tuning_picker: SelectState,
+    start_sign_picker: SelectState,
+    end_sign_picker: SelectState,
     error: Option<String>,
 }
 
@@ -178,6 +183,9 @@ impl Form {
         BarDraft {
             values: self.bar_values(),
             section: self.section.text.clone(),
+            swing: self.swing,
+            start_sign: self.start_sign,
+            end_sign: self.end_sign,
             repeats: RepeatDraft {
                 start: self.repeat_start,
                 end: self.repeat_end,
@@ -283,6 +291,9 @@ impl AppState {
         };
         form.set_bar_values(&draft.values);
         form.set_repeats(&draft.repeats);
+        form.swing = draft.swing;
+        form.start_sign = draft.start_sign;
+        form.end_sign = draft.end_sign;
         form.opened = Some((self.open.id(), Opened::Bar { draft, bar, id }));
         self.song_dialogs.form = form;
     }

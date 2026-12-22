@@ -12,6 +12,7 @@ use rune::{KeyPlatform, Tx};
 use tabslinger_core::{CursorReadout, EditorKey, LensTargets, MAX_TRACKS, technique_status};
 
 use crate::app_state::AppState;
+use crate::shell::course::CourseMark;
 
 pub use menu::{MenuState, menu_items};
 use table::{ACTIONS, own_actions};
@@ -26,6 +27,8 @@ pub enum Group {
     Song,
     Track,
     Bar,
+    Swing,
+    Signs,
     Length,
     Rhythm,
     LeftHand,
@@ -46,6 +49,8 @@ impl Group {
             Self::Song => "Song",
             Self::Track => "Track",
             Self::Bar => "Bar",
+            Self::Swing => "Swing",
+            Self::Signs => "Signs",
             Self::Length => "Note length",
             Self::Rhythm => "Rhythm",
             Self::LeftHand => "Left hand",
@@ -71,6 +76,8 @@ impl Group {
             | Self::Play
             | Self::View
             | Self::Help => (self.name(), None),
+            Self::Swing => ("Bar", Some("Swing")),
+            Self::Signs => ("Bar", Some("Signs")),
             Self::Length => ("Note", Some("Length")),
             Self::Rhythm => ("Note", None),
             Self::LeftHand => ("Note", Some("Left Hand")),
@@ -88,6 +95,8 @@ pub enum Run {
     /// The editor key, as the keyboard presses it.
     Key(EditorKey),
     Call(fn(&mut AppState, &mut Tx)),
+    /// A mark of the cursor's bar.
+    Course(CourseMark),
 }
 
 /// When an action can run.
@@ -173,7 +182,7 @@ impl Action {
                 Run::Key(key) => technique_status(key, &facts.targets)
                     .blocked
                     .map(|reason| reason.to_string()),
-                Run::Call(_) => None,
+                Run::Call(_) | Run::Course(_) => None,
             },
             Rule::Halve => allowed(facts.readout.can_halve(), "No shorter note value"),
             Rule::Double => allowed(facts.readout.can_double(), "No longer note value"),
@@ -233,6 +242,8 @@ impl AppState {
             Run::Key(key) if !self.has_modal() => self.run_key_command(*key, tx),
             Run::Key(_) => {}
             Run::Call(call) => call(self, tx),
+            Run::Course(mark) if !self.has_modal() => self.mark_course(*mark),
+            Run::Course(_) => {}
         }
     }
 }

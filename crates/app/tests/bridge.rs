@@ -33,7 +33,7 @@ fn bridge_answers_protocol_and_forwards_calls_to_the_app() {
     assert!(init["result"]["capabilities"]["tools"].is_object());
     let list = bridge.request(2, "tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 46);
+    assert_eq!(tools.len(), 49);
     assert_eq!(tools[0]["name"], "get_outline");
 
     let no_app = bridge.request(
