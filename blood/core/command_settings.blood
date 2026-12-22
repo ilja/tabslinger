@@ -2,24 +2,24 @@
 namespace core
 
 /// Set the given texts of the song; the others stay.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetSongInfo {
-    @Argument(omit: true) title: Option<str> = .None
-    @Argument(omit: true) subtitle: Option<str> = .None
-    @Argument(omit: true) artist: Option<str> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) title: Option<str> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) subtitle: Option<str> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) artist: Option<str> = .None
 }
 
 /// Set the tempo from bar `bar` up to the next tempo change.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetTempo {
     /// Bar number, from 1. Default 1.
     bar: u32 = 1
     /// Quarter notes per minute.
-    bpm: u16
+    @schema.Limits(min: 20, max: 400) bpm: u16
 }
 
 /// Set the key from bar `bar` up to the next key change.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetKey {
     /// Bar number, from 1. Default 1.
     bar: u32 = 1
@@ -27,7 +27,7 @@ pub struct SetKey {
 }
 
 /// Set the time signature from bar `bar` up to the next change. Beats never move.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetTimeSignature {
     /// Bar number, from 1. Default 1.
     bar: u32 = 1
@@ -35,16 +35,17 @@ pub struct SetTimeSignature {
 }
 
 /// Start a section at bar `bar`, or remove it with `name` null.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetSection {
     /// Bar number, from 1.
     bar: u32
-    /// The section name, or null to remove the section. Leaving it out is an error, not a removal.
-    name: Option<str>
+    /// The section name, or null to remove the section.
+    // Leaving it out is an error, not a removal.
+    @schema.Limits(required: true) name: Option<str>
 }
 
 /// What a tuning or capo change keeps.
-@derive(Copy, Eq, std.Json, Argument)
+@derive(Copy, Eq, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "lowercase")
 pub enum KeepOnRetune {
     /// Notes keep their string and fret and sound different.
@@ -54,17 +55,17 @@ pub enum KeepOnRetune {
 }
 
 /// Change the given settings of a track; the others stay.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetTrack {
     /// Track number, from 1. Default 1.
     track: u32 = 1
-    @Argument(omit: true) name: Option<str> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) name: Option<str> = .None
     /// The sound for later playback.
-    @Argument(omit: true) instrument: Option<str> = .None
-    @Argument(omit: true) tuning: Option<Tuning> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) instrument: Option<str> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) tuning: Option<Tuning> = .None
     /// Capo fret, 0 for none. Frets count from the capo.
-    @Argument(omit: true) capo: Option<u8> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) @schema.Limits(max: 12) capo: Option<u8> = .None
     /// What a tuning or capo change keeps. Default "frets".
     keep: KeepOnRetune = .Frets
-    @Argument(flatten: true) mix: MixChange = MixChange {}
+    @Argument(flatten: true) @std.Json(flatten: true) mix: MixChange = MixChange {}
 }

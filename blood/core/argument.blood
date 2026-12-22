@@ -145,8 +145,9 @@ pub fn Members.tag(m: Members, name: str, tags: [str], nested: bool) -> u64 fail
     tag_index(value, tags, nested)?
 }
 
-/// The refusal that counts among those of the members of one object: the first by key.
-pub struct ArgumentErrors { priv key: str = "", priv first: Option<std.json.Bad> = .None }
+/// The refusal that counts among those of the members of one object: the first by key. Derived
+/// code of other packages starts one, so its fields are not private.
+pub struct ArgumentErrors { key: str = "", first: Option<std.json.Bad> = .None }
 
 fn ArgumentErrors.add(mut e: ArgumentErrors, key: str, move bad: std.json.Bad) {
     if e.first.is_some() && !comes_before(key, e.key) { return }
@@ -326,6 +327,15 @@ impl Argument for u16 {
 
 impl Argument for u32 {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_whole_number(n, 0, 4_294_967_295, "u32")?.to_u32() }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+}
+
+impl Argument for u64 {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } {
+        let .Number(number) = n else { fail invalid_type(n, "u64") }
+        if !is_whole(number.text) { fail invalid_type(n, "u64") }
+        std.num.parse_u64(number.text) catch { std.Malformed { .. } | std.Overflow { .. } => fail bad_value(0, "invalid value: ${described(n)}, expected u64") }
+    }
     fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
 }
 

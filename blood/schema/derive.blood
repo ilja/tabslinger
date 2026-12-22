@@ -152,8 +152,10 @@ fn limit_arm(mut b: std.meta.Builder, s: std.meta.Schema, name: str, attrs: Vec<
             inits.push(std.meta.FieldInit { name: key.clone(), value: quote { $option.Some { value: $value } } })
         }
     }
-    let hide = std.meta.bool_lit(mut b, std.meta.attr_bool(attrs, "hide_default")?)
-    inits.push(std.meta.FieldInit { name: "hide_default", value: hide })
+    for key in ["hide_default", "required", "all_of"] {
+        let on = std.meta.bool_lit(mut b, std.meta.attr_bool(attrs, key)?)
+        inits.push(std.meta.FieldInit { name: key.clone(), value: on })
+    }
     let pattern = std.meta.str_pat(mut b, name)
     .Some(std.meta.arm(mut b, pattern, quote { $limit { ..$inits } }))
 }

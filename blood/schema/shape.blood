@@ -125,6 +125,11 @@ fn add_own_property(mut shape: Shape, name: str, move json: str, required: bool)
 
 fn field_schema<T: JsonSchema>(mut definitions: Definitions, sample: T, doc: str, limit: Limit) -> Shape {
     let field = reference(mut definitions, sample)
+    if limit.all_of {
+        let whole = Shape {}
+        whole.set("allOf", "[${field.text()}]")
+        field = move whole
+    }
     if doc != "" { field.set_text("description", doc) }
     if limit.min is .Some(min) { field.set("minimum", "${min}") }
     if limit.max is .Some(max) { field.set("maximum", "${max}") }
@@ -136,7 +141,7 @@ pub fn add_field<T: JsonSchema>(
     mut definitions: Definitions, mut shape: Shape, sample: T, name: str, doc: str, required: bool, limit: Limit,
 ) {
     let field = field_schema(mut definitions, sample, doc, limit)
-    let needed = required && !field.nullable
+    let needed = limit.required || (required && !field.nullable)
     add_property(mut shape, name, field.text(), needed)
 }
 

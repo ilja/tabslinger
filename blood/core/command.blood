@@ -2,8 +2,9 @@
 namespace core
 
 /// One MCP tool call; also a batch step.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 @Argument(tag: "tool")
+@std.Json(tag: "tool", rename_all: "snake_case")
 pub enum Command {
     WriteBeat(WriteBeat)
     SetNote(SetNote)
@@ -52,59 +53,59 @@ impl std.Json for Command {
 }
 
 /// Write a beat at `at`; empty `notes` is a rest.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct WriteBeat {
-    @Argument(flatten: true) at: BeatPosition
-    @Argument(flatten: true) value: NoteValue
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
+    @Argument(flatten: true) @std.Json(flatten: true) value: NoteValue
     /// Notes of the beat; empty or missing writes a rest.
     notes: Vec<NoteInput> = []
 }
 
 /// Put `fret` on the string of an existing beat (a rest becomes a note).
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetNote {
-    @Argument(flatten: true) at: NotePosition
+    @Argument(flatten: true) @std.Json(flatten: true) at: NotePosition
     /// 0 to 24, or "x" for a muted string.
     fret: Fret
 }
 
 /// Remove the note; the last note leaves a rest of the same length.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct DeleteNote {
-    @Argument(flatten: true) at: NotePosition
+    @Argument(flatten: true) @std.Json(flatten: true) at: NotePosition
 }
 
 /// Give the beat at `at` a new length, keeping its notes.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetDuration {
-    @Argument(flatten: true) at: BeatPosition
-    @Argument(flatten: true) value: NoteValue
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
+    @Argument(flatten: true) @std.Json(flatten: true) value: NoteValue
 }
 
 /// Turn the beat at `at` into a rest of the same length. Later beats never move.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct DeleteBeat {
-    @Argument(flatten: true) at: BeatPosition
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
 }
 
 /// Tie the note at `at` from the previous note on its string, or untie it.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetTie {
-    @Argument(flatten: true) at: NotePosition
+    @Argument(flatten: true) @std.Json(flatten: true) at: NotePosition
     /// True ties the note from the previous note on its string.
     tied: bool
 }
 
 /// Insert `count` empty bars before bar `bar` on every track; `bar` = bar count + 1 appends.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct InsertBars { bar: u32, count: u32 }
 
 /// Delete bars `bar .. bar + count` on every track.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct DeleteBars { bar: u32, count: u32 }
 
 /// Empty voice `voice` of track `track` in bars `first_bar ..= last_bar`.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct ClearRange {
     track: u32 = 1
     voice: u32 = 1

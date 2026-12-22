@@ -1,7 +1,7 @@
 /// What a whole beat carries, beside its notes.
 namespace core
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 pub enum GraceLength {
     @std.Json(rename: "1/16") Sixteenth
     @std.Json(rename: "1/32") ThirtySecond
@@ -9,12 +9,12 @@ pub enum GraceLength {
 }
 
 /// How a grace note leads to the next one, or to the beat's note.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum GraceTransition { Legato, Slide, Bend }
 
 /// A short note played just before a beat, or right on it.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(deny_unknown_fields)
 @Argument(deny_unknown: true)
 pub struct GraceNote {
@@ -27,19 +27,19 @@ pub struct GraceNote {
 }
 
 /// Tremolo picking speed: one to three strokes through the stem.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 pub enum Tremolo {
     @std.Json(rename: "1/8") Eighth
     @std.Json(rename: "1/16") Sixteenth
     @std.Json(rename: "1/32") @Argument(default: true) ThirtySecond
 }
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Strum { Down, Up }
 
 /// A rasgueado finger pattern, with its rhythm where two exist.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Rasgueado {
     Ii, Mi, MiiTriplet, MiiAnapaest, PmpTriplet, PmpAnapaest, PeiTriplet, PeiAnapaest, PaiTriplet

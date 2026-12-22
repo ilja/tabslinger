@@ -2,29 +2,30 @@
 namespace core
 
 /// One technique and its settings.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 @Argument(tag: "type", nested: true)
+@std.Json(tag: "type", rename_all: "snake_case")
 pub enum Technique {
     /// Hammer-on or pull-off to the next note on the string; the frets tell which.
     Legato
     SlideOut { slide: SlideOut }
     SlideIn { from: SlideIn }
-    Vibrato { @Argument(default: true) width: Vibrato }
+    Vibrato { width: Vibrato = .Slight }
     PalmMute
     LetRing
     Ghost
     Staccato
-    Accent { @Argument(default: true) strength: Accent }
+    Accent { strength: Accent = .Normal }
     Attack { attack: Attack }
-    Trill { fret: FretNumber, @Argument(default: true) speed: TrillSpeed }
+    Trill { fret: FretNumber, speed: TrillSpeed = .Sixteenth }
     Harmonic(Harmonic)
     Bend { points: BendCurve }
     /// The whole beat: no string.
     Whammy { points: WhammyCurve }
     /// The whole beat: chained grace notes, in playing order. No string.
-    Grace { notes: Vec<GraceNote>, @Argument(default: true) on_beat: bool }
+    Grace { notes: Vec<GraceNote>, on_beat: bool = false }
     /// The whole beat: no string.
-    TremoloPicking { @Argument(default: true) speed: Tremolo }
+    TremoloPicking { speed: Tremolo = .ThirtySecond }
     /// The whole beat: no string.
     Strum { direction: Strum }
     /// The whole beat: no string.
@@ -37,7 +38,7 @@ pub enum Technique {
     Rake {
         /// down comes from the lower-sounding strings, up from the higher-sounding ones.
         direction: Strum
-        @Argument(default: true) strings: RakeStrings
+        strings: RakeStrings = RakeStrings {}
     }
     /// The whole beat: the chord rolled one string after the other, slower than a strum, the
     /// last string still within the beat. No string. It takes the place of strum,
@@ -46,7 +47,7 @@ pub enum Technique {
         /// down starts at the lowest-sounding string.
         direction: Strum
         /// The time between the strings. Default 1/32.
-        @Argument(default: true) speed: ArpeggioSpeed
+        speed: ArpeggioSpeed = .ThirtySecond
     }
     /// The pick's edge dragged along the winding for the length of the beat. The note must be
     /// muted ("x") on string 4, 5 or 6. It takes the place of slides, palm mute and attack on
@@ -61,7 +62,7 @@ pub enum Technique {
 }
 
 /// A technique without its settings, as clear_technique names it.
-@derive(Copy, Eq, std.Json, Argument)
+@derive(Copy, Eq, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum TechniqueKind {
     Legato, SlideOut, SlideIn, Vibrato, PalmMute, LetRing, Ghost, Staccato, Accent, Attack, Trill, Harmonic
@@ -117,28 +118,28 @@ impl std.Json for Technique {
 }
 
 /// The last beat of a range that starts at the command's beat.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct RangeEnd { bar: u32, pos: Fraction }
 
 /// Put a technique on the note on `string` of a beat, or on the beat itself.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetTechnique {
-    @Argument(flatten: true) at: BeatPosition
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
     /// The note's string, 1 to 6. Required for note techniques, not allowed for beat ones.
     /// With `to`, leave it out to mean every string.
-    @Argument(omit: true) string: Option<u8> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) @schema.Limits(min: 1, max: 6) string: Option<u8> = .None
     /// For palm_mute, let_ring, vibrato, staccato, accent, ghost, strum, tremolo_picking, pick_stroke, rake and arpeggio:
     /// apply to every beat up to this one. For legato and slide_out: the second note of the
     /// pair, which must be the next note on the string.
-    @Argument(omit: true) to: Option<RangeEnd> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) to: Option<RangeEnd> = .None
     technique: Technique
 }
 
 /// Remove a technique.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct ClearTechnique {
-    @Argument(flatten: true) at: BeatPosition
-    @Argument(omit: true) string: Option<u8> = .None
-    @Argument(omit: true) to: Option<RangeEnd> = .None
-    @Argument(rename: "type") kind: TechniqueKind
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
+    @Argument(omit: true) @std.Json(omit_empty: true) @schema.Limits(min: 1, max: 6) string: Option<u8> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) to: Option<RangeEnd> = .None
+    @Argument(rename: "type") @std.Json(rename: "type") kind: TechniqueKind
 }
