@@ -1,0 +1,152 @@
+/// Beam groups, stem directions, flags and the beams themselves.
+namespace engrave
+
+const COMMON: core.TimeSignature = core.TimeSignature { numerator: 4, denominator: 4 }
+
+fn meter(numerator: u8, denominator: u8) -> core.TimeSignature { core.TimeSignature { numerator, denominator } }
+
+fn prepared_bar(bar: core.Bar, meter: core.TimeSignature) -> PreparedBar { prepare_bar(bar, meter, core.STANDARD_TUNING, core.E_MINOR) }
+
+/// The first beat of a bar of one beat.
+fn prepared_beat(beat: core.Beat) -> PreparedBeat { prepared_bar(bar_of([beat.clone()]), COMMON).voices[0].beats[0].clone() }
+
+/// The plan of eighths whose heads stand at `steps`; none is a rest. A quarter is written 100
+/// further down than it stands.
+fn planned(steps: [Option<i64>], meter: core.TimeSignature) -> BarBeamPlan {
+    let beats: Vec<core.Beat> = []
+    let reach: Vec<StepReach> = []
+    for step in steps {
+        let .Some(at) = step else {
+            beats.push(rest_beat(8))
+            reach.push(StepReach {})
+            continue
+        }
+        beats.push(single(if at >= 100 { 4 } else { 8 }, 1, 0))
+        let own = if at >= 100 { at - 100 } else { at }
+        reach.push(StepReach { top: own, bottom: own })
+    }
+    let voice = core.Voice { beats }
+    plan_bar(voice, voice_starts(voice), meter, reach, .None)
+}
+
+/// "U", "D" or "-" for each beat.
+fn directions(plan: BarBeamPlan) -> str {
+    let text = ""
+    for beat in plan.beats { text.push(if beat.direction is .Some(d) { if d == .Up { "U" } else { "D" } } else { "-" }) }
+    text
+}
+
+fn grouped(plan: BarBeamPlan) -> Vec<BeatRange> { [group.beats for group in plan.groups] }
+
+test "a stem points away from the side where its heads reach further" {
+    assert directions(planned([.Some(7), .Some(5)], COMMON)) == "UU"
+    assert directions(planned([.Some(3), .Some(0)], COMMON)) == "DD"
+    // A tie points down.
+    assert directions(planned([.Some(2), .Some(6)], COMMON)) == "DD"
+}
+
+test "rests and long notes break beam groups" {
+    let rested = planned([.Some(7), .None, .Some(7), .Some(7)], COMMON)
+    assert directions(rested) == "U-UU"
+    assert grouped(rested) == [BeatRange { first: 2, end: 4 }]
+    let long = planned([.Some(7), .Some(7), .Some(107), .Some(7), .Some(7)], COMMON)
+    assert grouped(long) == [BeatRange { first: 0, end: 2 }, BeatRange { first: 3, end: 5 }]
+    // The quarter crosses no beat; the two eighths after it lie in the next one together.
+    let crossing = planned([.Some(107), .Some(1), .Some(1)], COMMON)
+    assert directions(crossing) == "UDD"
+    assert grouped(crossing) == [BeatRange { first: 1, end: 3 }]
+}
+
+test "compound meters group by three" {
+    let six = planned([.Some(7), .Some(7), .Some(7), .Some(1), .Some(1), .Some(1)], meter(6, 8))
+    assert directions(six) == "UUUDDD"
+    assert grouped(six) == [BeatRange { first: 0, end: 3 }, BeatRange { first: 3, end: 6 }]
+    // In 7/8 each eighth is its own unit, so no pair shares a beam.
+    let seven = planned([.Some(7), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1)], meter(7, 8))
+    assert seven.groups.is_empty() && directions(seven) == "UDDDDDD"
+}
+
+test "an up stem stands on the head in the column of two on one line" {
+    let heads: [HeadLayout; 2] = [
+        HeadLayout { string: 1, step: 0, glyph: .Black, alteration: .Some(.Natural) },
+        HeadLayout { string: 2, step: 0, glyph: .Black, alteration: .Some(.Sharp) },
+    ]
+    place_heads(mut heads, .Up, false)
+    assert close(heads[0].pen_x, -0.59 + 1.06) && close(heads[1].pen_x, -0.59)
+    let .Some(single) = single_stem(heads, .Up, 0, 0) else {
+        assert false
+        return
+    }
+    assert close(single.stem.x, 0.53)
+}
+
+test "a lone short note gets the flag of its value, and its stem meets it" {
+    // Low E2 is written E3, high e E5: beam count, code point, width, stem x and ends.
+    let cases: [(u64, u8, u32, f64, f64, f64, f64); 4] = [
+        (8, 6, 0xE240, 1.056, 0.53, T + 7.5 - 0.168, M + 0.040), (8, 1, 0xE241, 1.224, -0.53, T + 0.5 + 0.168, T + 4.0 - 0.132),
+        (16, 6, 0xE242, 1.116, 0.53, T + 7.5 - 0.168, M + 0.088), (16, 1, 0xE243, 1.164, -0.53, T + 0.5 + 0.168, T + 4.0 - 0.128),
+    ]
+    for case in cases {
+        let beat = prepared_beat(single(case.0, case.1, 0))
+        let flag = beat.flag ?? FlagLayout { codepoint: 0, pen_x: 0.0, pen_y: 0.0, ink_width: 0.0 }
+        let stem = beat.stem ?? StemLayout { x: 0.0, from_y: 0.0, to_y: 0.0 }
+        assert flag.codepoint == case.2 && flag.ink_width == case.3
+        assert close(stem.x, case.4) && close(stem.from_y, case.5) && close(stem.to_y, case.6)
+        assert close(flag.pen_x, stem.x - 0.06) && close(beat.right, std.f64.max(flag.pen_x + flag.ink_width, 0.59))
+        assert beat.stem_anchor.is_none()
+        let glyphs: Vec<DrawItem> = []
+        beat.push_glyphs(0, 0, 10.0, mut glyphs)
+        let drawn = glyphs_of(glyphs)
+        assert drawn[1] == SeenGlyph { codepoint: case.2, at: Point { x: 10.0 + flag.pen_x, y: flag.pen_y }, em: EM, address: place(0, 0, 0) }
+    }
+    // A quarter has a stem but no flag, still reaching the middle line.
+    let quarter = prepared_beat(single(4, 6, 0))
+    assert quarter.flag.is_none() && close((quarter.stem ?? StemLayout { x: 0.0, from_y: 0.0, to_y: 0.0 }).to_y, M)
+}
+
+test "a dot clears the flag of its note" {
+    let dotted = single(8, 6, 0)
+    dotted.duration.dots = 1
+    let beat = prepared_beat(dotted)
+    let flag = beat.flag ?? FlagLayout { codepoint: 0, pen_x: 0.0, pen_y: 0.0, ink_width: 0.0 }
+    assert beat.heads[0].dots.count == 1
+    assert close(beat.heads[0].dots.pen_x[0], flag.pen_x + flag.ink_width + 0.30)
+    assert close(beat.right, flag.pen_x + flag.ink_width + 0.30 + 0.40)
+}
+
+test "mixed sixteenths get stubs toward their neighbour" {
+    // 1/16 + 1/8 + 1/16 = 1/4, one unit.
+    let voice = prepared_bar(bar_of([single(16, 6, 0), single(8, 6, 0), single(16, 6, 0)]), COMMON).voices[0].clone()
+    let drawn = draw_beams(0, voice, [10.0, 20.0, 30.0])
+    let stems = lines_of(drawn.stems, .Stem)
+    let primary = beams_of(drawn.primary)[0]
+    let stubs = beams_of(drawn.secondary)
+    assert voice.beam_groups.len() == 1 && drawn.primary.len() == 1 && stubs.len() == 2 && stems.len() == 3
+    assert close(primary.left, stems[0].from.x - 0.06) && close(primary.right, stems[2].from.x + 0.06)
+    assert close(primary.heights[3] - primary.heights[0], 0.50) && close(primary.heights[2] - primary.heights[1], 0.50)
+    let slope = (primary.heights[1] - primary.heights[0]) / (primary.right - primary.left)
+    // The first points right from the left side of its stem, the last left from the right side.
+    assert close(stubs[0].left, stems[0].from.x - 0.06) && close(stubs[0].right, stubs[0].left + 1.0)
+    assert close((stubs[0].heights[1] - stubs[0].heights[0]) / (stubs[0].right - stubs[0].left), slope)
+    assert close(stubs[0].heights[0], primary.heights[0] + 0.75) && close(stubs[0].heights[3], primary.heights[0] + 1.25)
+    assert close(stubs[1].right, stems[2].from.x + 0.06) && close(stubs[1].left, stubs[1].right - 1.0)
+    if drawn.secondary[1] is .Beam { address, .. } { assert address == place(0, 2, 0) }
+    // A nearby neighbour caps the stub at half the distance.
+    let capped = beams_of(draw_beams(0, voice, [10.0, 10.8, 20.0]).secondary)[0]
+    assert close(capped.right - capped.left, 0.4)
+}
+
+test "a beam covers its group and leaves a lone eighth its flag" {
+    let eighth = single(8, 6, 0)
+    let six = prepared_bar(bar_of([eighth.clone() for _ in 0..6]), meter(6, 8)).voices[0].clone()
+    let drawn = draw_beams(0, six, [10.0, 12.0, 14.0, 20.0, 22.0, 24.0])
+    let stems = lines_of(drawn.stems, .Stem)
+    let beams = beams_of(drawn.primary)
+    assert beams.len() == 2 && drawn.secondary.is_empty() && stems.len() == 6
+    for i in 0..2u64 { assert close(beams[i].left, stems[3 * i].from.x - 0.06) && close(beams[i].right, stems[3 * i + 2].from.x + 0.06) }
+    let rested = prepared_bar(bar_of([eighth.clone(), eighth.clone(), rest_beat(8), eighth.clone()]), COMMON).voices[0].clone()
+    let broken = draw_beams(0, rested, [10.0, 14.0, 18.0, 22.0])
+    assert broken.primary.len() == 1 && broken.stems.len() == 3
+    assert rested.beats[2].stem.is_none() && rested.beats[2].rest.is_some()
+    assert rested.beats[3].flag.is_some() && rested.beats[0].flag.is_none()
+}

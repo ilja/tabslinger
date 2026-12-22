@@ -1,0 +1,69 @@
+/// The columns of a bar and their steps.
+namespace engrave
+
+fn spaced(move beats: Vec<core.Beat>, prefix: f64) -> BarSpacing {
+    let bar = bar_of(move beats)
+    space_bar(bar, COMMON, prefix, prepared_bar(bar, COMMON))
+}
+
+fn repeated(beat: core.Beat, count: u64) -> Vec<core.Beat> { [beat.clone() for _ in 0..count] }
+
+test "a step grows with the length of its beat" {
+    let cases: [(u64, f64); 3] = [(8, 4.0), (4, 5.6), (2, 7.2)]
+    for case in cases {
+        let spacing = spaced(repeated(single(case.0, 1, 5), case.0), 0.0)
+        assert spacing.columns.len() == case.0
+        assert spacing.columns.all({ column => close(column.step, case.1) })
+        assert close(spacing.natural(), 2.5 + case.0.to_f64() * case.1)
+    }
+}
+
+test "a ledger line reaches past its head" {
+    let spacing = spaced([single(8, (1 + i % 6).to_u8(), 5) for i in 0..8u64], 0.0)
+    for i in 0..8u64 {
+        let reach = if i % 6 == 0 || i % 6 == 5 { 0.99 } else { 0.59 }
+        assert close(spacing.columns[i].left, reach) && close(spacing.columns[i].right, reach)
+    }
+}
+
+test "the floor keeps room for masks and the least step" {
+    assert spaced(repeated(single(12, 1, 5), 3), 0.0).columns.view_of()[0..3].all({ column => close(column.step, 3.25) })
+    // A wide number raises the floor for the step after it.
+    let wide = bar_of(repeated(single(12, 1, 100), 2))
+    let prepared = prepare_bar(wide, COMMON, core.Tuning { open_midi: [27; 6] }, core.E_MINOR)
+    assert close(space_bar(wide, COMMON, 0.0, prepared).columns[0].step, 3.5 + 0.6)
+}
+
+test "a meter prefix widens the bar without changing its steps" {
+    let spacing = spaced(repeated(single(4, 1, 5), 4), 2.75)
+    assert close(spacing.lead(), 2.5) && close(spacing.fixed(), 5.25) && close(spacing.step_sum(), 4.0 * 5.6)
+}
+
+test "silent fill closes a short bar and nothing is lost from a long one" {
+    let short = spaced(repeated(single(4, 1, 5), 3), 0.0)
+    assert short.columns.len() == 4
+    assert short.columns[3].beats[0].is_none() && short.columns[3].duration == core.Fraction.new(1, 4) && short.columns[3].mask == 0.0
+    let empty = spaced([], 0.0)
+    assert empty.columns.len() == 1 && empty.columns[0].duration == core.Fraction.new(1, 1)
+    let rested = spaced([rest_beat(4), single(4, 1, 5), single(2, 1, 5)], 0.0)
+    assert rested.columns.len() == 3 && rested.columns[0].beats[0] == .Some(0) && rested.columns[0].mask == 0.0
+    let long = spaced(repeated(single(4, 1, 5), 5), 0.0)
+    let total = core.ZERO
+    for i in 0..5u64 {
+        assert long.columns[i].beats[0] == .Some(i.to_u32())
+        total = total.add(long.columns[i].duration)
+    }
+    assert long.columns.len() == 5 && total == core.Fraction.new(5, 4)
+}
+
+test "notation widens the lead and the step before the next ink" {
+    let bar = bar_of(repeated(single(4, 1, 5), 2))
+    let prepared = prepared_bar(bar, COMMON)
+    prepared.voices[0].beats[0].left = 4.0
+    prepared.voices[0].beats[0].right = 3.0
+    prepared.voices[0].beats[1].left = 3.0
+    prepared.voices[0].beats[1].right = 0.0
+    let spacing = space_bar(bar, COMMON, 0.0, prepared)
+    assert close(spacing.lead(), 4.4)
+    assert close(spacing.columns[0].step, 6.4) && close(spacing.columns[1].step, 5.6)
+}

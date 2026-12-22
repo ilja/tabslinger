@@ -1,0 +1,47 @@
+/// Ties within a system and over its end, and the curves they are made of.
+namespace engrave
+
+fn tied(denominator: u64, string: u8, fret: u8) -> core.Beat requires denominator > 0 {
+    beat_with(denominator, [core.Note { tied: true, ..note_at(string, fret) }])
+}
+
+test "a tie runs over a high head and under a low one" {
+    // String 3 fret 9 is written E5, string 6 fret 12 E4: their middle, and the side of the tie.
+    let cases: [(u8, u8, f64, f64); 2] = [(3, 9, 5.75 + 0.5, -1.0), (6, 12, 9.75, 1.0)]
+    for case in cases {
+        let items = one_bar([single(4, case.0, case.1), tied(4, case.0, case.1), rest_beat(2)]).systems[0].items.clone()
+        let outline = polygons_of(items)[0].clone()
+        assert polygons_of(items).len() == 1 && outline.len() == 26
+        assert close(outline[0].y, case.2 + 0.6 * case.3) && close(outline[12].y, outline[0].y)
+        let height = (outline[6].y - outline[0].y) * case.3
+        assert height >= 0.5 && height <= 1.2
+        let tie = first_item(items, { item => item is .Polygon { .. } })
+        if items[tie] is .Polygon { address, .. } { assert address == place(0, 1, case.0) }
+        assert first_item(items, { item => is_line(item, .Stem) }) < tie && tie < first_item(items, { item => item is .Rect { .. } })
+    }
+}
+
+test "a tie needs the same fret right before it" {
+    let cases: Vec<Vec<core.Beat>> = [[single(4, 3, 9), single(4, 3, 9)], [single(4, 3, 9), tied(4, 3, 10)], [tied(4, 3, 9)]]
+    for beats in cases { assert polygons_of(one_bar(beats.clone()).systems[0].items).is_empty() }
+}
+
+test "a tie over a system break is a stub on each system" {
+    let song = song_of([bar_of([single(4, 3, 9)]), bar_of([tied(4, 3, 9)])])
+    let layout = laid_out_on(song, LayoutOptions { page_width: 20.0 })
+    assert layout.systems.len() == 2
+    let source = polygons_of(layout.systems[0].items)
+    let target = polygons_of(layout.systems[1].items)
+    assert source.len() == 1 && target.len() == 1
+    // The later stub runs three spaces, the earlier one ends with its system at the latest.
+    assert close(target[0][12].x - target[0][0].x, 3.0)
+    assert source[0][12].x <= 4.0 + layout.systems[0].width + 1e-9
+    for system in layout.systems { for item in system.items { if item is .Polygon { address, .. } { assert address == place(1, 0, 3) } } }
+}
+
+test "a positive bulge lifts a curve that runs right" {
+    let outline = tapered(Point { x: 0.0, y: 10.0 }, Point { x: 4.0, y: 10.0 }, 1.0, 0.1, 0.2)
+    let top = std.f64.INFINITY
+    for point in outline { top = std.f64.min(top, point.y) }
+    assert outline.len() == 26 && close(top, 10.0 - 1.1)
+}

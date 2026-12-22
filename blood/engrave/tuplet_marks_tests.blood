@@ -1,0 +1,52 @@
+/// The numbers and brackets of tuplets.
+namespace engrave
+
+fn tupled(string: u8, denominator: u64, levels: [core.Tuplet]) -> core.Beat requires denominator > 0 {
+    let beat = single(denominator, string, 5)
+    beat.duration.tuplets = core.Tuplets.new(levels) ?? core.Tuplets {}
+    beat
+}
+
+const TRIPLETS: [core.Tuplet; 2] = [core.TRIPLET, core.TRIPLET]
+
+/// The tuplet digits, with a colon as itself.
+fn written_digits(layout: ScoreLayout) -> str {
+    let text = ""
+    for glyph in glyphs_between(layout.systems[0].items, 0xE880, 0xE88A) {
+        if glyph.codepoint == 0xE88A { text.push(":") } else { std.text.push_u64(mut text, (glyph.codepoint - 0xE880).to_u64()) }
+    }
+    text
+}
+
+fn bracket_lines(layout: ScoreLayout) -> u64 { solid_strokes(layout.systems[0].items, .Some(TUPLET_LINE)) }
+
+test "a beamed triplet has a number under its down beam and no bracket" {
+    let layout = one_bar([tupled(1, 8, [core.TRIPLET]) for _ in 0..3])
+    assert written_digits(layout) == "3" && bracket_lines(layout) == 0
+    assert boxes_of(layout, .TupletBelow)[0].at.y > layout.systems[0].frame.staff_bottom()
+}
+
+test "a triplet without one beam gets a bracket on its stem side" {
+    let layout = one_bar([tupled(6, 4, [core.TRIPLET]), tupled(6, 8, [core.TRIPLET])])
+    // Two arms and two hooks.
+    assert written_digits(layout) == "3" && bracket_lines(layout) == 4
+    assert boxes_of(layout, .TupletAbove)[0].bottom() < layout.systems[0].frame.staff_top
+}
+
+test "two triplets in one quarter have a beam each" {
+    let layout = one_bar([tupled(1, 16, [core.TRIPLET]) for _ in 0..6])
+    // Two primary and two secondary beams.
+    assert written_digits(layout) == "33" && beams_of(layout.systems[0].items).len() == 4
+}
+
+test "an unusual ratio prints both numbers" {
+    assert written_digits(one_bar([tupled(1, 16, [core.Tuplet { n: 5, m: 4 }]) for _ in 0..5])) == "5"
+    assert written_digits(one_bar([tupled(1, 16, [core.Tuplet { n: 5, m: 3 }]) for _ in 0..5])) == "5:3"
+}
+
+test "an outer group stands beyond its inner group" {
+    let inner = tupled(1, 16, TRIPLETS)
+    let outer = tupled(1, 8, [core.TRIPLET])
+    let signs = boxes_of(one_bar([outer.clone(), inner.clone(), inner.clone(), inner.clone(), outer.clone()]), .TupletBelow)
+    assert signs.len() == 2 && signs[0].width < signs[1].width && signs[1].at.y >= signs[0].bottom()
+}

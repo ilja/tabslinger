@@ -1,0 +1,62 @@
+/// Key signatures and meters at the start of a system and at a change.
+namespace engrave
+
+fn major(fifths: i8) -> core.Key { core.Key.new(fifths, .Major) ?? core.C_MAJOR }
+
+/// "position code" of each sign of a key change.
+fn sign_codes(before: i8, after: i8) -> Vec<(f64, u32)> { [(sign.step, sign.codepoint) for sign in key_signs(major(before), major(after))] }
+
+test "a key change cancels the letters the new key leaves natural" {
+    let natural = ACCIDENTAL_NATURAL.codepoint
+    let sharp = ACCIDENTAL_SHARP.codepoint
+    assert sign_codes(2, 0) == [(0.0, natural), (3.0, natural)]
+    assert sign_codes(2, 1) == [(3.0, natural), (0.0, sharp)]
+    assert sign_codes(1, -1) == [(0.0, natural), (4.0, ACCIDENTAL_FLAT.codepoint)]
+    assert sign_codes(1, 2) == [(0.0, sharp), (3.0, sharp)]
+}
+
+test "a system reserves room for its signature, a bar inside only for a change" {
+    let cases: [(i8, f64); 4] = [(0, 6.75), (1, 8.0), (7, 15.5), (-7, 15.5)]
+    for case in cases {
+        assert close(key_room(major(case.0), major(case.0)).opening, case.1)
+        let song = song_of([bar_of([single(8, 1, 5) for _ in 0..8])])
+        song.bars[0].key = major(case.0)
+        let items = laid_out(song).systems[0].items.clone()
+        assert lines_of(items, .Barline)[0].from.x == 4.0
+        assert close(glyphs_between(items, 0xE080, 0xE089)[0].at.x, 4.0 + case.1 - 1.25)
+    }
+    assert key_room(major(1), major(1)).inline == 0.0
+    assert close(key_room(major(1), major(-1)).inline, 3.0)
+    assert close(key_room(major(1), major(0)).opening, 8.0)
+}
+
+test "a meter is printed only when it changes" {
+    let bars = masters(5)
+    bars[2].meter = meter(3, 4)
+    bars[3].meter = meter(3, 4)
+    bars[4].meter = meter(2, 4)
+    assert [bar_prefix(bars, i) for i in 0..5u64] == [2.75, 0.0, 2.75, 0.0, 2.75]
+    assert close(meter_prefix(meter(12, 8)), 3.99) && close(meter_prefix(meter(7, 8)), 2.634)
+}
+
+test "each row of a meter is centred in the wider one" {
+    let items: Vec<DrawItem> = []
+    push_meter(10.0, meter(12, 8), mut items)
+    let digits = glyphs_of(items)
+    let expected: [(f64, f64, u32); 3] = [(10.0, 6.75, 0xE081), (11.336, 6.75, 0xE082), (10.688, 8.75, 0xE088)]
+    assert digits.len() == 3
+    for i in 0..3u64 {
+        assert close(digits[i].at.x, expected[i].0) && close(digits[i].at.y, expected[i].1) && digits[i].codepoint == expected[i].2
+    }
+}
+
+test "sharps and flats follow the order of fifths" {
+    let sharps: Vec<DrawItem> = []
+    push_key_signs(4.0 + KEY_START, key_signs(major(3), major(3)), mut sharps)
+    assert [glyph.at for glyph in glyphs_of(sharps)] == [Point { x: 8.75, y: 5.75 }, Point { x: 10.0, y: 7.25 }, Point { x: 11.25, y: 5.25 }]
+    let flats: Vec<DrawItem> = []
+    push_key_signs(4.0 + KEY_START, key_signs(major(-2), major(-2)), mut flats)
+    assert [glyph.at for glyph in glyphs_of(flats)] == [Point { x: 8.75, y: 7.75 }, Point { x: 10.0, y: 6.25 }]
+    assert glyphs_of(flats)[0].codepoint == ACCIDENTAL_FLAT.codepoint
+    assert key_signs(major(0), major(0)).is_empty()
+}

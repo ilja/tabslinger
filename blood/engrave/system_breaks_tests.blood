@@ -1,0 +1,96 @@
+/// Bars on systems, and systems on the page.
+namespace engrave
+
+const RESERVE: f64 = 8.0
+
+/// `count` bars in one key that reserves `RESERVE`.
+fn same_keys(count: u64) -> Vec<KeyRoom> { [KeyRoom { opening: RESERVE, inline: 0.0 } for _ in 0..count] }
+
+fn spacing_of(steps: [f64]) -> BarSpacing {
+    BarSpacing { columns: [Column { duration: core.ZERO, mask: 0.0, step } for step in steps] }
+}
+
+fn range(start: u64, end: u64) -> BarRange { BarRange { start, end } }
+
+test "a sum that just fits stays on one system" {
+    let naturals: [f64; 3] = [7.5, 10.5, 6.5]
+    // With the reserve they total 32.5.
+    assert split_systems(naturals, same_keys(3), 30.0) == [range(0, 2), range(2, 3)]
+    assert split_systems(naturals, same_keys(3), 32.5) == [range(0, 3)]
+    assert split_systems(naturals, same_keys(3), 32.5 - 5e-10) == [range(0, 3)]
+}
+
+test "the bars of a system share one stretch" {
+    let bars = [spacing_of([1.0, 1.0]), spacing_of([1.0, 1.0, 1.0, 1.0]), spacing_of([1.0, 1.0])]
+    let fit = justify(range(0, 2), bars, same_keys(3), 20.0)
+    // (20 - 8 - 2*2.5) / (2 + 4) = 7 / 6.
+    assert fit.width == 20.0 && !fit.overfull && (fit.factor - 7.0 / 6.0).abs() < 1e-12
+    // The last system stays as wide as it is.
+    assert justify(range(1, 3), bars, same_keys(3), 40.0) == SystemFit { width: RESERVE + 6.5 + 4.5, overfull: false, factor: 1.0 }
+}
+
+test "a bar wider than the page stands alone and keeps its width" {
+    let bars = [spacing_of([1.0]), spacing_of([40.0]), spacing_of([1.0])]
+    let naturals = [bar.natural() for bar in bars]
+    assert naturals == [3.5, 42.5, 3.5]
+    assert split_systems(naturals, same_keys(3), 20.0) == [range(0, 1), range(1, 2), range(2, 3)]
+    assert justify(range(1, 2), bars, same_keys(3), 20.0) == SystemFit { width: RESERVE + 42.5, overfull: true, factor: 1.0 }
+}
+
+test "a meter does not stretch, and a key change counts only inside a system" {
+    let quarters: [f64; 4] = [5.6, 5.6, 5.6, 5.6]
+    let bars = [spacing_of(quarters) for _ in 0..3]
+    bars[0].prefix = 2.75
+    let fit = justify(range(0, 2), bars, same_keys(3), 100.0)
+    assert (fit.factor - (100.0 - RESERVE - 2.75 - 2.0 * 2.5) / (8.0 * 5.6)).abs() < 1e-12
+    let rooms = same_keys(3)
+    rooms[1].inline = 3.0
+    assert split_systems([10.0, 10.0, 10.0], rooms, 30.0) == [range(0, 1), range(1, 3)]
+}
+
+fn eight_eighths() -> core.Bar { bar_of([single(8, 1, 5) for _ in 0..8]) }
+
+test "a page without music has only its header and margin" {
+    let song = song_of([])
+    assert laid_out(song).systems.is_empty() && laid_out(song).height == 14.0
+    song.tracks.clear()
+    assert laid_out_on(song, LayoutOptions { header_height: 8.0, bottom_margin: 2.0 }).height == 10.0
+}
+
+test "systems stack with their gaps" {
+    let song = song_of([eight_eighths() for _ in 0..4])
+    let layout = laid_out(song)
+    assert [system.bars for system in layout.systems] == [range(0, 3), range(3, 4)]
+    assert layout.systems[0].y == 10.0 && layout.systems[0].height == 26.75 && layout.systems[0].width == 134.5
+    // The last bar keeps its natural width: the reserve and one bar.
+    assert layout.systems[1].y == 36.75 && layout.systems[1].height == 25.75 && layout.systems[1].width == 8.0 + 34.5
+    assert layout.height == 66.5 && !layout.systems[0].overfull
+    let loose = laid_out_on(song, LayoutOptions { header_height: 7.0, system_gap: 3.0, bottom_margin: 2.0 })
+    assert loose.systems[0].y == 7.0 && loose.systems[0].height == 28.75 && loose.systems[1].y == 35.75 && loose.height == 63.5
+}
+
+test "an oversize bar gets its own overfull system" {
+    let layout = laid_out_on(song_of([eight_eighths(), eight_eighths()]), LayoutOptions { page_width: 20.0 })
+    assert [system.bars for system in layout.systems] == [range(0, 1), range(1, 2)]
+    assert layout.systems[0].overfull && layout.systems[1].overfull
+    assert layout.systems[0].width == 8.0 + 2.75 + 2.5 + 32.0 && layout.systems[1].width == 8.0 + 2.5 + 32.0
+}
+
+test "three hundred bars fill systems without gaps" {
+    let layout = laid_out(song_of([eight_eighths() for _ in 0..300]))
+    let count = layout.systems.len()
+    assert layout.systems[0].bars.start == 0 && layout.systems[count - 1].bars.end == 300
+    for i in 1..count {
+        assert layout.systems[i - 1].bars.end == layout.systems[i].bars.start
+        assert layout.systems[i].y == layout.systems[i - 1].y + layout.systems[i - 1].height
+    }
+    assert layout.height == layout.systems[count - 1].y + 25.75 + 4.0
+}
+
+test "only finite options that leave room for music are valid" {
+    assert (LayoutOptions {}).is_valid()
+    for bad in [
+        LayoutOptions { margin: -1.0 }, LayoutOptions { page_width: 8.0 }, LayoutOptions { system_gap: std.f64.NAN },
+        LayoutOptions { header_height: std.f64.INFINITY }, LayoutOptions { bottom_margin: -0.5 },
+    ] { assert !bad.is_valid() }
+}
