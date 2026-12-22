@@ -148,7 +148,7 @@ fn read_variant(value: JsonValue, family: Option<view str>, is_user: bool, mut t
 }
 
 /// One of the two appearances; `both` says that the file has the other one too.
-fn read_appearance(value: JsonValue, base: str, family: str, appearance: ThemeAppearance, both: bool, is_user: bool) -> NamedTheme fails { ThemeError } {
+priv fn read_appearance(value: JsonValue, base: str, family: str, appearance: ThemeAppearance, both: bool, is_user: bool) -> NamedTheme fails { ThemeError } {
     let dark = appearance == .Dark
     let name = if both { "${without_suffix(base)}${if dark { " Dark" } else { " Light" }}" } else { base.clone() }
     let colors = try {

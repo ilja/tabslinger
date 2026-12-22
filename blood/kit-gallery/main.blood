@@ -26,6 +26,11 @@ fn picture(which: Scene, theme: view kit.NamedTheme, scale: ui.BackingScale, fon
     let app = App.new(which, theme)
     let scene = ui.Scene.open<Msg>(4096, WIDTH, HEIGHT)
     defer scene.close()
+    frame(app, mut scene, mut window)
+    for _ in 0..which.tabs() {
+        scene.input_with(mut app, .Key { key: .Tab }, draw) { mut _a, move _msg, move cmds => move cmds }
+        frame(app, mut scene, mut window)
+    }
     for _ in 0..WARM_UP { frame(app, mut scene, mut window) }
     let before = std.perf.heap_allocs()
     for _ in 0..COUNTED { frame(app, mut scene, mut window) }

@@ -143,8 +143,7 @@ fn still_label<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, h: 
     let look = v.lookup_style(style)
     v.row(key, ui.Box { style, w, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
         v.describe(ui.DISABLED, "")
-        let words = v.style(ui.Style { font: look.font, color: look.color })
-        v.text_box("label", label, .Hug, .Fixed { pt: h }, words)
+        v.text_box("label", label, .Hug, .Fixed { pt: h }, v.style(ui.Style { font: look.font, color: look.color }))
     }
 }
 

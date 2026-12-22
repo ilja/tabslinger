@@ -24,6 +24,7 @@ pub struct PopupState {
 /// Nothing is open.
 pub fn PopupState.new() -> PopupState { PopupState {} }
 
+@derive(Copy)
 pub enum PopupMsg {
     /// The control `owner` at `anchor` was pressed.
     Toggle { owner: ui.Id, anchor: ui.Rect }
@@ -83,6 +84,12 @@ pub fn PopupState.update(mut s: PopupState, entries: [ui.kit.MenuEntry], selecte
     }
     s.reveal(entries, view)
     .None
+}
+
+/// Gives the keys back to the control of a list that closed: `ui` takes them from what the list
+/// covers. Call it after `update`.
+pub fn PopupState.return_focus<Msg>(s: PopupState, mut cmds: ui.Cmds<Msg>) {
+    if !s.menu.open && !s.owner.is_none() { cmds.focus(s.owner) }
 }
 
 @derive(Copy)
@@ -151,19 +158,17 @@ pub fn popup_list<Msg: std.Clone>(
     }
 }
 
-fn popup_row<Msg: std.Clone>(mut v: ui.View<Msg>, i: u64, entry: ui.kit.MenuEntry, selected: bool, lit: bool, k: Kit, move msg: Msg) {
+priv fn popup_row<Msg: std.Clone>(mut v: ui.View<Msg>, i: u64, entry: ui.kit.MenuEntry, selected: bool, lit: bool, k: Kit, move msg: Msg) {
     let c = k.c
     match entry {
         .Separator => {
-            let room = v.style(ui.Style { pad: ui.Insets.xy(0.0, SPACE_4) })
-            v.col_ix(i, ui.Box { h: .Fixed { pt: POPUP_RULE }, style: room }) { mut v =>
+            v.col_ix(i, ui.Box { h: .Fixed { pt: POPUP_RULE }, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, SPACE_4) }) }) { mut v =>
                 let line = v.style(ui.Style { bg: .Some(k.over(c.border_base, c.layer_01)) })
                 v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
             }
         }
         .SectionHeader { label } => {
-            let room = v.style(ui.Style { pad: ui.Insets.xy(POPUP_SIDE, 0.0) })
-            v.row_ix(i, ui.Box { h: .Fixed { pt: POPUP_ROW }, align: .Center, style: room }) { mut v =>
+            v.row_ix(i, ui.Box { h: .Fixed { pt: POPUP_ROW }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(POPUP_SIDE, 0.0) }) }) { mut v =>
                 text_line(mut v, "heading", label, TYPE_SMALL_MEDIUM, c.text_faint, .Fill)
             }
         }

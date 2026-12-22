@@ -68,8 +68,7 @@ pub fn switch<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, checked
                 gradient: .Some(ui.Gradient { from: k.dim(c.depth_top, strength), to: k.dim(knob, strength), vertical: true })
                 transition: .Curve(ui.motion.SNAP.enter)
             }
-            let knob_style = v.style(k.raised(shape, SHADOW_KNOB, strength))
-            v.rect("knob", ui.Box { w: .Fixed { pt: SWITCH_KNOB_W }, h: .Fixed { pt: SWITCH_KNOB_H }, style: knob_style })
+            v.rect("knob", ui.Box { w: .Fixed { pt: SWITCH_KNOB_W }, h: .Fixed { pt: SWITCH_KNOB_H }, style: v.style(k.raised(shape, SHADOW_KNOB, strength)) })
         }
     }
 }

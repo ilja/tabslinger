@@ -48,7 +48,7 @@ pub fn select<Msg: std.Clone>(
             v.on_input { move e =>
                 let opens = match e.kind {
                     .Down { button, .. } => button is .Left
-                    .Key { key, .. } => key is .Enter | .Space | .Down | .Up
+                    .Key { key: pressed, .. } => pressed is .Enter | .Space | .Down | .Up
                     _ => false
                 }
                 if opens { .Send(send(.Toggle { owner, anchor: e.rect })) } else { .Pass }

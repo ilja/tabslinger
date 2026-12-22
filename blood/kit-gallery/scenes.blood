@@ -2,9 +2,9 @@
 namespace kit_gallery
 
 @derive(Copy, Eq)
-enum Scene { Controls, Floating, Settings, SongSettings, Unsaved }
+enum Scene { Controls, Floating, Settings, SongSettings, Unsaved, Typing, Focus }
 
-const SCENES: [Scene; 5] = [.Controls, .Floating, .Settings, .SongSettings, .Unsaved]
+const SCENES: [Scene; 7] = [.Controls, .Floating, .Settings, .SongSettings, .Unsaved, .Typing, .Focus]
 
 fn Scene.name(s: Scene) -> str {
     match s {
@@ -13,6 +13,17 @@ fn Scene.name(s: Scene) -> str {
         .Settings => "settings"
         .SongSettings => "song-settings"
         .Unsaved => "unsaved"
+        .Typing => "typing"
+        .Focus => "focus"
+    }
+}
+
+/// How often Tab is pressed before the picture: to the title, and to the segments.
+fn Scene.tabs(s: Scene) -> u64 {
+    match s {
+        .Typing => 3
+        .Focus => 7
+        .Controls | .Floating | .Settings | .SongSettings | .Unsaved => 0
     }
 }
 
@@ -70,7 +81,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
             .Controls => controls(app, mut v)
             .Floating => floating(app, mut v)
             .Settings => settings(app, mut v)
-            .SongSettings => song_settings(app, mut v)
+            .SongSettings | .Typing | .Focus => song_settings(app, mut v)
             .Unsaved => unsaved(app, mut v)
         }
     }
@@ -176,8 +187,7 @@ fn frame_parts(app: App, mut v: ui.View<Msg>) {
     let spec = kit.BarButtonSpec { h: 29.0, fill: chrome.control_fill, border: chrome.control_border, radius: 5.0 }
     for i in 0..2u64 {
         kit.bar_button(mut v, "tie-$i", "Tie", kit.BarButtonSpec { disabled: i == 1, ..spec }, k, .Nothing) { mut v =>
-            let pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-            v.row("inside", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center, style: pad }) { mut v =>
+            v.row("inside", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
                 kit.frame_text(mut v, "name", "Tie", 13.0, 500, k.c.text_base)
                 kit.key_cap(mut v, "cap", "T", caps)
             }
