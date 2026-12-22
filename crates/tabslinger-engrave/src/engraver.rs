@@ -7,6 +7,7 @@ use tabslinger_core::{Bar, MasterBar, Song, Track, Tuning};
 
 use crate::bar_header::header_room;
 use crate::beat_spacing::{BarSpacing, space_bar};
+use crate::course::course_room;
 use crate::marks::{SectionMark, section_marks};
 use crate::notation::{PreparedBar, prepare_bar};
 use crate::prefix;
@@ -126,6 +127,7 @@ impl Engraver {
                 spacing.repeat_end = repeats::END_ROOM;
             }
             spacing.widen_to(header_room(index, bar, &song.bars, section.as_ref()));
+            spacing.widen_to(course_room(&song.bars, index));
             let key = BarKey {
                 bar: bar.clone(),
                 master: master.clone(),

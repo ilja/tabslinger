@@ -91,8 +91,13 @@ pub(crate) fn stack(obstacles: Obstacles, mut marks: Vec<Mark>) -> Stacked {
         skyline.boxes(mark.class.zone()).push(mark.bounds);
     }
     marks.sort_by(|a, b| a.class.cmp(&b.class).then(a.left.total_cmp(&b.left)));
+    let (course, marks) = marks
+        .into_iter()
+        .partition(|mark: &Mark| mark.class == MarkClass::Course);
     let mut placed = place_all(&mut skyline, marks);
     let header_rise = place_header(&mut skyline, &header);
+    // The signs of the song's course stand over the bar number lines.
+    placed.extend(place_all(&mut skyline, course));
     let header = header.into_iter().map(|(bar, bounds)| Placed {
         mark: MarkBox {
             class: MarkClass::BarLine,

@@ -25,6 +25,8 @@ pub enum MarkClass {
     Ending,
     /// Bar numbers, pills, section and tempo marks.
     BarLine,
+    /// Segno, Coda, swing and the jump words, over the bar number line.
+    Course,
     // Under the staff, nearest first.
     TupletBelow,
     Dynamic,
@@ -58,6 +60,7 @@ impl MarkClass {
             | MarkClass::Text
             | MarkClass::ChordName
             | MarkClass::BarLine
+            | MarkClass::Course
             | MarkClass::Rasgueado
             | MarkClass::PlayCount
             | MarkClass::Ending

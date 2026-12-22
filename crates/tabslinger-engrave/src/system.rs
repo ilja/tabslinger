@@ -8,6 +8,7 @@ use crate::bar_header::bar_header;
 use crate::beam_draw;
 use crate::beams::beat_address;
 use crate::beat_spacing::BarSpacing;
+use crate::course;
 use crate::draw_item::{Bounds, DrawItem};
 use crate::frame::SystemFrame;
 use crate::fret_text::emit_notes;
@@ -181,6 +182,7 @@ pub(crate) fn emit_system<'a>(
 
     marks.extend(std::mem::take(&mut layers.marks));
     marks.extend(repeats::endings(input.masters, &place.spans));
+    marks.extend(course::marks(input.masters, &place.spans));
     let stacked = stacking::stack(layers.obstacles(), marks);
     let frame = stacked.frame;
     layers.settle(&frame, stacked.header_rise);

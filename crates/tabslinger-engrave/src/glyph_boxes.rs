@@ -2,7 +2,9 @@
 //! `bravura`: `[left, top, right, bottom]` from the pen position, in staff spaces at the
 //! normal size, y down.
 
-pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 84] = [
+pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 88] = [
+    ('\u{E047}', [0.016, -3.036, 2.2, 0.108]),    // segno
+    ('\u{E048}', [-0.016, -3.592, 3.82, 0.632]),  // coda
     ('\u{E052}', [0.0, -4.392, 2.684, 3.512]),    // gClef8vb
     ('\u{E06D}', [-0.012, -3.056, 1.632, 2.992]), // 6stringTabClef
     ('\u{E080}', [0.08, -1.004, 1.8, 1.0]),       // timeSig0
@@ -87,4 +89,6 @@ pub(crate) const GLYPH_BOXES: [(char, [f64; 4]); 84] = [
     ('\u{EAB2}', [-0.056, -0.476, 0.668, 0.0]),   // guitarVibratoStroke
     ('\u{EAB3}', [-0.096, -0.896, 0.908, 0.0]),   // guitarWideVibratoStroke
     ('\u{ECA5}', [0.0, -2.752, 1.328, 0.564]),    // metNoteQuarterUp
+    ('\u{ECA7}', [0.0, -2.784, 2.132, 0.564]),    // metNote8thUp
+    ('\u{ECA9}', [0.0, -2.8, 2.084, 0.564]),      // metNote16thUp
 ];

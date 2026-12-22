@@ -6,6 +6,7 @@ mod beam_draw;
 mod beams;
 mod beat_spacing;
 mod bravura;
+mod course;
 mod cursor;
 mod curves;
 mod draw_item;

@@ -3,11 +3,11 @@
 use proptest::option::of;
 use proptest::prelude::*;
 use tabslinger_core::{
-    Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, Endings, Fret,
-    FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, LeftFinger, MarkText,
-    Note, NoteMarks, PlayCount, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber,
-    Strum, Touch, TrackSound, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve,
-    new_document_song,
+    Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, EndSign,
+    Endings, Fret, FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic,
+    LeftFinger, MarkText, Note, NoteMarks, PlayCount, Rasgueado, RightFinger, SlideIn, SlideOut,
+    Song, StartSign, StringNumber, Strum, Swing, Touch, TrackSound, Tremolo, Trill, Tuplet,
+    Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
 };
 use tabslinger_engrave::{
     Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, SystemLayout, TextRole,
@@ -192,6 +192,15 @@ fn repeats() -> impl Strategy<Value = (bool, Option<u8>, Vec<u8>)> {
     )
 }
 
+/// Segno or Coda, a jump word and the swing of one bar.
+fn course() -> impl Strategy<Value = (Option<StartSign>, Option<EndSign>, Swing)> {
+    (
+        rare(vec![StartSign::Segno, StartSign::Coda]),
+        rare(vec![EndSign::ToCoda, EndSign::Fine, EndSign::DsAlCoda]),
+        proptest::sample::select(Swing::ALL.to_vec()),
+    )
+}
+
 fn song() -> impl Strategy<Value = Song> {
     // Mostly one voice, sometimes up to four that share the bar.
     let voices = prop_oneof![
@@ -204,19 +213,21 @@ fn song() -> impl Strategy<Value = Song> {
         pick(vec!["Verse", "A rather long section name"]),
         90u16..93,
         repeats(),
+        course(),
     );
     proptest::collection::vec(bar, 1..8).prop_map(|bars| {
         let mut song = new_document_song();
         let master = song.bars[0].clone();
         song.bars = bars
             .iter()
-            .map(|(_, section, tempo, (start, plays, ending))| {
+            .map(|(_, section, tempo, (start, plays, ending), course)| {
                 let mut master = master.clone();
                 master.section = section.map(String::from);
                 master.tempo_bpm = *tempo;
                 master.repeat_start = *start;
                 master.repeat_end = plays.and_then(PlayCount::new);
                 master.ending = Endings::new(ending.iter().copied()).expect("ending numbers");
+                (master.start_sign, master.end_sign, master.swing) = *course;
                 master
             })
             .collect();
