@@ -1,0 +1,50 @@
+/// The colours for light and dark, and which of the two shows.
+namespace kit
+
+@derive(Copy)
+struct ShownTheme { kit: Kit, chrome: ChromeColors, paper: Palette }
+
+fn ShownTheme.of(theme: NamedTheme) -> ShownTheme {
+    ShownTheme { kit: Kit.new(theme.palette(), theme.is_dark()), chrome: theme.chrome(), paper: theme.paper() }
+}
+
+/// Light and dark themes for the current settings, and the system's appearance last seen.
+@derive(Copy)
+pub struct AppAppearance {
+    priv choice: ThemeChoice
+    priv light: ShownTheme
+    priv dark: ShownTheme
+    /// What the system shows. `native.system_is_dark` tells it, and an event when it changes.
+    pub system_dark: bool = false
+}
+
+pub fn AppAppearance.new(choice: ThemeChoice, light_theme: str, dark_theme: str, themes: ThemeRegistry) -> AppAppearance {
+    AppAppearance {
+        choice
+        light: ShownTheme.of(themes.resolve(false, light_theme, dark_theme))
+        dark: ShownTheme.of(themes.resolve(true, light_theme, dark_theme))
+    }
+}
+
+/// Whether the dark theme shows for a theme choice and the system's appearance.
+pub fn resolve_dark_mode(choice: ThemeChoice, system_dark: bool) -> bool {
+    match choice {
+        .Light => false
+        .Dark => true
+        .System => system_dark
+    }
+}
+
+/// True when the dark theme shows.
+pub fn AppAppearance.is_dark(a: AppAppearance) -> bool { resolve_dark_mode(a.choice, a.system_dark) }
+
+/// What the controls draw with.
+pub fn AppAppearance.kit(a: AppAppearance) -> view Kit { if a.is_dark() { a.dark.kit } else { a.light.kit } }
+
+pub fn AppAppearance.chrome(a: AppAppearance) -> view ChromeColors { if a.is_dark() { a.dark.chrome } else { a.light.chrome } }
+
+/// The colours of the score page.
+pub fn AppAppearance.paper(a: AppAppearance) -> view Palette { if a.is_dark() { a.dark.paper } else { a.light.paper } }
+
+/// The window's own colour scheme (title bar, traffic lights) for what shows.
+pub fn AppAppearance.window_theme(a: AppAppearance) -> ui.tokens.Theme { if a.is_dark() { .Dark } else { .Light } }

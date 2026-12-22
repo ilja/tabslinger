@@ -1,0 +1,20 @@
+/// What TabSlinger's window is made of, over Blood's `ui`: the themes and their colours, the type
+/// scale, the controls, and the native menus and file events of the Mac.
+Package {
+    name: "kit"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["ts_kit_*"]
+        common: Link { include_dirs: ["native"] }
+        macos: Link {
+            c_sources: ["native/kit_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit"]
+        }
+        linux: Link { c_sources: ["native/kit_stub.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["native/kit_stub.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+    }
+}

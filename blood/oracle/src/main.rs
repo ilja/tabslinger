@@ -6,10 +6,12 @@
 //! One module writes the goldens of one Blood package part.
 
 mod files;
+mod kit;
 mod model;
 mod writer;
 
 fn main() -> std::io::Result<()> {
     files::write()?;
-    model::write()
+    model::write()?;
+    kit::write()
 }

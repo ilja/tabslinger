@@ -1,0 +1,27 @@
+/// Where things that float go: menus, popovers and tooltips beside the control they belong to.
+namespace kit
+
+/// Room between a floating thing and the edge of the window.
+const FLOAT_MARGIN: f32 = 8.0
+const POINT: f32 = 64.0
+
+fn pt64(points: f32) -> i64 { std.f32.round(points * POINT).to_i64() }
+
+fn pt_rect(r: ui.Rect) -> ui.PtRect { ui.PtRect.new(pt64(r.x), pt64(r.y), pt64(r.w), pt64(r.h)) }
+
+/// Where a box of `size` goes: beside `anchor` on the side of `placement`, on the other side when
+/// there is no room, moved along the anchor to stay in the window, and no higher than the room.
+pub fn placed(anchor: ui.Rect, size: ui.Size, window: ui.Size, placement: ui.Placement, gap: f32) -> ui.Rect {
+    // A control pressed through a screen reader does not say where it is.
+    let known = anchor.w > 0.0 && anchor.h > 0.0
+    let at = if known { anchor } else { ui.Rect.new((window.w - size.w) * 0.5, window.h * 0.25, size.w, 0.0) }
+    let spec = ui.AnchorSpec {
+        anchor: pt_rect(at), offset_main: pt64(gap), offset_cross: 0, margin: pt64(FLOAT_MARGIN), placement, flip: true, shift: true
+    }
+    let view = ui.PtRect.new(0, 0, pt64(window.w), pt64(window.h))
+    let first = ui.resolve_anchor(spec, pt64(size.w), pt64(size.h), view)
+    let w = std.num.min<i64>(pt64(size.w), first.available_w)
+    let h = std.num.min<i64>(pt64(size.h), first.available_h)
+    let found = ui.resolve_anchor(ui.AnchorSpec { placement: first.placement, flip: false, ..spec }, w, h, view)
+    ui.Rect.new(found.x.to_f32() / POINT, found.y.to_f32() / POINT, w.to_f32() / POINT, h.to_f32() / POINT)
+}

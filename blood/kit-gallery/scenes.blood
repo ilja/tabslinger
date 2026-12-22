@@ -1,0 +1,317 @@
+/// The scenes: all controls in all their states, what floats, and three dialogs of the app.
+namespace kit_gallery
+
+@derive(Copy, Eq)
+enum Scene { Controls, Floating, Settings, SongSettings, Unsaved, Typing, Focus }
+
+const SCENES: [Scene; 7] = [.Controls, .Floating, .Settings, .SongSettings, .Unsaved, .Typing, .Focus]
+
+fn Scene.name(s: Scene) -> str {
+    match s {
+        .Controls => "controls"
+        .Floating => "floating"
+        .Settings => "settings"
+        .SongSettings => "song-settings"
+        .Unsaved => "unsaved"
+        .Typing => "typing"
+        .Focus => "focus"
+    }
+}
+
+/// How often Tab is pressed before the picture: to the title, and to the segments.
+fn Scene.tabs(s: Scene) -> u64 {
+    match s {
+        .Typing => 3
+        .Focus => 7
+        .Controls | .Floating | .Settings | .SongSettings | .Unsaved => 0
+    }
+}
+
+/// The pictures do not answer to anything.
+@derive(Copy)
+enum Msg { Nothing }
+
+struct App {
+    scene: Scene
+    k: kit.Kit
+    chrome: kit.ChromeColors
+    filled: ui.TextField
+    empty: ui.TextField
+    help: kit.HelpState
+    tunings: Vec<ui.kit.MenuEntry>
+    actions: Vec<ui.kit.MenuEntry>
+    toasts: Vec<ui.kit.ToastItem>
+}
+
+fn field_with(text: str) -> ui.TextField {
+    let f = ui.TextField {}
+    f.set(text)
+    f
+}
+
+fn App.new(scene: Scene, theme: view kit.NamedTheme) -> App {
+    let help = kit.HelpState.new()
+    let owner = ui.key("help")
+    if help.update(.Enter { owner, anchor: ui.Rect.new(1060.0, 250.0, 60.0, 24.0), text: "Click the notes to remove" }) is .Some(due) {
+        let _ = help.update(move due)
+    }
+    App {
+        scene
+        k: kit.Kit.new(theme.palette(), theme.is_dark())
+        chrome: theme.chrome()
+        filled: field_with("Night Signal")
+        empty: ui.TextField {}
+        help: move help
+        tunings: [action(t, "", false, false) for t in TUNINGS]
+        actions: [
+            action("New", "⌘N", false, false), action("Open…", "⌘O", false, false), ui.kit.MenuEntry.Separator,
+            action("Save", "⌘S", true, false), action("Delete", "⌫", false, true),
+        ]
+        toasts: [
+            ui.kit.ToastItem { id: 1, tone: .Success, title: "Song exported", detail: "Night Signal.pdf", ttl_ms: 0, dismissible: true },
+            ui.kit.ToastItem { id: 2, tone: .Error, title: "Could not start the sound", detail: "", ttl_ms: 0, dismissible: true },
+        ]
+    }
+}
+
+fn draw(app: App, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(app.k.c.bg_base) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        match app.scene {
+            .Controls => controls(app, mut v)
+            .Floating => floating(app, mut v)
+            .Settings => settings(app, mut v)
+            .SongSettings | .Typing | .Focus => song_settings(app, mut v)
+            .Unsaved => unsaved(app, mut v)
+        }
+    }
+}
+
+const STATES: [kit.State; 4] = [.Rest, .Hover, .Pressed, .Disabled]
+const STATE_NAMES: [str; 4] = ["Rest", "Hover", "Pressed", "Disabled"]
+const VARIANTS: [kit.ButtonVariant; 6] = [.Neutral, .Contrast, .Outline, .Ghost, .GhostMuted, .Danger]
+const VARIANT_NAMES: [str; 6] = ["Neutral", "Contrast", "Outline", "Ghost", "Ghost muted", "Danger"]
+const APPEARANCES: [str; 3] = ["Light", "Dark", "System"]
+const SOUNDS: [str; 2] = ["Clean", "Distorted"]
+const PAGES: [str; 3] = ["Song", "Tracks", "Agents"]
+
+fn controls(app: App, mut v: ui.View<Msg>) {
+    let k = app.k
+    let page = v.style(ui.Style { pad: ui.Insets.all(kit.SPACE_24) })
+    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_16, style: page }) { mut v =>
+        for i in 0..STATES.len() {
+            v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
+                kit.text_line(mut v, "state", STATE_NAMES[i], kit.TYPE_UI, k.c.text_muted, .Fixed { pt: 80.0 })
+                for n in 0..VARIANTS.len() {
+                    let spec = kit.ButtonSpec { variant: VARIANTS[n], state: STATES[i] }
+                    kit.button(mut v, "button-$n", VARIANT_NAMES[n], spec, k, .Nothing)
+                }
+                kit.icon_button(mut v, "close", "Close", .Close, kit.ButtonSpec { variant: .Ghost, state: STATES[i] }, k, .Nothing)
+                kit.icon_button(mut v, "plus", "Add", .Plus, kit.ButtonSpec { state: STATES[i] }, k, .Nothing)
+                kit.icon_button(mut v, "search", "Search", .Search, kit.ButtonSpec { variant: .GhostMuted, state: STATES[i] }, k, .Nothing)
+            }
+        }
+        v.row("sizes", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
+            kit.text_line(mut v, "name", "Sizes", kit.TYPE_UI, k.c.text_muted, .Fixed { pt: 80.0 })
+            kit.button(mut v, "mini", "Mini", kit.ButtonSpec { size: .Mini }, k, .Nothing)
+            kit.button(mut v, "small", "Small", kit.ButtonSpec { size: .Small }, k, .Nothing)
+            kit.button(mut v, "regular", "Regular", kit.ButtonSpec {}, k, .Nothing)
+            kit.button(mut v, "large", "Large", kit.ButtonSpec { size: .Large }, k, .Nothing)
+        }
+        for i in 0..STATES.len() { toggles(k, i, mut v) }
+        v.row("choices", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_24, align: .Center }) { mut v =>
+            kit.segments(mut v, "appearance", "Appearance", APPEARANCES, .Some(1), kit.SegmentsSpec {}, k) { _i => .Nothing }
+            kit.segments(mut v, "none", "Sound", SOUNDS, .None, kit.SegmentsSpec {}, k) { _i => .Nothing }
+            kit.segments(mut v, "off", "Sound", SOUNDS, .Some(0), kit.SegmentsSpec { state: .Disabled }, k) { _i => .Nothing }
+            kit.tabs(mut v, "tabs", "Pages", PAGES, 0, k) { _i => .Nothing }
+        }
+        v.row("fields", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16 }) { mut v => fields(app, mut v) }
+        v.row("frame", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v => frame_parts(app, mut v) }
+        v.row("job", ui.Box { w: .Fixed { pt: 320.0 }, h: .Hug }) { mut v => kit.progress(mut v, "progress", "Export", 0.4, k) }
+        kit.status_error(mut v, "error", "Could not save the song: Permission denied (os error 13)", k)
+    }
+}
+
+/// The controls that are on or off, and the slider, in state `i`.
+fn toggles(k: kit.Kit, i: u64, mut v: ui.View<Msg>) {
+    let spec = kit.ToggleSpec { state: STATES[i] }
+    v.row("toggles-$i", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_24, align: .Center }) { mut v =>
+        kit.text_line(mut v, "state", STATE_NAMES[i], kit.TYPE_UI, k.c.text_muted, .Fixed { pt: 68.0 })
+        kit.switch(mut v, "off", "Off", false, spec, k, .Nothing)
+        kit.switch(mut v, "on", "On", true, spec, k, .Nothing)
+        kit.checkbox(mut v, "unchecked", "Unchecked", false, spec, k, .Nothing)
+        kit.checkbox(mut v, "checked", "Checked", true, spec, k, .Nothing)
+        kit.radio_group(mut v, "radio", "Sound", SOUNDS, 0, spec, k) { _i => .Nothing }
+        kit.slider(mut v, "slider", "Volume", 60.0, "60%", kit.SliderSpec { state: STATES[i] }, k) { _c => .Nothing }
+    }
+}
+
+fn fields(app: App, mut v: ui.View<Msg>) {
+    let k = app.k
+    let width: ui.Sizing = .Fixed { pt: 180.0 }
+    v.row("title", ui.Box { w: width, h: .Hug }) { mut v =>
+        kit.field(mut v, "field", "Title", "", k) { mut v =>
+            kit.text_input(mut v, "input", "Title", "", app.filled, kit.TextInputSpec {}, k) { move _c => .Nothing }
+        }
+    }
+    v.row("artist", ui.Box { w: width, h: .Hug }) { mut v =>
+        kit.field(mut v, "field", "Artist", "", k) { mut v =>
+            kit.text_input(mut v, "input", "Artist", "Who plays it", app.empty, kit.TextInputSpec {}, k) { move _c => .Nothing }
+        }
+    }
+    v.row("tempo", ui.Box { w: width, h: .Hug }) { mut v =>
+        kit.field(mut v, "field", "Tempo", "A tempo is a number from 20 to 400.", k) { mut v =>
+            kit.text_input(mut v, "input", "Tempo", "", app.filled, kit.TextInputSpec { invalid: true }, k) { move _c => .Nothing }
+        }
+    }
+    v.row("locked", ui.Box { w: width, h: .Hug }) { mut v =>
+        kit.field(mut v, "field", "Disabled", "", k) { mut v =>
+            kit.text_input(mut v, "input", "Disabled", "", app.filled, kit.TextInputSpec { state: .Disabled }, k) { move _c => .Nothing }
+        }
+    }
+    for i in 0..STATES.len() {
+        if STATES[i] == .Pressed { continue }
+        v.row("select-$i", ui.Box { w: width, h: .Hug }) { mut v =>
+            kit.field(mut v, "field", STATE_NAMES[i], "", k) { mut v =>
+                kit.select(mut v, "select", "Tuning", "Standard", kit.PopupState.new(), kit.SelectSpec { state: STATES[i] }, k) { move _m => .Nothing }
+            }
+        }
+    }
+}
+
+fn frame_parts(app: App, mut v: ui.View<Msg>) {
+    let k = app.k
+    let chrome = app.chrome
+    let caps = kit.KeyCapColors.of(chrome)
+    kit.section_label(mut v, "label", "Rhythm", chrome.faint_text)
+    let spec = kit.BarButtonSpec { h: 29.0, fill: chrome.control_fill, border: chrome.control_border, radius: 5.0 }
+    for i in 0..2u64 {
+        kit.bar_button(mut v, "tie-$i", "Tie", kit.BarButtonSpec { disabled: i == 1, ..spec }, k, .Nothing) { mut v =>
+            v.row("inside", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+                kit.frame_text(mut v, "name", "Tie", 13.0, 500, k.c.text_base)
+                kit.key_cap(mut v, "cap", "T", caps)
+            }
+        }
+    }
+    for name in ["⇧⌘S", "⌫", "/", "⌃⌥1–4"] { kit.key_cap(mut v, name, name, caps) }
+    kit.stepper(mut v, "speed", "Speed", "100%", kit.StepperSpec { can_up: false }, k, chrome) { _s => .Nothing }
+    kit.agent_badge(mut v, "badge", k)
+}
+
+const TUNINGS: [str; 9] = ["Standard", "Drop D", "DADGAD", "Open G", "Open D", "Open E", "Half step down", "Full step down", "Other"]
+
+fn action(label: str, shortcut: str, disabled: bool, destructive: bool) -> ui.kit.MenuEntry {
+    .Action { id: label.clone(), label: label.clone(), shortcut: shortcut.clone(), disabled, destructive }
+}
+
+fn floating(app: App, mut v: ui.View<Msg>) {
+    let k = app.k
+    let list = kit.PopupState.new()
+    let _ = list.update(app.tunings, .Some(1), .Toggle { owner: ui.key("tuning"), anchor: ui.Rect.new(40.0, 60.0, 260.0, 28.0) })
+    let actions = kit.PopupState.new()
+    let _ = actions.update(app.actions, .Some(1), .Toggle { owner: ui.key("menu"), anchor: ui.Rect.new(360.0, 60.0, 220.0, 28.0) })
+    let _ = actions.update(app.actions, .None, .Down)
+    kit.popup_list(mut v, "tunings", "Tuning", list, app.tunings, .Some(1), kit.PopupSpec {}, k) { move _m => .Nothing }
+    kit.popup_list(mut v, "actions", "File", actions, app.actions, .None, kit.PopupSpec {}, k) { move _m => .Nothing }
+    let spec = kit.PopoverSpec { width: 300.0, height: 132.0 }
+    kit.popover(mut v, "bend", "Bend", ui.Rect.new(660.0, 60.0, 80.0, 28.0), spec, k, .Nothing) { mut v =>
+        let on = k.on_dialog()
+        kit.text_line(mut v, "title", "Bend", kit.TYPE_UI_MEDIUM, k.c.text_base, .Fill)
+        kit.slider(mut v, "amount", "Amount", 30.0, "30", kit.SliderSpec { width: 274.0 }, on) { _c => .Nothing }
+        kit.checkbox(mut v, "release", "Release", true, kit.ToggleSpec {}, on, .Nothing)
+    }
+    kit.help_tip(mut v, "help", app.help, k)
+    kit.toasts(mut v, "toasts", app.toasts, k) { _id => .Nothing }
+}
+
+const ROW_LABEL: f32 = 120.0
+
+/// A row of the settings: a name and what sets it.
+@inline
+fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
+        kit.text_line(mut v, "name", name, kit.TYPE_UI, app.k.c.text_muted, .Fixed { pt: ROW_LABEL })
+        control(mut v)
+    }
+}
+
+/// `settings_dialog.rs` as the scene "settings" shows it.
+fn settings(app: App, mut v: ui.View<Msg>) {
+    let k = app.k
+    let on = k.on_dialog()
+    kit.dialog(mut v, "settings", "Settings", "", kit.DialogSpec { width: 440.0, footer: false }, k, .Nothing, .None, { mut v =>
+        setting(app, mut v, "appearance", "Appearance") { mut v =>
+            kit.segments(mut v, "theme", "Appearance", APPEARANCES, .Some(1), kit.SegmentsSpec { width: .Points { pt: 210.0 } }, on) { _i => .Nothing }
+        }
+        let wide: ui.Sizing = .Fixed { pt: 240.0 }
+        setting(app, mut v, "light", "Light theme") { mut v =>
+            kit.select(mut v, "select", "Light theme", "Default Light", kit.PopupState.new(), kit.SelectSpec { w: wide }, on) { move _m => .Nothing }
+        }
+        setting(app, mut v, "dark", "Dark theme") { mut v =>
+            kit.select(mut v, "select", "Dark theme", "Default Dark", kit.PopupState.new(), kit.SelectSpec { w: wide }, on) { move _m => .Nothing }
+        }
+        setting(app, mut v, "custom", "Custom theme") { mut v =>
+            kit.button(mut v, "import", "Import Theme…", kit.ButtonSpec {}, on, .Nothing)
+        }
+        setting(app, mut v, "typing", "Typing") { mut v =>
+            v.col("controls", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
+                kit.switch(mut v, "strings", "String keys (10F)", false, kit.ToggleSpec {}, on, .Nothing)
+                kit.text_line(mut v, "why", "After a fret, A S D F G H move it to string 1 to 6.", kit.TYPE_SMALL, k.c.text_muted, .Fill)
+            }
+        }
+        setting(app, mut v, "sound", "Sound") { mut v =>
+            kit.switch(mut v, "notes", "Sound notes while typing", true, kit.ToggleSpec {}, on, .Nothing)
+        }
+        setting(app, mut v, "agents", "Agents") { mut v =>
+            v.col("controls", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
+                kit.switch(mut v, "allow", "Allow agent edits", true, kit.ToggleSpec {}, on, .Nothing)
+                kit.button(mut v, "connect", "Connect an Agent…", kit.ButtonSpec {}, on, .Nothing)
+            }
+        }
+    }) { mut _v => }
+}
+
+fn song_settings(app: App, mut v: ui.View<Msg>) {
+    let k = app.k
+    let on = k.on_dialog()
+    kit.dialog(mut v, "song", "Song Settings", "", kit.DialogSpec { width: 720.0 }, k, .Nothing, .Some(.Nothing), { mut v =>
+        v.row("columns", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16 }) { mut v =>
+            v.col("song", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12 }) { mut v =>
+                kit.field(mut v, "title", "Title", "", on) { mut v =>
+                    kit.text_input(mut v, "input", "Title", "", app.filled, kit.TextInputSpec {}, on) { move _c => .Nothing }
+                }
+                kit.field(mut v, "artist", "Artist", "", on) { mut v =>
+                    kit.text_input(mut v, "input", "Artist", "", app.empty, kit.TextInputSpec {}, on) { move _c => .Nothing }
+                }
+                kit.field(mut v, "key", "Key", "", on) { mut v =>
+                    kit.select(mut v, "select", "Key", "E minor", kit.PopupState.new(), kit.SelectSpec {}, on) { move _m => .Nothing }
+                }
+            }
+            v.col("track", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12 }) { mut v =>
+                kit.field(mut v, "tuning", "Tuning", "", on) { mut v =>
+                    kit.select(mut v, "select", "Tuning", "Standard", kit.PopupState.new(), kit.SelectSpec {}, on) { move _m => .Nothing }
+                }
+                kit.field(mut v, "sound", "Starting sound", "", on) { mut v =>
+                    kit.segments(mut v, "sound", "Starting sound", SOUNDS, .Some(0), kit.SegmentsSpec {}, on) { _i => .Nothing }
+                }
+                kit.field(mut v, "double", "Double take", "", on) { mut v =>
+                    kit.switch(mut v, "switch", "Double take", false, kit.ToggleSpec { hide_label: true }, on, .Nothing)
+                }
+            }
+        }
+    }) { mut v =>
+        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, .Nothing)
+        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, .Nothing)
+    }
+}
+
+/// `unsaved_prompt.rs`.
+fn unsaved(app: App, mut v: ui.View<Msg>) {
+    let on = app.k.on_dialog()
+    let spec = kit.DialogSpec { width: 440.0, alert: true }
+    kit.dialog(mut v, "unsaved", "Save changes to “Night Signal”?", "Your changes are lost if you don’t save them.", spec, app.k, .Nothing, .Some(.Nothing), { mut _v => }) { mut v =>
+        kit.button(mut v, "discard", "Don’t Save", kit.ButtonSpec { variant: .Ghost }, on, .Nothing)
+        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, .Nothing)
+        kit.button(mut v, "save", "Save", kit.ButtonSpec { variant: .Contrast }, on, .Nothing)
+    }
+}

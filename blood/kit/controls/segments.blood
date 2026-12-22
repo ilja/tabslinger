@@ -1,0 +1,94 @@
+/// The segmented control, and tabs, which are segments over a page.
+namespace kit
+
+const SEGMENTS_HEIGHT: f32 = 28.0
+const SEGMENT_PAD: f32 = 12.0
+const SEGMENTS_WIDTH: f32 = 232.0
+
+/// How wide a segmented control is.
+@derive(Copy)
+pub enum SegmentsWidth {
+    /// As wide as the widest label needs in every segment.
+    Fit
+    Points { pt: f32 }
+}
+
+@derive(Copy)
+pub struct SegmentsSpec {
+    pub width: SegmentsWidth = .Points { pt: 232.0 }
+    pub state: State = .Rest
+}
+
+fn segments_width<Msg>(mut v: ui.View<Msg>, labels: [str], width: SegmentsWidth) -> f32 {
+    match width {
+        .Points { pt } => if pt > 0.0 && std.f32.is_finite(pt) { pt } else { SEGMENTS_WIDTH }
+        .Fit => {
+            let widest: f32 = 0.0
+            for label in labels { widest = std.f32.max(widest, v.measure_text(label, TYPE_UI.font(.Left))) }
+            labels.len().to_f32() * (std.f32.ceil(widest) + 2.0 * SEGMENT_PAD)
+        }
+    }
+}
+
+/// Equal segments in a groove, with a plate under the chosen one that slides to the next. The
+/// arrows choose; the control is one stop for Tab.
+pub fn segments<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    labels: [str],
+    selected: Option<u64>,
+    spec: SegmentsSpec,
+    k: Kit,
+    pick: |u64| -> Msg,
+) {
+    if labels.is_empty() { return }
+    let c = k.c
+    let disabled = spec.state == .Disabled
+    let strength = if disabled { 0.45f32 } else { 1.0f32 }
+    let total = segments_width(mut v, labels, spec.width)
+    let share = total / labels.len().to_f32()
+    v.stack(key, ui.Box.fixed(total, SEGMENTS_HEIGHT)) { mut v =>
+        let action = chooser_keys(mut v, label, labels, selected, disabled, .Row, pick)
+        let groove = v.style(ui.Style {
+            bg: .Some(c.layer_01), radius: RADIUS_MD, border_w: HAIRLINE, border: .Some(k.over(c.border_base, c.layer_01))
+        })
+        v.row("groove", ui.Box { w: .Fill, h: .Fill, style: groove }) { mut v =>
+            v.decorative()
+            if selected is .Some(at) && at < labels.len() {
+                v.spacer("before", .Fixed { pt: at.to_f32() * share }, .Fill)
+                let plate = v.style(ui.Style {
+                    bg: .Some(c.bg_base)
+                    radius: RADIUS_MD
+                    border_w: HAIRLINE
+                    border: .Some(k.over(c.border_strong, c.bg_base))
+                    transition: .Curve(ui.motion.SNAP.enter)
+                    focus_for: action
+                })
+                v.rect("plate", ui.Box { w: .Fixed { pt: share }, h: .Fill, style: plate })
+            }
+        }
+        v.row("segments", ui.Box.fill()) { mut v =>
+            v.decorative()
+            for i in 0..labels.len() {
+                let on = selected is .Some(at) && at == i
+                let forced = spec.state == .Hover && !on
+                let ink = if on || forced { c.text_base } else { c.text_muted }
+                let look = v.style(ui.Style {
+                    font: TYPE_UI.font(.Center)
+                    bg: .Some(if forced { k.over(c.hover, c.layer_01) } else { ui.Color.clear() })
+                    color: .Some(k.dim(ink, strength))
+                    radius: RADIUS_MD
+                })
+                v.row_ix(i, ui.Box { w: .Fixed { pt: share }, h: .Fill, style: look, align: .Center }) { mut v =>
+                    v.text_box("label", labels[i], .Fill, .Fixed { pt: TYPE_UI.line }, look)
+                }
+            }
+        }
+    }
+}
+
+/// Tabs: segments as wide as their labels, each of which shows a page.
+pub fn tabs<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, pages: [str], shown: u64, k: Kit, pick: |u64| -> Msg) {
+    segments(mut v, key, label, pages, .Some(shown), SegmentsSpec { width: .Fit }, k, pick)
+}

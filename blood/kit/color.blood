@@ -1,0 +1,127 @@
+/// Colour as Rune calculates it: linear sRGB with straight alpha, mixed in linear light or in OKLab.
+namespace kit
+
+pub const WHITE: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+pub const BLACK: ui.Color = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+
+/// Lightness, the green-red and blue-yellow axes of OKLab, and alpha.
+@derive(Copy)
+struct Oklab { l: f32, a: f32, b: f32, alpha: f32 }
+
+/// Packed sRGB `0xRRGGBB`, opaque.
+pub fn srgb(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+fn to_oklab(c: ui.Color) -> Oklab {
+    let l = std.f32.cbrt(0.41222147 * c.r + 0.53633255 * c.g + 0.051445995 * c.b)
+    let m = std.f32.cbrt(0.2119035 * c.r + 0.6806995 * c.g + 0.10739696 * c.b)
+    let s = std.f32.cbrt(0.08830246 * c.r + 0.28171885 * c.g + 0.6299787 * c.b)
+    Oklab {
+        l: 0.21045426 * l + 0.7936178 * m - 0.004072047 * s
+        a: 1.9779985 * l - 2.4285922 * m + 0.4505937 * s
+        b: 0.025904037 * l + 0.78277177 * m - 0.80867577 * s
+        alpha: c.a
+    }
+}
+
+/// The channels are not held to 0 to 1: a colour outside sRGB shows in them.
+fn from_oklab_unclamped(c: Oklab) -> ui.Color {
+    if c.a == 0.0 && c.b == 0.0 {
+        let y = c.l * c.l * c.l
+        return ui.Color { r: y, g: y, b: y, a: c.alpha }
+    }
+    let l = c.l + 0.39633778 * c.a + 0.21580376 * c.b
+    let m = c.l - 0.105561346 * c.a - 0.06385417 * c.b
+    let s = c.l - 0.08948418 * c.a - 1.2914855 * c.b
+    let l3 = l * l * l
+    let m3 = m * m * m
+    let s3 = s * s * s
+    ui.Color {
+        r: 4.0767417 * l3 - 3.3077116 * m3 + 0.23096994 * s3
+        g: -1.268438 * l3 + 2.6097574 * m3 - 0.34131938 * s3
+        b: -0.0041960863 * l3 - 0.7034186 * m3 + 1.7076147 * s3
+        a: c.alpha
+    }
+}
+
+fn from_oklab(c: Oklab) -> ui.Color {
+    let raw = from_oklab_unclamped(c)
+    ui.Color { r: ui.clamp01(raw.r), g: ui.clamp01(raw.g), b: ui.clamp01(raw.b), a: ui.clamp01(raw.a) }
+}
+
+/// Lightness, chroma and the hue in degrees.
+fn oklch(l: f32, c: f32, h: f32) -> ui.Color { oklcha(l, c, h, 1.0) }
+
+fn oklcha(l: f32, c: f32, h: f32, alpha: f32) -> ui.Color {
+    if c == 0.0 { return from_oklab(Oklab { l, a: 0.0, b: 0.0, alpha }) }
+    let turn: f32 = h * 0.017453292
+    from_oklab(Oklab { l, a: c * std.f32.cos(turn), b: c * std.f32.sin(turn), alpha })
+}
+
+fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+/// The WCAG contrast of two opaque colours, 1 to 21.
+pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let x = luminance(a)
+    let y = luminance(b)
+    (std.f32.max(x, y) + 0.05) / (std.f32.min(x, y) + 0.05)
+}
+
+fn toward(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// `t` of the way from `a` to `b` in linear light, alpha too.
+fn mix_alpha(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    ui.Color { r: toward(a.r, b.r, t), g: toward(a.g, b.g, t), b: toward(a.b, b.b, t), a: toward(a.a, b.a, t) }
+}
+
+/// `from` moved `amount` of the way to `to`, opaque.
+pub fn mix(from: ui.Color, to: ui.Color, amount: f32) -> ui.Color {
+    ui.Color { a: 1.0, ..mix_alpha(from, to, amount) }
+}
+
+/// `t` of the way from `a` to `b` in OKLab.
+fn mix_oklab(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    let x = to_oklab(a)
+    let y = to_oklab(b)
+    from_oklab(Oklab { l: toward(x.l, y.l, t), a: toward(x.a, y.a, t), b: toward(x.b, y.b, t), alpha: toward(x.alpha, y.alpha, t) })
+}
+
+/// `color` as it shows over `ground`, mixed in linear light. The themes derive colours this way;
+/// `Kit.over` is how a translucent colour is painted.
+fn opaque_over(color: ui.Color, ground: ui.Color) -> ui.Color {
+    if color.a >= 1.0 { return color }
+    mix(ground, color, ui.clamp01(color.a))
+}
+
+/// `color` when it reaches `min_ratio` contrast over `ground`, else `fallback`.
+fn ensure_readable(color: ui.Color, ground: ui.Color, fallback: ui.Color, min_ratio: f32) -> ui.Color {
+    if contrast(opaque_over(color, ground), ground) >= min_ratio { color } else { fallback }
+}
+
+fn black_or_white_on(ground: ui.Color) -> ui.Color {
+    if contrast(BLACK, ground) >= contrast(WHITE, ground) { BLACK } else { WHITE }
+}
+
+fn hex_digit(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    let low = b | 0x20u8
+    if low >= 'a' && low <= 'f' { .Some(low - 'a' + 10) } else { .None }
+}
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`.
+pub fn hex_color(text: str) -> Option<ui.Color> {
+    let n = text.len()
+    if !(n == 4 || n == 7 || n == 9) || text.byte(0) != '#' { return .None }
+    let digits: [u8; 8] = [0u8; 8]
+    for i in 1..n {
+        let .Some(d) = hex_digit(text.byte(i)) else { return .None }
+        digits[i - 1] = d
+    }
+    if n == 4 { return .Some(ui.Color.srgb(digits[0] * 17, digits[1] * 17, digits[2] * 17, 1.0)) }
+    let alpha: u8 = if n == 9 { digits[6] * 16 + digits[7] } else { 255u8 }
+    .Some(ui.Color.srgb(
+        digits[0] * 16 + digits[1],
+        digits[2] * 16 + digits[3],
+        digits[4] * 16 + digits[5],
+        alpha.to_f32() / 255.0,
+    ))
+}

@@ -1,0 +1,128 @@
+/// Small widgets of the window frame: text, key caps and buttons.
+namespace kit
+
+const KEY_CAP_HEIGHT: f32 = 17.0
+const KEY_CAP_PADDING: f32 = 4.0
+const KEY_CAP_RADIUS: f32 = 4.0
+const KEY_CAP_TEXT: f32 = 10.0
+const SECTION_TEXT: f32 = 9.5
+const SECTION_TRACKING: f32 = 1.3
+const BUTTON_RADIUS: f32 = 6.0
+
+/// Text of any size and weight on one line as high as the text needs.
+fn free_style(size: f32, face: u8) -> TextStyle { TextStyle { size, line: std.f32.ceil(size * 1.3), face } }
+
+/// One line of text in a style of the scale. It ends in an ellipsis where `w` is too narrow.
+pub fn text_line<Msg>(mut v: ui.View<Msg>, key: str, value: str, style: TextStyle, ink: ui.Color, w: ui.Sizing) {
+    let id = v.style(ui.Style { font: style.font(.Left), color: .Some(ink) })
+    v.text_box(key, value, w, .Fixed { pt: style.line }, id)
+}
+
+/// The height of a line of Inter against its size: `ui` sets the lines of a paragraph this close.
+const NATURAL_LINE: f32 = 1.2102
+
+/// Text that wraps at the width it gets. `ui` has no line height, so what a line of the style is
+/// higher goes over and under the whole: one line is as high as in the Rust kit, two are closer.
+pub fn paragraph<Msg>(mut v: ui.View<Msg>, key: str, value: str, style: TextStyle, ink: ui.Color) {
+    let room = ui.nonneg_f32(style.line - style.size * NATURAL_LINE) * 0.5
+    let id = v.style(ui.Style { font: style.font(.Left), color: .Some(ink), pad: ui.Insets.xy(0.0, room) })
+    v.text_box(key, value, .Fill, .Hug, id)
+}
+
+/// One line of interface text.
+pub fn frame_text<Msg>(mut v: ui.View<Msg>, key: str, value: str, size: f32, weight: u32, ink: ui.Color) {
+    text_line(mut v, key, value, free_style(size, sans_face(weight)), ink, .Hug)
+}
+
+/// One line of fixed-width text, for numbers and key names.
+pub fn mono_text<Msg>(mut v: ui.View<Msg>, key: str, value: str, size: f32, weight: u32, ink: ui.Color) {
+    text_line(mut v, key, value, free_style(size, mono_face(weight)), ink, .Hug)
+}
+
+/// The width of `frame_text`.
+pub fn frame_text_width<Msg>(mut v: ui.View<Msg>, value: str, size: f32, weight: u32) -> f32 {
+    v.measure_text(value, free_style(size, sans_face(weight)).font(.Left))
+}
+
+/// An upper-case label over a group, such as "RHYTHM", with room between its letters. `ui` has no
+/// tracking, so each letter is a text of its own.
+pub fn section_label<Msg>(mut v: ui.View<Msg>, key: str, value: str, ink: ui.Color) {
+    let style = free_style(SECTION_TEXT, FACE_SANS_SEMIBOLD)
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: style.line }, gap: SECTION_TRACKING }) { mut v =>
+        v.describe(0, value)
+        let letter = v.style(ui.Style { font: style.font(.Left), color: .Some(ink) })
+        let at: u64 = 0
+        while at < value.len() {
+            let next = value.next_grapheme(at)
+            v.row_ix(at, ui.Box.hug()) { mut v =>
+                v.decorative()
+                v.text_box("letter", std.text.upper(value[at..next]), .Hug, .Fixed { pt: style.line }, letter)
+            }
+            at = next
+        }
+    }
+}
+
+/// The colours of one key cap.
+@derive(Copy)
+pub struct KeyCapColors { pub fill: ui.Color, pub border: ui.Color, pub text: ui.Color }
+
+pub fn KeyCapColors.of(chrome: ChromeColors) -> KeyCapColors {
+    KeyCapColors { fill: chrome.kbd_bg, border: chrome.kbd_border, text: chrome.kbd_text }
+}
+
+/// A drawn key with its name.
+pub fn key_cap<Msg>(mut v: ui.View<Msg>, key: str, name: str, colors: KeyCapColors) {
+    let box = v.style(ui.Style {
+        bg: .Some(colors.fill), border_w: 1.0, border: .Some(colors.border), radius: KEY_CAP_RADIUS
+        pad: ui.Insets.xy(KEY_CAP_PADDING, 0.0)
+    })
+    v.row(key, ui.Box { style: box, w: .Hug, min_w: KEY_CAP_HEIGHT, h: .Fixed { pt: KEY_CAP_HEIGHT }, align: .Center, justify: .Center }) { mut v =>
+        mono_text(mut v, "name", key_names(name), KEY_CAP_TEXT, 400, colors.text)
+    }
+}
+
+/// The width of the `key_cap` with this name.
+pub fn key_cap_width<Msg>(mut v: ui.View<Msg>, name: str) -> f32 {
+    let text = v.measure_text(key_names(name), free_style(KEY_CAP_TEXT, FACE_MONO).font(.Left))
+    std.f32.max(text + 2.0 * KEY_CAP_PADDING, KEY_CAP_HEIGHT)
+}
+
+/// The look of a button of the frame; the rest is what its caller draws in it.
+@derive(Copy)
+pub struct BarButtonSpec {
+    pub w: ui.Sizing = .Hug
+    pub h: f32 = 24.0
+    pub fill: ui.Color = ui.Color.clear()
+    pub border: ui.Color = ui.Color.clear()
+    pub radius: f32 = 6.0
+    /// Says that the button stays pressed in, such as the metronome's.
+    pub checked: Option<bool> = .None
+    pub disabled: bool = false
+}
+
+/// A clickable part of the frame: a named button with a hover state around what `body` draws. A
+/// disabled one is dimmed as a whole.
+@inline
+pub fn bar_button<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    spec: BarButtonSpec,
+    k: Kit,
+    move msg: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let filled = spec.fill.a > 0.0
+    let style = ui.Style {
+        bg: .Some(spec.fill)
+        hover_bg: if spec.disabled { .None } else { .Some(k.over(k.c.hover, if filled { spec.fill } else { k.ground })) }
+        border_w: if spec.border.a > 0.0 { 1.0 } else { 0.0 }
+        border: .Some(spec.border)
+        radius: spec.radius
+        pad: ui.Insets.zero()
+    }
+    v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(ui.Style { opacity: if spec.disabled { DISABLED_CONTRAST } else { 1.0 } }) }) { mut v =>
+        framed_button(mut v, "button", label, spec.w, spec.h, style, spec.disabled, spec.checked, move msg) { mut v => body(mut v) }
+    }
+}

@@ -1,0 +1,206 @@
+/// A list that opens over the window: the choices of a select, or a menu. `ui.kit` keeps which row
+/// the keys are on.
+namespace kit
+
+const POPUP_ROW: f32 = 28.0
+const POPUP_GAP: f32 = 2.0
+const POPUP_PAD: f32 = 4.0
+const POPUP_RULE: f32 = 9.0
+const POPUP_SIDE: f32 = 12.0
+const POPUP_MARK: f32 = 16.0
+/// Six rows and three quarters of the next, so that a longer list looks like one that scrolls.
+const POPUP_HEIGHT: f32 = 214.0
+
+/// Which list is open, where, and on which row the keys are. One state serves all lists that are
+/// not open together: `owner` is the control that opened it.
+@derive(Copy)
+pub struct PopupState {
+    pub owner: ui.Id = ui.NO_KEY
+    pub menu: ui.kit.MenuState = ui.kit.MenuState {}
+    priv anchor: ui.Rect = ui.Rect.zero()
+    priv scroll: ScrollState = ScrollState {}
+}
+
+/// Nothing is open.
+pub fn PopupState.new() -> PopupState { PopupState {} }
+
+@derive(Copy)
+pub enum PopupMsg {
+    /// The control `owner` at `anchor` was pressed.
+    Toggle { owner: ui.Id, anchor: ui.Rect }
+    Close
+    Up
+    Down
+    First
+    Last
+    /// A letter: the next row that starts with it.
+    Letter { letter: u8 }
+    /// The row under the pointer or, with `.None`, the one with the keys.
+    Choose { row: Option<u32> }
+    Scroll { by: ScrollMsg }
+}
+
+pub fn PopupState.is_open(s: PopupState, owner: ui.Id) -> bool { s.menu.open && s.owner == owner }
+
+fn popup_row_height(entry: ui.kit.MenuEntry) -> f32 { if entry is .Separator { POPUP_RULE } else { POPUP_ROW } }
+
+/// The height of all rows with their padding.
+fn popup_height(entries: [ui.kit.MenuEntry]) -> f32 {
+    let height = 2.0 * POPUP_PAD
+    for i in 0..entries.len() { height += popup_row_height(entries[i]) + (if i > 0 { POPUP_GAP } else { 0.0 }) }
+    height
+}
+
+/// Scrolls until the row with the keys shows. `view` is the height the list has.
+fn PopupState.reveal(mut s: PopupState, entries: [ui.kit.MenuEntry], view: f32) {
+    let .Some(row) = s.menu.highlighted else { return }
+    let top = POPUP_PAD
+    for i in 0..std.num.min<u64>(row.to_u64(), entries.len()) { top += popup_row_height(entries[i]) + POPUP_GAP }
+    s.scroll.reveal(top - POPUP_PAD, top + POPUP_ROW + POPUP_PAD, view, popup_height(entries))
+}
+
+/// Takes `msg`; answers the row that was chosen. `selected` is the row a list opens on.
+pub fn PopupState.update(mut s: PopupState, entries: [ui.kit.MenuEntry], selected: Option<u32>, msg: PopupMsg) -> Option<u32> {
+    let view = std.f32.min(popup_height(entries), POPUP_HEIGHT)
+    match msg {
+        .Toggle { owner, anchor } => {
+            if s.is_open(owner) { s.menu.close(); return .None }
+            s = PopupState { owner, anchor, menu: ui.kit.MenuState { open: true, highlighted: selected } }
+            s.menu.clamp(entries)
+        }
+        .Close => s.menu.close()
+        .Up => { let _ = s.menu.move_prev(entries) }
+        .Down => { let _ = s.menu.move_next(entries) }
+        .First => { let _ = s.menu.move_first(entries) }
+        .Last => { let _ = s.menu.move_last(entries) }
+        .Letter { letter } => { let _ = s.menu.typeahead(entries, std.text.from_scalar(letter.to_u32())) }
+        .Scroll { by } => { s.scroll.update(by, view); return .None }
+        .Choose { row } => {
+            let chosen = row ?? s.menu.highlighted ?? std.u32.MAX
+            if chosen.to_u64() >= entries.len() || !entries[chosen.to_u64()].is_selectable() { return .None }
+            s.menu.close()
+            return .Some(chosen)
+        }
+    }
+    s.reveal(entries, view)
+    .None
+}
+
+/// Gives the keys back to the control of a list that closed: `ui` takes them from what the list
+/// covers. Call it after `update`.
+pub fn PopupState.return_focus<Msg>(s: PopupState, mut cmds: ui.Cmds<Msg>) {
+    if !s.menu.open && !s.owner.is_none() { cmds.focus(s.owner) }
+}
+
+@derive(Copy)
+pub struct PopupSpec {
+    /// 0 is as wide as the control.
+    pub width: f32 = 0.0
+    pub placement: ui.Placement = .BottomEnd
+}
+
+/// The open list of `owner`, over everything. Draw it last, in a stack that fills the window.
+pub fn popup_list<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    state: PopupState,
+    entries: [ui.kit.MenuEntry],
+    selected: Option<u32>,
+    spec: PopupSpec,
+    k: Kit,
+    send: |move PopupMsg| -> Msg,
+) {
+    if !state.menu.open || entries.is_empty() { return }
+    let c = k.c
+    let content = popup_height(entries)
+    let width = if spec.width > 0.0 { spec.width } else { std.f32.clamp(state.anchor.w, 160.0, 720.0) }
+    let height = std.f32.min(content, POPUP_HEIGHT)
+    let at = placed(state.anchor, ui.Size { w: width, h: height }, v.vp(), spec.placement, 2.0)
+    let layer = v.style(ui.Style { overlay: true, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, send(.Close))
+        v.key(.Tab, ui.Mods {}, send(.Close))
+        v.key(.Up, ui.Mods {}, send(.Up))
+        v.key(.Down, ui.Mods {}, send(.Down))
+        v.key(.Home, ui.Mods {}, send(.First))
+        v.key(.End, ui.Mods {}, send(.Last))
+        v.key(.Enter, ui.Mods {}, send(.Choose { row: .None }))
+        v.key(.Space, ui.Mods {}, send(.Choose { row: .None }))
+        for letter in 0..26u8 { v.key(.Char { ch: 'a' + letter.to_u32() }, ui.Mods {}, send(.Letter { letter: 'a' + letter })) }
+        let box = v.style(k.raised(ui.Style {
+            overlay: true
+            bg: .Some(c.layer_01)
+            radius: RADIUS_MD
+            border_w: HAIRLINE
+            border: .Some(k.over(c.border_base, c.layer_01))
+            clip_children: true
+        }, SHADOW_FLOATING, 1.0))
+        v.col("list", ui.Box { style: box, w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h } }) { mut v =>
+            v.describe(0, label)
+            let size = ui.Size { w: at.w, h: at.h }
+            scroll_area(mut v, "scroll", state.scroll, size, content, k.on_dialog()) { mut v =>
+                let rows = v.style(ui.Style { pad: ui.Insets.all(POPUP_PAD) })
+                v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: POPUP_GAP, style: rows }) { mut v =>
+                    for i in 0..entries.len() {
+                        let row = i.to_u32()
+                        popup_row(mut v, i, entries[i], selected == .Some(row), state.menu.highlighted == .Some(row), k, send(.Choose { row: .Some(row) }))
+                    }
+                }
+            }
+            on_scroll(mut v, state.scroll, size, content) { by => send(.Scroll { by }) }
+        }
+    }
+    v.on_input { move e =>
+        // A press beside the list closes it.
+        let outside = e.x < at.x || e.y < at.y || e.x > at.right() || e.y > at.bottom()
+        if outside && e.kind is .Down { .. } { .Send(send(.Close)) } else { .Pass }
+    }
+}
+
+priv fn popup_row<Msg: std.Clone>(mut v: ui.View<Msg>, i: u64, entry: ui.kit.MenuEntry, selected: bool, lit: bool, k: Kit, move msg: Msg) {
+    let c = k.c
+    match entry {
+        .Separator => {
+            v.col_ix(i, ui.Box { h: .Fixed { pt: POPUP_RULE }, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, SPACE_4) }) }) { mut v =>
+                let line = v.style(ui.Style { bg: .Some(k.over(c.border_base, c.layer_01)) })
+                v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+            }
+        }
+        .SectionHeader { label } => {
+            v.row_ix(i, ui.Box { h: .Fixed { pt: POPUP_ROW }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(POPUP_SIDE, 0.0) }) }) { mut v =>
+                text_line(mut v, "heading", label, TYPE_SMALL_MEDIUM, c.text_faint, .Fill)
+            }
+        }
+        .Action { label, shortcut, disabled, destructive, .. } => {
+            let strength = if disabled { DISABLED_STRENGTH } else { 1.0f32 }
+            let on = k.on_dialog()
+            let hover = on.shown(c.hover)
+            v.stack_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: POPUP_ROW } }) { mut v =>
+                let look = v.style(ui.Style {
+                    bg: .Some(if lit { hover } else { ui.Color.clear() })
+                    hover_bg: if disabled { .None } else { .Some(hover) }
+                    radius: RADIUS_SM
+                    font: ui.Font.sized(0.0, 0)
+                    pad: ui.Insets.zero()
+                })
+                if disabled {
+                    let _ = move msg
+                    v.row("item", ui.Box { w: .Fill, h: .Fill, style: look }) { mut v => v.describe(ui.DISABLED, label) }
+                } else {
+                    v.button_box("item", label, .Fill, .Fill, look, move msg)
+                    v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, shortcut)
+                }
+                let face = v.style(ui.Style { pad: ui.Insets { left: POPUP_SIDE, top: 0.0, right: 6.0, bottom: 0.0 } })
+                v.row("face", ui.Box { w: .Fill, h: .Fill, gap: SPACE_8, align: .Center, style: face }) { mut v =>
+                    v.decorative()
+                    let ink = if destructive { c.danger.fg } else { c.text_base }
+                    text_line(mut v, "label", label, TYPE_UI_COMPACT, on.dim(ink, strength), .Fill)
+                    if !shortcut.is_empty() { text_line(mut v, "shortcut", key_names(shortcut), TYPE_UI_COMPACT, on.dim(c.text_faint, strength), .Hug) }
+                    if selected { draw_glyph(mut v, "mark", .CheckSmall, 14.0, c.icon_base) }
+                    else { v.spacer("mark", .Fixed { pt: 14.0 }, .Fixed { pt: 14.0 }) }
+                }
+            }
+        }
+    }
+}

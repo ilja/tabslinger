@@ -1,0 +1,70 @@
+/// The faces of the interface and the sizes text is set in.
+namespace kit
+
+/// The face slots of the interface. The score's faces come before them.
+pub const FACE_SANS: u8 = 40
+pub const FACE_SANS_MEDIUM: u8 = 41
+pub const FACE_SANS_SEMIBOLD: u8 = 42
+/// Fixed width: the system's own on the Mac, IBM Plex Mono elsewhere.
+pub const FACE_MONO: u8 = 43
+pub const FACE_MONO_MEDIUM: u8 = 44
+pub const FACE_MONO_BOLD: u8 = 45
+
+/// Registers the faces of the interface from the font files in `dir`; false when one is missing.
+pub fn load_faces(mut window: ui.Window, dir: str) -> bool needs { ui.WindowHost } {
+    window.font(FACE_SANS, "$dir/Inter-Regular.ttf", 0)
+        && window.font(FACE_SANS_MEDIUM, "$dir/Inter-Medium.ttf", 0)
+        && window.font(FACE_SANS_SEMIBOLD, "$dir/Inter-SemiBold.ttf", 0)
+        && load_mono(mut window, dir)
+}
+
+/// Menlo has two weights, so its regular one stands in for the medium.
+fn load_mono(mut window: ui.Window, dir: str) -> bool needs { ui.WindowHost } {
+    if std.os.macos() && window.font(FACE_MONO, ".AppleSystemUIFontMonospaced", 0) {
+        return window.font(FACE_MONO_MEDIUM, ".AppleSystemUIFontMonospaced", 1)
+            && window.font(FACE_MONO_BOLD, ".AppleSystemUIFontMonospaced", 3)
+    }
+    let plex = "$dir/IBMPlexMono-Regular.ttf"
+    window.font(FACE_MONO, plex, 0) && window.font(FACE_MONO_MEDIUM, plex, 0) && window.font(FACE_MONO_BOLD, plex, 0)
+}
+
+/// A size of text and the height of its line, in points.
+@derive(Copy, Eq)
+pub struct TextStyle {
+    pub size: f32
+    pub line: f32
+    pub face: u8
+}
+
+/// Controls and body copy.
+pub const TYPE_UI: TextStyle = TextStyle { size: 13.0, line: 20.0, face: FACE_SANS }
+/// Buttons and titles.
+pub const TYPE_UI_MEDIUM: TextStyle = TextStyle { size: 13.0, line: 20.0, face: FACE_SANS_MEDIUM }
+/// Inputs and menu items.
+pub const TYPE_UI_COMPACT: TextStyle = TextStyle { size: 13.0, line: 16.0, face: FACE_SANS }
+/// Captions and small labels.
+pub const TYPE_SMALL: TextStyle = TextStyle { size: 11.0, line: 12.0, face: FACE_SANS }
+pub const TYPE_SMALL_MEDIUM: TextStyle = TextStyle { size: 11.0, line: 12.0, face: FACE_SANS_MEDIUM }
+pub const TYPE_BODY: TextStyle = TextStyle { size: 14.0, line: 21.0, face: FACE_SANS }
+pub const TYPE_BODY_MEDIUM: TextStyle = TextStyle { size: 14.0, line: 21.0, face: FACE_SANS_MEDIUM }
+pub const TYPE_TEXT_SMALL: TextStyle = TextStyle { size: 13.0, line: 19.5, face: FACE_SANS }
+pub const TYPE_TEXT_SMALL_MEDIUM: TextStyle = TextStyle { size: 13.0, line: 19.5, face: FACE_SANS_MEDIUM }
+pub const TYPE_TEXT_XSMALL: TextStyle = TextStyle { size: 12.0, line: 18.0, face: FACE_SANS }
+pub const TYPE_TEXT_XSMALL_MEDIUM: TextStyle = TextStyle { size: 12.0, line: 18.0, face: FACE_SANS_MEDIUM }
+pub const TYPE_MONO: TextStyle = TextStyle { size: 12.0, line: 18.0, face: FACE_MONO }
+
+pub fn TextStyle.with_line(t: TextStyle, line: f32) -> TextStyle { TextStyle { line, ..t } }
+
+pub fn TextStyle.font(t: TextStyle, align: ui.TextAlign) -> ui.Font {
+    ui.Font { size_pt: t.size, face: t.face, align, explicit_face: true }
+}
+
+/// The sans face nearest a weight, 400 to 700.
+pub fn sans_face(weight: u32) -> u8 {
+    if weight < 450 { FACE_SANS } else if weight < 600 { FACE_SANS_MEDIUM } else { FACE_SANS_SEMIBOLD }
+}
+
+/// The fixed-width face nearest a weight.
+pub fn mono_face(weight: u32) -> u8 {
+    if weight < 450 { FACE_MONO } else if weight < 600 { FACE_MONO_MEDIUM } else { FACE_MONO_BOLD }
+}

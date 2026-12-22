@@ -1,0 +1,64 @@
+/// Takes the pictures: every scene at 1x and 2x, light and dark. No window shows.
+///
+///     kit-gallery FONT_DIR OUT_DIR
+namespace kit_gallery
+
+const WIDTH: f32 = 1440.0
+const HEIGHT: f32 = 900.0
+
+/// Frames made before their allocations are counted, and the frames that are counted.
+const WARM_UP: u64 = 5
+const COUNTED: u64 = 20
+
+/// One frame that is drawn anew, as when something in it changed.
+fn frame(app: App, mut scene: ui.Scene<Msg>, mut window: ui.Window) needs { ui.WindowHost } {
+    scene.invalidate()
+    let kind = scene.step_host_with(app, mut window, draw)
+    let _ = window.present_offscreen(mut scene, kind, false)
+}
+
+fn picture(which: Scene, theme: view kit.NamedTheme, scale: ui.BackingScale, fonts: str, path: str) -> bool needs { std.sys.Stdio, ui.WindowHost } {
+    let tone: ui.tokens.Theme = if theme.is_dark() { .Dark } else { .Light }
+    let window = ui.Window.open(WIDTH, HEIGHT, "TabSlinger kit", tone, .Headless { scale })
+    if !window.is_open() { return false }
+    defer window.close()
+    if !kit.load_faces(mut window, fonts) { return false }
+    let app = App.new(which, theme)
+    let scene = ui.Scene.open<Msg>(4096, WIDTH, HEIGHT)
+    defer scene.close()
+    frame(app, mut scene, mut window)
+    for _ in 0..which.tabs() {
+        scene.input_with(mut app, .Key { key: .Tab }, draw) { mut _a, move _msg, move cmds => move cmds }
+        frame(app, mut scene, mut window)
+    }
+    for _ in 0..WARM_UP { frame(app, mut scene, mut window) }
+    let before = std.perf.heap_allocs()
+    for _ in 0..COUNTED { frame(app, mut scene, mut window) }
+    let allocations = std.perf.heap_allocs() - before
+    std.sys.Stdio.eprintln("$path: $allocations allocations in $COUNTED warm frames")
+    window.screenshot(path)
+}
+
+fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: FONT_DIR OUT_DIR")
+        return 2
+    }
+    let themes = kit.ThemeRegistry.builtin()
+    for which in SCENES {
+        for dark in [false, true] {
+            let theme = themes.resolve(dark, kit.DEFAULT_LIGHT_THEME, kit.DEFAULT_DARK_THEME)
+            for retina in [false, true] {
+                let path = "${args[1]}/${which.name()}-${if dark { "dark" } else { "light" }}@${if retina { "2x" } else { "1x" }}.png"
+                if !picture(which, theme, if retina { .Retina2x } else { .Scale1x }, args[0], path) {
+                    std.sys.Stdio.eprintln("no picture at $path")
+                    return 1
+                }
+            }
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost } { run() } }

@@ -1,0 +1,70 @@
+/// The menus as the native side reads them, and its events. `native/check_mac.m` checks the other
+/// half with the same lines.
+namespace kit
+
+test "menus become lines with their keys, marks and roles" {
+    let menus: Vec<MenuEntry> = [
+        .Menu { title: "TabSlinger", entries: [
+            .Item { item: MenuItem { id: 1, title: "Settings…", shortcut: "⌘," } },
+            .Separator,
+            .Item { item: MenuItem { title: "Quit TabSlinger", shortcut: "⌘Q", role: .Quit } },
+        ] },
+        .Menu { title: "Edit", entries: [
+            .Item { item: MenuItem { id: 2, title: "Undo", shortcut: "⌘Z", keys_first: true, role: .Undo } },
+            .Item { item: MenuItem { id: 3, title: "Delete\tnote", shortcut: "⌫", enabled: false } },
+            .Menu { title: "Appearance", enabled: false, entries: [.Item { item: MenuItem { id: 4, title: "Dark", checked: true } }] },
+            .Item { item: MenuItem { id: 5, title: "Select Right", shortcut: "⇧→" } },
+            .Item { item: MenuItem { id: 6, title: "Save As…", shortcut: "⇧⌘S" } },
+        ] },
+    ]
+    let lines: str = ""
+    menu_lines(menus, mut lines)
+    let expected: Vec<str> = [
+        "menu\t0\tTabSlinger", "item\t1\t0\tSettings…\t,\t1\t", "line", "item\t0\t0\tQuit TabSlinger\tq\t1\tquit", "end",
+        "menu\t0\tEdit", "item\t2\t4\tUndo\tz\t1\tundo", "item\t3\t1\tDelete note\t\u{8}\t0\t", "menu\t1\tAppearance",
+        "item\t4\t2\tDark\t\t0\t", "end", "item\t5\t0\tSelect Right\t\u{f703}\t2\t", "item\t6\t0\tSave As…\ts\t3\t", "end",
+    ]
+    assert lines == "${std.text.join(expected, "\n")}\n"
+}
+
+fn event(kind: u32, mods: u32, a: i32) -> Option<NativeEvent> {
+    native_event(ui.engine.HostEvent { kind, mods, a, b: 0, t_ns: 0 })
+}
+
+test "events of the system are told from those of the window" {
+    assert event(EV_NATIVE_MENU, 0, 7) == .Some(.Menu { id: 7 })
+    assert event(EV_NATIVE_APPEARANCE, 0, 1) == .Some(.Appearance { dark: true })
+    assert event(EV_NATIVE_FILES, 0, 0) == .Some(.FilesOpened)
+    assert event(EV_NATIVE_SESSION, 0, 0) == .Some(.SessionEnds)
+    assert event(ui.engine.EV_QUIT, ui.QUIT_APP, 0) == .Some(.Quit)
+    assert event(ui.engine.EV_QUIT, 0, 0) == .Some(.CloseWindow)
+    assert event(ui.engine.EV_KEY, 0, 7) is .None
+}
+
+/// A system with one long name to open, which refuses an empty menu bar.
+layer FakeNative(move waiting: std.sync.Mutex<str>): Native {
+    fn start() {}
+    fn attach(_host: u64) {}
+    fn set_menus(lines: str) -> bool { !lines.is_empty() }
+    fn take_file(mut out: [u8]) -> u64 {
+        let name = waiting.with() { mut w => w.clone() }
+        if name.len() > out.len { return name.len() }
+        for i in 0..name.len() { out[i] = name.byte(i) }
+        waiting.with() { mut w => w = "" }
+        name.len()
+    }
+    fn system_is_dark() -> bool { true }
+    fn set_file(_host: u64, _path: str) {}
+    fn set_edited(_host: u64, _edited: bool) {}
+}
+
+test "a refused menu bar is not taken for shown, and a long file name comes whole" {
+    let name = "/songs/${"é".repeat(900)}"
+    provide { FakeNative(move std.sync.Mutex.new(name.clone())) } {
+        let native = NativeWindow {}
+        assert native.set_menus([.Separator]) && native.menus == "line\n"
+        assert !native.set_menus([]) && native.menus == "line\n"
+        assert system_is_dark() && take_opened_files() == [name.clone()]
+        assert take_opened_files().is_empty()
+    }
+}

@@ -1,0 +1,255 @@
+/// The menu bar of the Mac, the marks on a window, and what the system tells the app. Everything
+/// arrives as events in the queue of the window, beside those of `ui`; `native_event` reads them.
+///
+/// `ui.Window.run_with` drops events it does not know. The app polls the window itself, gives each
+/// event to `native_event` first, and those it does not name to `ui.Window.route_event_with`.
+namespace kit
+
+/// AppKit's own items, and the ones a text field in a file panel answers to.
+@derive(Copy, Eq)
+pub enum MenuRole {
+    /// The item posts its id.
+    App
+    Hide
+    HideOthers
+    ShowAll
+    Quit
+    Minimize
+    Zoom
+    CloseWindow
+    FullScreen
+    /// These post their id, but in a file panel they edit its text.
+    Undo
+    Redo
+    Cut
+    Copy
+    Paste
+    SelectAll
+}
+
+fn MenuRole.name(r: MenuRole) -> str {
+    match r {
+        .App => ""
+        .Hide => "hide"
+        .HideOthers => "hide-others"
+        .ShowAll => "show-all"
+        .Quit => "quit"
+        .Minimize => "minimize"
+        .Zoom => "zoom"
+        .CloseWindow => "close"
+        .FullScreen => "full-screen"
+        .Undo => "undo"
+        .Redo => "redo"
+        .Cut => "cut"
+        .Copy => "copy"
+        .Paste => "paste"
+        .SelectAll => "selectAll"
+    }
+}
+
+pub struct MenuItem {
+    /// What `NativeEvent.Menu` brings back.
+    pub id: u32 = 0
+    pub title: str
+    /// In Mac signs, such as "⇧⌘S"; empty for none.
+    pub shortcut: str = ""
+    pub enabled: bool = true
+    pub checked: bool = false
+    /// The shortcut only shows: the window gets the key, after a text field had its turn.
+    pub keys_first: bool = false
+    pub role: MenuRole = .App
+}
+
+pub enum MenuEntry {
+    Item { item: MenuItem }
+    Separator
+    Menu { title: str, enabled: bool = true, entries: Vec<MenuEntry> }
+}
+
+const ITEM_DISABLED: u32 = 1
+const ITEM_CHECKED: u32 = 2
+const ITEM_KEYS_FIRST: u32 = 4
+
+/// The key of a shortcut as AppKit wants it, and its modifiers: Command 1, Shift 2, Option 4,
+/// Control 8.
+fn key_equivalent(shortcut: str) -> (str, u32) {
+    let mods: u32 = 0
+    let at: u64 = 0
+    while at < shortcut.len() {
+        let c = std.text.decode_char(shortcut, at)
+        let bit: u32 = if c.c == COMMAND { 1 } else if c.c == SHIFT { 2 } else if c.c == OPTION { 4 } else if c.c == CONTROL { 8 } else { 0 }
+        // The last sign is the key, whatever it is.
+        if bit == 0 || at + c.len >= shortcut.len() { break }
+        mods |= bit
+        at += c.len
+    }
+    let key: str = shortcut[at..shortcut.len()].clone()
+    let named = match key {
+        "⌫" => "\u{8}"
+        "⌦" => "\u{f728}"
+        "↩" => "\r"
+        "⎋" => "\u{1b}"
+        "↑" => "\u{f700}"
+        "↓" => "\u{f701}"
+        "←" => "\u{f702}"
+        "→" => "\u{f703}"
+        "Space" => " "
+        _ => ""
+    }
+    (if named.is_empty() { std.text.lower(key) } else { named }, mods)
+}
+
+/// A title without the characters that part the fields of a line.
+fn menu_title(title: str) -> str { title.replace("\t", " ").replace("\n", " ") }
+
+/// The menus as lines, their fields parted by tabs: "menu", flags and title; "item", id, flags,
+/// title, key, modifiers and role; "line" for a separator; "end" after the entries of a menu.
+fn menu_lines(entries: Vec<MenuEntry>, mut out: str) {
+    for entry in entries {
+        match entry {
+            .Separator => out.push("line\n")
+            .Menu { title, enabled, entries: inner } => {
+                out.push("menu\t${if enabled { 0u32 } else { ITEM_DISABLED }}\t${menu_title(title)}\n")
+                menu_lines(inner, mut out)
+                out.push("end\n")
+            }
+            .Item { item } => {
+                let flags = (if item.enabled { 0u32 } else { ITEM_DISABLED }) | (if item.checked { ITEM_CHECKED } else { 0u32 })
+                    | (if item.keys_first { ITEM_KEYS_FIRST } else { 0u32 })
+                let (key, mods) = key_equivalent(item.shortcut)
+                out.push("item\t${item.id}\t$flags\t${menu_title(item.title)}\t$key\t$mods\t${item.role.name()}\n")
+            }
+        }
+    }
+}
+
+/// `kit_native.h`.
+pub extern service NativeSys {
+    fn start() = "ts_kit_start"
+    fn attach(host: u64) = "ts_kit_attach"
+    fn set_menus(lines: [u8]) -> u32 = "ts_kit_set_menus"
+    fn take_file(mut out: [u8]) -> u64 = "ts_kit_take_file"
+    fn system_is_dark() -> u32 = "ts_kit_system_is_dark"
+    fn set_file(host: u64, path: [u8]) = "ts_kit_set_file"
+    fn set_edited(host: u64, edited: u32) = "ts_kit_set_edited"
+}
+
+/// The system around the windows. The app provides `LiveNative`, a test a layer of its own.
+pub service Native {
+    fn start()
+    fn attach(host: u64)
+    fn set_menus(lines: str) -> bool
+    /// Fills `out` with the next path when it fits, and answers its length.
+    fn take_file(mut out: [u8]) -> u64
+    fn system_is_dark() -> bool
+    fn set_file(host: u64, path: str)
+    fn set_edited(host: u64, edited: bool)
+}
+
+pub layer LiveNative: Native needs { NativeSys } {
+    fn start() { NativeSys.start() }
+    fn attach(host: u64) { NativeSys.attach(host) }
+    fn set_menus(lines: str) -> bool { NativeSys.set_menus(lines) != 0 }
+    fn take_file(mut out: [u8]) -> u64 { NativeSys.take_file(mut out) }
+    fn system_is_dark() -> bool { NativeSys.system_is_dark() != 0 }
+    fn set_file(host: u64, path: str) { NativeSys.set_file(host, path) }
+    fn set_edited(host: u64, edited: bool) { NativeSys.set_edited(host, if edited { 1u32 } else { 0u32 }) }
+}
+
+/// Listens for files the system opens. Call it before the first window opens, or the file the app
+/// was started with is lost.
+pub fn start_native() needs { Native } { Native.start() }
+
+/// True when the system shows its dark appearance.
+pub fn system_is_dark() -> bool needs { Native } { Native.system_is_dark() }
+
+/// The files the system or a drop gave since the last call.
+pub fn take_opened_files() -> Vec<str> needs { Native } {
+    let files: Vec<str> = []
+    let buffer: Vec<u8> = Vec.filled(1024, 0u8)
+    loop {
+        let room = buffer.len()
+        let len = Native.take_file(mut buffer[0..room])
+        if len == 0 { break }
+        if len > room {
+            buffer = Vec.filled(len, 0u8)
+            continue
+        }
+        // A name that is not UTF-8 cannot be opened by name.
+        let path = std.text.from_utf8(buffer[0..len].to_vec()) catch { std.Malformed { .. } => continue }
+        files.push(move path)
+    }
+    files
+}
+
+/// The name, file and edited dot on a window.
+@derive(Eq)
+pub struct WindowChrome {
+    pub title: str
+    pub edited: bool = false
+    pub file: Option<str> = .None
+}
+
+/// The native parts of one window. It keeps what it shows, and asks the system only for changes.
+pub struct NativeWindow {
+    priv menus: str = ""
+    priv chrome: Option<WindowChrome> = .None
+}
+
+/// Brings the events of the menus and of opened files to `window`.
+pub fn NativeWindow.attach(window: ui.Window) -> NativeWindow needs { Native } {
+    Native.attach(window.host_handle())
+    NativeWindow {}
+}
+
+/// Shows `menus` in the menu bar; the first is the application's. False when the system refused.
+pub fn NativeWindow.set_menus(mut n: NativeWindow, menus: Vec<MenuEntry>) -> bool needs { Native } {
+    let lines: str = ""
+    menu_lines(menus, mut lines)
+    if lines == n.menus { return true }
+    if !Native.set_menus(lines) { return false }
+    n.menus = move lines
+    true
+}
+
+/// Puts the name, edited dot and file on the window.
+pub fn NativeWindow.set_chrome(mut n: NativeWindow, window: ui.Window, move chrome: WindowChrome) needs { Native, ui.WindowHost } {
+    if n.chrome is .Some(shown) && shown == chrome { return }
+    let host = window.host_handle()
+    let _ = window.set_title(chrome.title)
+    Native.set_edited(host, chrome.edited)
+    Native.set_file(host, chrome.file ?? "")
+    n.chrome = .Some(move chrome)
+}
+
+/// What the system or the menu bar asks.
+@derive(Copy, Eq)
+pub enum NativeEvent {
+    /// The item with this id was chosen.
+    Menu { id: u32 }
+    /// The system changed its appearance.
+    Appearance { dark: bool }
+    /// `take_opened_files` has them.
+    FilesOpened
+    /// The close button, or Close Window.
+    CloseWindow
+    /// Quit in the menu or the Dock. Nothing quits until the app does.
+    Quit
+    /// The system logs out or shuts down. `Quit` follows.
+    SessionEnds
+}
+
+const EV_NATIVE_MENU: u32 = 0x5401
+const EV_NATIVE_APPEARANCE: u32 = 0x5402
+const EV_NATIVE_FILES: u32 = 0x5403
+const EV_NATIVE_SESSION: u32 = 0x5404
+
+/// The event of this file in `ev`; `.None` is one for `ui`.
+pub fn native_event(ev: ui.engine.HostEvent) -> Option<NativeEvent> {
+    if ev.kind == EV_NATIVE_MENU && ev.a >= 0 { return .Some(.Menu { id: ev.a.to_u32() }) }
+    if ev.kind == EV_NATIVE_APPEARANCE { return .Some(.Appearance { dark: ev.a != 0 }) }
+    if ev.kind == EV_NATIVE_FILES { return .Some(.FilesOpened) }
+    if ev.kind == EV_NATIVE_SESSION { return .Some(.SessionEnds) }
+    if ev.kind == ui.engine.EV_QUIT { return .Some(if ev.mods & ui.QUIT_APP != 0 { .Quit } else { .CloseWindow }) }
+    .None
+}
