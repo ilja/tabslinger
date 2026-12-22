@@ -1,9 +1,10 @@
-//! The draft of the one-row choosers: left and right hand fingering, rasgueado and dynamic.
+//! The draft of the one-row choosers: left and right hand fingering, rasgueado, dynamic and
+//! the sound from a beat on.
 
 use crate::{
     ClearMark, ClearTechnique, Command, Dynamic, LeftFinger, LensDraft, LensKey, LensTargets, Mark,
     MarkKind, Rasgueado, RightFinger, SetMark, SetTechnique, TargetBeat, TargetNote, Technique,
-    TechniqueKind,
+    TechniqueKind, TrackSound,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -12,6 +13,7 @@ pub enum ChooserKind {
     RightFinger,
     Rasgueado,
     Dynamic,
+    Sound,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,6 +22,8 @@ pub enum ChooserValue {
     RightFinger(RightFinger),
     Rasgueado(Rasgueado),
     Dynamic(Dynamic),
+    /// None takes the mark away.
+    Sound(Option<TrackSound>),
 }
 
 /// One thing to choose.
@@ -100,6 +104,22 @@ const DYNAMIC: &[ChooserOption] = options![Dynamic:
     Fff '8' "fff" "Loudest",
 ];
 
+const SOUND: &[ChooserOption] = &[
+    option(
+        ChooserValue::Sound(Some(TrackSound::Clean)),
+        '1',
+        "Clean",
+        "from here on",
+    ),
+    option(
+        ChooserValue::Sound(Some(TrackSound::Distorted)),
+        '2',
+        "Distorted",
+        "from here on",
+    ),
+    option(ChooserValue::Sound(None), '3', "None", "no mark here"),
+];
+
 impl ChooserKind {
     pub fn options(self) -> &'static [ChooserOption] {
         match self {
@@ -107,6 +127,7 @@ impl ChooserKind {
             Self::RightFinger => RIGHT,
             Self::Rasgueado => RASGUEADO,
             Self::Dynamic => DYNAMIC,
+            Self::Sound => SOUND,
         }
     }
 
@@ -125,6 +146,8 @@ impl ChooserKind {
             Self::LeftFinger => 1,
             Self::RightFinger | Self::Rasgueado => 0,
             Self::Dynamic => 4,
+            // Depends on what holds at the beat: see `opening`.
+            Self::Sound => 0,
         }
     }
 
@@ -140,7 +163,7 @@ impl ChooserKind {
         self.index(match self {
             Self::LeftFinger => marks.left_finger.map(ChooserValue::LeftFinger),
             Self::RightFinger => marks.right_finger.map(ChooserValue::RightFinger),
-            Self::Rasgueado | Self::Dynamic => None,
+            Self::Rasgueado | Self::Dynamic | Self::Sound => None,
         })
     }
 
@@ -149,6 +172,9 @@ impl ChooserKind {
         self.index(match self {
             Self::Rasgueado => marks.rasgueado.map(ChooserValue::Rasgueado),
             Self::Dynamic => marks.dynamic.map(ChooserValue::Dynamic),
+            Self::Sound => target
+                .sound_mark
+                .map(|sound| ChooserValue::Sound(Some(sound))),
             Self::LeftFinger | Self::RightFinger => None,
         })
     }
@@ -162,7 +188,16 @@ impl ChooserKind {
             Self::LeftFinger => Some(TechniqueKind::LeftFinger),
             Self::RightFinger => Some(TechniqueKind::RightFinger),
             Self::Rasgueado => Some(TechniqueKind::Rasgueado),
-            Self::Dynamic => None,
+            Self::Dynamic | Self::Sound => None,
+        }
+    }
+
+    /// What a lens on a beat without the mark starts with: for a sound, the other one.
+    fn opening(self, targets: &LensTargets) -> usize {
+        let other = |beat: &TargetBeat| usize::from(beat.sound == TrackSound::Clean);
+        match self {
+            Self::Sound => targets.beat().map_or(self.first(), other),
+            _ => self.first(),
         }
     }
 }
@@ -190,11 +225,12 @@ impl ChooserDraft {
         } else {
             kind.of_beat(targets.beat()?)
         };
+        let choice = initial.unwrap_or_else(|| kind.opening(&targets));
         Some(Self {
             targets,
             kind,
             initial,
-            choice: initial.unwrap_or_else(|| kind.first()),
+            choice,
             picked: false,
         })
     }
@@ -231,7 +267,7 @@ impl ChooserDraft {
             ChooserValue::LeftFinger(finger) => Technique::LeftFinger { finger },
             ChooserValue::RightFinger(finger) => Technique::RightFinger { finger },
             ChooserValue::Rasgueado(pattern) => Technique::Rasgueado { pattern },
-            ChooserValue::Dynamic(_) => return None,
+            ChooserValue::Dynamic(_) | ChooserValue::Sound(_) => return None,
         })
     }
 
@@ -252,7 +288,34 @@ impl ChooserDraft {
             .collect()
     }
 
+    /// A sound holds from its beat on, so of a selection only the first beat is marked and
+    /// the later marks in it go.
+    fn set_sound(&self, sound: Option<TrackSound>) -> Vec<Command> {
+        self.targets
+            .beats
+            .iter()
+            .enumerate()
+            .filter_map(|(index, target)| {
+                let wanted = sound.filter(|_| index == 0);
+                if target.sound_mark == wanted {
+                    return None;
+                }
+                Some(match wanted {
+                    Some(sound) => Command::SetMark(SetMark {
+                        at: target.at,
+                        to: None,
+                        mark: Mark::Sound { sound },
+                    }),
+                    None => clear_mark(target, MarkKind::Sound),
+                })
+            })
+            .collect()
+    }
+
     fn set_on_beats(&self) -> Vec<Command> {
+        if let ChooserValue::Sound(sound) = self.chosen().value {
+            return self.set_sound(sound);
+        }
         let choice = Some(self.choice);
         let beats = self
             .targets
@@ -284,6 +347,14 @@ impl ChooserDraft {
     }
 }
 
+fn clear_mark(target: &TargetBeat, kind: MarkKind) -> Command {
+    Command::ClearMark(ClearMark {
+        at: target.at,
+        to: None,
+        kind,
+    })
+}
+
 impl LensDraft for ChooserDraft {
     fn label(&self) -> &'static str {
         match self.kind {
@@ -291,6 +362,7 @@ impl LensDraft for ChooserDraft {
             ChooserKind::RightFinger => "Right hand fingering",
             ChooserKind::Rasgueado => "Rasgueado",
             ChooserKind::Dynamic => "Dynamic",
+            ChooserKind::Sound => "Sound",
         }
     }
 
@@ -339,15 +411,14 @@ impl LensDraft for ChooserDraft {
             })
         };
         match self.kind.technique_kind() {
-            None => beats
-                .map(|target| {
-                    Command::ClearMark(ClearMark {
-                        at: target.at,
-                        to: None,
-                        kind: MarkKind::Dynamic,
-                    })
-                })
-                .collect(),
+            None => {
+                let kind = if self.kind == ChooserKind::Sound {
+                    MarkKind::Sound
+                } else {
+                    MarkKind::Dynamic
+                };
+                beats.map(|target| clear_mark(target, kind)).collect()
+            }
             Some(kind) if self.kind.on_notes() => self
                 .targets
                 .notes

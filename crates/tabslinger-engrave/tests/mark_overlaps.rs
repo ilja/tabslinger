@@ -6,7 +6,8 @@ use tabslinger_core::{
     Accent, Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, Endings, Fret,
     FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin, Harmonic, LeftFinger, MarkText,
     Note, NoteMarks, PlayCount, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StringNumber,
-    Strum, Touch, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
+    Strum, Touch, TrackSound, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve,
+    new_document_song,
 };
 use tabslinger_engrave::{
     Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, SystemLayout, TextRole,
@@ -124,10 +125,11 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
         proptest::bool::weighted(0.1),
         rare(vec!["C", "F#m7b5"]),
         rare(vec!["rit.", "let the strings ring out here"]),
+        rare(vec![TrackSound::Clean, TrackSound::Distorted]),
     );
     (played, written).prop_map(|(played, written)| {
         let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat) = played;
-        let (dynamic, hairpin, fermata, chord_name, text) = written;
+        let (dynamic, hairpin, fermata, chord_name, text, sound) = written;
         BeatMarks {
             grace,
             grace_on_beat,
@@ -140,6 +142,7 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
             fermata,
             chord_name: chord_name.and_then(MarkText::new),
             text: text.and_then(MarkText::new),
+            sound,
         }
     })
 }

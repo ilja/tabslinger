@@ -91,6 +91,7 @@ impl AppState {
             place,
             speed: self.player.speed(),
             looping: self.looping(),
+            listening: self.settings.listening.name(),
             export,
         }
     }

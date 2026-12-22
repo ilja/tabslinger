@@ -3,8 +3,8 @@
 use super::range::{range_beats, target};
 use super::{Applied, bar_index};
 use crate::{
-    BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd, SetEnding, SetMark,
-    SetRepeat, Song,
+    Bar, BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd, SetEnding,
+    SetMark, SetRepeat, Song,
 };
 
 pub(super) fn execute_set_mark(
@@ -22,6 +22,7 @@ pub(super) fn execute_set_mark(
             Mark::Fermata => marks.fermata = true,
             Mark::ChordName { name } => marks.chord_name = Some(name),
             Mark::Text { text } => marks.text = Some(text),
+            Mark::Sound { sound } => marks.sound = Some(sound),
         },
     )
 }
@@ -41,6 +42,7 @@ pub(super) fn execute_clear_mark(
             MarkKind::Fermata => marks.fermata = false,
             MarkKind::ChordName => marks.chord_name = None,
             MarkKind::Text => marks.text = None,
+            MarkKind::Sound => marks.sound = None,
         },
     )
 }
@@ -59,8 +61,27 @@ fn change_marks(
     }
     for (bar, beat) in range_beats(song, &target, to)? {
         change(&mut song.tracks[target.track].bars[bar].voices[target.voice].beats[beat].marks);
+        if kind == MarkKind::Sound {
+            settle_sound(&mut song.tracks[target.track].bars[bar], target.voice, beat);
+        }
     }
     Ok(Applied::default())
+}
+
+/// The other voices give up a sound mark at the same instant that no longer says what the
+/// beat says, so that two never disagree. A cleared mark takes them all.
+fn settle_sound(bar: &mut Bar, voice: usize, beat: usize) {
+    let pos = bar.voices[voice].starts()[beat];
+    let kept = bar.voices[voice].beats[beat].marks.sound;
+    for (other, data) in bar.voices.iter_mut().enumerate() {
+        if other == voice {
+            continue;
+        }
+        if let Some(beat) = data.beat_at(pos) {
+            let marks = &mut data.beats[beat].marks;
+            marks.sound = marks.sound.filter(|&sound| Some(sound) == kept);
+        }
+    }
 }
 
 pub(super) fn execute_set_repeat(

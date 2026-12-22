@@ -46,6 +46,8 @@ pub struct PlaybackReport {
     pub place: Option<(usize, String)>,
     pub speed: u16,
     pub looping: bool,
+    /// The sound switch: "as_written", "clean" or "distorted".
+    pub listening: &'static str,
     pub export: Option<ExportReport>,
 }
 
@@ -71,6 +73,7 @@ pub fn playback_reply(open: &OpenDocument, report: &PlaybackReport) -> ToolReply
     }
     map.insert("speed".into(), json!(report.speed));
     map.insert("loop".into(), json!(report.looping));
+    map.insert("listening".into(), json!(report.listening));
     if let Some(export) = &report.export {
         let mut about = Map::new();
         about.insert("path".into(), json!(export.path));

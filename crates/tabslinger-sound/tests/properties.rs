@@ -44,9 +44,11 @@ const TECHNIQUES: [&str; 34] = [
     r#""type":"attack","attack":"pop""#,
 ];
 
-const MARKS: [&str; 6] = [
+const MARKS: [&str; 8] = [
     r#"{"type":"dynamic","level":"ppp"}"#,
     r#"{"type":"dynamic","level":"fff"}"#,
+    r#"{"type":"sound","sound":"distorted"}"#,
+    r#"{"type":"sound","sound":"clean"}"#,
     r#"{"type":"hairpin","direction":"crescendo"}"#,
     r#"{"type":"hairpin","direction":"diminuendo"}"#,
     r#"{"type":"fermata"}"#,

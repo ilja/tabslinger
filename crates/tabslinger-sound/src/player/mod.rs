@@ -35,9 +35,14 @@ pub enum Command {
     Metronome(bool),
     /// 0 to 100.
     Volume(u8),
+    /// Every track and the typed notes play in this sound whatever is written, or as written
+    /// with None.
+    Listen(Option<crate::AmpSound>),
     /// Sound one note now, apart from the song. `guitar` replaces the one that sounds them.
     Preview {
         guitar: Option<Box<crate::Guitar>>,
+        /// The sound written where the note is.
+        sound: crate::AmpSound,
         string: usize,
         pick: crate::Pick,
     },

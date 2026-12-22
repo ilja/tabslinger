@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use tabslinger_sound::{
-    AmpSound, Event, EventKind, MixTrack, Mixer, Pick, PickStyle, STRINGS, TrackEvents,
+    AmpSound, Event, EventKind, MixTrack, Mixer, Pick, PickStyle, STRINGS, SoundChange, TrackEvents,
 };
 
 const RATE: u32 = 48_000;
@@ -28,7 +28,17 @@ fn chords() -> TrackEvents {
             })
         })
         .collect();
-    TrackEvents { events, end: 3.0 }
+    TrackEvents {
+        events,
+        end: 3.0,
+        // The amp changes four times a second, which runs both for a while.
+        sounds: (1..4)
+            .map(|i| SoundChange {
+                at: f64::from(i) * 0.25,
+                sound: [AmpSound::Clean, AmpSound::Distorted][i as usize % 2],
+            })
+            .collect(),
+    }
 }
 
 /// Seconds of sound rendered per second, the best of three runs.

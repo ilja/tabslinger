@@ -131,6 +131,7 @@ pub fn run() -> ExitCode {
         metronome: settings.metronome,
         count_in: settings.count_in,
         follow_playhead: settings.follow_playhead,
+        listening: settings.listening,
     };
     let app = menu_items(first_menus, &recent)
         .into_iter()

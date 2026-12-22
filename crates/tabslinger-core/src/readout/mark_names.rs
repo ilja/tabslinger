@@ -2,7 +2,7 @@
 
 use crate::{
     Accent, Attack, Beat, BendCurve, Dynamic, Fret, Hairpin, Harmonic, LeftFinger, Note,
-    RightFinger, SlideIn, SlideOut, Strum, Vibrato,
+    RightFinger, SlideIn, SlideOut, Strum, TrackSound, Vibrato,
 };
 
 /// Names of the note's techniques, then the beat's. `next_fret` is the fret of the next note
@@ -161,5 +161,11 @@ fn beat_names(beat: &Beat, names: &mut Vec<String>) {
     }
     if marks.fermata {
         add("fermata");
+    }
+    if let Some(sound) = marks.sound {
+        add(match sound {
+            TrackSound::Clean => "clean sound",
+            TrackSound::Distorted => "distorted sound",
+        });
     }
 }

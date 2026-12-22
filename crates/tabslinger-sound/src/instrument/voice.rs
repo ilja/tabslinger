@@ -1,15 +1,18 @@
 //! The dry guitar: six strings through one pickup and amp, playing its track's events.
 
-use super::amp::{Amp, AmpSound};
-use super::decimator::Decimator;
+use super::amp::AmpSound;
 use super::delay::CHUNK;
-use super::pickup::Pickup;
 use super::rate::Rate;
+use super::rig::{Rig, setup};
 use super::rng::Rng;
 use super::string::{Excitation, GuitarString};
-use super::timeline::{Cue, Variation, cues, playable};
+use super::timeline::{Cue, Variation, cues, playable, turns};
 use super::voicing as v;
 use crate::events::{EventKind, Harmonic, STRINGS, TrackEvents};
+
+mod sound;
+
+use sound::take_shift;
 
 /// The amp chain keeps running this long after the strings stop, so it settles.
 const SETTLE_SECONDS: f64 = 2.0;
@@ -49,10 +52,12 @@ pub(super) struct Voice {
     rate: Rate,
     options: GuitarOptions,
     strings: [GuitarString; STRINGS],
-    pickup: Pickup,
-    amp: Amp,
-    decimator: Decimator,
-    level: f64,
+    rig: Rig,
+    /// The sound the track starts with, and where its marks change it.
+    written: AmpSound,
+    turns: Vec<(u64, AmpSound)>,
+    /// The sound the user listens in, over what is written.
+    listening: Option<AmpSound>,
     noise: Rng,
     cues: Vec<Cue>,
     next_cue: usize,
@@ -70,32 +75,17 @@ pub(super) struct Voice {
 
 impl Voice {
     pub fn new(sound: AmpSound, options: GuitarOptions, rate: Rate) -> Self {
-        let (mut pickup, lowpass, feedback, level) = match sound {
-            AmpSound::Clean => (
-                v::CLEAN_PICKUP,
-                v::CLEAN_PICKUP_LOWPASS,
-                v::CLEAN_FEEDBACK,
-                v::CLEAN_LEVEL,
-            ),
-            AmpSound::Distorted => (
-                v::DISTORTED_PICKUP,
-                v::DISTORTED_PICKUP_LOWPASS,
-                v::DISTORTED_FEEDBACK,
-                v::DISTORTED_LEVEL,
-            ),
-        };
-        if options.take == Take::FirstOfTwo {
-            pickup += v::FIRST_TAKE_PICKUP_SHIFT;
-        }
+        let start = setup(sound);
+        let pickup = start.pickup + take_shift(options.take);
         let settle = (SETTLE_SECONDS * rate.internal) as u64;
         Self {
             rate,
             options,
-            strings: std::array::from_fn(|i| GuitarString::new(i, pickup, feedback, rate)),
-            pickup: Pickup::new(lowpass, rate.internal),
-            amp: Amp::new(sound, &rate),
-            decimator: Decimator::new(rate.internal),
-            level,
+            strings: std::array::from_fn(|i| GuitarString::new(i, pickup, start.feedback, rate)),
+            rig: Rig::new(sound, &rate),
+            written: sound,
+            turns: Vec::new(),
+            listening: None,
             noise: Rng::new(options.seed, NOISE_SALT),
             cues: Vec::new(),
             next_cue: 0,
@@ -116,6 +106,7 @@ impl Voice {
             self.options.timing_spread,
             self.rate.internal,
         );
+        self.turns = turns(events, self.rate.internal);
         self.jump(self.clock / self.rate.oversample);
     }
 
@@ -130,9 +121,9 @@ impl Voice {
         let first = self.from.saturating_sub(early);
         self.next_cue = self.cues.partition_point(|cue| cue.at < first);
         self.strings.iter_mut().for_each(GuitarString::clear);
-        self.pickup.clear();
-        self.amp.clear();
-        self.decimator.clear();
+        self.still = self.settle;
+        self.rig.clear();
+        self.follow_sound(self.sound_at(self.clock + self.rate.oversample - 1));
         self.noise = Rng::new(self.options.seed, NOISE_SALT);
         self.still = self.settle;
         self.live_notes = 0;
@@ -171,9 +162,8 @@ impl Voice {
                 }
             }
         }
-        self.pickup.clear();
-        self.amp.clear();
-        self.decimator.clear();
+        self.rig.clear();
+        self.follow_sound(self.sound_at(self.clock));
         self.press_palm();
     }
 
@@ -191,13 +181,12 @@ impl Voice {
             None => self.release_changed(&fresh.cues[..next]),
         }
         std::mem::swap(&mut self.cues, &mut fresh.cues);
+        std::mem::swap(&mut self.turns, &mut fresh.turns);
+        self.written = fresh.written;
         self.next_cue = next;
         self.from = 0;
         self.clock = clock;
         self.options = fresh.options;
-        for (string, fresh) in self.strings.iter_mut().zip(&fresh.strings) {
-            string.move_pickup_at_next_pick(fresh.pickup_to_be());
-        }
     }
 
     /// Lets go of the strings whose note is not in `new`, which leads up to now.
@@ -237,6 +226,8 @@ impl Voice {
         self.resume();
         self.live_notes += 1;
         let variation = Variation::new(self.options.seed, LIVE_SALT + self.live_notes);
+        self.follow_sound(self.sound_at(self.clock));
+        self.place_pickup(string, self.clock);
         self.strings[string].apply(kind, &variation);
     }
 
@@ -250,22 +241,32 @@ impl Voice {
         self.still >= self.settle
     }
 
+    #[cfg(test)]
     pub fn render(&mut self, out: &mut [f64]) {
+        let mut room = vec![0.0; out.len()];
+        self.render_with_room(out, &mut room);
+    }
+
+    /// Writes the next samples of the amp into `out`, and into `room` the share of each that
+    /// the sound sends to the room.
+    pub fn render_with_room(&mut self, out: &mut [f64], room: &mut [f64]) {
         self.resume();
         let oversample = self.rate.oversample as usize;
         let mut left = out.len() * oversample;
-        let mut out = out.iter_mut();
+        let mut out = out.iter_mut().zip(room);
         while left > 0 {
             let len = self.begin_chunk(left);
             let mut internal = [0.0; CHUNK];
+            let mut shares = [0.0; CHUNK];
             let internal = &mut internal[..len];
-            self.play_chunk(internal);
+            self.play_chunk(internal, &mut shares[..len]);
             let first = self.clock - len as u64;
-            for (clock, &y) in (first..).zip(internal.iter()) {
+            for (clock, (&y, &share)) in (first..).zip(internal.iter().zip(&shares)) {
                 if clock.is_multiple_of(self.rate.oversample)
-                    && let Some(sample) = out.next()
+                    && let Some((sample, room)) = out.next()
                 {
-                    *sample = y * self.level;
+                    *sample = y;
+                    *room = share;
                 }
             }
             left -= len;
@@ -279,7 +280,12 @@ impl Voice {
             && cue.at <= self.clock
         {
             if cue.written >= self.from {
-                self.strings[cue.string].apply(cue.kind, &cue.variation);
+                let (string, kind, written, variation) =
+                    (cue.string, cue.kind, cue.written, cue.variation);
+                if matches!(kind, EventKind::Pick(_)) {
+                    self.place_pickup(string, written);
+                }
+                self.strings[string].apply(kind, &variation);
             }
             self.next_cue += 1;
         }
@@ -293,7 +299,7 @@ impl Voice {
     }
 
     #[inline]
-    fn play_chunk(&mut self, out: &mut [f64]) {
+    fn play_chunk(&mut self, out: &mut [f64], room: &mut [f64]) {
         let len = out.len();
         self.clock += len as u64;
         let awake = self.strings.each_ref().map(GuitarString::awake);
@@ -303,7 +309,8 @@ impl Voice {
             // The amp settles on silence for a while, then it rests too.
             let settling = self.settle.saturating_sub(self.still + 1).min(len as u64);
             self.still += len as u64;
-            self.amplify(&mut out[..settling as usize]);
+            let settling = settling as usize;
+            self.rig.process(&mut out[..settling], room);
             return;
         }
 
@@ -322,23 +329,13 @@ impl Voice {
                 string.sound(&excitations[i], out);
             }
         }
-        self.amplify(out);
-    }
-
-    /// Puts what the pickup hears through the amp, in place.
-    #[inline]
-    fn amplify(&mut self, samples: &mut [f64]) {
-        self.pickup.process(samples);
-        samples.iter_mut().for_each(|y| *y *= v::AMP_INPUT);
-        self.amp.process(samples);
-        self.decimator.process(samples);
+        self.rig.process(out, room);
     }
 
     fn control(&mut self) {
+        self.follow_sound(self.sound_at(self.clock + self.lead()));
         self.strings.iter_mut().for_each(GuitarString::control);
-        self.pickup.flush();
-        self.amp.flush();
-        self.decimator.flush();
+        self.rig.flush();
     }
 }
 

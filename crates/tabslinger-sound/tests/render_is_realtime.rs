@@ -9,7 +9,7 @@ use player_songs::{RATE, play, source};
 use tabslinger_core::{OpenDocument, TrackSound, Volume, sample_song};
 use tabslinger_sound::{
     AmpSound, Command, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack, Mixer, Pick,
-    PickStyle, Playback, TrackEvents, link,
+    PickStyle, Playback, SoundChange, TrackEvents, link,
 };
 
 struct Counting;
@@ -65,7 +65,16 @@ fn events() -> TrackEvents {
             kind: kinds[i as usize / 6 % kinds.len()],
         })
         .collect();
-    TrackEvents { events, end: 6.0 }
+    TrackEvents {
+        events,
+        end: 6.0,
+        sounds: (1..100)
+            .map(|i| SoundChange {
+                at: f64::from(i) * 0.06,
+                sound: [AmpSound::Clean, AmpSound::Distorted][i as usize % 2],
+            })
+            .collect(),
+    }
 }
 
 /// One test in this binary, so no other test allocates meanwhile.
@@ -108,6 +117,7 @@ fn the_engine_takes_commands_without_allocating() {
     };
     let preview = |guitar| Command::Preview {
         guitar,
+        sound: AmpSound::Clean,
         string: 0,
         pick: Pick {
             pitch: 64.0,
@@ -139,6 +149,8 @@ fn the_engine_takes_commands_without_allocating() {
         vec![preview(guitar()), Command::Pause],
         vec![Command::Load(playback(&open)), Command::Resume],
         vec![Command::Seek(1.0), Command::Volume(40)],
+        vec![Command::Listen(Some(AmpSound::Distorted))],
+        vec![Command::Listen(None)],
         vec![Command::Load(Playback::new(source(&open, &muted), RATE))],
         vec![Command::Load(Playback::new(source(&open, &edited), RATE))],
         vec![Command::Stop, Command::Load(playback(&many)), play(0.0)],

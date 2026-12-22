@@ -39,6 +39,8 @@ pub struct TopBar<'a> {
     /// Room the window's own controls take at the two ends.
     pub insets: ChromeInsets,
     pub compact: bool,
+    /// The sound switch is one button.
+    pub steps_sounds: bool,
 }
 
 pub fn top_bar(bar: &TopBar, kit: &Kit, chrome: &ChromeColors) -> El {
@@ -55,7 +57,13 @@ pub fn top_bar(bar: &TopBar, kit: &Kit, chrome: &ChromeColors) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
         .window_drag()
         .child(song_name(bar, kit, chrome))
-        .child(transport(&bar.transport, bar.compact, kit, chrome))
+        .child(transport(
+            &bar.transport,
+            bar.compact,
+            bar.steps_sounds,
+            kit,
+            chrome,
+        ))
         .child(
             rune::row()
                 .w(0.0)

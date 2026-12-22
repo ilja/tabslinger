@@ -89,6 +89,7 @@ fn lens_status(lens: LensKind, targets: &LensTargets) -> TechniqueStatus {
         LensKind::Grace => playing(targets, |beat| !beat.beat.marks.grace.is_empty()),
         LensKind::Rasgueado => playing(targets, |beat| beat.beat.marks.rasgueado.is_some()),
         LensKind::Dynamic => beats(targets, |beat| beat.beat.marks.dynamic.is_some()),
+        LensKind::Sound => beats(targets, |beat| beat.sound_mark.is_some()),
         LensKind::Tuplet => beats(targets, |beat| !beat.beat.duration.tuplets.is_empty()),
         LensKind::ChordName => beats(targets, |beat| beat.beat.marks.chord_name.is_some()),
         LensKind::Text => beats(targets, |beat| beat.beat.marks.text.is_some()),

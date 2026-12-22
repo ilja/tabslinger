@@ -3,7 +3,7 @@
 
 use crate::{
     Accidental, Beat, BeatContent, Cursor, Fraction, Fret, Note, NoteValue, Song, TimeSignature,
-    Tuning, Tuplet, WrittenPitch, next_note, pitch_name,
+    TrackSound, Tuning, Tuplet, WrittenPitch, next_note, pitch_name,
 };
 
 mod mark_names;
@@ -118,7 +118,17 @@ pub fn song_summary(song: &Song, cursor: Cursor) -> String {
     let capo = track
         .filter(|track| track.capo > 0)
         .map(|track| format!("Capo {}", track.capo));
-    let parts: Vec<String> = [bar, tuning, capo].into_iter().flatten().collect();
+    // Only for a track that changes its sound: elsewhere Song Settings says it.
+    let sound = track.and_then(|track| {
+        let sounds = track.sounds();
+        sounds
+            .changes()
+            .then(|| match sounds.at(cursor.bar, cursor.pos) {
+                TrackSound::Clean => "Clean sound".to_string(),
+                TrackSound::Distorted => "Distorted sound".to_string(),
+            })
+    });
+    let parts: Vec<String> = [bar, tuning, capo, sound].into_iter().flatten().collect();
     parts.join(" · ")
 }
 

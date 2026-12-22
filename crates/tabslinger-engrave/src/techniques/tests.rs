@@ -1,7 +1,7 @@
 use tabslinger_core::{
     Attack, Bar, Beat, BeatContent, BeatMarks, BendCurve, Duration, Dynamic, Fret, FretNumber,
-    Hairpin, Harmonic, Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Strum, Trill,
-    Vibrato, Voice, WhammyCurve,
+    Hairpin, Harmonic, Note, NoteMarks, Rasgueado, RightFinger, SlideIn, SlideOut, Strum,
+    TrackSound, Trill, Vibrato, Voice, WhammyCurve,
 };
 
 use crate::{DrawItem, LayoutOptions, MarkClass, ScoreLayout, TextRole, layout_score};
@@ -70,7 +70,7 @@ fn each_mark_stacks_at_its_beat() {
             speed: Default::default(),
         });
     };
-    let cases: [(Setup, MarkClass, &[&str]); 11] = [
+    let cases: [(Setup, MarkClass, &[&str]); 12] = [
         (|n, _| n.palm_mute = true, MarkClass::PalmMute, &["P.M."]),
         (|n, _| n.let_ring = true, MarkClass::LetRing, &["let ring"]),
         (
@@ -114,6 +114,11 @@ fn each_mark_stacks_at_its_beat() {
             &[],
         ),
         (trill, MarkClass::Trill, &["(11)"]),
+        (
+            |_, b| b.sound = Some(TrackSound::Distorted),
+            MarkClass::Sound,
+            &["dist."],
+        ),
     ];
     for (setup, class, expected) in cases {
         let layout = layout(vec![bar(|index, note, beat| {
@@ -287,6 +292,41 @@ fn rasgueado_stands_below_the_bar_number_line() {
     };
     let header = of(MarkClass::BarLine);
     assert!(of(MarkClass::Rasgueado).at.y >= header.at.y + header.height);
+}
+
+#[test]
+fn sound_marks_stand_clear_of_a_crowd_and_show_once_for_two_voices() {
+    let crowded = |index: usize, note: &mut NoteMarks, beat: &mut BeatMarks| {
+        note.palm_mute = true;
+        note.let_ring = true;
+        beat.chord_name = tabslinger_core::MarkText::new("Am7");
+        beat.dynamic = Some(Dynamic::Ff);
+        beat.sound = Some(if index.is_multiple_of(2) {
+            TrackSound::Distorted
+        } else {
+            TrackSound::Clean
+        });
+    };
+    let mut two_voices = bar(crowded);
+    two_voices.voices.push(two_voices.voices[0].clone());
+    let layout = layout(vec![two_voices]);
+    let marks = &layout.systems[0].marks;
+    let sounds: Vec<_> = marks
+        .iter()
+        .filter(|mark| mark.class == MarkClass::Sound)
+        .collect();
+
+    assert_eq!(sounds.len(), 4);
+    for sound in sounds {
+        for other in marks.iter().filter(|other| other.bounds != sound.bounds) {
+            let (a, b) = (sound.bounds, other.bounds);
+            let apart = a.at.x + a.width <= b.at.x
+                || b.at.x + b.width <= a.at.x
+                || a.at.y + a.height <= b.at.y
+                || b.at.y + b.height <= a.at.y;
+            assert!(apart, "{sound:?} meets {other:?}");
+        }
+    }
 }
 
 /// Whether an edge of the outline crosses the upright line at `x` from `top` to `bottom`.

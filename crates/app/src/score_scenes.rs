@@ -1,15 +1,16 @@
 //! Named score states for `--scene`.
 
 use tabslinger_core::{
-    Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, EditorKey, Endings,
-    Fraction, Fret, LensKey, LensKind, Note, NoteInput, NotePosition, NoteValue, Pending,
-    PlayCount, SetEnding, SetNote, SetRepeat, SetVoicesEnabled, Voice, WriteBeat, long_sample_song,
-    sample_song, technique_song, tuning_preset,
+    Author, Beat, BeatContent, BeatPosition, Command, Cursor, Duration, Dynamic, EditorKey,
+    Endings, Fraction, Fret, LensKey, LensKind, Mark, MarkText, Note, NoteInput, NotePosition,
+    NoteValue, Pending, PlayCount, RangeEnd, SetEnding, SetMark, SetNote, SetRepeat, SetTechnique,
+    SetVoicesEnabled, Technique, TrackSound, Voice, WriteBeat, long_sample_song, sample_song,
+    technique_song, tuning_preset,
 };
 use tabslinger_ui::{ScoreGesture, SystemHit};
 
 use crate::AppState;
-use crate::app_settings::ThemeChoice;
+use crate::app_settings::{Listening, ThemeChoice};
 use crate::lens::{CurveLens, Lens};
 use crate::shell::Popup;
 
@@ -144,6 +145,11 @@ pub const SCENES: &[Scene] = &[
     ("lens-dynamic", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Dynamic);
     }),
+    ("lens-sound", |s| {
+        lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Sound);
+    }),
+    ("sounds", |s| sounds_sample(s, ThemeChoice::Dark)),
+    ("sounds-light", |s| sounds_sample(s, ThemeChoice::Light)),
     ("lens-chordname", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::ChordName);
     }),
@@ -404,6 +410,63 @@ fn unsaved_sample(state: &mut AppState) {
         .files
         .guard
         .request(Pending::NewSong, state.open.is_dirty());
+}
+
+/// Changes of sound among chord names, dynamics and palm mutes, with the switch on distorted.
+fn sounds_sample(state: &mut AppState, theme: ThemeChoice) {
+    *state = AppState::with_song(sample_song());
+    state.change_settings(|settings| {
+        settings.theme = theme;
+        settings.listening = Listening::Distorted;
+    });
+    let at = |bar, pos| BeatPosition {
+        track: 1,
+        bar,
+        voice: 1,
+        pos,
+    };
+    let mark = |bar, pos, mark| {
+        Command::SetMark(SetMark {
+            at: at(bar, pos),
+            to: None,
+            mark,
+        })
+    };
+    let sound = |bar, pos, sound| mark(bar, pos, Mark::Sound { sound });
+    let chord = |bar, pos| {
+        let name = MarkText::new("Am7").expect("a name");
+        mark(bar, pos, Mark::ChordName { name })
+    };
+    let loud = |bar, pos| mark(bar, pos, Mark::Dynamic { level: Dynamic::Ff });
+    let muted = |bar, pos| {
+        Command::SetTechnique(SetTechnique {
+            at: at(bar, pos),
+            string: None,
+            to: Some(RangeEnd {
+                bar,
+                pos: Fraction::new(1, 2),
+            }),
+            technique: Technique::PalmMute,
+        })
+    };
+    let start = Fraction::ZERO;
+    let commands = [
+        sound(1, start, TrackSound::Distorted),
+        chord(1, start),
+        loud(1, start),
+        muted(1, start),
+        sound(1, Fraction::new(1, 4), TrackSound::Clean),
+        sound(2, start, TrackSound::Clean),
+        sound(6, Fraction::new(1, 4), TrackSound::Distorted),
+    ];
+    for command in commands {
+        // A beat the sample does not have is left out.
+        let _ = state
+            .open
+            .session_mut()
+            .edit_document(|document| document.apply(Author::User, "Marks", &command));
+    }
+    state.refresh_score();
 }
 
 /// The dark sample with the cursor on a note and a lens open there.

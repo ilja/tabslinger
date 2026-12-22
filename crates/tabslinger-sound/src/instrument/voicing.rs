@@ -186,6 +186,8 @@ pub(super) const FEEDBACK_PARTIAL: f64 = 3.0;
 pub(super) const FEEDBACK_DELAY: f64 = 0.25;
 pub(super) const FEEDBACK_SWELL: f64 = 0.6;
 pub(super) const FEEDBACK_FADE: f64 = 0.05;
+/// Share per sample by which a singing note follows a change of amp.
+pub(super) const FEEDBACK_PEAK_GLIDE: f64 = 0.0006;
 pub(super) const CLEAN_FEEDBACK: f64 = 0.16;
 pub(super) const DISTORTED_FEEDBACK: f64 = 0.4;
 
@@ -203,6 +205,10 @@ pub(super) const AMP_INPUT: f64 = 0.55;
 /// Output level of each amp, so clean and distorted tracks are about as loud.
 pub(super) const CLEAN_LEVEL: f64 = 1.0;
 pub(super) const DISTORTED_LEVEL: f64 = 0.27;
+/// When a track changes its sound, the amp that comes in runs unheard this long, so that it
+/// has settled, and then the two cross over this long.
+pub(super) const SOUND_WARM: f64 = 0.025;
+pub(super) const SOUND_FADE: f64 = 0.008;
 /// How much of each amp's output goes into the room.
 pub(super) const CLEAN_ROOM: f64 = 0.55;
 pub(super) const DISTORTED_ROOM: f64 = 0.45;

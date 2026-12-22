@@ -10,7 +10,7 @@ use super::preview::Preview;
 use super::status::{PlayState, Status};
 use super::timeline::CountIn;
 use super::{Command, Playback, Retired, relocate};
-use crate::instrument::{Ramp, limited};
+use crate::instrument::{AmpSound, Ramp, limited};
 
 /// Samples worked at a time.
 pub(super) const BLOCK: usize = 256;
@@ -46,6 +46,7 @@ pub struct Engine {
     volume: Ramp,
     looping: bool,
     metronome: bool,
+    listening: Option<AmpSound>,
     click: Clicker,
     preview: Preview,
 }
@@ -79,6 +80,7 @@ impl Engine {
             volume: Ramp::new(1.0, (VOLUME_SECONDS * rate) as u64),
             looping: false,
             metronome: false,
+            listening: None,
             click: Clicker::new(sample_rate),
             preview: Preview::new(rate),
         }
@@ -132,7 +134,8 @@ impl Engine {
 
     fn take(&mut self, command: Command) {
         match command {
-            Command::Load(playback) => {
+            Command::Load(mut playback) => {
+                playback.mixer.set_listening(self.listening);
                 if let Some(waiting) = self.next.replace(playback) {
                     self.retire(Retired::Playback(waiting));
                 }
@@ -150,12 +153,14 @@ impl Engine {
             Command::Loop(looping) => self.looping = looping,
             Command::Metronome(metronome) => self.metronome = metronome,
             Command::Volume(volume) => self.set_volume(volume),
+            Command::Listen(sound) => self.listen(sound),
             Command::Preview {
                 guitar,
+                sound,
                 string,
                 pick,
             } => {
-                if let Some(old) = self.preview.sound(guitar, string, pick) {
+                if let Some(old) = self.preview.sound(guitar, sound, string, pick) {
                     self.retire(Retired::Guitar(old));
                 }
             }
@@ -171,6 +176,14 @@ impl Engine {
         } else {
             self.volume.head_for(gain * gain);
         }
+    }
+
+    fn listen(&mut self, sound: Option<AmpSound>) {
+        self.listening = sound;
+        for playback in self.deck.iter_mut().chain(&mut self.next) {
+            playback.mixer.set_listening(sound);
+        }
+        self.preview.listen(sound);
     }
 
     /// Puts a waiting playback on the deck as soon as that is safe: at once while nothing

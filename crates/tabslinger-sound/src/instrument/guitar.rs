@@ -15,7 +15,6 @@ pub(super) const BLOCK: usize = 256;
 pub struct Guitar {
     voice: Box<Voice>,
     room: Room,
-    send: f64,
     transport: Transport,
     rate: Rate,
 }
@@ -27,10 +26,19 @@ impl Guitar {
         Self {
             voice: Box::new(Voice::new(sound, options, rate)),
             room: Room::new(&rate),
-            send: room_send(sound),
             transport: Transport::new(&rate),
             rate,
         }
+    }
+
+    /// Changes the sound of a guitar that plays no track.
+    pub fn set_sound(&mut self, sound: AmpSound) {
+        self.voice.set_written(sound);
+    }
+
+    /// Plays in `sound` whatever is written, or as written with None.
+    pub fn listen(&mut self, sound: Option<AmpSound>) {
+        self.voice.listen(sound);
     }
 
     /// Takes the events to play; their times count from the start of the track. Allocates.
@@ -59,6 +67,7 @@ impl Guitar {
     /// Writes the next samples. Never allocates, locks or panics.
     pub fn render(&mut self, mut out: &mut [[f32; 2]]) {
         let mut dry = [0.0; BLOCK];
+        let mut sends = [0.0; BLOCK];
         while !out.is_empty() {
             let span = self.transport.span(out.len().min(BLOCK));
             if let Some(frame) = span.jump {
@@ -67,13 +76,14 @@ impl Guitar {
             }
             let (now, later) = out.split_at_mut(span.len);
             let dry = &mut dry[..span.len];
-            self.voice.render(dry);
-            for (frame, &y) in now.iter_mut().zip(dry.iter()) {
+            let sends = &mut sends[..span.len];
+            self.voice.render_with_room(dry, sends);
+            for (frame, (&y, &send)) in now.iter_mut().zip(dry.iter().zip(sends.iter())) {
                 let [left, right] = self.room.process(y);
                 let gain = self.transport.advance();
                 *frame = [
-                    limited((y + self.send * left) * gain),
-                    limited((y + self.send * right) * gain),
+                    limited((y + send * left) * gain),
+                    limited((y + send * right) * gain),
                 ];
             }
             out = later;

@@ -1,7 +1,7 @@
 //! Up to 32 guitars in one room, with volume, mute and solo, into a soft limiter.
 
 use super::amp::AmpSound;
-use super::guitar::{BLOCK, room_send};
+use super::guitar::BLOCK;
 use super::limiter::limited;
 use super::ramp::Ramp;
 use super::rate::Rate;
@@ -39,9 +39,9 @@ struct TakeInMix {
 }
 
 struct Channel {
-    sound: AmpSound,
     takes: Vec<TakeInMix>,
-    send: f64,
+    /// A doubled part sends this much into the room, whatever its sound.
+    doubled_send: Option<f64>,
     volume: u8,
     mute: bool,
     solo: bool,
@@ -108,13 +108,8 @@ impl Mixer {
                     })
                     .collect();
                 Channel {
-                    sound: track.sound,
                     takes,
-                    send: if doubled {
-                        v::DOUBLED_ROOM
-                    } else {
-                        room_send(track.sound)
-                    },
+                    doubled_send: doubled.then_some(v::DOUBLED_ROOM),
                     volume: track.volume,
                     mute: track.mute,
                     solo: track.solo,
@@ -164,6 +159,12 @@ impl Mixer {
 
     pub fn set_solo(&mut self, track: usize, solo: bool) {
         self.change(track, |channel| channel.solo = solo);
+    }
+
+    /// Every track plays in `sound` whatever is written, or as written with None.
+    pub fn set_listening(&mut self, sound: Option<AmpSound>) {
+        let takes = self.channels.iter_mut().flat_map(|c| &mut c.takes);
+        takes.for_each(|take| take.voice.listen(sound));
     }
 
     /// Plays an event on a track now, as when a typed note is heard.
@@ -242,6 +243,7 @@ impl Mixer {
         let mut sent = [0.0; BLOCK];
         let mut dry = [0.0; BLOCK];
         let mut gains = [0.0; BLOCK];
+        let mut room = [0.0; BLOCK];
         let len = out.len();
         for channel in &mut self.channels {
             if channel.gain.is_silent() {
@@ -253,12 +255,12 @@ impl Mixer {
                 .for_each(|g| *g = channel.gain.next());
             for take in &mut channel.takes {
                 let dry = &mut dry[..len];
-                take.voice.render(dry);
+                take.voice.render_with_room(dry, &mut room[..len]);
                 for i in 0..len {
                     let y = dry[i] * gains[i];
                     mix[i][0] += y * take.sides[0];
                     mix[i][1] += y * take.sides[1];
-                    sent[i] += y * channel.send;
+                    sent[i] += y * channel.doubled_send.unwrap_or(room[i]);
                 }
             }
         }

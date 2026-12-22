@@ -4,17 +4,30 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::position::one;
-use crate::{BeatPosition, Dynamic, Endings, Hairpin, MarkText, PlayCount, RangeEnd};
+use crate::{BeatPosition, Dynamic, Endings, Hairpin, MarkText, PlayCount, RangeEnd, TrackSound};
 
 /// One score mark and its value.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Mark {
-    Dynamic { level: Dynamic },
-    Hairpin { direction: Hairpin },
+    Dynamic {
+        level: Dynamic,
+    },
+    Hairpin {
+        direction: Hairpin,
+    },
     Fermata,
-    ChordName { name: MarkText },
-    Text { text: MarkText },
+    ChordName {
+        name: MarkText,
+    },
+    Text {
+        text: MarkText,
+    },
+    /// The track's amp from this beat on, "clean" or "distorted", until the next such mark.
+    /// It holds for every voice.
+    Sound {
+        sound: TrackSound,
+    },
 }
 
 /// A mark without its value, as clear_mark names it.
@@ -26,6 +39,7 @@ pub enum MarkKind {
     Fermata,
     ChordName,
     Text,
+    Sound,
 }
 
 impl Mark {
@@ -36,6 +50,7 @@ impl Mark {
             Mark::Fermata => MarkKind::Fermata,
             Mark::ChordName { .. } => MarkKind::ChordName,
             Mark::Text { .. } => MarkKind::Text,
+            Mark::Sound { .. } => MarkKind::Sound,
         }
     }
 }

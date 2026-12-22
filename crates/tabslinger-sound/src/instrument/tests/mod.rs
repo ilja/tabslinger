@@ -6,3 +6,4 @@ mod harmonics;
 mod measure;
 mod mixing;
 mod pitch;
+mod sound_change;

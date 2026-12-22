@@ -322,6 +322,7 @@ impl AppState {
             metronome: self.settings.metronome,
             count_in: self.settings.count_in,
             follow_playhead: self.settings.follow_playhead,
+            listening: self.settings.listening,
         }
     }
 

@@ -28,6 +28,8 @@ mod harmonic;
 mod keys;
 mod slide;
 #[cfg(test)]
+mod sound_tests;
+#[cfg(test)]
 mod technique_tests;
 #[cfg(test)]
 mod tests;
@@ -109,6 +111,7 @@ fn opener(kind: LensKind) -> Opener {
         LensKind::LeftFinger => chooser::open_left_finger,
         LensKind::RightFinger => chooser::open_right_finger,
         LensKind::Dynamic => chooser::open_dynamic,
+        LensKind::Sound => chooser::open_sound,
         LensKind::Tuplet => tuplet::open,
         LensKind::ChordName => |targets| text::open(targets, TextKind::ChordName),
         LensKind::Text => |targets| text::open(targets, TextKind::Text),

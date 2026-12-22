@@ -1,6 +1,6 @@
 //! The guitar that sounds typed notes, apart from the song.
 
-use crate::{EventKind, Guitar, Pick, STRINGS};
+use crate::{AmpSound, EventKind, Guitar, Pick, STRINGS};
 
 /// How long a typed note is held, and how long it may ring after.
 const HELD_SECONDS: f64 = 0.45;
@@ -8,6 +8,7 @@ const RING_SECONDS: f64 = 1.5;
 
 pub(super) struct Preview {
     guitar: Option<Box<Guitar>>,
+    listening: Option<AmpSound>,
     /// Samples a note is held for, and then rings.
     hold: u64,
     ring: u64,
@@ -21,6 +22,7 @@ impl Preview {
         let samples = |seconds: f64| (seconds * sample_rate).round() as u64;
         Self {
             guitar: None,
+            listening: None,
             hold: samples(HELD_SECONDS),
             ring: samples(RING_SECONDS),
             held: 0,
@@ -32,15 +34,25 @@ impl Preview {
         self.ringing == 0
     }
 
-    /// Sounds one note, on `guitar` if one comes with it. Returns the guitar it replaced.
+    pub fn listen(&mut self, sound: Option<AmpSound>) {
+        self.listening = sound;
+        if let Some(guitar) = &mut self.guitar {
+            guitar.listen(sound);
+        }
+    }
+
+    /// Sounds one note in `written`, on `guitar` if one comes with it. Returns the guitar it replaced.
     pub fn sound(
         &mut self,
         guitar: Option<Box<Guitar>>,
+        written: AmpSound,
         string: usize,
         pick: Pick,
     ) -> Option<Box<Guitar>> {
         let replaced = guitar.and_then(|guitar| self.guitar.replace(guitar));
         if let Some(guitar) = &mut self.guitar {
+            guitar.set_sound(written);
+            guitar.listen(self.listening);
             for other in 0..STRINGS {
                 guitar.play(other, EventKind::Release);
             }

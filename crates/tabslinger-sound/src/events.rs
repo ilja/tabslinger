@@ -1,6 +1,8 @@
 //! What the hands do to the strings of one guitar, in seconds from the start of play. The
 //! schedule writes these; the instrument plays them.
 
+use crate::AmpSound;
+
 /// Strings of the guitar. String index 0 is the highest string, string 1 in the tab.
 pub const STRINGS: usize = 6;
 
@@ -10,6 +12,15 @@ pub struct TrackEvents {
     pub events: Vec<Event>,
     /// When the last note is let go. The strings and the room ring on after it.
     pub end: f64,
+    /// Where the guitar changes its amp, in time order. Before the first it is the sound the
+    /// track is mixed with.
+    pub sounds: Vec<SoundChange>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundChange {
+    pub at: f64,
+    pub sound: AmpSound,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::bounded_u8;
-use crate::{Dynamic, Fret, Hairpin, MarkText, WhammyCurve};
+use crate::{Dynamic, Fret, Hairpin, MarkText, TrackSound, WhammyCurve};
 
 bounded_u8!(
     /// A string: 1 (highest) to 6.
@@ -118,6 +118,9 @@ pub struct BeatMarks {
     pub chord_name: Option<MarkText>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<MarkText>,
+    /// The track's sound from this beat on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<TrackSound>,
 }
 
 impl BeatMarks {
@@ -137,6 +140,7 @@ impl BeatMarks {
             fermata: self.fermata,
             chord_name: self.chord_name,
             text: self.text,
+            sound: self.sound,
             ..Self::default()
         }
     }

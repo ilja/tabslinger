@@ -135,7 +135,7 @@ fn track_column(state: &AppState, kit: &Kit, menus: &mut Vec<El>, focus_name: bo
     if asks_what_to_keep(state) {
         track.push_child(labelled(kit, "Notes", keep_control(form, kit)));
     }
-    track.push_child(labelled(kit, "Sound", sound_control(form, kit)));
+    track.push_child(labelled(kit, "Starting sound", sound_control(form, kit)));
     track.push_child(labelled(kit, "Double take", double_take_switch(form, kit)));
     track.push_child(entry(
         kit,
@@ -149,7 +149,7 @@ fn sound_control(form: &Form, kit: &Kit) -> El {
     let choices = [TrackSound::Clean, TrackSound::Distorted];
     let selected = choices.iter().position(|&choice| choice == form.sound);
     SegmentedControl::new(&["Clean", "Distorted"], selected)
-        .label("Sound")
+        .label("Starting sound")
         .on_pick(move |state: &mut AppState, index: usize, _: &mut Tx| {
             state.song_dialogs.form.sound = choices[index];
         })

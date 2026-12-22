@@ -29,6 +29,7 @@ mod readout;
 mod sample_song;
 mod settings_draft;
 mod song;
+mod sounds;
 mod technique_song;
 mod techniques;
 mod time_signature;
@@ -102,6 +103,7 @@ pub use song::{
     Bar, Beat, BeatContent, Fret, MAX_BARS, MAX_CAPO, MAX_FRET, MAX_TEMPO, MAX_TEXT_CHARS,
     MAX_TRACKS, MAX_VOICES, MIN_TEMPO, MasterBar, Note, STRING_COUNT, Song, Track, Voice,
 };
+pub use sounds::Sounds;
 pub use technique_song::technique_song;
 pub use techniques::{
     Accent, Attack, FretNumber, Harmonic, LeftFinger, NoteMarks, RightFinger, SlideIn, SlideOut,

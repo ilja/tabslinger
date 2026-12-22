@@ -13,8 +13,10 @@ pub(super) struct Feedback {
     swell: f64,
     fade: f64,
     step: f64,
-    /// Peak level at the pickup.
+    /// Peak level at the pickup, and what it moves to when the amp changes.
     peak: f64,
+    peak_to_be: f64,
+    glide: f64,
     rate: f64,
 }
 
@@ -27,6 +29,8 @@ impl Feedback {
             fade: rate.fall(v::FEEDBACK_FADE),
             step: 0.0,
             peak,
+            peak_to_be: peak,
+            glide: rate.smoothing(v::FEEDBACK_PEAK_GLIDE),
             rate: rate.internal,
         }
     }
@@ -34,6 +38,14 @@ impl Feedback {
     pub fn follow(&mut self, frequency: f64) {
         let partial = (frequency * v::FEEDBACK_PARTIAL).min(self.rate / 4.0);
         self.step = 2.0 * PI * partial / self.rate;
+    }
+
+    /// The amp changed: a note that sings moves to `peak`, a silent one takes it at once.
+    pub fn set_peak(&mut self, peak: f64) {
+        self.peak_to_be = peak;
+        if !self.sounding() {
+            self.peak = peak;
+        }
     }
 
     pub fn sounding(&self) -> bool {
@@ -60,6 +72,7 @@ impl Feedback {
         if self.level <= 0.0 {
             return 0.0;
         }
+        self.peak += (self.peak_to_be - self.peak) * self.glide;
         self.phase += self.step;
         if self.phase > TAU {
             self.phase -= TAU;
@@ -70,5 +83,6 @@ impl Feedback {
     pub fn clear(&mut self) {
         self.level = 0.0;
         self.phase = 0.0;
+        self.peak = self.peak_to_be;
     }
 }

@@ -7,6 +7,7 @@ use rune::{MenuItem, Shortcut};
 use tabslinger_core::Pending;
 
 use super::{ACTIONS, Action, Run, SongPlace};
+use crate::app_settings::Listening;
 use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
 use crate::shell::Popup;
@@ -16,7 +17,8 @@ const MENUS: [&str; 9] = [
     "File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help",
 ];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 10] = [
+const AFTER_SEPARATOR: [&str; 11] = [
+    "hear-as-written",
     "insert-time",
     "bar-settings",
     "file-save",
@@ -39,6 +41,7 @@ pub struct MenuState {
     pub metronome: bool,
     pub count_in: bool,
     pub follow_playhead: bool,
+    pub listening: Listening,
 }
 
 impl MenuState {
@@ -51,6 +54,9 @@ impl MenuState {
             "metronome" => Some(self.metronome),
             "count-in" => Some(self.count_in),
             "follow-playhead" => Some(self.follow_playhead),
+            "hear-as-written" => Some(self.listening == Listening::AsWritten),
+            "hear-clean" => Some(self.listening == Listening::Clean),
+            "hear-distorted" => Some(self.listening == Listening::Distorted),
             _ => None,
         }
     }

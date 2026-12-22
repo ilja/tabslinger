@@ -115,8 +115,8 @@ pub(super) struct GuitarString {
     period: f64,
     /// Where the pickup sits, as a share of the string.
     pickup: f64,
-    /// Where it sits from the next pick on: a voice that becomes another take moves it then,
-    /// so that a ringing note does not click.
+    /// Where it sits from the next pick on: a change of amp or take moves it then, so that a
+    /// ringing note does not click.
     pickup_to_be: f64,
     shaped: Option<Shaped>,
     /// Samples in a row the loops have been quiet.
@@ -159,8 +159,8 @@ impl GuitarString {
         }
     }
 
-    pub fn pickup_to_be(&self) -> f64 {
-        self.pickup_to_be
+    pub fn set_feedback(&mut self, peak: f64) {
+        self.feedback.set_peak(peak);
     }
 
     pub fn move_pickup_at_next_pick(&mut self, pickup: f64) {

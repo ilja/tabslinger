@@ -1,6 +1,7 @@
 //! The appearance settings kept in `prefs.json`: the theme choice and the theme names.
 
 use rune::prefs::{Prefs, PrefsError};
+use tabslinger_sound::AmpSound;
 use tabslinger_ui::{DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
 use crate::zoom::Zoom;
@@ -16,6 +17,38 @@ const METRONOME_KEY: &str = "metronome";
 const COUNT_IN_KEY: &str = "count_in";
 const VOLUME_KEY: &str = "playback_volume";
 const FOLLOW_KEY: &str = "follow_playhead";
+
+/// Which sound is heard, over what the song says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Listening {
+    #[default]
+    AsWritten,
+    Clean,
+    Distorted,
+}
+
+impl Listening {
+    /// The choices in the order the transport and the menu list them.
+    pub const ALL: [Self; 3] = [Self::AsWritten, Self::Clean, Self::Distorted];
+
+    /// The word an agent reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AsWritten => "as_written",
+            Self::Clean => "clean",
+            Self::Distorted => "distorted",
+        }
+    }
+
+    /// The amp every track plays through; None for the written ones.
+    pub fn amp(self) -> Option<AmpSound> {
+        match self {
+            Self::AsWritten => None,
+            Self::Clean => Some(AmpSound::Clean),
+            Self::Distorted => Some(AmpSound::Distorted),
+        }
+    }
+}
 
 /// Whether the window follows the system appearance or keeps one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -63,6 +96,8 @@ pub struct AppSettings {
     pub volume: u8,
     /// The score scrolls with the playhead.
     pub follow_playhead: bool,
+    /// Never stored: a forgotten switch would make songs sound wrong for no visible reason.
+    pub listening: Listening,
 }
 
 impl Default for AppSettings {
@@ -79,6 +114,7 @@ impl Default for AppSettings {
             count_in: false,
             volume: 80,
             follow_playhead: true,
+            listening: Listening::AsWritten,
         }
     }
 }
@@ -102,6 +138,7 @@ impl AppSettings {
             count_in: prefs.get(COUNT_IN_KEY).unwrap_or(defaults.count_in),
             volume: prefs.get(VOLUME_KEY).unwrap_or(defaults.volume).min(100),
             follow_playhead: prefs.get(FOLLOW_KEY).unwrap_or(defaults.follow_playhead),
+            listening: defaults.listening,
         }
     }
 
@@ -142,9 +179,17 @@ mod tests {
             count_in: true,
             volume: 35,
             follow_playhead: false,
+            listening: Listening::AsWritten,
         };
         settings.save(&mut prefs);
         assert_eq!(AppSettings::load(&prefs), settings);
+
+        let heard_clean = AppSettings {
+            listening: Listening::Clean,
+            ..settings.clone()
+        };
+        heard_clean.save(&mut prefs);
+        assert_eq!(AppSettings::load(&prefs), settings, "not remembered");
 
         prefs.set(THEME_KEY, "sepia").expect("memory prefs");
         assert_eq!(AppSettings::load(&prefs).theme, ThemeChoice::System);

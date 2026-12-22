@@ -58,6 +58,8 @@ pub enum LensKind {
     LeftFinger,
     RightFinger,
     Dynamic,
+    /// Clean or distorted from this beat on.
+    Sound,
     Tuplet,
     /// Opened from the palette only.
     ChordName,
@@ -99,7 +101,11 @@ impl EditorSession {
             beat.content != BeatContent::Rest
                 || matches!(
                     lens,
-                    LensKind::Dynamic | LensKind::Tuplet | LensKind::ChordName | LensKind::Text
+                    LensKind::Dynamic
+                        | LensKind::Sound
+                        | LensKind::Tuplet
+                        | LensKind::ChordName
+                        | LensKind::Text
                 )
         };
         if applies {

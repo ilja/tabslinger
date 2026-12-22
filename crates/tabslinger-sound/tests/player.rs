@@ -332,6 +332,7 @@ fn a_typed_note_sounds_shortly_while_the_song_stands() {
     let guitar = Guitar::new(AmpSound::Clean, GuitarOptions::default(), RATE);
     remote.send(Command::Preview {
         guitar: Some(Box::new(guitar)),
+        sound: AmpSound::Clean,
         string: 0,
         pick: Pick {
             pitch: 64.0,

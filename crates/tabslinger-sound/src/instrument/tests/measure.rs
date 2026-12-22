@@ -37,7 +37,11 @@ pub fn at(at: f64, string: usize, kind: EventKind) -> Event {
 
 pub fn track(events: Vec<Event>) -> TrackEvents {
     let end = events.iter().fold(0.0, |end, event| event.at.max(end));
-    TrackEvents { events, end }
+    TrackEvents {
+        events,
+        end,
+        sounds: Vec::new(),
+    }
 }
 
 /// The dry guitar playing `events` for `seconds`.

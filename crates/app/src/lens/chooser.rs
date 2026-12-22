@@ -1,4 +1,4 @@
-//! The one-row choosers: left and right hand fingering and dynamic as tiles, and the
+//! The one-row choosers: left and right hand fingering, dynamic and sound as tiles, and the
 //! rasgueado patterns as a grid.
 
 use rune::{El, Tx};
@@ -43,6 +43,10 @@ pub fn open_dynamic(targets: LensTargets) -> Option<Box<dyn Lens>> {
     open(targets, ChooserKind::Dynamic)
 }
 
+pub fn open_sound(targets: LensTargets) -> Option<Box<dyn Lens>> {
+    open(targets, ChooserKind::Sound)
+}
+
 impl Lens for ChooserLens {
     fn kind(&self) -> LensKind {
         match self.draft.kind() {
@@ -50,6 +54,7 @@ impl Lens for ChooserLens {
             ChooserKind::RightFinger => LensKind::RightFinger,
             ChooserKind::Rasgueado => LensKind::Rasgueado,
             ChooserKind::Dynamic => LensKind::Dynamic,
+            ChooserKind::Sound => LensKind::Sound,
         }
     }
 
@@ -67,6 +72,7 @@ impl Lens for ChooserLens {
             ChooserKind::RightFinger => "Right hand",
             ChooserKind::Rasgueado => "Rasgueado",
             ChooserKind::Dynamic => "Dynamic",
+            ChooserKind::Sound => "Sound from here",
         }
     }
 
@@ -76,6 +82,7 @@ impl Lens for ChooserLens {
             ChooserKind::RightFinger => "⇧F",
             ChooserKind::Rasgueado => "⇧U",
             ChooserKind::Dynamic => "D",
+            ChooserKind::Sound => "C",
         }
     }
 
@@ -91,6 +98,7 @@ impl Lens for ChooserLens {
                 format!("{} {}", chosen.label, chosen.name.to_lowercase()),
             ),
             ChooserKind::Dynamic => (beat_place(targets, song), chosen.label.to_string()),
+            ChooserKind::Sound => (beat_place(targets, song), chosen.label.to_lowercase()),
         }
     }
 
@@ -112,6 +120,7 @@ impl Lens for ChooserLens {
             ChooserKind::LeftFinger | ChooserKind::RightFinger => 400.0,
             ChooserKind::Rasgueado => 470.0,
             ChooserKind::Dynamic => 500.0,
+            ChooserKind::Sound => 360.0,
         }
     }
 
@@ -121,6 +130,7 @@ impl Lens for ChooserLens {
             ChooserKind::RightFinger => &[("p i m a c", "Finger"), ("← →", "Choose")],
             ChooserKind::Rasgueado => &[("1–9 a–i", "Pattern"), ("← → ↑ ↓", "Choose")],
             ChooserKind::Dynamic => &[("1–8", "Loudness"), ("← →", "Choose")],
+            ChooserKind::Sound => &[("1–3", "Sound"), ("← →", "Choose")],
         }
     }
 }

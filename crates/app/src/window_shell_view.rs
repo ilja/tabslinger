@@ -11,8 +11,9 @@ use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
     LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, Transport,
-    VoiceSwitch, about_box, command_palette, is_compact, key_sheet, menu_bar, playability_list,
-    status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
+    VoiceSwitch, about_box, command_palette, is_compact, is_top_bar_compact, key_sheet, menu_bar,
+    playability_list, status_bar, steps_sounds, strip, technique_palette, tool_bar, top_bar,
+    track_picker,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -44,7 +45,8 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         ),
         zoom: state.settings.zoom,
         insets: cx.chrome_insets(),
-        compact,
+        compact: is_top_bar_compact(width),
+        steps_sounds: steps_sounds(width),
     };
     let tools = ToolBar {
         facts: &facts,

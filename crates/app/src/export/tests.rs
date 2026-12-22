@@ -10,6 +10,7 @@ use tabslinger_mcp::{Request, Response, WIRE_VERSION};
 
 use super::{Choice, Outcome, with_wav_extension};
 use crate::agent_link::finished;
+use crate::app_settings::Listening;
 use crate::app_spec;
 use crate::app_state::AppState;
 use crate::file_actions::quit_requested;
@@ -127,6 +128,34 @@ fn the_agent_plays_bars_and_reads_where_it_is() {
     let reply = call(&mut rt, "stop_playback", json!({}));
     assert_eq!(reply.result["state"], "stopped");
     assert!(!rt.state.has_dialog());
+}
+
+/// The bytes of the sample song as an agent exports it.
+fn exported(rt: &mut Runtime<AppState>, path: &Path) -> Vec<u8> {
+    let arguments = json!({"document": "d1", "expected_revision": 0, "path": path,
+        "from_bar": 1, "to_bar": 1});
+    let reply = call(rt, "export_audio", arguments);
+    assert!(!reply.is_error, "{}", reply.result);
+    let waiter = rt.state.export.waiter.take().expect("a running export");
+    let outcome = waiter.recv_timeout(PATIENCE).expect("finishes");
+    assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
+    rt.frame(FRAME);
+    std::fs::read(path).expect("the file")
+}
+
+#[test]
+fn an_export_takes_the_written_sounds_while_the_switch_plays_others() {
+    let dir = TestDir::new();
+    let mut rt = runtime();
+    let written = exported(&mut rt, &dir.path().join("written.wav"));
+
+    rt.update(|state, _| state.set_listening(Listening::Distorted));
+    call(&mut rt, "play", json!({}));
+    let report = call(&mut rt, "get_playback", json!({}));
+    assert_eq!(report.result["listening"], "distorted");
+    let switched = exported(&mut rt, &dir.path().join("switched.wav"));
+
+    assert!(written == switched);
 }
 
 #[test]

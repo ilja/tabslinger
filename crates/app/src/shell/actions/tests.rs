@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use rune::{Key, KeyEvent, MenuItem, Mods, Shortcut};
 
 use super::*;
+use crate::app_settings::Listening;
 use crate::app_settings::ThemeChoice;
 
 /// The key event of a cap such as "⌃⌥1", "⇧T", "[" or "Space".
@@ -85,6 +86,7 @@ fn menu_state() -> MenuState {
         metronome: false,
         count_in: false,
         follow_playhead: true,
+        listening: Listening::AsWritten,
         place: SongPlace {
             track: 0,
             tracks: 1,

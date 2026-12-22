@@ -289,3 +289,35 @@ fn mark_repeat_and_ending_tools_print_on_beats_and_bars() {
     );
     assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
 }
+
+#[test]
+fn a_sound_mark_is_set_read_as_text_and_json_and_cleared() {
+    let mut agent = Agent::new();
+    agent.edit(
+        "set_mark",
+        json!({"bar": 8, "pos": "0", "mark": {"type": "sound", "sound": "distorted"}}),
+    );
+    assert_eq!(
+        agent.bar(8)[0],
+        "pos 0 length 1 notes 3:9 4:9 5:7 beat{sound distorted}"
+    );
+    let args = json!({"first_bar": 8, "last_bar": 8, "format": "json"});
+    let reply = call_tool(
+        &mut agent.0,
+        true,
+        "get_bars",
+        args.as_object().expect("object args").clone(),
+    );
+    let text = reply.result.to_string();
+    assert!(text.contains(r#""sound":"distorted""#), "{text}");
+    assert_eq!(
+        agent.refuse(
+            "set_mark",
+            json!({"bar": 8, "pos": "0", "to": {"bar": 8, "pos": "0"},
+                "mark": {"type": "sound", "sound": "clean"}}),
+        ),
+        "range_not_allowed"
+    );
+    agent.edit("clear_mark", json!({"bar": 8, "pos": "0", "type": "sound"}));
+    assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
+}

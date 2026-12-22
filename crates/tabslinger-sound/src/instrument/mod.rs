@@ -19,6 +19,7 @@ mod mixer;
 mod pickup;
 mod ramp;
 mod rate;
+mod rig;
 mod rng;
 mod room;
 mod string;

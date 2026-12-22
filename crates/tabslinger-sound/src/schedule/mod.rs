@@ -7,6 +7,7 @@ mod attack;
 mod emit;
 mod loudness;
 mod offset;
+mod sounds;
 mod strikes;
 mod strokes;
 mod tone;
@@ -35,6 +36,10 @@ pub fn schedule(song: &Song, track: usize, options: &ScheduleOptions) -> TrackEv
     let map = TimeMap::new(song, options.speed);
     let span = map.span(options.from, options.to);
     let strikes = strikes::strikes(song, track, &map, span);
+    let sounds = sounds::sounds(&song.tracks[track], &strikes, &map, span);
     let tones = tones::tones(&song.tracks[track], &strikes);
-    emit::events(tones, span)
+    TrackEvents {
+        sounds,
+        ..emit::events(tones, span)
+    }
 }

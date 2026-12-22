@@ -190,3 +190,86 @@ fn repeats_and_endings_check_their_bars_and_numbers() {
         );
     }
 }
+
+fn voices_on_bar_8() -> Song {
+    let mut song = plain_sample_song();
+    ok(
+        &mut song,
+        json!({"tool": "set_voices_enabled", "enabled": true}),
+    );
+    ok(
+        &mut song,
+        json!({"tool": "write_beat", "bar": 8, "voice": 2, "pos": "0", "length": "1/2", "rest": true}),
+    );
+    song
+}
+
+fn sound(voice: u32, sound: &str) -> Value {
+    json!({"tool": "set_mark", "bar": 8, "voice": voice, "pos": "0",
+        "mark": {"type": "sound", "sound": sound}})
+}
+
+fn voice_sounds(song: &Song) -> Vec<Option<crate::TrackSound>> {
+    song.tracks[0].bars[7]
+        .voices
+        .iter()
+        .map(|voice| voice.beats[0].marks.sound)
+        .collect()
+}
+
+#[test]
+fn setting_a_sound_takes_away_a_different_one_of_another_voice() {
+    use crate::TrackSound::Distorted;
+    let mut song = voices_on_bar_8();
+    ok(&mut song, sound(2, "clean"));
+
+    ok(&mut song, sound(1, "distorted"));
+    assert_eq!(voice_sounds(&song), [Some(Distorted), None]);
+
+    ok(&mut song, sound(2, "distorted"));
+    assert_eq!(voice_sounds(&song), [Some(Distorted), Some(Distorted)]);
+
+    ok(
+        &mut song,
+        json!({"tool": "clear_mark", "bar": 8, "voice": 1, "pos": "0", "type": "sound"}),
+    );
+    assert_eq!(voice_sounds(&song), [None, None]);
+}
+
+#[test]
+fn a_song_with_sounds_that_disagree_loads_and_the_lowest_voice_wins() {
+    let mut song = voices_on_bar_8();
+    for (voice, sound) in [
+        (0, crate::TrackSound::Distorted),
+        (1, crate::TrackSound::Clean),
+    ] {
+        song.tracks[0].bars[7].voices[voice].beats[0].marks.sound = Some(sound);
+    }
+
+    let loaded = decode_song(&encode_song(&song)).unwrap();
+
+    assert_eq!(loaded, song);
+    let held = loaded.tracks[0].sounds().at(7, crate::Fraction::ZERO);
+    assert_eq!(held, crate::TrackSound::Distorted);
+}
+
+#[test]
+fn a_sound_mark_stays_when_its_beat_turns_into_a_rest_and_is_read_back() {
+    let mut song = plain_sample_song();
+    ok(
+        &mut song,
+        set("0", json!({"type": "sound", "sound": "distorted"})),
+    );
+    for string in [3, 4, 5] {
+        ok(
+            &mut song,
+            json!({"tool": "delete_note", "bar": 8, "pos": "0", "string": string}),
+        );
+    }
+
+    assert!(
+        lines(&song, 8)[2].ends_with("beat{sound distorted}"),
+        "{:?}",
+        lines(&song, 8)
+    );
+}

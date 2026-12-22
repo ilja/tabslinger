@@ -6,6 +6,7 @@ use rune::Tx;
 use tabslinger_core::{Attack, EditorKey, LensKind, Pending, Toggle};
 
 use super::{Action, Group, Rule, Run};
+use crate::app_settings::Listening;
 use crate::app_state::AppState;
 use crate::shell::Popup;
 
@@ -417,6 +418,7 @@ pub const ACTIONS: &[Action] = &[
         LensKind::RightFinger,
     ),
     lens("Dynamic…", Group::Marks, "D", LensKind::Dynamic),
+    lens("Sound…", Group::Marks, "C", LensKind::Sound),
     toggle("Hairpin", Group::Marks, "<", Toggle::Hairpin),
     toggle("Fermata", Group::Marks, "M", Toggle::Fermata),
     lens("Chord name…", Group::Marks, "", LensKind::ChordName),
@@ -455,6 +457,23 @@ pub const ACTIONS: &[Action] = &[
     call("count-in", "Count-In", Group::Play, "", |s, _| {
         s.change_settings(|settings| settings.count_in = !settings.count_in);
     }),
+    call(
+        "hear-as-written",
+        "Hear Sounds As Written",
+        Group::Play,
+        "",
+        |s, _| s.set_listening(Listening::AsWritten),
+    ),
+    call("hear-clean", "Hear All Clean", Group::Play, "", |s, _| {
+        s.set_listening(Listening::Clean)
+    }),
+    call(
+        "hear-distorted",
+        "Hear All Distorted",
+        Group::Play,
+        "",
+        |s, _| s.set_listening(Listening::Distorted),
+    ),
     call("faster", "Faster", Group::Play, "", |s, _| {
         s.step_speed(true);
     }),

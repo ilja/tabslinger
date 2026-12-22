@@ -3,7 +3,7 @@
 
 use crate::{
     Address, Bar, BarId, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
-    Fraction, Fret, Note, Song, TrackId, next_note, tuplet_groups,
+    Fraction, Fret, Note, Song, Track, TrackId, TrackSound, next_note, tuplet_groups,
 };
 
 /// The track and bar of a target, by id: numbers name other music after an edit.
@@ -57,6 +57,10 @@ pub struct TargetBeat {
     pub later: Vec<Fraction>,
     /// Where the innermost tuplet group of the beat starts.
     pub tuplet_start: Option<Fraction>,
+    /// The sound mark at this instant, in any voice.
+    pub sound_mark: Option<TrackSound>,
+    /// What the track sounds like here.
+    pub sound: TrackSound,
     home: Home,
 }
 
@@ -125,7 +129,8 @@ impl LensTargets {
                 });
             }
         }
-        self.beats.push(target_beat(bars, address, at, home));
+        self.beats
+            .push(target_beat(&song.tracks[address.track], address, at, home));
     }
 
     /// The note the lens shows: the one under the cursor, else the first.
@@ -166,8 +171,8 @@ impl LensTargets {
             .iter()
             .filter_map(|target| {
                 let at = target.home.now(document, target.at)?;
-                let (address, bars) = locate(song, at)?;
-                let now = target_beat(bars, address, at, target.home);
+                let (address, _) = locate(song, at)?;
+                let now = target_beat(&song.tracks[address.track], address, at, target.home);
                 same_beat(&target.beat, &now.beat).then_some(now)
             })
             .collect();
@@ -224,19 +229,26 @@ fn same_beat(before: &Beat, now: &Beat) -> bool {
         })
 }
 
-fn target_beat(bars: &[Bar], address: Address, at: BeatPosition, home: Home) -> TargetBeat {
-    let voice = &bars[address.bar].voices[address.voice];
+fn target_beat(track: &Track, address: Address, at: BeatPosition, home: Home) -> TargetBeat {
+    let voice = &track.bars[address.bar].voices[address.voice];
     let starts = voice.starts();
     let tuplet_start = tuplet_groups(voice)
         .into_iter()
         .filter(|group| (group.first_beat..=group.last_beat).contains(&address.beat))
         .max_by_key(|group| group.level)
         .map(|group| starts[group.first_beat]);
+    let sounds = track.sounds();
     TargetBeat {
         at,
         beat: voice.beats[address.beat].clone(),
         later: starts[address.beat + 1..].to_vec(),
         tuplet_start,
+        sound_mark: sounds
+            .marks(address.bar)
+            .iter()
+            .find(|mark| mark.0 == at.pos)
+            .map(|mark| mark.1),
+        sound: sounds.at(address.bar, at.pos),
         home,
     }
 }

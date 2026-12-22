@@ -1,7 +1,7 @@
 //! The words and signs of one beat: harmonic and attack letters, trills, rasgueado, dynamics
 //! and picking fingers.
 
-use tabslinger_core::{Attack, Dynamic, Harmonic, Rasgueado, RightFinger};
+use tabslinger_core::{Attack, Dynamic, Harmonic, Rasgueado, RightFinger, TrackSound};
 
 use crate::bravura;
 use crate::draw_item::{DrawItem, Point, TextRole};
@@ -23,6 +23,8 @@ const TRILL_SIGN: char = '\u{E566}';
 const TRILL_WAVE: char = '\u{EAA4}';
 /// Advance of one piece of the trill's wavy line.
 const TRILL_ADVANCE: f64 = 0.948;
+/// Room a word keeps free after its end.
+const WORD_GAP: f64 = 0.5;
 
 pub(crate) fn draw(system: &System<'_>, beat: &PlacedBeat<'_>, ink: &mut Ink) {
     harmonic(system, beat, ink);
@@ -42,6 +44,53 @@ pub(crate) fn draw(system: &System<'_>, beat: &PlacedBeat<'_>, ink: &mut Ink) {
         ink.marks.push(dynamic_mark(system, beat, dynamic));
     }
     fingers(system, beat, ink);
+    sound(system, beat, ink);
+}
+
+/// "clean" or "dist." over the tab, once for an instant: of two voices the lower one's.
+fn sound(system: &System<'_>, beat: &PlacedBeat<'_>, ink: &mut Ink) {
+    let Some(sound) = beat.data.marks.sound else {
+        return;
+    };
+    let voices = &system.bars[beat.bar].voices;
+    let pos = voices[beat.voice].starts()[beat.beat];
+    let said_below = voices[..beat.voice].iter().any(|voice| {
+        voice
+            .beat_at(pos)
+            .is_some_and(|other| voice.beats[other].marks.sound.is_some())
+    });
+    if said_below {
+        return;
+    }
+    let words = match sound {
+        TrackSound::Clean => "clean",
+        TrackSound::Distorted => "dist.",
+    };
+    let (role, size) = (TextRole::BoldItalic, WORD_SIZE);
+    let width = text_width(role, words, size);
+    // Where "P.M." starts too, at the left of the fret number.
+    let left = system.fit(beat.x - 1.0, width + WORD_GAP);
+    let address = Some(beat.address());
+    ink.marks.push(Mark {
+        class: MarkClass::Sound,
+        left,
+        right: left + width + WORD_GAP,
+        height: WORD_BOX,
+        bar: beat.bar,
+        beat: beat.beat,
+        draw: Box::new(move |bottom| {
+            vec![DrawItem::Text {
+                at: Point {
+                    x: left,
+                    y: bottom - WORD_DESCENT,
+                },
+                role,
+                value: words.to_string(),
+                size,
+                address,
+            }]
+        }),
+    });
 }
 
 /// One line of words centred on the beat.

@@ -77,7 +77,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "get_bars",
-        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, ppp..fff, cresc|dim, fermata, chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays> and ending 1,2. format json returns the same as objects.",
+        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, ppp..fff, cresc|dim, fermata, sound clean|distorted (the amp from this beat on), chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays> and ending 1,2. format json returns the same as objects.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
         run: Run::Call(read_bars),
@@ -176,7 +176,7 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_track",
         SetTrack,
-        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes, with their grace, trill and tapped frets, to sound the same and lists in unfit the notes it could not. Playback: sound \"clean\" or \"distorted\", double_take (the part twice, left and right), volume 0 to 100 (80 by default), muted, solo."
+        "Change a track's name, instrument, tuning (a preset id such as drop_d, or pitches by string) or capo (0 to 12; frets count from it). keep \"frets\" (default) keeps string and fret; keep \"pitches\" refingers notes, with their grace, trill and tapped frets, to sound the same and lists in unfit the notes it could not. Playback: sound \"clean\" or \"distorted\" (what the track starts with; set_mark with a sound mark changes it from a beat on), double_take (the part twice, left and right), volume 0 to 100 (80 by default), muted, solo."
     ),
     edit_tool!(
         "add_track",
@@ -236,12 +236,12 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_mark",
         SetMark,
-        "Put a score mark on the beat at pos: dynamic (level ppp to fff), hairpin (direction crescendo or diminuendo; takes to {bar, pos}), fermata, chord_name (name) or text. Names and texts have 1 to 64 characters."
+        "Put a score mark on the beat at pos: dynamic (level ppp to fff), hairpin (direction crescendo or diminuendo; takes to {bar, pos}), fermata, chord_name (name), text, or sound (sound \"clean\" or \"distorted\": the track plays this amp from this beat until the next sound mark, in every voice; before the first one the sound of set_track counts; a different sound mark of another voice at the same pos is removed). Names and texts have 1 to 64 characters."
     ),
     edit_tool!(
         "clear_mark",
         ClearMark,
-        "Remove the mark of this type from the beat at pos (a hairpin also from a range with to)."
+        "Remove the mark of this type from the beat at pos (a hairpin also from a range with to; a sound mark from every voice at that pos)."
     ),
     edit_tool!(
         "set_repeat",
@@ -318,14 +318,14 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "get_playback",
-        description: "Whether the app plays (stopped, paused, counting_in or playing), the sounding bar, speed and loop, and the progress or outcome of the last audio export.",
+        description: "Whether the app plays (stopped, paused, counting_in or playing), the sounding bar, speed and loop, listening (the user's switch: as_written, clean or distorted; it changes only what is heard), and the progress or outcome of the last audio export.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ReadArgs>().expect("object schema"),
         run: Run::Call(get_playback_tool),
     },
     ToolDef {
         name: "export_audio",
-        description: "Write the song, or bars from_bar to to_bar, as a 16-bit stereo WAV at an absolute path ending in .wav, with the ring of the last notes. Replies when the file is written, or with export.state exporting for a long one; then poll get_playback. An existing file is replaced only with overwrite true and only when it is a WAV file.",
+        description: "Write the song, or bars from_bar to to_bar, as a 16-bit stereo WAV at an absolute path ending in .wav, with the ring of the last notes, always in the written sounds. Replies when the file is written, or with export.state exporting for a long one; then poll get_playback. An existing file is replaced only with overwrite true and only when it is a WAV file.",
         kind: ToolKind::Write,
         schema: || schema_for_input::<ExportArgs>().expect("object schema"),
         run: Run::Call(export_audio_tool),

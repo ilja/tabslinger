@@ -1,4 +1,4 @@
-//! A short sound of the note just typed, in its track's sound.
+//! A short sound of the note just typed, in the sound its track has there.
 
 use tabslinger_core::{Cursor, EditorKey, Fret, Note};
 use tabslinger_sound::{Command, Guitar, GuitarOptions, Pick, PickStyle, amp_sound};
@@ -45,7 +45,7 @@ impl AppState {
         let Some(midi) = track.sounding_tuning().sounding_midi(note) else {
             return;
         };
-        let sound = track.mix.sound;
+        let written = track.sounds().at(before.place.bar, before.place.pos);
         // No device: typing goes on in silence, and play will say why.
         if self.open_line().is_err() {
             return;
@@ -53,13 +53,16 @@ impl AppState {
         let Some(rate) = self.player.line.as_ref().map(super::Line::rate) else {
             return;
         };
-        let guitar = (self.player.preview_sound != Some(sound)).then(|| {
-            let options = GuitarOptions::default();
-            Box::new(Guitar::new(amp_sound(sound), options, rate))
-        });
+        let sound = amp_sound(written);
+        let guitar = self
+            .player
+            .preview_sound
+            .is_none()
+            .then(|| Box::new(Guitar::new(sound, GuitarOptions::default(), rate)));
         self.player.preview_sound = Some(sound);
         self.player.send(Command::Preview {
             guitar,
+            sound,
             string: usize::from(note.string) - 1,
             pick: Pick {
                 pitch: f64::from(midi),

@@ -206,6 +206,8 @@ fn mark_strategy() -> impl Strategy<Value = Command> {
         r#"{"type":"fermata"}"#,
         r#"{"type":"chord_name","name":"Am"}"#,
         r#"{"type":"text","text":"rit."}"#,
+        r#"{"type":"sound","sound":"distorted"}"#,
+        r#"{"type":"sound","sound":"clean"}"#,
     ]);
     let to = prop::option::weighted(0.3, (1u32..=10, pos_strategy()));
     let numbers = prop::collection::vec(1u8..=8, 0..3);

@@ -155,6 +155,9 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
         }),
         marks.fermata.then(|| "fermata".to_string()),
         marks
+            .sound
+            .map(|sound| format!("sound {}", serde_name(&sound))),
+        marks
             .chord_name
             .as_ref()
             .map(|name| format!("chord {:?}", name.as_str())),

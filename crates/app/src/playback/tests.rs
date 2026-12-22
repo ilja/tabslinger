@@ -2,9 +2,9 @@
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
-use tabslinger_core::{Fraction, TrackSound, long_sample_song, sample_song};
+use tabslinger_core::{Fraction, long_sample_song, sample_song};
 use tabslinger_mcp::{HostRequest, Request, WIRE_VERSION};
-use tabslinger_sound::PlayState;
+use tabslinger_sound::{AmpSound, PlayState};
 
 use super::Playhead;
 use crate::app_spec;
@@ -251,7 +251,7 @@ fn agent(rt: &mut Runtime<AppState>, tool: &str, mut arguments: Value) {
 fn a_typed_note_is_heard_in_the_sound_of_its_track_unless_switched_off() {
     let mut rt = runtime_with(AppState::blank);
     text(&mut rt, "3");
-    assert_eq!(rt.state.player.preview_sound, Some(TrackSound::Clean));
+    assert_eq!(rt.state.player.preview_sound, Some(AmpSound::Clean));
     assert_eq!(state(&rt), PlayState::Stopped);
     wait(&mut rt, IDLE);
     assert_eq!(rt.next_wake(), None);

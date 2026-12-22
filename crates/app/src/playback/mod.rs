@@ -10,9 +10,10 @@ mod speakers;
 mod tests;
 
 use rune::Tx;
-use tabslinger_core::{BarId, BeatRef, DocumentId, Fraction, Revision, TrackSound};
-use tabslinger_sound::{Command, PlayState, Playback, PlaybackSource, SongPos, Speed};
+use tabslinger_core::{BarId, BeatRef, DocumentId, Fraction, Revision};
+use tabslinger_sound::{AmpSound, Command, PlayState, Playback, PlaybackSource, SongPos, Speed};
 
+use crate::app_settings::Listening;
 use crate::app_state::AppState;
 
 pub use follow::Playhead;
@@ -57,8 +58,8 @@ pub struct Player {
     /// Stands in for the output latency of a line without a device.
     #[cfg(test)]
     latency: f64,
-    /// The sound of the guitar that sounds typed notes.
-    preview_sound: Option<TrackSound>,
+    /// The sound of the last typed note; None while the engine has no guitar for them.
+    preview_sound: Option<AmpSound>,
     playhead: Option<Playhead>,
     follow: follow::Follow,
 }
@@ -277,6 +278,11 @@ impl AppState {
         self.refresh_menu();
     }
 
+    /// Plays every track, and the typed notes, in this sound. The song stays as it is.
+    pub fn set_listening(&mut self, listening: Listening) {
+        self.change_settings(|settings| settings.listening = listening);
+    }
+
     /// Sets the speed to `percent`, held to the range.
     pub fn set_speed(&mut self, percent: u16) {
         let percent = percent.clamp(SLOWEST, FASTEST);
@@ -329,7 +335,7 @@ impl AppState {
         }
     }
 
-    /// Hands the loop, metronome and volume settings to the engine.
+    /// Hands the loop, metronome, volume and sound settings to the engine.
     pub(crate) fn apply_playback_settings(&mut self) {
         let looping = self.looping();
         let settings = &self.settings;
@@ -337,6 +343,7 @@ impl AppState {
             Command::Loop(looping),
             Command::Metronome(settings.metronome),
             Command::Volume(settings.volume),
+            Command::Listen(settings.listening.amp()),
         ];
         for command in commands {
             self.player.send(command);

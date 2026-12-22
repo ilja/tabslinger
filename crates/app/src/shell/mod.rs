@@ -52,6 +52,21 @@ pub use voice_switch::VoiceSwitch;
 /// Below this window width the bars drop their least important parts.
 const COMPACT_WIDTH: f32 = 1100.0;
 
+/// From this width the top bar has room for every choice of the sound switch.
+const SOUND_CHOICES_WIDTH: f32 = 1280.0;
+
+/// Whether the sound switch shows as one button that steps through its choices.
+pub fn steps_sounds(window_width: f32) -> bool {
+    window_width < SOUND_CHOICES_WIDTH
+}
+
+/// Below this width the top bar drops its least important parts, before the other bars do.
+const COMPACT_TOP_BAR_WIDTH: f32 = 1180.0;
+
+pub fn is_top_bar_compact(window_width: f32) -> bool {
+    window_width < COMPACT_TOP_BAR_WIDTH
+}
+
 /// Whether the window is too narrow for the whole frame.
 pub fn is_compact(window_width: f32) -> bool {
     window_width < COMPACT_WIDTH
