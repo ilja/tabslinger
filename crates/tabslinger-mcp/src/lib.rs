@@ -9,6 +9,7 @@ mod files;
 mod host_tools;
 mod read_tools;
 mod replies;
+mod schema;
 #[cfg(unix)]
 mod socket;
 #[cfg(not(unix))]

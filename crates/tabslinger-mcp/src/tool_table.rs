@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
@@ -23,6 +22,7 @@ use crate::call_tool::{
 };
 use crate::host_tools::{export_audio_tool, get_playback_tool, play_tool, stop_playback_tool};
 use crate::read_tools::{read_bars, read_cursor, read_history, read_outline, read_validate};
+use crate::schema::closed_schema;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolKind {
@@ -58,7 +58,7 @@ macro_rules! edit_tool {
             name: $name,
             description: $description,
             kind: ToolKind::Write,
-            schema: || schema_for_input::<EditArgs<$command>>().expect("object schema"),
+            schema: || closed_schema::<EditArgs<$command>>(),
             run: Run::Edit(|open, label, args| {
                 single_edit::<$command>(open, label, args, Command::$command)
             }),
@@ -72,35 +72,35 @@ pub static TOOLS: &[ToolDef] = &[
         name: "get_outline",
         description: "Document id, revision, path, dirty flag, title, subtitle, artist, bar count, voices_enabled, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures, sections, swing_changes and signs, each with the bar where it starts. Call this first.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        schema: || closed_schema::<ReadArgs>(),
         run: Run::Call(read_outline),
     },
     ToolDef {
         name: "get_bars",
         description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, scrape down|up (pick scrape), slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, pick down|up, arpeggio down|up <time between strings>, rake down|up <strings asked>, ppp..fff, cresc|dim, fermata, barre <fret> or half barre <fret>, 8va|8vb|15ma|15mb (the staff only), swell in|out|both, wah open|closed|off, sound clean|distorted (the amp from this beat on), chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays>, ending 1,2, swing straight|eighths|sixteenths where the feel changes, and sign <name> as set_sign names it. format json returns the same as objects.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
+        schema: || closed_schema::<GetBarsArgs>(),
         run: Run::Call(read_bars),
     },
     ToolDef {
         name: "get_cursor",
         description: "The user's cursor: track, bar, voice, pos and string.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        schema: || closed_schema::<ReadArgs>(),
         run: Run::Call(read_cursor),
     },
     ToolDef {
         name: "validate",
         description: "Warnings for the whole song or for bars first_bar to last_bar, in groups: errors; fill_warnings (bar_short, bar_long; delta = filled minus meter); dangling_techniques (a hammer-on or slide with no note on its string in the following beat); playability (stretch, too_many_fingers, string_conflict, fast_shift, let_ring_conflict, bend_range), each with a message saying what to change; signs (no_target: a D.S. without Segno, To Coda without Coda, al Fine or al Coda without its sign; unused_sign: a sign no jump uses). At most 200 entries; truncated counts the rest.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<ValidateArgs>().expect("object schema"),
+        schema: || closed_schema::<ValidateArgs>(),
         run: Run::Call(read_validate),
     },
     ToolDef {
         name: "get_history",
         description: "Recent undo history, newest first: revision, author (user or agent), label, kind, touched bars.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<GetHistoryArgs>().expect("object schema"),
+        schema: || closed_schema::<GetHistoryArgs>(),
         run: Run::Call(read_history),
     },
     edit_tool!(
@@ -272,77 +272,77 @@ pub static TOOLS: &[ToolDef] = &[
         name: "batch",
         description: "Run steps in order on a working copy and commit them as one undo step, all or nothing. Steps are edit tools plus get_bars and validate reads. dry_run checks without committing; require_complete rolls back when a touched bar is short or long. The reply's warnings include up to 20 playability warnings for the changed bars.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<BatchArgs>().expect("object schema"),
+        schema: || closed_schema::<BatchArgs>(),
         run: Run::Call(batch_tool),
     },
     ToolDef {
         name: "undo",
         description: "Undo one of your own edits as a new history entry. revision names the edit; it fails with conflict when a later step changed the same bars. Never undoes user steps.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<HistoryArgs>().expect("object schema"),
+        schema: || closed_schema::<HistoryArgs>(),
         run: Run::Call(|open, args| history_tool(open, args, false)),
     },
     ToolDef {
         name: "redo",
         description: "Redo one of your undone edits as a new history entry; revision is the edit's revision, not the undo's.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<HistoryArgs>().expect("object schema"),
+        schema: || closed_schema::<HistoryArgs>(),
         run: Run::Call(|open, args| history_tool(open, args, true)),
     },
     ToolDef {
         name: "new_document",
         description: "Replace the open document with a new one (one track, standard tuning, 4/4, 120 bpm, C major, 4 empty bars). Fails with unsaved_changes; save first.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<Guard>().expect("object schema"),
+        schema: || closed_schema::<Guard>(),
         run: Run::Call(new_document_tool),
     },
     ToolDef {
         name: "open",
         description: "Open a .tabslinger file by absolute path. Fails with unsaved_changes; save first.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<OpenArgs>().expect("object schema"),
+        schema: || closed_schema::<OpenArgs>(),
         run: Run::Call(open_tool),
     },
     ToolDef {
         name: "save",
         description: "Save to the document's file. Fails with no_path for a new document; use save_as.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<Guard>().expect("object schema"),
+        schema: || closed_schema::<Guard>(),
         run: Run::Call(save_tool),
     },
     ToolDef {
         name: "save_as",
         description: "Save to an absolute path ending in .tabslinger. An existing file is replaced only with overwrite true and only when it is a TabSlinger document.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<SaveAsArgs>().expect("object schema"),
+        schema: || closed_schema::<SaveAsArgs>(),
         run: Run::Call(save_as_tool),
     },
     ToolDef {
         name: "play",
         description: "Play the song in the app so that the user hears it, from from_bar to to_bar. It goes on until the end or stop_playback.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<PlayArgs>().expect("object schema"),
+        schema: || closed_schema::<PlayArgs>(),
         run: Run::Call(play_tool),
     },
     ToolDef {
         name: "stop_playback",
         description: "Stop the app's playback.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        schema: || closed_schema::<ReadArgs>(),
         run: Run::Call(stop_playback_tool),
     },
     ToolDef {
         name: "get_playback",
         description: "Whether the app plays (stopped, paused, counting_in or playing), the sounding bar, speed and loop, listening (the user's switch: as_written, clean or distorted; it changes only what is heard), and the progress or outcome of the last audio export.",
         kind: ToolKind::Read,
-        schema: || schema_for_input::<ReadArgs>().expect("object schema"),
+        schema: || closed_schema::<ReadArgs>(),
         run: Run::Call(get_playback_tool),
     },
     ToolDef {
         name: "export_audio",
         description: "Write the song, or bars from_bar to to_bar, as a 16-bit stereo WAV at an absolute path ending in .wav, with the ring of the last notes, always in the written sounds. Replies when the file is written, or with export.state exporting for a long one; then poll get_playback. An existing file is replaced only with overwrite true and only when it is a WAV file.",
         kind: ToolKind::Write,
-        schema: || schema_for_input::<ExportArgs>().expect("object schema"),
+        schema: || closed_schema::<ExportArgs>(),
         run: Run::Call(export_audio_tool),
     },
 ];
