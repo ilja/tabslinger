@@ -1,0 +1,120 @@
+/// The command palette (⌘K): type part of a name, Return runs it.
+namespace app
+
+const USED_COMMANDS_KEY: str = "recent_commands"
+/// How many used commands are remembered.
+const USED_COMMANDS: u64 = 8
+const COMMANDS_WIDTH: f32 = 560.0
+const COMMAND_LIST: f32 = 360.0
+const COMMAND_ROW: f32 = 30.0
+
+/// The open palette: what it can run, what was typed, and the lines that name it.
+pub struct CommandSearch {
+    pub query: ui.TextField = ui.TextField {}
+    entries: Vec<CommandEntry> = []
+    pub found: Vec<CommandEntry> = []
+    pub selected: u64 = 0
+}
+
+/// The field for the query.
+fn query_field_id() -> ui.Id { ui.key("root").child("commands").child("panel").child("body").child("query") }
+
+fn AppState.show_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
+    s.show_popup(.Commands)
+    if s.popup != .Some(.Commands) { return }
+    s.commands = CommandSearch { entries: s.command_entries() }
+    s.search_commands()
+    tx.ask(.Focus { id: query_field_id() })
+}
+
+/// Lists what the query names now.
+fn AppState.search_commands(mut s: AppState) {
+    let used = s.prefs.texts(USED_COMMANDS_KEY)
+    let bars = s.song().bars.len()
+    s.commands.found = command_matches(s.commands.entries, s.commands.query.value, used, bars)
+    s.commands.selected = 0
+    s.popup_scroll = kit.ScrollState.new()
+}
+
+/// Chooses the line after or before the chosen one and keeps it in view.
+fn AppState.move_command(mut s: AppState, down: bool) {
+    let count = s.commands.found.len()
+    let next = if down { std.num.min(s.commands.selected + 1, count.saturating_sub(1)) } else { s.commands.selected.saturating_sub(1) }
+    s.commands.selected = next
+    let top = next.to_f32() * COMMAND_ROW
+    s.popup_scroll.reveal(top, top + COMMAND_ROW, COMMAND_LIST, count.to_f32() * COMMAND_ROW)
+}
+
+/// Closes the palette and runs a line; a blocked one only says why.
+fn AppState.run_command(mut s: AppState, line: Option<u64>, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    let index = line ?? s.commands.selected
+    if s.popup != .Some(.Commands) || index >= s.commands.found.len() { return }
+    let entry = s.commands.found[index].clone()
+    s.close_popup()
+    if !entry.blocked.is_empty() { return s.report(entry.blocked) }
+    s.remember_command(entry.id)
+    match entry.choice {
+        .Run(action) => s.run_action(ACTIONS[action].run, mut tx)
+        .Bar(bar) => s.go_to_bar(bar)
+        .Track(track) => s.go_to_track(track)
+        .Appearance(choice) => {
+            s.settings.theme = choice
+            s.keep_appearance()
+        }
+        .Theme { slot, name } => {
+            if slot == .Dark { s.settings.dark_theme = name.clone() } else { s.settings.light_theme = name.clone() }
+            s.settings.theme = if slot == .Dark { .Dark } else { .Light }
+            s.keep_appearance()
+        }
+        .Recent(path) => s.request(.OpenFile(path.clone()), mut tx)
+    }
+}
+
+fn AppState.remember_command(mut s: AppState, id: str) needs { std.sys.Fs } {
+    let used: Vec<str> = [id.clone()]
+    for known in s.prefs.texts(USED_COMMANDS_KEY) { if known != id && used.len() < USED_COMMANDS { used.push(known.clone()) } }
+    s.prefs.put_texts(USED_COMMANDS_KEY, used)
+    s.prefs.save()
+}
+
+fn draw_command_palette(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let count = s.commands.found.len()
+    let spec = kit.DialogSpec { width: COMMANDS_WIDTH, header: false, footer: false, alert: false }
+    kit.dialog(mut v, "commands", "Commands", "", spec, k, .ClosePopup, .None, { mut v =>
+        kit.text_input(mut v, "query", "Search commands", "Type a command, a section or a bar number", s.commands.query, kit.TextInputSpec {}, on) { move change => .QueryEdited { change: move change } }
+        v.on_key(.Up, ui.Mods {}, .MoveCommand { down: false })
+        v.on_key(.Down, ui.Mods {}, .MoveCommand { down: true })
+        v.on_key(.Enter, ui.Mods {}, .RunCommand { line: .None })
+        v.on_key(.Escape, ui.Mods {}, .ClosePopup)
+        let size = ui.Size { w: COMMANDS_WIDTH - 2.0 * kit.SPACE_16, h: COMMAND_LIST }
+        let content = std.f32.max(count.to_f32() * COMMAND_ROW, 1.0)
+        kit.scroll_area(mut v, "list", s.popup_scroll, size, content, on) { mut v =>
+            // Only the lines that show.
+            let first = std.num.min((s.popup_scroll.offset / COMMAND_ROW).to_u64(), count)
+            if first > 0 { v.spacer("before", .Fill, points(first.to_f32() * COMMAND_ROW)) }
+            for line in first..std.num.min(count, first + (COMMAND_LIST / COMMAND_ROW).to_u64() + 1) { draw_command(s, line, on, mut v) }
+        }
+        kit.on_scroll(mut v, s.popup_scroll, size, content) { by => .ScrollPopup { by } }
+        if count == 0 { kit.text_line(mut v, "none", "No command has that name", frame_style(12.0, 400), k.c.text_muted, .Fill) }
+    }) { mut _v => }
+}
+
+fn draw_command(s: AppState, line: u64, k: kit.Kit, mut v: ui.View<Msg>) {
+    let entry: view CommandEntry = s.commands.found[line]
+    let chrome = s.appearance.chrome()
+    let chosen = line == s.commands.selected
+    let on = if chosen { k.standing_on(chrome.selected_fill) } else { k }
+    let ink = if entry.blocked.is_empty() { k.c.text_base } else { ui.Color.over_srgb(on.ground, k.c.text_base, 0.5) }
+    v.row_at("line", line, ui.Box { w: .Fill, h: points(COMMAND_ROW) }) { mut v =>
+        let spec = kit.BarButtonSpec { w: .Fill, h: COMMAND_ROW, checked: .Some(chosen), fill: if chosen { chrome.selected_fill } else { ui.Color.clear() } }
+        kit.bar_button(mut v, "run", entry.label, spec, on, .RunCommand { line: .Some(line) }) { mut v =>
+            v.row("face", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_8, align: .Center, pad: left_right(kit.SPACE_12, kit.SPACE_16) }) { mut v =>
+                kit.frame_text(mut v, "label", entry.label, 13.0, 500, ink)
+                kit.text_line(mut v, "blocked", entry.blocked, frame_style(11.0, 400), ui.Color.over_srgb(on.ground, k.c.text_muted, 0.6), .Fill)
+                if !entry.keys.is_empty() { kit.key_cap(mut v, "cap", entry.keys, kit.KeyCapColors.of(chrome)) }
+            }
+        }
+    }
+}

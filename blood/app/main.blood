@@ -134,7 +134,7 @@ fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
 }
 
 /// The song named on the command line, as an absolute path.
-fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
     let .Some(path) = named else { return .None }
     if path.starts_with("/") { return .Some(path.clone()) }
     let here = std.sys.Env.var("PWD") ?? return .Some(path.clone())

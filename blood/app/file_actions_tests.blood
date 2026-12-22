@@ -1,0 +1,335 @@
+/// The file actions with files in memory and panels that answer as the test says.
+namespace app
+
+fn blank_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.blank()) }
+
+fn Bench.edit(mut b: Bench) {
+    b.r.state.edit_note(1, 1, 3)
+    assert b.r.state.open.is_dirty()
+    b.redraw()
+}
+
+fn Bench.asks(b: Bench) -> bool { b.has("unsaved") }
+
+fn Bench.answer(mut b: Bench, button: str) needs { BenchHost } { b.click("unsaved/panel/footer/$button") }
+
+fn Bench.path(b: Bench) -> str { b.r.state.window_chrome().file ?? "" }
+
+fn read_song(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "nothing" }
+
+fn put_song(path: str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all("/songs") ?? ()
+    std.sys.write_text(path, core.encode_song(core.sample_song())) ?? ()
+}
+
+test "a new song is edited, saved and opened again equal" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        std.sys.Fs.make_dir_all("/songs")?
+        let b = blank_bench()
+        assert b.r.state.window_chrome() == kit.WindowChrome { title: "Untitled" }
+        b.edit()
+        let song = b.r.state.song().to_owned()
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/riff"))
+        b.run("file-save")
+        assert b.r.state.window_chrome() == kit.WindowChrome { title: "riff", file: .Some("/songs/riff.tabslinger") }
+        assert b.r.state.files.recent.existing() == ["/songs/riff.tabslinger"]
+        b.run("file-new")
+        assert !b.asks() && b.path() == ""
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/songs/riff.tabslinger"]))
+        b.run("file-open")
+        assert b.r.state.song() == song
+        assert !b.r.state.open.is_dirty()
+    }
+}
+
+test "cancel keeps the song, and return saves before the waiting action" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        std.sys.Fs.make_dir_all("/songs")?
+        let b = blank_bench()
+        b.edit()
+        b.run("file-new")
+        assert b.asks()
+        b.key("Esc")
+        assert !b.asks() && b.r.state.open.is_dirty()
+
+        // A cancelled save panel drops the waiting action too.
+        b.run("file-new")
+        b.key("↩")
+        assert !b.asks() && b.r.state.open.is_dirty()
+
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/kept.tabslinger"))
+        b.run("file-new")
+        b.key("↩")
+        assert !b.asks() && b.path() == "" && !b.r.state.open.is_dirty()
+        assert read_song("/songs/kept.tabslinger") != "nothing"
+    }
+}
+
+test "an edited window closes only after an answer that keeps or discards" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        put_song("/songs/a.tabslinger")
+        let cancelled = blank_bench()
+        cancelled.edit()
+        cancelled.send(.CloseRequested)
+        cancelled.answer("cancel")
+        assert !cancelled.scene.quit && cancelled.r.state.open.is_dirty()
+
+        let discarded = blank_bench()
+        discarded.edit()
+        discarded.send(.CloseRequested)
+        assert !discarded.scene.quit
+        discarded.answer("discard")
+        assert discarded.scene.quit
+
+        let saved = blank_bench()
+        saved.r.state.open_path("/songs/a.tabslinger")
+        saved.edit()
+        saved.send(.CloseRequested)
+        saved.answer("save")
+        assert saved.scene.quit
+        assert read_song("/songs/a.tabslinger") == core.encode_song(saved.r.state.song())
+    }
+}
+
+test "quit asks once, and a session's end keeps a recovery copy instead" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = blank_bench()
+        b.edit()
+        b.send(.QuitRequested)
+        assert b.asks()
+        b.answer("discard")
+        assert b.scene.quit
+
+        let ending = blank_bench()
+        ending.r.state.files.recovery_dir = .Some("/data/Recovered")
+        ending.edit()
+        ending.send(.SessionEnds)
+        ending.send(.QuitRequested)
+        assert ending.scene.quit && !ending.asks()
+        let copy = "/data/Recovered/Untitled (recovered).tabslinger"
+        assert read_song(copy) == core.encode_song(ending.r.state.song())
+        assert ending.r.state.files.recent.existing() == [copy.clone()]
+        assert unused_recovery_path("/data/Recovered", "Untitled") == "/data/Recovered/Untitled (recovered 2).tabslinger"
+    }
+}
+
+test "a session's end without a place for the copy stays, and says why" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        std.sys.write_text("/data", "a file")?
+        let b = blank_bench()
+        b.r.state.files.recovery_dir = .Some("/data/Recovered")
+        b.edit()
+        b.send(.SessionEnds)
+        b.send(.QuitRequested)
+        assert !b.scene.quit && b.r.state.files.error is .Some(_)
+    }
+}
+
+test "a file from the finder asks first, and a bad file keeps the song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        std.sys.write_text("/broken.tabslinger", "{}")?
+        let b = blank_bench()
+        b.edit()
+        let song = b.r.state.song().to_owned()
+        b.send(.FilesOpened { files: ["/broken.tabslinger"] })
+        assert b.asks()
+        b.answer("discard")
+        assert b.shows("Couldn’t open “broken.tabslinger”")
+        assert b.r.state.song() == song && b.r.state.open.is_dirty()
+        b.click("file-error/panel/footer/ok")
+        assert b.r.state.files.error is .None
+    }
+}
+
+test "a file that is missing or no text is refused in the system's words" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = blank_bench()
+        b.r.state.open_path("/none.tabslinger")
+        assert b.r.state.files.error == .Some(FileError { title: "Couldn’t open “none.tabslinger”", reason: "No such file or directory (os error 2)" })
+        std.sys.Fs.write("/binary.tabslinger", [0xffu8, 0xfe])?
+        b.r.state.open_path("/binary.tabslinger")
+        assert b.r.state.files.error == .Some(FileError { title: "Couldn’t open “binary.tabslinger”", reason: "stream did not contain valid UTF-8" })
+    }
+}
+
+test "a failed save keeps the song edited and the window open" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = blank_bench()
+        b.edit()
+        b.send(.CloseRequested)
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/missing/a.tabslinger"))
+        b.answer("save")
+        assert b.r.state.files.error is .Some(_) && b.r.state.open.is_dirty() && !b.scene.quit
+    }
+}
+
+test "a name the panel did not ask about is not replaced" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        put_song("/songs/a.tabslinger")
+        let before = read_song("/songs/a.tabslinger")
+        let b = blank_bench()
+        b.edit()
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/a"))
+        b.run("file-save-as")
+        assert b.shows("A file with that name exists. Choose it in the panel to replace it.")
+        assert read_song("/songs/a.tabslinger") == before
+    }
+}
+
+test "a panel that fails says so" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = blank_bench()
+        ui.desktop.MemoryDesktopCtrl.set_next_error(.Some(.Unsupported))
+        b.run("file-open")
+        assert b.shows("Couldn’t open the song")
+    }
+}
+
+/// A state with a panel up, as when the system's panel lets the window go on.
+fn with_open_panel() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
+    let s = AppState.blank()
+    let tx = Tx {}
+    s.request(.Browse, mut tx)
+    assert tx.effects.len() == 1 && tx.effects[0] is .OpenPanel
+    s
+}
+
+test "an edit behind the open panel is asked about" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        put_song("/songs/a.tabslinger")
+        let s = with_open_panel()
+        s.edit_note(1, 1, 3)
+        let tx = Tx {}
+        s.update(.OpenChosen { file: .File("/songs/a.tabslinger") }, mut tx)
+        assert s.files.guard.is_asking() && s.open.path() is .None
+    }
+}
+
+test "a file from the finder during a panel opens when the panel closes" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        put_song("/songs/a.tabslinger")
+        let s = with_open_panel()
+        let tx = Tx {}
+        s.update(.FilesOpened { files: ["/songs/a.tabslinger"] }, mut tx)
+        assert s.open.path() is .None
+        s.update(.OpenChosen { file: .Cancelled }, mut tx)
+        assert s.window_chrome().file == .Some("/songs/a.tabslinger")
+    }
+}
+
+test "behind a panel a window closes only when nothing is lost" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let s = with_open_panel()
+        let tx = Tx {}
+        s.edit_note(1, 1, 3)
+        s.update(.CloseRequested, mut tx)
+        assert tx.effects.is_empty()
+        let _ = s.open.mark_saved("/songs/b.tabslinger")
+        s.update(.CloseRequested, mut tx)
+        assert tx.effects.len() == 1 && tx.effects[0] is .CloseWindow
+    }
+}
+
+test "another song behind the save panel is not saved under the name" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/songs")?
+        let s = AppState.blank()
+        let tx = Tx {}
+        s.save_as(mut tx)
+        s.replace_song(core.sample_song(), .None)
+        s.update(.SaveChosen { file: .File("/songs/a.tabslinger") }, mut tx)
+        assert s.files.error is .Some(_) && read_song("/songs/a.tabslinger") == "nothing"
+    }
+}
+
+test "undo and redo keys drive the song's history" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = blank_bench()
+        b.edit()
+        b.key("⌘Z")
+        assert b.r.state.song() == core.new_document_song()
+        b.key("⇧⌘Z")
+        assert b.r.state.song() != core.new_document_song()
+        assert b.r.state.score.layout.systems[0].items.len() > 0
+    }
+}
+
+test "a launch starts with a new song and the stored recent songs" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        put_song("/songs/a.tabslinger")
+        let (first, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        first.open_path("/songs/a.tabslinger")
+        let (relaunched, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        assert relaunched.song() == core.new_document_song()
+        assert relaunched.files.recent.existing() == ["/songs/a.tabslinger"]
+    }
+}
+
+test "a launch opens the named song or else the last one" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        put_song("/songs/older.tabslinger")
+        put_song("/songs/last.tabslinger")
+        let (first, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        first.open_path("/songs/older.tabslinger")
+        first.open_path("/songs/last.tabslinger")
+        let (second, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        second.open_first(.None)
+        assert second.window_chrome().file == .Some("/songs/last.tabslinger")
+        let (named, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        named.open_first(.Some("/songs/older.tabslinger"))
+        assert named.window_chrome().file == .Some("/songs/older.tabslinger")
+        std.sys.Fs.remove("/songs/older.tabslinger")?
+        let (without, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        without.open_first(.None)
+        assert without.open.path() is .None && without.files.error is .None
+    }
+}
+
+test "a very long title still gets a recovery copy and a usable file name" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let song = core.new_document_song()
+        song.title = "🎸".repeat(150)
+        let s = AppState.with_song(move song)
+        s.files.recovery_dir = .Some("/data")
+        s.edit_note(1, 1, 3)
+        assert s.write_recovery_copy()
+        let name = s.suggested_file_name()
+        assert name.len() < 200 && name.ends_with(".tabslinger")
+        assert file_stem_for("a/b:c") == "a-b-c"
+    }
+}
+
+test "save as answers the question, and the waiting action continues" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        put_song("/songs/a.tabslinger")
+        let b = blank_bench()
+        b.r.state.open_path("/songs/a.tabslinger")
+        b.edit()
+        b.run("file-new")
+        assert b.asks()
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/b.tabslinger"))
+        b.run("file-save-as")
+        assert !b.asks()
+        assert read_song("/songs/b.tabslinger") != "nothing"
+        assert b.r.state.song() == core.new_document_song()
+    }
+}
+
+test "the launch file is the first argument that is not a flag" {
+    let named: [str; 3] = ["-psn_0_1", "song.tabslinger", "other"]
+    assert read_options(named).file == .Some("song.tabslinger")
+    assert read_options(named[0..1]).file is .None
+    let snap: [str; 6] = ["--snap", "a.png", "--scale", "1", "--size", "960x600"]
+    let o = read_options(snap)
+    assert o.is_offscreen() && o.snap == "a.png" && !o.retina && o.size == MIN_WINDOW_SIZE
+    let half: [str; 1] = ["--snap"]
+    assert read_options(half).fault == "--snap needs a value"
+}
+
+test "a script is read line by line, and its first bad line is named" {
+    let steps = parse_script("# a remark\ndown 10 20\n\nkey ⇧⌘Z\nrun zoom-in\nframes 3\nsnap end")?
+    assert steps.len() == 5
+    assert steps[2] is .Run(_) && steps[3] is .Frames(3)
+    assert (try parse_script("down 1 2\nup 1")) is .Err(ScriptError { line: 2 })
+    assert (try parse_script("jump")) is .Err(ScriptError { line: 1 })
+}

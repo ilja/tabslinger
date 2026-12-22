@@ -1,0 +1,258 @@
+/// Tracks, voices and the score under the pointer.
+namespace app
+
+test "an added track is current and the chords walk the tracks" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("add-track")
+        assert b.track_names().len() == 2 && b.cursor().track == 1
+        b.key("⇧⌘↑")
+        assert b.cursor().track == 0
+        b.key("⇧⌘↓")
+        assert b.cursor().track == 1
+    }
+}
+
+test "moving and deleting the current track keeps a current track, and undo restores it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("add-track")
+        let added = b.track_names()
+        b.run("track-up")
+        assert b.track_names() == [added[1].clone(), added[0].clone()]
+        // The cursor stays on the moved track.
+        assert b.cursor().track == 0
+        b.run("delete-track")
+        assert b.track_names() == [added[0].clone()]
+        b.run("delete-track")
+        assert b.track_names().len() == 1
+        b.key("⌘Z")
+        assert b.track_names() == [added[1].clone(), added[0].clone()]
+    }
+}
+
+test "the track block opens the picker and a row goes to its track" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.sized(AppState.blank(), MIN_WINDOW_SIZE)
+        b.run("add-track")
+        b.r.state.go_to_track(0)
+        b.redraw()
+        b.click("frame/strip/track-block")
+        let row = b.rect("tracks/panel/track-rows/view/content/track#1")
+        assert row.w > 400.0 && row.right() <= 960.0 && row.bottom() <= 600.0
+        b.click("tracks/panel/track-rows/view/content/track#1/choose")
+        assert b.cursor().track == 1
+        assert b.r.state.popup is .None
+    }
+}
+
+const FIRST_ROW: str = "tracks/panel/track-rows/view/content/track#0"
+
+test "the picker renames in place and keeps the song's keys to itself" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.click("frame/strip/track-block")
+        b.click("$FIRST_ROW/rename")
+        // The whole name is selected, so typing replaces it.
+        for letter in ["S", "o", "l", "o", " ", "3"] { b.type_text(letter) }
+        assert b.r.state.track_name.value == "Solo 3"
+        b.key("↩")
+        assert b.track_names() == ["Solo 3"]
+        assert b.r.state.open.document().revision() == 1
+        assert b.r.state.renaming is .None
+        b.key("⌘Z")
+        assert b.track_names() == ["Guitar"]
+        b.key("Esc")
+        assert b.r.state.popup is .None
+    }
+}
+
+test "escape drops a typed name, and a press beside the picker keeps it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("rename-track")
+        b.type_text("Dub")
+        b.key("Esc")
+        assert b.r.state.renaming is .None && b.track_names() == ["Guitar"]
+        assert b.r.state.popup == .Some(.Tracks)
+        b.click("$FIRST_ROW/rename")
+        b.type_text("Dub")
+        b.click_at(900.0, 500.0)
+        assert b.r.state.popup is .None
+        assert b.track_names() == ["Dub"]
+    }
+}
+
+test "a rename follows its track when an agent moves it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("add-track")
+        let added = b.track_names()[1].clone()
+        b.click("frame/strip/track-block")
+        b.click("$FIRST_ROW/rename")
+        b.type_text("Lead")
+        b.r.state.scene_edit("Agent", [.MoveTrack(core.MoveTrack { track: 1, to: 2 })])
+        b.redraw()
+        b.send(.CommitName)
+        assert b.track_names() == [move added, "Lead"]
+    }
+}
+
+test "mute, solo and volume are steps of their own, a drag of the volume is one" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.click("frame/strip/track-block")
+        b.click("$FIRST_ROW/mute")
+        b.click("$FIRST_ROW/solo")
+        assert b.r.state.song().tracks[0].mix.muted && b.r.state.song().tracks[0].mix.solo
+        assert b.r.state.open.document().revision() == 2
+        let r = b.rect("$FIRST_ROW/volume")
+        b.drag((r.x + r.w * 0.8, r.y + 12.0), (r.x + r.w * 0.3, r.y + 12.0))
+        assert b.r.state.open.document().revision() == 3
+        assert b.r.state.song().tracks[0].mix.volume.value() < 40
+        assert b.r.state.volume_drag is .None
+    }
+}
+
+test "the voice switch shows only with voices on and switches by click and chord" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        let switch = "frame/tool-bar/parts/voice-switch"
+        assert !b.has(switch)
+        b.run("enable-voices")
+        assert b.r.state.menu_state().place.voices_enabled
+        b.click("$switch/voice-2")
+        assert b.cursor().voice == 1
+        assert b.scene.focused().is_none()
+        b.key("⌃⌥3")
+        assert b.cursor().voice == 2
+        assert b.r.state.readout().position_text().ends_with("voice 3")
+        let at = core.BeatPosition { bar: 1, voice: 3, pos: core.ZERO }
+        b.r.state.scene_edit("Note", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes: [core.NoteInput { string: 1, fret: .Number(5) }] })])
+        assert b.r.state.voice_switch() == .Some(VoiceSwitch { current: 2, has_notes: [false, false, true, false] })
+        // Notes in voice 3 keep voices on.
+        b.run("enable-voices")
+        assert b.r.state.status_error is .Some(_) && b.r.state.song().voices_enabled
+        b.run("undo")
+        b.run("enable-voices")
+        assert !b.has(switch) && b.cursor().voice == 0
+    }
+}
+
+test "switching tracks shows that track with the bar in view" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let song = core.long_sample_song(200)
+        let bass = song.tracks[0].clone()
+        bass.name = "Bass"
+        bass.tuning = core.tuning_preset("drop_d") ?? core.STANDARD_TUNING
+        // The second track has wider bars, so its systems stand elsewhere.
+        for i in 0..100u64 {
+            let beats = bass.bars[i].voices[0].beats.clone()
+            for beat in beats { bass.bars[i].voices[0].beats.push(beat.clone()) }
+        }
+        song.tracks.push(move bass)
+        let b = Bench.of(AppState.with_song(move song))
+        b.r.state.go_to_bar(150)
+        assert b.r.state.visible_bars().contains(150)
+        for chord in [("⇧⌘↓", 1u64), ("⇧⌘↑", 0u64)] {
+            b.key(chord.0)
+            assert b.cursor().track == chord.1 && b.r.state.score.track() == chord.1
+            assert b.cursor().bar == 150 && b.r.state.visible_bars().contains(150)
+            assert b.r.state.score.layout.locate_cursor(b.r.state.open.session.cursor_address()) is .Some(_)
+        }
+    }
+}
+
+/// Where a point of a system is in the window.
+fn Bench.on_page(b: Bench, system: u64, at: engrave.Point) -> (f32, f32) {
+    let place = b.r.state.score_place()
+    let area = b.rect("frame/middle/score")
+    let p = place.points_per_space
+    (
+        area.x + place.paper.x + at.x.to_f32() * p - b.r.state.score.scroll.x,
+        area.y + place.top_of(b.r.state.score.layout.systems[system].y + at.y) - b.r.state.score.scroll.y,
+    )
+}
+
+/// The middle of fret number `nth` of voice `voice` on `system`.
+fn Bench.fret(b: Bench, system: u64, voice: u8, nth: u64) -> (f32, f32) {
+    let left = nth
+    for item in b.r.state.score.layout.systems[system].items {
+        if item is .Text { at, role, address, .. } && role == .Fret && address is .Some(own) && own.voice == voice {
+            if left == 0 { return b.on_page(system, engrave.Point { x: at.x, y: at.y - 0.55 }) }
+            left -= 1
+        }
+    }
+    (0.0, 0.0)
+}
+
+test "a click on a dimmed note switches to its voice" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        b.run("enable-voices")
+        let at = core.BeatPosition { bar: 1, voice: 2, pos: core.ZERO }
+        b.r.state.scene_edit("Voice", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(2), notes: [core.NoteInput { string: 6, fret: .Number(7) }] })])
+        b.redraw()
+        let (x, y) = b.fret(0, 1, 0)
+        b.click_at(x, y)
+        assert b.cursor().voice == 1 && b.cursor().bar == 0 && b.cursor().string == 6
+    }
+}
+
+test "a drag over the score selects the beats it passes, also over systems" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        b.drag(b.fret(0, 0, 2), b.fret(1, 0, 1))
+        let selected = b.r.state.score.selection.clone()
+        assert selected.len() > 10
+        assert selected[0].bar == 0 && selected[0].beat == 2
+        let last = selected[selected.len() - 1]
+        assert last.bar == 4 && last.beat == 1
+        assert b.cursor().bar == 4
+        // A click drops the selection.
+        let (x, y) = b.fret(0, 0, 0)
+        b.click_at(x, y)
+        assert b.r.state.score.selection.is_empty() && b.cursor().bar == 0
+    }
+}
+
+test "a press that hardly moves is a click" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let (x, y) = b.fret(0, 0, 3)
+        b.drag((x, y), (x + 3.0, y + 3.0))
+        assert b.r.state.score.selection.is_empty()
+        assert b.cursor().pos == core.Fraction.new(3, 8)
+    }
+}
+
+test "an agent's edit flashes the bar only when it is in the current track" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("add-track")
+        b.r.state.mark_agent_edit(.Some(.Bars([core.BarRef { track: 0, bar: 0 }])))
+        assert b.r.state.score.flash.is_empty()
+        b.r.state.mark_agent_edit(.Some(.Bars([core.BarRef { track: 1, bar: 0 }])))
+        assert b.r.state.score.flash == [0u64]
+    }
+}
+
+test "the badge and the flash of an agent's edit go away" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        b.r.state.now = 10.0
+        b.r.state.mark_agent_edit(.Some(.Bars([core.BarRef { track: 0, bar: 0 }])))
+        b.redraw()
+        assert b.shows("Agent editing")
+        assert b.r.state.next_deadline() == .Some(11.0)
+        b.pass(1.0)
+        assert b.r.state.score.flash.is_empty()
+        assert b.r.state.next_deadline() == .Some(13.0)
+        assert b.shows("Agent editing")
+        b.pass(2.0)
+        assert !b.shows("Agent editing") && b.r.state.next_deadline() is .None
+        // A whole new song flashes nothing.
+        b.r.state.mark_agent_edit(.None)
+        assert b.r.state.marks.badge_until is .Some(_) && b.r.state.score.flash.is_empty()
+    }
+}

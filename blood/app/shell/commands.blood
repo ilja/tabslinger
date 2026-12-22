@@ -85,8 +85,9 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .ZoomReset => s.set_zoom(Zoom {})
         .About => s.show_popup(.About)
         .KeySheet => s.show_popup(.Keys)
+        .CommandPalette => s.show_commands(mut tx)
         // The dialogs that need the editor's drafts, the sound or the agent's socket.
-        .ExportAudio | .ExportPdf | .Print | .SongSettings | .TrackSettings | .BarSettings | .CommandPalette | .ConnectAgent => {
+        .ExportAudio | .ExportPdf | .Print | .SongSettings | .TrackSettings | .BarSettings | .ConnectAgent => {
             s.report("This version cannot do that yet.")
         }
     }

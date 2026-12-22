@@ -112,7 +112,7 @@ fn draw_playhead(s: AppState, place: ScorePlace, left: f32, paper: kit.Palette, 
     let .Some(at) = s.score.playhead else { return }
     let .Some(index) = s.score.layout.system_of_bar(at.bar) else { return }
     let system: view engrave.SystemLayout = s.score.layout.systems[index]
-    let x = provide { std.mem.Arena } { playhead_on(s.song(), s.score.track(), system, at) }
+    let x = playhead_on(s.song(), s.score.track(), system, at)
     let .Some(spaces) = x else { return }
     let p = place.points_per_space
     let top = place.top_of(system.y + system.frame.staff_top - PLAYHEAD_OVERHANG) - s.score.scroll.y

@@ -9,6 +9,6 @@ fn draw_logo(mut v: ui.View<Msg>, key: str, picture: Option<ui.ImageId>, side: f
 /// Uploads the PNG at `path`; none when it is missing or broken.
 fn load_picture(mut window: ui.Window, path: str) -> Option<ui.ImageId> needs { std.sys.Fs, ui.WindowHost } {
     let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
-    let picture = image.decode(bytes, image.Caps {}) catch { _ => return .None }
+    let picture = image.decode(bytes, image.Caps {}) catch { image.Error.Malformed => return .None, other => return .None }
     .Some(window.upload_image(picture.pixels, picture.w.to_u64(), picture.h.to_u64()))
 }

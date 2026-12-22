@@ -24,7 +24,9 @@ pub fn draw_running(r: Running, mut v: ui.View<Msg>) { draw_app(r.state, mut v) 
 
 /// Takes a message from `ui`. A field has to have its text before `ui` goes on.
 fn Running.take(mut r: Running, move msg: Msg) {
-    if msg is .NameEdited { change } { let _ = r.state.track_name.apply_change(change) } else { r.inbox.push(move msg) }
+    if msg is .NameEdited { change } { let _ = r.state.track_name.apply_change(change) }
+    if msg is .QueryEdited { change } { let _ = r.state.commands.query.apply_change(change) }
+    r.inbox.push(move msg)
 }
 
 /// Updates the state with what came in, then hands `ui` what the updates asked of it.

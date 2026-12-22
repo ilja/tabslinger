@@ -10,7 +10,10 @@ pub fn Prefs.memory() -> Prefs { Prefs { values: no_prefs() } }
 
 /// The settings of `file`. One that is missing or broken starts empty.
 pub fn Prefs.open(file: str) -> Prefs needs { std.sys.Fs } {
-    let values = try { std.json.Value.parse(std.sys.Fs.read_text(file)?)? } catch { _ => no_prefs() }
+    let values = try { std.json.Value.parse(std.sys.Fs.read_text(file)?)? } catch {
+        // What cannot be read counts as never written.
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => no_prefs()
+    }
     Prefs { values: if values.is_object() { move values } else { no_prefs() }, file: .Some(file.clone()) }
 }
 
@@ -65,7 +68,7 @@ fn Prefs.save(p: Prefs) needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(std.path.parent(file)?)?
         mcp.write_atomic(file, text)?
-    } catch { _ => return }
+    } catch { NotFound { .. } | std.sys.IoError { .. } | mcp.FileError.Io(_) | mcp.FileError.Refused(_) => return }
 }
 
 fn Prefs.put_texts(mut p: Prefs, name: str, texts: Vec<str>) {

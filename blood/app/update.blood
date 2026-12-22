@@ -29,6 +29,9 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
         .Track { index, ask } => s.ask_track(index, ask, mut tx)
         // The window has put it into the field already.
         .NameEdited { .. } => {}
+        .QueryEdited { .. } => s.search_commands()
+        .MoveCommand { down } => s.move_command(down)
+        .RunCommand { line } => s.run_command(line, mut tx)
         .CommitName => s.commit_rename()
         .CancelName => s.renaming = .None
         .ShowPopup { popup } => if s.popup == .Some(popup) { s.close_popup() } else { s.show_popup(popup) }

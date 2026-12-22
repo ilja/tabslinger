@@ -38,6 +38,11 @@ pub enum Msg {
     NameEdited { change: ui.FieldChange }
     CommitName
     CancelName
+    QueryEdited { change: ui.FieldChange }
+    /// Choose the line after or before the chosen one of the command palette.
+    MoveCommand { down: bool }
+    /// Run this line of the command palette; none is the chosen one.
+    RunCommand { line: Option<u64> }
     ShowPopup { popup: Popup }
     ClosePopup
     ScrollPopup { by: kit.ScrollMsg }

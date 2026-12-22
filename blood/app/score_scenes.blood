@@ -2,9 +2,9 @@
 namespace app
 
 /// The scenes that need no editor beyond a fixed place of the cursor.
-pub const SCENES: [str; 21] = [
+pub const SCENES: [str; 22] = [
     "sample", "long", "techniques", "dark", "light", "blank", "long-title", "tracks", "tracks-many", "settings", "about", "unsaved", "playability"
-    "voices", "track-two", "strip", "strip-long", "playing", "playing-dark", "keys", "editing",
+    "voices", "track-two", "strip", "strip-long", "playing", "playing-dark", "keys", "editing", "commands",
 ]
 
 /// The state of scene `name`; none for an unknown one.
@@ -35,6 +35,12 @@ pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.
         }
         "about" => popup_scene(.About)
         "keys" => popup_scene(.Keys)
+        "commands" => {
+            let s = dark_scene(core.sample_song())
+            let tx = Tx {}
+            s.show_commands(mut tx)
+            s
+        }
         "unsaved" => unsaved_scene()
         "playability" => playability_scene()
         "voices" => voices_scene()

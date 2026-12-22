@@ -11,6 +11,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
             .Some(.Keys) => draw_key_sheet(s, mut v)
             .Some(.Warnings) => draw_warnings(s, mut v)
             .Some(.About) => draw_about(s, mut v)
+            .Some(.Commands) => draw_command_palette(s, mut v)
             .None => {}
         }
         if s.files.guard.is_asking() { draw_unsaved_question(s, mut v) }
