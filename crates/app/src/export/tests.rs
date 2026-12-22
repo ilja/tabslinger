@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use rune::{App, AppSpec, Env, QuitReason, Runtime};
 use serde_json::{Value, json};
-use tabslinger_core::long_sample_song;
+use tabslinger_core::{long_sample_song, sample_song};
 use tabslinger_mcp::{Request, Response, WIRE_VERSION};
+use tabslinger_sound::PlayState;
 
 use super::{Choice, Outcome, with_wav_extension};
 use crate::agent_link::finished;
@@ -212,4 +213,38 @@ fn a_loop_the_agent_plays_with_is_not_kept() {
     assert!(!rt.state.settings.looping);
     let reply = call(&mut rt, "stop_playback", json!({}));
     assert_eq!(reply.result["loop"], false);
+}
+
+/// Longer than one bar of the sample song and its ring.
+const PAST_THE_END: usize = 30;
+
+fn wait_out_the_song(rt: &mut Runtime<AppState>) {
+    (0..PAST_THE_END).for_each(|_| {
+        rt.frame(0.5);
+    });
+}
+
+fn one_bar_song() -> AppState {
+    let mut song = sample_song();
+    song.bars.truncate(1);
+    song.tracks
+        .iter_mut()
+        .for_each(|track| track.bars.truncate(1));
+    AppState::with_song(song)
+}
+
+#[test]
+fn a_loop_the_agent_asks_for_reaches_the_sound_until_that_play_ends() {
+    let mut rt = runtime_with(one_bar_song);
+    call(&mut rt, "play", json!({"loop": true}));
+    wait_out_the_song(&mut rt);
+    assert_eq!(rt.state.player.state(), PlayState::Playing);
+    call(&mut rt, "stop_playback", json!({}));
+
+    rt.update(|state, _| state.toggle_loop());
+    call(&mut rt, "play", json!({"loop": false}));
+    assert!(!rt.state.looping());
+    wait_out_the_song(&mut rt);
+    assert_eq!(rt.state.player.state(), PlayState::Stopped);
+    assert!(rt.state.looping(), "the user's Loop is back");
 }
