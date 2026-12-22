@@ -1,0 +1,72 @@
+/// `mcp_check bridge TOOLS`: `tabslinger mcp` with the tools of a tools/list reply in a file.
+/// `mcp_check app SOCKET`: an app that echoes each call, until it is killed.
+/// `mcp_check load SOCKET CALLS TASKS`: makes calls from several tasks and prints how long it took.
+namespace mcp_check
+
+/// The tools that a reply of the Rust bridge lists.
+layer ToolsOfRust(tools: view Vec<mcp.ToolDef>): mcp.ToolTable {
+    fn tools() -> Vec<mcp.ToolDef> { tools.to_owned() }
+}
+
+fn read_tools(path: str) -> Vec<mcp.ToolDef> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let .List(items) = std.json.Value.parse(std.sys.Fs.read_text(path)?)?.get("result")?.get("tools")? else { fail std.NotFound {} }
+    let tools: Vec<mcp.ToolDef> = []
+    for i in 0..items.len() {
+        let item = items.get(i)
+        let reads = item.get("annotations")?.get("readOnlyHint")?.as_bool() ?? false
+        tools.push(mcp.ToolDef {
+            name: item.get("name")?.as_str() ?? ""
+            description: item.get("description")?.as_str() ?? ""
+            kind: if reads { .Read } else { .Write }
+            schema: std.json.encode(item.get("inputSchema")?)
+        })
+    }
+    tools
+}
+
+layer Echo: mcp.AgentHost needs { std.sys.Stdio } {
+    fn call(request: mcp.Request) -> mcp.Response {
+        mcp.Response { is_error: false, result: "{\"arguments\":${request.arguments},\"ok\":true,\"tool\":${std.json.encode(request.tool)}}" }
+    }
+    fn agents_changed(clients: Vec<str>) {
+        std.sys.Stdio.eprintln("agents: ${std.json.encode(clients)}")
+    }
+}
+
+fn serve(path: str) needs { mcp.Link, mcp.AgentHost, std.sys.Fs, std.tasks.Tasks } fails { mcp.SocketError } {
+    let server = mcp.SocketServer.open(path)?
+    server.listener().run()
+    server.close()
+}
+
+fn load(path: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let start = std.sys.Clock.now()
+    let answered = std.sync.Atomic.new<u64>(0)
+    std.tasks.for_n_unordered(calls, tasks) { _i =>
+        let request = mcp.Request { tool: "get_outline" }
+        if (try mcp.call(path, request, std.time.seconds(5))) is .Ok(_) { let _ = answered.fetch_add(1, .Relaxed) }
+    }
+    let took = std.sys.Clock.now() - start
+    let count = answered.load(.Relaxed)
+    std.sys.Stdio.eprintln("${count} of ${calls} calls in ${took / 1000} us, ${count * 1_000_000_000 / took} calls per second")
+}
+
+fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.os.Libc } {
+    std.sys.Process.ignore_sigpipe()
+    let args = std.os.args()
+    if args.len() < 2 { return 2 }
+    provide { std.tasks.PoolTasks, mcp.Link.Live, mcp.Permissions } {
+        match args[0] {
+            "bridge" => {
+                let tools = read_tools(args[1]) ?? { return 2 }
+                provide { ToolsOfRust(tools) } { mcp.run_bridge() }
+            }
+            "app" => provide { Echo } { if (try serve(args[1])) is .Err(error) { std.sys.Stdio.eprintln("$error"); 1 } else { 0 } }
+            "load" => {
+                load(args[1], std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 1)
+                0
+            }
+            _ => 2
+        }
+    }
+}

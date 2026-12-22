@@ -1,0 +1,86 @@
+namespace mcp
+
+fn char_count(text: str) -> u64 {
+    let count: u64 = 0
+    for _ in text.chars() { count += 1 }
+    count
+}
+
+test "a shown name is one short line in reading order" {
+    let accents = ""
+    for _ in 0..100 { accents.push("é") }
+    let shown = shown_name("A\n\r\u{2028}\u{202e}\u{2066}\u{200f}\tgent${accents}")
+    assert shown.starts_with("Agenté") && char_count(shown) == MAX_NAME_CHARS
+}
+
+test "the list of agents has a limit and forgets those that leave" {
+    provide { AgentHost.Echo } {
+        let list = AgentList {}
+        for i in 0..MAX_AGENTS { assert list.join("a${i}") == .Some(i) }
+        assert list.join("one too many") is .None
+        for i in 1..MAX_AGENTS { list.leave(i) }
+        assert HostControl.clients() == "a0"
+        assert list.join("b") == .Some(MAX_AGENTS)
+        assert HostControl.clients() == "a0,b"
+    }
+}
+
+/// How often a bridge asks an app in ten seconds, when the app answers `reply` and hangs up.
+fn times_asked(reply: str) -> u64 needs { Link, LinkControl, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = Link.listen(PATH)?
+    defer Link.close(move listener)
+    let asked = std.sync.Atomic.new<u64>(0)
+    scope {
+        let app = fork {
+            while (try Link.accept(listener)) is .Ok(socket) {
+                let _ = read_line(socket, MAX_LINE, SHORT)
+                let _ = asked.fetch_add(1, .AcqRel)
+                let _ = try Link.send(socket, reply, SHORT)
+                Link.close(move socket)
+            }
+        }
+        let agent = fork { announce(PATH, "agent") }
+        std.tasks.fiber_sleep(9_500_000_000)
+        stop(std.tasks.scope_token())
+        std.tasks.Task.join_ok(move app)
+        std.tasks.Task.join_ok(move agent)
+    }
+    asked.load(.Acquire)
+}
+
+/// An app from before presence takes the request for a tool call and replies.
+test "an app that replies is not asked again at once, one that quits is" {
+    provide { std.tasks.Tasks.Deterministic, Link.Memory } { assert times_asked("unknown_tool\n")? == 1 }
+    provide { std.tasks.Tasks.Deterministic, Link.Memory } { assert times_asked("")? >= 9 }
+}
+
+test "a client is heard by an app that starts late, and until it leaves" {
+    provide { std.tasks.Tasks.Deterministic, std.sys.MemFs, Link.Memory, AgentHost.Echo } {
+        let outcome: Result<(), std.sys.IoError> = scope {
+            let token = std.tasks.scope_token()
+            let agent = fork { announce(PATH, "An \"Agent\"") }
+            std.tasks.fiber_sleep(1_500_000_000)
+            let opened = try server_in_memory()
+            let outcome: Result<(), std.sys.IoError> = match move opened {
+                .Err(error) => .Err(error)
+                .Ok(server) => {
+                    scope {
+                        let listener = server.listener()
+                        let task = fork { listener.run() }
+                        std.tasks.fiber_sleep(1_500_000_000)
+                        assert HostControl.clients() == "An \"Agent\""
+                        stop(token)
+                        std.tasks.Task.join_ok(move task)
+                    }
+                    server.close()
+                    .Ok(())
+                }
+            }
+            token.cancel()
+            std.tasks.Task.join_ok(move agent)
+            outcome
+        }
+        assert outcome is .Ok(_)
+        assert HostControl.clients() == "" && LinkControl.open_sockets() == 0
+    }
+}

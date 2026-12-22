@@ -1,0 +1,262 @@
+/// Unix domain socket transport between the MCP bridge and the app.
+namespace mcp
+
+pub const SOCKET_ENV: str = "TABSLINGER_MCP_SOCKET"
+const MAX_SOCKET_PATH: u64 = 104
+const MAX_LINE: u64 = 1_048_576 + 65_536
+const IO_TIMEOUT: std.time.Duration = std.time.seconds(5)
+const MAX_CONNECTIONS: u64 = 16
+/// Pause before accepting again when the server is full or accept failed.
+const ACCEPT_RETRY: std.time.Duration = std.time.millis(20)
+const BAD_REQUEST_MESSAGE: str = "The request was not a v1 TabSlinger request."
+
+/// Why there is no socket, or why it cannot be served.
+@derive(Eq)
+pub enum SocketError {
+    /// This platform has no transport yet.
+    Unavailable
+    NotAbsolute
+    NoHome
+    PathTooLong
+    NoDirectory
+    NotADirectory
+    /// Others could enter the directory of the socket.
+    OpenToOthers
+    /// A live app already listens there.
+    InUse
+    Io(std.sys.IoError)
+}
+
+impl std.Show for SocketError {
+    fn show(e: Self, mut s: str) {
+        match e {
+            .Unavailable => s.push(UNAVAILABLE)
+            .NotAbsolute => s.push("TABSLINGER_MCP_SOCKET must be an absolute path")
+            .NoHome => s.push("HOME is not set")
+            .PathTooLong => s.push("socket path is too long")
+            .NoDirectory => s.push("socket path has no directory")
+            .NotADirectory => s.push("socket directory is not a directory")
+            .OpenToOthers => s.push("socket directory is open to other users")
+            .InUse => s.push("another TabSlinger is listening")
+            .Io(error) => std.Show.show(FileError.Io(error.clone()), mut s)
+        }
+    }
+}
+
+/// The socket both sides use. `TABSLINGER_MCP_SOCKET` (must be absolute) wins; otherwise macOS
+/// `$$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`, and elsewhere
+/// `$$HOME/.local/state/dev.ilja.tabslinger/mcp/mcp.sock`. Only `HOME` counts, because an MCP
+/// host may start the bridge without the desktop session's other variables.
+pub fn socket_path() -> str needs { std.sys.Env } fails { SocketError } {
+    if std.os.target() is .Windows { fail .Unavailable }
+    resolve_socket_path(std.sys.Env.var(SOCKET_ENV), std.sys.Env.var("HOME"))?
+}
+
+fn resolve_socket_path(path: Option<str>, home: Option<str>) -> str fails { SocketError } {
+    if path is .Some(own) {
+        if !own.is_empty() { if own.starts_with("/") { return own.clone() } else { fail .NotAbsolute } }
+    }
+    let .Some(base) = home else { fail .NoHome }
+    let data = if std.os.target() is .MacOs { "Library/Application Support" } else { ".local/state" }
+    // `std.path.join` is a host effect to this compiler, which keeps the tests of the bridge out of
+    // its fibers.
+    let slash = if base.ends_with("/") { "" } else { "/" }
+    "${base}${slash}${data}/dev.ilja.tabslinger/mcp/mcp.sock"
+}
+
+/// A listening socket and its file, which `close` removes. Its `listener` answers the agents.
+pub linear struct SocketServer { priv listener: Listener, priv path: str }
+
+/// The number of a listening socket: a task may share that, but no `std.os.Fd`.
+@derive(Copy)
+pub struct Listener { priv fd: i32 }
+
+pub fn SocketServer.path(server: SocketServer) -> view str { server.path }
+
+/// Use it only until the server is closed.
+pub fn SocketServer.listener(server: SocketServer) -> Listener { server.listener }
+
+/// Listen on `path`. Fails `InUse` when a live app already listens there.
+pub fn SocketServer.open(path: str) -> SocketServer needs { Link, std.sys.Fs } fails { SocketError } {
+    if path.len() >= MAX_SOCKET_PATH { fail .PathTooLong }
+    let dir = std.path.parent(path) ?? fail .NoDirectory
+    try {
+        private_dir(dir)?
+        remove_stale(path)?
+        SocketServer { listener: Listener { fd: std.os.into_raw(Link.listen(path)?) }, path: path.clone() }
+    } catch {
+        std.sys.IoError { kind, path: named } => fail .Io(std.sys.IoError { kind, path: named })
+        other => fail other
+    }
+}
+
+const GROUP_AND_OTHERS: u16 = 0o077
+const FILE_TYPE: u16 = 0o170000
+const SOCKET: u16 = 0o140000
+
+/// Makes `dir`, or checks that it is private.
+fn private_dir(dir: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, SocketError } {
+    if (try std.path.parent(dir)) is .Ok(above) { std.sys.Fs.make_dir_all(above)? }
+    // Only chmod a directory made here. A private directory of another user fails at bind.
+    try { Link.create_private_dir(dir)? } catch { std.sys.IoError { kind, path } => {
+        if kind != .Exists { fail std.sys.IoError { kind, path } }
+        let there = std.sys.Fs.lstat(dir)?
+        if there.kind != .Dir { fail SocketError.NotADirectory }
+        if (there.mode & GROUP_AND_OTHERS) != 0 { fail SocketError.OpenToOthers }
+    } }
+}
+
+/// Removes the socket file of an app that is gone.
+fn remove_stale(path: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, SocketError } {
+    try {
+        Link.close(Link.connect(path)?)
+    } catch { std.sys.IoError { kind, path: named } => {
+        if kind == .NotFound { return }
+        let refused = kind == .Other(std.os.ECONNREFUSED)
+        if !refused || (std.sys.Fs.lstat(path)?.mode & FILE_TYPE) != SOCKET { fail std.sys.IoError { kind, path: named } }
+        std.sys.Fs.remove(path)?
+        return
+    } }
+    fail SocketError.InUse
+}
+
+/// Stop listening and remove the socket file.
+pub fn SocketServer.close(move server: SocketServer) needs { Link, std.sys.Fs } {
+    let SocketServer { listener, path } = move server
+    Link.close(std.os.from_raw(listener.fd))
+    if (try std.sys.Fs.remove(path)) is .Err(_) {}
+}
+
+/// Answers each connection in its own task until this task is cancelled.
+pub fn Listener.run(from: Listener) needs { Link, AgentHost, std.tasks.Tasks } {
+    let places = std.sync.Semaphore.new(MAX_CONNECTIONS)
+    let agents = std.sync.Mutex.new(AgentList {})
+    let ended = std.sync.Channel.unbounded<u64>()
+    // A task cannot be given a socket, only take one from here.
+    let accepted = std.sync.Channel.unbounded<std.os.Fd>()
+    scope {
+        let token = std.tasks.scope_token()
+        let tasks: Vec<Running> = Vec.new_linear<Running>()
+        let next: u64 = 0
+        while next_connection(from, places, token) is .Some(socket) {
+            while ended.try_recv() is .Ok(number) { join_running(mut tasks, number) }
+            let number = next
+            next += 1
+            hand_over(accepted, move socket)
+            let task: std.tasks.Task<(), std.tasks.NoError> = fork {
+                answer_next(accepted, places, agents)
+                let _ = ended.try_send(number)
+            }
+            tasks.push_linear(Running { number, task })
+        }
+        for running in move tasks { running.join() }
+    }
+    std.sync.Channel.close_drain(move accepted) { move socket => Link.close(move socket) }
+    std.sync.Channel.release(move ended)
+    let _ = std.sync.Mutex.into_inner(move agents)
+}
+
+/// The next connection once there is a place for it, or none when the server stops.
+fn next_connection(from: Listener, places: std.sync.Semaphore, token: std.tasks.CancelToken) -> Option<std.os.Fd>
+    needs { Link, std.tasks.Tasks } {
+    loop {
+        if token.is_cancelled() { return .None }
+        let socket = std.os.from_raw(from.fd)
+        let accepted = try Link.accept(socket)
+        let _ = std.os.into_raw(move socket)
+        match move accepted {
+            .Ok(socket) => {
+                while !places.acquire_timeout(1, ACCEPT_RETRY) {
+                    if token.is_cancelled() {
+                        Link.close(move socket)
+                        return .None
+                    }
+                }
+                return .Some(socket)
+            }
+            // Out of descriptors, or cancelled.
+            .Err(_) => { let _ = token.wait_timeout(ACCEPT_RETRY.ns.to_u64()) }
+        }
+    }
+}
+
+fn hand_over(accepted: std.sync.Channel<std.os.Fd>, move socket: std.os.Fd) needs { Link } {
+    match move accepted.send(move socket) {
+        .Ok(_) => {}
+        .Err(.Full { item }) => Link.close(move item)
+        .Err(.Closed { item }) => Link.close(move item)
+    }
+}
+
+fn answer_next(accepted: std.sync.Channel<std.os.Fd>, places: std.sync.Semaphore, agents: std.sync.Mutex<AgentList>)
+    needs { Link, AgentHost } {
+    match move (try accepted.recv()) {
+        .Ok(socket) => {
+            answer(socket, places, agents)
+            Link.close(move socket)
+        }
+        .Err(_) => {}
+    }
+}
+
+/// Reads one request, answers it and frees its place.
+fn answer(socket: std.os.Fd, places: std.sync.Semaphore, agents: std.sync.Mutex<AgentList>) needs { Link, AgentHost } {
+    let response = match read_line(socket, MAX_LINE + 1, IO_TIMEOUT) {
+        .None => Response.failure("bad_request", BAD_REQUEST_MESSAGE)
+        .Some(line) => match (try read_request(line.view_of())) {
+            .Err(_) => Response.failure("bad_request", BAD_REQUEST_MESSAGE)
+            .Ok(request) => {
+                if request.v != WIRE_VERSION {
+                    Response.failure("incompatible_app", INCOMPATIBLE_MESSAGE)
+                } else if request.tool == PRESENCE_REQUEST {
+                    // It stays for hours, so it must not take a call's place.
+                    places.release(1)
+                    hold_presence(agents, request, socket)
+                    return
+                } else { AgentHost.call(request) }
+            }
+        }
+    }
+    let text = std.json.encode(response)
+    text.push("\n")
+    // The client may be gone.
+    if (try Link.send(socket, text, IO_TIMEOUT)) is .Err(_) {}
+    places.release(1)
+}
+
+/// The first line of at most `limit` bytes that comes in, or none when it does not come whole.
+fn read_line(socket: std.os.Fd, limit: u64, wait: std.time.Duration) -> Option<std.bytes.Bytes> needs { Link } {
+    let line = std.bytes.Bytes.new()
+    let searched: u64 = 0
+    loop {
+        let count = Link.receive(socket, mut line, .Some(wait)) ?? 0
+        if count == 0 { return .None }
+        let end = std.bytes.find_byte(line.view_of(), searched, line.len(), '\n')
+        if end < line.len() {
+            if end + 1 > limit { return .None }
+            line.truncate(end + 1)
+            return .Some(line)
+        }
+        if line.len() >= limit { return .None }
+        searched = line.len()
+    }
+}
+
+/// Send one request and wait for its reply.
+pub fn call(path: str, request: Request, timeout: std.time.Duration) -> Response needs { Link } fails { CallError } {
+    let socket = try { Link.connect(path)? } catch {
+        std.sys.IoError { kind, .. } => fail if kind == .Other(std.os.ENOSYS) { CallError.Unavailable } else { CallError.NotRunning }
+    }
+    defer Link.close(move socket)
+    let text = std.json.encode(request)
+    text.push("\n")
+    try {
+        Link.send(socket, text, IO_TIMEOUT)?
+    } catch { std.sys.IoError { .. } => fail .Timeout }
+    // An app that has replied already may have closed its end.
+    if (try Link.finish_sending(socket)) is .Err(_) {}
+    let .Some(line) = read_line(socket, std.u64.MAX, timeout) else { fail .Timeout }
+    let response = try { read_response(line.view_of())? } catch { e => fail .Incompatible(std.text.show(e)) }
+    if response.v != WIRE_VERSION { fail .Incompatible("wire version ${response.v}") }
+    response
+}

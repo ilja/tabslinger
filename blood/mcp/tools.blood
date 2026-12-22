@@ -1,0 +1,33 @@
+/// What the transport asks of the tools. The tool table and `call_tool` provide these services.
+namespace mcp
+
+@derive(Copy, Eq, std.Show)
+pub enum ToolKind {
+    /// Works while agent edits are off; never needs expected_revision; readOnlyHint.
+    Read
+    /// Changes the document or the disk; needs document + expected_revision.
+    Write
+}
+
+pub struct ToolDef {
+    name: str
+    description: str
+    kind: ToolKind
+    /// Root-object input schema, as `schema.input_schema` makes it.
+    schema: str
+}
+
+/// The tools the bridge offers.
+pub service ToolTable {
+    /// In the order of tools/list.
+    fn tools() -> Vec<ToolDef>
+}
+
+/// The app at the other end of the socket. Calls come from several tasks at once.
+pub shareable service AgentHost {
+    /// Answers a call. A call that waits for the app ends by itself: closing the server waits
+    /// for it.
+    fn call(request: Request) -> Response
+    /// Told the client name of every connected agent; empty when a client gave none.
+    fn agents_changed(clients: Vec<str>)
+}

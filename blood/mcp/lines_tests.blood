@@ -1,0 +1,43 @@
+namespace mcp
+
+/// The lines in `text` when it comes in pieces of `size` bytes; one that is too long in brackets.
+fn split_lines(text: str, size: u64, limit: u64) -> str {
+    let lines = Lines { pending: std.bytes.Bytes.new(), limit }
+    let bytes = std.bytes.of_str(text)
+    let out = ""
+    let from: u64 = 0
+    while from < bytes.len() {
+        let end = std.num.min(from + size, bytes.len())
+        let at: u64 = 0
+        while lines.next(bytes.view_of()[from..end], mut at) is .Some(line) {
+            match line {
+                .Whole(whole) => out.push("${whole.to_str() ?? "?"}|")
+                .TooLong(start) => out.push("(${start.to_str() ?? "?"})|")
+            }
+        }
+        from = end
+    }
+    out
+}
+
+test "lines are found in pieces of any size" {
+    for size in 1..=12u64 {
+        assert split_lines("ab\n\ncdef\nrest", size, 5) == "ab||cdef|"
+        assert split_lines("abcde\nx\n0123456789\ny\n", size, 5) == "(abcde)|x|(0123456789)|y|"
+    }
+}
+
+test "of a line that is too long only the start is kept" {
+    let long = ""
+    for _ in 0..KEPT_PREFIX { long.push("ab") }
+    assert split_lines("${long}\n", 1000, 100).len() == KEPT_PREFIX + 3
+}
+
+test "the id of a long request is found at its start" {
+    assert request_id_in("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"x\":\"aaa") == .Some("7")
+    assert request_id_in("{\"method\":\"ping\",\"id\":\"a\",\"x") == .Some("\"a\"")
+    for start in [
+        "{\"id\":7", "{\"method\":\"ping\",\"id\":7", "{\"id\":7,\"params\":{\"x\":\"aaa", "{\"id\":7,\"id\":8,\"method\":\"ping\",\"x"
+        "{\"id\":7,\"method\":\"ping\",\"result\":1,", "{\"id\":7,\"method\":5,", "{\"id\":null,\"method\":\"ping\",", "[1,", ""
+    ] { assert request_id_in(start) is .None }
+}

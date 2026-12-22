@@ -1,0 +1,57 @@
+/// Paths, and reads and writes in a file system in memory.
+namespace mcp
+
+fn failure_of_read(path: str) -> str needs { std.sys.Fs } { try { read_document(path)?; "" } catch { e => "$e" } }
+
+fn refusal(path: str) -> str { try { check_path(path)?; "" } catch { e => "$e" } }
+fn wav_refusal(path: str) -> str { try { check_wav_path(path)?; "" } catch { e => "$e" } }
+
+test "a document path is absolute and ends in .tabslinger" {
+    assert refusal("/tmp/a.tabslinger") == ""
+    assert refusal("a.tabslinger") == "a.tabslinger is not an absolute path ending in .tabslinger."
+    assert refusal("/tmp/a.txt") != ""
+    assert refusal("/tmp/a.TABSLINGER") != ""
+    assert wav_refusal("/tmp/a.WAV") == ""
+    assert wav_refusal("a.wav") == "a.wav is not an absolute path ending in .wav."
+}
+
+test "an atomic write leaves no temp file and replaces what was there" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/songs")?
+        write_atomic("/songs/a.tabslinger", "first")?
+        assert read_document("/songs/a.tabslinger")? == "first"
+        write_atomic("/songs/a.tabslinger", "second")?
+        assert read_document("/songs/a.tabslinger")? == "second"
+        let entries = std.sys.Fs.list("/songs")?
+        assert entries.len() == 1 && entries[0].name == "a.tabslinger"
+    }
+}
+
+test "a write that fails says why and leaves no temp file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/songs/a.tabslinger/inner")?
+        let text = try { write_atomic("/songs/a.tabslinger", "x")?; "" } catch { e => "$e" }
+        assert text.contains("(os error ")
+        assert std.sys.Fs.list("/songs")?.len() == 1
+        assert (try { write_atomic("/", "x")?; "" } catch { e => "$e" }) == "path has no directory"
+    }
+}
+
+test "a read refuses what is no text file of a fair size" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/songs")?
+        assert failure_of_read("/songs") == "not a regular file"
+        assert failure_of_read("/songs/none") == "No such file or directory (os error 2)"
+        std.sys.Fs.write("/songs/bad", [0xff, 0xfe])?
+        assert failure_of_read("/songs/bad") == "stream did not contain valid UTF-8"
+    }
+}
+
+test "a WAV file starts with its two marks" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/a", "RIFF1234WAVEfmt ")?
+        std.sys.write_text("/b", "RIFF1234WAV")?
+        std.sys.write_text("/c", "RIFX1234WAVEfmt ")?
+        assert is_wav("/a") && !is_wav("/b") && !is_wav("/c") && !is_wav("/none") && !is_wav("/")
+    }
+}

@@ -1,0 +1,41 @@
+/// The schema of a type: what an agent reads before it calls a tool.
+namespace schema
+
+/// A type that knows its JSON Schema. Derive it together with `std.Json` and `Limits`:
+///
+///     @derive(std.Json, schema.JsonSchema, schema.Limits)
+///
+/// The deriver reads the `std.Json` attributes of the type, so a renamed, flattened or tagged
+/// field has the same name in the schema as in the JSON, and a new field is in both.
+@deriver(derive_json_schema, attr_owner: std.Json, uses: [
+    Limits, describe, add_field, add_field_with_default, flatten_field, add_name, add_variant, add_fields_of,
+])
+pub trait JsonSchema {
+    /// The name under `$defs`; empty for a type that is written out where it is used.
+    fn schema_name() -> str
+    /// Says in `shape`, which is empty, what the type accepts.
+    fn write_schema(mut definitions: Definitions, mut shape: Shape)
+    /// Any value with every default in place: the schema shows the defaults it finds there.
+    fn example() -> Self
+}
+
+/// What `@schema.Limits(..)` may set on a field.
+@derive(Copy)
+pub struct LimitAttrs {
+    pub min: i64 = 0
+    pub max: i64 = 0
+    /// Leaves the default out of the schema.
+    pub hide_default: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Limit { min: Option<i64> = .None, max: Option<i64> = .None, hide_default: bool = false }
+
+/// The limits of the fields, as in `@schema.Limits(min: 1, max: 6) string: u8`. It is a trait of
+/// its own because a deriver sees the attributes of one trait, and `JsonSchema` sees those of
+/// `std.Json`.
+@deriver(derive_limits, attrs: LimitAttrs, uses: [Limit, std.Option])
+pub trait Limits {
+    /// The limits of `field`, which is named as in the code.
+    fn limits(field: str) -> Limit
+}

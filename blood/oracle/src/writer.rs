@@ -34,15 +34,17 @@ impl Golden {
     }
 }
 
-/// A Blood string literal: `$` starts an interpolation, so it is escaped too.
+/// A Blood string literal: `$` starts an interpolation, so it is doubled.
 fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
-            '"' | '\\' | '$' => out.extend(['\\', c]),
+            '"' | '\\' => out.extend(['\\', c]),
+            '$' => out.push_str("$$"),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
+            c if c.is_control() => write!(out, "\\u{{{:x}}}", c as u32).expect("a string"),
             c => out.push(c),
         }
     }

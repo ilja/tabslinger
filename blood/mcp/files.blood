@@ -1,0 +1,113 @@
+/// The only filesystem code: path checks and atomic document writes.
+namespace mcp
+
+/// Why a file was not read or written, in the words of the Rust standard library: agents read them.
+@derive(Eq)
+pub enum FileError { Io(std.sys.IoError), Refused(str) }
+
+impl std.Show for FileError {
+    fn show(e: Self, mut s: str) {
+        match e {
+            .Refused(message) => s.push(message)
+            .Io(error) => {
+                s.push(error.kind.message())
+                if error_number(error.kind) is .Some(number) { s.push(" (os error ${number})") }
+            }
+        }
+    }
+}
+
+/// The number behind `kind`. The two that mean Denied cannot be told apart; this is the usual one.
+fn error_number(kind: std.sys.IoKind) -> Option<i32> {
+    match kind {
+        .NotFound => .Some(std.os.ENOENT)
+        .Denied => .Some(std.os.EACCES)
+        .Exists => .Some(std.os.EEXIST)
+        .NotDir => .Some(std.os.ENOTDIR)
+        .IsDir => .Some(std.os.EISDIR)
+        .Invalid => .Some(std.os.EINVAL)
+        .NotEmpty => .Some(std.os.ENOTEMPTY)
+        .TimedOut => .Some(std.os.ETIMEDOUT)
+        .BrokenPipe => .Some(std.os.EPIPE)
+        .WouldBlock => .Some(std.os.EAGAIN)
+        .Other(code) => .Some(code)
+        .UnexpectedEof => .None
+    }
+}
+
+/// Refuses a path that is not absolute and ending in ".tabslinger" (case-sensitive).
+pub fn check_path(path: str) fails { FileError } {
+    if !path.starts_with("/") || !path.ends_with(".tabslinger") {
+        fail .Refused("${path} is not an absolute path ending in .tabslinger.")
+    }
+}
+
+/// Refuses a path that is not absolute and ending in ".wav", in either case.
+pub fn check_wav_path(path: str) fails { FileError } {
+    if !path.starts_with("/") || !path.ascii_lower_str().ends_with(".wav") {
+        fail .Refused("${path} is not an absolute path ending in .wav.")
+    }
+}
+
+/// Whether `path` names a regular file, itself or through links.
+fn is_regular(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind == .File
+}
+
+/// Reads until the file ends or `into` holds more than `limit` bytes.
+fn read_up_to(path: str, limit: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    while into.len() <= limit { if std.sys.Fs.read_some(file, mut into)? == 0 { return } }
+}
+
+/// A regular file that starts as a WAV file does.
+pub fn is_wav(path: str) -> bool needs { std.sys.Fs } {
+    let start = std.bytes.Bytes.new()
+    try {
+        if !is_regular(path)? { return false }
+        read_up_to(path, 11, mut start)?
+    } catch { std.sys.IoError { .. } => return false }
+    let bytes = start.view_of()
+    bytes.len >= 12 && bytes[0..4] == std.bytes.of_str("RIFF") && bytes[8..12] == std.bytes.of_str("WAVE")
+}
+
+const MAX_FILE: u64 = 16 * 1024 * 1024
+
+/// Read a regular file of at most MAX_FILE bytes. A FIFO or device could block or never end.
+pub fn read_document(path: str) -> str needs { std.sys.Fs } fails { FileError } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        if !is_regular(path)? { fail FileError.Refused("not a regular file") }
+        read_up_to(path, MAX_FILE, mut bytes)?
+    } catch { std.sys.IoError { kind, path: named } => fail .Io(std.sys.IoError { kind, path: named }), other => fail other }
+    if bytes.len() > MAX_FILE { fail .Refused("larger than 16 MiB") }
+    bytes.to_str() ?? fail .Refused("stream did not contain valid UTF-8")
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// Write `<dir>/.<name>.tmp-<pid>`, sync, rename over `path`. The temp file is removed on error.
+pub fn write_atomic(path: str, contents: [u8]) needs { std.sys.Fs } fails { FileError } {
+    let dir = std.path.parent(path) ?? fail .Refused("path has no directory")
+    let name = std.path.file_name(path) ?? fail .Refused("path has no file name")
+    let (pid, _) = std.sys.Fs.temp_seed(name)
+    let temp = std.path.join(dir, ".${name}.tmp-${pid}")
+    try {
+        write_synced(temp, contents)?
+        std.sys.Fs.rename(temp, path)?
+    } catch {
+        std.sys.IoError { kind, path: named } => {
+            // It may not have been made at all.
+            if (try std.sys.Fs.remove(temp)) is .Err(_) {}
+            fail .Io(std.sys.IoError { kind, path: named })
+        }
+    }
+}
+
+fn write_synced(path: str, contents: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close(move file)?
+    std.sys.Fs.write_all(file, contents)?
+    std.sys.Fs.sync(file, .Stable)?
+}

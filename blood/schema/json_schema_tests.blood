@@ -1,0 +1,45 @@
+/// The derived schemas against small ones written by hand; `mcp` compares whole tools with Rust.
+namespace schema
+
+/// A place.
+@derive(std.Json, JsonSchema, Limits)
+struct Place {
+    /// Counted from 1.
+    bar: u32
+    track: u32 = 1
+    @std.Json(rename: "loop") @Limits(max: 3) looping: Option<u8> = .None
+    names: Vec<str> = []
+}
+
+@derive(Copy, std.Json, JsonSchema, Limits) @std.Json(tag: "kind", rename_all: "snake_case")
+enum Harmonic { Natural, Tapped { @Limits(max: 24) fret: u8 } }
+
+@derive(Copy, JsonSchema, Limits) @std.Json(tag: "type", rename_all: "snake_case")
+enum Technique {
+    /// A clear tone.
+    Harmonic(Harmonic)
+    PalmMute
+}
+
+@derive(Copy, JsonSchema, Limits)
+struct Marked { technique: Technique }
+
+const PLACE: str = input_schema<Place>()
+const MARKED: str = input_schema<Marked>()
+
+test "a struct lists its fields, docs, defaults and limits" {
+    assert PLACE == r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{"bar":{"description":"Counted from 1.","format":"uint32","minimum":0,"type":"integer"},"loop":{"default":null,"format":"uint8","maximum":3,"minimum":0,"type":["integer","null"]},"names":{"default":[],"items":{"type":"string"},"type":"array"},"track":{"default":1,"format":"uint32","minimum":0,"type":"integer"}},"required":["bar"],"type":"object"}"#
+}
+
+test "the schema names the fields as the JSON does" {
+    let written = std.json.Value.parse(std.json.encode(JsonSchema.example<Place>()))?
+    let schema = std.json.Value.parse(PLACE)?
+    let .Object { keys, .. } = written else { fail std.NotFound {} }
+    for i in 0..keys.len() { assert schema.get("properties")?.get_view(keys.get(i)) is .Some(_) }
+    assert schema.get("properties")?.len() == keys.len()
+}
+
+test "an enum held by a variant becomes one closed object for each of its variants" {
+    let shape = std.json.Value.parse(MARKED)?.get("$$defs")?.get("Technique")?
+    assert std.json.encode(shape) == r#"{"oneOf":[{"description":"A clear tone.","oneOf":[{"additionalProperties":false,"description":"A clear tone.","properties":{"kind":{"const":"natural","type":"string"},"type":{"const":"harmonic","type":"string"}},"required":["kind","type"],"type":"object"},{"additionalProperties":false,"description":"A clear tone.","properties":{"fret":{"format":"uint8","maximum":24,"minimum":0,"type":"integer"},"kind":{"const":"tapped","type":"string"},"type":{"const":"harmonic","type":"string"}},"required":["kind","fret","type"],"type":"object"}]},{"additionalProperties":false,"properties":{"type":{"const":"palm_mute","type":"string"}},"required":["type"],"type":"object"}]}"#
+}

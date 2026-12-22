@@ -1,0 +1,234 @@
+/// The server and the client over sockets in memory, with tasks and time that are the same on
+/// every run. `socket_live_tests.blood` has the few that need the system.
+namespace mcp
+
+const PATH: str = "/run/app/mcp.sock"
+const SHORT: std.time.Duration = std.time.seconds(2)
+
+fn get_outline() -> Request { Request { tool: "get_outline" } }
+
+/// "ok", or why the call failed.
+fn outcome(request: Request, timeout: std.time.Duration) -> str needs { Link } {
+    match (try call(PATH, request, timeout)) {
+        .Ok(response) => if response.is_error { "error" } else { "ok" }
+        .Err(.NotRunning) => "not running"
+        .Err(.Timeout) => "timeout"
+        .Err(.Incompatible(_)) => "incompatible"
+        .Err(.Unavailable) => "unavailable"
+    }
+}
+
+fn connected() -> std.os.Fd needs { Link, std.test.Asserts } {
+    Link.connect(PATH) ?? {
+        std.test.fail_msg("nobody listens")
+        std.os.from_raw(-1)
+    }
+}
+
+fn send_text(socket: std.os.Fd, text: str) needs { Link } { let _ = try Link.send(socket, text, SHORT) }
+
+/// What the server answers to `text`.
+fn raw_call(text: str) -> str needs { Link, std.test.Asserts } {
+    let socket = connected()
+    send_text(socket, text)
+    let _ = try Link.finish_sending(socket)
+    let line = read_line(socket, std.u64.MAX, SHORT) ?? std.bytes.Bytes.new()
+    Link.close(move socket)
+    line.to_str() ?? ""
+}
+
+test "a call is answered, and nobody is there once the server closed" {
+    provide { std.tasks.Tasks.Deterministic, std.sys.MemFs, Link.Memory, AgentHost.Echo } {
+        assert outcome(get_outline(), SHORT) == "not running"
+        let server = server_in_memory()?
+        scope {
+            let listener = server.listener()
+            let task = fork { listener.run() }
+            let response = try call(PATH, Request { tool: "set_tempo", arguments: "{\"bpm\":90}" }, SHORT)
+            assert response == .Ok(Response { is_error: false, result: "{\"document\":\"d1\",\"ok\":true,\"tool\":\"set_tempo\"}" })
+            assert HostControl.calls() == ["set_tempo {\"bpm\":90}"]
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move task)
+        }
+        server.close()
+        assert LinkControl.open_sockets() == 0
+        assert outcome(get_outline(), SHORT) == "not running"
+    }
+}
+
+/// Why a server cannot listen on `path`.
+fn refusal_to_serve(path: str) -> str needs { Link, std.sys.Fs } {
+    match move (try SocketServer.open(path)) {
+        .Ok(server) => {
+            server.close()
+            ""
+        }
+        .Err(error) => "$error"
+    }
+}
+
+test "a server makes its directory, refuses a second one and closes" {
+    provide { std.sys.MemFs, Link.Memory } {
+        let server = SocketServer.open(PATH)?
+        assert refusal_to_serve(PATH) == "another TabSlinger is listening"
+        server.close()
+        assert std.sys.Fs.lstat("/run")?.kind == .Dir
+        assert refusal_to_serve(PATH) == ""
+    }
+}
+
+test "a request that is none is told what is wrong" {
+    provide { std.tasks.Tasks.Deterministic, std.sys.MemFs, Link.Memory, AgentHost.Echo } {
+        let server = server_in_memory()?
+        scope {
+            let listener = server.listener()
+            let task = fork { listener.run() }
+            assert raw_call("{\"v\":2,\"tool\":\"get_outline\"}\n").contains("\"code\":\"incompatible_app\"")
+            assert raw_call("{\"v\":1,\"tool\":\"get_outline\"}\n").contains("\"document\":\"d1\"")
+            for line in [
+                "hello\n", "{\"v\":1,\"tool\":\"get_outline\"}", "", "{\"tool\":\"get_outline\"}\n", "{\"v\":1}\n"
+                "{\"v\":1,\"tool\":\"x\",\"arguments\":[]}\n", "{\"v\":1,\"tool\":\"x\",\"arguments\":null}\n", "[]\n"
+            ] { assert raw_call(line).contains("\"code\":\"bad_request\",\"message\":\"The request was not a v1 TabSlinger request.\"") }
+            assert HostControl.calls().len() == 1
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move task)
+        }
+        server.close()
+        assert LinkControl.open_sockets() == 0
+    }
+}
+
+/// The line a server reads when "abcdefg\nh" comes in two pieces.
+fn line_in_pieces(limit: u64) -> str needs { Link, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+    let listener = Link.listen(PATH)?
+    defer Link.close(move listener)
+    let client = connected()
+    defer Link.close(move client)
+    let app = Link.accept(listener)?
+    let text = scope {
+        let sending = fork {
+            send_text(client, "abc")
+            std.tasks.fiber_sleep(1_000_000_000)
+            send_text(client, "defg\nh")
+        }
+        let line = read_line(app, limit, SHORT) ?? std.bytes.Bytes.new()
+        std.tasks.Task.join_ok(move sending)
+        line.to_str() ?? ""
+    }
+    Link.close(move app)
+    text
+}
+
+test "a line is read whole, in pieces, and no longer than the limit" {
+    provide { std.tasks.Tasks.Deterministic, Link.Memory } { assert line_in_pieces(8)? == "abcdefg\n" }
+    provide { std.tasks.Tasks.Deterministic, Link.Memory } { assert line_in_pieces(7)? == "" }
+}
+
+test "a full server lets a call wait until another ends" {
+    provide { std.tasks.Tasks.Deterministic, std.sys.MemFs, Link.Memory, AgentHost.Echo } {
+        let server = server_in_memory()?
+        scope {
+            let listener = server.listener()
+            let task = fork { listener.run() }
+            scope {
+                let holding: Vec<std.tasks.Task<str, std.tasks.NoError>> = Vec.new_linear()
+                for _ in 0..MAX_CONNECTIONS {
+                    holding.push_linear(fork { outcome(Request { tool: "hold" }, std.time.seconds(20)) })
+                }
+                while HostControl.held() < MAX_CONNECTIONS { std.tasks.fiber_sleep(STEP_NS) }
+                assert outcome(get_outline(), std.time.millis(100)) == "timeout"
+                HostControl.release()
+                for held in move holding { assert std.tasks.Task.join_ok(move held) == "ok" }
+            }
+            assert outcome(get_outline(), SHORT) == "ok"
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move task)
+        }
+        server.close()
+        assert LinkControl.open_sockets() == 0
+    }
+}
+
+test "connected agents take no call places, and closed connections free theirs" {
+    provide { std.tasks.Tasks.Deterministic, std.sys.MemFs, Link.Memory, AgentHost.Echo } {
+        let server = server_in_memory()?
+        scope {
+            let listener = server.listener()
+            let task = fork { listener.run() }
+            let agents: Vec<std.os.Fd> = Vec.new_linear()
+            for i in 0..MAX_CONNECTIONS + 1 {
+                let agent = connected()
+                send_text(agent, "{\"v\":1,\"tool\":\"agent_presence\",\"arguments\":{\"client\":\"a${i}\"}}\n")
+                agents.push_linear(move agent)
+                Link.close(connected())
+            }
+            assert outcome(get_outline(), SHORT) == "ok"
+            assert HostControl.clients().starts_with("a0,a1,a2,") && HostControl.clients().ends_with(",a16")
+            for agent in move agents { Link.close(move agent) }
+            std.tasks.fiber_sleep(1_000_000_000)
+            assert HostControl.clients() == ""
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move task)
+        }
+        server.close()
+        assert LinkControl.open_sockets() == 0
+    }
+}
+
+/// What a call makes of an app that answers `reply` and hangs up later.
+fn outcome_of(reply: str) -> str needs { Link, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = Link.listen(PATH)?
+    let found = scope {
+        let app = fork {
+            if move (try Link.accept(listener)) is .Ok(socket) {
+                if reply != "" { send_text(socket, reply) }
+                std.tasks.fiber_sleep(1_000_000_000)
+                Link.close(move socket)
+            }
+        }
+        let found = outcome(get_outline(), std.time.millis(50))
+        std.tasks.Task.join_ok(move app)
+        found
+    }
+    Link.close(move listener)
+    found
+}
+
+test "a call ends when the app never replies, breaks off or speaks another version" {
+    for (reply, expected) in [
+        ("", "timeout"), ("{\"v\":1", "timeout"), ("nonsense\n", "incompatible"), ("{\"v\":1}\n", "incompatible")
+        ("{\"v\":2,\"is_error\":false,\"result\":1}\n", "incompatible"), ("{\"v\":1,\"is_error\":false,\"result\":{}}\n", "ok")
+    ] {
+        provide { std.tasks.Tasks.Deterministic, Link.Memory } { std.test.assert_eq(reply, outcome_of(reply)?, expected) }
+    }
+}
+
+test "without sockets the call says that there is no agent access" {
+    provide { Link.Unsupported } {
+        assert outcome(get_outline(), SHORT) == "unavailable"
+        assert CallError.Unavailable.reply().result == "{\"code\":\"agent_access_unavailable\",\"message\":\"Agent access is not available on Windows yet.\",\"ok\":false}"
+    }
+}
+
+fn path_or_why(path: Option<str>, home: Option<str>) -> str { try { resolve_socket_path(path, home)? } catch { e => "$e" } }
+
+test "the socket is the override or depends on the home alone" {
+    assert path_or_why(.Some("x.sock"), .Some("/home/a")) == "TABSLINGER_MCP_SOCKET must be an absolute path"
+    assert path_or_why(.Some("/tmp/x.sock"), .None) == "/tmp/x.sock"
+    assert path_or_why(.None, .None) == "HOME is not set"
+    for home in ["/home/a", "/home/a/"] {
+        let path = path_or_why(.Some(""), .Some(home.clone()))
+        assert path.starts_with("/home/a/") && !path.contains("//")
+        assert path.ends_with("/dev.ilja.tabslinger/mcp/mcp.sock")
+    }
+}
+
+test "a path that cannot be a socket is refused" {
+    provide { std.sys.MemFs, Link.Memory } {
+        let long = "/tmp/"
+        while long.len() < MAX_SOCKET_PATH { long.push("x") }
+        for (path, why) in [(long, "socket path is too long"), ("/", "socket path has no directory")] {
+            std.test.assert_eq("why", refusal_to_serve(path), why)
+        }
+    }
+}

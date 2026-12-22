@@ -1,0 +1,16 @@
+/// Where there is no private local socket yet, such as Windows, agents cannot reach the app.
+namespace mcp
+
+fn unsupported() -> std.sys.IoError { std.sys.io_of(std.os.ENOSYS, "") }
+
+/// Without a socket there is nobody to call and nobody to tell.
+pub layer Link.Unsupported: Link {
+    fn create_private_dir(_path: str) fails { std.sys.IoError } { fail unsupported() }
+    fn listen(_path: str) -> std.os.Fd fails { std.sys.IoError } { fail unsupported() }
+    fn accept(_listener: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { fail unsupported() }
+    fn connect(_path: str) -> std.os.Fd fails { std.sys.IoError } { fail unsupported() }
+    fn receive(_socket: std.os.Fd, mut _into: std.bytes.Bytes, _wait: Option<std.time.Duration>) -> u64 fails { std.sys.IoError } { fail unsupported() }
+    fn send(_socket: std.os.Fd, _bytes: [u8], _wait: std.time.Duration) fails { std.sys.IoError } { fail unsupported() }
+    fn finish_sending(_socket: std.os.Fd) fails { std.sys.IoError } { fail unsupported() }
+    fn close(move socket: std.os.Fd) { let _ = std.os.into_raw(move socket) }
+}

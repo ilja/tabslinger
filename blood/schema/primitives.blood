@@ -1,0 +1,77 @@
+/// The schemas of the types that every other one is made of.
+namespace schema
+
+fn write_integer(mut shape: Shape, format: str, min: Option<i64>, max: Option<i64>) {
+    shape.set_text("type", "integer")
+    shape.set_text("format", format)
+    if min is .Some(value) { shape.set("minimum", "${value}") }
+    if max is .Some(value) { shape.set("maximum", "${value}") }
+}
+
+impl JsonSchema for u8 {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { write_integer(mut shape, "uint8", .Some(0), .Some(255)) }
+    fn example() -> Self { 0 }
+}
+
+impl JsonSchema for u16 {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { write_integer(mut shape, "uint16", .Some(0), .Some(65535)) }
+    fn example() -> Self { 0 }
+}
+
+impl JsonSchema for u32 {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { write_integer(mut shape, "uint32", .Some(0), .None) }
+    fn example() -> Self { 0 }
+}
+
+impl JsonSchema for u64 {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { write_integer(mut shape, "uint64", .Some(0), .None) }
+    fn example() -> Self { 0 }
+}
+
+impl JsonSchema for i64 {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { write_integer(mut shape, "int64", .None, .None) }
+    fn example() -> Self { 0 }
+}
+
+impl JsonSchema for bool {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { shape.set_text("type", "boolean") }
+    fn example() -> Self { false }
+}
+
+impl JsonSchema for str {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut _definitions: Definitions, mut shape: Shape) { shape.set_text("type", "string") }
+    fn example() -> Self { "" }
+}
+
+impl<T: JsonSchema> JsonSchema for Vec<T> {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut definitions: Definitions, mut shape: Shape) {
+        shape.set_text("type", "array")
+        shape.set("items", reference(mut definitions, JsonSchema.example<T>()).text())
+    }
+    fn example() -> Self { [] }
+}
+
+/// The schema of `T`, and null.
+impl<T: JsonSchema> JsonSchema for Option<T> {
+    fn schema_name() -> str { "" }
+    fn write_schema(mut definitions: Definitions, mut shape: Shape) {
+        let inner = reference(mut definitions, JsonSchema.example<T>())
+        if inner.get("type") is .Some(name) {
+            let both = "[${name},\"null\"]"
+            shape = move inner
+            shape.set("type", move both)
+        } else {
+            shape.set("anyOf", "[${inner.text()},{\"type\":\"null\"}]")
+        }
+        shape.nullable = true
+    }
+    fn example() -> Self { .None }
+}

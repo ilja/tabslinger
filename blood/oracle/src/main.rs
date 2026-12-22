@@ -7,11 +7,32 @@
 
 mod files;
 mod kit;
+mod mcp;
 mod model;
 mod writer;
 
-fn main() -> std::io::Result<()> {
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    // The bridge talks on stdin and stdout, so its goldens come from a process of its own.
+    if std::env::args().nth(1).as_deref() == Some(mcp::BRIDGE) {
+        return tabslinger_mcp::run_bridge();
+    }
+    if std::env::args().nth(1).as_deref() == Some("app") {
+        mcp::serve_app(&std::env::args().nth(2).expect("the path of a socket"));
+    }
+    match write() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("oracle: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn write() -> std::io::Result<()> {
     files::write()?;
-    model::write()?;
-    kit::write()
+    kit::write()?;
+    mcp::write()?;
+    model::write()
 }

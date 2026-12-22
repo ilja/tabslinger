@@ -1,0 +1,27 @@
+/// Why a call to the app failed, on every platform.
+namespace mcp
+
+const INCOMPATIBLE_MESSAGE: str = "TabSlinger is running an incompatible version. Restart the app and the MCP client."
+const UNAVAILABLE: str = "Agent access is not available on Windows yet."
+
+@derive(Eq, std.Show)
+pub enum CallError {
+    /// No socket file, or nobody listening (stale file).
+    NotRunning
+    /// Connected but no complete reply in time, or the connection broke mid-call.
+    Timeout
+    /// The reply was not a v1 Response.
+    Incompatible(str)
+    /// This platform has no transport yet.
+    Unavailable
+}
+
+/// The tool result for this error, with is_error true.
+pub fn CallError.reply(error: CallError) -> Response {
+    match error {
+        .NotRunning => Response.failure("app_not_running", "TabSlinger is not running. Ask the user to open it.")
+        .Timeout => Response.failure("app_timeout", APP_TIMEOUT_MESSAGE)
+        .Incompatible(_) => Response.failure("incompatible_app", INCOMPATIBLE_MESSAGE)
+        .Unavailable => Response.failure("agent_access_unavailable", UNAVAILABLE)
+    }
+}
