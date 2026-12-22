@@ -76,11 +76,14 @@ fn transport_line(mut v: ui.View<Msg>, key: str, chrome: kit.ChromeColors) {
     v.row(key, ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v => block(mut v, "bar", points(1.0), points(18.0), chrome.strong_border) }
 }
 
-fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let song: view core.Song = s.song()
+/// The tempo of the cursor's bar.
+fn AppState.cursor_tempo(s: AppState) -> u16 {
     let bar = s.open.session.cursor().bar
-    let (counter, tempo): (str, u16) = s.playhead_counter()
-        ?? (s.readout().counter_text(), if bar < song.bars.len() { song.bars[bar].tempo_bpm } else { 0 })
+    if bar < s.song().bars.len() { s.song().bars[bar].tempo_bpm } else { 0 }
+}
+
+fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let (counter, tempo): (str, u16) = s.playhead_counter() ?? (s.readout().counter_text(), s.cursor_tempo())
     v.row("counter-room", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
         let well = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 5.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
         v.row("counter", ui.Box { w: .Hug, h: points(23.0), gap: 10.0, align: .Center, style: well, pad: left_right(9.0, 9.0) }) { mut v =>

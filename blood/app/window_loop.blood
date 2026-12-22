@@ -12,6 +12,10 @@ pub struct Running {
     tick_at: Option<f64> = .None
     /// The event that is being handled came from the pointer.
     by_pointer: bool = false
+    /// Where the pointer is, and the shape the window gave it.
+    pointer_x: f32 = 0.0
+    pointer_y: f32 = 0.0
+    shape: ui.PointerCursor = .Default
     /// The messages of the event, and what their updates ask of `ui`. `ui` calls back only what
     /// needs no service, so the updates run when it is done with the event.
     inbox: Vec<Msg> = []
@@ -116,11 +120,52 @@ fn Running.sync_window(mut r: Running, mut window: ui.Window) needs { kit.Native
         let _ = r.native.set_menus(menu_entries(Platform.current(), menus, r.state.files.recent.existing()))
     }
     r.native.set_chrome(window, r.state.window_chrome())
+    let shape = r.state.pointer_shape(r.pointer_x, r.pointer_y)
+    if r.shape != shape {
+        r.shape = shape
+        let _ = window.set_cursor(shape)
+    }
     let dark = r.state.appearance.is_dark()
     if r.dark != .Some(dark) {
         r.dark = .Some(dark)
         let _ = window.set_theme(r.state.appearance.window_theme())
     }
+}
+
+/// What a press beside the panel on top does: the key of the panel and its message.
+fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
+    if s.files.blocks_keys() { return .None }
+    // A press beside the open list closes only the list.
+    if s.settings_dialog.open { return if s.settings_dialog.popup.menu.open { .None } else { .Some(("settings", .CloseSettings)) } }
+    match s.popup {
+        .Some(.Tracks) => .Some(("tracks", .ClosePopup))
+        .Some(.Warnings) => .Some(("warnings", .ClosePopup))
+        .Some(.Keys) => .Some(("keys", .ClosePopup))
+        .Some(.Commands) => .Some(("commands", .ClosePopup))
+        .Some(.About) | .None => .None
+    }
+}
+
+/// Looks at an input before the scene gets it.
+fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
+    r.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    match input {
+        .Down { x, y } | .Move { x, y } | .Up { x, y } => {
+            r.pointer_x = x
+            r.pointer_y = y
+        }
+        _ => {}
+    }
+    if r.state.top_panel() is .Some((panel, msg)) {
+        if kit.is_press_beside(scene, kit.panel_id(ui.key("root"), panel), input) { r.inbox.push(msg.clone()) }
+    }
+}
+
+/// The shape of the pointer at a place of the window.
+fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
+    let left = s.track_block_width() + MAP_GAP
+    let over = y >= TOP_BAR_HEIGHT && y < TOP_BAR_HEIGHT + STRIP_HEIGHT && x >= left - MAP_GAP
+    if s.drags_strip() || (over && !s.has_dialog()) { s.strip_pointer(x - left, s.map_width()) } else { .Default }
 }
 
 fn is_pointer_event(ev: ui.engine.HostEvent) -> bool { ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE }
@@ -156,10 +201,13 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         let count = window.poll_window(wait, mut events, mut scene, ui.OutlineText {})
         for i in 0..count {
             r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
-            r.by_pointer = is_pointer_event(events[i])
             if kit.native_event(events[i]) is .Some(event) {
                 if native_msg(event) is .Some(msg) { r.inbox.push(msg.clone()) }
-            } else if !route(mut r, window, mut scene, events[i]) { return }
+            } else {
+                r.by_pointer = false
+                if events[i].input(r.pointer_x, r.pointer_y) is .Some(input) && is_pointer_event(events[i]) { r.note_input(scene, input) }
+                if !route(mut r, window, mut scene, events[i]) { return }
+            }
             r.settle(mut scene)
         }
     }

@@ -42,6 +42,8 @@ fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
         v.memo("track-block", block_stamp.value) { mut v => draw_track_block(s, k, chrome, mut v) }
         v.stack("strip-area", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.describe(0, "Song overview")
+            touch_ground(mut v)
+            on_strip_input(s, width, mut v)
             let bars = StripBars.new(s.strip.bars.len(), width)
             v.memo("song", s.frame_stamp().with(s.strip.version).with_f32(width).value) { mut v => draw_song_picture(s, bars, width, k, chrome, mut v) }
             let window = s.window_bars()
@@ -57,16 +59,20 @@ fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
                 let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, MAP_HEIGHT, MAP_GAP + width + MAP_END, 1.0), fill: k.shown(k.c.border_base) })
             }
         }
-        let drags = s.drags_strip()
-        v.on_input { move e =>
-            let x = e.x - MAP_GAP
-            match e.kind {
-                .Down { button, clicks } => if button == .Left { .Send(.Strip { by: .Down { x, clicks, width } }) } else { .Pass }
-                .Move => if drags { .Send(.Strip { by: .Move { x, width } }) } else { .Pass }
-                .Up { .. } => .Send(.Strip { by: .Up { cancelled: false } })
-                .Cancel => .Send(.Strip { by: .Up { cancelled: true } })
-                _ => .Pass
-            }
+    }
+}
+
+/// The pointer over the strip.
+fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
+    let drags = s.drags_strip()
+    v.on_input { move e =>
+        let x = e.x - MAP_GAP
+        match e.kind {
+            .Down { button, clicks } => if button == .Left { .Send(.Strip { by: .Down { x, clicks, width } }) } else { .Pass }
+            .Move => if drags { .Send(.Strip { by: .Move { x, width } }) } else { .Pass }
+            .Up { .. } => .Send(.Strip { by: .Up { cancelled: false } })
+            .Cancel => .Send(.Strip { by: .Up { cancelled: true } })
+            _ => .Pass
         }
     }
 }

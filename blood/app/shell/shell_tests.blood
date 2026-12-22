@@ -85,7 +85,7 @@ test "a zoomed score follows the cursor sideways" {
             s.place_cursor(later.Cursor { bar, string: 3 })
             s.reveal_cursor()
             let place = s.score_place()
-            let .Some(at) = s.score.layout.locate_cursor(s.open.session.cursor_address()) else { continue }
+            let .Some(at) = s.score.layout.locate_cursor(s.open.session.cursor_address()) else { assert false; return }
             let x = place.paper.x + at.column.at.x.to_f32() * place.points_per_space - s.score.scroll.x
             assert x >= 0.0 && x + at.column.width.to_f32() * place.points_per_space <= place.view.w
             assert s.visible_bars().contains(bar)
@@ -103,7 +103,7 @@ test "the string keys switch is remembered" {
         b.key("Esc")
         assert !b.r.state.has_dialog()
         let (relaunched, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
-        assert relaunched.open.session.string_keys()
+        assert relaunched.settings.string_keys
     }
 }
 

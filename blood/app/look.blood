@@ -71,6 +71,10 @@ fn hline(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ink) }) })
 }
 
+/// Declares a clear ground over the open stack that takes the pointer; `on_input` follows. It comes
+/// first in its stack: a handler put on what holds memo groups makes `ui` place all of them again.
+fn touch_ground(mut v: ui.View<Msg>) { v.rect("touch", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, ui.Color.clear()) }) }
+
 /// A box of one colour.
 fn block(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, fill: ui.Color) {
     v.rect(key, ui.Box { w, h, style: v.style(ui.Style { bg: .Some(fill) }) })
@@ -106,9 +110,10 @@ fn Stamp.with_text(s: Stamp, text: str) -> Stamp {
 /// What every part of the frame depends on.
 fn AppState.frame_stamp(s: AppState) -> Stamp { Stamp {}.with(s.look).with_f32(s.measures.scale) }
 
-/// What a part depends on that shows the song or the cursor.
-fn AppState.song_stamp(s: AppState) -> Stamp {
-    let c = s.open.session.cursor()
-    s.frame_stamp().with(s.open.id().number()).with(s.open.document().revision())
-        .with(c.track).with(c.bar).with(c.voice).with(c.pos.num.to_u64()).with(c.pos.den).with(c.string.to_u64())
+/// What the bars say about the cursor: they are drawn again only when one of these words changes,
+/// not with every edit.
+fn facts_stamp(facts: Facts) -> Stamp {
+    let r = facts.readout
+    Stamp {}.with_text(r.counter_text()).with_text(r.position_text()).with_text(r.note_name()).with_text(r.detail_text())
+        .with((r.length_key() ?? 0).to_u64()).with_flag(r.rest).with_flag(r.tied()).with_flag(r.on_beat).with_flag(r.dotted()).with_flag(r.in_tuplet())
 }

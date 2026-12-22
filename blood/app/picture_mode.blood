@@ -45,7 +45,7 @@ fn Offscreen.rest(mut o: Offscreen) needs { ui.WindowHost } {
 }
 
 fn Offscreen.input(mut o: Offscreen, input: ui.Input) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
-    o.running.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    o.running.note_input(o.scene, input)
     if input is .Resize { width, height } { o.running.state.resize(ui.Size { w: width, h: height }) }
     o.scene.input_with(mut o.running, input, draw_running) { mut r, move msg, move cmds =>
         r.take(move msg)

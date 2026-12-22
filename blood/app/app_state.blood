@@ -59,6 +59,8 @@ pub struct AppState {
     score_bar_until: Option<f64> = .None
     pub marks: AgentMarks = AgentMarks {}
     pub help: kit.HelpState = kit.HelpState.new()
+    /// Differs when what the bars say about the cursor does.
+    facts: Stamp = Stamp {}
     /// Seconds since the app started, as the event loop last read its clock.
     pub now: f64 = 0.0
     /// The size of the window in points.
@@ -240,6 +242,8 @@ pub fn AppState.refresh_score(mut s: AppState) {
     s.score.flash = if s.marks.track == track { s.marks.bars.clone() } else { [] }
     s.strip.follow(s.open, now)
     s.playability.follow(s.open.document().song(), now)
+    s.facts = facts_stamp(s.facts()).with_flag(s.song().voices_enabled)
+    if s.voice_switch() is .Some(voices) { for filled in voices.has_notes { s.facts = s.facts.with_flag(filled) } }
 }
 
 /// Shows another song from its start.

@@ -15,8 +15,8 @@ pub struct PopoverSpec {
     pub placement: ui.Placement = .BottomStart
 }
 
-/// A panel beside `anchor` over everything. Escape and a press beside it send `on_close`. Draw it
-/// last, in a stack that fills the window; `body` draws with `Kit.on_dialog`.
+/// A panel beside `anchor` over everything. Escape sends `on_close`, and so does the app for a press
+/// beside it, which `is_press_beside` finds. Draw it last, in a stack that fills the window; `body` draws with `Kit.on_dialog`.
 @inline
 pub fn popover<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -47,10 +47,18 @@ pub fn popover<Msg: std.Clone>(
             body(mut v)
         }
     }
-    v.on_input { move e =>
-        let outside = e.x < at.x || e.y < at.y || e.x > at.right() || e.y > at.bottom()
-        if outside && e.kind is .Down { .. } { .Send(on_close.clone()) } else { .Pass }
-    }
+}
+
+/// The id of the panel of the dialog or popover `key` that is drawn in the root stack `root`.
+pub fn panel_id(root: ui.Id, key: str) -> ui.Id { root.child(key).child("panel") }
+
+/// True when `input` presses beside `panel`, which closes a popover, and a dialog that is no alert.
+/// The app asks before it hands the input to its scene: `ui` makes a stop for Tab of everything
+/// that takes a press, so the ground around a panel only keeps the pointer from what is under it.
+pub fn is_press_beside<Msg>(scene: ui.Scene<Msg>, panel: ui.Id, input: ui.Input) -> bool {
+    let .Down { x, y } = input else { return false }
+    let .Some(at) = scene.rect_of(panel) else { return false }
+    x < at.x || y < at.y || x > at.right() || y > at.bottom()
 }
 
 const DIALOG_PAD: f32 = 16.0
@@ -71,8 +79,8 @@ pub fn dialog_button_id(root: ui.Id, dialog: str, button: str) -> ui.Id {
     root.child(dialog).child("panel").child("footer").child(button)
 }
 
-/// A dialog in the middle of the window, which dims behind it. Escape, the cross and a press
-/// beside it send `on_close`; Enter sends `on_default`. `description` may be empty. Draw it last,
+/// A dialog in the middle of the window, which dims behind it. Escape and the cross send `on_close`,
+/// and the app does for a press beside it, which `is_press_beside` finds; Enter sends `on_default`. `description` may be empty. Draw it last,
 /// in a stack that fills the window; `body` and `footer` draw
 /// with `Kit.on_dialog`.
 @inline
@@ -135,6 +143,4 @@ pub fn dialog<Msg: std.Clone>(
             }
         }
     }
-    if spec.alert { return }
-    v.on_input { move e => if e.kind is .Down { .. } { .Send(on_close.clone()) } else { .Pass } }
 }

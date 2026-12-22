@@ -2,13 +2,16 @@
 ///
 /// A script has one event on a line. `down X Y`, `move X Y` and `up X Y` are the pointer, `wheel X
 /// Y DX DY` scrolls, `key ⇧⌘Z` presses a key as a cap shows it, `type TEXT` types into a field,
-/// `run ID` runs an action, `size W H` resizes the window, `frames N` lets N frames pass, `snap
+/// `run ID` runs an action, `size W H` resizes the window, `agent BAR` marks a bar as an agent's
+/// edit does, `frames N` lets N frames pass, `snap
 /// NAME` takes a picture. A `#` starts a remark.
 namespace app
 
 pub enum ScriptStep {
     Input(ui.Input)
     Run(u64)
+    /// The bar, from 0.
+    AgentEdit(u64)
     Frames(u64)
     Snap(str)
 }
@@ -50,6 +53,7 @@ fn parse_step(line: str) -> ScriptStep fails { std.Malformed } {
             for i in 0..ACTIONS.len() { if ACTIONS[i].id == rest { return .Run(i) } }
             fail std.Malformed { at: 0 }
         }
+        "agent" => .AgentEdit(std.num.clamp(script_number(numbers, 0)? - 1.0, 0.0, 100_000.0).to_u64())
         "frames" => .Frames(std.num.clamp(script_number(numbers, 0)?, 0.0, 100_000.0).to_u64())
         "snap" => if rest.is_empty() { fail std.Malformed { at: 0 } } else { .Snap(rest) }
         _ => fail std.Malformed { at: 0 }
@@ -63,7 +67,9 @@ fn script_number(words: Vec<str>, at: u64) -> f32 fails { std.Malformed } {
 }
 
 fn play_script(move state: AppState, found: Resources, options: Options) -> u8 needs { AppHost } {
-    let text = std.sys.Fs.read_text(options.script) catch { _ => return refuse("cannot read ${options.script}") }
+    let text = std.sys.Fs.read_text(options.script) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return refuse("cannot read ${options.script}")
+    }
     let steps = parse_script(text) catch { ScriptError { line } => return refuse("line $line of ${options.script} is no step") }
     let .Some(opened) = Offscreen.open(move state, found, options.size, options.retina) else { return refuse("no window offscreen") }
     let o = move opened
@@ -73,6 +79,11 @@ fn play_script(move state: AppState, found: Resources, options: Options) -> u8 n
         match step {
             .Input(input) => o.input(input)
             .Run(action) => o.send(.Run { action })
+            .AgentEdit(bar) => {
+                let track = o.running.state.score.track()
+                o.running.state.mark_agent_edit(.Some(.Bars([core.BarRef { track, bar }])))
+                o.scene.invalidate()
+            }
             .Frames(count) => { for _ in 0..count { let _ = o.frame() } }
             .Snap(name) => {
                 o.rest()
@@ -129,7 +140,7 @@ fn measure(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { 
     let open = Times { name: "open: read, engrave on all cores and draw" }
     for _ in 0..10 {
         let start = std.perf.now_ns()
-        let read = core.decode_song(text) catch { _ => return refuse("the song does not read back") }
+        let read = core.decode_song(text) catch { error => return refuse("the song does not read back: $error") }
         o.running.state.replace_song(move read, .None)
         let ready = std.perf.now_ns() - start
         o.timed(.None, mut open)

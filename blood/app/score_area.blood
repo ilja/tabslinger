@@ -24,7 +24,10 @@ fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
     let top = place.paper.y - scroll.y
     let desk = v.style(ui.Style { bg: .Some(k.c.page), clip_children: true, pad: ui.Insets.zero() })
     v.stack("score", ui.Box { w: points(size.w), h: points(size.h), style: desk }) { mut v =>
+        // `ui` paints on a group only before its first child.
         draw_paper(place, left, top, paper.white, mut v)
+        touch_ground(mut v)
+        on_score_input(s, place, mut v)
         let p = place.points_per_space
         let header = s.score.layout.options.header_height.to_f32() * p
         let shift = ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 }
@@ -34,13 +37,20 @@ fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
         draw_playhead(s, place, left, paper, mut v)
         if s.score_bar_until is .Some(_) && place.scroll_height > size.h {
             let (thumb, height) = kit.scroll_thumb(scroll.y, size.h, place.scroll_height)
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(size.w - 8.0, thumb, 6.0, height), fill: k.c.border_strong.with_alpha(0.8), radius: 3.0 })
+            v.stack("bar", ui.Box.fill()) { mut v =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(size.w - 8.0, thumb, 6.0, height), fill: k.c.border_strong, radius: 3.0 })
+            }
         }
         if s.marks.badge_until is .Some(_) {
             let corner = ui.Insets { left: 0.0, top: 0.0, right: kit.SPACE_24, bottom: 0.0 }
             v.col("badge", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { top: kit.SPACE_12, ..corner } }) { mut v => kit.agent_badge(mut v, "agent", k) }
         }
     }
+}
+
+/// The pointer and the wheel over the score.
+fn on_score_input(s: AppState, place: ScorePlace, mut v: ui.View<Msg>) {
+    let size = place.view
     let content = place.scroll_height
     let dragging = s.score.press is .Some(_)
     let holds_bar = s.score_bar.is_held()

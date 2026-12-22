@@ -39,7 +39,7 @@ fn Bench.redraw(mut b: Bench) {
 }
 
 fn Bench.input(mut b: Bench, input: ui.Input) needs { BenchHost } {
-    b.r.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    b.r.note_input(b.scene, input)
     b.scene.input_with(mut b.r, input, draw_running) { mut r, move msg, move cmds =>
         r.take(move msg)
         move cmds
@@ -96,11 +96,11 @@ fn Bench.click(mut b: Bench, path: str) needs { BenchHost } {
     b.click_at(r.x + r.w * 0.5, r.y + r.h * 0.5)
 }
 
-/// Presses at one point, moves in ten steps to the other and lets go there.
+/// Presses at one point, moves in four steps to the other and lets go there.
 fn Bench.drag(mut b: Bench, from: (f32, f32), to: (f32, f32)) needs { BenchHost } {
     b.input(.Down { x: from.0, y: from.1 })
-    for i in 1..=10u64 {
-        let part = i.to_f32() / 10.0
+    for i in 1..=4u64 {
+        let part = i.to_f32() / 4.0
         b.input(.Move { x: from.0 + (to.0 - from.0) * part, y: from.1 + (to.1 - from.1) * part })
     }
     b.input(.Up { x: to.0, y: to.1 })
