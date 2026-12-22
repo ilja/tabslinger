@@ -92,6 +92,8 @@ impl AppState {
                 let mut seconds = status.frame as f64 / f64::from(line.rate());
                 if status.state == PlayState::Playing {
                     seconds = heard(seconds, player.latency(), player.heard_from);
+                } else if status.state == PlayState::CountingIn {
+                    seconds = seconds.max(player.heard_from);
                 }
                 (remote.timeline(status)?, seconds)
             } else {

@@ -26,7 +26,7 @@ pub struct StripWindow {
 enum Held {
     /// Every bar, also those that are added later.
     Song,
-    /// These bars, as far as the song still has them, and what is put between them.
+    /// These bars in the song's order, as far as the song still has them, and what is put between them.
     Bars(Vec<BarId>),
 }
 
@@ -53,8 +53,8 @@ impl StripWindow {
         match self.held.as_ref()? {
             Held::Song => Some(0..document.song().bars.len()),
             Held::Bars(ids) => {
-                let left = || ids.iter().filter_map(|&id| document.bar_index(id));
-                Some(left().min()?..left().max()? + 1)
+                let index = |&id: &BarId| document.bar_index(id);
+                Some(ids.iter().find_map(index)?..ids.iter().rev().find_map(index)? + 1)
             }
         }
     }
@@ -63,15 +63,8 @@ impl StripWindow {
         if bars.is_empty() {
             return;
         }
-        self.held = Some(if *bars == (0..document.song().bars.len()) {
-            Held::Song
-        } else {
-            Held::Bars(
-                bars.clone()
-                    .filter_map(|bar| document.bar_id(bar))
-                    .collect(),
-            )
-        });
+        let ids = bars.clone().filter_map(|bar| document.bar_id(bar));
+        self.held = Some(Held::Bars(ids.collect()));
         self.size = Some(bars.len());
     }
 }
@@ -86,20 +79,28 @@ impl AppState {
     /// Hold the window where it is, and give its bars.
     pub(crate) fn hold_window(&mut self) -> Range<usize> {
         let bars = self.window_bars();
-        self.strip.window.hold(self.open.document(), &bars);
+        if !self.holds_window() {
+            self.strip.window.hold(self.open.document(), &bars);
+        }
         bars
     }
 
     /// Put the window on the whole song.
     pub(crate) fn hold_whole_song(&mut self) {
-        let bars = 0..self.open.document().song().bars.len();
-        self.strip.window.hold(self.open.document(), &bars);
+        self.strip.window.held = Some(Held::Song);
+        self.strip.window.size = Some(self.open.document().song().bars.len());
+    }
+
+    /// The window holds bars that the song still has.
+    fn holds_window(&self) -> bool {
+        let document = self.open.document();
+        self.strip.window.held_bars(document).is_some()
     }
 
     /// The score was scrolled to `offset`, by the user or by the app. Loop holds the window;
     /// without it the window goes along once its first bar is out of sight.
     pub(crate) fn score_scrolled(&mut self, offset: f32, by_hand: bool) {
-        if by_hand && self.settings.looping && self.strip.window.held.is_none() {
+        if by_hand && self.settings.looping && !self.holds_window() {
             self.hold_window();
         }
         self.score_scroll = offset;
@@ -117,7 +118,10 @@ impl AppState {
     /// puts the cursor in a bar. A click does nothing.
     pub(super) fn drag_strip(&mut self, bars: StripBars, drag: &Drag, tx: &mut Tx) {
         match drag.phase {
-            Phase::Down if drag.clicks >= 2 => self.go_to_bar(bars.bar_at(drag.x), tx),
+            Phase::Down if drag.clicks >= 2 => {
+                self.scrolled_by_hand();
+                self.go_to_bar(bars.bar_at(drag.x), tx);
+            }
             Phase::Down => {
                 self.strip.window.grab = self.grab_at(bars, drag.x, drag.y);
             }

@@ -286,6 +286,42 @@ fn the_loop_keeps_the_bars_that_are_left_when_one_is_deleted() {
 }
 
 #[test]
+fn undo_after_deletes_around_the_loop_does_not_widen_it() {
+    let mut rt = runtime();
+    loop_bars(&mut rt, 2..4);
+    click(&mut rt, "transport-loop");
+    space(&mut rt);
+    agent(&mut rt, "delete_bars", json!({"bar": 5, "count": 4}));
+    agent(&mut rt, "delete_bars", json!({"bar": 1, "count": 2}));
+    assert_eq!(rt.state.window_bars(), 0..2);
+    for _ in 0..2 {
+        let command = tabslinger_core::EditorKey::Undo;
+        rt.update(move |state, tx| state.press_key(command, tx));
+        rt.frame(FRAME);
+    }
+    assert_eq!(rt.state.window_bars(), 2..4);
+}
+
+#[test]
+fn a_count_in_stands_at_the_bar_that_it_leads_to() {
+    let mut rt = runtime_with(|| AppState::with_song(long_sample_song(30)));
+    rt.update(|state, tx| {
+        state.settings.count_in = true;
+        state.go_to_bar(21, tx);
+    });
+    for bar in [21, 22, 23, 25] {
+        rt.update(move |state, tx| state.go_to_bar(bar, tx));
+        space(&mut rt);
+        wait(&mut rt, 0.2);
+        assert_eq!(
+            (state(&rt), playhead(&rt).bar),
+            (PlayState::CountingIn, bar)
+        );
+        space(&mut rt);
+    }
+}
+
+#[test]
 fn the_window_leaves_what_an_agent_plays_alone() {
     let mut rt = runtime();
     rt.state.host_call(HostRequest::Play {
