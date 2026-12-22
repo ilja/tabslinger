@@ -378,3 +378,28 @@ fn a_finder_open_during_a_panel_opens_when_the_panel_closes() {
 
     assert_eq!(window.file(), Some(path.as_path()));
 }
+
+#[test]
+fn a_launch_opens_the_named_song_or_else_the_last_one() {
+    let dir = TestDir::new();
+    let (older, last) = (
+        write_song(&dir, "older.tabslinger"),
+        write_song(&dir, "last.tabslinger"),
+    );
+    let launch = |file: Option<&Path>| {
+        let mut prefs = Prefs::memory();
+        let mut recent = RecentSongs::default();
+        recent.remember(&older, &mut prefs);
+        recent.remember(&last, &mut prefs);
+        let mut state = AppState::launch(prefs, None);
+        state.open_first(file.map(Path::to_path_buf));
+        state
+    };
+    assert_eq!(launch(None).open.path(), Some(&*last));
+    assert_eq!(launch(Some(&older)).open.path(), Some(&*older));
+
+    std::fs::remove_file(&last).expect("remove song");
+    let without = launch(None);
+    assert_eq!(without.open.path(), None);
+    assert!(without.files.error.is_none());
+}

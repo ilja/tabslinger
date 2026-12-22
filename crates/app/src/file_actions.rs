@@ -140,6 +140,13 @@ impl AppState {
         }
     }
 
+    /// Open the song the app was started with, or else the one that was open last.
+    pub fn open_first(&mut self, launch_file: Option<PathBuf>) {
+        if let Some(path) = launch_file.or_else(|| self.files.recent.newest()) {
+            self.open_path(path);
+        }
+    }
+
     /// Put the song's name, edited dot and file on the window when any of them changed.
     pub fn sync_window_chrome(&mut self, tx: &mut Tx) {
         let chrome = WindowChrome {

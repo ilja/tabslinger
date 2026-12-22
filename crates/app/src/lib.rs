@@ -91,7 +91,12 @@ pub fn run() -> ExitCode {
     }
 
     tabslinger_ui::register_bundled_fonts();
-    let prefs = Prefs::open(APP_ID);
+    // A headless render shows the same on every machine and leaves the user's choices alone.
+    let prefs = if rune::is_headless() {
+        Prefs::memory()
+    } else {
+        Prefs::open(APP_ID)
+    };
     let allowed = prefs.get::<bool>(ALLOW_AGENT_EDITS_KEY).unwrap_or(true);
     let settings = AppSettings::load(&prefs);
     let theme = settings.theme;
@@ -104,9 +109,7 @@ pub fn run() -> ExitCode {
             let mut state = AppState::launch(prefs, themes_dir);
             state.player.speakers = !rune::is_headless();
             state.files.recovery_dir = data_dir.map(|dir| dir.join("Recovered"));
-            if let Some(path) = launch_file {
-                state.open_path(path);
-            }
+            state.open_first(launch_file);
             state
         })
         .standard_menus()
@@ -138,7 +141,7 @@ pub fn run() -> ExitCode {
         .fold(app, App::menu_item);
     let handle = app.handle();
     let menu = handle.clone();
-    // `init` may have opened the launch file, which the menu above does not list yet.
+    // `init` may have opened a song, which the menu above does not list yet.
     handle.update(move |state, _| {
         state.menu = Some(menu);
         state.refresh_menu();

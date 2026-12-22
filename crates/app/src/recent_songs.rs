@@ -25,6 +25,11 @@ impl RecentSongs {
             .collect()
     }
 
+    /// The song that was opened or saved last, if its file is still there.
+    pub fn newest(&self) -> Option<PathBuf> {
+        self.0.first().filter(|path| path.is_file()).cloned()
+    }
+
     pub fn remember(&mut self, path: &Path, prefs: &mut Prefs) {
         self.0.retain(|known| known != path && known.is_file());
         self.0.insert(0, path.to_path_buf());
