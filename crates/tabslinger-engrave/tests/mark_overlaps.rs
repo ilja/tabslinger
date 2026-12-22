@@ -526,3 +526,60 @@ proptest! {
         }
     }
 }
+
+/// A beat of one note.
+fn single(
+    denominator: i64,
+    string: u8,
+    fret: u8,
+    harmonic: Option<Harmonic>,
+    tremolo: Option<Tremolo>,
+) -> Beat {
+    let mut note = Note::new(string, Fret::Number(fret));
+    note.marks.harmonic = harmonic;
+    let mut beat = Beat::rest(Duration::plain(denominator));
+    beat.content = BeatContent::Notes {
+        first: note,
+        others: Vec::new(),
+    };
+    beat.marks.tremolo = tremolo;
+    beat
+}
+
+/// The marks of one bar in voices 1 and 3, whose stems point the same way.
+fn marks_stay_apart(first: Vec<Beat>, third: Vec<Beat>) {
+    let mut song = new_document_song();
+    song.voices_enabled = true;
+    song.tracks[0].bars[0].voices = [first, Vec::new(), third]
+        .map(|beats| Voice { beats })
+        .to_vec();
+    let layout = layout_score(&song, LayoutOptions::default());
+    for system in &layout.systems {
+        check_marks(&layout, system).unwrap();
+    }
+}
+
+#[test]
+fn tremolo_strokes_of_two_voices_stay_apart() {
+    let natural = Some(Harmonic::Natural);
+    marks_stay_apart(
+        vec![single(2, 4, 10, natural, Some(Tremolo::ThirtySecond))],
+        vec![
+            single(8, 5, 0, natural, Some(Tremolo::Eighth)),
+            single(8, 1, 8, None, None),
+        ],
+    );
+}
+
+#[test]
+fn the_fingering_of_the_next_beat_clears_the_strokes_of_a_voice_that_stands_aside() {
+    let mut fingered = single(2, 3, 10, None, None);
+    let BeatContent::Notes { first, .. } = &mut fingered.content else {
+        unreachable!("a note")
+    };
+    first.marks.left_finger = Some(LeftFinger::Little);
+    marks_stay_apart(
+        vec![single(8, 1, 0, None, None), fingered],
+        vec![single(2, 2, 0, None, Some(Tremolo::Eighth))],
+    );
+}

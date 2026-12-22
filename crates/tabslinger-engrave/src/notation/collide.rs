@@ -22,6 +22,8 @@ const GHOST_HALF: f64 = 0.75;
 /// Half the width of tremolo strokes, and how far from the head they start.
 const STROKE_HALF: f64 = 0.6;
 const STROKE_START: f64 = 0.75;
+/// Farther than any beam stands from its heads.
+const BEAM_FAR: f64 = 100.0;
 /// Slack for boxes that only touch.
 const TOUCH: f64 = 0.02;
 /// How far a rest may move away from the other voices.
@@ -33,6 +35,7 @@ pub(crate) struct Chord {
     stem: Option<Stem>,
     /// The flag and the tremolo strokes, which other heads keep clear of.
     extras: Vec<Bounds>,
+    has_strokes: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -50,9 +53,9 @@ struct Head {
 #[derive(Clone, Copy)]
 struct Stem {
     x: f64,
-    top: f64,
-    bottom: f64,
     up: bool,
+    /// The top and bottom it can grow to.
+    reach: (f64, f64),
 }
 
 /// How a voice's chord is written.
@@ -62,6 +65,7 @@ pub(crate) struct Writing {
     pub(crate) whole: bool,
     /// Zero for a beamed beat, whose flags are beams.
     pub(crate) flags: usize,
+    pub(crate) beamed: bool,
     pub(crate) strokes: usize,
     pub(crate) dots: u8,
 }
@@ -72,11 +76,20 @@ impl Chord {
         let single = (!writing.whole)
             .then(|| single_stem(heads, writing.direction, writing.flags, writing.strokes))
             .flatten();
-        let stem = single.as_ref().map(|single| Stem {
-            x: single.stem.x,
-            top: single.stem.from_y.min(single.stem.to_y),
-            bottom: single.stem.from_y.max(single.stem.to_y),
-            up: writing.direction == Direction::Up,
+        let stem = single.as_ref().map(|single| {
+            let up = writing.direction == Direction::Up;
+            let top = single.stem.from_y.min(single.stem.to_y);
+            let bottom = single.stem.from_y.max(single.stem.to_y);
+            Stem {
+                x: single.stem.x,
+                up,
+                // Its beam is placed later and may be any way off.
+                reach: match (writing.beamed, up) {
+                    (false, _) => (top, bottom),
+                    (true, true) => (top - BEAM_FAR, bottom),
+                    (true, false) => (top, bottom + BEAM_FAR),
+                },
+            }
         });
         let flag = single.and_then(|single| single.flag).and_then(|flag| {
             let at = Point {
@@ -106,18 +119,15 @@ impl Chord {
             .collect();
         let strokes = stem.filter(|_| writing.strokes > 0).map(|stem| {
             // Between the head at the stem's start and its end.
-            let top = if stem.up {
-                stem.top
-            } else {
-                stem.top + STROKE_START
-            };
+            let (from, to) = stem.reach;
+            let top = if stem.up { from } else { from + STROKE_START };
             Bounds {
                 at: Point {
                     x: stem.x - STROKE_HALF,
                     y: top,
                 },
                 width: 2.0 * STROKE_HALF,
-                height: (stem.bottom - stem.top - STROKE_START).max(0.0),
+                height: (to - from - STROKE_START).max(0.0),
             }
         });
         let extras = flag.into_iter().chain(strokes).collect();
@@ -125,6 +135,7 @@ impl Chord {
             heads,
             stem,
             extras,
+            has_strokes: writing.strokes > 0,
         }
     }
 
@@ -193,8 +204,8 @@ impl Chord {
             other.heads.iter().any(|head| {
                 stem.x > head.left - 0.05
                     && stem.x < head.right + 0.05
-                    && head.y > stem.top + 0.5
-                    && head.y < stem.bottom - 0.5
+                    && head.y > stem.reach.0 + 0.5
+                    && head.y < stem.reach.1 - 0.5
             })
         })
     }
@@ -202,7 +213,8 @@ impl Chord {
     /// Two stems of one direction on one line read as one.
     fn stems_merge(&self, other: &Chord) -> bool {
         matches!((self.stem, other.stem), (Some(a), Some(b))
-            if a.up == b.up && (a.x - b.x).abs() < 0.3 && a.top < b.bottom && b.top < a.bottom)
+            if a.up == b.up && (a.x - b.x).abs() < 0.3
+                && a.reach.0 < b.reach.1 && b.reach.0 < a.reach.1)
     }
 
     fn extras_cover(&self, other: &Chord) -> bool {
@@ -235,7 +247,11 @@ pub(crate) fn offsets(chords: Vec<Chord>) -> Vec<f64> {
             .iter()
             .map(Chord::widest)
             .fold(chord.widest(), f64::max);
-        let step = widest + HEAD_GAP;
+        let mut step = widest + HEAD_GAP;
+        // Strokes are wider than a narrow head, and two stems' strokes must not meet.
+        if chord.has_strokes || placed.iter().any(|other| other.has_strokes) {
+            step = step.max(2.0 * STROKE_HALF);
+        }
         let mut at = 0.0;
         for dx in [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0].map(|steps| steps * step) {
             chord.moved(dx - at);

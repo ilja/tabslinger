@@ -135,10 +135,13 @@ pub(crate) fn add(prepared: &mut PreparedBeat, beat: &Beat, direction: Direction
         prepared.left = prepared.left.max(ARTICULATION_REACH - centre);
         prepared.right = prepared.right.max(centre + ARTICULATION_REACH);
     }
-    if prepared.strokes > 0 {
-        // Strokes reach out from the stem on either side of the head.
-        prepared.left = prepared.left.max(STROKE_REACH);
-        prepared.right = prepared.right.max(STROKE_REACH);
+    if prepared.strokes > 0
+        && let Some((centre, ..)) = outer_head(prepared, -direction.q())
+    {
+        // Strokes reach out from the stem on either side of the head, which may stand aside.
+        // The tab numbers keep their room at the column.
+        prepared.left = prepared.left.max(STROKE_REACH - centre.min(0.0));
+        prepared.right = prepared.right.max(STROKE_REACH + centre.max(0.0));
     }
 }
 

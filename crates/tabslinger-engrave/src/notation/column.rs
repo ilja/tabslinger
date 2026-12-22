@@ -64,6 +64,7 @@ impl Placed<'_> {
                 direction: self.direction,
                 whole: self.whole(),
                 flags: self.flags(),
+                beamed: self.flags() == 0 && self.member.plan.beam_count > 0,
                 strokes: self.member.plan.strokes,
                 dots: self.member.raw.dots,
             },
