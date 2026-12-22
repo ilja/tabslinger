@@ -1,0 +1,157 @@
+/// Running one editing command on a song.
+namespace core
+
+/// What one command did, before history.
+@derive(Eq)
+pub struct Applied {
+    /// Beats written, in order, including barline remainders. Gap rests are not listed.
+    created: Vec<BeatPosition> = []
+    replaced: Vec<Replaced> = []
+    /// Notes a retune with `keep: "pitches"` could not place: they kept their fret, so they
+    /// sound different.
+    unfit: Vec<NotePosition> = []
+    /// The number an added or moved track now has.
+    track: Option<u32> = .None
+}
+
+@derive(Eq)
+pub enum Replaced {
+    /// A whole beat an overlapping write removed.
+    Beat { at: BeatPosition, beat: Beat }
+    /// A note `set_note` overwrote ("replaced fret 7 on string 2").
+    Note { at: NotePosition, note: Note }
+}
+
+@derive(std.Json)
+struct ReplacedBeatJson { at: BeatPosition, was: str }
+
+@derive(std.Json)
+struct ReplacedNoteJson { at: NotePosition, was: str }
+
+impl std.Json for Replaced {
+    fn to_json(r: Self, mut out: [u8], mut at: u64) {
+        match r {
+            .Beat { at: place, beat } => std.Json.to_json(ReplacedBeatJson { at: place, was: beat_text(beat) }, mut out, mut at)
+            .Note { at: place, note } => std.Json.to_json(ReplacedNoteJson { at: place, was: "fret ${note.fret}" }, mut out, mut at)
+        }
+    }
+    fn from_json(_bytes: [u8], mut _at: u64) -> Self fails { std.json.Bad } { fail bad_value(0, "what was replaced is only written") }
+    fn from_json_at(_bytes: [u8], mut _at: u64, _depth: u64) -> Self fails { std.json.Bad } { fail bad_value(0, "what was replaced is only written") }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "what was replaced") }
+}
+
+/// Run `command` on `song`. On error the song is as before.
+pub fn execute(mut song: Song, command: Command) -> Applied fails { CommandError } {
+    let patch = Patch {}
+    try { execute_onto(mut song, mut patch, command)? } catch { error => {
+        patch.swap(mut song)
+        fail error
+    } }
+}
+
+/// Run `command` on `song` and leave what was there before in `patch`. On error the song may be
+/// partly changed: swapping the patch takes that back.
+fn execute_onto(mut song: Song, mut patch: Patch, command: Command) -> Applied fails { CommandError } {
+    match command {
+        .WriteBeat(c) => execute_write_beat(mut song, mut patch, c)?
+        .SetNote(c) => execute_set_note(mut song, mut patch, c)?
+        .DeleteNote(c) => execute_delete_note(mut song, mut patch, c)?
+        .SetDuration(c) => execute_set_duration(mut song, mut patch, c)?
+        .DeleteBeat(c) => execute_delete_beat(mut song, mut patch, c)?
+        .SetTie(c) => execute_set_tie(mut song, mut patch, c)?
+        .InsertBars(c) => execute_insert_bars(mut song, mut patch, c)?
+        .DeleteBars(c) => execute_delete_bars(mut song, mut patch, c)?
+        .ClearRange(c) => execute_clear_range(mut song, mut patch, c)?
+        .SetSongInfo(c) => execute_set_song_info(mut song, mut patch, c)?
+        .SetTempo(c) => execute_set_tempo(mut song, mut patch, c)?
+        .SetKey(c) => execute_set_key(mut song, mut patch, c)?
+        .SetTimeSignature(c) => execute_set_time_signature(mut song, mut patch, c)?
+        .SetSection(c) => execute_set_section(mut song, mut patch, c)?
+        .SetTrack(c) => execute_set_track(mut song, mut patch, c)?
+        .MakeTuplet(c) => execute_make_tuplet(mut song, mut patch, c)?
+        .RemoveTuplet(c) => execute_remove_tuplet(mut song, mut patch, c)?
+        .InsertTime(c) => execute_insert_time(mut song, mut patch, c)?
+        .DeleteTime(c) => execute_delete_time(mut song, mut patch, c)?
+        .SetTechnique(c) => execute_set_technique(mut song, mut patch, c)?
+        .ClearTechnique(c) => execute_clear_technique(mut song, mut patch, c)?
+        .SetMark(c) => execute_set_mark(mut song, mut patch, c)?
+        .ClearMark(c) => execute_clear_mark(mut song, mut patch, c)?
+        .SetRepeat(c) => execute_set_repeat(mut song, mut patch, c)?
+        .SetEnding(c) => execute_set_ending(mut song, mut patch, c)?
+        .SetSwing(c) => execute_set_swing(mut song, mut patch, c)?
+        .SetSign(c) => execute_set_sign(mut song, mut patch, c)?
+        .ClearSign(c) => execute_clear_sign(mut song, mut patch, c)?
+        .AddTrack(c) => execute_add_track(mut song, mut patch, c)?
+        .DeleteTrack(c) => execute_delete_track(mut song, mut patch, c)?
+        .DuplicateTrack(c) => execute_duplicate_track(mut song, mut patch, c)?
+        .MoveTrack(c) => execute_move_track(mut song, mut patch, c)?
+        .SetVoicesEnabled(c) => execute_set_voices_enabled(mut song, mut patch, c)?
+    }
+}
+
+fn track_index(song: Song, track: u32) -> u64 fails { CommandError } {
+    if track == 0 || track.to_u64() > song.tracks.len() { fail .NoTrack { track } }
+    track.to_u64() - 1
+}
+
+/// The index of bar `bar`; every track has the same bars.
+fn bar_index(song: Song, bar: u32) -> u64 fails { CommandError } {
+    if bar == 0 || bar.to_u64() > song.bars.len() { fail .NoBar { bar, bars: song.bars.len() } }
+    bar.to_u64() - 1
+}
+
+fn voice_index(voice: u32) -> u64 fails { CommandError } {
+    if voice == 0 || voice.to_u64() > MAX_VOICES { fail .NoVoice { voice } }
+    voice.to_u64() - 1
+}
+
+/// The voice of a bar that a command names. The bar may have fewer voices.
+@derive(Copy)
+struct VoicePlace { track: u64, bar: u64, voice: u64 }
+
+fn resolve_voice(song: Song, at: BeatPosition) -> VoicePlace fails { CommandError } {
+    let place = VoicePlace { track: track_index(song, at.track)?, bar: bar_index(song, at.bar)?, voice: voice_index(at.voice)? }
+    if place.voice > 0 && !song.voices_enabled { fail .VoicesDisabled { voice: at.voice } }
+    place
+}
+
+/// The bar at `place`.
+fn Song.bar_at(s: Song, place: VoicePlace) -> view Bar from { s } { s.tracks[place.track].bar_of(place.bar) }
+
+fn Track.bar_of(t: Track, bar: u64) -> view Bar { t.bars[bar] }
+
+fn Bar.voice_of(b: Bar, voice: u64) -> view Voice { b.voices[voice] }
+
+fn Voice.beat_of(v: Voice, beat: u64) -> view Beat { v.beats[beat] }
+
+fn validate_string(string: u8) fails { CommandError } { if string < 1 || string > STRING_COUNT { fail .InvalidString { string } } }
+
+fn validate_fret(fret: Fret) fails { CommandError } {
+    if fret is .Number(number) { if number > MAX_FRET { fail .InvalidFret { fret: number } } }
+}
+
+fn validate_notes(notes: [NoteInput]) fails { CommandError } {
+    let seen: [bool; 7] = [false; 7]
+    for note in notes {
+        validate_string(note.string)?
+        validate_fret(note.fret)?
+        if seen[note.string.to_u64()] { fail .DuplicateString { string: note.string } }
+        seen[note.string.to_u64()] = true
+    }
+}
+
+/// `pos` is a time inside bar `bar`, which the command calls `number`.
+fn validate_pos(song: Song, bar: u64, number: u32, pos: Fraction) fails { CommandError } {
+    if !pos.is_on_time_grid() { fail .InvalidPos { bar: number, pos } }
+    let length = song.bars[bar].meter.length()
+    if pos < ZERO || pos >= length { fail .PosOutsideBar { bar: number, pos, length } }
+}
+
+fn no_beat_at(at: BeatPosition, bar: Bar, voice: u64) -> CommandError {
+    let starts = if voice < bar.voices.len() { bar.voices[voice].starts() } else { [] }
+    .NoBeatAt { bar: at.bar, pos: at.pos, voice: at.voice, starts }
+}
+
+fn Bar.find_beat(b: Bar, voice: u64, pos: Fraction) -> Option<u64> {
+    if voice < b.voices.len() { b.voices[voice].beat_at(pos) } else { .None }
+}

@@ -1,0 +1,43 @@
+/// The commands that add, remove and reorder tracks, and turn voices on or off.
+namespace core
+
+/// Add a track with the song's bars, empty.
+@derive(Eq, Argument)
+pub struct AddTrack {
+    name: str
+    /// The sound for later playback.
+    instrument: str = ""
+    /// A preset id or pitches by string. Default standard.
+    tuning: Tuning = STANDARD_TUNING
+    /// Capo fret, 0 for none. Default 0.
+    capo: u8 = 0
+    /// The number the new track gets. Default: after the last track.
+    @Argument(omit: true) at: Option<u32> = .None
+}
+
+/// Remove a track and its notes. A song keeps at least one.
+@derive(Copy, Eq, Argument)
+pub struct DeleteTrack {
+    /// Track number, from 1.
+    track: u32
+}
+
+/// Add a copy of a track with its notes, named "name copy", after it.
+@derive(Copy, Eq, Argument)
+pub struct DuplicateTrack {
+    /// Track number, from 1.
+    track: u32
+}
+
+/// Give track `track` the number `to`; the tracks between move up or down.
+@derive(Copy, Eq, Argument)
+pub struct MoveTrack {
+    /// Track number, from 1.
+    track: u32
+    /// Its new number.
+    to: u32
+}
+
+/// Turn voices 2 to 4 on or off for the whole song.
+@derive(Copy, Eq, Argument)
+pub struct SetVoicesEnabled { enabled: bool }

@@ -1,0 +1,28 @@
+/// The commands for swing feel and for signs and jumps.
+namespace core
+
+/// Set the swing feel from bar `bar` up to the next change. Notes stay written straight.
+@derive(Copy, Eq, Argument)
+pub struct SetSwing {
+    /// Bar number, from 1. Default 1.
+    bar: u32 = 1
+    swing: Swing
+}
+
+/// Put a sign on a bar.
+@derive(Copy, Eq, Argument)
+pub struct SetSign {
+    /// Bar number, from 1.
+    bar: u32
+    /// segno and coda stand at the start of the bar, the others at its end.
+    sign: Sign
+}
+
+/// Remove signs from a bar.
+@derive(Copy, Eq, Argument)
+pub struct ClearSign {
+    /// Bar number, from 1.
+    bar: u32
+    /// "start" or "end"; both when left out.
+    @Argument(omit: true) at: Option<SignPlace> = .None
+}

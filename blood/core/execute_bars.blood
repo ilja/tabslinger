@@ -1,0 +1,47 @@
+/// insert_bars, delete_bars and clear_range.
+namespace core
+
+/// The number of the last of `count` bars from `bar` on, as refusals name it; saturates.
+fn last_of(bar: u32, count: u32) -> u32 { bar.saturating_add(count).saturating_sub(1) }
+
+fn execute_insert_bars(mut song: Song, mut patch: Patch, command: InsertBars) -> Applied fails { CommandError } {
+    let bars = song.bars.len()
+    let (bar, count) = (command.bar.to_u64(), command.count.to_u64())
+    if count < 1 || bar < 1 || bar > bars + 1 || bars + count > MAX_BARS {
+        fail .InvalidBarRange { first: command.bar, last: last_of(command.bar, command.count), bars }
+    }
+    // The new bars carry on like the bar before them, or the bar after at the start.
+    let model = MasterBar {
+        section: .None, repeat_start: false, repeat_end: .None, ending: Endings {}, start_sign: .None, end_sign: .None
+        ..song.bars[(bar - 1).saturating_sub(1)].clone()
+    }
+    patch.insert_bars(mut song, bar - 1, count, model)
+    Applied {}
+}
+
+fn execute_delete_bars(mut song: Song, mut patch: Patch, command: DeleteBars) -> Applied fails { CommandError } {
+    let bars = song.bars.len()
+    let (bar, count) = (command.bar.to_u64(), command.count.to_u64())
+    if count < 1 || bar < 1 || bar + count - 1 > bars {
+        fail .InvalidBarRange { first: command.bar, last: last_of(command.bar, command.count), bars }
+    }
+    if bar == 1 && count == bars { fail .CannotDeleteAllBars }
+    patch.delete_bars(mut song, bar - 1, count)
+    Applied {}
+}
+
+fn execute_clear_range(mut song: Song, mut patch: Patch, command: ClearRange) -> Applied fails { CommandError } {
+    let track = track_index(song, command.track)?
+    let voice = voice_index(command.voice)?
+    let bars = song.tracks[track].bars.len()
+    let (first, last) = (command.first_bar.to_u64(), command.last_bar.to_u64())
+    if first < 1 || first > last || last > bars { fail .InvalidBarRange { first: command.first_bar, last: command.last_bar, bars } }
+    for bar in first - 1..last {
+        if voice >= song.tracks[track].bars[bar].voices.len() { continue }
+        if song.tracks[track].bars[bar].voices[voice].beats.is_empty() { continue }
+        patch.save_bar(song, track, bar)
+        song.tracks[track].bars[bar].voices[voice].beats.clear()
+        song.tracks[track].bars[bar].trim_voices()
+    }
+    Applied {}
+}

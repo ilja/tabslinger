@@ -5,10 +5,13 @@
 //!
 //! One module writes the goldens of one Blood package part.
 
+mod commands;
 mod files;
 mod kit;
 mod mcp;
 mod model;
+mod random;
+mod song_text;
 mod writer;
 
 use std::process::ExitCode;
@@ -31,6 +34,7 @@ fn main() -> ExitCode {
 }
 
 fn write() -> std::io::Result<()> {
+    commands::write()?;
     files::write()?;
     kit::write()?;
     mcp::write()?;

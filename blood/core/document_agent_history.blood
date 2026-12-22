@@ -1,0 +1,131 @@
+/// Agent undo and redo as new history entries.
+namespace core
+
+/// What an agent undo or redo did.
+@derive(Eq)
+pub struct HistoryOutcome {
+    outcome: Outcome
+    /// The edit undone or redone.
+    target: u64
+    /// Label of the new entry: "Undo <target label>" or "Redo <target label>".
+    label: str
+}
+
+/// Why an agent undo or redo did nothing.
+@derive(Eq)
+pub enum AgentHistoryError {
+    NothingToUndo
+    NothingToRedo
+    UnknownStep { revision: u64, redo: bool }
+    UserStep { revision: u64, redo: bool }
+    NotAnEdit { revision: u64, redo: bool }
+    AlreadyUndone { revision: u64 }
+    NotUndone { revision: u64 }
+    Conflict { target: u64, later: StepInfo }
+}
+
+impl std.Show for AgentHistoryError {
+    fn show(e: Self, mut s: str) {
+        s.push(match e {
+            .NothingToUndo => "There is no agent edit to undo."
+            .NothingToRedo => "There is no undone agent edit to redo."
+            .UnknownStep { revision, .. } => "Revision ${revision} is not an applied step in the history."
+            .UserStep { revision, .. } => "Revision ${revision} is a user step; the agent can only undo and redo its own edits."
+            .NotAnEdit { revision, .. } => "Revision ${revision} is an undo or redo entry; pass the revision of the edit itself."
+            .AlreadyUndone(revision) => "Revision ${revision} is already undone; use redo."
+            .NotUndone(revision) => "Revision ${revision} is not undone; there is nothing to redo."
+            .Conflict { target, later } => "Revision ${later.revision} (${later.author}: ${later.label}) changed the same bars after revision ${target}. Nothing changed."
+        })
+    }
+}
+
+/// "nothing_to_undo", "nothing_to_redo" or "conflict".
+pub fn AgentHistoryError.code(e: AgentHistoryError) -> str {
+    match e {
+        .NothingToUndo | .AlreadyUndone(_) => "nothing_to_undo"
+        .NothingToRedo | .NotUndone(_) => "nothing_to_redo"
+        .UnknownStep { redo, .. } | .UserStep { redo, .. } | .NotAnEdit { redo, .. } => if redo { "nothing_to_redo" } else { "nothing_to_undo" }
+        .Conflict { .. } => "conflict"
+    }
+}
+
+/// Revert one agent edit by applying its before-state as a new Agent entry
+/// (kind Undo { of: target }). User steps are never touched.
+pub fn Document.agent_undo(mut d: Document, target: Option<u64>) -> HistoryOutcome fails { AgentHistoryError } {
+    let revision = target ?? d.newest_agent_edit() ?? fail .NothingToUndo
+    let index = d.agent_edit(revision, false)?
+    let anchor = d.newest_of(index, .Redo { of: revision })
+    d.check_conflict(revision, index, anchor)?
+    // The step's own patch: no later step changed what it touched.
+    let patch = d.steps[index].patch.clone()
+    d.commit_history(index, move patch, "Undo", .Undo { of: revision })
+}
+
+/// Re-apply an agent-undone edit as a new Agent entry (kind Redo { of: target }).
+pub fn Document.agent_redo(mut d: Document, target: Option<u64>) -> HistoryOutcome fails { AgentHistoryError } {
+    let revision = target ?? d.newest_undone_edit() ?? fail .NothingToRedo
+    let index = d.agent_edit(revision, true)?
+    let anchor = d.newest_of(index, .Undo { of: revision })
+    d.check_conflict(revision, index, anchor)?
+    // The undo's patch leads back to the edit.
+    let patch = d.steps[anchor].patch.clone()
+    d.commit_history(index, move patch, "Redo", .Redo { of: revision })
+}
+
+/// Applies `patch` as a new entry about step `index`.
+fn Document.commit_history(mut d: Document, index: u64, move patch: Patch, word: str, kind: StepKind) -> HistoryOutcome {
+    let label = "${word} ${d.steps[index].label}"
+    let target = d.steps[index].revision
+    patch.swap(mut d.song)
+    HistoryOutcome { outcome: d.commit(.Agent, label, move patch, kind), target, label }
+}
+
+fn Document.newest_agent_edit(d: Document) -> Option<u64> {
+    let index = d.applied
+    while index > d.forgotten {
+        index -= 1
+        let step = d.steps[index]
+        if step.author == .Agent && step.kind == .Edit && !d.is_undone(step.revision) { return .Some(step.revision) }
+    }
+    .None
+}
+
+fn Document.newest_undone_edit(d: Document) -> Option<u64> {
+    let index = d.applied
+    while index > d.forgotten {
+        index -= 1
+        let .Undo(of) = d.steps[index].kind else { continue }
+        if d.is_undone(of) && d.applied_index(of).is_some() { return .Some(of) }
+    }
+    .None
+}
+
+fn Document.applied_index(d: Document, revision: u64) -> Option<u64> {
+    for index in d.forgotten..d.applied { if d.steps[index].revision == revision { return .Some(index) } }
+    .None
+}
+
+/// The index of the agent's edit `revision`, which can be undone, or redone with `redo`.
+fn Document.agent_edit(d: Document, revision: u64, redo: bool) -> u64 fails { AgentHistoryError } {
+    let index = d.applied_index(revision) ?? fail .UnknownStep { revision, redo }
+    if d.steps[index].author == .User { fail .UserStep { revision, redo } }
+    if d.steps[index].kind != .Edit { fail .NotAnEdit { revision, redo } }
+    let undone = d.is_undone(revision)
+    if redo && !undone { fail .NotUndone { revision } }
+    if !redo && undone { fail .AlreadyUndone { revision } }
+    index
+}
+
+/// The index of the newest applied step of kind `kind`, else `index`.
+fn Document.newest_of(d: Document, index: u64, kind: StepKind) -> u64 {
+    let newest = index
+    for i in d.forgotten..d.applied { if d.steps[i].kind == kind { newest = i } }
+    newest
+}
+
+/// Refuses when a step after `anchor` changed bars of step `index`.
+fn Document.check_conflict(d: Document, target: u64, index: u64, anchor: u64) fails { AgentHistoryError } {
+    for i in anchor + 1..d.applied {
+        if d.steps[i].touched.overlaps(d.steps[index].touched) { fail .Conflict { target, later: d.step_info(i) } }
+    }
+}

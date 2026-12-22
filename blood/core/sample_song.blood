@@ -68,8 +68,8 @@ fn sample_bars() -> Vec<Bar> {
         ]),
         // Bar 3: a quarter, three triplet eighths, a quarter, two eighths.
         one_voice([
-            plain(4, 4, 9), in_tuplet(plain(8, 2, 8), [TRIPLET]), in_tuplet(plain(8, 2, 10), [TRIPLET]),
-            in_tuplet(plain(8, 2, 8), [TRIPLET]), plain(4, 3, 9), plain(8, 2, 7), plain(8, 3, 9),
+            plain(4, 4, 9), under_tuplets(plain(8, 2, 8), [TRIPLET]), under_tuplets(plain(8, 2, 10), [TRIPLET]),
+            under_tuplets(plain(8, 2, 8), [TRIPLET]), plain(4, 3, 9), plain(8, 2, 7), plain(8, 3, 9),
         ]),
         // Bar 4: deliberately holds 7/8 in a 4/4 meter.
         one_voice([plain(4, 4, 9), plain(4, 3, 8), plain(4, 3, 9), plain(8, 2, 8)]),
@@ -115,7 +115,7 @@ fn marked(move beat: Beat, move marks: BeatMarks) -> Beat {
 }
 
 /// `levels` stay on the time grid.
-fn in_tuplet(move beat: Beat, levels: [Tuplet]) -> Beat {
+fn under_tuplets(move beat: Beat, levels: [Tuplet]) -> Beat {
     beat.duration.tuplets = Tuplets.new(levels) ?? Tuplets {}
     beat
 }

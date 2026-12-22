@@ -79,7 +79,7 @@ test "odd texts get the verdict of Rust" {
 }
 
 /// What is said of a refused `text`; empty when it is read.
-fn message_of(text: str) -> str {
+fn decode_message(text: str) -> str {
     try {
         let _ = decode_song(text)?
         ""
@@ -87,7 +87,7 @@ fn message_of(text: str) -> str {
 }
 
 /// The message for the small file with `from` replaced.
-fn message_with(from: str, to: str) -> str { message_of(GOLDEN_SMALL_FILE[0].replace(from, to)) }
+fn message_with(from: str, to: str) -> str { decode_message(GOLDEN_SMALL_FILE[0].replace(from, to)) }
 
 test "where Rust has the words of serde, the message says what was found and where" {
     assert message_with("\"capo\":1", "\"capo\":\n \"x\"").ends_with("expected a whole number, found \"x\" at line 2 column 2")
@@ -117,10 +117,10 @@ test "looks_like_document checks the numeric version field" {
 test "a song has at most 32 tracks and 10000 bars" {
     let tracks = new_document_song()
     for _ in 0..MAX_TRACKS { tracks.tracks.push(tracks.tracks[0].clone()) }
-    assert message_of(encode_song(tracks)) == "tracks: a song has at most 32 tracks"
+    assert decode_message(encode_song(tracks)) == "tracks: a song has at most 32 tracks"
     let bars = new_document_song()
     bars.bars = [MasterBar {} for _ in 0..=MAX_BARS]
-    assert message_of(encode_song(bars)) == "bars: a song has 1 to 10000 bars, not 10001"
+    assert decode_message(encode_song(bars)) == "bars: a song has 1 to 10000 bars, not 10001"
 }
 
 /// Everything here that reads a song.

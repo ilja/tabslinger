@@ -70,14 +70,14 @@ fn repeated_bar(fret: u8) -> Bar {
 
 /// A bracketed triplet, two beamed triplets, a triplet inside a triplet and a quintuplet.
 fn tuplets_bar() -> Bar {
-    let beats: Vec<Beat> = [in_tuplet(plain(4, 3, 7), [TRIPLET]), in_tuplet(plain(8, 3, 9), [TRIPLET])]
+    let beats: Vec<Beat> = [under_tuplets(plain(4, 3, 7), [TRIPLET]), under_tuplets(plain(8, 3, 9), [TRIPLET])]
     let beamed: [u8; 6] = [5, 7, 8, 7, 5, 7]
-    for fret in beamed { beats.push(in_tuplet(plain(16, 2, fret), [TRIPLET])) }
-    beats.push(in_tuplet(plain(8, 2, 8), [TRIPLET]))
+    for fret in beamed { beats.push(under_tuplets(plain(16, 2, fret), [TRIPLET])) }
+    beats.push(under_tuplets(plain(8, 2, 8), [TRIPLET]))
     let inner: [u8; 3] = [10, 8, 7]
-    for fret in inner { beats.push(in_tuplet(plain(16, 2, fret), [TRIPLET, TRIPLET])) }
-    beats.push(in_tuplet(plain(8, 2, 5), [TRIPLET]))
+    for fret in inner { beats.push(under_tuplets(plain(16, 2, fret), [TRIPLET, TRIPLET])) }
+    beats.push(under_tuplets(plain(8, 2, 5), [TRIPLET]))
     let quintuplet: [u8; 5] = [5, 7, 9, 7, 5]
-    for fret in quintuplet { beats.push(in_tuplet(plain(16, 3, fret), [Tuplet { n: 5, m: 4 }])) }
+    for fret in quintuplet { beats.push(under_tuplets(plain(16, 3, fret), [Tuplet { n: 5, m: 4 }])) }
     one_voice(beats)
 }

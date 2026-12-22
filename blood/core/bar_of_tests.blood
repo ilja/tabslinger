@@ -1,0 +1,19 @@
+/// Bars written as text, for the tests of commands.
+namespace core
+
+/// A bar of beats such as "8 5:9", a denominator and `string:fret` pairs.
+fn bar_of(beats: [str], mark: (u64, mut Beat) -> ()) -> Bar {
+    let voice = Voice {}
+    for i in 0..beats.len {
+        let part = beats[i].split(" ")
+        let beat = Beat { duration: Duration.plain(std.num.parse_u64(part[0]) catch { std.Malformed { .. } | std.Overflow { .. } => 4 }) }
+        for n in 1..part.len() {
+            let string = part[n].byte(0) - '0'
+            let fret: str = part[n][2..part[n].len()]
+            beat.notes.push(Note { string, fret: if parse_small(fret) is .Some(number) { Fret.Number(number) } else { Fret.Muted } })
+        }
+        mark(i, mut beat)
+        voice.beats.push(move beat)
+    }
+    Bar { voices: [voice] }
+}

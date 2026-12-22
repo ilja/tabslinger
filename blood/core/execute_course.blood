@@ -1,0 +1,30 @@
+/// set_sign and clear_sign.
+namespace core
+
+fn execute_set_sign(mut song: Song, mut patch: Patch, command: SetSign) -> Applied fails { CommandError } {
+    let bar = bar_index(song, command.bar)?
+    let held: Option<Sign> = .None
+    let at = SignPlace.Start
+    match command.sign.placed() {
+        .Start(_) => if song.bars[bar].start_sign is .Some(sign) { held = .Some(sign.sign()) }
+        .End(_) => {
+            at = .End
+            if song.bars[bar].end_sign is .Some(sign) { held = .Some(sign.sign()) }
+        }
+    }
+    if held is .Some(sign) { if sign != command.sign { fail .SignTaken { bar: command.bar, held: sign, at } } }
+    patch.save_master(song, bar)
+    match command.sign.placed() {
+        .Start(sign) => { song.bars[bar].start_sign = .Some(sign) }
+        .End(sign) => { song.bars[bar].end_sign = .Some(sign) }
+    }
+    Applied {}
+}
+
+fn execute_clear_sign(mut song: Song, mut patch: Patch, command: ClearSign) -> Applied fails { CommandError } {
+    let bar = bar_index(song, command.bar)?
+    patch.save_master(song, bar)
+    if command.at != .Some(SignPlace.End) { song.bars[bar].start_sign = .None }
+    if command.at != .Some(SignPlace.Start) { song.bars[bar].end_sign = .None }
+    Applied {}
+}

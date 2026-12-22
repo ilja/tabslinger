@@ -1,0 +1,272 @@
+/// set_technique and clear_technique, and what edits do to the marks.
+namespace core
+
+fn technique_json(bar: u64, pos: str, string: u8, technique: str) -> str {
+    "{\"tool\":\"set_technique\",\"bar\":${bar},\"pos\":\"${pos}\",\"string\":${string},\"technique\":${technique}}"
+}
+
+fn beat_technique_json(bar: u64, pos: str, technique: str) -> str {
+    "{\"tool\":\"set_technique\",\"bar\":${bar},\"pos\":\"${pos}\",\"technique\":${technique}}"
+}
+
+/// The text of beat `beat` of bar `bar` (1-based bar).
+fn text_at(song: Song, bar: u64, beat: u64) -> str { beat_text(song.tracks[0].bars[bar - 1].voices[0].beats[beat]) }
+
+test "every note technique prints its mark and clears again" {
+    let cases = [
+        (r#"{"type":"legato"}"#, "legato", "legato"), (r#"{"type":"slide_out","slide":"shift"}"#, "slide_out", "slide shift")
+        (r#"{"type":"slide_out","slide":"up"}"#, "slide_out", "slide up"), (r#"{"type":"slide_in","from":"below"}"#, "slide_in", "slide-in below")
+        (r#"{"type":"vibrato"}"#, "vibrato", "vib slight"), (r#"{"type":"vibrato","width":"wide"}"#, "vibrato", "vib wide")
+        (r#"{"type":"palm_mute"}"#, "palm_mute", "pm"), (r#"{"type":"let_ring"}"#, "let_ring", "let-ring"), (r#"{"type":"ghost"}"#, "ghost", "ghost")
+        (r#"{"type":"staccato"}"#, "staccato", "staccato"), (r#"{"type":"accent"}"#, "accent", "accent")
+        (r#"{"type":"accent","strength":"heavy"}"#, "accent", "accent heavy"), (r#"{"type":"attack","attack":"pop"}"#, "attack", "pop")
+        (r#"{"type":"trill","fret":9}"#, "trill", "trill 9 1/16"), (r#"{"type":"harmonic","kind":"artificial"}"#, "harmonic", "harm artificial 12")
+        (r#"{"type":"harmonic","kind":"tapped","fret":19}"#, "harmonic", "harm tapped 19"), (r#"{"type":"left_finger","finger":"ring"}"#, "left_finger", "lh 3")
+        (r#"{"type":"right_finger","finger":"m"}"#, "right_finger", "rh m")
+        (r#"{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":4,"quarter_tones":4},{"time":12,"quarter_tones":0}]}"#, "bend", "bend 0@0 4@4 0@12")
+    ]
+    // Bar 1 beat 2 is fret 7 on string 4; the next beat has a note on that string.
+    let song = plain_sample_song()
+    for (technique, kind, mark) in cases {
+        assert run(mut song, technique_json(1, "1/8", 4, technique)) == ""
+        assert text_at(song, 1, 1) == "length 1/8 notes 4:7{${mark}}"
+        assert run(mut song, "{\"tool\":\"clear_technique\",\"bar\":1,\"pos\":\"1/8\",\"string\":4,\"type\":\"${kind}\"}") == ""
+        assert song == plain_sample_song()
+    }
+}
+
+test "beat techniques print after the notes and clear again" {
+    let cases = [
+        (r#"{"type":"grace","notes":[{"string":5,"fret":7,"transition":"legato"},{"string":5,"fret":"x","length":"1/16"}]}"#, "grace", "grace 5:7 1/32 legato, 5:x 1/16")
+        (r#"{"type":"grace","on_beat":true,"notes":[{"string":1,"fret":3}]}"#, "grace", "grace 1:3 1/32 on-beat")
+        (r#"{"type":"tremolo_picking"}"#, "tremolo_picking", "trem 1/32"), (r#"{"type":"strum","direction":"up"}"#, "strum", "strum up")
+        (r#"{"type":"rasgueado","pattern":"ami_triplet"}"#, "rasgueado", "rasg ami_triplet"), (r#"{"type":"pick_stroke","direction":"up"}"#, "pick_stroke", "pick up")
+        (r#"{"type":"whammy","points":[{"time":0,"quarter_tones":0},{"time":6,"quarter_tones":-4},{"time":12,"quarter_tones":0}]}"#, "whammy", "whammy 0@0 -4@6 0@12")
+    ]
+    let song = plain_sample_song()
+    for (technique, kind, mark) in cases {
+        assert run(mut song, beat_technique_json(1, "0", technique)) == ""
+        assert text_at(song, 1, 0) == "length 1/8 notes 5:9 beat{${mark}}"
+        assert run(mut song, "{\"tool\":\"clear_technique\",\"bar\":1,\"pos\":\"0\",\"type\":\"${kind}\"}") == ""
+        assert song == plain_sample_song()
+    }
+}
+
+test "a hammer-on and a slide to the next note exclude each other" {
+    let song = plain_sample_song()
+    let steps = [
+        (r#"{"type":"legato"}"#, "legato"), (r#"{"type":"slide_out","slide":"legato"}"#, "slide legato"), (r#"{"type":"legato"}"#, "legato")
+        (r#"{"type":"slide_out","slide":"down"}"#, "legato; slide down")
+    ]
+    for (technique, marks) in steps {
+        assert run(mut song, technique_json(1, "1/8", 4, technique)) == ""
+        assert text_at(song, 1, 1) == "length 1/8 notes 4:7{${marks}}"
+    }
+}
+
+test "leading into the next note needs one on the string, in the directly following beat" {
+    let song = plain_sample_song()
+    for technique in [r#"{"type":"legato"}"#, r#"{"type":"slide_out","slide":"shift"}"#] {
+        assert run(mut song, technique_json(7, "1/2", 1, technique)) == "no_next_note"
+        // The next note on string 5 is a bar away.
+        assert run(mut song, technique_json(1, "0", 5, technique)) == "no_next_note"
+    }
+    assert run(mut song, technique_json(7, "1/2", 1, r#"{"type":"slide_out","slide":"down"}"#)) == ""
+    // A tied continuation of the note is passed over.
+    let tied = new_document_song()
+    for (pos, fret) in [("0", 5u8), ("1/4", 5), ("1/2", 7)] { assert run(mut tied, write_json(1, pos, "1/4", "", fret)) == "" }
+    assert run(mut tied, r#"{"tool":"set_tie","bar":1,"pos":"1/4","string":3,"tied":true}"#) == ""
+    assert run(mut tied, technique_json(1, "0", 3, r#"{"type":"legato"}"#)) == ""
+}
+
+test "a muted note refuses marks that need a pitch and muting drops them" {
+    let song = plain_sample_song()
+    for technique in [
+        r#"{"type":"harmonic","kind":"natural"}"#, r#"{"type":"trill","fret":2}"#, r#"{"type":"legato"}"#, r#"{"type":"vibrato"}"#
+        r#"{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":12,"quarter_tones":4}]}"#
+    ] { assert run(mut song, technique_json(5, "3/8", 5, technique)) == "muted_note" }
+    assert run(mut song, technique_json(5, "3/8", 5, r#"{"type":"palm_mute"}"#)) == ""
+    for technique in [r#"{"type":"vibrato"}"#, r#"{"type":"accent"}"#, r#"{"type":"legato"}"#] {
+        assert run(mut song, technique_json(5, "0", 5, technique)) == ""
+    }
+    assert run(mut song, r#"{"tool":"set_note","bar":5,"pos":"0","string":5,"fret":"x"}"#) == ""
+    assert text_at(song, 5, 0) == "length 1/8 notes 5:x{accent}"
+}
+
+test "a new fret keeps the marks and a new beat has none" {
+    let song = plain_sample_song()
+    let steps = [
+        (technique_json(1, "0", 5, r#"{"type":"ghost"}"#), "length 1/8 notes 5:9{ghost}")
+        (r#"{"tool":"set_note","bar":1,"pos":"0","string":5,"fret":3}"#, "length 1/8 notes 5:3{ghost}")
+        (r#"{"tool":"set_duration","bar":1,"pos":"0","length":"1/4"}"#, "length 1/4 notes 5:3{ghost}")
+        (r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":5,"fret":3}]}"#, "length 1/4 notes 5:3")
+    ]
+    for (json, text) in steps {
+        assert run(mut song, json) == ""
+        assert text_at(song, 1, 0) == text
+    }
+}
+
+test "a split note keeps only the sustaining marks on later pieces" {
+    let song = new_document_song()
+    assert run(mut song, write_json(1, "3/4", "1/4", "", 5)) == ""
+    for technique in ["palm_mute", "let_ring", "vibrato", "accent", "ghost"] {
+        assert run(mut song, technique_json(1, "3/4", 3, "{\"type\":\"${technique}\"}")) == ""
+    }
+    assert run(mut song, r#"{"tool":"set_duration","bar":1,"pos":"3/4","length":"1/2"}"#) == ""
+    assert text_at(song, 1, 2) == "length 1/4 notes 3:5{vib slight; pm; let-ring; ghost; accent}"
+    assert text_at(song, 2, 0) == "length 1/4 notes 3:5~{vib slight; pm; let-ring}"
+}
+
+fn range_json(string: str, technique: str) -> str {
+    "{\"tool\":\"set_technique\",\"bar\":5,\"pos\":\"1/4\",${string}\"to\":{\"bar\":6,\"pos\":\"1/4\"},\"technique\":${technique}}"
+}
+
+test "a range marks every note in it or one string" {
+    let song = plain_sample_song()
+    assert run(mut song, range_json("", r#"{"type":"palm_mute"}"#)) == ""
+    assert [text_at(song, 5, i) for i in 1..4u64] == ["length 1/8 notes 5:7", "length 1/8 notes 5:10{pm}", "length 1/8 notes 5:x{pm}"]
+    assert [text_at(song, 6, i) for i in 1..3u64] == ["length 1/2 notes 2:10{pm}", "length 1/4 notes 2:8"]
+    // Vibrato passes over the muted note.
+    let one = plain_sample_song()
+    assert run(mut one, range_json("\"string\":5,", r#"{"type":"vibrato"}"#)) == ""
+    assert [text_at(one, 5, i) for i in 2..5u64] == ["length 1/8 notes 5:10{vib slight}", "length 1/8 notes 5:x", "length 1/8 notes 4:7"]
+    assert run(mut one, r#"{"tool":"clear_technique","bar":5,"pos":"0","to":{"bar":6,"pos":"3/4"},"type":"vibrato"}"#) == ""
+    assert one == plain_sample_song()
+    assert run(mut one, range_json("", r#"{"type":"legato"}"#)) == "range_not_allowed"
+}
+
+test "a technique needs its note, or its beat" {
+    let song = plain_sample_song()
+    let mute = r#"{"type":"palm_mute"}"#
+    assert run(mut song, beat_technique_json(1, "0", mute)) == "string_required"
+    assert run(mut song, technique_json(1, "0", 1, mute)) == "no_note_at"
+    assert run(mut song, technique_json(1, "0", 7, mute)) == "invalid_string"
+    assert run(mut song, technique_json(1, "1/16", 5, mute)) == "no_beat_at"
+    let strum = r#"{"type":"strum","direction":"down"}"#
+    assert run(mut song, technique_json(1, "0", 5, strum)) == "string_not_allowed"
+    assert run(mut song, beat_technique_json(1, "0", r#"{"type":"grace","notes":[{"string":1,"fret":25}]}"#)) == "invalid_fret"
+    assert song == plain_sample_song()
+    assert run(mut song, r#"{"tool":"delete_beat","bar":1,"pos":"0"}"#) == ""
+    assert run(mut song, beat_technique_json(1, "0", strum)) == "rest_beat"
+}
+
+test "a note that lost its target still takes and drops other marks" {
+    let song = plain_sample_song()
+    for json in [
+        technique_json(1, "1/8", 4, r#"{"type":"legato"}"#), r#"{"tool":"clear_range","first_bar":2,"last_bar":8}"#
+        r#"{"tool":"delete_beat","bar":1,"pos":"1/4"}"#, r#"{"tool":"delete_beat","bar":1,"pos":"5/8"}"#
+        technique_json(1, "1/8", 4, r#"{"type":"palm_mute"}"#), r#"{"tool":"clear_technique","bar":1,"pos":"1/8","string":4,"type":"palm_mute"}"#
+    ] { assert run(mut song, json) == "" }
+    assert text_at(song, 1, 1) == "length 1/8 notes 4:7{legato}"
+    assert run(mut song, technique_json(1, "1/8", 4, r#"{"type":"legato"}"#)) == "no_next_note"
+}
+
+test "a hammer-on or slide may name its second note with to" {
+    let song = plain_sample_song()
+    for technique in [r#"{"type":"legato"}"#, r#"{"type":"slide_out","slide":"legato"}"#] {
+        for (to, code) in [("3/8", "not_next_note"), ("1/4", "")] {
+            let json = "{\"tool\":\"set_technique\",\"bar\":1,\"pos\":\"1/8\",\"string\":4,\"to\":{\"bar\":1,\"pos\":\"${to}\"},\"technique\":${technique}}"
+            assert run(mut song, json) == code
+        }
+    }
+}
+
+/// Bar 1 with one quarter on `string`.
+fn one_note(string: u8) -> Song needs { std.test.Asserts } {
+    let song = new_document_song()
+    let _ = applied_of(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":${string},\"fret\":5}]}")
+    song
+}
+
+test "a rake takes the place of strum, rasgueado and grace and they of it" {
+    let others = [r#"{"type":"strum","direction":"down"}"#, r#"{"type":"rasgueado","pattern":"ii"}"#, r#"{"type":"grace","notes":[{"string":1,"fret":3}]}"#]
+    for other in others {
+        let song = one_note(2)
+        assert run(mut song, beat_technique_json(1, "0", other)) == ""
+        assert run(mut song, beat_technique_json(1, "0", r#"{"type":"rake","direction":"down"}"#)) == ""
+        assert text_at(song, 1, 0) == "length 1/4 notes 2:5 beat{rake down 3}"
+        assert run(mut song, beat_technique_json(1, "0", other)) == ""
+        assert !text_at(song, 1, 0).contains("rake")
+    }
+}
+
+test "a rake needs a beat that plays and a string beside it" {
+    let song = one_note(6)
+    assert run(mut song, r#"{"tool":"write_beat","bar":1,"pos":"1/4","length":"1/4","notes":[]}"#) == ""
+    let down = r#"{"type":"rake","direction":"down"}"#
+    assert message_of(mut song, beat_technique_json(1, "0", down)) == "No string lies beside the note at bar 1 pos 0 to rake down from."
+    assert run(mut song, beat_technique_json(1, "1/4", down)) == "rest_beat"
+    assert refusal_of(beat_technique_json(1, "0", r#"{"type":"rake","direction":"up","strings":6}"#)) == "6 is out of range; use 1 to 5"
+}
+
+test "a rake follows its beat through edits" {
+    let song = one_note(5)
+    assert run(mut song, beat_technique_json(1, "0", r#"{"type":"rake","direction":"down"}"#)) == ""
+    assert song.tracks[0].bars[0].voices[0].beats[0].raked_strings() == [6]
+    // The note moves to the lowest string: the rake stays, with nothing to cross.
+    assert run(mut song, r#"{"tool":"set_note","bar":1,"pos":"0","string":6,"fret":3}"#) == ""
+    assert run(mut song, r#"{"tool":"delete_note","bar":1,"pos":"0","string":5}"#) == ""
+    assert song.tracks[0].bars[0].voices[0].beats[0].raked_strings().is_empty()
+    assert text_at(song, 1, 0) == "length 1/4 notes 6:3 beat{rake down 3}"
+    // A rest drops it.
+    assert run(mut song, r#"{"tool":"delete_note","bar":1,"pos":"0","string":6}"#) == ""
+    assert text_at(song, 1, 0) == "length 1/4 rest"
+}
+
+test "a range rakes every beat that has room" {
+    let song = new_document_song()
+    for (pos, string) in [("0", 2u8), ("1/4", 6), ("1/2", 3)] {
+        assert run(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"${pos}\",\"length\":\"1/4\",\"notes\":[{\"string\":${string},\"fret\":5}]}") == ""
+    }
+    assert run(mut song, r#"{"tool":"set_technique","bar":1,"pos":"0","to":{"bar":1,"pos":"1/2"},"technique":{"type":"rake","direction":"down"}}"#) == ""
+    assert [beat.marks.rake.is_some() for beat in song.tracks[0].bars[0].voices[0].beats] == [true, false, true]
+}
+
+/// A chord of a muted low E and a G, alone in bar 1.
+fn muted_chord() -> Song needs { std.test.Asserts } {
+    let song = new_document_song()
+    let _ = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":6,"fret":"x"},{"string":3,"fret":0}]}"#)
+    song
+}
+
+test "an arpeggio takes the place of the other ways of the picking hand" {
+    let song = muted_chord()
+    for other in [r#"{"type":"strum","direction":"down"}"#, r#"{"type":"tremolo_picking"}"#, r#"{"type":"rasgueado","pattern":"ii"}"#, r#"{"type":"pick_stroke","direction":"down"}"#] {
+        assert run(mut song, beat_technique_json(1, "0", other)) == ""
+        assert run(mut song, beat_technique_json(1, "0", r#"{"type":"arpeggio","direction":"up"}"#)) == ""
+        assert text_at(song, 1, 0) == "length 1/4 notes 3:0 6:x beat{arpeggio up 1/32}"
+        assert run(mut song, beat_technique_json(1, "0", other)) == ""
+        assert !text_at(song, 1, 0).contains("arpeggio")
+    }
+}
+
+test "a pick scrape takes a muted wound note and its place in the beat" {
+    let song = muted_chord()
+    let scrape = r#"{"type":"pick_scrape","direction":"down"}"#
+    assert run(mut song, technique_json(1, "0", 3, scrape)) == "scrape_string"
+    for json in [beat_technique_json(1, "0", r#"{"type":"strum","direction":"down"}"#), technique_json(1, "0", 6, r#"{"type":"palm_mute"}"#), technique_json(1, "0", 6, scrape)] {
+        assert run(mut song, json) == ""
+    }
+    assert text_at(song, 1, 0) == "length 1/4 notes 3:0 6:x{scrape down}"
+    // Picking the beat in another way takes the scrape off, and so does a fret.
+    assert run(mut song, beat_technique_json(1, "0", r#"{"type":"strum","direction":"up"}"#)) == ""
+    assert text_at(song, 1, 0) == "length 1/4 notes 3:0 6:x beat{strum up}"
+    assert run(mut song, technique_json(1, "0", 6, scrape)) == ""
+    assert run(mut song, r#"{"tool":"set_note","bar":1,"pos":"0","string":6,"fret":3}"#) == ""
+    assert text_at(song, 1, 0) == "length 1/4 notes 3:0 6:3"
+    assert run(mut song, technique_json(1, "0", 6, scrape)) == "scrape_needs_dead_note"
+}
+
+test "a pick stroke takes the place of what moves the pick otherwise" {
+    let song = plain_sample_song()
+    let steps = [
+        (r#"{"type":"strum","direction":"down"}"#, "strum down"), (r#"{"type":"pick_stroke","direction":"down"}"#, "strum down; pick down")
+        (r#"{"type":"pick_stroke","direction":"up"}"#, "pick up"), (r#"{"type":"rasgueado","pattern":"ii"}"#, "rasg ii")
+        (r#"{"type":"pick_stroke","direction":"up"}"#, "pick up")
+    ]
+    for (technique, marks) in steps {
+        assert run(mut song, beat_technique_json(1, "0", technique)) == ""
+        assert text_at(song, 1, 0) == "length 1/8 notes 5:9 beat{${marks}}"
+    }
+}

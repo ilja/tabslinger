@@ -2,12 +2,12 @@
 namespace core
 
 /// Loudness, from ppp to fff.
-@derive(Copy, Eq, Hash, std.Json)
+@derive(Copy, Eq, Hash, std.Json, Argument)
 @std.Json(rename_all: "lowercase")
 pub enum Dynamic { Ppp, Pp, P, Mp, Mf, F, Ff, Fff }
 
 /// A wedge over beats; neighbouring beats with the same value draw as one.
-@derive(Copy, Eq, Hash, std.Json)
+@derive(Copy, Eq, Hash, std.Json, Argument)
 @std.Json(rename_all: "lowercase")
 pub enum Hairpin { Crescendo, Diminuendo }
 
@@ -48,7 +48,7 @@ impl std.Json for MarkText {
     fn to_json(m: Self, mut out: [u8], mut at: u64) { std.Json.to_json(m.text, mut out, mut at) }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
-        let text = read_json_text(bytes, mut at, "a text")?
+        let text = read_json_text(bytes, mut at, "a string")?
         MarkText.new(text) ?? fail bad_value(start, "a text has 1 to 64 characters")
     }
     fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }

@@ -1,0 +1,113 @@
+/// One struct per MCP editing tool.
+namespace core
+
+/// One MCP tool call; also a batch step.
+@derive(Eq, Argument)
+@Argument(tag: "tool")
+pub enum Command {
+    WriteBeat(WriteBeat)
+    SetNote(SetNote)
+    DeleteNote(DeleteNote)
+    SetDuration(SetDuration)
+    DeleteBeat(DeleteBeat)
+    SetTie(SetTie)
+    InsertBars(InsertBars)
+    DeleteBars(DeleteBars)
+    ClearRange(ClearRange)
+    SetSongInfo(SetSongInfo)
+    SetTempo(SetTempo)
+    SetKey(SetKey)
+    SetTimeSignature(SetTimeSignature)
+    SetSection(SetSection)
+    SetTrack(SetTrack)
+    MakeTuplet(MakeTuplet)
+    RemoveTuplet(RemoveTuplet)
+    InsertTime(InsertTime)
+    DeleteTime(DeleteTime)
+    SetTechnique(SetTechnique)
+    ClearTechnique(ClearTechnique)
+    SetMark(SetMark)
+    ClearMark(ClearMark)
+    SetRepeat(SetRepeat)
+    SetEnding(SetEnding)
+    SetSwing(SetSwing)
+    SetSign(SetSign)
+    ClearSign(ClearSign)
+    AddTrack(AddTrack)
+    DeleteTrack(DeleteTrack)
+    DuplicateTrack(DuplicateTrack)
+    MoveTrack(MoveTrack)
+    SetVoicesEnabled(SetVoicesEnabled)
+}
+
+/// The MCP tool name: "write_beat", "set_note", ... "clear_range".
+pub fn Command.tool(c: Command) -> str { Argument.tag(c) }
+
+
+impl std.Json for Command {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { argument_to_json(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a command") }
+}
+
+/// Write a beat at `at`; empty `notes` is a rest.
+@derive(Eq, Argument)
+pub struct WriteBeat {
+    @Argument(flatten: true) at: BeatPosition
+    @Argument(flatten: true) value: NoteValue
+    /// Notes of the beat; empty or missing writes a rest.
+    notes: Vec<NoteInput> = []
+}
+
+/// Put `fret` on the string of an existing beat (a rest becomes a note).
+@derive(Copy, Eq, Argument)
+pub struct SetNote {
+    @Argument(flatten: true) at: NotePosition
+    /// 0 to 24, or "x" for a muted string.
+    fret: Fret
+}
+
+/// Remove the note; the last note leaves a rest of the same length.
+@derive(Copy, Eq, Argument)
+pub struct DeleteNote {
+    @Argument(flatten: true) at: NotePosition
+}
+
+/// Give the beat at `at` a new length, keeping its notes.
+@derive(Copy, Eq, Argument)
+pub struct SetDuration {
+    @Argument(flatten: true) at: BeatPosition
+    @Argument(flatten: true) value: NoteValue
+}
+
+/// Turn the beat at `at` into a rest of the same length. Later beats never move.
+@derive(Copy, Eq, Argument)
+pub struct DeleteBeat {
+    @Argument(flatten: true) at: BeatPosition
+}
+
+/// Tie the note at `at` from the previous note on its string, or untie it.
+@derive(Copy, Eq, Argument)
+pub struct SetTie {
+    @Argument(flatten: true) at: NotePosition
+    /// True ties the note from the previous note on its string.
+    tied: bool
+}
+
+/// Insert `count` empty bars before bar `bar` on every track; `bar` = bar count + 1 appends.
+@derive(Copy, Eq, Argument)
+pub struct InsertBars { bar: u32, count: u32 }
+
+/// Delete bars `bar .. bar + count` on every track.
+@derive(Copy, Eq, Argument)
+pub struct DeleteBars { bar: u32, count: u32 }
+
+/// Empty voice `voice` of track `track` in bars `first_bar ..= last_bar`.
+@derive(Copy, Eq, Argument)
+pub struct ClearRange {
+    track: u32 = 1
+    voice: u32 = 1
+    first_bar: u32
+    last_bar: u32
+}

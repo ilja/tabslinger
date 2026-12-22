@@ -1,0 +1,130 @@
+/// Revision, authors, history entries and which bars a step touched.
+namespace core
+
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Author { User, Agent }
+
+impl std.Show for Author {
+    fn show(a: Self, mut s: str) { s.push(match a { .User => "user", .Agent => "agent" }) }
+}
+
+/// What made a history entry.
+@derive(Copy, Eq, Hash)
+pub enum StepKind {
+    /// A command, a batch or a folded key run.
+    Edit
+    /// An agent undo of the edit with revision `of`, applied as a new entry.
+    Undo { of: u64 }
+    /// An agent redo of the edit with revision `of`, applied as a new entry.
+    Redo { of: u64 }
+}
+
+/// Zero-based bar of a track.
+@derive(Copy, Eq, Ord, Hash)
+pub struct BarRef { track: u64, bar: u64 }
+
+/// What a step changed. Song-level fields, track list, tuning, bar count or any meter
+/// change count as every bar of every track (mcp-design "Undo and redo").
+@derive(Eq)
+pub enum Touched { Bars(Vec<BarRef>), AllBars }
+
+/// Both sets of bars; `AllBars` absorbs. `Bars` come out sorted and deduplicated.
+pub fn Touched.union(a: Touched, b: Touched) -> Touched {
+    let .Bars(left) = a else { return .AllBars }
+    let .Bars(right) = b else { return .AllBars }
+    let bars = left.clone()
+    bars.append_copy(right)
+    bars.sort()
+    bars.dedup()
+    .Bars(bars)
+}
+
+pub fn Touched.overlaps(a: Touched, b: Touched) -> bool {
+    match a {
+        .AllBars => if b is .Bars(refs) { !refs.is_empty() } else { true }
+        .Bars(left) => {
+            let .Bars(right) = b else { return !left.is_empty() }
+            for bar in left { if right.contains(bar) { return true } }
+            false
+        }
+    }
+}
+
+/// A history entry as `get_history` lists it.
+@derive(Eq)
+pub struct StepInfo {
+    revision: u64
+    author: Author
+    label: str
+    touched: Touched
+    /// False when the user's linear undo took it back and it waits for redo.
+    applied: bool
+    kind: StepKind
+    /// True for an agent `Edit` that an applied agent undo currently reverts.
+    undone: bool
+}
+
+/// One track's touched bars, 1-based, as replies print them: `{"track":1,"bars":[2,3]}`.
+@derive(Eq, std.Json)
+pub struct TrackBars { track: u32, bars: Vec<u32> }
+
+/// `Bars` grouped by track, tracks and bars ascending. `AllBars` lists every bar of every
+/// track of `song` (the song after the change).
+pub fn touched_bars(touched: Touched, song: Song) -> Vec<TrackBars> {
+    let .Bars(refs) = touched else {
+        return [TrackBars { track: number_of(i), bars: [number_of(bar) for bar in 0..song.tracks[i].bars.len()] } for i in 0..song.tracks.len()]
+    }
+    let sorted = refs.clone()
+    sorted.sort()
+    sorted.dedup()
+    let grouped: Vec<TrackBars> = []
+    for at in sorted {
+        let track = number_of(at.track)
+        let last = grouped.len()
+        if last == 0 || grouped[last - 1].track != track { grouped.push(TrackBars { track, bars: [number_of(at.bar)] }) } else {
+            grouped[last - 1].bars.push(number_of(at.bar))
+        }
+    }
+    grouped
+}
+
+/// True when `a` and `b` have the same settings; their bars are not compared.
+fn Track.same_settings(a: Track, b: Track) -> bool {
+    // Every field but `bars` is named, so a new one fails to compile here.
+    let Track { name, instrument, tuning, capo, mix, bars: _ } = a
+    name == b.name && instrument == b.instrument && tuning == b.tuning && capo == b.capo && mix == b.mix
+}
+
+/// True when `a` and `b` have the same texts and flags; their bars and tracks are not compared.
+fn Song.same_head(a: Song, b: Song) -> bool {
+    let Song { title, subtitle, artist, voices_enabled, bars: _, tracks: _ } = a
+    title == b.title && subtitle == b.subtitle && artist == b.artist && voices_enabled == b.voices_enabled
+}
+
+/// `Bars` when equal title, subtitle, artist, master bars, track count, names, instruments,
+/// tunings, capos and bar counts; then the bars that differ.
+pub fn diff_touched(before: Song, after: Song) -> Touched {
+    if !before.same_head(after) || before.bars != after.bars || before.tracks.len() != after.tracks.len() { return .AllBars }
+    for i in 0..after.tracks.len() {
+        if !before.tracks[i].same_settings(after.tracks[i]) || before.tracks[i].bars.len() != after.tracks[i].bars.len() { return .AllBars }
+    }
+    let bars: Vec<BarRef> = []
+    for track in 0..after.tracks.len() {
+        for bar in 0..after.tracks[track].bars.len() {
+            if before.tracks[track].bars[bar] != after.tracks[track].bars[bar] { bars.push(BarRef { track, bar }) }
+        }
+    }
+    .Bars(bars)
+}
+
+/// One undoable step.
+struct Step {
+    revision: u64
+    author: Author
+    label: str
+    touched: Touched
+    /// The way back while the step is applied, the way forward again while it is undone.
+    patch: Patch
+    kind: StepKind
+}

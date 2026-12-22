@@ -1,0 +1,156 @@
+/// set_mark, clear_mark, set_repeat and set_ending.
+namespace core
+
+/// What a command does to the marks of a beat.
+enum MarkChange { Put(Mark), Take(MarkKind) }
+
+fn MarkChange.kind(c: MarkChange) -> MarkKind { match c { .Put(mark) => mark.kind(), .Take(kind) => kind } }
+
+fn execute_set_mark(mut song: Song, mut patch: Patch, command: SetMark) -> Applied fails { CommandError } {
+    if command.to is .Some(to) {
+        if command.mark is .Sound(sound) { return set_sound_over(mut song, mut patch, command.at, to, .Some(sound))? }
+    }
+    change_marks(mut song, mut patch, command.at, command.to, .Put(command.mark.clone()))?
+}
+
+fn execute_clear_mark(mut song: Song, mut patch: Patch, command: ClearMark) -> Applied fails { CommandError } {
+    if command.to is .Some(to) {
+        if command.kind == .Sound { return set_sound_over(mut song, mut patch, command.at, to, .None)? }
+    }
+    change_marks(mut song, mut patch, command.at, command.to, .Take(command.kind))?
+}
+
+/// A sound mark with `to` covers that range only; without it, it holds from its beat on.
+fn set_sound_over(mut song: Song, mut patch: Patch, at: BeatPosition, to: RangeEnd, sound: Option<TrackSound>) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, at)?
+    let beats = range_beats(song, target, .Some(to))?
+    set_sound_range(mut song, mut patch, target, beats[beats.len() - 1], sound)
+    Applied {}
+}
+
+/// `is_later` is true for the beats after the first of a range.
+fn put_mark(mut marks: BeatMarks, mark: Mark, is_later: bool) {
+    match mark {
+        .Dynamic(level) => { marks.dynamic = .Some(level) }
+        .Hairpin(direction) => { marks.hairpin = .Some(direction) }
+        .Fermata => { marks.fermata = true }
+        .ChordName(name) => { marks.chord_name = .Some(name.clone()) }
+        .Text(text) => { marks.text = .Some(text.clone()) }
+        .Barre { fret, half } => { marks.barre = .Some(Barre { fret, half }) }
+        .Octave(shift) => { marks.octave = .Some(shift) }
+        // One swell from the first beat on: the later beats join it.
+        .Swell(shape) => {
+            marks.swell = .Some(shape)
+            marks.swell_joined = is_later
+        }
+        .Wah(pedal) => { marks.wah = .Some(pedal) }
+        .Sound(sound) => { marks.sound = .Some(sound) }
+    }
+}
+
+fn take_mark(mut marks: BeatMarks, kind: MarkKind) {
+    match kind {
+        .Dynamic => { marks.dynamic = .None }
+        .Hairpin => { marks.hairpin = .None }
+        .Fermata => { marks.fermata = false }
+        .ChordName => { marks.chord_name = .None }
+        .Text => { marks.text = .None }
+        .Barre => { marks.barre = .None }
+        .Octave => { marks.octave = .None }
+        .Swell => {
+            marks.swell = .None
+            marks.swell_joined = false
+        }
+        .Wah => { marks.wah = .None }
+        .Sound => { marks.sound = .None }
+    }
+}
+
+/// Make `change` on the beat at `at`, or on every beat up to `to` for a mark that runs over beats.
+fn change_marks(mut song: Song, mut patch: Patch, at: BeatPosition, to: Option<RangeEnd>, change: MarkChange) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, at)?
+    let kind = change.kind()
+    if to.is_some() && !(kind is .Hairpin | .Barre | .Octave | .Swell) { fail .RangeNotAllowed }
+    let beats = range_beats(song, target, to)?
+    for i in 0..beats.len() {
+        let place = beats[i]
+        patch.save_bar(song, target.track, place.bar)
+        match change {
+            .Put(mark) => put_mark(mut song.tracks[target.track].bars[place.bar].voices[target.voice].beats[place.beat].marks, mark, i > 0)
+            .Take(taken) => take_mark(mut song.tracks[target.track].bars[place.bar].voices[target.voice].beats[place.beat].marks, taken)
+        }
+        if kind is .Sound | .Wah { settle_held(mut song.tracks[target.track].bars[place.bar], target.voice, place.beat, kind) }
+        if kind is .Barre | .Octave | .Swell { settle_staff_sign(mut song.tracks[target.track].bars[place.bar], target.voice, place.beat, kind) }
+    }
+    Applied {}
+}
+
+/// The other voices give up a sound or wah mark at the same instant that no longer says what
+/// the beat says, so that two never disagree. A cleared mark takes them all.
+fn settle_held(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
+    if bar.voices.len() < 2 { return }
+    let pos = bar.voices[voice].start_of(beat)
+    let sound = bar.voices[voice].beats[beat].marks.sound
+    let wah = bar.voices[voice].beats[beat].marks.wah
+    for other in 0..bar.voices.len() {
+        if other == voice { continue }
+        let .Some(there) = bar.voices[other].beat_at(pos) else { continue }
+        if kind == .Sound && bar.voices[other].beats[there].marks.sound != sound { bar.voices[other].beats[there].marks.sound = .None }
+        if kind == .Wah && bar.voices[other].beats[there].marks.wah != wah { bar.voices[other].beats[there].marks.wah = .None }
+    }
+}
+
+/// Where beat `beat` starts.
+fn Voice.start_of(v: Voice, beat: u64) -> Fraction { if beat == 0 { ZERO } else { v.end_of(beat - 1) } }
+
+/// The other voices give up a barre, octave sign or swell over the same time that no longer
+/// says what the beat says, as one guitar has one. A cleared one takes them all.
+fn settle_staff_sign(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
+    if bar.voices.len() < 2 { return }
+    let start = bar.voices[voice].start_of(beat)
+    let end = bar.voices[voice].end_of(beat)
+    let kept = bar.voices[voice].beats[beat].marks.staff_signs()
+    for other in 0..bar.voices.len() {
+        if other == voice { continue }
+        let from = ZERO
+        for i in 0..bar.voices[other].beats.len() {
+            if from >= end { break }
+            let next = from.add(bar.voices[other].beats[i].duration.length())
+            if start < next {
+                if kind == .Barre && bar.voices[other].beats[i].marks.barre != kept.barre { bar.voices[other].beats[i].marks.barre = .None }
+                if kind == .Swell && bar.voices[other].beats[i].marks.swell != kept.swell { bar.voices[other].beats[i].marks.swell = .None }
+                if kind == .Octave && bar.voices[other].beats[i].marks.octave != kept.octave { bar.voices[other].beats[i].marks.octave = .None }
+            }
+            from = next
+        }
+    }
+}
+
+const TWICE: PlayCount = PlayCount { value: 2 }
+
+fn execute_set_repeat(mut song: Song, mut patch: Patch, command: SetRepeat) -> Applied fails { CommandError } {
+    let bar = bar_index(song, command.bar)?
+    patch.save_master(song, bar)
+    if command.start is .Some(start) { song.bars[bar].repeat_start = start }
+    if command.end is .Some(end) {
+        if end != .Some(true) {
+            song.bars[bar].repeat_end = .None
+            return Applied {}
+        }
+    } else if command.count.is_none() {
+        return Applied {}
+    }
+    song.bars[bar].repeat_end = .Some(command.count ?? song.bars[bar].repeat_end ?? TWICE)
+    Applied {}
+}
+
+fn execute_set_ending(mut song: Song, mut patch: Patch, command: SetEnding) -> Applied fails { CommandError } {
+    let last = command.last_bar ?? command.bar
+    let bars = song.bars.len()
+    if command.bar < 1 || command.bar > last || last.to_u64() > bars { fail .InvalidBarRange { first: command.bar, last, bars } }
+    for bar in command.bar.to_u64() - 1..last.to_u64() {
+        patch.save_master(song, bar)
+        song.bars[bar].ending = command.numbers
+    }
+    Applied {}
+}

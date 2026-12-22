@@ -1,0 +1,237 @@
+/// make_tuplet, remove_tuplet, insert_time and delete_time.
+namespace core
+
+/// A beat of the target's bar that an edit wrote over.
+fn BeatTarget.replaced(t: BeatTarget, pos: Fraction, beat: Beat) -> Replaced { .Beat { at: position_of(t.at, t.bar, pos), beat: beat.clone() } }
+
+/// The index of the last start at or before `pos`.
+fn last_start(starts: [Fraction], pos: Fraction) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..starts.len { if starts[i] <= pos { found = .Some(i) } }
+    found
+}
+
+fn execute_make_tuplet(mut song: Song, mut patch: Patch, command: MakeTuplet) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, command.at)?
+    validate_pos(song, target.bar, command.at.bar, command.at.pos)?
+    validate_pos(song, target.bar, command.at.bar, command.to_pos)?
+    if command.to_pos < command.at.pos { fail .InvalidRange }
+    let voice = target.voice_of(song)
+    let starts = voice.starts()
+    let first = target.beat
+    let last = last_start(starts, command.to_pos) ?? first
+    // The new tuplet goes inside the groups that hold the whole range.
+    let level: u64 = 0
+    for group in tuplet_groups(voice) {
+        if takes_part(first, last, group) { fail .SplitsTuplet { bar: command.at.bar, pos: starts[group.first_beat] } }
+        if group.first_beat <= first && group.last_beat >= last { level += 1 }
+    }
+    let beats: Vec<Beat> = Vec.with_capacity<Beat>(last - first + 1)
+    for i in first..=last {
+        let beat = voice.beats[i].clone()
+        // A gap that no note value writes can be in no tuplet.
+        let tuplets = if beat.duration.base.is_note_value() { beat.duration.tuplets.inserted(level, command.tuplet) } else { Option<Tuplets>.None }
+        beat.duration.tuplets = tuplets ?? fail .InvalidTuplet { n: command.tuplet.n, m: command.tuplet.m }
+        beats.push(move beat)
+    }
+    let outer = voice.beats[first].duration.tuplets.outer(level)
+    relay(mut song, mut patch, target, last, move beats, outer)?
+}
+
+/// True when beats `first ..= last` hold some beats of `group`, and neither holds the whole of
+/// the other.
+fn takes_part(first: u64, last: u64, group: TupletGroup) -> bool {
+    let shares = group.first_beat <= last && group.last_beat >= first
+    let holds_group = first <= group.first_beat && group.last_beat <= last
+    let inside_group = group.first_beat <= first && last <= group.last_beat
+    shares && !holds_group && !inside_group
+}
+
+fn execute_remove_tuplet(mut song: Song, mut patch: Patch, command: RemoveTuplet) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, command.at)?
+    validate_pos(song, target.bar, command.at.bar, command.at.pos)?
+    let voice = target.voice_of(song)
+    let tuplets = voice.beats[target.beat].duration.tuplets
+    if tuplets.is_empty() { fail .NoTuplet { bar: command.at.bar, pos: command.at.pos } }
+    let level = tuplets.depth() - 1
+    // Every tuplet beat is in a group of its level.
+    let (first, last) = (target.beat, target.beat)
+    for group in tuplet_groups(voice) {
+        if group.level == level && group.first_beat <= target.beat && target.beat <= group.last_beat {
+            first = group.first_beat
+            last = group.last_beat
+        }
+    }
+    let beats: Vec<Beat> = Vec.with_capacity<Beat>(last - first + 1)
+    for i in first..=last {
+        let beat = voice.beats[i].clone()
+        beat.duration.tuplets = beat.duration.tuplets.removed(level)
+        beats.push(move beat)
+    }
+    relay(mut song, mut patch, BeatTarget { beat: first, ..target }, last, move beats, tuplets.outer(level))?
+}
+
+/// Put `beats` where beats `target.beat ..= last` were, one after the other. Time they free
+/// becomes rests in the tuplets `outer`; time they add is taken from later beats, across the
+/// barline when needed. A bar that is already too long keeps all of them.
+fn relay(mut song: Song, mut patch: Patch, target: BeatTarget, last: u64, move beats: Vec<Beat>, outer: Tuplets) -> Applied fails { CommandError } {
+    let reach = TimeReach {}
+    reach.add_beats(target.voice_of(song).beats)
+    reach.add_beats(beats)
+    reach.check(target.at)?
+    let starts = target.voice_of(song).starts()
+    let start = starts[target.beat]
+    let old_end = starts[last].add(target.voice_of(song).beats[last].duration.length())
+    let beside = Option.Some(beats[0].duration)
+    let too_long = target.voice_of(song).length() > song.bars[target.bar].meter.length()
+
+    let here: Vec<Beat> = []
+    let later: Vec<PlacedBeat> = []
+    let (bar, pos) = (target.bar, start)
+    let new_end = start
+    for beat in beats {
+        let pieces: Vec<PieceLocation> = if too_long { [PieceLocation { bar, start: pos, duration: beat.duration }] } else {
+            plan_pieces(song, bar, pos, beat.duration, target.at)?
+        }
+        for placed in move split_beat(beat, pieces) {
+            bar = placed.bar
+            pos = placed.start.add(placed.beat.duration.length())
+            if placed.bar == target.bar {
+                new_end = new_end.add(placed.beat.duration.length())
+                here.push(placed.beat)
+            } else {
+                later.push(move placed)
+            }
+        }
+    }
+
+    let voice = target.voice_of(song)
+    let consumed = last
+    while consumed + 1 < voice.beats.len() && starts[consumed + 1] < new_end { consumed += 1 }
+    let applied = Applied {}
+    for index in last + 1..=consumed { applied.replaced.push(target.replaced(starts[index], voice.beats[index])) }
+    let consumed_end = starts[consumed].add(voice.beats[consumed].duration.length())
+    let inside = if new_end < old_end { Duration { tuplets: outer, ..voice.beats[target.beat].duration } } else { voice.beats[consumed].duration }
+    let left = rests(new_end, consumed_end.max(old_end).sub(new_end), .Some(inside), beside)
+    let bars = song.tracks[target.track].bars.view_of()
+    let before = if here.len() > 0 {
+        Option.Some(here[here.len() - 1].marks.staff_signs())
+    } else if target.beat > 0 {
+        Option.Some(voice.beats[target.beat - 1].marks.staff_signs())
+    } else {
+        signs_before(bars, target.bar, target.voice)
+    }
+    if new_end > old_end {
+        // What is left of the last beat taken stays under its signs.
+        keep_signs_on_rests(mut left, voice.beats[consumed].marks)
+    } else if last_start(starts, new_end) is .Some(over) {
+        join_staff_signs(mut left, 0, before, .Some(voice.beats[over].marks.staff_signs()))
+    }
+    let after = if consumed + 1 < voice.beats.len() { Option.Some(voice.beats[consumed + 1].marks.staff_signs()) } else {
+        signs_after(bars, target.bar, target.voice)
+    }
+    join_staff_signs(mut left, 0, before, after)
+    here.append_move(move left)
+    patch.save_bar(song, target.track, target.bar)
+    target.replace_beats(mut song, target.beat, consumed + 1, move here)
+
+    let placement = Placement { track: target.track, voice: target.voice, at: target.at }
+    placement.place_pieces(mut song, mut patch, move later)?
+    applied.replaced.append_move(std.mem.replace(mut placement.applied.replaced, []))
+    applied
+}
+
+/// Puts `new` in place of beats `first .. past` of the target's voice.
+fn BeatTarget.replace_beats(t: BeatTarget, mut song: Song, first: u64, past: u64, move new: Vec<Beat>) {
+    let beats = std.mem.replace(mut song.tracks[t.track].bars[t.bar].voices[t.voice].beats, [])
+    let later = take_from<Beat>(mut beats, past)
+    beats.truncate(first)
+    beats.append_move(move new)
+    put_back<Beat>(mut beats, move later)
+    song.tracks[t.track].bars[t.bar].voices[t.voice].beats = move beats
+}
+
+/// A positive length on the time grid that fits the bar.
+fn validate_time(length: Fraction, meter: Fraction) fails { CommandError } {
+    if !length.is_on_time_grid() || length <= ZERO || length > meter { fail .InvalidTime { length } }
+}
+
+/// `length` can be added to and taken from the positions of the target's voice.
+fn BeatTarget.check_time(t: BeatTarget, song: Song, length: Fraction) fails { CommandError } {
+    let reach = TimeReach {}
+    reach.add_beats(t.voice_of(song).beats)
+    for time in [length, song.bars[t.bar].meter.length()] { reach.add(time) }
+    reach.check(t.at)?
+}
+
+fn execute_insert_time(mut song: Song, mut patch: Patch, command: InsertTime) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, command.at)?
+    validate_pos(song, target.bar, command.at.bar, command.at.pos)?
+    let meter = song.bars[target.bar].meter.length()
+    validate_time(command.length, meter)?
+    target.check_time(song, command.length)?
+    let voice = target.voice_of(song)
+    let start = command.at.pos
+    let room = command.length.min(meter.sub(start))
+    let bars = song.tracks[target.track].bars.view_of()
+    let new = rests(start, room, .None, .None)
+    // Time put inside a marked passage belongs to it.
+    let before = if target.beat > 0 { Option.Some(voice.beats[target.beat - 1].marks.staff_signs()) } else { signs_before(bars, target.bar, target.voice) }
+    join_staff_signs(mut new, 0, before, .Some(voice.beats[target.beat].marks.staff_signs()))
+    let last_signs = if new.is_empty() { before } else { Option.Some(new[new.len() - 1].marks.staff_signs()) }
+
+    // The beats that still fit move right; the first that does not goes, with all after it.
+    let applied = Applied {}
+    let end = start.add(room)
+    let pos = start
+    let dropped: Option<BeatMarks> = .None
+    for i in target.beat..voice.beats.len() {
+        let length = voice.beats[i].duration.length()
+        if dropped.is_some() || end.add(length) > meter {
+            if dropped.is_none() { dropped = .Some(voice.beats[i].marks.staff_signs()) }
+            applied.replaced.push(target.replaced(pos, voice.beats[i]))
+        } else {
+            new.push(voice.beats[i].clone())
+            last_signs = .Some(voice.beats[i].marks.staff_signs())
+            end = end.add(length)
+        }
+        pos = pos.add(length)
+    }
+    // A full bar stays full after dropping what no longer fits.
+    let filled = pos.add(command.length).min(meter)
+    let tail = rests(end, filled.sub(end), .None, .None)
+    join_staff_signs(mut tail, 0, last_signs, dropped)
+    join_staff_signs(mut tail, 0, last_signs, signs_after(bars, target.bar, target.voice))
+    new.append_move(move tail)
+    let count = voice.beats.len()
+    patch.save_bar(song, target.track, target.bar)
+    target.replace_beats(mut song, target.beat, count, move new)
+    applied
+}
+
+fn execute_delete_time(mut song: Song, mut patch: Patch, command: DeleteTime) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, command.at)?
+    validate_time(command.length, song.bars[target.bar].meter.length())?
+    target.check_time(song, command.length)?
+    let voice = target.voice_of(song)
+    let cut_end = command.at.pos.add(command.length)
+    let applied = Applied {}
+    // Beats from the target's on that start before the end of the cut.
+    let pos = command.at.pos
+    let past = target.beat
+    while past < voice.beats.len() && pos < cut_end {
+        if !voice.beats[past].is_rest() || voice.beats[past].marks != (BeatMarks {}) { applied.replaced.push(target.replaced(pos, voice.beats[past])) }
+        pos = pos.add(voice.beats[past].duration.length())
+        past += 1
+    }
+    // What the cut leaves of its last beat stays as a rest.
+    let remainder: Vec<Beat> = []
+    if pos > cut_end {
+        remainder = rests(command.at.pos, pos.sub(cut_end), .Some(voice.beats[past - 1].duration), .None)
+        keep_signs_on_rests(mut remainder, voice.beats[past - 1].marks)
+    }
+    patch.save_bar(song, target.track, target.bar)
+    target.replace_beats(mut song, target.beat, past, move remainder)
+    song.tracks[target.track].bars[target.bar].trim_voices()
+    applied
+}

@@ -65,9 +65,9 @@ pub fn notate_voice(voice: Voice, tuning: Tuning, key: Key) -> Vec<Vec<NotatedNo
 }
 
 @derive(Copy)
-struct PlacedBeat { start: Fraction, voice: u64, beat: u64 }
+struct VoicedBeat { start: Fraction, voice: u64, beat: u64 }
 
-fn placed_before(a: PlacedBeat, b: PlacedBeat) -> Ordering {
+fn placed_before(a: VoicedBeat, b: VoicedBeat) -> Ordering {
     let by_start = std.Ord.cmp(a.start, b.start)
     if by_start != .Equal { return by_start }
     let by_voice = std.Ord.cmp(a.voice, b.voice)
@@ -80,14 +80,14 @@ fn placed_before(a: PlacedBeat, b: PlacedBeat) -> Ordering {
 ///
 /// Traps as `notate_voice`.
 pub fn notate_voices(bar: Bar, tuning: Tuning, key: Key) -> Vec<Vec<BeatNotation>> {
-    let beats: Vec<PlacedBeat> = []
+    let beats: Vec<VoicedBeat> = []
     let notated: Vec<Vec<BeatNotation>> = Vec.with_capacity(bar.voices.len())
     for voice in 0..bar.voices.len() {
         let start = ZERO
         let count = bar.voices[voice].beats.len()
         let empty: Vec<BeatNotation> = Vec.with_capacity(count)
         for beat in 0..count {
-            beats.push(PlacedBeat { start, voice, beat })
+            beats.push(VoicedBeat { start, voice, beat })
             start = start.add(bar.voices[voice].beats[beat].duration.length())
             empty.push(BeatNotation {})
         }

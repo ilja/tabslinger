@@ -1,0 +1,33 @@
+/// Which sound a track has where: its own, until a mark on a beat changes it for the rest of
+/// the song. All voices follow it, as one guitar goes through one amp.
+namespace core
+
+/// The last sound mark of `bar`, at or before `upto` when that is given. Of marks at one instant
+/// the lowest voice counts.
+fn Bar.last_sound(b: Bar, upto: Option<Fraction>) -> Option<TrackSound> {
+    let found: Option<TrackSound> = .None
+    let at = ZERO
+    for voice in b.voices {
+        let pos = ZERO
+        for i in 0..voice.beats.len() {
+            if upto is .Some(limit) { if pos > limit { break } }
+            if voice.beats[i].marks.sound.is_some() && (found.is_none() || pos > at) {
+                found = voice.beats[i].marks.sound
+                at = pos
+            }
+            pos = pos.add(voice.beats[i].duration.length())
+        }
+    }
+    found
+}
+
+/// What sounds at `pos` in bar `bar`, from 0.
+pub fn Track.sound_at(t: Track, bar: u64, pos: Fraction) -> TrackSound {
+    if bar < t.bars.len() { if t.bars[bar].last_sound(.Some(pos)) is .Some(sound) { return sound } }
+    let left = std.num.min(bar, t.bars.len())
+    while left > 0 {
+        left -= 1
+        if t.bars[left].last_sound(.None) is .Some(sound) { return sound }
+    }
+    t.mix.sound
+}

@@ -1,0 +1,63 @@
+/// A sound over a range of beats. A mark holds until the next one, so bounding it takes a
+/// second mark that gives the music after the range the sound it had.
+namespace core
+
+/// A beat of a track, with where it starts.
+@derive(Copy)
+struct SoundPlace { bar: u64, pos: Fraction, voice: u64, beat: u64 }
+
+/// Mark `sound` from the beat at `from` through beat `last` of its voice. None takes the marks
+/// of the range away. Either way the marks of every voice inside go, and the first beat after
+/// the range keeps the sound it had.
+fn set_sound_range(mut song: Song, mut patch: Patch, from: BeatTarget, last: BeatPlace, sound: Option<TrackSound>) {
+    let track = from.track
+    let end = song.tracks[track].bars[last.bar].voices[from.voice].end_of(last.beat)
+    let after = first_beat_from(song.tracks[track].bars, last.bar, end)
+    let held = if after is .Some(next) { song.tracks[track].sound_at(next.bar, next.pos) } else { TrackSound.Clean }
+
+    for bar in from.bar..=last.bar {
+        patch.save_bar(song, track, bar)
+        for voice in 0..song.tracks[track].bars[bar].voices.len() {
+            let pos = ZERO
+            for beat in 0..song.tracks[track].bars[bar].voices[voice].beats.len() {
+                let inside = (bar > from.bar || pos >= from.at.pos) && (bar < last.bar || pos < end)
+                if inside { song.tracks[track].bars[bar].voices[voice].beats[beat].marks.sound = .None }
+                pos = pos.add(song.tracks[track].bars[bar].voices[voice].beats[beat].duration.length())
+            }
+        }
+    }
+    song.tracks[track].bars[from.bar].voices[from.voice].beats[from.beat].marks.sound = sound
+
+    let .Some(next) = after else { return }
+    // A beat with its own mark, in any voice, still sounds as it did.
+    if song.tracks[track].sound_at(next.bar, next.pos) == held { return }
+    patch.save_bar(song, track, next.bar)
+    song.tracks[track].bars[next.bar].voices[next.voice].beats[next.beat].marks.sound = .Some(held)
+}
+
+/// Where beat `beat` ends.
+fn Voice.end_of(v: Voice, beat: u64) -> Fraction {
+    let end = ZERO
+    for i in 0..=beat { end = end.add(v.beats[i].duration.length()) }
+    end
+}
+
+/// The first beat at or past `pos` of bar `bar`, of the lowest voice that has one there.
+fn first_beat_from(bars: [Bar], bar: u64, pos: Fraction) -> Option<SoundPlace> {
+    for index in bar..bars.len {
+        let found: Option<SoundPlace> = .None
+        for voice in 0..bars[index].voices.len() {
+            let start = ZERO
+            for beat in 0..bars[index].voices[voice].beats.len() {
+                if index > bar || start >= pos {
+                    let earlier = if found is .Some(known) { start < known.pos } else { true }
+                    if earlier { found = .Some(SoundPlace { bar: index, pos: start, voice, beat }) }
+                    break
+                }
+                start = start.add(bars[index].voices[voice].beats[beat].duration.length())
+            }
+        }
+        if found.is_some() { return found }
+    }
+    .None
+}

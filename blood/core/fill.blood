@@ -1,0 +1,176 @@
+/// Bar-fill warnings and the plain durations that fill gaps, pad bars and split at barlines.
+namespace core
+
+/// A bar-fill warning, numbered as MCP numbers it. `delta` = filled - meter: "-1/8" is short.
+@derive(Copy, Eq)
+pub struct FillWarning { track: u32, bar: u32, voice: u32, delta: Fraction }
+
+/// "bar_short" or "bar_long".
+pub fn FillWarning.code(w: FillWarning) -> str { if w.delta < ZERO { "bar_short" } else { "bar_long" } }
+
+/// `FillWarning` as JSON writes it.
+@derive(std.Json)
+struct FillWarningJson { track: u32, bar: u32, voice: u32, code: str, delta: Fraction }
+
+impl std.Json for FillWarning {
+    fn to_json(w: Self, mut out: [u8], mut at: u64) {
+        std.Json.to_json(FillWarningJson { track: w.track, bar: w.bar, voice: w.voice, code: w.code(), delta: w.delta }, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let j: FillWarningJson = std.Json.from_json_at(bytes, mut at, depth)?
+        FillWarning { track: j.track, bar: j.bar, voice: j.voice, delta: j.delta }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a fill warning") }
+}
+
+/// The number of the part at zero-based `index`, as commands and warnings count.
+fn number_of(index: u64) -> u32 { index.to_u32() + 1 }
+
+/// Warnings for the given bars: voice 1 always, voices 2 to 4 only when they hold a beat.
+pub fn fill_warnings(song: Song, touched: Touched) -> Vec<FillWarning> {
+    let warnings: Vec<FillWarning> = []
+    match touched {
+        .Bars(refs) => {
+            let bars = refs.clone()
+            bars.sort()
+            bars.dedup()
+            for at in bars { add_fill_warnings(song, at, mut warnings) }
+        }
+        .AllBars => {
+            for track in 0..song.tracks.len() {
+                for bar in 0..song.tracks[track].bars.len() { add_fill_warnings(song, BarRef { track, bar }, mut warnings) }
+            }
+        }
+    }
+    warnings
+}
+
+fn add_fill_warnings(song: Song, at: BarRef, mut warnings: Vec<FillWarning>) {
+    if at.track >= song.tracks.len() || at.bar >= song.tracks[at.track].bars.len() || at.bar >= song.bars.len() { return }
+    let meter = song.bars[at.bar].meter
+    let voices = std.num.max(song.tracks[at.track].bars[at.bar].voices.len(), 1u64)
+    for voice in 0..voices {
+        if voice > 0 && song.tracks[at.track].bars[at.bar].voices[voice].beats.is_empty() { continue }
+        let delta = match song.tracks[at.track].bars[at.bar].fill(voice, meter) {
+            .Full => continue
+            .Short(missing) => missing.neg()
+            .Long(extra) => extra
+        }
+        warnings.push(FillWarning { track: number_of(at.track), bar: number_of(at.bar), voice: number_of(voice), delta })
+    }
+}
+
+/// True for a whole number of some note value.
+fn is_binary(value: Fraction) -> bool { value.den & (value.den - 1) == 0 }
+
+/// An undotted length outside any tuplet.
+fn gap(base: Fraction) -> Duration { Duration { base } }
+
+/// Plain note values that fill `span` from `start` (bar-relative), aligned to the beat grid.
+/// Used for gap rests, padding and barline splits.
+pub fn fill_durations(start: Fraction, span: Fraction) -> Vec<Duration> {
+    if span <= ZERO { return [] }
+    if !is_binary(span) { return [gap(span)] }
+    let filled: Vec<Duration> = []
+    let pos = start
+    let left = span
+    while left > ZERO {
+        let found: Option<Fraction> = .None
+        for power in 0..=7u64 {
+            let value = Fraction { num: 1, den: 1u64 << power }
+            // `pos` is a whole number of `value` when its denominator divides that of `value`.
+            if value <= left && value.den % pos.den == 0 {
+                found = .Some(value)
+                break
+            }
+        }
+        let .Some(value) = found else {
+            filled.push(gap(left))
+            break
+        }
+        filled.push(gap(value))
+        pos = pos.add(value)
+        left = left.sub(value)
+    }
+    filled
+}
+
+fn in_tuplet(duration: Option<Duration>) -> Option<Duration> {
+    if duration is .Some(d) { if !d.tuplets.is_empty() { return .Some(d) } }
+    .None
+}
+
+/// Rests or split pieces for `span` from `start`. Time that belonged to a tuplet beat
+/// (`inside`) stays in its tuplet. Else the gap is plain, except that a part it shares with a
+/// tuplet group is written in the tuplet of the neighbouring beat (`inside` or `beside`).
+fn gap_durations(start: Fraction, span: Fraction, inside: Option<Duration>, beside: Option<Duration>) -> Vec<Duration> {
+    if in_tuplet(inside) is .Some(duration) {
+        if span <= group_length(duration) { if written_in(duration.tuplets, span) is .Some(durations) { return durations } }
+    }
+    let end = start.add(span)
+    if is_binary(start) && is_binary(end) { return fill_durations(start, span) }
+    // A short gap beside a new tuplet beat completes its group.
+    if in_tuplet(beside) is .Some(duration) {
+        if span <= group_length(duration) { if written_in(duration.tuplets, span) is .Some(durations) { return durations } }
+    }
+    let neighbour = in_tuplet(inside) ?? in_tuplet(beside) ?? Duration { base: Fraction { num: 1, den: 8 }, tuplets: Tuplets.one(TRIPLET) }
+    let group = group_length(neighbour)
+    // Where the group that `start` is in ends, and where the group that `end` is in starts.
+    let head_end = if is_binary(start) { start } else { end.min(multiple_below(start, group).add(group)) }
+    let tail_start = if is_binary(end) { end } else { head_end.max(multiple_below(end, group)) }
+    let durations = tupled(neighbour.tuplets, start, head_end)
+    for duration in fill_durations(head_end, tail_start.sub(head_end)) { durations.push(duration) }
+    for duration in tupled(neighbour.tuplets, tail_start, end) { durations.push(duration) }
+    durations
+}
+
+fn tupled(tuplets: Tuplets, from: Fraction, to: Fraction) -> Vec<Duration> {
+    written_in(tuplets, to.sub(from)) ?? fill_durations(from, to.sub(from))
+}
+
+/// The shortest binary length that holds the outermost group of a beat like `duration`.
+fn group_length(duration: Duration) -> Fraction {
+    let in_the_time_of = if duration.tuplets.at(0) is .Some(tuplet) { tuplet.m.to_i64() } else { 1i64 }
+    let length = Fraction { num: in_the_time_of, den: 1 }.mul(duration.base)
+    let group = Fraction { num: 1, den: 128 }
+    while group < length { group = group.add(group) }
+    group
+}
+
+/// The last multiple of `step` at or before `value`, which is not negative.
+fn multiple_below(value: Fraction, step: Fraction) -> Fraction requires step.num > 0 {
+    let steps = value.div(step)
+    Fraction { num: steps.num / steps.den.to_i64(), den: 1 }.mul(step)
+}
+
+/// Note values in `tuplets` that last `span`, when there are such values.
+fn written_in(tuplets: Tuplets, span: Fraction) -> Option<Vec<Duration>> {
+    if tuplets.is_empty() || span <= ZERO { return .None }
+    let written = span.div(tuplets.ratio())
+    if written.den > 128 || !is_binary(written) { return .None }
+    let durations = fill_durations(ZERO, written)
+    for duration in mut durations { duration.tuplets = tuplets }
+    .Some(durations)
+}
+
+/// Where a tie into the note at `note` (string required) would start: the note on the same
+/// string, with the same numbered fret, in the beat just before it in the same voice (the last
+/// beat of the previous bar when `note.beat == 0`). Ignores `tied`. `bars` is one track.
+pub fn tie_source(bars: [Bar], note: Address) -> Option<Address> {
+    let .Some(string) = note.string else { return .None }
+    if note.bar >= bars.len || note.voice >= bars[note.bar].voices.len() { return .None }
+    if note.beat >= bars[note.bar].voices[note.voice].beats.len() { return .None }
+    let .Some(target) = bars[note.bar].voices[note.voice].beats[note.beat].note_on(string) else { return .None }
+    if target.fret == .Muted { return .None }
+    let source = Address { beat: 0, ..note }
+    if note.beat > 0 { source.beat = note.beat - 1 } else {
+        if note.bar == 0 || note.voice >= bars[note.bar - 1].voices.len() { return .None }
+        let count = bars[note.bar - 1].voices[note.voice].beats.len()
+        if count == 0 { return .None }
+        source.bar = note.bar - 1
+        source.beat = count - 1
+    }
+    let .Some(before) = bars[source.bar].voices[source.voice].beats[source.beat].note_on(string) else { return .None }
+    if before.fret == target.fret { .Some(source) } else { .None }
+}

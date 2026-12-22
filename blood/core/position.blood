@@ -1,0 +1,78 @@
+/// Command positions, note values and note inputs as MCP addresses them.
+namespace core
+
+/// Where a beat starts, as MCP counts: 1-based track, bar and voice; `pos` from the bar start.
+@derive(Copy, Eq, Hash, Argument)
+pub struct BeatPosition {
+    /// Track number, from 1. Default 1.
+    track: u32 = 1
+    /// Bar number, from 1.
+    bar: u32
+    /// Voice 1 to 4. Default 1.
+    voice: u32 = 1
+    /// Where the beat starts, from the start of the bar.
+    pos: Fraction
+}
+
+/// One string of a beat: `{"track":1,"bar":3,"voice":1,"pos":"3/8","string":2}`.
+@derive(Copy, Eq, Hash, Argument)
+pub struct NotePosition {
+    @Argument(flatten: true) beat: BeatPosition
+    /// String 1 (highest) to 6 (lowest).
+    string: u8
+}
+
+/// A written length as MCP takes it: `length` 1/1 to 1/128, dots 0 to 3, optional tuplet.
+@derive(Copy, Eq, Argument)
+pub struct NoteValue {
+    /// The written note value: 1, 1/2, 1/4 ... 1/128.
+    length: Fraction
+    /// Augmentation dots, 0 to 3. Default 0.
+    dots: u8 = 0
+    /// Optional tuplet such as "3:2"; nested tuplets outer first, "3:2/5:4".
+    @Argument(omit: true) tuplet: Tuplets = Tuplets {}
+}
+
+/// `1/denominator`, no dots, no tuplet.
+pub fn NoteValue.plain(denominator: u64) -> NoteValue requires denominator > 0 { NoteValue { length: Fraction.new(1, denominator) } }
+
+/// Refuses a length that is no note value, and more than three dots.
+pub fn NoteValue.duration(v: NoteValue) -> Duration fails { CommandError } {
+    if !v.length.is_note_value() { fail .InvalidLength { length: v.length } }
+    if v.dots > MAX_DOTS { fail .InvalidDots { dots: v.dots } }
+    Duration { base: v.length, dots: v.dots, tuplets: v.tuplet }
+}
+
+/// The way back for keys: None when the duration is a gap no note value writes.
+pub fn NoteValue.of_duration(d: Duration) -> Option<NoteValue> {
+    if d.base.is_note_value() { .Some(NoteValue { length: d.base, dots: d.dots, tuplet: d.tuplets }) } else { .None }
+}
+
+/// One note to write.
+@derive(Copy, Eq, Argument)
+pub struct NoteInput {
+    string: u8
+    /// 0 to 24, or "x" for a muted string.
+    fret: Fret
+}
+
+impl std.Json for BeatPosition {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { argument_to_json(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a position") }
+}
+
+impl std.Json for NotePosition {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { argument_to_json(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a position") }
+}
+
+impl std.Json for NoteValue {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { argument_to_json(x, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { argument_from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a note value") }
+}

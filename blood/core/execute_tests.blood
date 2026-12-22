@@ -1,0 +1,312 @@
+/// write_beat, set_note, set_duration, ties, bars, settings, signs and fills.
+namespace core
+
+/// Runs the command `json` on `song`: "" or the refusal's code.
+fn run(mut song: Song, json: str) -> str needs { std.test.Asserts } {
+    try { let _ = execute(mut song, command_of(json))?; "" } catch { e => e.code() }
+}
+
+fn message_of(mut song: Song, json: str) -> str needs { std.test.Asserts } {
+    try { let _ = execute(mut song, command_of(json))?; "" } catch { e => "${e}" }
+}
+
+fn applied_of(mut song: Song, json: str) -> Applied needs { std.test.Asserts } {
+    try { execute(mut song, command_of(json))? } catch { e => {
+        std.test.fail_msg("${json}: ${e}")
+        Applied {}
+    } }
+}
+
+/// One line per beat of voice `voice` of bar `bar`, both 1-based: "pos text".
+fn beat_lines(song: Song, bar: u64, voice: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let pos = ZERO
+    for beat in song.tracks[0].bars[bar - 1].voices[voice - 1].beats {
+        lines.push("${pos} ${beat_text(beat)}")
+        pos = pos.add(beat.duration.length())
+    }
+    lines
+}
+
+/// What a command wrote over: "bar pos text".
+fn replaced_lines(applied: Applied) -> Vec<str> {
+    [match replaced {
+        .Beat { at, beat } => "${at.bar} ${at.pos} ${beat_text(beat)}"
+        .Note { at, note } => "${at.beat.bar} ${at.beat.pos} ${note.string}:${note.fret}"
+    } for replaced in applied.replaced]
+}
+
+fn created_lines(applied: Applied) -> Vec<str> { ["${at.bar} ${at.pos}" for at in applied.created] }
+
+test "a beat after a gap gets rests before it" {
+    let song = new_document_song()
+    let applied = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"1/2","length":"1/4","notes":[{"string":1,"fret":0}]}"#)
+    assert created_lines(applied) == ["1 1/2"]
+    assert beat_lines(song, 1, 1) == ["0 length 1/2 rest", "1/2 length 1/4 notes 1:0"]
+}
+
+test "writing inside a beat replaces what it covers and keeps later beats" {
+    let song = sample_song()
+    let later = beat_lines(song, 1, 1)
+    let applied = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"1/8","length":"1/4","notes":[{"string":1,"fret":0}]}"#)
+    assert replaced_lines(applied) == ["1 1/8 length 1/8 notes 4:7{legato}", "1 1/4 length 1/8 notes 4:10"]
+    let now = beat_lines(song, 1, 1)
+    assert now.len() == 7
+    assert now[1] == "1/8 length 1/4 notes 1:0"
+    assert now.slice(2, 7) == later.slice(3, 8)
+
+    let halved = sample_song()
+    let half = applied_of(mut halved, r#"{"tool":"write_beat","bar":1,"pos":"3/16","length":"1/16","notes":[{"string":1,"fret":0}]}"#)
+    assert replaced_lines(half) == ["1 1/8 length 1/8 notes 4:7{legato}"]
+    assert beat_lines(halved, 1, 1).slice(1, 3) == ["1/8 length 1/16 rest", "3/16 length 1/16 notes 1:0"]
+    assert halved.tracks[0].bars[0].voices[0].length() == Fraction.new(1, 1)
+}
+
+test "set_duration leaves a gap rest, and ties the remainder across a barline" {
+    let song = sample_song()
+    let shorter = applied_of(mut song, r#"{"tool":"set_duration","bar":2,"pos":"0","length":"1/4"}"#)
+    assert shorter.replaced.is_empty()
+    assert created_lines(shorter) == ["2 0"]
+    assert beat_lines(song, 2, 1).slice(0, 3) == ["0 length 1/4 notes 2:8 3:9 4:9 5:7", "1/4 length 1/4 rest", "1/2 length 1/8 notes 3:7{slide legato}"]
+
+    let longer = applied_of(mut song, r#"{"tool":"set_duration","bar":6,"pos":"3/4","length":"1/2"}"#)
+    assert created_lines(longer) == ["6 3/4", "7 0"]
+    assert song.tracks[0].bars[5] == sample_song().tracks[0].bars[5]
+    assert beat_lines(song, 7, 1).slice(0, 2) == ["0 length 1/4 notes 2:8~", "1/4 length 1/8 notes 3:9{let-ring}"]
+    assert replaced_lines(longer) == ["7 0 length 1/8 notes 5:7{let-ring}", "7 1/8 length 1/8 notes 4:9{let-ring}"]
+    let source = Address { track: 0, bar: 5, voice: 0, beat: 2, string: .Some(2) }
+    assert tie_source(song.tracks[0].bars, Address { track: 0, bar: 6, voice: 0, beat: 0, string: .Some(2) }) == .Some(source)
+    for tied in ["false", "true"] {
+        assert run(mut song, "{\"tool\":\"set_tie\",\"bar\":7,\"pos\":\"0\",\"string\":2,\"tied\":${tied}}") == ""
+        assert "${song.tracks[0].bars[6].voices[0].beats[0].notes[0].tied}" == tied
+    }
+}
+
+test "a refused write leaves the song as it was" {
+    let beat = r#"{"tool":"write_beat","length":"1/4","#
+    let refused = [
+        (r#"{"tool":"write_beat","bar":8,"pos":"1/2","length":"1"}"#, "The beat crosses the end of bar 8 and there is no next bar."),
+        ("${beat}\"bar\":1,\"pos\":\"1\"}", "Position 1 is outside bar 1, which lasts 1."),
+        ("${beat}\"bar\":9,\"pos\":\"0\"}", "There is no bar 9; the song has 8 bars."),
+        ("${beat}\"bar\":1,\"pos\":\"5/4\",\"notes\":[{\"string\":7,\"fret\":0}]}", "Position 5/4 is outside bar 1, which lasts 1."),
+        ("${beat}\"bar\":1,\"pos\":\"0\",\"notes\":[{\"string\":1,\"fret\":0},{\"string\":1,\"fret\":3}]}", "String 1 appears twice in one beat."),
+        ("${beat}\"bar\":1,\"pos\":\"0\",\"notes\":[{\"string\":7,\"fret\":0}]}", "There is no string 7; strings are 1 to 6."),
+        ("${beat}\"bar\":1,\"pos\":\"0\",\"notes\":[{\"string\":1,\"fret\":25}]}", "Fret 25 is out of range; frets are 0 to 24."),
+        (r#"{"tool":"write_beat","bar":1,"pos":"5/4","length":"3/8"}"#, "Position 5/4 is outside bar 1, which lasts 1."),
+        (r#"{"tool":"write_beat","bar":1,"pos":"0","length":"3/8"}"#, "Length 3/8 is not a note value; use 1, 1/2, 1/4 ... 1/128."),
+        (r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","dots":4}"#, "4 dots; a note takes at most 3."),
+        (r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1","tuplet":"1:32"}"#, "The beat crosses the end of bar 8 and there is no next bar."),
+        (r#"{"tool":"delete_beat","bar":2,"pos":"3/8"}"#, "No beat at bar 2 pos 3/8 voice 1. Beats there: 0, 1/2, 5/8, 3/4."),
+    ]
+    let song = sample_song()
+    for (json, message) in refused {
+        assert message_of(mut song, json) == message
+        assert song == sample_song()
+    }
+}
+
+test "a position off the time grid, or too fine to calculate with, is refused" {
+    let song = sample_song()
+    for pos in ["1/9223372036854775807", "1/147869238163046400"] {
+        assert run(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"${pos}\",\"length\":\"1\",\"tuplet\":\"1:32/1:32/1:32\"}") == "invalid_pos"
+    }
+    assert run(mut song, r#"{"tool":"set_duration","bar":1,"pos":"1/9223372036854775807","length":"1/4"}"#) == "invalid_pos"
+}
+
+test "unrelated tuplets add up in one bar" {
+    let song = new_document_song()
+    let pos = ZERO
+    for n in [31u8, 29, 23, 19, 17, 13] {
+        let value = NoteValue { length: Fraction.new(1, 128), dots: 3, tuplet: Tuplets.one(Tuplet { n, m: 1 }) }
+        execute(mut song, .WriteBeat(WriteBeat { at: BeatPosition { bar: 1, pos }, value }))?
+        pos = pos.add(value.duration()?.length())
+    }
+    assert song.tracks[0].bars[0].voices[0].length() == pos
+}
+
+test "set_note fills a rest, overwrites a fret, and delete_note leaves a rest" {
+    let song = new_document_song()
+    let note = r#""bar":1,"pos":"0","string":2"#
+    assert run(mut song, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4"}"#) == ""
+    assert applied_of(mut song, "{\"tool\":\"set_note\",${note},\"fret\":3}").replaced.is_empty()
+    assert replaced_lines(applied_of(mut song, "{\"tool\":\"set_note\",${note},\"fret\":5}")) == ["1 0 2:3"]
+    assert beat_lines(song, 1, 1) == ["0 length 1/4 notes 2:5"]
+    assert run(mut song, "{\"tool\":\"delete_note\",${note}}") == ""
+    assert beat_lines(song, 1, 1) == ["0 length 1/4 rest"]
+    assert run(mut song, "{\"tool\":\"delete_note\",${note}}") == "no_note_at"
+}
+
+test "a tie needs the same fret before it" {
+    let song = sample_song()
+    let refused = message_of(mut song, r#"{"tool":"set_tie","bar":1,"pos":"1/4","string":4,"tied":true}"#)
+    assert refused == "Nothing to tie from: the beat before bar 1 pos 1/4 voice 1 has no fret 10 on string 4."
+}
+
+test "bars are inserted and deleted on every track" {
+    let sample = sample_song()
+    let song = sample_song()
+    assert run(mut song, r#"{"tool":"insert_bars","bar":3,"count":2}"#) == ""
+    assert song.bars.len() == 10 && song.tracks[0].bars.len() == 10
+    assert song.tracks[0].bars[2] == Bar.empty() && song.tracks[0].bars[3] == Bar.empty()
+    assert song.tracks[0].bars[4] == sample.tracks[0].bars[2]
+    assert run(mut song, r#"{"tool":"insert_bars","bar":11,"count":1}"#) == ""
+    assert run(mut song, r#"{"tool":"delete_bars","bar":11,"count":1}"#) == ""
+    assert run(mut song, r#"{"tool":"delete_bars","bar":3,"count":2}"#) == ""
+    assert song == sample
+    assert run(mut song, r#"{"tool":"delete_bars","bar":1,"count":8}"#) == "cannot_delete_all_bars"
+    assert message_of(mut song, r#"{"tool":"insert_bars","bar":10,"count":1}"#) == "Bars 10 to 10 do not exist; the song has 8 bars."
+}
+
+test "insert_bars refuses more bars than a song holds" {
+    let song = sample_song()
+    let refused = [
+        (r#"{"tool":"insert_bars","bar":1,"count":4294967295}"#, "Bars 1 to 4294967294 do not exist; the song has 8 bars."),
+        (r#"{"tool":"insert_bars","bar":1,"count":10000}"#, "Bars 1 to 10000 do not exist; the song has 8 bars."),
+        (r#"{"tool":"insert_bars","bar":9,"count":9993}"#, "Bars 9 to 10001 do not exist; the song has 8 bars."),
+    ]
+    for (json, message) in refused { assert message_of(mut song, json) == message }
+    assert run(mut song, r#"{"tool":"insert_bars","bar":9,"count":9992}"#) == ""
+    assert song.tracks[0].bars.len() == MAX_BARS
+}
+
+/// Four quarter notes in a bar that then became 2/4.
+fn long_bar() -> Song needs { std.test.Asserts } {
+    let song = new_document_song()
+    for beat in 0..4u64 {
+        let _ = applied_of(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"${beat}/4\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":5}]}")
+    }
+    let _ = applied_of(mut song, r#"{"tool":"set_time_signature","bar":1,"sig":"2/4"}"#)
+    song
+}
+
+test "a beat past the bar end changes length in place" {
+    let song = long_bar()
+    assert run(mut song, r#"{"tool":"set_duration","bar":1,"pos":"1/2","length":"1/8"}"#) == ""
+    assert beat_lines(song, 1, 1).slice(2, 5) == ["1/2 length 1/8 notes 1:5", "5/8 length 1/8 rest", "3/4 length 1/4 notes 1:5"]
+    assert song.tracks[0].bars[1] == Bar.empty()
+    assert run(mut song, r#"{"tool":"delete_time","bar":1,"pos":"3/4","length":"1/4"}"#) == ""
+    assert song.tracks[0].bars[0].voices[0].length() == Fraction.new(3, 4)
+}
+
+test "marks that lead on go to the last tied piece" {
+    let song = new_document_song()
+    assert run(mut song, r#"{"tool":"write_beat","bar":1,"pos":"3/4","length":"1/4","notes":[{"string":1,"fret":5}]}"#) == ""
+    song.tracks[0].bars[0].voices[0].beats[2].notes[0].marks = NoteMarks { legato: true, slide_in: .Some(.Below), accent: .Some(.Normal) }
+    assert run(mut song, r#"{"tool":"set_duration","bar":1,"pos":"3/4","length":"1/2"}"#) == ""
+    assert beat_lines(song, 1, 1)[2] == "3/4 length 1/4 notes 1:5{slide-in below; accent}"
+    assert beat_lines(song, 2, 1) == ["0 length 1/4 notes 1:5~{legato}"]
+}
+
+test "a setting reaches up to the next change" {
+    let song = new_document_song()
+    let tempos = [(3u64, 90u16, "120,120,90,90"), (1, 80, "80,80,90,90"), (2, 70, "80,70,90,90")]
+    for (bar, bpm, expected) in tempos {
+        assert run(mut song, "{\"tool\":\"set_tempo\",\"bar\":${bar},\"bpm\":${bpm}}") == ""
+        assert std.text.join(["${master.tempo_bpm}" for master in song.bars], ",") == expected
+    }
+    assert run(mut song, r#"{"tool":"set_key","bar":2,"key":"D minor"}"#) == ""
+    assert [master.key.fifths() for master in song.bars] == [0, -1, -1, -1]
+    assert run(mut song, r#"{"tool":"set_time_signature","bar":4,"sig":"3/4"}"#) == ""
+    assert "${song.bars[2].meter} ${song.bars[3].meter}" == "4/4 3/4"
+    assert run(mut song, r#"{"tool":"set_swing","bar":2,"swing":"eighths"}"#) == ""
+    assert run(mut song, r#"{"tool":"set_swing","bar":4,"swing":"straight"}"#) == ""
+    assert run(mut song, r#"{"tool":"insert_bars","bar":3,"count":1}"#) == ""
+    assert std.text.join([master.swing.name() for master in song.bars], ",") == "straight,eighths,eighths,eighths,straight"
+}
+
+test "inserted bars copy the bar before and have no section" {
+    let song = new_document_song()
+    for json in [
+        r#"{"tool":"set_tempo","bar":2,"bpm":90}"#, r#"{"tool":"set_section","bar":1,"name":"  Intro \u00a0"}"#,
+        r#"{"tool":"set_section","bar":2,"name":"Verse"}"#, r#"{"tool":"insert_bars","bar":1,"count":1}"#,
+        r#"{"tool":"insert_bars","bar":3,"count":1}"#,
+    ] { assert run(mut song, json) == "" }
+    assert std.text.join(["${master.tempo_bpm} ${master.section ?? "-"}" for master in song.bars], ",")
+        == "120 -,120 Intro,120 -,90 Verse,90 -,90 -"
+    assert run(mut song, r#"{"tool":"set_section","bar":4,"name":" "}"#) == ""
+    assert song.bars[3].section.is_none()
+}
+
+test "song info changes only the given texts" {
+    let song = new_document_song()
+    song.subtitle = "kept"
+    assert run(mut song, r#"{"tool":"set_song_info","title":"Night","artist":"Me"}"#) == ""
+    assert "${song.title}|${song.subtitle}|${song.artist}" == "Night|kept|Me"
+}
+
+test "out of range settings are refused and nothing of them stays" {
+    let long = std.text.repeat("x", 201)
+    let refused = [
+        (r#"{"tool":"set_tempo","bpm":19}"#, "invalid_tempo"), (r#"{"tool":"set_tempo","bpm":401}"#, "invalid_tempo"),
+        (r#"{"tool":"set_tempo","bar":9,"bpm":90}"#, "no_bar"), (r#"{"tool":"set_track","name":"Lead","capo":13}"#, "invalid_capo"),
+        (r#"{"tool":"set_track","name":"Lead","capo":4,"tuning":{"1":"E7","2":"B3","3":"G3","4":"D3","5":"A2","6":"E2"}}"#, "tuning_too_high"),
+        ("{\"tool\":\"set_song_info\",\"title\":\"Night\",\"artist\":\"${long}\"}", "text_too_long"),
+    ]
+    let song = new_document_song()
+    for (json, code) in refused {
+        assert run(mut song, json) == code
+        assert song == new_document_song()
+    }
+}
+
+test "a bar takes one sign at each end and new bars take none" {
+    let song = new_document_song()
+    for sign in ["segno", "to_coda", "to_coda"] { assert run(mut song, "{\"tool\":\"set_sign\",\"bar\":1,\"sign\":\"${sign}\"}") == "" }
+    assert message_of(mut song, r#"{"tool":"set_sign","bar":1,"sign":"fine"}"#)
+        == "Bar 1 already has To Coda at its end; a bar takes one sign there. Clear it first."
+    assert message_of(mut song, r#"{"tool":"set_sign","bar":1,"sign":"coda"}"#)
+        == "Bar 1 already has Segno at its start; a bar takes one sign there. Clear it first."
+    assert run(mut song, r#"{"tool":"insert_bars","bar":2,"count":1}"#) == ""
+    assert song.bars[1].start_sign.is_none() && song.bars[1].end_sign.is_none()
+    assert run(mut song, r#"{"tool":"clear_sign","bar":1,"at":"end"}"#) == ""
+    assert song.bars[0].start_sign.is_some() && song.bars[0].end_sign.is_none()
+}
+
+fn filled(start: Fraction, span: Fraction) -> str { std.text.join(["${d.base}" for d in fill_durations(start, span)], " ") }
+
+test "fill_durations follows the beat grid" {
+    let f = [ZERO, Fraction.new(1, 8), Fraction.new(3, 8), Fraction.new(7, 8), Fraction.new(1, 1), Fraction.new(3, 4), Fraction.new(1, 4), Fraction.new(1, 12), Fraction.new(1, 6), Fraction.new(2, 1)]
+    assert filled(f[1], f[2]) == "1/8 1/4"
+    assert filled(f[3], f[1]) == "1/8"
+    assert filled(f[0], f[4]) == "1"
+    assert filled(f[0], f[5]) == "1/2 1/4"
+    assert filled(f[6], f[5]) == "1/4 1/2"
+    assert filled(f[0], f[7]) == "1/12"
+    assert filled(f[7], f[8]) == "1/6"
+    assert filled(f[0], f[9]) == "1 1"
+    assert filled(f[0], f[0]) == ""
+}
+
+fn warning_lines(song: Song, touched: Touched) -> Vec<str> {
+    ["${w.track} ${w.bar} ${w.voice} ${w.code()} ${w.delta}" for w in fill_warnings(song, touched)]
+}
+
+test "fill warnings name voice 1 and every other voice with beats" {
+    let song = sample_song()
+    let short = ["1 4 1 bar_short -1/8"]
+    assert warning_lines(song, .AllBars) == short
+    assert warning_lines(song, .Bars([BarRef { track: 0, bar: 3 }, BarRef { track: 0, bar: 0 }, BarRef { track: 0, bar: 3 }])) == short
+    assert std.json.encode(fill_warnings(song, .AllBars)) == r#"[{"track":1,"bar":4,"voice":1,"code":"bar_short","delta":"-1/8"}]"#
+
+    let whole = Voice { beats: [Beat.rest(Duration.plain(1))] }
+    let quarter = Voice { beats: [Beat.rest(Duration.plain(4))] }
+    song.tracks[0].bars = [Bar { voices: [whole.clone()] }, Bar { voices: [whole.clone(), quarter, Voice {}] }, Bar { voices: [] }]
+    song.bars.truncate(3)
+    assert warning_lines(song, .AllBars) == ["1 2 2 bar_short -3/4", "1 3 1 bar_short -1"]
+    song.bars[0].meter = TimeSignature { numerator: 3, denominator: 4 }
+    assert warning_lines(song, .Bars([BarRef { track: 0, bar: 0 }])) == ["1 1 1 bar_long 1/4"]
+}
+
+test "a tie starts at the same fret in the beat before, also over a barline" {
+    let bars = [
+        bar_of(["4 2:9", "4 2:9", "4 2:7"]) { _, mut _ => {} }, bar_of(["4 2:7"]) { _, mut _ => {} }, bar_of(["4 2:x"]) { _, mut _ => {} },
+    ]
+    let at = Address { track: 0, bar: 0, voice: 0, beat: 1, string: .Some(2) }
+    assert tie_source(bars, at) == .Some(Address { beat: 0, ..at })
+    let across = Address { bar: 1, beat: 0, ..at }
+    assert tie_source(bars, across) == .Some(Address { beat: 2, ..at })
+    for none in [
+        Address { beat: 2, ..at }, Address { string: .Some(3), ..across }, Address { beat: 0, ..at }, Address { string: .None, ..across },
+        Address { bar: 2, beat: 0, ..at }, Address { bar: 9, ..at }, Address { voice: 3, ..at },
+    ] { assert tie_source(bars, none).is_none() }
+}

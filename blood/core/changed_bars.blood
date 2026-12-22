@@ -1,0 +1,54 @@
+/// Where the bars and tracks of an edited song were before the edit. Inserting and deleting bars
+/// moves bars without changing them, so each bar remembers where it came from.
+namespace core
+
+/// For every bar and track of a song, its index in the song it was edited from; None for a new
+/// one.
+struct BarOrigins {
+    /// False while every part is where it was; the lists are empty then.
+    moved: bool = false
+    bars: Vec<Option<u64>> = []
+    tracks: Vec<Option<u64>> = []
+    bars_before: u64 = 0
+    tracks_before: u64 = 0
+}
+
+/// Lists for `song`, before its first part moves.
+fn BarOrigins.of(song: Song) -> BarOrigins {
+    BarOrigins {
+        moved: true
+        bars: [.Some(i) for i in 0..song.bars.len()]
+        tracks: [.Some(i) for i in 0..song.tracks.len()]
+        bars_before: song.bars.len()
+        tracks_before: song.tracks.len()
+    }
+}
+
+fn inverted_parts(origins: [Option<u64>], before: u64) -> Vec<Option<u64>> {
+    let inverted: Vec<Option<u64>> = Vec.filled(before, Option<u64>.None)
+    for now in 0..origins.len { if origins[now] is .Some(origin) { inverted[origin] = .Some(now) } }
+    inverted
+}
+
+/// The way back: where each part of the song before the edit is now.
+fn BarOrigins.inverted(o: BarOrigins) -> BarOrigins {
+    BarOrigins {
+        moved: o.moved
+        bars: inverted_parts(o.bars, o.bars_before)
+        tracks: inverted_parts(o.tracks, o.tracks_before)
+        bars_before: o.bars.len()
+        tracks_before: o.tracks.len()
+    }
+}
+
+/// True when tracks were added, removed or reordered.
+fn BarOrigins.tracks_moved(o: BarOrigins) -> bool {
+    if o.tracks.len() != o.tracks_before { return true }
+    for i in 0..o.tracks.len() { if o.tracks[i] != .Some(i) { return true } }
+    false
+}
+
+/// Index before the edit of the bar now at `bar`; None for a new one.
+fn BarOrigins.bar(o: BarOrigins, bar: u64) -> Option<u64> { if o.moved { o.bars[bar] } else { .Some(bar) } }
+
+fn BarOrigins.track(o: BarOrigins, track: u64) -> Option<u64> { if o.moved { o.tracks[track] } else { .Some(track) } }

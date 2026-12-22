@@ -1,0 +1,44 @@
+/// Ids that stay with a track or a bar while others are added, removed or reordered, so that
+/// an open lens or dialog can follow what it was opened on.
+namespace core
+
+/// A track of one open document.
+@derive(Copy, Eq, Hash)
+pub struct TrackId { priv id: u64 }
+
+/// A bar of one open document, on every track.
+@derive(Copy, Eq, Hash)
+pub struct BarId { priv id: u64 }
+
+/// One id per track or bar, in song order.
+struct PartIds { ids: Vec<u64>, next: u64 }
+
+fn PartIds.new(count: u64) -> PartIds { PartIds { ids: [i for i in 0..count], next: count } }
+
+/// `origins` gives each part's index before an edit; None is a new part.
+fn PartIds.follow(mut p: PartIds, origins: [Option<u64>]) {
+    let ids: Vec<u64> = Vec.with_capacity<u64>(origins.len)
+    for origin in origins {
+        if origin is .Some(index) { ids.push(p.ids[index]) } else {
+            ids.push(p.next)
+            p.next += 1
+        }
+    }
+    p.ids = move ids
+}
+
+/// The id of the track at zero-based `index`.
+pub fn Document.track_id(d: Document, index: u64) -> Option<TrackId> {
+    if index < d.track_ids.ids.len() { .Some(TrackId { id: d.track_ids.ids[index] }) } else { .None }
+}
+
+/// Where the track is now; None when it is gone.
+pub fn Document.track_index(d: Document, id: TrackId) -> Option<u64> { d.track_ids.ids.find_index { known => known == id.id } }
+
+/// The id of the bar at zero-based `index`.
+pub fn Document.bar_id(d: Document, index: u64) -> Option<BarId> {
+    if index < d.bar_ids.ids.len() { .Some(BarId { id: d.bar_ids.ids[index] }) } else { .None }
+}
+
+/// Where the bar is now; None when it is gone.
+pub fn Document.bar_index(d: Document, id: BarId) -> Option<u64> { d.bar_ids.ids.find_index { known => known == id.id } }

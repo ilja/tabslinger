@@ -133,14 +133,14 @@ fn not_a_tuplet(at: u64, text: str) -> std.json.Bad {
             break
         }
     }
-    bad_value(at, "${std.text.fmt_quoted(named)} is not a tuplet such as 3:2 (n and m 1 to 32), nested outer first such as 3:2/5:4")
+    bad_value(at, "${debug_text(named)} is not a tuplet such as 3:2 (n and m 1 to 32), nested outer first such as 3:2/5:4")
 }
 
 impl std.Json for Tuplet {
     fn to_json(t: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${t}", mut out, mut at) }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
-        let text = read_json_text(bytes, mut at, "a tuplet as text, such as \"3:2\"")?
+        let text = read_json_text(bytes, mut at, "a string")?
         let .Some(t) = Tuplet.parse(text) else { fail not_a_tuplet(start, text) }
         t
     }
@@ -152,7 +152,7 @@ impl std.Json for Tuplets {
     fn to_json(t: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${t}", mut out, mut at) }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
-        let text = read_json_text(bytes, mut at, "a tuplet as text, such as \"3:2\"")?
+        let text = read_json_text(bytes, mut at, "a string")?
         let .Some(t) = Tuplets.parse(text) else { fail not_a_tuplet(start, text) }
         t
     }

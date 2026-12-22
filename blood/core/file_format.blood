@@ -202,7 +202,7 @@ fn read_key_signature(mut p: std.json.Pull) -> Key fails { std.json.Bad } {
                 mode = match p.read_str()? {
                     "major" => .Some(.Major)
                     "minor" => .Some(.Minor)
-                    other => fail bad_value(start, "${std.text.fmt_quoted(other)} is not a mode; use \"major\" or \"minor\"")
+                    other => fail bad_value(start, "${debug_text(other)} is not a mode; use \"major\" or \"minor\"")
                 }
             }
             _ => fail unknown_field(p, name)

@@ -143,12 +143,12 @@ fn read_tuning(mut p: std.json.Pull) -> Tuning fails { std.json.Bad } {
     let seen: [bool; 6] = [false; 6]
     while next_key(mut p)? is .Some(key) {
         let string = parse_small(key) ?? 0
-        if string < 1 || string > STRING_COUNT { fail bad_value(p.offset(), "${std.text.fmt_quoted(key)} is not a string number 1 to 6") }
+        if string < 1 || string > STRING_COUNT { fail bad_value(p.offset(), "${debug_text(key)} is not a string number 1 to 6") }
         let index = (string - 1).to_u64()
         if seen[index] { fail bad_value(p.offset(), "string ${string} appears twice in the tuning") }
         let at = p.offset()
-        let pitch = p.read_str()?
-        let midi = parse_pitch_name(pitch) ?? fail bad_value(at, "${std.text.fmt_quoted(pitch)} is not a pitch name such as E4")
+        let pitch = p.read_str() catch { bad => fail std.json.Bad { expected: "a string", ..bad } }
+        let midi = parse_pitch_name(pitch) ?? fail bad_value(at, "${debug_text(pitch)} is not a pitch name such as E4")
         if midi > MAX_OPEN_MIDI { fail bad_value(at, "${pitch} is too high: fret ${MAX_FRET} would sound above G9") }
         seen[index] = true
         tuning.open_midi[index] = midi
