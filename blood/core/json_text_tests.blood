@@ -1,0 +1,34 @@
+/// Helpers for tests of values in JSON.
+namespace core
+
+fn refuses<T: std.Json>(text: str) -> bool {
+    try {
+        let _ = std.json.decode<T>(text)?
+        false
+    } catch { std.json.Bad { .. } => true }
+}
+
+/// What is said of a refused `text`; empty when it is read.
+fn words_of<T: std.Json>(text: str) -> str {
+    try {
+        let _ = std.json.decode<T>(text)?
+        ""
+    } catch { bad => json_problem(bad, text) }
+}
+
+test "a refused value is described with what was found and where" {
+    assert words_of<NoteMarks>("{\"legato\":\n null}") == "expected true or false, found null at line 2 column 2"
+    assert words_of<NoteMarks>("{\"accent\":\"loud\"}") == "expected another value, found \"loud\" at line 1 column 11"
+    assert words_of<NoteMarks>("{\"legatto\":true}") == "unknown field `legatto`"
+    assert words_of<Barre>("{\"half\":true}") == "missing field `fret`"
+    assert words_of<Barre>("{\"fret\":25}") == "25 is out of range; use 1 to 24"
+    assert words_of<Barre>("{\"fret\":[1]}") == "expected a whole number, found a list at line 1 column 9"
+    assert words_of<Fret>("\"a\\\"b\"") == "\"a\\\"b\" is not a fret; use 0 to 24 or \"x\""
+}
+
+test "a value is read out of the middle of a list" {
+    let barres = std.json.decode<Vec<Barre>>("[ {\"fret\":1} , {\"half\":true,\"fret\":2}]")?
+    assert barres.len() == 2 && barres[1].half && barres[1].fret.value() == 2
+    // The place of an error counts from the start of the whole text.
+    assert words_of<Vec<Barre>>("[{\"fret\":1},{\"half\":3}]") == "expected true or false, found 3 at line 1 column 21"
+}

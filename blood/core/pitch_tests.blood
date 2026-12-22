@@ -1,0 +1,88 @@
+/// The notation of voices.
+namespace core
+
+const OPEN_ZERO: Tuning = Tuning { open_midi: [0; 6] }
+
+/// The printed sign of the first note of each beat, "-" for none, in E minor. A beat is its
+/// sounding pitches joined by "+", "r" for a rest or "x" for a mute.
+fn printed(text: str) -> str {
+    let voice = Voice {}
+    for beat in text.split(" ") {
+        let notes: Vec<Note> = []
+        for pitch in beat.split("+") {
+            let string = notes.len().to_u8() + 1
+            if pitch == "x" { notes.push(Note { string, fret: .Muted }) }
+            if parse_small(pitch) is .Some(midi) { notes.push(fretted(string, midi)) }
+        }
+        voice.beats.push(chord(4, notes))
+    }
+    let beats = [std.text.join([sign_text(note.accidental) for note in beat], "+") for beat in notate_voice(voice, OPEN_ZERO, E_MINOR)]
+    std.text.join(beats, " ")
+}
+
+fn sign_text(sign: Option<Accidental>) -> str {
+    match sign { .Some(.Natural) => "n", .Some(.Sharp) => "#", .Some(_) => "other", .None => "-" }
+}
+
+fn step_of(letter: Letter, octave: i8) -> i64 { WrittenPitch { letter, octave, alteration: .Sharp }.staff_step() }
+
+test "staff steps count down from F5" {
+    assert step_of(.F, 5) == 0 && step_of(.B, 4) == 4 && step_of(.E, 4) == 8
+    assert step_of(.A, 5) == -2 && step_of(.C, 4) == 10
+}
+
+test "active alterations repeat, cancel, restore and separate octaves" {
+    // Sounding 53 = F natural 4, 54 = F sharp 4, 66 = F sharp 5 in E minor.
+    assert printed("53 66 54 54 53 53 54 54") == "n - # - n - # -"
+    // Each call starts from the key signature.
+    assert printed("53 54") == "n #"
+}
+
+test "equal unisons in a chord print once" {
+    // Sounding 51 = D sharp 4; E minor has D natural.
+    assert printed("51+51 51") == "#+- -"
+}
+
+test "different alterations at one position print both and force the next sign" {
+    assert printed("53+54 54 54 54+53 53 53") == "n+# # - #+n n -"
+}
+
+test "rests and mutes leave the state intact" {
+    assert printed("53 r x 54") == "n  - #"
+    assert printed("53+54 r x 54") == "n+#  - #"
+    let muted = notate_voice(one_voice([chord(4, [Note { string: 3, fret: .Muted }])]).voices[0], OPEN_ZERO, E_MINOR)
+    assert muted[0] == [NotatedNote { string: 3 }]
+}
+
+test "voices of a bar share their accidentals in time order" {
+    // Voice 2 plays F natural first, so voice 1 prints the sharp of its F after it. Both play the
+    // same G together.
+    let bar = Bar { voices: [
+        Voice { beats: [plain(4, 1, 3), plain(4, 1, 2), plain(4, 1, 3)] },
+        Voice { beats: [plain(4, 1, 1), plain(4, 1, 5), plain(4, 1, 3)] },
+    ] }
+    let voices = notate_voices(bar, STANDARD_TUNING, E_MINOR)
+    let signs = [std.text.join([sign_text(beat.notes[0].accidental) for beat in voice], " ") for voice in voices]
+    assert signs == ["- # -", "n - -"]
+}
+
+fn notes_text(notes: [NotatedNote]) -> str {
+    let words: Vec<str> = []
+    for note in notes {
+        let written = if note.pitch is .Some(pitch) { pitch_text(pitch) } else { "x" }
+        words.push("${written}${if note.accidental.is_some() { "!" } else { "" }}")
+    }
+    std.text.join(words, " ")
+}
+
+test "the songs are notated as in Rust" {
+    let line: u64 = 0
+    for song in [technique_song(), decode_song(GOLDEN_FULL_SONG[0])?] {
+        for i in 0..song.bars.len() {
+            let voices = notate_voices(song.tracks[0].bars[i], song.tracks[0].sounding_tuning(), song.bars[i].key)
+            let text = [std.text.join(["${notes_text(beat.grace)}:${notes_text(beat.notes)}" for beat in voice], ",") for voice in voices]
+            assert std.text.join(text, "|") == GOLDEN_NOTATION[line]
+            line += 1
+        }
+    }
+}

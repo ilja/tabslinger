@@ -1,0 +1,83 @@
+/// The bars for tuplets, grace notes, the signs by notes, words over the staff and repeats.
+namespace core
+
+fn grace(string: u8, fret: u8, transition: Option<GraceTransition>) -> GraceNote {
+    GraceNote { string: StringNumber { value: string }, fret: .Number(fret), transition }
+}
+
+fn graces_bar() -> Bar {
+    one_voice([
+        marked(plain(4, 3, 7), BeatMarks { grace: [grace(3, 5, .Some(.Legato))] }),
+        marked(plain(4, 2, 10), BeatMarks { grace: [grace(2, 7, .Some(.Legato)), grace(2, 8, .Some(.Slide))] }),
+        marked(plain(4, 3, 9), BeatMarks { grace: [grace(3, 7, .Some(.Bend))] }),
+        marked(plain(4, 1, 7), BeatMarks {
+            grace: [grace(1, 6, .None), grace(1, 9, .None), grace(2, 8, .None)], grace_on_beat: true
+        }),
+    ])
+}
+
+fn accents_bar() -> Bar {
+    let short = NoteMarks { staccato: true }
+    one_voice([
+        one(8, 3, 5, short), one(8, 1, 8, short),
+        one(8, 3, 7, NoteMarks { accent: .Some(.Normal) }), one(8, 1, 8, NoteMarks { accent: .Some(.Heavy) }),
+        one(4, 4, 5, NoteMarks { staccato: true, accent: .Some(.Normal) }),
+        chord(4, [
+            Note { string: 2, fret: .Number(5), marks: NoteMarks { left_finger: .Some(.Index) } },
+            Note { string: 3, fret: .Number(7), marks: NoteMarks { left_finger: .Some(.Ring) } },
+            Note { string: 4, fret: .Number(7), marks: NoteMarks { left_finger: .Some(.Little) } },
+        ]),
+    ])
+}
+
+fn picking_bar() -> Bar {
+    one_voice([
+        marked(plain(4, 3, 7), BeatMarks { tremolo: .Some(.Eighth) }),
+        marked(plain(8, 2, 8), BeatMarks { tremolo: .Some(.Sixteenth) }),
+        marked(plain(8, 2, 8), BeatMarks { tremolo: .Some(.ThirtySecond) }),
+        marked(plain(8, 4, 5), BeatMarks { tremolo: .Some(.ThirtySecond) }),
+        plain(8, 4, 5),
+        marked(plain(4, 1, 5), BeatMarks { fermata: true }),
+    ])
+}
+
+fn words_bar() -> Bar {
+    one_voice([
+        marked(low_chord(4, 2), BeatMarks { chord_name: MarkText.new("Em7") }),
+        marked(low_chord(3, 5), BeatMarks { chord_name: MarkText.new("Cmaj7"), text: MarkText.new("with feeling") }),
+        marked(plain(4, 1, 19), BeatMarks { chord_name: MarkText.new("F♯m7♭5") }),
+        marked(plain(4, 2, 8), BeatMarks { text: MarkText.new("rit.") }),
+    ])
+}
+
+fn low_chord(string: u8, fret: u8) -> Beat {
+    chord(4, [fretted(string, fret), fretted(string + 1, fret + 2), fretted(string + 2, fret + 2)])
+}
+
+/// The last three bars repeat, with a first and a second ending.
+fn repeat_signs(mut bars: Vec<MasterBar>) requires bars.len() >= 3 {
+    let last = bars.len() - 1
+    bars[last - 2].repeat_start = true
+    bars[last - 1].ending = Endings.new([1, 2]) ?? Endings {}
+    bars[last - 1].repeat_end = PlayCount.new(3)
+    bars[last].ending = Endings.new([3]) ?? Endings {}
+}
+
+/// A plain bar whose notes start at fret `fret`.
+fn repeated_bar(fret: u8) -> Bar {
+    one_voice([plain(4, 3, fret), plain(4, 3, fret + 2), plain(4, 2, fret), plain(4, 2, fret + 1)])
+}
+
+/// A bracketed triplet, two beamed triplets, a triplet inside a triplet and a quintuplet.
+fn tuplets_bar() -> Bar {
+    let beats: Vec<Beat> = [in_tuplet(plain(4, 3, 7), [TRIPLET]), in_tuplet(plain(8, 3, 9), [TRIPLET])]
+    let beamed: [u8; 6] = [5, 7, 8, 7, 5, 7]
+    for fret in beamed { beats.push(in_tuplet(plain(16, 2, fret), [TRIPLET])) }
+    beats.push(in_tuplet(plain(8, 2, 8), [TRIPLET]))
+    let inner: [u8; 3] = [10, 8, 7]
+    for fret in inner { beats.push(in_tuplet(plain(16, 2, fret), [TRIPLET, TRIPLET])) }
+    beats.push(in_tuplet(plain(8, 2, 5), [TRIPLET]))
+    let quintuplet: [u8; 5] = [5, 7, 9, 7, 5]
+    for fret in quintuplet { beats.push(in_tuplet(plain(16, 3, fret), [Tuplet { n: 5, m: 4 }])) }
+    one_voice(beats)
+}

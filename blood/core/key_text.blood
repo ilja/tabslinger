@@ -1,0 +1,43 @@
+/// Keys as text: "E minor", "Bb major", "F# minor".
+namespace core
+
+/// The labels with "b" and "#" for flat and sharp: seven flats major, seven flats minor, six
+/// flats major and so on.
+const ASCII_LABELS: [str; 30] = [
+    "Cb major", "Ab minor", "Gb major", "Eb minor", "Db major", "Bb minor", "Ab major", "F minor",
+    "Eb major", "C minor", "Bb major", "G minor", "F major", "D minor", "C major", "A minor",
+    "G major", "E minor", "D major", "B minor", "A major", "F# minor", "E major", "C# minor",
+    "B major", "G# minor", "F# major", "D# minor", "C# major", "A# minor",
+]
+
+/// The label with "b" and "#" for flat and sharp.
+fn Key.ascii_label(k: Key) -> str {
+    ASCII_LABELS[(k.fifths() + 7).to_u64() * 2 + (if k.mode() is .Major { 0u64 } else { 1u64 })].clone()
+}
+
+/// The key `text` names, in either spelling and in any case.
+pub fn Key.parse(text: str) -> Option<Key> {
+    let wanted = trimmed(text).to_owned().replace("♭", "b").replace("♯", "#")
+    for i in 0..30 {
+        if std.text.eq_ignore_ascii_case(ASCII_LABELS[i], wanted) {
+            return Key.new((i / 2).to_i8() - 7, if i % 2 == 0 { .Major } else { .Minor })
+        }
+    }
+    .None
+}
+
+/// What is wrong with a text that names no key with at most seven sharps or flats.
+pub fn not_a_key(text: str) -> str {
+    "${std.text.fmt_quoted(text)} is not a key such as \"E minor\", \"Bb major\" or \"F# minor\"."
+}
+
+impl std.Json for Key {
+    fn to_json(k: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, k.ascii_label()) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a key as text, such as \"E minor\"")?
+        Key.parse(text) ?? fail bad_value(start, not_a_key(text))
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a key") }
+}

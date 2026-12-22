@@ -55,11 +55,35 @@ fn Fraction.divides_tuplet_grid(f: Fraction) -> bool { TUPLET_GRID % f.den == 0 
 pub fn Fraction.is_on_time_grid(f: Fraction) -> bool { TIME_GRID % f.den == 0 }
 
 pub fn Fraction.add(a: Fraction, b: Fraction) -> Fraction {
-    if a.den == b.den { return reduced(a.num + b.num, a.den) }
-    let g = gcd(a.den, b.den)
+    let g = if a.den == b.den { a.den } else { gcd(a.den, b.den) }
     let up = b.den / g
-    reduced(a.num * up.to_i64() + b.num * (a.den / g).to_i64(), a.den * up)
+    exact_sum(a, b, up, a.den / g) catch { std.Overflow { .. } => large_sum(a, b, up, a.den / g) }
 }
+
+/// `up` and `down` bring the terms of `a` and `b` to one denominator.
+fn exact_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction fails { std.Overflow } {
+    let num = a.num.checked_mul(up.to_i64())?.checked_add(b.num.checked_mul(down.to_i64())?)?
+    reduced(num, a.den * up)
+}
+
+/// The sum of lengths no player writes: a file can hold a voice of a hundred whole notes on the
+/// finest grid. It is exact while its terms fit, else a little too long.
+@cold
+fn large_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction {
+    let (a_den, b_den) = (a.den.to_i64(), b.den.to_i64())
+    let whole = (a.num / a_den).saturating_add(b.num / b_den)
+    let rest = reduced(a.num % a_den * up.to_i64() + b.num % b_den * down.to_i64(), a.den * up)
+    let num = whole.checked_mul(rest.den.to_i64())?.checked_add(rest.num) catch {
+        std.Overflow { .. } => {
+            let step = std.num.max(rest.den / ROUGH_GRID, 1).to_i64()
+            return reduced(whole.saturating_mul(ROUGH_GRID.to_i64()).saturating_add(rest.num / step + 1), ROUGH_GRID)
+        }
+    }
+    Fraction { num, den: rest.den }
+}
+
+/// The grid a sum is rounded to when its terms leave 64 bits.
+const ROUGH_GRID: u64 = 1024
 
 pub fn Fraction.neg(f: Fraction) -> Fraction { Fraction { num: -f.num, den: f.den } }
 
@@ -129,7 +153,7 @@ impl std.Json for Fraction {
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
         let text = read_json_text(bytes, mut at, "a fraction as text, such as \"3/8\"")?
-        let .Some(f) = Fraction.parse(text) else { fail bad_value(start, "\"${text}\" is not a fraction such as 3/8") }
+        let .Some(f) = Fraction.parse(text) else { fail bad_value(start, "${std.text.fmt_quoted(text)} is not a fraction such as 3/8") }
         f
     }
     fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }

@@ -1,0 +1,45 @@
+/// Tuplets: the ratios and the groups they form.
+namespace core
+
+/// A voice of rests, each written as "denominator dots tuplets", joined by commas.
+fn voice_of(text: str) -> Voice needs { std.test.Asserts } {
+    let voice = Voice {}
+    for beat in text.split(",") {
+        let part = std.text.split_whitespace(beat)
+        voice.beats.push(Beat.rest(duration_of("1/${part[0]}", part[1], if part.len() > 2 { part[2] } else { "" })))
+    }
+    voice
+}
+
+/// "level first last" of every group.
+fn groups_of(text: str) -> str needs { std.test.Asserts } {
+    std.text.join(["${g.level} ${g.first_beat} ${g.last_beat}" for g in tuplet_groups(voice_of(text))], ",")
+}
+
+test "a group closes when its written length is n note values" {
+    assert groups_of("8 0 3:2,8 0 3:2,8 0 3:2") == "0 0 2"
+    assert groups_of("4 0 3:2,8 0 3:2") == "0 0 1"
+    assert groups_of("8 1 3:2,16 0 3:2,8 0 3:2") == "0 0 2"
+    assert groups_of("16 0 6:4,16 0 6:4,16 0 6:4,16 0 6:4,16 0 6:4,16 0 6:4") == "0 0 5"
+    assert groups_of("16 0 5:4,16 0 5:4,16 0 5:4,16 0 5:4,16 0 5:4") == "0 0 4"
+    assert groups_of("8 0 3:2,8 0 3:2,8 0 3:2,8 0 3:2,8 0 3:2,8 0 3:2") == "0 0 2,0 3 5"
+}
+
+test "an inner tuplet counts as one member of the outer one" {
+    assert groups_of("8 0 3:2,16 0 3:2/3:2,16 0 3:2/3:2,16 0 3:2/3:2,8 0 3:2") == "0 0 4,1 1 3"
+}
+
+test "a beat without the tuplet or the bar end closes a group" {
+    assert groups_of("8 0 3:2,8 0,8 0 3:2,8 0 3:2") == "0 0 0,0 2 3"
+    assert groups_of("8 0 3:2,16 0 5:4") == "0 0 0,0 1 1"
+}
+
+test "tuplets hold three levels that stay on the time grid" {
+    assert Tuplets.parse("3:2/3:2/3:2").is_some()
+    for bad in ["3:2/3:2/3:2/3:2", "7:4/7:4", "33:2", "3-2", "", "3:2/"] { assert Tuplets.parse(bad).is_none() }
+    let nested = Tuplets.parse("3:2/5:4") ?? Tuplets {}
+    assert "${nested}" == "3:2/5:4"
+    assert nested.ratio() == Fraction.new(8, 15)
+    assert "${nested.removed(0)}" == "5:4"
+    assert "${nested.inserted(0, TRIPLET) ?? nested}" == "3:2/3:2/5:4"
+}

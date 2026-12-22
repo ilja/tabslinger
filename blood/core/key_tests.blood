@@ -1,0 +1,75 @@
+/// Keys: signatures, spelling and text.
+namespace core
+
+const LETTER_ORDER: [Letter; 7] = [.C, .D, .E, .F, .G, .A, .B]
+
+/// "F#4", with "n" for a natural sign.
+fn pitch_text(p: WrittenPitch) -> str {
+    let letters: [str; 7] = ["C", "D", "E", "F", "G", "A", "B"]
+    let sign = match p.alteration { .DoubleFlat => "bb", .Flat => "b", .Natural => "n", .Sharp => "#", .DoubleSharp => "##" }
+    "${letters[p.letter.index()]}${sign}${p.octave}"
+}
+
+fn every_key() -> Vec<Key> {
+    let keys: Vec<Key> = []
+    for i in 0..15 { for mode in [Mode.Major, Mode.Minor] { keys.push(Key { fifths: i.to_i8() - 7, mode }) } }
+    keys
+}
+
+test "accepts seven flats through seven sharps only" {
+    for key in every_key() { assert Key.new(key.fifths(), key.mode()) == .Some(key) }
+    let outside: [i8; 4] = [-8, 8, -128, 127]
+    for fifths in outside { assert Key.new(fifths, .Major).is_none() }
+}
+
+test "labels, text and spelling are those of Rust" {
+    let keys = every_key()
+    for i in 0..30 {
+        let part = GOLDEN_KEYS[i].split("|")
+        assert keys[i].label() == part[0]
+        assert std.json.encode(keys[i]) == part[1]
+        assert std.text.join([pitch_text(keys[i].spell(midi)) for midi in 60..72u8], " ") == part[2]
+    }
+}
+
+test "alterations follow the order of sharps and flats" {
+    let sharps: [Letter; 7] = [.F, .C, .G, .D, .A, .E, .B]
+    for key in every_key() {
+        for i in 0..7 {
+            let fifths = key.fifths().to_i64()
+            let place = i.to_i64()
+            let expected: Accidental = if place < fifths { .Sharp } else if 6 - place < -fifths { .Flat } else { .Natural }
+            assert key.alteration(sharps[i]) == expected
+        }
+    }
+    for letter in LETTER_ORDER { assert C_MAJOR.alteration(letter) == .Natural }
+    assert E_MINOR.alteration(.F) == .Sharp && E_MINOR.alteration(.C) == .Natural
+}
+
+test "every signature spells its own degrees back, and every pitch sounds as it is written" {
+    for key in every_key() {
+        for midi in 0..=127u8 {
+            let pitch = key.spell(midi)
+            let sounding = 12 * pitch.octave.to_i64() + pitch.letter.natural_semitone() + pitch.alteration.semitones()
+            assert sounding == midi.to_i64()
+        }
+        for letter in LETTER_ORDER {
+            let alteration = key.alteration(letter)
+            for octave in 0..=9i64 {
+                let sounding = 12 * octave + letter.natural_semitone() + alteration.semitones()
+                if sounding < 0 || sounding > 127 { continue }
+                assert key.spell(sounding.to_u8()) == WrittenPitch { letter, octave: octave.to_i8(), alteration }
+            }
+        }
+    }
+}
+
+test "every key parses back from its label in either spelling" {
+    for key in every_key() {
+        assert Key.parse(key.label()) == .Some(key)
+        assert Key.parse(key.ascii_label()) == .Some(key)
+    }
+    assert Key.parse(" bb MAJOR\u{a0}") == Key.new(-2, .Major)
+    for bad in ["H minor", "E", "Fb minor", ""] { assert Key.parse(bad).is_none() }
+    assert words_of<Key>("\"H minor\"") == "\"H minor\" is not a key such as \"E minor\", \"Bb major\" or \"F# minor\"."
+}

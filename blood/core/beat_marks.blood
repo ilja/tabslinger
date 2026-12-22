@@ -134,32 +134,44 @@ impl std.Json for BeatMarks {
         }, mut out, mut at)
     }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        let j: BeatMarksJson = std.Json.from_json_at(bytes, mut at, depth)?
-        BeatMarks {
-            grace: j.grace.clone()
-            grace_on_beat: j.grace_on_beat ?? false
-            whammy: j.whammy
-            tremolo: j.tremolo
-            strum: j.strum
-            rasgueado: j.rasgueado
-            pick_stroke: j.pick_stroke
-            rake: j.rake
-            arpeggio: j.arpeggio
-            dynamic: j.dynamic
-            hairpin: j.hairpin
-            fermata: j.fermata ?? false
-            chord_name: j.chord_name.clone()
-            text: j.text.clone()
-            barre: j.barre
-            octave: j.octave
-            swell: j.swell
-            swell_joined: j.swell_joined ?? false
-            wah: j.wah
-            sound: j.sound
-        }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } {
+        let p = pull_at(bytes, at)
+        let value = try { read_beat_marks(mut p)? } catch { bad => fail bad_after(bad, at) }
+        at += p.offset()
+        value
     }
     fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "marks") }
+}
+
+fn read_beat_marks(mut p: std.json.Pull) -> BeatMarks fails { std.json.Bad } {
+    let marks = BeatMarks {}
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        match key {
+            "grace" => marks.grace = p.decode()?
+            "grace_on_beat" => marks.grace_on_beat = p.read_bool()?
+            "whammy" => marks.whammy = p.decode()?
+            "tremolo" => marks.tremolo = p.decode()?
+            "strum" => marks.strum = p.decode()?
+            "rasgueado" => marks.rasgueado = p.decode()?
+            "pick_stroke" => marks.pick_stroke = p.decode()?
+            "rake" => marks.rake = p.decode()?
+            "arpeggio" => marks.arpeggio = p.decode()?
+            "dynamic" => marks.dynamic = p.decode()?
+            "hairpin" => marks.hairpin = p.decode()?
+            "fermata" => marks.fermata = p.read_bool()?
+            "chord_name" => marks.chord_name = p.decode()?
+            "text" => marks.text = p.decode()?
+            "barre" => marks.barre = p.decode()?
+            "octave" => marks.octave = p.decode()?
+            "swell" => marks.swell = p.decode()?
+            "swell_joined" => marks.swell_joined = p.read_bool()?
+            "wah" => marks.wah = p.decode()?
+            "sound" => marks.sound = p.decode()?
+            _ => fail unknown_field(p, key)
+        }
+    }
+    marks
 }
 
 /// The marks that go on every piece of a beat split across beats.

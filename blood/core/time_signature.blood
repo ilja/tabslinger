@@ -43,7 +43,7 @@ impl std.Json for TimeSignature {
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
         let start = at
         let text = read_json_text(bytes, mut at, "a time signature as text, such as \"4/4\"")?
-        let .Some(t) = TimeSignature.parse(text) else { fail bad_value(start, "\"${text}\" is not a time signature such as 4/4") }
+        let .Some(t) = TimeSignature.parse(text) else { fail bad_value(start, "${std.text.fmt_quoted(text)} is not a time signature such as 4/4") }
         t
     }
     fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }

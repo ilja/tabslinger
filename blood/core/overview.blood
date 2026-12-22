@@ -1,0 +1,95 @@
+/// The section strip: what each bar of a track looks like from far away.
+namespace core
+
+/// Most ticks of one bar; denser bars keep an even selection.
+const MAX_TICKS: u64 = 32
+
+@derive(Eq)
+pub struct OverviewBar {
+    /// The section that starts at this bar.
+    section: Option<OverviewSection> = .None
+    ticks: Vec<OverviewTick>
+}
+
+@derive(Eq)
+pub struct OverviewSection {
+    /// A, B, ... Z, AA, in song order.
+    letter: str
+    name: str
+}
+
+/// One note. All three are fractions, 0 to 1.
+@derive(Copy, Eq)
+pub struct OverviewTick {
+    /// Start within the bar.
+    x: f32
+    /// Length, as part of the bar.
+    width: f32
+    /// Pitch, from the track's lowest note to its highest.
+    height: f32
+}
+
+/// The lowest and highest sounding MIDI pitch.
+@derive(Copy)
+struct PitchRange { low: u8 = 255, high: u8 = 0 }
+
+/// One entry per bar of the track at zero-based index `track`; none for a missing track.
+/// Muted notes have no pitch and give no tick.
+pub fn overview(song: Song, track: u64) -> Vec<OverviewBar> {
+    if track >= song.tracks.len() { return [] }
+    let tuning = song.tracks[track].sounding_tuning()
+    let range = pitch_range(song.tracks[track].bars, tuning)
+    let sections: u64 = 0
+    let count = std.num.min(song.tracks[track].bars.len(), song.bars.len())
+    let bars: Vec<OverviewBar> = Vec.with_capacity(count)
+    for i in 0..count {
+        let section: Option<OverviewSection> = .None
+        if song.bars[i].section is .Some(name) {
+            section = .Some(OverviewSection { letter: section_letter(sections), name: name.clone() })
+            sections += 1
+        }
+        bars.push(OverviewBar { section: move section, ticks: bar_ticks(song.tracks[track].bars[i], song.bars[i].meter, tuning, range) })
+    }
+    bars
+}
+
+fn pitch_range(bars: [Bar], tuning: Tuning) -> PitchRange {
+    let range = PitchRange {}
+    for bar in bars { for voice in bar.voices { for beat in voice.beats { for note in beat.notes {
+        let .Some(midi) = tuning.sounding_midi(note) else { continue }
+        range = PitchRange { low: std.num.min(range.low, midi), high: std.num.max(range.high, midi) }
+    } } } }
+    range
+}
+
+fn bar_ticks(bar: Bar, meter: TimeSignature, tuning: Tuning, range: PitchRange) -> Vec<OverviewTick> {
+    // An overfull bar is drawn as long as it is.
+    let longest = meter.length()
+    for voice in bar.voices { longest = longest.max(voice.length()) }
+    let length = longest.to_f64()
+    let ticks: Vec<OverviewTick> = []
+    for voice in bar.voices {
+        let start: f64 = 0.0
+        for beat in voice.beats {
+            let duration = beat.duration.length().to_f64()
+            for note in beat.notes {
+                let .Some(midi) = tuning.sounding_midi(note) else { continue }
+                let height = if range.high > range.low {
+                    (midi - range.low).to_f32() / (range.high - range.low).to_f32()
+                } else { 0.5f32 }
+                ticks.push(OverviewTick { x: (start / length).to_f32(), width: (duration / length).to_f32(), height })
+            }
+            start += duration
+        }
+    }
+    if ticks.len() <= MAX_TICKS { return ticks }
+    [ticks[i * ticks.len() / MAX_TICKS] for i in 0..MAX_TICKS]
+}
+
+const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// A for 0, Z for 25, AA for 26.
+fn section_letter(index: u64) -> str {
+    let last = LETTERS[index % 26..index % 26 + 1]
+    if index < 26 { last } else { "${section_letter(index / 26 - 1)}${last}" }
+}

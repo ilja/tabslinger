@@ -17,16 +17,17 @@ impl std.Json for Fret {
         let start = std.json.skip_ws(bytes, at)
         if start < bytes.len && bytes[start] == '"' {
             let text = read_json_text(bytes, mut at, "a fret")?
-            if text != "x" { fail bad_value(start, "\"${text}\" is not a fret; use 0 to 24 or \"x\"") }
+            if text != "x" { fail bad_value(start, "${std.text.fmt_quoted(text)} is not a fret; use 0 to 24 or \"x\"") }
             return .Muted
         }
-        let number: i64 = try { std.Json.from_json(bytes, mut at)? } catch {
-            std.json.Bad { found, .. } => fail std.json.Bad {
-                at: start, expected: "a fret number 0 to 24 or \"x\" for a muted string", found
-            }
+        let end = start
+        if !(std.json.lex(bytes, mut end) is .Number) {
+            fail std.json.Bad { at: start, expected: "a fret number 0 to 24 or \"x\" for a muted string", found: std.json.lex(bytes, mut at) }
         }
-        if number < 0 || number > 255 { fail bad_value(start, "${number} is not a fret number") }
-        .Number(number.to_u8())
+        let number: u8 = std.Json.from_json(bytes, mut at) catch {
+            std.json.Bad { .. } => fail bad_value(start, "${std.bytes.to_str(bytes[start..end]) ?? ""} is not a fret number")
+        }
+        .Number(number)
     }
     fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
     fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a fret") }

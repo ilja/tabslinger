@@ -1,0 +1,18 @@
+/// The written meter.
+namespace core
+
+test "4/4 and 2/2 last equally long but stay distinct" {
+    assert COMMON_TIME.length() == Fraction.new(1, 1)
+    assert CUT_TIME.length() == COMMON_TIME.length()
+    assert CUT_TIME != COMMON_TIME
+}
+
+test "time signatures are text and parse strictly" {
+    assert std.json.encode(COMMON_TIME) == "\"4/4\""
+    let seven_eight = std.json.decode<TimeSignature>("\"7/8\"")?
+    assert seven_eight == TimeSignature { numerator: 7, denominator: 8 }
+    assert seven_eight.length() == Fraction.new(7, 8)
+    for bad in ["4/0", "0/4", "4", "4/4/4", "x/y", "", "65/4", "4/3", "4/128"] { assert TimeSignature.parse(bad).is_none() }
+    assert TimeSignature.parse("64/64").is_some()
+    assert refuses<TimeSignature>("44")
+}

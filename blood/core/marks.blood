@@ -18,12 +18,24 @@ pub const MAX_MARK_CHARS: u64 = 64
 pub struct MarkText { priv text: str }
 
 pub fn MarkText.new(text: str) -> Option<MarkText> {
-    let trimmed = std.text.trim(text)
-    let count = char_count(trimmed)
-    if count >= 1 && count <= MAX_MARK_CHARS { .Some(MarkText { text: move trimmed }) } else { .None }
+    let kept: view str = trimmed(text)
+    let count = char_count(kept)
+    if count >= 1 && count <= MAX_MARK_CHARS { .Some(MarkText { text: kept.to_owned() }) } else { .None }
 }
 
 pub fn MarkText.as_str(m: MarkText) -> view str { m.text }
+
+/// `text` without the white space of Unicode at its ends.
+fn trimmed(text: str) -> view str {
+    let from: u64 = 0
+    let to: u64 = 0
+    for (at, c) in text.char_indices() {
+        if std.text.is_whitespace(c) { continue }
+        if to == 0 { from = at }
+        to = at + std.text.scalar_len(text.byte(at))
+    }
+    text[from..to]
+}
 
 /// How many characters `text` has.
 pub fn char_count(text: str) -> u64 {

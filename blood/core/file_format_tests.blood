@@ -1,0 +1,196 @@
+/// Song files: the same bytes as Rust, and the same verdict on broken ones.
+namespace core
+
+test "the sample songs are written with the bytes of Rust" {
+    assert encode_song(sample_song()) == GOLDEN_SAMPLE_SONG[0]
+    assert encode_song(long_sample_song(40)) == GOLDEN_LONG_SONG[0]
+    assert encode_song(technique_song()) == GOLDEN_TECHNIQUE_SONG[0]
+}
+
+test "reading and writing a file gives it back" {
+    for text in [GOLDEN_SAMPLE_SONG[0], GOLDEN_LONG_SONG[0], GOLDEN_TECHNIQUE_SONG[0], GOLDEN_FULL_SONG[0]] {
+        assert encode_song(decode_song(text)?) == text
+    }
+    assert decode_song(GOLDEN_SAMPLE_SONG[0])? == sample_song()
+    assert decode_song(GOLDEN_TECHNIQUE_SONG[0])? == technique_song()
+    // Another order of the fields, and defaults written out.
+    assert encode_song(decode_song(GOLDEN_FULL_FILE[0])?) == GOLDEN_FULL_SONG[0]
+}
+
+/// Nothing when `text` gets the verdict of Rust, else both. "~" stands for words of serde.
+fn other_verdict(text: str, expected: str) -> str {
+    let got = try {
+        "ok ${std.hash.fnv1a(encode_song(decode_song(text)?))}"
+    } catch { e => if expected == "~" && e is .Json(_) { "~" } else { "${e}" } }
+    if got == expected { "" } else { "${expected}\n  but: ${got}\n" }
+}
+
+/// The span of every value in the compact JSON `text`, children before their parent.
+fn value_spans(text: [u8], mut at: u64, mut into: Vec<(u64, u64)>) {
+    let start = at
+    match std.json.lex(text, mut at) {
+        .Open => while text[at] != '}' {
+            if text[at] == ',' { at += 1 }
+            let _ = std.json.lex(text, mut at)
+            at += 1
+            value_spans(text, mut at, mut into)
+        }
+        .OpenList => while text[at] != ']' {
+            if text[at] == ',' { at += 1 }
+            value_spans(text, mut at, mut into)
+        }
+        _ => {
+            into.push((start, at))
+            return
+        }
+    }
+    at += 1
+    into.push((start, at))
+}
+
+fn spans_of(text: str) -> Vec<(u64, u64)> {
+    let spans: Vec<(u64, u64)> = []
+    let at: u64 = 0
+    value_spans(text, mut at, mut spans)
+    spans
+}
+
+fn with_value(text: str, span: (u64, u64), value: str) -> str { "${text[0..span.0]}${value}${text[span.1..text.len()]}" }
+
+test "a file with a wrong value anywhere gets the verdict of Rust" {
+    let file = GOLDEN_SMALL_FILE[0]
+    let spans = spans_of(file)
+    assert spans.len() == GOLDEN_BROKEN_FILES.len
+    let wrong = ""
+    for place in 0..spans.len() {
+        let verdicts = GOLDEN_BROKEN_FILES[place].split(" ")
+        for i in 0..verdicts.len() {
+            let text = with_value(file, spans[place], GOLDEN_HOSTILE_VALUES[i])
+            wrong.push(other_verdict(text, GOLDEN_VERDICTS[(parse_signed(verdicts[i]) ?? 0).to_u64()]))
+        }
+    }
+    assert wrong == ""
+}
+
+test "odd texts get the verdict of Rust" {
+    let wrong = ""
+    for i in 0..GOLDEN_ODD_FILES.len { wrong.push(other_verdict(GOLDEN_ODD_FILES[i], GOLDEN_ODD_VERDICTS[i])) }
+    assert wrong == ""
+}
+
+/// What is said of a refused `text`; empty when it is read.
+fn message_of(text: str) -> str {
+    try {
+        let _ = decode_song(text)?
+        ""
+    } catch { e => "${e}" }
+}
+
+/// The message for the small file with `from` replaced.
+fn message_with(from: str, to: str) -> str { message_of(GOLDEN_SMALL_FILE[0].replace(from, to)) }
+
+test "where Rust has the words of serde, the message says what was found and where" {
+    assert message_with("\"capo\":1", "\"capo\":\n \"x\"").ends_with("expected a whole number, found \"x\" at line 2 column 2")
+    assert message_with("\"capo\":1", "\"cap\":1") == "The file is not a TabSlinger document: unknown field `cap`"
+    assert message_with("\"capo\":1", "\"capo\":256") == "The file is not a TabSlinger document: 256 is out of range; use 0 to 255"
+    assert message_with("\"mode\":\"major\"", "\"mode\":\"dorian\"") == "The file is not a TabSlinger document: \"dorian\" is not a mode; use \"major\" or \"minor\""
+    assert message_with("\"capo\":1", "\"capo\":\n") == "The file is not a TabSlinger document: expected a JSON value at line 2 column 1"
+}
+
+fn code_of(text: str) -> str {
+    try {
+        let _ = decode_song(text)?
+        ""
+    } catch { e => e.code() }
+}
+
+test "codes tell a newer version from no document" {
+    assert code_of("{\"format_version\": 2}") == "unsupported_format_version"
+    assert code_of("{}") == "not_a_document" && code_of("not json") == "not_a_document"
+}
+
+test "looks_like_document checks the numeric version field" {
+    assert looks_like_document("{\"format_version\":7}") && looks_like_document("{\"format_version\":1,\"x\":[]}")
+    for text in ["{}", "hello", "[]", "{\"format_version\":\"1\"}", "{\"format_version\":1", ""] { assert !looks_like_document(text) }
+}
+
+test "a song has at most 32 tracks and 10000 bars" {
+    let tracks = new_document_song()
+    for _ in 0..MAX_TRACKS { tracks.tracks.push(tracks.tracks[0].clone()) }
+    assert message_of(encode_song(tracks)) == "tracks: a song has at most 32 tracks"
+    let bars = new_document_song()
+    bars.bars = [MasterBar {} for _ in 0..=MAX_BARS]
+    assert message_of(encode_song(bars)) == "bars: a song has 1 to 10000 bars, not 10001"
+}
+
+/// Everything here that reads a song.
+fn read_everything(song: Song) needs { std.test.Asserts } {
+    for i in 0..song.tracks.len() {
+        let _ = overview(song, i)
+        let tuning = song.tracks[i].sounding_tuning()
+        for at in 0..song.bars.len() {
+            let _ = notate_voices(song.tracks[i].bars[at], tuning, song.bars[at].key)
+            for voice in 0..song.tracks[i].bars[at].voices.len() {
+                let _ = song.tracks[i].bars[at].fill(voice, song.bars[at].meter)
+                let _ = tuplet_groups(song.tracks[i].bars[at].voices[voice])
+                for beat in song.tracks[i].bars[at].voices[voice].beats { let _ = beat.raked_strings() }
+            }
+        }
+    }
+    let text = encode_song(song)
+    match (try decode_song(text)) {
+        .Ok(again) => { if again != song { std.test.fail_msg("reads back as another song: ${text}") } }
+        .Err(e) => std.test.fail_msg("does not read back: ${e} ${text}")
+    }
+}
+
+fn read_if_song(text: str) needs { std.test.Asserts } {
+    if (try decode_song(text)) is .Ok(song) { read_everything(song) }
+}
+
+test "files with several wrong values never trap" {
+    verify.property(seed: 11, trials: 200) { mut t =>
+        let text = if t.pick(4) == 0 { GOLDEN_FULL_FILE[0].clone() } else { GOLDEN_SMALL_FILE[0].clone() }
+        for _ in 0..=t.pick(3) {
+            let spans = spans_of(text)
+            text = with_value(text, spans[t.pick(spans.len())], GOLDEN_HOSTILE_VALUES[t.pick(GOLDEN_HOSTILE_VALUES.len)])
+        }
+        read_if_song(text)
+        true
+    }
+}
+
+test "files with wrong bytes never trap" {
+    let odd: [u8; 16] = ['{', '}', '[', ']', '"', '\\', ',', ':', '0', '-', 'e', 'u', 'n', ' ', 0, 255]
+    verify.property(seed: 12, trials: 300) { mut t =>
+        let bytes = std.bytes.of_str(GOLDEN_SMALL_FILE[0])
+        for _ in 0..=t.pick(4) {
+            if bytes.is_empty() { break }
+            let at = t.pick(bytes.len())
+            match t.pick(4) {
+                0 => bytes[at] = odd[t.pick(16)]
+                1 => bytes[at] = t.pick(256).to_u8()
+                2 => { let _ = try bytes.remove(at) }
+                _ => if t.pick(4) == 0 { bytes.truncate(at + 1) }
+            }
+        }
+        read_if_song(std.text.from_utf8_lossy(bytes))
+        true
+    }
+}
+
+test "deep nesting is refused, not followed" {
+    let deep = ""
+    for _ in 0..100_000 { deep.push("[") }
+    for text in [deep.clone(), "{\"format_version\":1,\"title\":${deep}"] {
+        assert (try decode_song(text)) is .Err(.Json(_))
+        assert !looks_like_document(text)
+    }
+}
+
+test "a voice longer than exact time can count is still read" {
+    let beats = "{\"duration\":\"32\"},{\"duration\":\"32\"},{\"duration\":\"1/${TIME_GRID}\"},{\"duration\":\"1/128\",\"dots\":3,\"tuplet\":\"1:32/1:32/1:32\"}"
+    let song = decode_song(GOLDEN_SMALL_FILE[0].replace("{\"dots\":1,", "${beats},${beats},{\"dots\":1,"))?
+    assert song.tracks[0].bars[0].voices[0].beats.len() == 9
+    read_everything(song)
+}

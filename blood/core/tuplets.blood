@@ -124,8 +124,16 @@ pub fn Tuplets.parse(text: str) -> Option<Tuplets> {
     Tuplets.new(levels)
 }
 
+/// Names the first part of `text` that is no tuplet; the whole text when each part is one.
 fn not_a_tuplet(at: u64, text: str) -> std.json.Bad {
-    bad_value(at, "\"${text}\" is not a tuplet such as 3:2 (n and m 1 to 32), nested outer first such as 3:2/5:4")
+    let named = text.clone()
+    for part in text.split("/") {
+        if Tuplet.parse(part).is_none() {
+            named = part.clone()
+            break
+        }
+    }
+    bad_value(at, "${std.text.fmt_quoted(named)} is not a tuplet such as 3:2 (n and m 1 to 32), nested outer first such as 3:2/5:4")
 }
 
 impl std.Json for Tuplet {
