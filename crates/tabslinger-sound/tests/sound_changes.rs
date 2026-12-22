@@ -233,6 +233,8 @@ fn switching_while_the_song_plays_does_not_click() {
         out.extend(render(&mut engine, 300, 512));
     }
 
+    let clean = render(&mut engine_playing(&song, None), out.len(), 512);
+    assert!(out != clean, "the switch is never heard");
     let allowed = steps[0].max(steps[1]) * 1.2;
     assert!(
         largest_step(&out) <= allowed,

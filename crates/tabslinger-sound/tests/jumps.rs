@@ -246,5 +246,6 @@ fn the_metronome_clicks_with_the_swung_notes() {
     let clicks: Vec<f64> = timeline.clicks().iter().map(|click| click.at).collect();
     let third = 0.5 / 3.0;
     let expected = [0.0, 2.0 * third, 3.0 * third, 5.0 * third, 1.0];
+    assert_eq!(clicks.len(), expected.len(), "{clicks:?}");
     clicks.iter().zip(expected).for_each(|(&at, e)| near(at, e));
 }

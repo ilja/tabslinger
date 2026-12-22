@@ -81,5 +81,5 @@ fn an_endless_looking_song_stops_at_the_cap() {
     let mut bars = vec![":|16"; 10_000];
     bars[0] = "|: :|16";
     let played = play_order(&marked(&bars)).len();
-    assert!(played <= MAX_PLAYED_BARS, "{played}");
+    assert_eq!(played, MAX_PLAYED_BARS);
 }

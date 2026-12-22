@@ -265,10 +265,13 @@ fn an_edit_ahead_of_the_playhead_leaves_the_sound_as_it_was() {
             let next = Playback::new(source(&open, &edited), RATE);
             remote.send(Command::Load(next));
         }
-        out.extend(render(&mut engine, 3 * SECOND, 512));
+        out.extend(render(&mut engine, 13 * SECOND, 512));
         out
     };
-    assert_eq!(take(true), take(false));
+    let (swapped, unedited) = (take(true), take(false));
+    // Bar 7 starts after twelve seconds or so; until then nothing may differ.
+    assert!(swapped[..6 * SECOND] == unedited[..6 * SECOND]);
+    assert!(swapped != unedited, "the edit is never heard");
 }
 
 #[test]

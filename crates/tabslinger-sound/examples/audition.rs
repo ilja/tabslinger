@@ -237,7 +237,14 @@ impl Review<'_> {
             .iter()
             .zip(raw.as_chunks().0)
             .map(|(a, b)| (sample(a) - sample(b)).abs())
-            .fold(0.0, f64::max);
+            // A sample that is not a number counts as the largest change.
+            .fold(0.0, |most, apart| {
+                if apart.is_nan() {
+                    f64::INFINITY
+                } else {
+                    f64::max(most, apart)
+                }
+            });
         println!("{name}: differs by {:.1} dBFS", 20.0 * moved.log10());
         self.worst = self.worst.max(moved);
         Ok(())
