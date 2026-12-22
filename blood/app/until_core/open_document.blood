@@ -1,0 +1,156 @@
+/// The open document and what happens to unsaved changes. Until core has it.
+namespace app.later
+
+/// Id of an open document: "d1", "d2", ... per app run.
+@derive(Copy, Eq, Hash)
+pub struct DocumentId { priv number: u64 }
+
+pub fn DocumentId.number(id: DocumentId) -> u64 { id.number }
+
+/// The one document an app window edits: session, id, file and dirty state. Pure: paths are
+/// values, nothing here touches the disk.
+pub struct OpenDocument {
+    pub session: EditorSession
+    priv id: DocumentId = DocumentId { number: 1 }
+    priv path: Option<str> = .None
+    /// The revision that matches the file, or the fresh document.
+    priv clean_revision: u64 = 0
+    priv next_id: u64 = 2
+}
+
+/// Id d1, no path, clean at revision 0.
+pub fn OpenDocument.new(move song: core.Song) -> OpenDocument {
+    OpenDocument { session: EditorSession.new(core.Document.new(move song)) }
+}
+
+pub fn OpenDocument.id(o: OpenDocument) -> DocumentId { o.id }
+
+pub fn OpenDocument.document(o: OpenDocument) -> view core.Document { o.session.document }
+
+pub fn OpenDocument.path(o: OpenDocument) -> Option<view str> { if o.path is .Some(path) { .Some(path) } else { .None } }
+
+/// What the window and its questions call the song: its title, else its file name.
+pub fn OpenDocument.name(o: OpenDocument) -> str {
+    let title = o.document().song().title.trim()
+    if !title.is_empty() { return title }
+    let .Some(path) = o.path else { return "Untitled" }
+    file_stem(path)
+}
+
+/// The name of the file without what follows its last dot. A dot at the start is part of the name.
+fn file_stem(path: str) -> str {
+    let name = std.path.file_name(path) ?? path
+    let dot = name.len()
+    while dot > 1 {
+        dot -= 1
+        if name.byte(dot) == '.' { return name[0..dot].clone() }
+    }
+    name
+}
+
+/// The revision differs from the clean revision.
+pub fn OpenDocument.is_dirty(o: OpenDocument) -> bool { o.document().revision() != o.clean_revision }
+
+/// A fresh session on `song` with the next id, clean.
+pub fn OpenDocument.replace(mut o: OpenDocument, move song: core.Song, move path: Option<str>) -> DocumentId {
+    let string_keys = o.session.string_keys
+    o.session = EditorSession.new(core.Document.new(move song))
+    o.session.string_keys = string_keys
+    o.id = DocumentId { number: o.next_id }
+    o.next_id += 1
+    o.path = move path
+    o.clean_revision = 0
+    o.id
+}
+
+/// After the shell wrote the current revision to `path`.
+pub fn OpenDocument.mark_saved(mut o: OpenDocument, move path: str) -> u64 {
+    let revision = o.document().revision()
+    o.path = .Some(move path)
+    o.clean_revision = revision
+    revision
+}
+
+/// An action that leaves the open song.
+@derive(Eq)
+pub enum Pending {
+    NewSong
+    /// Ask which file to open.
+    Browse
+    OpenFile(str)
+    CloseWindow
+    Quit
+}
+
+/// The user's answer to "Save changes?".
+@derive(Copy, Eq)
+pub enum Answer { Save, Discard, Cancel }
+
+/// What the shell does now.
+@derive(Eq)
+pub enum Step {
+    /// Show the "Save changes?" question.
+    Ask
+    /// Write the song, then report the result with `saved`.
+    Save
+    Run(Pending)
+    Stay
+}
+
+@derive(Eq)
+pub enum UnsavedGuard {
+    Idle
+    Asking(Pending)
+    Saving(Pending)
+    /// The user settled a close or quit; the close and quit hooks that follow pass.
+    Leaving
+}
+
+pub fn UnsavedGuard.is_asking(g: UnsavedGuard) -> bool { g is .Asking(_) }
+
+/// `action` was asked for; `dirty` says whether the song has unsaved changes. A newer action
+/// takes the place of one that still waits for an answer.
+pub fn UnsavedGuard.request(mut g: UnsavedGuard, move action: Pending, dirty: bool) -> Step {
+    match g {
+        .Saving(_) => .Stay
+        .Leaving => .Run(move action)
+        .Idle | .Asking(_) => {
+            if dirty {
+                g = .Asking(move action)
+                return .Ask
+            }
+            g = .Idle
+            .Run(move action)
+        }
+    }
+}
+
+pub fn UnsavedGuard.answer(mut g: UnsavedGuard, answer: Answer) -> Step {
+    let .Asking(waiting) = g else { return .Stay }
+    let action = waiting.clone()
+    match answer {
+        .Save => {
+            g = .Saving(move action)
+            .Save
+        }
+        .Discard => .Run(g.proceed(move action))
+        .Cancel => {
+            g = .Idle
+            .Stay
+        }
+    }
+}
+
+/// The save the answer asked for ended. Only a success continues the waiting action.
+pub fn UnsavedGuard.saved(mut g: UnsavedGuard, success: bool) -> Option<Pending> {
+    let .Saving(waiting) = g else { return .None }
+    let action = waiting.clone()
+    if success { return .Some(g.proceed(move action)) }
+    g = .Idle
+    .None
+}
+
+fn UnsavedGuard.proceed(mut g: UnsavedGuard, move action: Pending) -> Pending {
+    g = if action is .CloseWindow | .Quit { .Leaving } else { .Idle }
+    move action
+}

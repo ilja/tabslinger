@@ -1,0 +1,78 @@
+/// The settings the app keeps between runs, by name, in `prefs.json`.
+namespace app
+
+/// The settings, and the file they are in; without one they last as long as the app runs.
+pub struct Prefs { priv values: std.json.Value, priv file: Option<str> = .None }
+
+fn no_prefs() -> std.json.Value { .Object { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() } }
+
+pub fn Prefs.memory() -> Prefs { Prefs { values: no_prefs() } }
+
+/// The settings of `file`. One that is missing or broken starts empty.
+pub fn Prefs.open(file: str) -> Prefs needs { std.sys.Fs } {
+    let values = try { std.json.Value.parse(std.sys.Fs.read_text(file)?)? } catch {
+        // What cannot be read counts as never written.
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => no_prefs()
+    }
+    Prefs { values: if values.is_object() { move values } else { no_prefs() }, file: .Some(file.clone()) }
+}
+
+fn Prefs.text(p: Prefs, name: str) -> Option<str> {
+    if p.values.get_view(name) is .Some(value) { value.as_str() } else { .None }
+}
+
+fn Prefs.flag(p: Prefs, name: str, otherwise: bool) -> bool {
+    if p.values.get_view(name) is .Some(value) { value.as_bool() ?? otherwise } else { otherwise }
+}
+
+/// A whole number from 0 to `most`; none for anything else.
+fn Prefs.number(p: Prefs, name: str, most: u64) -> Option<u64> {
+    let .Some(value) = p.values.get_view(name) else { return .None }
+    let .Some(number) = value.as_u64() else { return .None }
+    if number <= most { .Some(number) } else { .None }
+}
+
+/// A list of texts; empty for anything else.
+fn Prefs.texts(p: Prefs, name: str) -> Vec<str> {
+    let found: Vec<str> = []
+    if p.values.get_view(name) is .Some(value) && value is .List { items } {
+        for i in 0..items.len() {
+            let .Some(text) = items[i].as_str() else { return [] }
+            found.push(move text)
+        }
+    }
+    found
+}
+
+fn text_value(text: str) -> std.json.Value { .Str { value: text.clone() } }
+
+/// Puts `value` under `name`; `save` writes it.
+fn Prefs.put(mut p: Prefs, name: str, move value: std.json.Value) {
+    let .Object { keys, values } = std.mem.replace(mut p.values, .Null) else { return }
+    for i in 0..keys.len() {
+        if keys[i] == name {
+            values[i] = move value
+            p.values = .Object { keys: move keys, values: move values }
+            return
+        }
+    }
+    keys.push(name.clone())
+    values.push(move value)
+    p.values = .Object { keys: move keys, values: move values }
+}
+
+/// Writes the settings. A failed write keeps the new values for this run.
+fn Prefs.save(p: Prefs) needs { std.sys.Fs } {
+    let .Some(file) = p.file else { return }
+    let text = p.values.encode()
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(file)?)?
+        mcp.write_atomic(file, text)?
+    } catch { NotFound { .. } | std.sys.IoError { .. } | mcp.FileError.Io(_) | mcp.FileError.Refused(_) => return }
+}
+
+fn Prefs.put_texts(mut p: Prefs, name: str, texts: Vec<str>) {
+    let items = std.buf.new<std.json.Value>()
+    for text in texts { items.push(text_value(text)) }
+    p.put(name, .List { items: move items })
+}

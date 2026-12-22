@@ -1,0 +1,33 @@
+/// The one popup that can be over the frame. It takes the keys from the song.
+namespace app
+
+@derive(Copy, Eq)
+pub enum Popup {
+    /// The track picker.
+    Tracks
+    /// The key sheet.
+    Keys
+    /// The list of playability notes.
+    Warnings
+    About
+    /// The command palette.
+    Commands
+}
+
+/// The track whose name is being typed in the picker.
+@derive(Copy, Eq)
+struct Renaming { document: later.DocumentId, track: core.TrackId }
+
+/// Shows `popup` over the frame, unless a dialog holds the window.
+pub fn AppState.show_popup(mut s: AppState, popup: Popup) {
+    if s.has_modal() { return }
+    s.renaming = .None
+    s.popup = .Some(popup)
+    s.popup_scroll = kit.ScrollState.new()
+}
+
+/// Closes the popup; a name typed in it is taken.
+pub fn AppState.close_popup(mut s: AppState) {
+    s.commit_rename()
+    s.popup = .None
+}

@@ -1,0 +1,122 @@
+/// What the track picker and the Track menu do.
+namespace app
+
+/// Adds an empty track with standard tuning after the last one, and goes to it.
+fn AppState.add_track(mut s: AppState) {
+    let count = s.song().tracks.len()
+    let command: core.Command = .AddTrack(core.AddTrack { name: "Track ${count + 1}", instrument: "", tuning: core.STANDARD_TUNING, capo: 0, at: .None })
+    if s.edit_tracks("Add track", command) { s.go_to_track(count) }
+}
+
+/// Copies track `index` with its notes after it, and goes to the copy.
+fn AppState.duplicate_track(mut s: AppState, index: u64) {
+    if s.edit_tracks("Duplicate track", .DuplicateTrack(core.DuplicateTrack { track: track_number(index) })) { s.go_to_track(index + 1) }
+}
+
+/// Shows the picker with the name of track `index` ready to type over.
+fn AppState.rename_track(mut s: AppState, index: u64, mut tx: Tx) {
+    if index >= s.song().tracks.len() { return }
+    s.track_name = ui.TextField {}
+    let name = s.song().tracks[index].name.clone()
+    s.track_name.set(name)
+    s.show_popup(.Tracks)
+    if s.popup != .Some(.Tracks) { return }
+    if s.open.document().track_id(index) is .Some(track) { s.renaming = .Some(Renaming { document: s.open.id(), track }) }
+    s.track_name.select_all()
+    tx.ask(.Focus { id: rename_field_id(index) })
+}
+
+/// Takes the typed name. An empty or unchanged name leaves the track as it is.
+fn AppState.commit_rename(mut s: AppState) {
+    let .Some(renaming) = s.renaming else { return }
+    s.renaming = .None
+    // The track is gone, or another song is open: the name is for neither.
+    if renaming.document != s.open.id() { return }
+    let .Some(index) = s.open.document().track_index(renaming.track) else { return }
+    let name = s.track_name.value.trim()
+    if name.is_empty() || s.song().tracks[index].name == name { return }
+    let _ = s.edit_tracks("Rename track", .SetTrack(core.SetTrack { track: track_number(index), name: .Some(name) }))
+}
+
+/// Moves track `index` one place up or down.
+fn AppState.move_track(mut s: AppState, index: u64, down: bool) {
+    if (!down && index == 0) || (down && index + 1 >= s.song().tracks.len()) { return }
+    let to = if down { index + 1 } else { index - 1 }
+    let _ = s.edit_tracks("Move track", .MoveTrack(core.MoveTrack { track: track_number(index), to: track_number(to) }))
+}
+
+/// Turns mute, solo or the volume of track `index`.
+fn AppState.set_track_mix(mut s: AppState, index: u64, label: str, mix: core.MixChange) {
+    let _ = s.edit_tracks(label, .SetTrack(core.SetTrack { track: track_number(index), mix }))
+}
+
+/// The volume slider of track `index`: the knob follows the drag, and letting go sets the volume
+/// as one step.
+fn AppState.drag_track_volume(mut s: AppState, index: u64, change: kit.SliderChange) {
+    let .Some(volume) = core.Volume.new(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8()) else { return }
+    s.volume_drag = if change.done { .None } else { .Some(VolumeDrag { track: index, volume: volume.value() }) }
+    if !change.done || index >= s.song().tracks.len() || s.song().tracks[index].mix.volume == volume { return }
+    s.set_track_mix(index, "Change track volume", core.MixChange { volume: .Some(volume) })
+}
+
+/// The track volume that is being dragged in the picker.
+@derive(Copy, Eq)
+struct VolumeDrag { track: u64, volume: u8 }
+
+/// Removes track `index`; undo brings it back.
+fn AppState.delete_track(mut s: AppState, index: u64) {
+    let current = s.open.session.cursor().track
+    if s.edit_tracks("Delete track", .DeleteTrack(core.DeleteTrack { track: track_number(index) })) && index == current {
+        s.go_to_track(std.num.min(index, s.song().tracks.len() - 1))
+    }
+}
+
+/// Puts the cursor on track `index`, in the same bar and on the same string.
+fn AppState.go_to_track(mut s: AppState, index: u64) {
+    s.place_cursor(later.Cursor { track: index, ..s.open.session.cursor() })
+    s.reveal_cursor()
+}
+
+fn AppState.toggle_voices(mut s: AppState) {
+    let enabled = !s.song().voices_enabled
+    let label = if enabled { "Enable multiple voices" } else { "Disable multiple voices" }
+    let _ = s.edit_tracks(label, .SetVoicesEnabled(core.SetVoicesEnabled { enabled }))
+}
+
+/// What a button of the picker asks of track `index`.
+fn AppState.ask_track(mut s: AppState, index: u64, ask: TrackAsk, mut tx: Tx) {
+    if index >= s.song().tracks.len() { return }
+    if ask != .Rename { s.commit_rename() }
+    let mix = s.song().tracks[index].mix
+    match ask {
+        .Choose => {
+            s.close_popup()
+            s.go_to_track(index)
+        }
+        .Rename => s.rename_track(index, mut tx)
+        .Duplicate => s.duplicate_track(index)
+        .MoveUp => s.move_track(index, false)
+        .MoveDown => s.move_track(index, true)
+        .Delete => s.delete_track(index)
+        .Mute => s.set_track_mix(index, "Mute track", core.MixChange { muted: .Some(!mix.muted) })
+        .Solo => s.set_track_mix(index, "Solo track", core.MixChange { solo: .Some(!mix.solo) })
+        .Volume(change) => s.drag_track_volume(index, change)
+    }
+}
+
+/// Runs one command as the user's step and reports what went wrong.
+fn AppState.edit_tracks(mut s: AppState, label: str, command: core.Command) -> bool {
+    if s.has_modal() { return false }
+    let _ = try { s.open.session.edit_document<core.Outcome, core.CommandError> { mut d => d.apply(.User, label, command)? } } catch {
+        error => {
+            s.report("$error")
+            return false
+        }
+    }
+    s.status_error = .None
+    s.refresh_score()
+    true
+}
+
+/// A track number as commands count it, from 1.
+fn track_number(index: u64) -> u32 { index.to_u32() + 1 }

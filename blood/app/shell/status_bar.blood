@@ -1,0 +1,50 @@
+/// The status bar: mode, cursor position, the last error, and the button for all keys.
+namespace app
+
+const STATUS_HEIGHT: f32 = 30.0
+const STATUS_PADDING: f32 = 14.0
+
+fn draw_status_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
+    let chrome = s.appearance.chrome()
+    let k = s.appearance.kit().standing_on(chrome.status_bar)
+    let line = k.shown(k.c.border_base)
+    v.col("status-bar", ui.Box { w: .Fill, h: points(STATUS_HEIGHT), style: fill_style(mut v, chrome.status_bar) }) { mut v =>
+        hline(mut v, "line", line)
+        v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            // The texts are in the middle of the bar with its line.
+            let side = ui.Insets { left: STATUS_PADDING, top: 0.0, right: STATUS_PADDING, bottom: 1.0 }
+            v.row("mode", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: side, style: fill_style(mut v, line) }) { mut v =>
+                kit.mono_text(mut v, "name", "NOTE", 11.0, 700, k.c.text_base)
+            }
+            v.row("position", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: side }) { mut v =>
+                kit.mono_text(mut v, "place", facts.readout.position_text(), 11.0, 400, k.c.text_muted)
+            }
+            block(mut v, "after-position", points(1.0), .Fill, line)
+            if s.status_error is .Some(error) {
+                v.row("error-room", ui.Box { w: .Fill, h: .Hug, pad: left_right(15.0, 0.0) }) { mut v => kit.status_error(mut v, "status-error", error.message, k) }
+            } else { v.spacer("room", .Fill, points(1.0)) }
+            draw_playability_button(s, k, chrome, mut v)
+            block(mut v, "before-keys", points(1.0), .Fill, line)
+            let spec = kit.BarButtonSpec { h: STATUS_HEIGHT - 1.0, radius: 0.0 }
+            kit.bar_button(mut v, "status-keys", "Keyboard shortcuts", spec, k, .ShowPopup { popup: .Keys }) { mut v =>
+                v.row("face", ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center, pad: side }) { mut v =>
+                    kit.key_cap(mut v, "cap", "?", kit.KeyCapColors.of(chrome))
+                    kit.frame_text(mut v, "name", "keys", 12.0, 600, k.c.text_base)
+                }
+            }
+        }
+    }
+}
+
+/// Opens the list of playability notes. A compact bar shows only their number.
+fn draw_playability_button(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let count = s.playability.warnings.len()
+    if count == 0 { return }
+    let name = "$count playability ${if count == 1 { "note" } else { "notes" }}"
+    let shown = if s.is_compact() { "⚠ $count" } else { name.clone() }
+    kit.bar_button(mut v, "status-playability", name, kit.BarButtonSpec { h: STATUS_HEIGHT - 1.0, radius: 0.0 }, k, .ShowPopup { popup: .Warnings }) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: ui.Insets { left: STATUS_PADDING, top: 0.0, right: STATUS_PADDING, bottom: 1.0 } }) { mut v =>
+            kit.frame_text(mut v, "name", shown, 11.5, 600, chrome.accent_text)
+        }
+    }
+}

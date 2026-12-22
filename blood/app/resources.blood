@@ -1,0 +1,37 @@
+/// Where the fonts and pictures are: in the bundle, or in the checkout the app is built from.
+namespace app
+
+pub struct Resources { fonts: str, assets: str }
+
+/// Looks beside the program, then in the working folder. None when they are nowhere.
+pub fn find_resources() -> Option<Resources> needs { std.sys.Env, std.sys.Fs } {
+    let places: Vec<Resources> = []
+    if std.sys.Env.arg(0) is .Some(program) {
+        if (try std.path.parent(program)) is .Ok(dir) {
+            let bundled = std.path.normalize(std.path.join(dir, "../Resources"))
+            places.push(Resources { fonts: bundled.clone(), assets: move bundled })
+        }
+    }
+    places.push(Resources { fonts: "kit/fonts", assets: "app/assets" })
+    places.push(Resources { fonts: "blood/kit/fonts", assets: "blood/app/assets" })
+    for place in places { if mcp.exists(std.path.join(place.assets, "Bravura.otf")) { return .Some(place.clone()) } }
+    .None
+}
+
+/// Registers the fonts, uploads the pictures and measures what the frame needs to know.
+pub fn load_resources(mut window: ui.Window, found: Resources, scale: f32) -> Option<WindowMeasures> needs { std.sys.Fs, ui.WindowHost } {
+    if !kit.load_faces(mut window, found.fonts) || !load_score_faces(mut window, found.assets, found.fonts) { return .None }
+    let m = WindowMeasures { scale }
+    for face in 0..FACES {
+        if window.font_metrics(100.0, face.to_u8()) is .Some(metrics) { m.middles[face] = (metrics.ascent - metrics.descent) / 200.0 }
+    }
+    m.small_logo = load_picture(mut window, std.path.join(found.assets, "logo.png"))
+    m.large_logo = load_picture(mut window, std.path.join(found.assets, "logo-large.png"))
+    // A text is measured by the window while a view is drawn.
+    let scene = ui.Scene.open<Msg>(16, 100.0, 100.0)
+    let width = PALETTE_MIN_WIDTH
+    let _ = scene.step_host_with(0u64, mut window) { _none, mut v => width = measure_palette(mut v) }
+    scene.close()
+    m.palette_width = width
+    .Some(m)
+}

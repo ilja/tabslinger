@@ -1,0 +1,119 @@
+/// What the views draw with beside the kit: the faces of the score, small text placed by its
+/// baseline, thin lines, and the stamps of what is drawn only when it changes.
+namespace app
+
+/// The face slots of the score. Those of the interface come after them, in `kit`.
+pub const FACE_MUSIC: u8 = 16
+pub const FACE_SERIF: u8 = 17
+pub const FACE_SERIF_ITALIC: u8 = 18
+pub const FACE_SERIF_BOLD: u8 = 19
+pub const FACE_SERIF_BOLD_ITALIC: u8 = 20
+/// Slots up to the last one of the kit.
+const FACES: u64 = 46
+
+/// Registers the faces of the score: Bravura from `assets` and the system's Iowan Old Style. Off
+/// the Mac, and where it is missing, the sans face stands in.
+pub fn load_score_faces(mut window: ui.Window, assets: str, fonts: str) -> bool needs { ui.WindowHost } {
+    if !window.font(FACE_MUSIC, std.path.join(assets, "Bravura.otf"), 0) { return false }
+    if std.os.macos() && window.font(FACE_SERIF, "IowanOldStyle-Roman", 0) && window.font(FACE_SERIF_ITALIC, "IowanOldStyle-Italic", 0)
+        && window.font(FACE_SERIF_BOLD, "IowanOldStyle-Bold", 0) && window.font(FACE_SERIF_BOLD_ITALIC, "IowanOldStyle-BoldItalic", 0) {
+        return true
+    }
+    let plain = std.path.join(fonts, "Inter-Regular.ttf")
+    let bold = std.path.join(fonts, "Inter-SemiBold.ttf")
+    window.font(FACE_SERIF, plain, 0) && window.font(FACE_SERIF_ITALIC, plain, 0)
+        && window.font(FACE_SERIF_BOLD, bold, 0) && window.font(FACE_SERIF_BOLD_ITALIC, bold, 0)
+}
+
+/// What only the window knows. The event loop fills it in when the window opens.
+pub struct WindowMeasures {
+    /// Device pixels per point.
+    scale: f32 = 1.0
+    /// How far a line's middle is above its baseline, as a share of the size, for each face.
+    middles: [f32; 46] = [0.0; 46]
+    palette_width: f32 = PALETTE_MIN_WIDTH
+    small_logo: Option<ui.ImageId> = .None
+    large_logo: Option<ui.ImageId> = .None
+}
+
+/// Whole device pixels.
+fn WindowMeasures.snap(m: WindowMeasures, points: f32) -> f32 { (points * m.scale).round() / m.scale }
+
+/// Height of a text box against the size of its text. A glyph is cut off at its box, and a box
+/// higher than 2.2 sizes is set as a paragraph from its top.
+const LINE_BOX: f32 = 2.15
+
+/// Paints `value` in the open group with its baseline at `baseline`, from `x` on or centred on it.
+fn paint_words(m: WindowMeasures, mut v: ui.View<Msg>, value: str, x: f32, baseline: f32, size: f32, face: u8, ink: ui.Color, centred: bool) {
+    // Room for the widest letters: the shell centres the text by its own width.
+    let width = (value.len().to_f32() + 1.0) * size
+    paint_words_in(m, mut v, value, x - (if centred { width * 0.5 } else { 0.0 }), baseline, width, size, face, ink, if centred { .Center } else { .Left })
+}
+
+/// The same in a box `width` wide; what is longer ends in an ellipsis.
+fn paint_words_in(
+    m: WindowMeasures, mut v: ui.View<Msg>, value: str, x: f32, baseline: f32, width: f32, size: f32, face: u8, ink: ui.Color, align: ui.TextAlign,
+) {
+    let height = size * LINE_BOX
+    let y = baseline - m.middles[face.to_u64()] * size - height * 0.5
+    let _ = v.paint_text(value, ui.PaintText { at: ui.Rect.new(x, y, width, height), color: ink, font: ui.Font.aligned(size, face, align) })
+}
+
+/// A Bravura glyph centred across a box, with its baseline `baseline` points down.
+fn glyph_box(m: WindowMeasures, mut v: ui.View<Msg>, key: str, codepoint: u32, size: ui.Size, em: f32, baseline: f32, ink: ui.Color) {
+    v.stack(key, ui.Box.fixed(size.w, size.h)) { mut v =>
+        paint_words(m, mut v, engrave.glyph_text(codepoint), size.w * 0.5, baseline, em, FACE_MUSIC, ink, true)
+    }
+}
+
+/// A line across the open column, one point high.
+fn hline(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ink) }) })
+}
+
+/// Declares a clear ground over the open stack that takes the pointer; `on_input` follows. It comes
+/// first in its stack: a handler put on what holds memo groups makes `ui` place all of them again.
+fn touch_ground(mut v: ui.View<Msg>) { v.rect("touch", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, ui.Color.clear()) }) }
+
+/// A box of one colour.
+fn block(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, fill: ui.Color) {
+    v.rect(key, ui.Box { w, h, style: v.style(ui.Style { bg: .Some(fill) }) })
+}
+
+fn points(pt: f32) -> ui.Sizing { .Fixed { pt } }
+
+fn fill_style(mut v: ui.View<Msg>, fill: ui.Color) -> ui.StyleId { v.style(ui.Style { bg: .Some(fill), pad: ui.Insets.zero() }) }
+
+fn left_right(left: f32, right: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right, bottom: 0.0 } }
+
+/// A number that differs when any of what was put in differs.
+@derive(Copy)
+struct Stamp { value: u64 = 0xcbf29ce484222325 }
+
+@overflow(wrap)
+fn Stamp.with(s: Stamp, n: u64) -> Stamp {
+    let x = (s.value ^ n) * 0x9e3779b97f4a7c15
+    Stamp { value: x ^ (x >> 29) }
+}
+
+fn Stamp.with_f32(s: Stamp, x: f32) -> Stamp { s.with(x.to_bits().to_u64()) }
+
+fn Stamp.with_flag(s: Stamp, on: bool) -> Stamp { s.with(if on { 1 } else { 0 }) }
+
+fn Stamp.with_text(s: Stamp, text: str) -> Stamp {
+    let all = s.with(text.len())
+    let bytes: [u8] = text
+    for b in bytes { all = all.with(b.to_u64()) }
+    all
+}
+
+/// What every part of the frame depends on.
+fn AppState.frame_stamp(s: AppState) -> Stamp { Stamp {}.with(s.look).with_f32(s.measures.scale) }
+
+/// What the bars say about the cursor: they are drawn again only when one of these words changes,
+/// not with every edit.
+fn facts_stamp(facts: Facts) -> Stamp {
+    let r = facts.readout
+    Stamp {}.with_text(r.counter_text()).with_text(r.position_text()).with_text(r.note_name()).with_text(r.detail_text())
+        .with((r.length_key() ?? 0).to_u64()).with_flag(r.rest).with_flag(r.tied()).with_flag(r.on_beat).with_flag(r.dotted()).with_flag(r.in_tuplet())
+}

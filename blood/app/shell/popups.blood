@@ -1,0 +1,75 @@
+/// The About box and the list of playability notes.
+namespace app
+
+/// The version, as `Cargo.toml` has it until the Rust app goes.
+pub const VERSION: str = mcp.APP_VERSION
+
+const ABOUT_WIDTH: f32 = 360.0
+const WARNINGS_WIDTH: f32 = 440.0
+const WARNINGS_HEIGHT: f32 = 280.0
+const WARNING_LINE: f32 = 15.0
+
+/// The About box: the logo and the app's version.
+fn draw_about(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    kit.dialog(mut v, "about", "About TabSlinger", "", kit.DialogSpec { width: ABOUT_WIDTH, alert: true }, k, .ClosePopup, .Some(.ClosePopup), { mut v =>
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
+            draw_logo(mut v, "logo", s.measures.large_logo, 96.0)
+            v.spacer("gap", points(1.0), points(kit.SPACE_8))
+            kit.frame_text(mut v, "name", "TabSlinger", 20.0, 700, k.c.text_base)
+            kit.frame_text(mut v, "version", "Version $VERSION", 13.0, 400, k.c.text_muted)
+        }
+    }) { mut v =>
+        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, .ClosePopup)
+    }
+}
+
+/// The list of playability notes, over the button in the status bar that opens it.
+fn draw_warnings(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let count = s.playability.warnings.len()
+    let keys = 2.0 * STATUS_PADDING + kit.key_cap_width(mut v, "?") + 6.0 + kit.frame_text_width(mut v, "keys", 12.0, 600) + 1.0
+    let name = "$count playability ${if count == 1 { "note" } else { "notes" }}"
+    let own = 2.0 * STATUS_PADDING + kit.frame_text_width(mut v, if s.is_compact() { "⚠ $count" } else { name }, 11.5, 600)
+    let anchor = ui.Rect.new(s.window.w - keys - own, s.window.h - STATUS_HEIGHT, own, STATUS_HEIGHT)
+    let text_width = WARNINGS_WIDTH - 2.0 * kit.SPACE_8 - 2.0 * kit.SPACE_8 - 2.0
+    // Every row is as high as the longest message needs.
+    let lines: f32 = 1.0
+    for warning in s.playability.warnings {
+        lines = std.f32.max(lines, (kit.frame_text_width(mut v, warning.message, 12.0, 400) * 1.08 / text_width).ceil())
+    }
+    let row = kit.SPACE_4 * 3.0 + 16.0 + lines * WARNING_LINE
+    let content = count.to_f32() * row + count.saturating_sub(1).to_f32() * kit.SPACE_4
+    let shown = std.f32.min(content, WARNINGS_HEIGHT)
+    let spec = kit.PopoverSpec { width: WARNINGS_WIDTH, height: shown + 2.0 * kit.SPACE_8 + 2.0, pad: kit.SPACE_8, placement: .TopEnd }
+    kit.popover(mut v, "warnings", "Playability notes", anchor, spec, k, .ClosePopup) { mut v =>
+        let size = ui.Size { w: WARNINGS_WIDTH - 2.0 * kit.SPACE_8, h: shown }
+        kit.scroll_area(mut v, "warning-list", s.popup_scroll, size, content, on) { mut v =>
+            // Only the rows that show: a song can have thousands.
+            let first = (s.popup_scroll.offset / (row + kit.SPACE_4)).to_u64()
+            if first > 0 { v.spacer("before", .Fill, points(first.to_f32() * (row + kit.SPACE_4))) }
+            for index in first..std.num.min(count, first + (shown / row).to_u64() + 2) {
+                draw_warning(s, index, row, text_width, on, mut v)
+                v.spacer("gap-$index", .Fill, points(kit.SPACE_4))
+            }
+        }
+        kit.on_scroll(mut v, s.popup_scroll, size, content) { by => .ScrollPopup { by } }
+    }
+}
+
+fn draw_warning(s: AppState, index: u64, height: f32, text_width: f32, k: kit.Kit, mut v: ui.View<Msg>) {
+    let warning: view later.PlayabilityWarning = s.playability.warnings[index]
+    let place = warning_place(s.song(), warning)
+    v.row_at("warning", index, ui.Box { w: .Fill, h: points(height) }) { mut v =>
+        kit.bar_button(mut v, "go", place, kit.BarButtonSpec { w: .Fill, h: height }, k, .GoToWarning { index }) { mut v =>
+            v.col("words", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_4, pad: ui.Insets.xy(kit.SPACE_8, kit.SPACE_4) }) { mut v =>
+                kit.frame_text(mut v, "place", place, 12.0, 650, k.c.text_base)
+                v.row("message", ui.Box { w: points(text_width), h: .Hug }) { mut v =>
+                    kit.paragraph(mut v, "text", warning.message, frame_style(12.0, 400), k.c.text_muted)
+                }
+            }
+        }
+    }
+}

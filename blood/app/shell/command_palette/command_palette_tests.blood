@@ -1,0 +1,68 @@
+namespace app
+
+/// Opens the palette, types `query` and presses Return.
+fn Bench.choose(mut b: Bench, query: str) needs { BenchHost } {
+    b.run("command-palette")
+    b.type_text(query)
+    b.key("↩")
+}
+
+test "return runs the best match" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.choose("zoom in")
+        assert b.r.state.popup is .None
+        assert b.r.state.settings.zoom == Zoom.nearest(110)
+        // A used command comes first next time.
+        b.run("command-palette")
+        assert b.r.state.commands.found[0].label == "Zoom In"
+        b.key("Esc")
+        assert b.r.state.popup is .None && b.r.state.settings.zoom == Zoom.nearest(110)
+    }
+}
+
+test "the arrows choose a line and keep it in view" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.sized(AppState.blank(), MIN_WINDOW_SIZE)
+        b.run("command-palette")
+        for _ in 0..30u64 { b.key("↓") }
+        assert b.r.state.commands.selected == 30
+        let list = b.rect("commands/panel/body/list")
+        let line = b.rect("commands/panel/body/list/view/content/line#30")
+        assert line.y >= list.y - 1.0 && line.bottom() <= list.bottom() + 1.0
+        assert list.bottom() <= 600.0
+        b.key("↑")
+        assert b.r.state.commands.selected == 29
+    }
+}
+
+test "a typed number goes to that bar and a section name to its start" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.long_sample_song(300)))
+        b.choose("212")
+        assert b.cursor().bar == 211 && b.r.state.visible_bars().contains(211)
+        b.choose("go intro")
+        assert b.cursor().bar == 0
+    }
+}
+
+test "a command that cannot run says why and changes nothing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.choose("delete track")
+        assert b.shows("A song keeps at least one track")
+        assert b.r.state.open.document().revision() == 0
+    }
+}
+
+test "a theme and a sign from the palette take effect" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.choose("theme nord dark")
+        assert b.r.state.settings.dark_theme == "Nord Dark" && b.r.state.appearance.is_dark()
+        b.choose("sign: fine")
+        assert b.r.state.bar_course().end_sign == .Some(.Fine)
+        b.choose("nothing has this name")
+        assert b.r.state.popup == .Some(.Commands)
+    }
+}

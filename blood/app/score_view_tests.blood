@@ -1,0 +1,105 @@
+namespace app
+
+fn sample_view() -> ScoreView {
+    provide { std.tasks.Tasks.Deterministic } { ScoreView.open(core.sample_song(), 0) }
+}
+
+test "the paper grows to fit the widest system" {
+    let s = sample_view()
+    assert s.paper_width == 142.5
+    s.layout.systems[1].width = 150.0
+    s.note_layout()
+    assert s.paper_width == 158.0
+}
+
+test "the scale stops at full size and never collapses" {
+    assert points_per_space(1440.0, 142.5) == 8.0
+    assert (points_per_space(960.0, 142.5) - 916.0 / 142.5).abs() < 0.00001
+    let tiny = points_per_space(0.0, 142.5)
+    assert tiny > 0.0 && tiny < 0.01
+}
+
+test "a cursor without a column scrolls to the system of its bar" {
+    let s = sample_view()
+    let place = s.place(ui.Size { w: 1184.0, h: 260.0 }, Zoom {})
+    s.cursor = .Some(core.Address { track: 0, bar: 5, voice: 0, beat: 99, string: .Some(1) })
+    s.reveal_cursor(place)
+    let system: view engrave.SystemLayout = s.layout.systems[1]
+    let top = place.top_of(system.y)
+    assert s.scroll.y > 0.0
+    assert s.scroll.y <= top && s.scroll.y + 260.0 >= top + system.height.to_f32() * place.points_per_space - 0.01
+}
+
+test "a short song fills the viewport with paper and a longer one keeps desk below it" {
+    let s = sample_view()
+    let tall = s.place(ui.Size { w: 1184.0, h: 720.0 }, Zoom {})
+    assert tall.paper.y + tall.paper.h == 720.0
+    assert tall.scroll_height == 720.0
+    let low = s.place(ui.Size { w: 1184.0, h: 300.0 }, Zoom {})
+    assert low.paper.h > 300.0
+    assert low.scroll_height - low.paper.y - low.paper.h == kit.SPACE_12
+}
+
+test "only the systems an edit changed are drawn again" {
+    let song = core.sample_song()
+    let s = provide { std.tasks.Tasks.Deterministic } { ScoreView.open(song, 0) }
+    song.tracks[0].bars[6].voices[0].beats[0].notes[0].fret = .Number(3)
+    s.engrave(song, 0)
+    assert s.painted_in == [1u64, 2]
+}
+
+test "the bars of a sliver of a system do not count as visible" {
+    let s = sample_view()
+    let place = s.place(ui.Size { w: 1184.0, h: 260.0 }, Zoom {})
+    assert s.visible_bars(place) == engrave.BarRange { start: 0, end: 4 }
+    let second = place.top_of(s.layout.systems[1].y)
+    s.scroll.y = second - 20.0
+    assert s.visible_bars(place) == engrave.BarRange { start: 4, end: 8 }
+    assert s.offset_of_bar(place, 2, 12.0) == 0.0
+    assert s.offset_of_bar(place, 5, 12.0) == second - 12.0
+}
+
+fn close(a: ui.Rect, b: ui.Rect) -> bool {
+    (a.x - b.x).abs() < 0.0001 && (a.y - b.y).abs() < 0.0001 && (a.w - b.w).abs() < 0.0001 && (a.h - b.h).abs() < 0.0001
+}
+
+fn point(x: f64, y: f64) -> engrave.Point { engrave.Point { x, y } }
+
+test "lines are boxes of whole device pixels" {
+    let one = WindowMeasures {}
+    assert close(line_box(point(0.0, 10.125), point(10.0, 10.125), 0.125, 8.0, one), ui.Rect.new(0.0, 81.0, 80.0, 1.0))
+    assert close(line_box(point(10.0, 3.5), point(10.0, 10.375), 0.15, 8.0, one), ui.Rect.new(80.0, 28.0, 1.0, 55.0))
+    // 0.15 staff spaces are 1.2 points, two pixels at 2x.
+    assert line_box(point(0.0, 4.0), point(4.0, 4.0), 0.15, 8.0, WindowMeasures { scale: 2.0 }).h == 1.0
+    assert line_box(point(0.0, 4.0), point(4.0, 4.0), 0.125, 8.0, one).h == 1.0
+}
+
+test "boxes scale from their top left corner" {
+    assert close(scaled_box(point(1.5, 2.0), 1.7, 1.5, 8.0), ui.Rect.new(12.0, 16.0, 13.6, 12.0))
+    assert close(scaled_box(point(1.5, -0.125), 3.75, 22.125, 7.5), ui.Rect.new(11.25, -0.9375, 28.125, 165.9375))
+}
+
+test "a short pill grows only for words that are wider" {
+    let engraved = 11.3 + 0.7875 * 4.0
+    assert short_pill_width(engraved, 4, 6.0) == engraved
+    assert short_pill_width(engraved, 4, 12.0) == divider_offset(4) + PAD_WORDS_INSET + 12.0 + PAD_WORDS_END
+}
+
+test "only a note on the cursor's string takes the cursor's colour" {
+    let cursor = engrave.ItemAddress { bar: 5, beat: 1, voice: 0, string: 2 }
+    let pen = SystemPen { p: 8.0, paper: kit.ThemeRegistry.builtin().resolve(false, "", "").paper(), active: 0, cursor: .Some(cursor) }
+    assert pen.ink(.Some(cursor)) == pen.paper.bg_accent
+    assert pen.ink(.Some(engrave.ItemAddress { string: 3, ..cursor })) == pen.paper.black
+    assert pen.ink(.Some(engrave.ItemAddress { voice: 1, ..cursor })) == pen.paper.text_faint
+    assert pen.ink(.None) == pen.paper.black
+}
+
+test "a glaze shows on its ground as a browser would blend it" {
+    let ground = kit.srgb(0xfbf8f0)
+    let ink = kit.srgb(0xf28519)
+    let g = glaze(ground, ink, 0.15)
+    let want = ui.Color.over_srgb(ground, ink, 0.15)
+    for pair in [(ground.r, g.r, want.r), (ground.g, g.g, want.g), (ground.b, g.b, want.b)] {
+        assert (pair.0 + (pair.1 - pair.0) * g.a - pair.2).abs() < 0.0001
+    }
+}

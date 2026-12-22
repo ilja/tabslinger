@@ -1,0 +1,126 @@
+/// The whole window in ui's test shell, where letters are 7 points wide and lines 16 high. Files,
+/// panels and tasks are in memory, and time passes only when a test says so.
+namespace app
+
+bundle BenchHost = { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
+
+struct Bench { r: Running, scene: ui.Scene<Msg>, window: ui.Window }
+
+fn Bench.of(move state: AppState) -> Bench { Bench.sized(move state, WINDOW_SIZE) }
+
+fn Bench.sized(move state: AppState, size: ui.Size) -> Bench {
+    let b = Bench {
+        r: Running.of(move state, provide { NoNative } { kit.NativeWindow.attach(ui.Window.headless(.Dark)) })
+        scene: ui.Scene.open<Msg>(4096, size.w, size.h)
+        window: ui.Window.headless(.Dark)
+    }
+    b.r.state.resize(size)
+    b.step()
+    b
+}
+
+/// No menus and no files from the system.
+layer NoNative: kit.Native {
+    fn start() {}
+    fn attach(_host: u64) {}
+    fn set_menus(_lines: str) -> bool { true }
+    fn take_file(mut _out: [u8]) -> u64 { 0 }
+    fn system_is_dark() -> bool { false }
+    fn set_file(_host: u64, _path: str) {}
+    fn set_edited(_host: u64, _edited: bool) {}
+}
+
+fn Bench.step(mut b: Bench) { let _ = b.scene.step_with(b.r, mut b.window, ui.OutlineText {}, draw_running) }
+
+/// Draws again after a test changed the state by itself.
+fn Bench.redraw(mut b: Bench) {
+    b.scene.invalidate()
+    b.step()
+}
+
+fn Bench.input(mut b: Bench, input: ui.Input) needs { BenchHost } {
+    b.r.note_input(b.scene, input)
+    b.scene.input_with(mut b.r, input, draw_running) { mut r, move msg, move cmds =>
+        r.take(move msg)
+        move cmds
+    }
+    b.r.settle(mut b.scene)
+    b.step()
+}
+
+fn Bench.send(mut b: Bench, move msg: Msg) needs { BenchHost } {
+    b.r.inbox.push(move msg)
+    b.r.settle(mut b.scene)
+    b.step()
+}
+
+fn Bench.run(mut b: Bench, id: str) needs { BenchHost } { b.send(run_msg(id)) }
+
+/// Presses a key as its cap shows it on the platform of the test.
+fn Bench.key(mut b: Bench, cap: str) needs { BenchHost } {
+    if key_press(cap, Platform.current()) is .Some(press) { b.input(.Key { key: press.key, mods: press.mods }) } else { assert cap == "a known key" }
+}
+
+fn Bench.type_text(mut b: Bench, text: str) needs { BenchHost } { b.input(.Commit { text: text.clone() }) }
+
+/// Lets `seconds` pass, and with them the timers that were set.
+fn Bench.pass(mut b: Bench, seconds: f64) needs { BenchHost } {
+    b.r.state.now += seconds
+    b.send(.Tick)
+}
+
+/// The id of a node by its keys from the root, such as "frame/strip"; "track#1" is a numbered one.
+fn node(path: str) -> ui.Id {
+    let id = ui.key("root")
+    for part in path.split("/") {
+        let words = part.split("#")
+        id = id.child(words[0])
+        if words.len() == 2 { id = id.index(std.num.parse_u64(words[1]) ?? 0) }
+    }
+    id
+}
+
+/// Where the node is; far outside when it is not there.
+fn Bench.rect(b: Bench, path: str) -> ui.Rect { b.scene.rect_of(node(path)) ?? ui.Rect.new(-1000.0, -1000.0, 0.0, 0.0) }
+
+fn Bench.has(b: Bench, path: str) -> bool { b.scene.rect_of(node(path)) is .Some(_) }
+
+fn Bench.click_at(mut b: Bench, x: f32, y: f32) needs { BenchHost } {
+    b.input(.Down { x, y })
+    b.input(.Up { x, y })
+}
+
+fn Bench.click(mut b: Bench, path: str) needs { BenchHost } {
+    assert b.has(path)
+    let r = b.rect(path)
+    b.click_at(r.x + r.w * 0.5, r.y + r.h * 0.5)
+}
+
+/// Presses at one point, moves in four steps to the other and lets go there.
+fn Bench.drag(mut b: Bench, from: (f32, f32), to: (f32, f32)) needs { BenchHost } {
+    b.input(.Down { x: from.0, y: from.1 })
+    for i in 1..=4u64 {
+        let part = i.to_f32() / 4.0
+        b.input(.Move { x: from.0 + (to.0 - from.0) * part, y: from.1 + (to.1 - from.1) * part })
+    }
+    b.input(.Up { x: to.0, y: to.1 })
+}
+
+/// Whether a text of the last frame holds `text`.
+fn Bench.shows(b: Bench, text: str) -> bool {
+    let bytes = b.scene.slab.v.decl.bytes.view_of()
+    let wanted: [u8] = text
+    if wanted.len > bytes.len() { return false }
+    for at in 0..bytes.len() - wanted.len + 1 { if bytes[at..at + wanted.len] == wanted { return true } }
+    false
+}
+
+fn Bench.cursor(b: Bench) -> later.Cursor { b.r.state.open.session.cursor() }
+
+fn Bench.track_names(b: Bench) -> Vec<str> { [track.name.clone() for track in b.r.state.song().tracks] }
+
+/// One edit of the song, as the editor will make them.
+fn AppState.edit_note(mut s: AppState, bar: u32, string: u8, fret: u8) {
+    let at = core.BeatPosition { track: s.open.session.cursor().track.to_u32() + 1, bar, pos: core.ZERO }
+    s.scene_edit("Note", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes: [core.NoteInput { string, fret: .Number(fret) }] })])
+}

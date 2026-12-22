@@ -15,8 +15,8 @@ pub struct PopoverSpec {
     pub placement: ui.Placement = .BottomStart
 }
 
-/// A panel beside `anchor` over everything. Escape and a press beside it send `on_close`. Draw it
-/// last, in a stack that fills the window; `body` draws with `Kit.on_dialog`.
+/// A panel beside `anchor` over everything. Escape sends `on_close`, and so does the app for a press
+/// beside it, which `is_press_beside` finds. Draw it last, in a stack that fills the window; `body` draws with `Kit.on_dialog`.
 @inline
 pub fn popover<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -47,10 +47,18 @@ pub fn popover<Msg: std.Clone>(
             body(mut v)
         }
     }
-    v.on_input { move e =>
-        let outside = e.x < at.x || e.y < at.y || e.x > at.right() || e.y > at.bottom()
-        if outside && e.kind is .Down { .. } { .Send(on_close.clone()) } else { .Pass }
-    }
+}
+
+/// The id of the panel of the dialog or popover `key` that is drawn in the root stack `root`.
+pub fn panel_id(root: ui.Id, key: str) -> ui.Id { root.child(key).child("panel") }
+
+/// True when `input` presses beside `panel`, which closes a popover, and a dialog that is no alert.
+/// The app asks before it hands the input to its scene: `ui` makes a stop for Tab of everything
+/// that takes a press, so the ground around a panel only keeps the pointer from what is under it.
+pub fn is_press_beside<Msg>(scene: ui.Scene<Msg>, panel: ui.Id, input: ui.Input) -> bool {
+    let .Down { x, y } = input else { return false }
+    let .Some(at) = scene.rect_of(panel) else { return false }
+    x < at.x || y < at.y || x > at.right() || y > at.bottom()
 }
 
 const DIALOG_PAD: f32 = 16.0
@@ -61,6 +69,8 @@ pub struct DialogSpec {
     /// An alert closes only through its buttons and Escape, and has no cross.
     pub alert: bool = false
     pub footer: bool = true
+    /// Without a header the title is only spoken.
+    pub header: bool = true
 }
 
 /// The id of the button `button` in the footer of the dialog `dialog` that is drawn in the root
@@ -69,8 +79,8 @@ pub fn dialog_button_id(root: ui.Id, dialog: str, button: str) -> ui.Id {
     root.child(dialog).child("panel").child("footer").child(button)
 }
 
-/// A dialog in the middle of the window, which dims behind it. Escape, the cross and a press
-/// beside it send `on_close`; Enter sends `on_default`. `description` may be empty. Draw it last,
+/// A dialog in the middle of the window, which dims behind it. Escape and the cross send `on_close`,
+/// and the app does for a press beside it, which `is_press_beside` finds; Enter sends `on_default`. `description` may be empty. Draw it last,
 /// in a stack that fills the window; `body` and `footer` draw
 /// with `Kit.on_dialog`.
 @inline
@@ -105,15 +115,17 @@ pub fn dialog<Msg: std.Clone>(
             // The cross is larger than the line of the title and sticks out into the padding.
             let out: f32 = if spec.alert { 0.0 } else { 2.0 }
             let head = v.style(ui.Style { pad: ui.Insets { left: DIALOG_PAD, top: DIALOG_PAD - out, right: DIALOG_PAD - out, bottom: DIALOG_PAD } })
-            v.row("header", ui.Box { w: .Fill, h: .Hug, style: head }) { mut v =>
-                let beside = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: out, right: 0.0, bottom: 0.0 } })
-                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, style: beside }) { mut v =>
-                    let big = TextStyle { size: 15.0, line: 20.0, face: FACE_SANS_MEDIUM }
-                    paragraph(mut v, "title", title, if description.is_empty() { TYPE_UI_MEDIUM.with_line(16.0) } else { big }, c.text_base)
-                    if !description.is_empty() { paragraph(mut v, "description", description, TYPE_UI, c.text_muted) }
-                }
-                if !spec.alert {
-                    icon_button(mut v, "close", "Close", .Close, ButtonSpec { variant: .Ghost, size: .Small }, on, on_close.clone())
+            if !spec.header { v.spacer("header", .Fill, .Fixed { pt: DIALOG_PAD }) } else {
+                v.row("header", ui.Box { w: .Fill, h: .Hug, style: head }) { mut v =>
+                    let beside = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: out, right: 0.0, bottom: 0.0 } })
+                    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, style: beside }) { mut v =>
+                        let big = TextStyle { size: 15.0, line: 20.0, face: FACE_SANS_MEDIUM }
+                        paragraph(mut v, "title", title, if description.is_empty() { TYPE_UI_MEDIUM.with_line(16.0) } else { big }, c.text_base)
+                        if !description.is_empty() { paragraph(mut v, "description", description, TYPE_UI, c.text_muted) }
+                    }
+                    if !spec.alert {
+                        icon_button(mut v, "close", "Close", .Close, ButtonSpec { variant: .Ghost, size: .Small }, on, on_close.clone())
+                    }
                 }
             }
             let middle = v.style(ui.Style { pad: ui.Insets.xy(DIALOG_PAD, 0.0) })
@@ -131,6 +143,4 @@ pub fn dialog<Msg: std.Clone>(
             }
         }
     }
-    if spec.alert { return }
-    v.on_input { move e => if e.kind is .Down { .. } { .Send(on_close.clone()) } else { .Pass } }
 }

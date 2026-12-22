@@ -1,0 +1,155 @@
+/// What the frame's buttons, keys and menu items do to the window state.
+namespace app
+
+/// An editing error stays this long unless a key is pressed.
+pub const STATUS_ERROR_SECONDS: f64 = 4.0
+
+/// An error in the status bar and the clock's time it goes away.
+@derive(Eq)
+pub struct StatusError { message: str, until: f64 }
+
+/// Runs an action from a menu, a button or a key. It closes the popup first; a dialog keeps the
+/// song to itself.
+pub fn AppState.run_action(mut s: AppState, run: Run, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.close_popup()
+    match run {
+        .Key(key) => { if !s.has_modal() { s.press_key(key) } }
+        .Call(call) => s.call(call, mut tx)
+        .Course(mark) => { if !s.has_modal() { s.mark_course(mark) } }
+    }
+}
+
+/// Presses one editing key: keeps the cursor in view and shows what went wrong.
+pub fn AppState.press_key(mut s: AppState, key: later.EditorKey) {
+    s.open.session.end_digit_run()
+    let effect = s.open.session.press(key) catch {
+        error => {
+            s.report("$error")
+            return
+        }
+    }
+    s.status_error = .None
+    if effect == .Nothing { return }
+    s.refresh_score()
+    s.reveal_cursor()
+}
+
+fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    let track = s.open.session.cursor().track
+    match call {
+        .NewSong => s.request(.NewSong, mut tx)
+        .OpenSong => s.request(.Browse, mut tx)
+        .Save => s.save(mut tx)
+        .SaveAs => s.save_as(mut tx)
+        .Quit => s.request(.Quit, mut tx)
+        .ShowSettings => { if !s.has_modal() { s.settings_dialog = SettingsDialogState { open: true } } }
+        .ToggleAgentEdits => s.toggle_agent_edits()
+        .AddTrack => s.add_track()
+        .DuplicateTrack => s.duplicate_track(track)
+        .RenameTrack => s.rename_track(track, mut tx)
+        .TrackUp => s.move_track(track, false)
+        .TrackDown => s.move_track(track, true)
+        .DeleteTrack => s.delete_track(track)
+        .ChooseTrack => s.show_popup(.Tracks)
+        .ToggleVoices => s.toggle_voices()
+        .PlayStop => { if s.player.state.is_running() { s.stop_playback() } else { s.play_or_pause() } }
+        .PlayPause => s.play_or_pause()
+        .Stop => s.stop_playback()
+        .ReturnToStart => s.return_to_start()
+        .Loop => s.toggle_loop()
+        .LoopSong => {
+            s.settings.looping = true
+            s.keep_settings()
+            s.hold_whole_song()
+        }
+        .Metronome => {
+            s.settings.metronome = !s.settings.metronome
+            s.keep_settings()
+        }
+        .CountIn => {
+            s.settings.count_in = !s.settings.count_in
+            s.keep_settings()
+        }
+        .Hear(listening) => s.settings.listening = listening
+        .Faster => s.step_speed(true)
+        .Slower => s.step_speed(false)
+        .FullSpeed => s.player.speed = 100
+        .VolumeUp => s.set_volume(s.settings.volume + VOLUME_STEP)
+        .VolumeDown => s.set_volume(if s.settings.volume > VOLUME_STEP { s.settings.volume - VOLUME_STEP } else { 0 })
+        .FollowPlayhead => {
+            s.settings.follow_playhead = !s.settings.follow_playhead
+            s.keep_settings()
+        }
+        .ZoomIn => s.set_zoom(s.settings.zoom.stepped_in())
+        .ZoomOut => s.set_zoom(s.settings.zoom.stepped_out())
+        .ZoomReset => s.set_zoom(Zoom {})
+        .About => s.show_popup(.About)
+        .KeySheet => s.show_popup(.Keys)
+        .CommandPalette => s.show_commands(mut tx)
+        // The dialogs that need the editor's drafts, the sound or the agent's socket.
+        .ExportAudio | .ExportPdf | .Print | .SongSettings | .TrackSettings | .BarSettings | .ConnectAgent => {
+            s.report("This version cannot do that yet.")
+        }
+    }
+}
+
+fn AppState.toggle_loop(mut s: AppState) needs { std.sys.Fs } {
+    s.settings.looping = !s.settings.looping
+    s.keep_settings()
+    if s.settings.looping { let _ = s.hold_window() }
+}
+
+fn AppState.set_volume(mut s: AppState, volume: u8) needs { std.sys.Fs } {
+    let held = std.num.min(volume, 100u8)
+    if held == s.settings.volume { return }
+    s.settings.volume = held
+    s.keep_settings()
+}
+
+/// Shows the score at `zoom` and remembers it.
+pub fn AppState.set_zoom(mut s: AppState, zoom: Zoom) needs { std.sys.Fs } {
+    s.settings.zoom = zoom
+    s.keep_settings()
+    s.score.scroll = s.score_place().held(s.score.scroll)
+}
+
+/// Shows `message` in the status bar for a while.
+pub fn AppState.report(mut s: AppState, message: str) {
+    s.status_error = .Some(StatusError { message: message.clone(), until: s.now + STATUS_ERROR_SECONDS })
+}
+
+/// Shows `message` until a key.
+fn AppState.report_until_a_key(mut s: AppState, message: str) {
+    s.status_error = .Some(StatusError { message: message.clone(), until: std.f64.INFINITY })
+}
+
+/// Scrolls the score so that the cursor shows.
+pub fn AppState.reveal_cursor(mut s: AppState) {
+    let kept = s.score.scroll
+    s.score.reveal_cursor(s.score_place())
+    let to = s.score.scroll
+    s.score.scroll = kept
+    if to != kept { s.scroll_score(to, false) }
+}
+
+/// Puts the cursor at `cursor`.
+pub fn AppState.place_cursor(mut s: AppState, cursor: later.Cursor) {
+    s.open.session.set_cursor(cursor)
+    s.refresh_score()
+}
+
+/// Scrolls the score to the system of `bar`; the cursor stays.
+pub fn AppState.scroll_to_bar(mut s: AppState, bar: u64) {
+    let y = s.score.offset_of_bar(s.score_place(), bar, kit.SPACE_12)
+    s.scroll_score(ScoreScroll { y, ..s.score.scroll }, false)
+}
+
+/// Puts the cursor at the start of `bar` and shows it.
+pub fn AppState.go_to_bar(mut s: AppState, bar: u64) {
+    s.place_cursor(later.Cursor { bar, pos: core.ZERO, ..s.open.session.cursor() })
+    s.scroll_to_bar(bar)
+}
+
+pub fn AppState.readout(s: AppState) -> later.CursorReadout {
+    later.cursor_readout(s.song(), s.open.session.cursor(), s.open.session.note_value())
+}

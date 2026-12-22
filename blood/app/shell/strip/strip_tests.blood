@@ -1,0 +1,158 @@
+/// The section strip, driven with the pointer over a song of 300 bars.
+namespace app
+
+fn long_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.long_sample_song(300))) }
+
+const STRIP_AREA: str = "frame/strip/strip-area"
+
+/// The point of the strip in the middle of bar `bar`.
+fn Bench.over_bar(b: Bench, bar: u64) -> (f32, f32) {
+    let area = b.rect(STRIP_AREA)
+    (area.x + MAP_GAP + b.r.state.map_width() / 300.0 * (bar.to_f32() + 0.5), area.y + 24.0)
+}
+
+/// The boundary before bar `bar`.
+fn Bench.before_bar(b: Bench, bar: u64) -> (f32, f32) {
+    let (x, y) = b.over_bar(bar)
+    (x - b.r.state.map_width() / 600.0, y)
+}
+
+/// The cursor's mark.
+fn Bench.mark(b: Bench) -> (f32, f32) {
+    let area = b.rect(STRIP_AREA)
+    (area.x + MAP_GAP + b.r.state.strip_cursor(StripBars.new(300, b.r.state.map_width())), area.y + 24.0)
+}
+
+test "a click on the strip moves nothing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let window = b.r.state.window_bars()
+        for bar in [200u64, window.start + 2] {
+            let (x, y) = b.over_bar(bar)
+            b.click_at(x, y)
+            assert b.r.state.score.scroll == ScoreScroll {}
+            assert b.r.state.window_bars() == window
+            assert b.cursor().bar == 0
+        }
+    }
+}
+
+test "the window is dragged with the score and keeps its size" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let window = b.r.state.window_bars()
+        assert window == b.r.state.visible_bars()
+        b.drag(b.over_bar(2), b.over_bar(202))
+        let moved = b.r.state.window_bars()
+        assert moved == engrave.BarRange { start: window.start + 200, end: window.end + 200 }
+        assert b.r.state.visible_bars().contains(moved.start)
+        assert b.cursor().bar == 0
+    }
+}
+
+test "the cursor's mark moves alone until it is let go out of sight" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let window = b.r.state.window_bars()
+        b.drag(b.mark(), b.over_bar(8))
+        assert b.cursor().bar == 8 || b.cursor().bar == 9
+        assert b.r.state.window_bars() == window && b.r.state.score.scroll == ScoreScroll {}
+
+        let (x, y) = b.mark()
+        let (to_x, to_y) = b.over_bar(150)
+        b.input(.Down { x, y })
+        b.input(.Move { x: to_x, y: to_y })
+        assert b.cursor().bar == 150 || b.cursor().bar == 151
+        assert b.r.state.window_bars() == window && b.r.state.score.scroll == ScoreScroll {}
+        b.input(.Up { x: to_x, y: to_y })
+        assert b.r.state.visible_bars().contains(b.cursor().bar)
+    }
+}
+
+test "a mark on the edge of the window is taken and not the edge" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let window = b.r.state.window_bars()
+        let (x, y) = b.mark()
+        b.drag((x + 3.0, y), b.over_bar(6))
+        assert b.r.state.window_bars() == window
+        assert b.cursor().bar >= 6
+    }
+}
+
+test "the pointer shows what it can take" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let window = b.r.state.window_bars()
+        let left = b.rect(STRIP_AREA).x + MAP_GAP
+        let width = b.r.state.map_width()
+        assert b.r.state.strip_pointer(b.over_bar(window.end / 2).0 - left, width) == .Pointer
+        assert b.r.state.strip_pointer(b.before_bar(window.end).0 - left, width) == .ResizeEW
+        assert b.r.state.strip_pointer(b.over_bar(200).0 - left, width) == .Default
+        let (x, y) = b.before_bar(window.end)
+        b.input(.Down { x, y })
+        assert b.r.state.strip_pointer(b.over_bar(200).0 - left, width) == .ResizeEW
+        b.input(.Up { x, y })
+        assert b.r.state.strip_pointer(b.over_bar(200).0 - left, width) == .Default
+    }
+}
+
+test "an edge sizes the window and scrolling takes it along" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let end = b.r.state.window_bars().end
+        b.drag(b.before_bar(end), b.before_bar(30))
+        assert b.r.state.window_bars() == engrave.BarRange { start: 0, end: 30 }
+        b.drag(b.before_bar(30), b.before_bar(3))
+        assert b.r.state.window_bars() == engrave.BarRange { start: 0, end: 3 }
+        b.r.state.scroll_to_bar(100)
+        let visible = b.r.state.visible_bars()
+        assert b.r.state.window_bars() == engrave.BarRange { start: visible.start, end: visible.start + 3 }
+    }
+}
+
+test "loop holds the window while the score scrolls" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let window = b.r.state.window_bars()
+        b.run("loop")
+        b.r.state.scroll_to_bar(100)
+        assert b.r.state.window_bars() == window
+        b.run("loop-song")
+        assert b.r.state.window_bars() == engrave.BarRange { start: 0, end: 300 }
+    }
+}
+
+test "a loop that was on at launch holds the window when the user scrolls" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        b.r.state.settings.looping = true
+        let window = b.r.state.window_bars()
+        b.input(.Wheel { x: 500.0, y: 500.0, dy: 3000.0, precise: true })
+        assert b.r.state.score.scroll.y > 500.0
+        assert b.r.state.window_bars() == window
+    }
+}
+
+test "a double click on the strip moves the cursor there" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        let (x, y) = b.over_bar(150)
+        b.click_at(x, y)
+        b.click_at(x, y)
+        assert b.cursor().bar == 150
+        assert b.r.state.visible_bars().contains(150)
+    }
+}
+
+test "a window held by its bars follows them through edits" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = long_bench()
+        b.drag(b.over_bar(2), b.over_bar(102))
+        let window = b.r.state.window_bars()
+        b.r.state.scene_edit("Bars", [.InsertBars(core.InsertBars { bar: 1, count: 5 })])
+        assert b.r.state.window_bars() == engrave.BarRange { start: window.start + 5, end: window.end + 5 }
+        b.r.state.scene_edit("Bars", [.DeleteBars(core.DeleteBars { bar: window.start.to_u32() + 6, count: 2 })])
+        assert bar_count(b.r.state.window_bars()) == bar_count(window) - 2
+    }
+}

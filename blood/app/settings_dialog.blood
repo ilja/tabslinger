@@ -1,0 +1,77 @@
+/// The Settings dialog: its state, and what its controls do.
+namespace app
+
+pub struct SettingsDialogState {
+    pub open: bool = false
+    /// The open list of themes, and which it is of.
+    popup: kit.PopupState = kit.PopupState.new()
+    slot: ThemeSlot = .Light
+    pub notice: str = ""
+    pub error: str = ""
+}
+
+pub fn SettingsDialogState.show_notice(mut d: SettingsDialogState, move notice: str) {
+    d.notice = move notice
+    d.error = ""
+}
+
+pub fn SettingsDialogState.show_error(mut d: SettingsDialogState, move error: str) {
+    d.error = move error
+    d.notice = ""
+}
+
+/// The themes one select lists, and the place of the one in use.
+fn AppState.theme_entries(s: AppState, slot: ThemeSlot) -> (Vec<ui.kit.MenuEntry>, Option<u32>) {
+    let themes = if slot == .Dark { s.themes.dark_themes() } else { s.themes.light_themes() }
+    let current = s.theme_in_use(slot)
+    let entries: Vec<ui.kit.MenuEntry> = Vec.with_capacity(themes.len())
+    let selected: Option<u32> = .None
+    for i in 0..themes.len() {
+        let name = themes[i].name.clone()
+        if name == current { selected = .Some(i.to_u32()) }
+        entries.push(.Action { id: name.clone(), label: move name, shortcut: "", disabled: false, destructive: false })
+    }
+    (move entries, selected)
+}
+
+fn AppState.theme_in_use(s: AppState, slot: ThemeSlot) -> str {
+    s.themes.resolve(slot == .Dark, s.settings.light_theme, s.settings.dark_theme).name.clone()
+}
+
+/// The list of themes of `slot` was opened, moved in or chosen from.
+fn AppState.pick_theme(mut s: AppState, slot: ThemeSlot, msg: kit.PopupMsg, mut tx: Tx) needs { std.sys.Fs } {
+    let (entries, selected) = s.theme_entries(slot)
+    s.settings_dialog.slot = slot
+    if s.settings_dialog.popup.update(entries, selected, msg) is .Some(row) {
+        if entries[row.to_u64()] is .Action { label, .. } {
+            if slot == .Dark { s.settings.dark_theme = label.clone() } else { s.settings.light_theme = label.clone() }
+        }
+        s.keep_appearance()
+    }
+    if !s.settings_dialog.popup.menu.open { tx.ask(.Focus { id: s.settings_dialog.popup.owner }) }
+}
+
+/// Asks for a theme file. Without a data folder there is nowhere to keep the theme.
+fn AppState.import_theme(mut s: AppState, mut tx: Tx) {
+    if s.themes_dir is .None { s.settings_dialog.show_error("Themes cannot be imported without a data folder") } else { tx.ask(.ThemePanel) }
+}
+
+fn AppState.theme_chosen(mut s: AppState, move file: Chosen) needs { std.sys.Fs } {
+    let .Some(kept_in) = s.themes_dir else { return }
+    let dir = kept_in.clone()
+    let path = match move file {
+        .File(path) => move path
+        .Cancelled => return
+        .Failed(reason) => return s.settings_dialog.show_error(move reason)
+    }
+    let imported = kit.import_theme_file(path, dir) catch { kit.ThemeError { message } => return s.settings_dialog.show_error(message.clone()) }
+    let selection = kit.imported_theme_selection(imported, s.appearance.is_dark())
+    let names = std.text.join([theme.name.clone() for theme in imported], ", ")
+    s.themes.upsert_themes(move imported)
+    if selection.light_theme is .Some(name) { s.settings.light_theme = name.clone() }
+    if selection.dark_theme is .Some(name) { s.settings.dark_theme = name.clone() }
+    if selection.theme is .Some(theme) { s.settings.theme = theme }
+    // Builds the colours too: a file imported again can keep the names with new colours.
+    s.keep_appearance()
+    s.settings_dialog.show_notice("Imported $names")
+}

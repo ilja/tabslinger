@@ -1,0 +1,74 @@
+/// The switch between the four voices, at the end of the toolbar while voices are on.
+namespace app
+
+const VOICE_BUTTON: f32 = 24.0
+const VOICE_IDS: [str; 4] = ["voice-1", "voice-2", "voice-3", "voice-4"]
+
+/// Which voice the cursor is in, and which voices of its bar hold notes.
+@derive(Copy, Eq)
+pub struct VoiceSwitch { current: u64, has_notes: [bool; 4] }
+
+/// None while the song has one voice.
+pub fn AppState.voice_switch(s: AppState) -> Option<VoiceSwitch> {
+    let song: view core.Song = s.song()
+    if !song.voices_enabled { return .None }
+    let c = s.open.session.cursor()
+    let has_notes: [bool; 4] = [false; 4]
+    if c.track < song.tracks.len() && c.bar < song.tracks[c.track].bars.len() {
+        let voices = song.tracks[c.track].bars[c.bar].voices.view_of()
+        for i in 0..std.num.min(voices.len, 4u64) { for beat in voices[i].beats { if !beat.is_rest() { has_notes[i] = true } } }
+    }
+    .Some(VoiceSwitch { current: c.voice, has_notes })
+}
+
+fn draw_voice_switch(s: AppState, compact: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let .Some(voices) = s.voice_switch() else { return }
+    let group = v.style(ui.Style { bg: .Some(chrome.control_fill), radius: 8.0, border_w: 1.0, border: .Some(chrome.control_border) })
+    v.row("voice-switch", ui.Box { w: .Hug, h: points(36.0), gap: kit.SPACE_4, align: .Center, style: group, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v =>
+        if !compact {
+            v.row("name", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, AFTER_LABEL - 10.0 + kit.SPACE_4) }) { mut v => kit.section_label(mut v, "label", "Voice", k.c.text_muted) }
+        }
+        for i in 0..VOICE_IDS.len() { voice_button(s, i, voices, k.standing_on(chrome.control_fill), chrome, mut v) }
+        if !compact {
+            v.row("keys", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, 0.0) }) { mut v => kit.key_cap(mut v, "cap", "⌃⌥1–4", kit.KeyCapColors.of(chrome)) }
+        }
+    }
+}
+
+fn voice_button(s: AppState, voice: u64, voices: VoiceSwitch, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let id = VOICE_IDS[voice]
+    let entry: view Action = ACTIONS[action_index(id)]
+    let current = voices.current == voice
+    let filled = voices.has_notes[voice]
+    let ink = if current { chrome.panel } else if filled { k.c.text_base } else { k.c.text_muted }
+    let spec = kit.BarButtonSpec {
+        w: points(VOICE_BUTTON), h: VOICE_BUTTON, radius: 5.0, checked: .Some(current)
+        fill: if current { k.c.text_base } else { ui.Color.clear() }
+        border: if !current && filled { chrome.strong_border } else { ui.Color.clear() }
+    }
+    let held = if filled { "has notes" } else { "empty" }
+    helped(s, mut v, id, entry.label, "${help_text(entry.label, entry.keys)}, $held", spec, k, run_msg(id)) { mut v =>
+        v.stack("face", ui.Box.fixed(VOICE_BUTTON, VOICE_BUTTON)) { mut v =>
+            if !current && !filled {
+                v.canvas_static("edge", ui.Size { w: VOICE_BUTTON, h: VOICE_BUTTON }) { mut c => paint_empty_edge(mut c, chrome.strong_border) }
+            }
+            v.row("number", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.mono_text(mut v, "digit", "${voice + 1}", 12.0, 700, ink) }
+        }
+    }
+}
+
+/// The dashed edge of a voice without notes.
+fn paint_empty_edge(mut c: ui.canvas.Ctx, ink: ui.Color) {
+    let near: f32 = 0.5
+    let far = VOICE_BUTTON - 0.5
+    let r: f32 = 4.5
+    let style = ui.canvas.StrokeStyle { width: 1.0, ink, dash_period: 5.0, dash_duty: 0.6, caps: ui.CAP_DASH }
+    c.line(ui.canvas.Pt.new(near + r, near), ui.canvas.Pt.new(far - r, near), style)
+    c.quad_bezier(ui.canvas.Pt.new(far - r, near), ui.canvas.Pt.new(far, near), ui.canvas.Pt.new(far, near + r), style)
+    c.line(ui.canvas.Pt.new(far, near + r), ui.canvas.Pt.new(far, far - r), style)
+    c.quad_bezier(ui.canvas.Pt.new(far, far - r), ui.canvas.Pt.new(far, far), ui.canvas.Pt.new(far - r, far), style)
+    c.line(ui.canvas.Pt.new(far - r, far), ui.canvas.Pt.new(near + r, far), style)
+    c.quad_bezier(ui.canvas.Pt.new(near + r, far), ui.canvas.Pt.new(near, far), ui.canvas.Pt.new(near, far - r), style)
+    c.line(ui.canvas.Pt.new(near, far - r), ui.canvas.Pt.new(near, near + r), style)
+    c.quad_bezier(ui.canvas.Pt.new(near, near + r), ui.canvas.Pt.new(near, near), ui.canvas.Pt.new(near + r, near), style)
+}

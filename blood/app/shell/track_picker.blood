@@ -1,0 +1,160 @@
+/// The track picker: a popover under the track block with every track and what can be done with it.
+namespace app
+
+const PICKER_WIDTH: f32 = 520.0
+const PICKER_BUTTON: f32 = 26.0
+const PICKER_ROW: f32 = 44.0
+/// The rows scroll past this, so that the picker fits the smallest window.
+const PICKER_LIST: f32 = 400.0
+const PICKER_FOOTER: f32 = 1.0 + kit.SPACE_4 + PICKER_BUTTON
+
+fn picker_content(tracks: u64) -> f32 { tracks.to_f32() * PICKER_ROW + tracks.saturating_sub(1).to_f32() * kit.SPACE_4 }
+
+/// The height of what scrolls in the open popup.
+fn AppState.popup_view(s: AppState) -> f32 {
+    match s.popup {
+        .Some(.Tracks) => std.f32.min(picker_content(s.song().tracks.len()), PICKER_LIST)
+        .Some(.Warnings) => WARNINGS_HEIGHT
+        .Some(.Keys) => s.key_sheet_size().h
+        .Some(.Commands) => COMMAND_LIST
+        _ => s.window.h
+    }
+}
+
+/// The id of the name field in row `index` of the picker.
+fn rename_field_id(index: u64) -> ui.Id {
+    ui.key("root").child("tracks").child("panel").child("track-rows").child("view").child("content").child("track").index(index).child("choose").child("words").child("name")
+}
+
+fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let chrome = s.appearance.chrome()
+    let count = s.song().tracks.len()
+    let content = picker_content(count)
+    let rows = std.f32.min(content, PICKER_LIST)
+    let anchor = ui.Rect.new(0.0, TOP_BAR_HEIGHT, s.track_block_width(), STRIP_HEIGHT)
+    let spec = kit.PopoverSpec { width: PICKER_WIDTH, height: rows + kit.SPACE_4 + PICKER_FOOTER + 2.0 * kit.SPACE_8, pad: kit.SPACE_8 }
+    kit.popover(mut v, "tracks", "Tracks", anchor, spec, k, .ClosePopup) { mut v =>
+        if s.renaming is .None { bind_history(mut v) }
+        let size = ui.Size { w: PICKER_WIDTH - 2.0 * kit.SPACE_8, h: rows }
+        kit.scroll_area(mut v, "track-rows", s.popup_scroll, size, content, on) { mut v =>
+            for index in 0..count {
+                if index > 0 { v.spacer("gap-$index", .Fill, points(kit.SPACE_4)) }
+                draw_track_row(s, index, content > rows, on, chrome, mut v)
+            }
+        }
+        kit.on_scroll(mut v, s.popup_scroll, size, content) { by => .ScrollTracks { by } }
+        v.spacer("above-line", .Fill, points(kit.SPACE_4))
+        hline(mut v, "line", on.shown(k.c.border_base))
+        v.spacer("below-line", .Fill, points(kit.SPACE_4))
+        v.row("footer", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            picker_text_button(mut v, "picker-add", "Add Track", "+ Add track", count < core.MAX_TRACKS, on, chrome, run_msg("add-track"))
+            v.spacer("room", .Fill, points(1.0))
+            picker_text_button(mut v, "picker-settings", "Track Settings", "Track settings…", true, on, chrome, run_msg("track-settings"))
+        }
+    }
+}
+
+/// `scrolls` keeps the buttons clear of the scroll bar.
+fn draw_track_row(s: AppState, index: u64, scrolls: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let track: view core.Track = s.song().tracks[index]
+    let current = s.open.session.cursor().track == index
+    let count = s.song().tracks.len()
+    let renaming = if s.renaming is .Some(asked) { s.open.document().track_id(index) == .Some(asked.track) && asked.document == s.open.id() } else { false }
+    let ground = if current { chrome.selected_fill } else { ui.Color.clear() }
+    let on = if current { k.standing_on(chrome.selected_fill) } else { k }
+    let row = v.style(ui.Style { bg: .Some(ground), radius: kit.SPACE_8 })
+    v.row_at("track", index, ui.Box { w: .Fill, h: points(PICKER_ROW), gap: kit.SPACE_4, align: .Center, style: row, pad: left_right(0.0, if scrolls { kit.SPACE_8 } else { 0.0 }) }) { mut v =>
+        if renaming {
+            v.row("choose", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v => draw_track_words(s, track, current, true, on, chrome, mut v) }
+        } else {
+            let spec = kit.BarButtonSpec { w: .Fill, h: PICKER_ROW, checked: .Some(current) }
+            kit.bar_button(mut v, "choose", track.name, spec, on, .Track { index, ask: .Choose }) { mut v =>
+                v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v => draw_track_words(s, track, current, false, on, chrome, mut v) }
+            }
+        }
+        picker_toggle(s, mut v, "mute", "Mute", "M", track.mix.muted, on, chrome, .Track { index, ask: .Mute })
+        picker_toggle(s, mut v, "solo", "Solo", "S", track.mix.solo, on, chrome, .Track { index, ask: .Solo })
+        let volume = if s.volume_drag is .Some(drag) && drag.track == index { drag.volume } else { track.mix.volume.value() }
+        kit.slider(mut v, "volume", "Volume of ${track.name}", volume.to_f32(), "$volume%", kit.SliderSpec { width: 70.0 }, on) { change => .Track { index, ask: .Volume(change) } }
+        picker_text_button(mut v, "rename", "Rename", "Rename", true, on, chrome, .Track { index, ask: .Rename })
+        picker_icon_button(s, mut v, "duplicate", "Duplicate track", .Copies, count < core.MAX_TRACKS, on, chrome, .Track { index, ask: .Duplicate })
+        picker_icon_button(s, mut v, "up", "Move up", .Up, index > 0, on, chrome, .Track { index, ask: .MoveUp })
+        picker_icon_button(s, mut v, "down", "Move down", .Down, index + 1 < count, on, chrome, .Track { index, ask: .MoveDown })
+        picker_icon_button(s, mut v, "delete", "Delete track", .Cross, count > 1, on, chrome, .Track { index, ask: .Delete })
+    }
+}
+
+/// The check mark of the current track, its name or the field for it, and its tuning.
+fn draw_track_words(s: AppState, track: core.Track, current: bool, renaming: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    v.row("check", ui.Box { w: points(20.0), h: .Hug }) { mut v => if current { kit.frame_text(mut v, "mark", "✓", 13.0, 700, chrome.link) } }
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+        if renaming {
+            kit.text_input(mut v, "name", "Track name", "", s.track_name, kit.TextInputSpec {}, k) { move change => .NameEdited { change: move change } }
+            v.on_key(.Enter, ui.Mods {}, .CommitName)
+            v.on_key(.Escape, ui.Mods {}, .CancelName)
+            return
+        }
+        kit.text_line(mut v, "name", track.name, frame_style(13.0, 650), k.c.text_base, .Fill)
+        let tuning = later.tuning_name(track.tuning)
+        if track.capo > 0 { tuning.push(" · Capo ${track.capo}") }
+        kit.text_line(mut v, "tuning", tuning, frame_style(11.0, 400), k.c.text_muted, .Fill)
+    }
+}
+
+fn picker_text_button(mut v: ui.View<Msg>, key: str, name: str, label: str, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
+    let spec = kit.BarButtonSpec { h: PICKER_BUTTON, border: chrome.control_border, disabled: !enabled }
+    kit.bar_button(mut v, key, name, spec, k, move msg) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v => kit.frame_text(mut v, "name", label, 12.0, 500, k.c.text_base) }
+    }
+}
+
+/// M and S: a letter that stays pressed in.
+fn picker_toggle(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sign: str, on: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
+    let spec = kit.BarButtonSpec {
+        w: points(PICKER_BUTTON), h: PICKER_BUTTON, checked: .Some(on)
+        border: if on { chrome.link } else { chrome.control_border }, fill: if on { chrome.selected_fill } else { ui.Color.clear() }
+    }
+    helped(s, mut v, key, name, name, spec, k, move msg) { mut v => kit.frame_text(mut v, "sign", sign, 12.0, 500, k.c.text_base) }
+}
+
+@derive(Copy, Eq)
+enum PickerSign { Copies, Up, Down, Cross }
+
+fn picker_icon_button(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sign: PickerSign, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
+    let spec = kit.BarButtonSpec { w: points(PICKER_BUTTON), h: PICKER_BUTTON, border: chrome.control_border, disabled: !enabled }
+    helped(s, mut v, key, name, name, spec, k, move msg) { mut v =>
+        v.canvas_static("sign", ui.Size { w: 12.0, h: 12.0 }) { mut c => paint_picker_sign(mut c, sign, k.c.text_base) }
+    }
+}
+
+fn paint_picker_sign(mut c: ui.canvas.Ctx, sign: PickerSign, ink: ui.Color) {
+    match sign {
+        .Up => {
+            icon_line(mut c, 6.0, 1.5, 6.0, 10.5, 1.2, ink)
+            icon_line(mut c, 2.5, 5.0, 6.0, 1.5, 1.2, ink)
+            icon_line(mut c, 9.5, 5.0, 6.0, 1.5, 1.2, ink)
+        }
+        .Down => {
+            icon_line(mut c, 6.0, 1.5, 6.0, 10.5, 1.2, ink)
+            icon_line(mut c, 2.5, 7.0, 6.0, 10.5, 1.2, ink)
+            icon_line(mut c, 9.5, 7.0, 6.0, 10.5, 1.2, ink)
+        }
+        .Cross => {
+            icon_line(mut c, 3.5, 4.0, 8.5, 9.0, 1.2, ink)
+            icon_line(mut c, 8.5, 4.0, 3.5, 9.0, 1.2, ink)
+        }
+        .Copies => {
+            paint_square(mut c, 1.0, 1.0, 6.5, ink)
+            paint_square(mut c, 4.5, 4.5, 6.5, ink)
+        }
+    }
+}
+
+fn paint_square(mut c: ui.canvas.Ctx, x: f32, y: f32, side: f32, ink: ui.Color) {
+    icon_line(mut c, x, y, x + side, y, 1.1, ink)
+    icon_line(mut c, x + side, y, x + side, y + side, 1.1, ink)
+    icon_line(mut c, x + side, y + side, x, y + side, 1.1, ink)
+    icon_line(mut c, x, y + side, x, y, 1.1, ink)
+}

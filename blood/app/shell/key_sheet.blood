@@ -1,0 +1,125 @@
+/// Every key, by group, on one sheet (`?`).
+namespace app
+
+const SHEET_WIDTH: f32 = 1040.0
+const SHEET_HEIGHT: f32 = 600.0
+/// Room kept around the sheet in a small window.
+const SHEET_MARGIN: f32 = 48.0
+/// Below this sheet width the four columns become two.
+const FOUR_COLUMNS: f32 = 900.0
+/// The narrowest column of keys, and the least room between a key and its meaning.
+const CAP_WIDTH: f32 = 74.0
+const CAP_GAP: f32 = kit.SPACE_4
+const SHEET_ROW: f32 = 21.0
+const SHEET_LABEL: f32 = 13.0
+/// The header of the dialog and the padding under its body.
+const SHEET_FRAME: f32 = 48.0 + 16.0
+
+/// One block of the sheet: a heading, keys that are not actions of their own or that one line says
+/// for many, then the actions of its groups that have a key.
+struct KeyBlock { name: str, listed: Vec<(str, str)> = [], groups: Vec<Group> = [] }
+
+/// The blocks in their four columns.
+fn key_columns() -> Vec<Vec<KeyBlock>> {
+    [
+        [
+            KeyBlock { name: "File", groups: [.File] },
+            KeyBlock { name: "Edit", groups: [.History, .Edit] },
+            KeyBlock { name: "Song and track", groups: [.Song, .Track] },
+            KeyBlock { name: "Bar", groups: [.Bar] },
+            KeyBlock { name: "View", groups: [.View, .Help] },
+        ],
+        [
+            KeyBlock {
+                name: "Notes and cursor"
+                listed: [
+                    ("0–9", "Fret"), ("← →", "Beat"), ("↑ ↓", "String"), ("⇧← →", "Select beats"), ("Esc", "Clear selection"),
+                    ("⇧A S D G H", "Chord note on a string"), ("A S D F G H", "Move fret to string"),
+                ]
+            },
+            KeyBlock { name: "Note length", listed: [("⌃1–8", "Whole to 128th")], groups: [.Rhythm] },
+            KeyBlock { name: "Voice", listed: [("⌃⌥1–4", "Voice 1 to 4")] },
+            KeyBlock { name: "Play", groups: [.Play] },
+        ],
+        [
+            KeyBlock { name: "Left hand", groups: [.LeftHand] },
+            KeyBlock { name: "Fingering", groups: [.Fingering] },
+            KeyBlock { name: "Marks", groups: [.Marks] },
+        ],
+        [
+            KeyBlock { name: "Right hand", groups: [.RightHand] },
+            KeyBlock { name: "Volume and wah", groups: [.Controls] },
+        ],
+    ]
+}
+
+/// The lines of a block: key and meaning.
+fn KeyBlock.rows(b: KeyBlock) -> Vec<(str, str)> {
+    let rows = b.listed.clone()
+    let platform = Platform.current()
+    for group in b.groups {
+        for action in ACTIONS {
+            if action.group == group && !action.keys.is_empty() && action.on(platform) { rows.push((action.keys.clone(), action.label.replace("…", ""))) }
+        }
+    }
+    rows
+}
+
+/// The size of the sheet's body.
+fn AppState.key_sheet_size(s: AppState) -> ui.Size {
+    let width = std.f32.min(SHEET_WIDTH, s.window.w - SHEET_MARGIN)
+    ui.Size { w: width - 2.0 * kit.SPACE_16, h: std.f32.min(SHEET_HEIGHT, s.window.h - SHEET_MARGIN) - SHEET_FRAME }
+}
+
+fn column_height(blocks: [KeyBlock]) -> f32 {
+    let height: f32 = 0.0
+    for i in 0..blocks.len { height += SHEET_LABEL + kit.SPACE_4 + blocks[i].rows().len().to_f32() * SHEET_ROW + (if i > 0 { kit.SPACE_8 } else { 0.0 }) }
+    height
+}
+
+fn draw_key_sheet(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let chrome = s.appearance.chrome()
+    let size = s.key_sheet_size()
+    let width = size.w + 2.0 * kit.SPACE_16
+    let columns = key_columns()
+    if width < FOUR_COLUMNS {
+        let four = move columns
+        let two: Vec<Vec<KeyBlock>> = [[], []]
+        for i in 0..four.len() { for block in four[i] { two[i / 2].push(block.clone()) } }
+        columns = move two
+    }
+    let content: f32 = 0.0
+    for blocks in columns { content = std.f32.max(content, column_height(blocks)) }
+    kit.dialog(mut v, "keys", "Keyboard Shortcuts", "", kit.DialogSpec { width, footer: false }, k, .ClosePopup, .None, { mut v =>
+        bind_question_mark(mut v)
+        kit.scroll_area(mut v, "sheet", s.popup_scroll, size, content, on) { mut v =>
+            v.row("columns", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_16 }) { mut v =>
+                for i in 0..columns.len() {
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_8 }) { mut v => draw_key_column(columns[i], on, chrome, mut v) }
+                }
+            }
+        }
+        kit.on_scroll(mut v, s.popup_scroll, size, content) { by => .ScrollPopup { by } }
+    }) { mut _v => }
+}
+
+fn draw_key_column(blocks: [KeyBlock], k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let widest = CAP_WIDTH
+    for block in blocks { for row in block.rows() { widest = std.f32.max(widest, (kit.key_cap_width(mut v, row.0) + CAP_GAP - kit.SPACE_8).ceil()) } }
+    for block in blocks {
+        v.col(block.name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
+            kit.section_label(mut v, "name", block.name, k.c.text_muted)
+            v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let rows = block.rows()
+                for i in 0..rows.len() {
+                    v.row_ix(i, ui.Box { w: .Fill, h: points(SHEET_ROW), gap: kit.SPACE_8, align: .Center }) { mut v =>
+                        v.row("keys", ui.Box { w: points(widest), h: .Hug }) { mut v => kit.key_cap(mut v, "cap", rows[i].0, kit.KeyCapColors.of(chrome)) }
+                        kit.text_line(mut v, "label", rows[i].1, frame_style(12.0, 400), k.c.text_base, .Fill)
+                    }
+                }
+            }
+        }
+    }
+}

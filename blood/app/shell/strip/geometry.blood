@@ -1,0 +1,148 @@
+/// Where the bars of the strip and of the score are. Positions only; nothing is drawn here.
+namespace app
+
+/// Narrower bars get no barlines of their own.
+const MIN_BARLINE_WIDTH: f32 = 6.0
+/// A bar shows one tick for each of these points of its width.
+const POINTS_PER_TICK: f32 = 2.0
+/// How far from an edge of the window, or from a mark, the pointer still takes hold of it.
+const EDGE_REACH: f32 = 8.0
+const MARK_REACH: f32 = 6.0
+/// What a mark on an edge leaves of that edge starts this far outside it.
+const EDGE_WIDTH: f32 = 2.0
+/// The part of a system that has to show for its bars to count as visible.
+const VISIBLE_PART: f32 = 0.25
+
+fn bar_count(r: engrave.BarRange) -> u64 { r.end.saturating_sub(r.start) }
+
+/// The bars of the strip: all the same width, together as wide as the strip.
+@derive(Copy, Eq)
+pub struct StripBars { count: u64, bar_width: f32 }
+
+pub fn StripBars.new(count: u64, width: f32) -> StripBars {
+    let most = std.num.max(count, 1u64)
+    StripBars { count: most, bar_width: width / most.to_f32() }
+}
+
+pub fn StripBars.x(b: StripBars, bar: u64) -> f32 { bar.to_f32() * b.bar_width }
+
+/// The bar under `x`; the first or last bar beyond the ends.
+pub fn StripBars.bar_at(b: StripBars, x: f32) -> u64 { std.num.min(ui.nonneg_f32(x / b.bar_width).to_u64(), b.count - 1) }
+
+pub fn StripBars.has_barlines(b: StripBars) -> bool { b.bar_width >= MIN_BARLINE_WIDTH }
+
+/// How many of `count` ticks a bar has room for.
+fn StripBars.tick_room(b: StripBars, count: u64) -> u64 { std.num.min(count, std.num.max((b.bar_width / POINTS_PER_TICK).to_u64(), 1u64)) }
+
+/// Tick `index` of the `shown` that stand for all `ticks`, spread evenly over the bar. A tick that
+/// stands for dropped ones is as long as they were together.
+fn thinned_tick(ticks: [core.OverviewTick], index: u64, shown: u64) -> core.OverviewTick {
+    let tick = ticks[index * ticks.len / shown]
+    let least: f32 = if shown < ticks.len { 1.0 / shown.to_f32() } else { 0.0 }
+    core.OverviewTick { width: std.f32.max(tick.width, least), ..tick }
+}
+
+/// A part of the window to drag.
+@derive(Copy, Eq)
+pub enum Grip { Start, End, Body }
+
+/// What the pointer can take hold of on the strip.
+@derive(Copy, Eq)
+pub enum Hold { Playhead, Cursor, Window(Grip) }
+
+/// Where one thing is taken hold of.
+@derive(Copy, Eq)
+pub struct HoldZone { hold: Hold, from: f32, to: f32 }
+
+/// Where each thing on the strip is taken hold of; where two overlap, the first one is. A mark
+/// comes before the window, but beside a mark on the window's edge there is still some edge left,
+/// on the outside.
+pub fn StripBars.holds(b: StripBars, window: engrave.BarRange, playhead: Option<f32>, cursor: f32) -> Vec<HoldZone> {
+    let zones: Vec<HoldZone> = Vec.with_capacity(7)
+    let start = b.x(window.start)
+    let end = b.x(window.end)
+    let framed = bar_count(window) > 0
+    if framed {
+        zones.push(HoldZone { hold: .Window(.Start), from: start - EDGE_REACH, to: start - EDGE_WIDTH })
+        zones.push(HoldZone { hold: .Window(.End), from: end + EDGE_WIDTH, to: end + EDGE_REACH })
+    }
+    if playhead is .Some(x) { zones.push(HoldZone { hold: .Playhead, from: x - MARK_REACH, to: x + MARK_REACH }) }
+    zones.push(HoldZone { hold: .Cursor, from: cursor - MARK_REACH, to: cursor + MARK_REACH })
+    if framed {
+        // A narrow window keeps a third of its width to move it by.
+        let inside = std.f32.min(EDGE_REACH, (end - start) / 3.0)
+        zones.push(HoldZone { hold: .Window(.Start), from: start - EDGE_WIDTH, to: start + inside })
+        zones.push(HoldZone { hold: .Window(.End), from: end - inside, to: end + EDGE_WIDTH })
+        zones.push(HoldZone { hold: .Window(.Body), from: start, to: end })
+    }
+    zones
+}
+
+fn hold_at(zones: [HoldZone], x: f32) -> Option<Hold> {
+    for zone in zones { if x >= zone.from && x < zone.to { return .Some(zone.hold) } }
+    .None
+}
+
+/// The bar that starts nearest to `x`.
+pub fn StripBars.nearest_start(b: StripBars, x: f32) -> u64 { b.bar_at(x + b.bar_width / 2.0) }
+
+/// The `window` after a drag of its `grip` over `dx`. It stays in the song, and moving it keeps
+/// its size.
+pub fn StripBars.dragged(b: StripBars, window: engrave.BarRange, grip: Grip, dx: f32) -> engrave.BarRange {
+    // No drag is wider than a song; more would not fit a whole number.
+    let most = b.count.to_f32()
+    let by = std.f32.clamp((dx / b.bar_width).round(), 0.0 - most, most).to_i64()
+    match grip {
+        .Start => engrave.BarRange { start: moved_bar(window.start, by, 0, window.end.saturating_sub(1)), end: window.end }
+        .End => engrave.BarRange { start: window.start, end: moved_bar(window.end, by, window.start + 1, b.count) }
+        .Body => {
+            let start = moved_bar(window.start, by, 0, b.count.saturating_sub(bar_count(window)))
+            engrave.BarRange { start, end: start + bar_count(window) }
+        }
+    }
+}
+
+fn moved_bar(bar: u64, by: i64, least: u64, most: u64) -> u64 {
+    std.num.max(std.num.min(std.num.max(bar.to_i64() + by, 0i64).to_u64(), most), least)
+}
+
+/// The bars of one section: from its first bar to the next section. `at` is the bar whose overview
+/// has its letter and name.
+@derive(Copy, Eq)
+pub struct SectionSpan { bars: engrave.BarRange }
+
+pub fn section_spans(overview: [core.OverviewBar]) -> Vec<SectionSpan> {
+    let spans: Vec<SectionSpan> = []
+    for bar in 0..overview.len {
+        if overview[bar].section is .Some(_) { spans.push(SectionSpan { bars: engrave.BarRange { start: bar, end: bar } }) }
+        if !spans.is_empty() { spans[spans.len() - 1].bars.end = bar + 1 }
+    }
+    spans
+}
+
+/// The bars of the systems that show in `place` as the score is scrolled.
+pub fn ScoreView.visible_bars(s: ScoreView, place: ScorePlace) -> engrave.BarRange {
+    let first = s.scroll.y
+    let last = first + place.view.h
+    let p = place.points_per_space
+    let visible: Option<engrave.BarRange> = .None
+    let from = s.system_at(((first - place.paper.y) / p).to_f64())
+    for index in from..s.layout.systems.len() {
+        let system: view engrave.SystemLayout = s.layout.systems[index]
+        let top = place.top_of(system.y)
+        if top >= last { break }
+        let height = system.height.to_f32() * p
+        let shown = std.f32.min(top + height, last) - std.f32.max(top, first)
+        if shown < height * VISIBLE_PART { continue }
+        let start = if visible is .Some(bars) { bars.start } else { system.bars.start }
+        visible = .Some(engrave.BarRange { start, end: system.bars.end })
+    }
+    visible ?? engrave.BarRange { start: 0, end: 0 }
+}
+
+/// The scroll that puts the system of `bar` `margin` below the viewport's top; the first system
+/// keeps the title above it.
+pub fn ScoreView.offset_of_bar(s: ScoreView, place: ScorePlace, bar: u64, margin: f32) -> f32 {
+    let index = s.layout.system_of_bar(bar) ?? 0
+    if index == 0 { 0.0 } else { place.top_of(s.layout.systems[index].y) - margin }
+}

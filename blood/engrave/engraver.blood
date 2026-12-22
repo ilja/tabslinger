@@ -26,6 +26,8 @@ pub struct Engraver {
     priv prepared: Vec<PreparedBar> = []
     priv spacings: Vec<BarSpacing> = []
     priv systems: Vec<SystemKey> = []
+    /// The systems the last layout painted anew, in order. The others are as they were before.
+    pub painted: Vec<u64> = []
 }
 
 pub fn Engraver.new() -> Engraver { Engraver {} }
@@ -198,6 +200,7 @@ fn Engraver.finish_page(mut e: Engraver, input: PageInput, move plan: PagePlan, 
         systems.push(move system)
     }
     e.systems = move keys
+    e.painted = move jobs
     ScoreLayout { options, track: input.page.track, height: y + options.bottom_margin, systems: move systems }
 }
 

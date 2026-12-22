@@ -1,0 +1,51 @@
+/// Swing and the signs from the Bar menu and the command palette, on the cursor's bar.
+namespace app
+
+/// What a course action puts on a bar.
+@derive(Copy, Eq)
+pub enum CourseMark {
+    Swing(core.Swing)
+    /// A sign the bar has is taken off again.
+    Sign(core.Sign)
+}
+
+/// The marks of one bar, as the menu checks them.
+@derive(Copy, Eq)
+pub struct BarCourse { swing: core.Swing = .Straight, start_sign: Option<core.StartSign> = .None, end_sign: Option<core.EndSign> = .None }
+
+pub fn BarCourse.holds(b: BarCourse, mark: CourseMark) -> bool {
+    match mark {
+        .Swing(swing) => b.swing == swing
+        .Sign(sign) => match sign.placed() {
+            .Start(at) => b.start_sign == .Some(at)
+            .End(at) => b.end_sign == .Some(at)
+        }
+    }
+}
+
+pub fn AppState.bar_course(s: AppState) -> BarCourse {
+    let song: view core.Song = s.song()
+    let bar = s.open.session.cursor().bar
+    if bar >= song.bars.len() { return BarCourse {} }
+    BarCourse { swing: song.bars[bar].swing, start_sign: song.bars[bar].start_sign, end_sign: song.bars[bar].end_sign }
+}
+
+/// Puts `mark` on the cursor's bar as one undo step; a refusal shows in the status bar.
+pub fn AppState.mark_course(mut s: AppState, mark: CourseMark) {
+    let bar = s.open.session.cursor().bar.to_u32() + 1
+    let command: core.Command = match mark {
+        .Swing(swing) => .SetSwing(core.SetSwing { bar, swing })
+        .Sign(sign) => if s.bar_course().holds(mark) {
+            .ClearSign(core.ClearSign { bar, at: .Some(match sign.placed() { .Start(_) => .Start, .End(_) => .End }) })
+        } else {
+            .SetSign(core.SetSign { bar, sign })
+        }
+    }
+    let _ = try { s.open.session.edit_document<core.Outcome, core.CommandError> { mut d => d.apply(.User, "Bar settings", command)? } } catch {
+        error => {
+            s.report_until_a_key("$error")
+            return
+        }
+    }
+    s.refresh_score()
+}

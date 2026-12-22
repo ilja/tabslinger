@@ -370,12 +370,12 @@ test "a scroll area moves by wheel, bar and keys, and stays within its content" 
 
 test "a dialog keeps the keys to itself: Tab goes round in it, Enter and Escape answer it" {
     let b = Bench.open(.Dialog)
-    b.click_on(page().child("behind"))
-    assert b.app.log == ["cancel"]
-    b.app.log.clear()
+    let (x, y) = b.middle(page().child("behind"))
+    assert is_press_beside(b.scene, panel_id(ui.key("root"), "ask"), .Down { x, y })
+    b.click(x, y)
+    assert b.app.log.is_empty()
     let stops = b.tab_stops()
-    // The last is what dims the window: `ui` makes all that takes a press a stop.
-    assert stops.len() == 5
+    assert stops.len() == 4
     assert stops[0].contains("Close") && stops[1].contains("Always") && stops[2].contains("Cancel") && stops[3].contains("Save")
     let c = Bench.open(.Dialog)
     c.key(.Enter)
@@ -391,9 +391,12 @@ test "a press in a popover stays there, and one beside it or Escape closes it" {
     b.click_on(ui.key("root").child("bend").child("panel").child("full"))
     b.click(150.0, 200.0)
     assert b.app.log == ["full"]
-    b.click(700.0, 500.0)
+    let panel = panel_id(ui.key("root"), "bend")
+    assert is_press_beside(b.scene, panel, .Down { x: 700.0, y: 500.0 })
+    assert !is_press_beside(b.scene, panel, .Down { x: 150.0, y: 200.0 })
     b.key(.Escape)
-    assert b.app.log == ["full", "close", "close"]
+    assert b.app.log == ["full", "close"]
+    assert b.tab_stops().len() == 1
 }
 
 test "a tooltip waits, shows, and goes with the pointer" {

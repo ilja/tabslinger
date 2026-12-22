@@ -155,13 +155,14 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, gl
     let ink = if spec.variant == .GhostMuted { k.c.icon_muted } else { skin.ink }
     let strength = if spec.state == .Disabled { DISABLED_STRENGTH } else { 1.0f32 }
     let radius = if side < 24.0 { RADIUS_SM } else { RADIUS_MD }
-    framed_button(mut v, key, label, .Fixed { pt: side }, side, k.button_style(skin, spec.state, strength, radius), spec.state == .Disabled, .None, move msg) { mut v =>
+    framed_button(mut v, key, label, .Fixed { pt: side }, side, k.button_style(skin, spec.state, strength, radius), spec.state == .Disabled, .None, move msg, { mut _v => }) { mut v =>
         draw_glyph(mut v, "glyph", glyph, size, k.dim(ink, strength))
     }
 }
 
 /// A button around what `body` draws, centred on it. The button is one node over the whole box, so
-/// that it has the name, the focus and the clicks. With `checked` it is a switch, on or off.
+/// that it has the name, the focus and the clicks. With `checked` it is a switch, on or off. `on_node`
+/// adds to that node what else it answers to.
 @inline
 fn framed_button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -173,6 +174,7 @@ fn framed_button<Msg: std.Clone>(
     disabled: bool,
     checked: Option<bool>,
     move msg: Msg,
+    on_node: |mut ui.View<Msg>| -> (),
     body: |mut ui.View<Msg>| -> (),
 ) {
     v.stack(key, ui.Box { w, h: .Fixed { pt: h } }) { mut v =>
@@ -187,6 +189,7 @@ fn framed_button<Msg: std.Clone>(
             v.on_key(.Enter, ui.Mods {}, move on_enter)
             if checked is .Some(on) { v.describe_switch(on) }
         }
+        on_node(mut v)
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
             body(mut v)

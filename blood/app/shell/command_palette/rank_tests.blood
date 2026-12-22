@@ -1,0 +1,28 @@
+namespace app
+
+const RANKED: [str; 6] = ["Tremolo pick", "Palm mute", "Bar Settings…", "Bend…", "Go to B Verse", "Delete Track"]
+
+fn ranked(query: str, recent: [u64]) -> str { std.text.join([RANKED[i].clone() for i in rank_commands(query, RANKED, recent)], ", ") }
+
+test "letters at the start of words rank first" {
+    assert ranked("pm", []) == "Palm mute"
+    assert ranked("be", []).starts_with("Bend…")
+    assert ranked("bs", []).starts_with("Bar Settings…")
+    assert ranked("zz", []) == ""
+}
+
+test "the words of a query match in any order" {
+    assert ranked("verse go", []) == "Go to B Verse"
+    assert ranked("track del", []) == "Delete Track"
+}
+
+test "recent commands come first when nothing else tells them apart" {
+    assert ranked("", [3, 5]) == "Bend…, Delete Track, Tremolo pick, Palm mute, Bar Settings…, Go to B Verse"
+    let labels: [str; 2] = ["Tab", "Tag"]
+    assert rank_commands("a", labels, [1]) == [1u64, 0]
+}
+
+test "a typed number names a bar" {
+    for query in ["12", " bar 12", "Go to bar 12"] { assert typed_bar(query) == .Some(12) }
+    for query in ["", "voice 2", "12x", "32nd", "99999999999999999999999"] { assert typed_bar(query) == .None }
+}

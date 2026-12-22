@@ -1,0 +1,18 @@
+namespace app
+
+test "the ten newest existing songs are kept across a relaunch" {
+    provide { std.sys.MemFs } {
+        let prefs = Prefs.memory()
+        let recent = RecentSongs {}
+        std.sys.Fs.make_dir_all("/songs")?
+        for i in 0..12u64 {
+            std.sys.write_text("/songs/$i.tabslinger", "")?
+            recent.remember("/songs/$i.tabslinger", mut prefs)
+        }
+        recent.remember("/songs/5.tabslinger", mut prefs)
+        std.sys.Fs.remove("/songs/11.tabslinger")?
+        let listed = RecentSongs.load(prefs).existing()
+        let expected: Vec<str> = ["/songs/$i.tabslinger" for i in [5u64, 10, 9, 8, 7, 6, 4, 3, 2]]
+        assert listed == expected
+    }
+}

@@ -1,0 +1,32 @@
+namespace app
+
+test "saved settings load again and an unknown choice follows the system" {
+    provide { std.sys.MemFs } {
+        let prefs = Prefs.open("/data/prefs.json")
+        assert AppSettings.load(prefs) == AppSettings {}
+        let settings = AppSettings {
+            theme: .Dark, light_theme: "Framer Light", dark_theme: "Nord Dark", zoom: Zoom.nearest(150), string_keys: true
+            sound_typing: false, looping: true, metronome: true, count_in: true, volume: 35, follow_playhead: false, paper: .Letter
+        }
+        settings.save(mut prefs)
+        assert AppSettings.load(Prefs.open("/data/prefs.json")) == settings
+
+        let heard_clean = AppSettings { listening: .Clean, ..settings.clone() }
+        heard_clean.save(mut prefs)
+        assert AppSettings.load(prefs) == settings
+
+        prefs.put("theme", text_value("sepia"))
+        prefs.put("zoom", text_value("big"))
+        assert AppSettings.load(prefs).theme == .System
+        assert AppSettings.load(prefs).zoom == Zoom {}
+    }
+}
+
+test "a broken settings file gives the defaults" {
+    provide { std.sys.MemFs } {
+        for text in ["", "[1]", "{\"zoom\":", "{\"zoom\":-3,\"playback_volume\":900,\"loop_playback\":\"yes\"}"] {
+            std.sys.write_text("/prefs.json", text)?
+            assert AppSettings.load(Prefs.open("/prefs.json")) == AppSettings {}
+        }
+    }
+}

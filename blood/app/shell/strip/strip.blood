@@ -1,0 +1,176 @@
+/// The section strip under the top bar: the current track, and the whole song seen from far away
+/// with a window on it. Dragging the window scrolls the score; the marks of the cursor and the
+/// playhead are dragged too, and a double click moves the cursor to a bar.
+namespace app
+
+pub const STRIP_HEIGHT: f32 = 50.0
+const TRACK_BLOCK_WIDTH: f32 = 188.0
+const COMPACT_TRACK_BLOCK_WIDTH: f32 = 150.0
+const TRACK_BLOCK_EDGE: f32 = 3.0
+const MAP_GAP: f32 = 6.0
+const MAP_END: f32 = 10.0
+const MAP_HEIGHT: f32 = STRIP_HEIGHT - 1.0
+const HEADER_TOP: f32 = 5.0
+const HEADER_HEIGHT: f32 = 15.0
+/// Narrower header boxes show no text, or only the letter.
+const LETTER_WIDTH: f32 = 14.0
+const NAME_WIDTH: f32 = 40.0
+/// The notes of a bar are drawn between these heights.
+const NOTES_TOP: f32 = 24.0
+const NOTES_BOTTOM: f32 = 46.0
+const TICK_HEIGHT: f32 = 2.5
+const MIN_TICK_WIDTH: f32 = 1.5
+const STRIP_TINT: f32 = 0.14
+const CURSOR_WIDTH: f32 = 1.5
+const CURSOR_HEAD: f32 = 5.0
+const FRAME_RADIUS: f32 = 3.0
+/// Width and height of the grips that size the window.
+const GRIP_WIDTH: f32 = 6.0
+const GRIP_HEIGHT: f32 = 20.0
+
+fn AppState.track_block_width(s: AppState) -> f32 { if s.is_compact() { COMPACT_TRACK_BLOCK_WIDTH } else { TRACK_BLOCK_WIDTH } }
+
+/// The width of all bars of the strip together.
+fn AppState.map_width(s: AppState) -> f32 { std.f32.max(s.window.w - s.track_block_width() - MAP_GAP - MAP_END, 1.0) }
+
+fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
+    let chrome = s.appearance.chrome()
+    let k = s.appearance.kit().standing_on(chrome.strip)
+    let width = s.map_width()
+    v.row("strip", ui.Box { w: .Fill, h: points(STRIP_HEIGHT), style: fill_style(mut v, chrome.strip) }) { mut v =>
+        let block_stamp = s.frame_stamp().with(s.strip.version).with_flag(s.popup == .Some(.Tracks))
+        v.memo("track-block", block_stamp.value) { mut v => draw_track_block(s, k, chrome, mut v) }
+        v.stack("strip-area", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.describe(0, "Song overview")
+            touch_ground(mut v)
+            on_strip_input(s, width, mut v)
+            let bars = StripBars.new(s.strip.bars.len(), width)
+            v.memo("song", s.frame_stamp().with(s.strip.version).with_f32(width).value) { mut v => draw_song_picture(s, bars, width, k, chrome, mut v) }
+            let window = s.window_bars()
+            let lit = s.frame_stamp().with(s.strip.version).with_f32(width).with(window.start).with(window.end).with_flag(s.settings.looping)
+            v.memo("window", lit.value) { mut v => draw_window(s, bars, window, k, chrome, mut v) }
+            v.stack("marks", ui.Box.fill()) { mut v =>
+                let x = MAP_GAP + s.strip_cursor(bars)
+                v.tri(ui.engine.tri_solid(x - CURSOR_HEAD, 0.0, x + CURSOR_HEAD, 0.0, x, CURSOR_HEAD, chrome.accent, 1.0, ui.engine.NO_CLIP, 0))
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - CURSOR_WIDTH / 2.0, 0.0, CURSOR_WIDTH, MAP_HEIGHT - 3.0), fill: chrome.accent })
+                if s.strip_playhead(bars) is .Some(at) {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(MAP_GAP + at - PLAYHEAD_WIDTH / 2.0, 0.0, PLAYHEAD_WIDTH, MAP_HEIGHT), fill: k.c.text_base })
+                }
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, MAP_HEIGHT, MAP_GAP + width + MAP_END, 1.0), fill: k.shown(k.c.border_base) })
+            }
+        }
+    }
+}
+
+/// The pointer over the strip.
+fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
+    let drags = s.drags_strip()
+    v.on_input { move e =>
+        let x = e.x - MAP_GAP
+        match e.kind {
+            .Down { button, clicks } => if button == .Left { .Send(.Strip { by: .Down { x, clicks, width } }) } else { .Pass }
+            .Move => if drags { .Send(.Strip { by: .Move { x, width } }) } else { .Pass }
+            .Up { .. } => .Send(.Strip { by: .Up { cancelled: false } })
+            .Cancel => .Send(.Strip { by: .Up { cancelled: true } })
+            _ => .Pass
+        }
+    }
+}
+
+fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let index = s.open.session.cursor().track
+    let track: view core.Track = s.song().tracks[index]
+    let number = "Track ${index + 1}"
+    let under = if track.instrument.is_empty() { number } else { "$number · ${track.instrument}" }
+    let width = s.track_block_width()
+    let spec = kit.BarButtonSpec { w: points(width), h: STRIP_HEIGHT, radius: 0.0, fill: chrome.inset_well }
+    kit.bar_button(mut v, "track-block", "Tracks", spec, k, .PressTrackBlock) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            block(mut v, "edge", points(TRACK_BLOCK_EDGE), .Fill, chrome.link)
+            v.col("words", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_4, justify: .Center, pad: left_right(kit.SPACE_12, kit.SPACE_8) }) { mut v =>
+                v.row("first", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
+                    let room = width - TRACK_BLOCK_EDGE - kit.SPACE_12 - kit.SPACE_8 - kit.SPACE_4 - 14.0
+                    let words = kit.frame_text_width(mut v, track.name, 13.5, 650)
+                    kit.text_line(mut v, "name", track.name, frame_style(13.5, 650), k.c.text_base, points(std.f32.min(words + 0.5, room)))
+                    v.canvas_static("chevron", ui.Size { w: 14.0, h: 14.0 }) { mut c =>
+                        icon_line(mut c, 3.0, 5.0, 7.0, 9.0, 1.6, k.c.text_muted)
+                        icon_line(mut c, 7.0, 9.0, 11.0, 5.0, 1.6, k.c.text_muted)
+                    }
+                }
+                kit.text_line(mut v, "number", under, frame_style(11.5, 400), k.c.text_muted, .Fill)
+            }
+        }
+    }
+}
+
+/// `kit.frame_text`'s style, for a text that ends in an ellipsis.
+fn frame_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, line: (size * 1.3).ceil(), face: kit.sans_face(weight) } }
+
+/// The parts that only change with the song, the width or the theme.
+fn draw_song_picture(s: AppState, bars: StripBars, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let overview = s.strip.bars.view_of()
+    let spans = section_spans(overview)
+    v.stack("strip-map", ui.Box.fill()) { mut v =>
+        paint_ticks(overview, bars, 0, overview.len, ui.Color.over_srgb(k.ground, k.c.text_muted, 0.55), mut v)
+        let line = k.shown(k.c.border_base)
+        let next: u64 = 0
+        for bar in 0..overview.len + 1 {
+            let starts = next < spans.len() && spans[next].bars.start == bar
+            if starts { next += 1 }
+            if starts || bars.has_barlines() || bar == overview.len {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(MAP_GAP + bars.x(bar), NOTES_TOP - 1.0, 1.0, NOTES_BOTTOM - NOTES_TOP), fill: line })
+            }
+        }
+        for i in 0..spans.len() {
+            // Neighbours alternate between two tints.
+            let ink = if i % 2 == 0 { chrome.link } else { k.c.text_base }
+            let left = MAP_GAP + bars.x(spans[i].bars.start) + 1.0
+            let wide = std.f32.max(bars.x(spans[i].bars.end) - bars.x(spans[i].bars.start) - 2.0, 1.0)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left, HEADER_TOP, wide, HEADER_HEIGHT), fill: ui.Color.over_srgb(k.ground, ink, STRIP_TINT), radius: 2.0 })
+            if overview[spans[i].bars.start].section is .Some(section) && wide >= LETTER_WIDTH {
+                let font = kit.TextStyle { size: 9.5, line: 13.0, face: kit.FACE_SANS_SEMIBOLD }.font(.Left)
+                let row = ui.Rect.new(left + kit.SPACE_4, HEADER_TOP, wide - kit.SPACE_4, HEADER_HEIGHT)
+                let _ = v.paint_text(section.letter, ui.PaintText { at: row, color: ink, font })
+                if wide >= NAME_WIDTH {
+                    let after = kit.SPACE_4 + v.measure_text(section.letter, font) + kit.SPACE_8
+                    let _ = v.paint_text(std.text.upper(section.name), ui.PaintText { at: ui.Rect.new(left + after, HEADER_TOP, wide - after, HEADER_HEIGHT), color: ink, font })
+                }
+            }
+        }
+    }
+}
+
+/// One dash per note of the bars from `from` to `to`, higher for higher notes.
+fn paint_ticks(overview: [core.OverviewBar], bars: StripBars, from: u64, to: u64, ink: ui.Color, mut v: ui.View<Msg>) {
+    let room = NOTES_BOTTOM - NOTES_TOP - TICK_HEIGHT
+    for bar in from..std.num.min(to, overview.len) {
+        let ticks = overview[bar].ticks.view_of()
+        let shown = bars.tick_room(ticks.len)
+        for i in 0..shown {
+            let tick = thinned_tick(ticks, i, shown)
+            let x = MAP_GAP + bars.x(bar) + 1.0 + tick.x * std.f32.max(bars.bar_width - 2.0, 0.0)
+            let width = std.f32.max(tick.width * bars.bar_width - 1.0, MIN_TICK_WIDTH)
+            let y = NOTES_TOP + (1.0 - tick.height) * room
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, width, TICK_HEIGHT), fill: ink })
+        }
+    }
+}
+
+/// The window with its notes lit: its frame, filled while its bars loop, with a grip on each edge.
+fn draw_window(s: AppState, bars: StripBars, window: engrave.BarRange, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    if bar_count(window) == 0 { return }
+    let link = chrome.link
+    v.stack("strip-window", ui.Box.fill()) { mut v =>
+        let start = MAP_GAP + bars.x(window.start)
+        let end = MAP_GAP + bars.x(window.end)
+        let fill = if s.settings.looping { glaze(k.ground, link, STRIP_TINT) } else { ui.Color.clear() }
+        paint_ticks(s.strip.bars, bars, window.start, window.end, link, mut v)
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(start, 2.0, end - start, MAP_HEIGHT - 4.0), fill, radius: FRAME_RADIUS, border_w: 2.0, border_color: link
+        })
+        for x in [start + 1.0, end - 1.0] {
+            let at = ui.Rect.new(x - GRIP_WIDTH / 2.0, (MAP_HEIGHT - GRIP_HEIGHT) / 2.0, GRIP_WIDTH, GRIP_HEIGHT)
+            let _ = v.paint_rect(ui.PaintRect { at, fill: link, radius: FRAME_RADIUS })
+        }
+    }
+}

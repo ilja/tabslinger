@@ -1,0 +1,49 @@
+/// The top bar, which is also the title bar: the app's name, the transport and the zoom.
+namespace app
+
+pub const TOP_BAR_HEIGHT: f32 = 48.0
+/// Room of the window's own buttons at the start of the bar on the Mac.
+const WINDOW_BUTTONS: f32 = 76.0
+const ZOOM_BUTTON: f32 = 24.0
+const ZOOM_VALUE_WIDTH: f32 = 38.0
+/// Below this window width the top bar drops its least important parts.
+const COMPACT_TOP_BAR_WIDTH: f32 = 1180.0
+/// Below this one the other bars do.
+const COMPACT_WIDTH: f32 = 1100.0
+
+fn AppState.is_top_bar_compact(s: AppState) -> bool { s.window.w < COMPACT_TOP_BAR_WIDTH }
+
+fn AppState.is_compact(s: AppState) -> bool { s.window.w < COMPACT_WIDTH }
+
+/// The message that runs the action `id`.
+fn run_msg(id: str) -> Msg { .Run { action: action_index(id) } }
+
+fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit().standing_on(s.appearance.chrome().top_bar)
+    let chrome = s.appearance.chrome()
+    let start = if std.os.macos() { WINDOW_BUTTONS + kit.SPACE_12 } else { kit.SPACE_16 }
+    v.col("top-bar", ui.Box { w: .Fill, h: points(TOP_BAR_HEIGHT), style: fill_style(mut v, chrome.top_bar) }) { mut v =>
+        v.row("parts", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_12, align: .Center, pad: left_right(start, kit.SPACE_16) }) { mut v =>
+            v.row("name", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
+                draw_logo(mut v, "logo", s.measures.small_logo, 26.0)
+                kit.frame_text(mut v, "app", "TabSlinger", 15.0, 700, k.c.text_base)
+            }
+            draw_transport(s, k, chrome, mut v)
+            v.row("zoom", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4, align: .Center, justify: .End }) { mut v =>
+                let zoom = s.settings.zoom
+                zoom_button(mut v, "zoom-out", "Zoom out", "−", zoom.stepped_out() != zoom, k, chrome)
+                let spec = kit.BarButtonSpec { w: points(ZOOM_VALUE_WIDTH), h: ZOOM_BUTTON }
+                kit.bar_button(mut v, "zoom-reset", "Actual size", spec, k, run_msg("zoom-reset")) { mut v =>
+                    kit.mono_text(mut v, "value", "${zoom.percent()}%", 12.0, 400, k.c.text_base)
+                }
+                zoom_button(mut v, "zoom-in", "Zoom in", "+", zoom.stepped_in() != zoom, k, chrome)
+            }
+        }
+        hline(mut v, "line", k.shown(k.c.border_base))
+    }
+}
+
+fn zoom_button(mut v: ui.View<Msg>, id: str, label: str, sign: str, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors) {
+    let spec = kit.BarButtonSpec { w: points(ZOOM_BUTTON), h: ZOOM_BUTTON, disabled: !enabled }
+    kit.bar_button(mut v, id, label, spec, k, run_msg(id)) { mut v => kit.mono_text(mut v, "sign", sign, 14.0, 400, chrome.kbd_text) }
+}

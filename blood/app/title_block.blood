@@ -1,0 +1,29 @@
+/// Paints the page's header, which the engraver lays out.
+namespace app
+
+fn header_face(role: engrave.HeaderRole) -> u8 {
+    match role { .Title | .Value => FACE_SERIF_BOLD, .Subtitle => FACE_SERIF_ITALIC, .Label => kit.FACE_SANS_SEMIBOLD }
+}
+
+/// Draws the title block in the open group, which is as wide as the paper.
+fn draw_title_block(s: AppState, p: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+    let items = engrave.header_items(s.song(), s.score.track(), s.score.paper_width) { role, text =>
+        (v.measure_text(text, ui.Font.sized(role.size().to_f32() * p, header_face(role))) / p).to_f64()
+    }
+    let m = s.measures
+    for item in items {
+        match item {
+            .Text { at, role, value, width } => {
+                let ink = match role { .Title | .Value => paper.black, .Subtitle => paper.text_muted, .Label => paper.text_faint }
+                let size = role.size().to_f32() * p
+                paint_words_in(m, mut v, value, at.x.to_f32() * p, at.y.to_f32() * p, width.to_f32() * p, size, header_face(role), ink, .Left)
+            }
+            .Glyph { origin, codepoint, em } => {
+                paint_words(m, mut v, engrave.glyph_text(codepoint), origin.x.to_f32() * p, origin.y.to_f32() * p, em.to_f32() * p, FACE_MUSIC, paper.black, false)
+            }
+            .Rule { bounds, divider } => {
+                let _ = v.paint_rect(ui.PaintRect { at: scaled_bounds(bounds, p), fill: if divider { paper.border_base } else { paper.border_strong } })
+            }
+        }
+    }
+}

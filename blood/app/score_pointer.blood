@@ -1,0 +1,95 @@
+/// Clicking and dragging on the score.
+namespace app
+
+/// Travel on one axis past which a press is a drag.
+const DRAG_SLOP: f32 = 4.0
+
+/// What the pointer did on the score, in points from the top left of its viewport.
+@derive(Copy, Eq)
+pub enum ScorePointer {
+    Down { x: f32, y: f32, clicks: u32, shift: bool }
+    Move { x: f32, y: f32 }
+    Up { x: f32, y: f32, cancelled: bool }
+}
+
+/// What the pointer asked for on the score.
+@derive(Copy, Eq)
+pub enum ScoreGesture {
+    Click(engrave.SystemHit)
+    /// Shift and a click, or Shift and a drag.
+    Extend(engrave.SystemHit)
+    Drag { anchor: engrave.SystemHit, focus: engrave.SystemHit }
+    /// A double click on the title block.
+    TitleDoubleClick
+}
+
+/// A press on the score that is not let go.
+@derive(Copy)
+struct ScorePress {
+    /// Where it started, in staff spaces from the top left of the page.
+    at: engrave.Point
+    /// The same in points of the viewport.
+    x: f32
+    y: f32
+    shift: bool
+    /// It moved far enough once; it stays a drag when it comes back.
+    dragged: bool = false
+}
+
+/// The voice a press on `system` works in: the one of the note under it when `switch`, else the
+/// cursor's.
+fn ScoreView.pressed_voice(s: ScoreView, system: engrave.SystemLayout, at: engrave.Point, switch: bool) -> u64 {
+    let active = s.active_voice()
+    if switch { engrave.voice_at(system, at, active) ?? active } else { active }
+}
+
+/// The hit of a press at `at` of the page; none outside the systems and their staves.
+fn ScoreView.click_hit(s: ScoreView, at: engrave.Point, switch: bool) -> Option<engrave.SystemHit> {
+    let index = s.system_at(at.y)
+    if index >= s.layout.systems.len() { return .None }
+    let system: view engrave.SystemLayout = s.layout.systems[index]
+    let local = engrave.Point { x: at.x, y: at.y - system.y }
+    if local.y < 0.0 { return .None }
+    engrave.hit_test_system(system, local, s.pressed_voice(system, local, switch))
+}
+
+/// The hit of a drag point, which may be beside every system: the system at that height, and its
+/// nearest beat in `voice`, or in the voice under the point.
+fn ScoreView.drag_hit(s: ScoreView, at: engrave.Point, voice: Option<u64>, switch: bool) -> Option<engrave.SystemHit> {
+    if s.layout.systems.is_empty() { return .None }
+    let index = std.num.min(s.system_at(at.y), s.layout.systems.len() - 1)
+    let system: view engrave.SystemLayout = s.layout.systems[index]
+    let local = engrave.Point { x: at.x, y: at.y - system.y }
+    let own = voice ?? s.pressed_voice(system, local, switch)
+    engrave.hit_test_system(system, engrave.clamp_to_system(system, local), own)
+}
+
+/// Follows the pointer; answers with what it asked for, if anything.
+fn ScoreView.point(mut s: ScoreView, move_of: ScorePointer, place: ScorePlace) -> Option<ScoreGesture> {
+    match move_of {
+        .Down { x, y, clicks, shift } => {
+            let at = place.page_point(x, y, s.scroll)
+            if clicks == 2 && at.y >= 0.0 && at.y < s.layout.options.header_height { return .Some(.TitleDoubleClick) }
+            s.press = .Some(ScorePress { at, x, y, shift })
+            .None
+        }
+        .Move { x, y } => {
+            let .Some(press) = s.press else { return .None }
+            if !press.dragged && (x - press.x).abs() <= DRAG_SLOP && (y - press.y).abs() <= DRAG_SLOP { return .None }
+            s.press = .Some(ScorePress { dragged: true, ..press })
+            // A press beside the systems selects nothing.
+            if s.click_hit(press.at, false) is .None { return .None }
+            let .Some(anchor) = s.drag_hit(press.at, .None, !press.shift) else { return .None }
+            // A range stays in the voice it starts in.
+            let .Some(focus) = s.drag_hit(place.page_point(x, y, s.scroll), .Some(anchor.voice), false) else { return .None }
+            .Some(if press.shift { .Extend(focus) } else { .Drag { anchor, focus } })
+        }
+        .Up { cancelled, .. } => {
+            let .Some(press) = s.press else { return .None }
+            s.press = .None
+            if cancelled || press.dragged { return .None }
+            let .Some(hit) = s.click_hit(press.at, !press.shift) else { return .None }
+            .Some(if press.shift { .Extend(hit) } else { .Click(hit) })
+        }
+    }
+}

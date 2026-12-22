@@ -1,0 +1,90 @@
+/// The settings kept between runs: the themes, the zoom, typing and playback.
+namespace app
+
+const ALLOW_AGENT_EDITS_KEY: str = "allow_agent_edits"
+
+/// Which sound is heard, over what the song says.
+@derive(Copy, Eq)
+pub enum Listening { AsWritten, Clean, Distorted }
+
+/// The word an agent reads.
+pub fn Listening.name(l: Listening) -> str { match l { .AsWritten => "as_written", .Clean => "clean", .Distorted => "distorted" } }
+
+/// The amp every track plays through; none for the written ones.
+pub fn Listening.amp(l: Listening) -> Option<core.TrackSound> {
+    match l { .AsWritten => .None, .Clean => .Some(.Clean), .Distorted => .Some(.Distorted) }
+}
+
+/// The choices in the order the settings and the menu list them.
+pub const THEME_CHOICES: [kit.ThemeChoice; 3] = [.Light, .Dark, .System]
+const THEME_CHOICE_LABELS: [str; 3] = ["Light", "Dark", "System"]
+
+fn theme_label(choice: kit.ThemeChoice) -> str { THEME_CHOICE_LABELS[choice_index(choice)] }
+
+fn choice_index(choice: kit.ThemeChoice) -> u64 { match choice { .Light => 0, .Dark => 1, .System => 2 } }
+
+fn theme_choice_named(name: str) -> Option<kit.ThemeChoice> {
+    for choice in THEME_CHOICES { if theme_label(choice).ascii_lower_str() == name.ascii_lower_str() { return .Some(choice) } }
+    .None
+}
+
+@derive(Eq)
+pub struct AppSettings {
+    pub theme: kit.ThemeChoice = .System
+    pub light_theme: str = kit.DEFAULT_LIGHT_THEME
+    pub dark_theme: str = kit.DEFAULT_DARK_THEME
+    pub zoom: Zoom = Zoom {}
+    /// A to H after a fret number move it to a string.
+    pub string_keys: bool = false
+    /// A typed note is heard.
+    pub sound_typing: bool = true
+    pub looping: bool = false
+    pub metronome: bool = false
+    /// A bar of clicks before play.
+    pub count_in: bool = false
+    /// How loud playback is, 0 to 100.
+    pub volume: u8 = 80
+    /// The score scrolls with the playhead.
+    pub follow_playhead: bool = true
+    /// What a PDF and a print are made for.
+    pub paper: pdf.Paper = .A4
+    /// Never stored: a forgotten switch would make songs sound wrong for no visible reason.
+    pub listening: Listening = .AsWritten
+}
+
+/// The stored settings; a missing or unknown value takes its default.
+pub fn AppSettings.load(prefs: Prefs) -> AppSettings {
+    let d = AppSettings {}
+    let paper = d.paper
+    if prefs.text("paper") is .Some(name) { for known in pdf.PAPERS { if known.label() == name { paper = known } } }
+    AppSettings {
+        theme: if prefs.text("theme") is .Some(name) { theme_choice_named(name) ?? d.theme } else { d.theme }
+        light_theme: prefs.text("light_theme") ?? d.light_theme.clone()
+        dark_theme: prefs.text("dark_theme") ?? d.dark_theme.clone()
+        zoom: if prefs.number("zoom", std.u16.MAX.to_u64()) is .Some(percent) { Zoom.nearest(percent.to_u16()) } else { d.zoom }
+        string_keys: prefs.flag("string_keys", d.string_keys)
+        sound_typing: prefs.flag("sound_typing", d.sound_typing)
+        looping: prefs.flag("loop_playback", d.looping)
+        metronome: prefs.flag("metronome", d.metronome)
+        count_in: prefs.flag("count_in", d.count_in)
+        volume: if prefs.number("playback_volume", 255) is .Some(volume) { std.num.min(volume, 100u64).to_u8() } else { d.volume }
+        follow_playhead: prefs.flag("follow_playhead", d.follow_playhead)
+        paper
+    }
+}
+
+pub fn AppSettings.save(s: AppSettings, mut prefs: Prefs) needs { std.sys.Fs } {
+    prefs.put("theme", text_value(theme_label(s.theme).ascii_lower_str()))
+    prefs.put("light_theme", text_value(s.light_theme))
+    prefs.put("dark_theme", text_value(s.dark_theme))
+    prefs.put("zoom", std.json.Value.from_u64(s.zoom.percent().to_u64()))
+    prefs.put("string_keys", .Bool { value: s.string_keys })
+    prefs.put("sound_typing", .Bool { value: s.sound_typing })
+    prefs.put("loop_playback", .Bool { value: s.looping })
+    prefs.put("metronome", .Bool { value: s.metronome })
+    prefs.put("count_in", .Bool { value: s.count_in })
+    prefs.put("playback_volume", std.json.Value.from_u64(s.volume.to_u64()))
+    prefs.put("follow_playhead", .Bool { value: s.follow_playhead })
+    prefs.put("paper", text_value(s.paper.label()))
+    prefs.save()
+}

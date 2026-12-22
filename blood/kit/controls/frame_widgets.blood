@@ -113,16 +113,43 @@ pub fn bar_button<Msg: std.Clone>(
     move msg: Msg,
     body: |mut ui.View<Msg>| -> (),
 ) {
+    v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(spec.room()) }) { mut v =>
+        framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, move msg, { mut _v => }) { mut v => body(mut v) }
+    }
+}
+
+/// `bar_button` with the tooltip `help`. `ui` tells only the node on top that the pointer came, so
+/// `with_help` cannot stand around it.
+@inline
+pub fn helped_bar_button<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    help: str,
+    state: HelpState,
+    spec: BarButtonSpec,
+    k: Kit,
+    move msg: Msg,
+    send: |move HelpMsg| -> Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(spec.room()) }) { mut v =>
+        framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, move msg, { mut v =>
+            with_help(mut v, "action", help, state) { move asked => send(move asked) }
+        }) { mut v => body(mut v) }
+    }
+}
+
+fn BarButtonSpec.room(spec: BarButtonSpec) -> ui.Style { ui.Style { opacity: if spec.disabled { DISABLED_CONTRAST } else { 1.0 } } }
+
+fn BarButtonSpec.style(spec: BarButtonSpec, k: Kit) -> ui.Style {
     let filled = spec.fill.a > 0.0
-    let style = ui.Style {
+    ui.Style {
         bg: .Some(spec.fill)
         hover_bg: if spec.disabled { .None } else { .Some(k.over(k.c.hover, if filled { spec.fill } else { k.ground })) }
         border_w: if spec.border.a > 0.0 { 1.0 } else { 0.0 }
         border: .Some(spec.border)
         radius: spec.radius
         pad: ui.Insets.zero()
-    }
-    v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(ui.Style { opacity: if spec.disabled { DISABLED_CONTRAST } else { 1.0 } }) }) { mut v =>
-        framed_button(mut v, "button", label, spec.w, spec.h, style, spec.disabled, spec.checked, move msg) { mut v => body(mut v) }
     }
 }

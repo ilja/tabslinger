@@ -1,0 +1,214 @@
+/// The window: its event loop, and what the updates ask of the window and of the system.
+namespace app
+
+/// What runs behind one window.
+pub struct Running {
+    state: AppState
+    native: kit.NativeWindow
+    /// What the menus and the title bar last showed.
+    menus: Option<MenuState> = .None
+    dark: Option<bool> = .None
+    /// The time a tick is on its way for.
+    tick_at: Option<f64> = .None
+    /// The event that is being handled came from the pointer.
+    by_pointer: bool = false
+    /// Where the pointer is, and the shape the window gave it.
+    pointer_x: f32 = 0.0
+    pointer_y: f32 = 0.0
+    shape: ui.PointerCursor = .Default
+    /// The messages of the event, and what their updates ask of `ui`. `ui` calls back only what
+    /// needs no service, so the updates run when it is done with the event.
+    inbox: Vec<Msg> = []
+    outbox: Vec<ui.Effect<Msg>> = []
+}
+
+pub fn Running.of(move state: AppState, native: kit.NativeWindow) -> Running { Running { state: move state, native: native.clone() } }
+
+pub fn draw_running(r: Running, mut v: ui.View<Msg>) { draw_app(r.state, mut v) }
+
+/// Takes a message from `ui`. A field has to have its text before `ui` goes on.
+fn Running.take(mut r: Running, move msg: Msg) {
+    if msg is .NameEdited { change } { let _ = r.state.track_name.apply_change(change) }
+    if msg is .QueryEdited { change } { let _ = r.state.commands.query.apply_change(change) }
+    r.inbox.push(move msg)
+}
+
+/// Updates the state with what came in, then hands `ui` what the updates asked of it.
+fn Running.settle(mut r: Running, mut scene: ui.Scene<Msg>) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    if r.inbox.is_empty() { return }
+    for msg in std.mem.replace(mut r.inbox, []) { r.handle(msg.clone()) }
+    // `Tick` is only the carrier: it is not taken in.
+    ui.dispatch_with(mut scene, mut r, .Tick, draw_running) { mut r, move _msg, move cmds =>
+        for effect in move std.mem.replace(mut r.outbox, []) { cmds.push(move effect) }
+        move cmds
+    }
+}
+
+/// Updates the state with one message and does what it asks for.
+fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    if msg is .Tick { r.tick_at = .None }
+    let tx = Tx {}
+    r.state.update(move msg, mut tx)
+    let next: u64 = 0
+    while next < tx.effects.len() {
+        // The answer of a panel can ask for more.
+        let effect = std.mem.replace(mut tx.effects[next], .CloseWindow)
+        next += 1
+        match move effect {
+            .OpenPanel => {
+                let file = ask_open("Open Song", "Open", "tabslinger")
+                r.state.update(.OpenChosen { file: move file }, mut tx)
+            }
+            .SavePanel { name } => {
+                let file = ask_save("Save Song", "Save", name)
+                r.state.update(.SaveChosen { file: move file }, mut tx)
+            }
+            .ThemePanel => {
+                let file = ask_open("Import Rune Theme", "Import", "json")
+                r.state.update(.ThemeChosen { file: move file }, mut tx)
+            }
+            .CloseWindow | .Quit => r.outbox.push(.Quit)
+            .Focus { id } => r.outbox.push(.Focus { key: id })
+            .Help { msg: asked } => {
+                let delay = asked.delay()
+                r.outbox.push(.After { delay_ns: delay.ns.to_u64(), msg: .Help { msg: move asked } })
+            }
+        }
+    }
+    // A press on the frame leaves the keys with the song.
+    if r.by_pointer && !r.state.has_dialog() { r.outbox.push(.Focus { key: ui.NO_KEY }) }
+    if r.state.next_deadline() is .Some(due) {
+        let sooner = if r.tick_at is .Some(at) { due < at } else { true }
+        if sooner {
+            r.tick_at = .Some(due)
+            r.outbox.push(.After { delay_ns: (std.f64.max(due - r.state.now, 0.0) * 1e9).to_u64() + 1_000_000, msg: .Tick })
+        }
+    }
+}
+
+fn panel_failure(error: ui.desktop.Error) -> Chosen { .Failed(std.text.show(error)) }
+
+fn ask_open(title: str, prompt: str, extension: str) -> Chosen needs { ui.desktop.Host } {
+    let options = ui.desktop.OpenFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), allowed_extensions: [extension.clone()] }
+    let files = ui.desktop.open_files(options) catch { error => return panel_failure(error) }
+    if files is .Some(chosen) && !chosen.is_empty() { .File(chosen[0].clone()) } else { .Cancelled }
+}
+
+fn ask_save(title: str, prompt: str, name: str) -> Chosen needs { ui.desktop.Host } {
+    let options = ui.desktop.SaveFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), default_name: .Some(name.clone()), allowed_extensions: ["tabslinger"] }
+    let file = ui.desktop.save_file(options) catch { error => return panel_failure(error) }
+    if file is .Some(chosen) { .File(chosen.clone()) } else { .Cancelled }
+}
+
+/// The message for what the system asks; none when there is nothing to do.
+pub fn native_msg(event: kit.NativeEvent) -> Option<Msg> needs { kit.Native } {
+    match event {
+        .Menu { id } => menu_msg(id)
+        .Appearance { dark } => .Some(.SystemAppearance { dark })
+        .FilesOpened => .Some(.FilesOpened { files: kit.take_opened_files() })
+        .CloseWindow => .Some(.CloseRequested)
+        .Quit => .Some(.QuitRequested)
+        .SessionEnds => .Some(.SessionEnds)
+    }
+}
+
+/// Puts the menus, the name and the colours of the window in step with the state.
+fn Running.sync_window(mut r: Running, mut window: ui.Window) needs { kit.Native, std.sys.Fs, ui.WindowHost } {
+    let menus = r.state.menu_state()
+    if r.menus != .Some(menus) {
+        r.menus = .Some(menus)
+        let _ = r.native.set_menus(menu_entries(Platform.current(), menus, r.state.files.recent.existing()))
+    }
+    r.native.set_chrome(window, r.state.window_chrome())
+    let shape = r.state.pointer_shape(r.pointer_x, r.pointer_y)
+    if r.shape != shape {
+        r.shape = shape
+        let _ = window.set_cursor(shape)
+    }
+    let dark = r.state.appearance.is_dark()
+    if r.dark != .Some(dark) {
+        r.dark = .Some(dark)
+        let _ = window.set_theme(r.state.appearance.window_theme())
+    }
+}
+
+/// What a press beside the panel on top does: the key of the panel and its message.
+fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
+    if s.files.blocks_keys() { return .None }
+    // A press beside the open list closes only the list.
+    if s.settings_dialog.open { return if s.settings_dialog.popup.menu.open { .None } else { .Some(("settings", .CloseSettings)) } }
+    match s.popup {
+        .Some(.Tracks) => .Some(("tracks", .ClosePopup))
+        .Some(.Warnings) => .Some(("warnings", .ClosePopup))
+        .Some(.Keys) => .Some(("keys", .ClosePopup))
+        .Some(.Commands) => .Some(("commands", .ClosePopup))
+        .Some(.About) | .None => .None
+    }
+}
+
+/// Looks at an input before the scene gets it.
+fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
+    r.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    match input {
+        .Down { x, y } | .Move { x, y } | .Up { x, y } => {
+            r.pointer_x = x
+            r.pointer_y = y
+        }
+        _ => {}
+    }
+    if r.state.top_panel() is .Some((panel, msg)) {
+        if kit.is_press_beside(scene, kit.panel_id(ui.key("root"), panel), input) { r.inbox.push(msg.clone()) }
+    }
+}
+
+/// The shape of the pointer at a place of the window.
+fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
+    let left = s.track_block_width() + MAP_GAP
+    let over = y >= TOP_BAR_HEIGHT && y < TOP_BAR_HEIGHT + STRIP_HEIGHT && x >= left - MAP_GAP
+    if s.drags_strip() || (over && !s.has_dialog()) { s.strip_pointer(x - left, s.map_width()) } else { .Default }
+}
+
+fn is_pointer_event(ev: ui.engine.HostEvent) -> bool { ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE }
+
+/// Hands one event of the window to what is under the pointer or has the keys. False when the
+/// window closes.
+fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.engine.HostEvent) -> bool needs { ui.WindowHost } {
+    window.route_event_with(event, mut scene, mut r, draw_running) { mut r, move msg, move cmds =>
+        r.take(move msg)
+        move cmds
+    }
+}
+
+/// Runs the window until it is closed.
+pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>)
+    needs { kit.Native, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+{
+    let started = std.perf.now_ns()
+    let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let events: [ui.engine.HostEvent; 32] = [none; 32]
+    let was_active = false
+    loop {
+        r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
+        r.state.resize(scene.vp())
+        r.sync_window(mut window)
+        let kind = scene.step_host_with(r, mut window, draw_running)
+        let active = scene.wants_frame()
+        if !(kind is .Idle) || window.has_pending_submit() || active != was_active { let _ = window.present(mut scene, kind, active) }
+        was_active = active
+        if scene.quit { return }
+        // An event ends the wait; a timer does not.
+        let wait: u64 = if active { 16 } else { 100 }
+        let count = window.poll_window(wait, mut events, mut scene, ui.OutlineText {})
+        for i in 0..count {
+            r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
+            if kit.native_event(events[i]) is .Some(event) {
+                if native_msg(event) is .Some(msg) { r.inbox.push(msg.clone()) }
+            } else {
+                r.by_pointer = false
+                if events[i].input(r.pointer_x, r.pointer_y) is .Some(input) && is_pointer_event(events[i]) { r.note_input(scene, input) }
+                if !route(mut r, window, mut scene, events[i]) { return }
+            }
+            r.settle(mut scene)
+        }
+    }
+}

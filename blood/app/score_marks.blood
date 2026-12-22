@@ -1,0 +1,145 @@
+/// Painting the marks for editing: ghost rests, bar pills, the selection and the cursor.
+namespace app
+
+const PAD_WORDS: str = "⇧Space: pad"
+/// From the pill's divider to its words, and the least room after them, in staff spaces.
+const PAD_WORDS_INSET: f64 = 0.875
+const PAD_WORDS_END: f64 = 0.5
+const PAD_WORDS_SIZE: f64 = 1.25
+
+/// A box in staff spaces scaled to points.
+fn scaled_box(at: engrave.Point, width: f64, height: f64, p: f32) -> ui.Rect {
+    ui.Rect.new(at.x.to_f32() * p, at.y.to_f32() * p, width.to_f32() * p, height.to_f32() * p)
+}
+
+fn scaled_bounds(b: engrave.Bounds, p: f32) -> ui.Rect { scaled_box(b.at, b.width, b.height, p) }
+
+/// `ui` draws a border inside its box; the engraver means it on the edge.
+fn outlined(area: ui.Rect, width: f32) -> ui.Rect { ui.Rect.new(area.x - width * 0.5, area.y - width * 0.5, area.w + width, area.h + width) }
+
+/// A rounded box with its border on its edge.
+fn paint_framed(mut v: ui.View<Msg>, area: ui.Rect, radius: f32, fill: ui.Color, border_w: f32, border: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: outlined(area, border_w), fill, radius: radius + border_w * 0.5, border_w, border_color: border })
+}
+
+/// How far the divider of a pill is from its left edge, in staff spaces.
+fn divider_offset(label_len: u64) -> f64 { 1.0 + 0.7875 * label_len.to_f64() + 0.776 }
+
+/// The width of a short bar's pill in staff spaces: `width`, or more when its words need it.
+fn short_pill_width(width: f64, label_len: u64, words: f64) -> f64 {
+    std.f64.max(width, divider_offset(label_len) + PAD_WORDS_INSET + words + PAD_WORDS_END)
+}
+
+/// The colours of one pill; a voice other than the cursor's has them faded.
+@derive(Copy)
+struct PillInk { bg: ui.Color, border: ui.Color, fg: ui.Color }
+
+fn PillInk.of(active: bool, c: kit.Palette) -> PillInk {
+    let strength: f32 = if active { 1.0 } else { 0.6 }
+    PillInk {
+        bg: over_paper(c, c.warning.bg, strength), border: over_paper(c, c.warning.border, strength), fg: over_paper(c, c.warning.fg, strength)
+    }
+}
+
+/// `ink` at strength `a` on the paper, opaque.
+fn over_paper(c: kit.Palette, ink: ui.Color, a: f32) -> ui.Color { ui.Color.over_srgb(c.white, ink, a * ink.a) }
+
+/// A colour of opacity `a` that shows on `ground` as `ink` does in a browser. The window blends in
+/// linear light, which would make it lighter.
+fn glaze(ground: ui.Color, ink: ui.Color, a: f32) -> ui.Color {
+    let shown = ui.Color.over_srgb(ground, ink, a)
+    // No colour is darker than black or lighter than white, so some need a stronger glaze.
+    let least = std.f32.max(glaze_need(ground.r, shown.r), std.f32.max(glaze_need(ground.g, shown.g), glaze_need(ground.b, shown.b)))
+    let strength = std.f32.max(a, least)
+    ui.Color {
+        r: glaze_channel(ground.r, shown.r, strength), g: glaze_channel(ground.g, shown.g, strength), b: glaze_channel(ground.b, shown.b, strength), a: strength
+    }
+}
+
+/// The least opacity at which a channel can go from `ground` to `shown`.
+fn glaze_need(ground: f32, shown: f32) -> f32 {
+    if shown < ground { (ground - shown) / ground } else if shown > ground { (shown - ground) / (1.0 - ground) } else { 0.0 }
+}
+
+fn glaze_channel(ground: f32, shown: f32, a: f32) -> f32 { ui.clamp01(ground + (shown - ground) / a) }
+
+/// Tints the selected beats of `system`, which lie in one run.
+fn paint_selection(mut v: ui.View<Msg>, system: engrave.SystemLayout, selected: [core.Address], c: kit.Palette, p: f32) {
+    let first: Option<core.Address> = .None
+    let last: Option<core.Address> = .None
+    for at in selected {
+        if !system.bars.contains(at.bar) { continue }
+        if first is .None { first = .Some(at) }
+        last = .Some(at)
+    }
+    if first is .Some(from) && last is .Some(to) {
+        let run = engrave.selection_bounds(system, from.voice, core.BeatPlace { bar: from.bar, beat: from.beat }, core.BeatPlace { bar: to.bar, beat: to.beat })
+        if run is .Some(bounds) {
+            let _ = v.paint_rect(ui.PaintRect {
+                at: scaled_bounds(bounds, p), fill: glaze(c.white, c.bg_accent, 0.18), radius: engrave.CURSOR_COLUMN_RADIUS.to_f32() * p
+            })
+        }
+    }
+}
+
+/// The boxes of a pill and of its divider.
+fn paint_pill(mut v: ui.View<Msg>, at: engrave.Point, width: f64, tone: engrave.PillTone, label: str, ink: PillInk, p: f32) {
+    let count = core.char_count(label)
+    let whole = width
+    if tone == .Short {
+        let size = PAD_WORDS_SIZE.to_f32() * p
+        whole = short_pill_width(width, count, (v.measure_text(PAD_WORDS, ui.Font.sized(size, kit.FACE_SANS_SEMIBOLD)) / p).to_f64())
+    }
+    paint_framed(mut v, scaled_box(at, whole, engrave.PILL_HEIGHT, p), 1.125 * p, ink.bg, 0.125 * p, ink.border)
+    if tone == .Short {
+        let x = (at.x + divider_offset(count)).to_f32() * p
+        let line = 0.125 * p
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - line * 0.5, (at.y + 0.5).to_f32() * p, line, 1.25 * p), fill: ink.border })
+    }
+}
+
+fn paint_pill_words(m: WindowMeasures, mut v: ui.View<Msg>, at: engrave.Point, tone: engrave.PillTone, label: str, ink: PillInk, p: f32) {
+    paint_words(m, mut v, label, (at.x + 1.0).to_f32() * p, (at.y + 1.6).to_f32() * p, 1.3125 * p, kit.FACE_MONO_BOLD, ink.fg, false)
+    if tone == .Short {
+        let x = at.x + divider_offset(core.char_count(label)) + PAD_WORDS_INSET
+        paint_words(m, mut v, PAD_WORDS, x.to_f32() * p, (at.y + 1.575).to_f32() * p, PAD_WORDS_SIZE.to_f32() * p, kit.FACE_SANS_SEMIBOLD, ink.fg, false)
+    }
+}
+
+/// The fills of a ghost rest's boxes; `stroke_ghost` draws their dashed edges.
+fn paint_ghost(mut v: ui.View<Msg>, ghost: engrave.GhostRest, c: kit.Palette, p: f32) {
+    let radius = engrave.GHOST_RADIUS.to_f32() * p
+    let _ = v.paint_rect(ui.PaintRect { at: scaled_bounds(ghost.staff, p), fill: glaze(c.white, c.warning.fg, 0.06), radius })
+    if ghost.tab is .Some(tab) { let _ = v.paint_rect(ui.PaintRect { at: scaled_bounds(tab, p), fill: glaze(c.white, c.warning.fg, 0.04), radius }) }
+}
+
+fn stroke_ghost(mut c: ui.canvas.Ctx, ghost: engrave.GhostRest, colors: kit.Palette, p: f32) {
+    stroke_dashed_box(mut c, scaled_bounds(ghost.staff, p), over_paper(colors, colors.warning.fg, 0.7), p)
+    if ghost.tab is .Some(tab) { stroke_dashed_box(mut c, scaled_bounds(tab, p), over_paper(colors, colors.warning.fg, 0.4), p) }
+}
+
+fn stroke_dashed_box(mut c: ui.canvas.Ctx, b: ui.Rect, ink: ui.Color, p: f32) {
+    let r = engrave.GHOST_RADIUS.to_f32() * p
+    let style = ui.canvas.StrokeStyle { width: 0.125 * p, ink, dash_period: 0.6875 * p, dash_duty: 0.375 / 0.6875, caps: ui.CAP_DASH }
+    let right = b.x + b.w
+    let bottom = b.y + b.h
+    c.line(ui.canvas.Pt.new(b.x + r, b.y), ui.canvas.Pt.new(right - r, b.y), style)
+    c.quad_bezier(ui.canvas.Pt.new(right - r, b.y), ui.canvas.Pt.new(right, b.y), ui.canvas.Pt.new(right, b.y + r), style)
+    c.line(ui.canvas.Pt.new(right, b.y + r), ui.canvas.Pt.new(right, bottom - r), style)
+    c.quad_bezier(ui.canvas.Pt.new(right, bottom - r), ui.canvas.Pt.new(right, bottom), ui.canvas.Pt.new(right - r, bottom), style)
+    c.line(ui.canvas.Pt.new(right - r, bottom), ui.canvas.Pt.new(b.x + r, bottom), style)
+    c.quad_bezier(ui.canvas.Pt.new(b.x + r, bottom), ui.canvas.Pt.new(b.x, bottom), ui.canvas.Pt.new(b.x, bottom - r), style)
+    c.line(ui.canvas.Pt.new(b.x, bottom - r), ui.canvas.Pt.new(b.x, b.y + r), style)
+    c.quad_bezier(ui.canvas.Pt.new(b.x, b.y + r), ui.canvas.Pt.new(b.x, b.y), ui.canvas.Pt.new(b.x + r, b.y), style)
+}
+
+/// The cursor's column and its box on the string.
+fn paint_cursor(mut v: ui.View<Msg>, at: engrave.CursorGeometry, c: kit.Palette, p: f32) {
+    let accent = c.bg_accent
+    let line = 0.125 * p
+    paint_framed(mut v, scaled_bounds(at.column, p), engrave.CURSOR_COLUMN_RADIUS.to_f32() * p, glaze(c.white, accent, 0.15), line, glaze(c.white, accent, 0.45))
+    let radius = engrave.CURSOR_FRET_RADIUS.to_f32() * p
+    if at.fret is .Some(_) {
+        let _ = v.paint_rect(ui.PaintRect { at: scaled_bounds(at.fret_box, p), fill: accent, radius })
+    } else { paint_framed(mut v, scaled_bounds(at.fret_box, p), radius, ui.Color.clear(), line, accent) }
+}

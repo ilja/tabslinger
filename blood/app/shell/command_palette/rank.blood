@@ -1,0 +1,93 @@
+/// Fuzzy ranking of command names against what was typed.
+namespace app
+
+/// The first letter of a word.
+const WORD_START: i64 = 8
+/// The letter after the one before.
+const LETTER_RUN: i64 = 6
+/// The first letter of the label.
+const LABEL_START: i64 = 3
+/// One point less for this many letters of label: a short name wins a tie.
+const LETTERS_PER_POINT: u64 = 8
+
+fn lower_letters(text: str) -> Vec<std.text.Char> {
+    let letters: Vec<std.text.Char> = Vec.with_capacity(text.len())
+    for c in std.text.lower(text).chars() { letters.push(c) }
+    letters
+}
+
+/// How well `query` names `label`; none when it does not. Every word of the query has its letters
+/// in the label in order; the words may come in any order.
+pub fn command_score(query: str, label: str) -> Option<i64> {
+    let letters = lower_letters(label)
+    let total: i64 = 0 - (letters.len() / LETTERS_PER_POINT).to_i64()
+    for word in std.text.lower(query).split(" ") {
+        if word.is_empty() { continue }
+        total += word_score(lower_letters(word), letters) ?? return .None
+    }
+    .Some(total)
+}
+
+/// The best way to place the letters of `word` in `label`.
+fn word_score(word: [std.text.Char], label: [std.text.Char]) -> Option<i64> {
+    // `best[j]`: the best score with the letters so far, the last of them at `j`.
+    let best: Vec<Option<i64>> = Vec.filled(label.len, .None)
+    for index in 0..word.len {
+        let next: Vec<Option<i64>> = Vec.filled(label.len, .None)
+        // The best of the earlier letters ending at least two places back.
+        let apart: Option<i64> = .None
+        for at in 0..label.len {
+            if at >= 2 && index > 0 { apart = better(apart, best[at - 2]) }
+            if label[at] != word[index] { continue }
+            let before: Option<i64> = if index == 0 { .Some(0) } else {
+                let run: Option<i64> = if at > 0 && best[at - 1] is .Some(score) { .Some(score + LETTER_RUN) } else { .None }
+                better(apart, run)
+            }
+            if before is .Some(score) { next[at] = .Some(score + place_score(label, at)) }
+        }
+        best = move next
+    }
+    let found: Option<i64> = .None
+    for score in best { found = better(found, score) }
+    found
+}
+
+fn better(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    if a is .Some(x) && b is .Some(y) { .Some(std.num.max(x, y)) } else if a is .Some(_) { a } else { b }
+}
+
+fn place_score(label: [std.text.Char], at: u64) -> i64 {
+    let starts_word = at == 0 || !std.text.is_alphanumeric(label[at - 1])
+    1 + (if starts_word { WORD_START } else { 0 }) + (if at == 0 { LABEL_START } else { 0 })
+}
+
+@derive(Copy)
+struct Ranked { score: i64, age: u64, index: u64 }
+
+/// The places of the labels that `query` names, best first. Ties, and an empty query, list the
+/// `recent` ones first, newest first, then the rest as they come.
+pub fn rank_commands(query: str, labels: [str], recent: [u64]) -> Vec<u64> {
+    let empty = query.trim().is_empty()
+    let found: Vec<Ranked> = []
+    for index in 0..labels.len {
+        let .Some(score) = command_score(query, labels[index]) else { continue }
+        let age = recent.len
+        for i in 0..recent.len { if recent[i] == index && age == recent.len { age = i } }
+        found.push(Ranked { score: if empty { 0 } else { score }, age, index })
+    }
+    found.sort_by({ (a: Ranked, b: Ranked) -> Ordering =>
+        if a.score != b.score { b.score.cmp(a.score) } else if a.age != b.age { a.age.cmp(b.age) } else { a.index.cmp(b.index) }
+    })
+    [entry.index for entry in found]
+}
+
+/// The bar number typed as "12", "bar 12" or "go to bar 12".
+pub fn typed_bar(query: str) -> Option<u64> {
+    let text = std.text.lower(query.trim())
+    let at: u64 = 0
+    while at < text.len() && !(text.byte(at) >= '0' && text.byte(at) <= '9') { at += 1 }
+    let before = text[0..at].trim()
+    if !(before == "" || before == "bar" || before == "go to bar" || before == "go to" || before == "go") { return .None }
+    for i in at..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+    .Some(std.num.parse_u64(text[at..text.len()]) ?? return .None)
+}
