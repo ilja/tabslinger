@@ -25,14 +25,15 @@ pub fn BarCourse.holds(b: BarCourse, mark: CourseMark) -> bool {
 
 pub fn AppState.bar_course(s: AppState) -> BarCourse {
     let song: view core.Song = s.song()
-    let bar = s.open.session.cursor().bar
+    let bar = s.open.session().cursor().bar
     if bar >= song.bars.len() { return BarCourse {} }
     BarCourse { swing: song.bars[bar].swing, start_sign: song.bars[bar].start_sign, end_sign: song.bars[bar].end_sign }
 }
 
 /// Puts `mark` on the cursor's bar as one undo step; a refusal shows in the status bar.
 pub fn AppState.mark_course(mut s: AppState, mark: CourseMark) {
-    let bar = s.open.session.cursor().bar.to_u32() + 1
+    s.leave_lens_or_report()
+    let bar = s.open.session().cursor().bar.to_u32() + 1
     let command: core.Command = match mark {
         .Swing(swing) => .SetSwing(core.SetSwing { bar, swing })
         .Sign(sign) => if s.bar_course().holds(mark) {
@@ -41,7 +42,7 @@ pub fn AppState.mark_course(mut s: AppState, mark: CourseMark) {
             .SetSign(core.SetSign { bar, sign })
         }
     }
-    let _ = try { s.open.session.edit_document<core.Outcome, core.CommandError> { mut d => d.apply(.User, "Bar settings", command)? } } catch {
+    let _ = try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply(.User, "Bar settings", command)? })? })? } catch {
         error => {
             s.report_until_a_key("$error")
             return

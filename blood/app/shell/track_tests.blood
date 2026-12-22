@@ -129,7 +129,7 @@ test "the voice switch shows only with voices on and switches by click and chord
         assert b.r.state.readout().position_text().ends_with("voice 3")
         let at = core.BeatPosition { bar: 1, voice: 3, pos: core.ZERO }
         b.r.state.scene_edit("Note", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes: [core.NoteInput { string: 1, fret: .Number(5) }] })])
-        assert b.r.state.voice_switch() == .Some(VoiceSwitch { current: 2, has_notes: [false, false, true, false] })
+        assert b.r.state.facts().voices == .Some(VoiceSwitch { current: 2, has_notes: [false, false, true, false] })
         // Notes in voice 3 keep voices on.
         b.run("enable-voices")
         assert b.r.state.status_error is .Some(_) && b.r.state.song().voices_enabled
@@ -158,7 +158,7 @@ test "switching tracks shows that track with the bar in view" {
             b.key(chord.0)
             assert b.cursor().track == chord.1 && b.r.state.score.track() == chord.1
             assert b.cursor().bar == 150 && b.r.state.visible_bars().contains(150)
-            assert b.r.state.score.layout.locate_cursor(b.r.state.open.session.cursor_address()) is .Some(_)
+            assert b.r.state.score.layout.locate_cursor(b.r.state.open.session().cursor_address()) is .Some(_)
         }
     }
 }

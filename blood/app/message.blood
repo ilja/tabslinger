@@ -22,8 +22,8 @@ pub enum Msg {
     Tick
     /// The action at this place in `ACTIONS`.
     Run { action: u64 }
-    /// An editor key; an open popup stays.
-    Press { key: later.EditorKey }
+    /// A key that nothing in the window took; `typing` while a text field has the keys.
+    Key { key: ui.KeyIn, mods: ui.Mods, typing: bool }
     Score { gesture: ScorePointer }
     /// The wheel or the trackpad over the score.
     ScrollScore { dx: f32, dy: f32 }
@@ -47,7 +47,7 @@ pub enum Msg {
     ClosePopup
     ScrollPopup { by: kit.ScrollMsg }
     GoToWarning { index: u64 }
-    AnswerUnsaved { answer: later.Answer }
+    AnswerUnsaved { answer: core.Answer }
     DismissFileError
     CloseSettings
     PickAppearance { index: u64 }

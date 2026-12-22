@@ -3,18 +3,20 @@
 namespace app
 
 /// The warnings of the whole song, checked once per document revision.
-pub struct Playability { priv of: Option<ShownSong> = .None, pub warnings: Vec<later.PlayabilityWarning> = [] }
+pub struct Playability { priv of: Option<ShownSong> = .None, pub warnings: Vec<core.PlayabilityWarning> = [] }
 
-fn Playability.follow(mut p: Playability, song: core.Song, now: ShownSong) {
+/// Checks what changed since the last time.
+fn Playability.follow(mut p: Playability, document: core.Document, now: ShownSong) {
     // The warnings are of every track.
     let checked = ShownSong { track: 0, ..now }
-    if p.of == .Some(checked) { return }
+    let touched = checked.touched_since(p.of, document)
     p.of = .Some(checked)
-    p.warnings = later.playability_warnings(song, .AllBars)
+    if touched is .Bars(bars) { if bars.is_empty() { return } }
+    p.warnings = core.playability_after(std.mem.replace(mut p.warnings, []), document.song(), touched)
 }
 
 /// The warning's place as the list names it; the track only when there are several.
-fn warning_place(song: core.Song, warning: later.PlayabilityWarning) -> str {
+fn warning_place(song: core.Song, warning: core.PlayabilityWarning) -> str {
     let bar = warning.bar.to_u64() - 1
     let beat = warning.pos.num * song.bars[bar].meter.denominator.to_i64() / warning.pos.den.to_i64() + 1
     let place = "Bar ${warning.bar} · beat $beat"
@@ -22,8 +24,8 @@ fn warning_place(song: core.Song, warning: later.PlayabilityWarning) -> str {
 }
 
 /// The cursor on the warning's beat, on the string of its first note.
-fn cursor_at_warning(song: core.Song, warning: later.PlayabilityWarning, string: u8) -> later.Cursor {
-    let c = later.Cursor {
+fn cursor_at_warning(song: core.Song, warning: core.PlayabilityWarning, string: u8) -> core.Cursor {
+    let c = core.Cursor {
         track: warning.track.to_u64() - 1, bar: warning.bar.to_u64() - 1, voice: warning.voice.to_u64() - 1, pos: warning.pos, string
     }
     let voice: view core.Voice = song.tracks[c.track].bars[c.bar].voices[c.voice]
@@ -34,7 +36,7 @@ fn cursor_at_warning(song: core.Song, warning: later.PlayabilityWarning, string:
 /// Puts the cursor where warning `index` is and shows it.
 fn AppState.go_to_warning(mut s: AppState, index: u64) {
     if index >= s.playability.warnings.len() { return }
-    let cursor = cursor_at_warning(s.song(), s.playability.warnings[index], s.open.session.cursor().string)
+    let cursor = cursor_at_warning(s.song(), s.playability.warnings[index], s.open.session().cursor().string)
     s.close_popup()
     s.place_cursor(cursor)
     s.scroll_to_bar(cursor.bar)

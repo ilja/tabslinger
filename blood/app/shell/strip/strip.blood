@@ -44,7 +44,7 @@ fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
             v.describe(0, "Song overview")
             touch_ground(mut v)
             on_strip_input(s, width, mut v)
-            let bars = StripBars.new(s.strip.bars.len(), width)
+            let bars = StripBars.new(s.strip.bars().len(), width)
             v.memo("song", s.frame_stamp().with(s.strip.version).with_f32(width).value) { mut v => draw_song_picture(s, bars, width, k, chrome, mut v) }
             let window = s.window_bars()
             let lit = s.frame_stamp().with(s.strip.version).with_f32(width).with(window.start).with(window.end).with_flag(s.settings.looping)
@@ -78,7 +78,7 @@ fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
 }
 
 fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let index = s.open.session.cursor().track
+    let index = s.open.session().cursor().track
     let track: view core.Track = s.song().tracks[index]
     let number = "Track ${index + 1}"
     let under = if track.instrument.is_empty() { number } else { "$number · ${track.instrument}" }
@@ -108,7 +108,7 @@ fn frame_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, 
 
 /// The parts that only change with the song, the width or the theme.
 fn draw_song_picture(s: AppState, bars: StripBars, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let overview = s.strip.bars.view_of()
+    let overview = s.strip.bars().view_of()
     let spans = section_spans(overview)
     v.stack("strip-map", ui.Box.fill()) { mut v =>
         paint_ticks(overview, bars, 0, overview.len, ui.Color.over_srgb(k.ground, k.c.text_muted, 0.55), mut v)
@@ -164,7 +164,7 @@ fn draw_window(s: AppState, bars: StripBars, window: engrave.BarRange, k: kit.Ki
         let start = MAP_GAP + bars.x(window.start)
         let end = MAP_GAP + bars.x(window.end)
         let fill = if s.settings.looping { glaze(k.ground, link, STRIP_TINT) } else { ui.Color.clear() }
-        paint_ticks(s.strip.bars, bars, window.start, window.end, link, mut v)
+        paint_ticks(s.strip.bars().view_of(), bars, window.start, window.end, link, mut v)
         let _ = v.paint_rect(ui.PaintRect {
             at: ui.Rect.new(start, 2.0, end - start, MAP_HEIGHT - 4.0), fill, radius: FRAME_RADIUS, border_w: 2.0, border_color: link
         })

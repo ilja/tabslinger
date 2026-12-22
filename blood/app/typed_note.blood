@@ -1,0 +1,26 @@
+/// The note a key just typed, which is heard at once.
+namespace app
+
+/// Where a key is about to type, and what stands there.
+struct BeforeKey { place: core.Cursor, notes: Vec<core.Note> }
+
+/// A typed note as the player sounds it.
+@derive(Copy, Eq)
+pub struct HeardNote { midi: u8, string: u8, sound: core.TrackSound }
+
+/// Call before a key press; none when the key types no note to hear.
+fn AppState.listen_for(s: AppState, key: core.EditorKey) -> Option<BeforeKey> {
+    let types = key is .Digit(_) || (s.settings.string_keys && key.moves_string())
+    if !s.settings.sound_typing || !types { return .None }
+    let place = s.open.session().cursor()
+    .Some(BeforeKey { place, notes: s.open.session().notes_at(place) })
+}
+
+/// Call after the press: hands the player the note that the key put there.
+fn AppState.hear(mut s: AppState, before: Option<BeforeKey>) {
+    let .Some(key) = before else { return }
+    let .Some(note) = s.open.session().typed_note(key.place, key.notes) else { return }
+    let track: view core.Track = s.song().tracks[key.place.track]
+    let .Some(midi) = track.sounding_tuning().sounding_midi(note) else { return }
+    s.player.typed = .Some(HeardNote { midi, string: note.string, sound: track.sound_at(key.place.bar, key.place.pos) })
+}

@@ -3,21 +3,39 @@ namespace app
 
 /// What a picture was made of: a document, its revision and a track.
 @derive(Copy, Eq)
-struct ShownSong { id: later.DocumentId, revision: u64, track: u64 }
+struct ShownSong { id: core.DocumentId, revision: u64, track: u64 }
+
+/// The bars that changed since `before` was read; all of them for another song or track.
+fn ShownSong.touched_since(now: ShownSong, before: Option<ShownSong>, document: core.Document) -> core.Touched {
+    let .Some(old) = before else { return .AllBars }
+    if old.id == now.id && old.track == now.track { document.changed_since(old.revision) } else { .AllBars }
+}
+
+/// So many bars of the strip are drawn as one piece.
+const STRIP_PIECE: u64 = 16
 
 pub struct StripData {
     priv of: Option<ShownSong> = .None
-    pub bars: Vec<core.OverviewBar> = []
+    pub overview: core.TrackOverview = core.TrackOverview {}
     window: StripWindow = StripWindow {}
-    /// Changes whenever `bars` does.
+    /// Changes when every bar was read anew.
     version: u64 = 0
+    /// For every piece of the strip, how often one of its bars was read again.
+    pieces: Vec<u64> = []
 }
 
-/// Reads the current track again when the document, its revision or the track changed.
-fn StripData.follow(mut d: StripData, open: later.OpenDocument, now: ShownSong) {
-    if d.of == .Some(now) { return }
+/// The overview of every bar of the track.
+pub fn StripData.bars(d: StripData) -> view Vec<core.OverviewBar> { d.overview.bars }
+
+/// Reads again what changed in the current track.
+fn StripData.follow(mut d: StripData, open: core.OpenDocument, now: ShownSong) {
     if d.of is .Some(old) { if old.id != now.id { d.window = StripWindow {} } }
+    let touched = now.touched_since(d.of, open.document())
     d.of = .Some(now)
-    d.bars = core.overview(open.document().song(), now.track)
-    d.version += 1
+    if !d.overview.follow(open.document().song(), now.track, touched) {
+        d.version += 1
+        d.pieces = Vec.filled(d.bars().len() / STRIP_PIECE + 1, 0)
+        return
+    }
+    if touched is .Bars(refs) { for at in refs { if at.track == now.track { d.pieces[at.bar / STRIP_PIECE] += 1 } } }
 }

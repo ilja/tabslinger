@@ -89,7 +89,7 @@ fn fade(mut v: ui.View<Msg>, key: str, ground: ui.Color, at_top: bool) {
 }
 
 /// The title and the note under the cursor.
-fn draw_palette_head(readout: later.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+fn draw_palette_head(readout: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     v.row("header", ui.Box { w: .Fill, h: points(GROUP_LABEL), align: .Center }) { mut v =>
         kit.section_label(mut v, "title", "Techniques", k.c.text_muted)
         v.spacer("room", .Fill, points(1.0))
@@ -99,7 +99,7 @@ fn draw_palette_head(readout: later.CursorReadout, k: kit.Kit, chrome: kit.Chrom
     draw_cursor_card(readout, k, chrome, mut v)
 }
 
-/// The tiles, group by group. What a technique is to the note will be part of their stamp.
+/// The tiles, group by group.
 fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let width = (s.measures.palette_width - PALETTE_EDGE - 2.0 * kit.SPACE_12 - TILE_GAP) / 2.0
     for g in 0..PALETTE_GROUPS.len() {
@@ -119,7 +119,7 @@ fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v:
     }
 }
 
-fn draw_cursor_card(r: later.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+fn draw_cursor_card(r: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let muted = k.c.text_muted
     let card = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 6.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
     v.col("cursor-card", ui.Box { w: .Fill, h: points(CARD_HEIGHT), gap: 2.0, justify: .Center, style: card, pad: left_right(9.0, 9.0) }) { mut v =>
@@ -132,20 +132,26 @@ fn draw_cursor_card(r: later.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors
     }
 }
 
-/// How a tile draws: `lit` when the technique is on the note.
+/// A tile: lit when the technique is on the note, filled while its lens is open.
 fn draw_tile(s: AppState, index: u64, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let entry: view Action = ACTIONS[index]
-    let status = if entry.run is .Key(key) { technique_status(key) } else { TechniqueStatus {} }
+    let status = s.facts().techniques[index]
+    let current = if s.lens_kind() is .Some(kind) { entry.run == .Key(.Lens(kind)) } else { false }
+    // The open lens's tile stays pressable, to close it.
+    let blocked = !current && status.blocked is .Some(_)
     let spec = kit.BarButtonSpec {
-        w: points(width), h: TILE_HEIGHT, radius: 5.0, checked: .Some(status.lit), disabled: status.blocked is .Some(_)
-        fill: chrome.control_fill, border: if status.lit { chrome.accent } else { chrome.control_border }
+        w: points(width), h: TILE_HEIGHT, radius: 5.0, checked: .Some(current || status.lit), disabled: blocked
+        fill: if current { chrome.accent } else { chrome.control_fill }
+        border: if current || status.lit { chrome.accent } else { chrome.control_border }
     }
-    let help: str = if status.blocked is .Some(reason) { reason.to_owned() } else { help_text(entry.label.replace("…", ""), entry.keys) }
+    let ink = if current { chrome.accent_ink } else if status.lit { chrome.accent_weak } else { k.c.text_base }
+    let cap = if current { kit.KeyCapColors { fill: chrome.accent_ink, border: chrome.accent_ink, text: chrome.accent_soft } } else { kit.KeyCapColors.of(chrome) }
+    let help: str = if blocked && status.blocked is .Some(reason) { "$reason" } else { help_text(entry.label.replace("…", ""), entry.keys) }
     helped(s, mut v, entry.id, entry.label, help, spec, k, .Run { action: index }) { mut v =>
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(TILE_LEFT, TILE_RIGHT) }) { mut v =>
-            kit.frame_text(mut v, "name", entry.label, TILE_TEXT, 400, if status.lit { chrome.accent_weak } else { k.c.text_base })
+            kit.frame_text(mut v, "name", entry.label, TILE_TEXT, 400, ink)
             v.spacer("room", .Fill, points(1.0))
-            if !entry.keys.is_empty() { kit.key_cap(mut v, "cap", entry.keys, kit.KeyCapColors.of(chrome)) }
+            if !entry.keys.is_empty() { kit.key_cap(mut v, "cap", entry.keys, cap) }
         }
     }
 }

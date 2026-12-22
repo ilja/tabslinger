@@ -35,3 +35,17 @@ pub fn bench_playability_300_bars(mut b: std.perf.Bencher) -> u64 {
     while b.step() { found = found.wrapping_add(playability_warnings(song, .AllBars).len()) }
     found
 }
+
+/// The strip and the playability notes after a note of a song of 300 bars.
+pub fn bench_follow_edit_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let strip = TrackOverview {}
+    strip.read(song, 0)
+    let touched = Touched.Bars([BarRef { track: 0, bar: 150 }])
+    let warnings: Vec<PlayabilityWarning> = []
+    while b.step() {
+        let _ = strip.follow(song, 0, touched)
+        warnings = playability_after(move warnings, song, touched)
+    }
+    strip.bars.len() + warnings.len()
+}

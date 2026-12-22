@@ -21,6 +21,8 @@ pub struct Player {
     pub speed: u16 = 100
     /// Where the playing or paused song stands.
     pub playhead: Option<Playhead> = .None
+    /// The note typed last, for the sound to take from here.
+    typed: Option<HeardNote> = .None
 }
 
 /// The next speed up or down; the same one at the end.
@@ -33,9 +35,13 @@ fn stepped_speed(speed: u16, faster: bool) -> u16 {
     found
 }
 
-const NO_SOUND: str = "Can’t play: this version has no sound yet."
+/// Why there is nothing to play on.
+const NO_SOUND: str = "this version has no sound yet."
 
-pub fn AppState.play_or_pause(mut s: AppState) { s.report(NO_SOUND) }
+pub fn AppState.play_or_pause(mut s: AppState) { s.report("Can’t play: $NO_SOUND") }
+
+/// Space and Play / Stop: plays from the cursor, or stops.
+fn AppState.play_or_stop(mut s: AppState) { if s.player.state.is_running() { s.stop_playback() } else { s.play_or_pause() } }
 
 pub fn AppState.stop_playback(mut s: AppState) {
     s.player.state = .Stopped
@@ -64,5 +70,5 @@ fn AppState.playhead_counter(s: AppState) -> Option<(str, u16)> {
     let .Some(at) = s.player.playhead else { return .None }
     let song: view core.Song = s.song()
     if at.bar >= song.bars.len() { return .None }
-    .Some((later.counter_at(at.bar, at.pos, song.bars[at.bar].meter), song.bars[at.bar].tempo_bpm))
+    .Some((core.counter_at(at.bar, at.pos, song.bars[at.bar].meter), song.bars[at.bar].tempo_bpm))
 }

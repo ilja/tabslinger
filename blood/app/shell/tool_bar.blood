@@ -60,16 +60,17 @@ fn length_button(s: AppState, facts: Facts, index: u64, k: kit.Kit, chrome: kit.
     }
 }
 
-fn is_lit(id: str, r: later.CursorReadout) -> bool {
+fn is_lit(id: str, r: core.CursorReadout) -> bool {
     match id { "dot" => r.dotted(), "tie" => r.tied(), "rest" => r.rest, "tuplet" => r.in_tuplet(), _ => false }
 }
 
 /// In a compact window a chip shows its icon and key; its name moves to the tooltip.
 fn chip_button(s: AppState, facts: Facts, id: str, compact: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let entry: view Action = ACTIONS[action_index(id)]
+    let index = action_index(id)
+    let entry: view Action = ACTIONS[index]
     let lit = is_lit(id, facts.readout)
     let spec = kit.BarButtonSpec {
-        h: CHIP_HEIGHT, checked: .Some(lit), disabled: !entry.blocked(facts).is_empty()
+        h: CHIP_HEIGHT, checked: .Some(lit), disabled: !facts.blocked(index).is_empty()
         fill: if lit { chrome.selected_fill } else { chrome.control_fill }
         border: if lit { chrome.selected_ring } else { chrome.control_border }
     }

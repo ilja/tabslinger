@@ -1,0 +1,104 @@
+/// Agents at the window: their calls run on the open document between two frames, with a badge and a
+/// flash for what they changed.
+namespace app
+
+/// Which agents are connected, for the dialog that sets one up.
+@derive(Eq)
+pub struct AgentAccess {
+    /// The names of the connected agents; empty for one that gave none.
+    pub clients: Vec<str> = []
+    /// Why no agent can connect; empty while they can.
+    pub failure: str = ""
+}
+
+/// The window's queue, which any thread may put an event in: `ui.WindowHost` is for the window's
+/// own thread.
+shareable extern service WindowPost {
+    fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+}
+
+/// An event that only ends the wait of the window's loop. `kit` has the kinds from 0x5401 on.
+const EV_AGENTS: u32 = 0x5410
+
+/// Wakes the window with the handle `host`.
+layer AppWindow.Posted(host: u64): mcp.AppWindow needs { WindowPost } {
+    fn wake() { let _ = WindowPost.post_event(host, EV_AGENTS.to_u64(), 0, 0, 0) }
+}
+
+/// Runs one call of an agent on the open document, as its commands and not as keys, and shows what
+/// it changed.
+pub fn AppState.agent_call(mut s: AppState, request: mcp.Request) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+    let reply = mcp.call_tool(mut s.open, s.allow_agent_edits, request.tool, request.arguments)
+    if reply.effect is .Host(asked) {
+        let head = mcp.ReplyHead.of(s.open)
+        reply = mcp.host_call(mut s, head, asked)
+    }
+    match reply.effect {
+        .Edited(touched) => s.mark_agent_edit(.Some(touched.clone()))
+        .Replaced => {
+            s.show_replaced_song()
+            s.mark_agent_edit(.None)
+        }
+        .None | .Host(_) => {}
+    }
+    let used: Option<str> = if reply.used_file(request.tool, s.open) is .Some(path) { .Some(path.to_owned()) } else { .None }
+    if used is .Some(path) { s.remember_file(path) }
+    reply.response()
+}
+
+/// Until there is sound, nothing plays and nothing is written; the rest is as the transport has it.
+impl mcp.SongPlayer for AppState {
+    fn play(mut _s: Self, _bars: mcp.HostBars, _looping: Option<bool>, _speed: Option<u16>) fails { mcp.NoAudio } {
+        fail mcp.NoAudio { reason: NO_SOUND }
+    }
+    fn stop(mut s: Self) { s.stop_playback() }
+    fn report(mut s: Self) -> mcp.PlaybackReport {
+        let place: Option<(u64, str)> = if s.player.playhead is .Some(at) && s.playhead_counter() is .Some(shown) { .Some((at.bar, shown.0.clone())) } else { .None }
+        mcp.PlaybackReport {
+            state: match s.player.state { .Stopped => "stopped", .Paused => "paused", .CountingIn => "counting_in", .Playing => "playing" }
+            place, speed: s.player.speed, looping: s.settings.looping, listening: s.settings.listening.name(), export_report: .None
+        }
+    }
+    fn export_audio(mut _s: Self, _path: str, _tracks: Option<Vec<u64>>, _bars: mcp.HostBars) -> bool { false }
+}
+
+/// Answers the calls that wait. True when the window has something to draw.
+fn Running.answer_agents(mut r: Running) -> bool needs { mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks } {
+    let answered = false
+    if mcp.AgentDesk.new_agents() is .Some(names) {
+        r.state.agents.clients = names.clone()
+        answered = true
+    }
+    while mcp.AgentDesk.next_call() is .Some(call) {
+        let response = r.state.agent_call(call.request)
+        mcp.AgentDesk.answer(call.number, response)
+        answered = true
+    }
+    answered
+}
+
+/// Runs the window, and listens to agents on the socket for as long. An app without a socket goes on
+/// without agents, and the setup dialog says why.
+fn run_with_agents(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, path: Result<str, mcp.SocketError>)
+    needs { kit.Native, mcp.AgentDesk, mcp.AgentHost, mcp.Link, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+{
+    let opened = try mcp.SocketServer.open(match path { .Ok(at) => at, .Err(_) => "" })
+    match move opened {
+        .Err(error) => {
+            r.state.agents.failure = match path { .Ok(at) => "$error ($at)", .Err(reason) => "$reason" }
+            std.sys.Stdio.eprintln("tabslinger: agent server not started: ${r.state.agents.failure}")
+            run_window(mut r, mut window, mut scene)
+        }
+        .Ok(server) => {
+            scope {
+                let listener = server.listener()
+                let token = std.tasks.scope_token()
+                let serving = fork { listener.run() }
+                run_window(mut r, mut window, mut scene)
+                token.cancel()
+                std.tasks.Task.join_ok(move serving)
+            }
+            server.close()
+        }
+    }
+}

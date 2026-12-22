@@ -42,6 +42,36 @@ pub fn playability_warnings(song: Song, touched: Touched) -> Vec<PlayabilityWarn
     found
 }
 
+/// The warnings of all of `song` after an edit that touched `touched`, from those before it. The same
+/// as `playability_warnings` of every bar, and much sooner known.
+pub fn playability_after(move before: Vec<PlayabilityWarning>, song: Song, touched: Touched) -> Vec<PlayabilityWarning> {
+    let .Bars(refs) = touched else { return playability_warnings(song, .AllBars) }
+    if refs.is_empty() { return before }
+    let found: Vec<PlayabilityWarning> = Vec.with_capacity(before.len())
+    // Chords are of one bar. What follows what is read again as a whole: a note can ring, and a hand
+    // can stay, over any number of bars.
+    for warning in move before {
+        let at = BarRef { track: warning.track.to_u64() - 1, bar: warning.bar.to_u64() - 1 }
+        if warning.is_of_chord() && !refs.contains(at) { found.push(move warning) }
+    }
+    for index in 0..song.tracks.len() {
+        let track: view Track = song.tracks[index]
+        let report = PlayabilityReport { track: index, wanted: Vec.filled(track.bars.len(), false) }
+        for at in refs { if at.track == index && at.bar < report.wanted.len() { report.wanted[at.bar] = true } }
+        check_chords(track, mut report)
+        for bar in 0..report.wanted.len() { report.wanted[bar] = true }
+        check_lines(song, track, mut report)
+        let PlayabilityReport { found: of_track, .. } = move report
+        found.append_move(move of_track)
+    }
+    found.sort_by { a, b => if a.track != b.track { std.Ord.cmp(a.track, b.track) } else { reported_before(a, b) } }
+    found
+}
+
+fn PlayabilityWarning.is_of_chord(w: PlayabilityWarning) -> bool {
+    w.code == "stretch" || w.code == "too_many_fingers" || w.code == "string_conflict"
+}
+
 fn reported_before(a: PlayabilityWarning, b: PlayabilityWarning) -> Ordering {
     if a.bar != b.bar { return std.Ord.cmp(a.bar, b.bar) }
     let by_pos = std.Ord.cmp(a.pos, b.pos)

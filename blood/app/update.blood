@@ -5,7 +5,7 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
     match move msg {
         .Tick => s.expire()
         .Run { action } => { if action < ACTIONS.len() { s.run_action(ACTIONS[action].run, mut tx) } }
-        .Press { key } => { if !s.has_modal() { s.press_key(key) } }
+        .Key { key, mods, typing } => s.press_window_key(key, mods, typing, mut tx)
         .Score { gesture } => {
             let place = s.score_place()
             if s.score.point(gesture, place) is .Some(asked) { s.point(asked) }

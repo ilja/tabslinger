@@ -39,17 +39,17 @@ pub fn command_matches(entries: [CommandEntry], query: str, recent: [str], bars:
 }
 
 pub fn AppState.command_entries(s: AppState) -> Vec<CommandEntry> needs { std.sys.Fs } {
-    let facts = s.facts()
+    let facts: view Facts = s.facts()
     let platform = Platform.current()
     let entries: Vec<CommandEntry> = []
     for i in 0..ACTIONS.len() {
         let action: view Action = ACTIONS[i]
         // The action that opens the palette is not listed in it.
         if action.run is .Call(.CommandPalette) || !action.on(platform) { continue }
-        entries.push(CommandEntry { id: action.id.clone(), label: action.label.clone(), keys: action.keys.clone(), blocked: action.blocked(facts), choice: .Run(i) })
+        entries.push(CommandEntry { id: action.id.clone(), label: action.label.clone(), keys: action.keys.clone(), blocked: facts.blocked(i), choice: .Run(i) })
     }
-    for span in section_spans(s.strip.bars) {
-        let .Some(section) = s.strip.bars[span.bars.start].section else { continue }
+    for span in section_spans(s.strip.bars().view_of()) {
+        let .Some(section) = s.strip.bars()[span.bars.start].section else { continue }
         entries.push(CommandEntry { id: "section:${section.name}", label: "Go to ${section.letter} ${section.name}", choice: .Bar(span.bars.start) })
     }
     let tracks = s.song().tracks.view_of()

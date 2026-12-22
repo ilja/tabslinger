@@ -96,7 +96,7 @@ pub fn AppState.scroll_score(mut s: AppState, to: ScoreScroll, by_hand: bool) {
 fn AppState.drag_strip(mut s: AppState, by: StripMsg) {
     match by {
         .Down { x, clicks, width } => {
-            let bars = StripBars.new(s.strip.bars.len(), width)
+            let bars = StripBars.new(s.strip.bars().len(), width)
             if clicks >= 2 {
                 s.place_cursor_in(bars.bar_at(x))
                 s.show_cursor_bar()
@@ -111,7 +111,7 @@ fn AppState.drag_strip(mut s: AppState, by: StripMsg) {
             s.strip.window.grab = grab
         }
         .Move { x, width } => {
-            let bars = StripBars.new(s.strip.bars.len(), width)
+            let bars = StripBars.new(s.strip.bars().len(), width)
             match s.strip.window.grab {
                 .Some(.Window { grip, from, x: start }) => s.move_window(grip, bars.dragged(from, grip, x - start))
                 .Some(.Cursor) => s.place_cursor_in(bars.nearest_start(x))
@@ -139,7 +139,7 @@ fn AppState.strip_holds(s: AppState, bars: StripBars) -> Vec<HoldZone> { bars.ho
 /// The shape of the pointer over the strip at `x`, or during a drag.
 fn AppState.strip_pointer(s: AppState, x: f32, width: f32) -> ui.PointerCursor {
     let edge = if s.strip.window.grab is .Some(grab) { grab is .Window { grip: .Start | .End, .. } } else {
-        match hold_at(s.strip_holds(StripBars.new(s.strip.bars.len(), width)), x) {
+        match hold_at(s.strip_holds(StripBars.new(s.strip.bars().len(), width)), x) {
             .None => return .Default
             .Some(hold) => hold is .Window(.Start | .End)
         }
@@ -148,13 +148,13 @@ fn AppState.strip_pointer(s: AppState, x: f32, width: f32) -> ui.PointerCursor {
 }
 
 fn AppState.place_cursor_in(mut s: AppState, bar: u64) {
-    let cursor = s.open.session.cursor()
-    if cursor.bar != bar { s.place_cursor(later.Cursor { bar, pos: core.ZERO, ..cursor }) }
+    let cursor = s.open.session().cursor()
+    if cursor.bar != bar { s.place_cursor(core.Cursor { bar, pos: core.ZERO, ..cursor }) }
 }
 
 /// Scrolls to the cursor's bar when the score does not show it.
 fn AppState.show_cursor_bar(mut s: AppState) {
-    let bar = s.open.session.cursor().bar
+    let bar = s.open.session().cursor().bar
     if !s.visible_bars().contains(bar) { s.scroll_to_bar(bar) }
 }
 
@@ -167,7 +167,7 @@ fn AppState.move_window(mut s: AppState, grip: Grip, to: engrave.BarRange) {
 
 /// Where the cursor is on the strip.
 fn AppState.strip_cursor(s: AppState, bars: StripBars) -> f32 {
-    let cursor = s.open.session.cursor()
+    let cursor = s.open.session().cursor()
     s.strip_x(bars, cursor.bar, cursor.pos.to_f64())
 }
 

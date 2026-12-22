@@ -13,6 +13,8 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
+    // Wakes the window from the tasks of the agents' socket, for which `ui` has no shareable service.
+    ffi: Ffi { symbols: ["blood_ui_post_event"] }
     // What draws the whole window is one batch; the tests of plain functions compile beside it.
     batches: [
         Batch {

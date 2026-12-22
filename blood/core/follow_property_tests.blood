@@ -1,0 +1,60 @@
+/// What the window keeps beside the song while it is edited, against the same read anew.
+namespace core
+
+/// Two tracks, so that an edit of the one leaves the other alone.
+fn duet_song() -> Song {
+    let song = technique_song()
+    let second = song.tracks[0].clone()
+    second.name = "Second"
+    second.tuning = TUNING_PRESETS[2].tuning
+    song.tracks.push(move second)
+    song.voices_enabled = true
+    song
+}
+
+test "the strip and the playability notes follow every edit, undo and redo" {
+    verify.property(seed: 11, trials: 150) { mut t =>
+        let doc = Document.new(duet_song())
+        let shown = t.pick(2)
+        let strip = TrackOverview {}
+        strip.read(doc.song(), shown)
+        let warnings = playability_warnings(doc.song(), .AllBars)
+        let same = true
+        for _ in 0..t.uint_span(1, 14) {
+            let before = doc.revision()
+            match t.pick(6) {
+                0 => { let _ = try doc.undo() }
+                1 => { let _ = try doc.redo() }
+                // Chords that no hand covers.
+                2 | 3 => {
+                    let at = draw_at(mut t)
+                    let notes: Vec<NoteInput> = [NoteInput { string: 1, fret: draw_fret(mut t) }, NoteInput { string: 2, fret: draw_fret(mut t) }]
+                    let _ = try doc.apply(.User, "Chord", .WriteBeat(WriteBeat { at, value: draw_value(mut t), notes }))
+                }
+                _ => {
+                    let command = draw_command(mut t)
+                    let _ = try doc.apply(.User, "Edit", command)
+                }
+            }
+            let touched = doc.changed_since(before)
+            let _ = strip.follow(doc.song(), shown, touched)
+            warnings = playability_after(move warnings, doc.song(), touched)
+            if strip.bars != overview(doc.song(), shown) || warnings != playability_warnings(doc.song(), .AllBars) { same = false }
+        }
+        same
+    }
+}
+
+test "an edit reads only its own bar of the strip again" {
+    let doc = Document.new(sample_song())
+    let strip = TrackOverview {}
+    strip.read(doc.song(), 0)
+    let at = NotePosition { beat: BeatPosition { bar: 1, pos: ZERO }, string: 1 }
+    let _ = doc.apply(.User, "Fret", .SetNote(SetNote { at, fret: .Number(7) }))?
+    assert strip.follow(doc.song(), 0, doc.changed_since(0))
+    assert strip.bars == overview(doc.song(), 0)
+    // A fret above all others moves every tick.
+    let _ = doc.apply(.User, "Fret", .SetNote(SetNote { at, fret: .Number(24) }))?
+    assert !strip.follow(doc.song(), 0, doc.changed_since(1))
+    assert strip.bars == overview(doc.song(), 0)
+}

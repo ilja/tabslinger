@@ -44,6 +44,7 @@ fn Bench.input(mut b: Bench, input: ui.Input) needs { BenchHost } {
         r.take(move msg)
         move cmds
     }
+    b.r.pass_key()
     b.r.settle(mut b.scene)
     b.step()
 }
@@ -115,12 +116,12 @@ fn Bench.shows(b: Bench, text: str) -> bool {
     false
 }
 
-fn Bench.cursor(b: Bench) -> later.Cursor { b.r.state.open.session.cursor() }
+fn Bench.cursor(b: Bench) -> core.Cursor { b.r.state.open.session().cursor() }
 
 fn Bench.track_names(b: Bench) -> Vec<str> { [track.name.clone() for track in b.r.state.song().tracks] }
 
 /// One edit of the song, as the editor will make them.
 fn AppState.edit_note(mut s: AppState, bar: u32, string: u8, fret: u8) {
-    let at = core.BeatPosition { track: s.open.session.cursor().track.to_u32() + 1, bar, pos: core.ZERO }
+    let at = core.BeatPosition { track: s.open.session().cursor().track.to_u32() + 1, bar, pos: core.ZERO }
     s.scene_edit("Note", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes: [core.NoteInput { string, fret: .Number(fret) }] })])
 }

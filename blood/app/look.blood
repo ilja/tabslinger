@@ -109,11 +109,3 @@ fn Stamp.with_text(s: Stamp, text: str) -> Stamp {
 
 /// What every part of the frame depends on.
 fn AppState.frame_stamp(s: AppState) -> Stamp { Stamp {}.with(s.look).with_f32(s.measures.scale) }
-
-/// What the bars say about the cursor: they are drawn again only when one of these words changes,
-/// not with every edit.
-fn facts_stamp(facts: Facts) -> Stamp {
-    let r = facts.readout
-    Stamp {}.with_text(r.counter_text()).with_text(r.position_text()).with_text(r.note_name()).with_text(r.detail_text())
-        .with((r.length_key() ?? 0).to_u64()).with_flag(r.rest).with_flag(r.tied()).with_flag(r.on_beat).with_flag(r.dotted()).with_flag(r.in_tuplet())
-}

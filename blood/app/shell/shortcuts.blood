@@ -1,19 +1,18 @@
-/// The keys the window itself takes: those of the editor's menu items, off the Mac those of every
-/// menu item, and the frame's own.
+/// The keys of the menu items as the window gets them.
 namespace app
 
 @derive(Copy, Eq)
 struct KeyPress { key: ui.KeyIn, mods: ui.Mods }
 
 /// The key of a cap such as "⇧⌘↑" on `platform`; none for one that `ui` has no name for. Off the
-/// Mac ⌘ and ⌃ are the one Ctrl key.
+/// Mac ⌘ and ⌃ are the one Ctrl key, which `ui` calls command.
 fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
     let mods = ui.Mods {}
     let at: u64 = 0
     while at < cap.len() {
         let c = std.text.decode_char(cap, at)
-        if c.c == 0x2318 { if platform == .Mac { mods.cmd = true } else { mods.ctrl = true } }
-        else if c.c == 0x2303 { mods.ctrl = true }
+        if c.c == 0x2318 { mods.cmd = true }
+        else if c.c == 0x2303 { if platform == .Mac { mods.ctrl = true } else { mods.cmd = true } }
         else if c.c == 0x2325 { mods.opt = true }
         else if c.c == 0x21e7 { mods.shift = true }
         else { break }
@@ -43,32 +42,15 @@ fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
     .Some(KeyPress { key, mods })
 }
 
-/// The question mark shows the key sheet and takes it away again.
-fn bind_question_mark(mut v: ui.View<Msg>) {
-    for shift in [true, false] { v.key(.Char('?'), ui.Mods { shift }, .ShowPopup { popup: .Keys }) }
-}
-
-/// Undo and redo reach the song under the track picker, to take a track change back.
-fn bind_history(mut v: ui.View<Msg>) {
-    for id in ["undo", "redo"] {
-        let index = action_index(id)
-        if ACTION_KEYS[index] is .Some(press) { v.key(press.key, press.mods, .Press { key: if id == "undo" { .Undo } else { .Redo } }) }
-    }
-}
-
-/// Binds the keys, unless a dialog or a popup has them.
+/// Binds the keys of the menu items that the system's menu bar does not press, unless a dialog or a
+/// popup has the keys. The editor's keys and the frame's own come to `press_window_key`.
 fn bind_shortcuts(s: AppState, mut v: ui.View<Msg>) {
-    if s.has_dialog() { return }
-    let platform = Platform.current()
+    if Platform.current() == .Mac || s.has_dialog() { return }
     for i in 0..ACTIONS.len() {
         let action: view Action = ACTIONS[i]
-        if !action.in_menu { continue }
-        if platform == .Mac && !(action.run is .Key(_)) { continue }
+        if !action.in_menu || action.run is .Key(_) { continue }
         if ACTION_KEYS[i] is .Some(press) { v.key(press.key, press.mods, .Run { action: i }) }
     }
-    bind_question_mark(mut v)
-    v.key(.Space, ui.Mods {}, run_msg("play-stop"))
-    v.key(.Enter, ui.Mods {}, run_msg("return-to-start"))
 }
 
 const ACTION_KEYS: [Option<KeyPress>; 127] = action_keys(Platform.current())

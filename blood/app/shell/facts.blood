@@ -1,0 +1,84 @@
+/// What the bars, the palette and the menus say about the cursor. It is read once after each change,
+/// and a bar is drawn again only when what it says itself is another.
+namespace app
+
+pub struct Facts {
+    pub readout: core.CursorReadout
+    pub place: SongPlace
+    /// How each action that is a technique stands on the note or the selection, by its place in
+    /// `ACTIONS`.
+    pub techniques: Vec<core.TechniqueStatus>
+    /// The tempo of the cursor's bar.
+    tempo: u16
+    /// None while the song has one voice.
+    pub voices: Option<VoiceSwitch>
+    /// Each differs when what its part of the frame says does.
+    counter_stamp: Stamp = Stamp {}
+    tools_stamp: Stamp = Stamp {}
+    palette_stamp: Stamp = Stamp {}
+    position_stamp: Stamp = Stamp {}
+}
+
+/// Reads the facts of `open` anew.
+fn read_facts(mut open: core.OpenDocument) -> Facts {
+    let techniques = open.edit_session({ mut session => read_techniques(mut session) })
+    let session: view core.EditorSession = open.session()
+    let song: view core.Song = open.document().song()
+    let cursor = session.cursor()
+    let f = Facts {
+        readout: core.cursor_readout(song, cursor, session.note_value())
+        place: read_place(open)
+        techniques: move techniques
+        tempo: if cursor.bar < song.bars.len() { song.bars[cursor.bar].tempo_bpm } else { 120 }
+        voices: read_voices(song, cursor)
+    }
+    f.stamp()
+    f
+}
+
+fn read_techniques(mut session: core.EditorSession) -> Vec<core.TechniqueStatus> {
+    let targets = session.targets()
+    [if action.rule == .Technique && action.run is .Key(key) { core.technique_status(key, targets) } else { core.TechniqueStatus {} } for action in ACTIONS]
+}
+
+fn read_place(open: core.OpenDocument) -> SongPlace {
+    let song: view core.Song = open.document().song()
+    SongPlace {
+        track: open.session().cursor().track
+        tracks: song.tracks.len()
+        bars: song.bars.len()
+        voices_enabled: song.voices_enabled
+        can_undo: open.document().can_undo()
+        can_redo: open.document().can_redo()
+        can_select_all: open.session().has_beats()
+    }
+}
+
+fn Facts.stamp(mut f: Facts) {
+    let r: view core.CursorReadout = f.readout
+    f.counter_stamp = Stamp {}.with(r.bar).with(r.beat).with(r.tick).with(f.tempo.to_u64())
+    let tools = Stamp {}.with((r.length_key() ?? 0).to_u64()).with_flag(r.rest).with_flag(r.tied()).with_flag(r.on_beat).with_flag(r.dotted()).with_flag(r.in_tuplet())
+    if f.voices is .Some(voices) {
+        tools = tools.with(voices.current)
+        for filled in voices.has_notes { tools = tools.with_flag(filled) }
+    }
+    f.tools_stamp = tools
+    let position = Stamp {}.with(r.bar).with(r.beat).with(r.string.to_u64()).with(r.voice ?? 0)
+    if r.note is .Some(note) { position = position.with(if note.fret is .Number(fret) { fret.to_u64() + 1 } else { 100 }) }
+    f.position_stamp = position
+    let palette = Stamp {}.with(r.string.to_u64()).with_text(r.note_name()).with_text(r.value_text())
+    if r.note is .Some(note) { palette = palette.with(if note.fret is .Number(fret) { fret.to_u64() + 1 } else { 100 }) }
+    for mark in r.marks { palette = palette.with_text(mark) }
+    for status in f.techniques { palette = palette.with_flag(status.lit).with(if status.blocked is .Some(reason) { std.Hash.hash(reason) } else { 0 }) }
+    f.palette_stamp = palette
+}
+
+pub fn AppState.facts(s: AppState) -> view Facts { s.said }
+
+pub fn AppState.readout(s: AppState) -> view core.CursorReadout { s.said.readout }
+
+/// How the technique that `key` sets stands on the note or the selection.
+fn AppState.technique_of(s: AppState, key: core.EditorKey) -> core.TechniqueStatus {
+    for i in 0..ACTIONS.len() { if ACTIONS[i].run == .Key(key) { return s.said.techniques[i] } }
+    core.TechniqueStatus {}
+}

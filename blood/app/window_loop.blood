@@ -12,6 +12,8 @@ pub struct Running {
     tick_at: Option<f64> = .None
     /// The event that is being handled came from the pointer.
     by_pointer: bool = false
+    /// The key of the event, for the song when nothing in the window takes it.
+    key: Option<PressedKey> = .None
     /// Where the pointer is, and the shape the window gave it.
     pointer_x: f32 = 0.0
     pointer_y: f32 = 0.0
@@ -21,6 +23,10 @@ pub struct Running {
     inbox: Vec<Msg> = []
     outbox: Vec<ui.Effect<Msg>> = []
 }
+
+/// A key with what held it, and whether a text field had the keys when it came.
+@derive(Copy)
+struct PressedKey { key: ui.KeyIn, mods: ui.Mods, typing: bool }
 
 pub fn Running.of(move state: AppState, native: kit.NativeWindow) -> Running { Running { state: move state, native: native.clone() } }
 
@@ -37,6 +43,13 @@ fn Running.take(mut r: Running, move msg: Msg) {
 fn Running.settle(mut r: Running, mut scene: ui.Scene<Msg>) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
     if r.inbox.is_empty() { return }
     for msg in std.mem.replace(mut r.inbox, []) { r.handle(msg.clone()) }
+    r.hand_over(mut scene)
+}
+
+/// Hands `ui` what the updates asked of it, and has the frame drawn anew.
+fn Running.hand_over(mut r: Running, mut scene: ui.Scene<Msg>) {
+    // `ui` draws at once for a message, and again for the frame.
+    if r.outbox.is_empty() { return scene.invalidate() }
     // `Tick` is only the carrier: it is not taken in.
     ui.dispatch_with(mut scene, mut r, .Tick, draw_running) { mut r, move _msg, move cmds =>
         for effect in move std.mem.replace(mut r.outbox, []) { cmds.push(move effect) }
@@ -77,6 +90,11 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
     }
     // A press on the frame leaves the keys with the song.
     if r.by_pointer && !r.state.has_dialog() { r.outbox.push(.Focus { key: ui.NO_KEY }) }
+    r.arm_tick()
+}
+
+/// Asks for a tick when the state next has something to take away.
+fn Running.arm_tick(mut r: Running) {
     if r.state.next_deadline() is .Some(due) {
         let sooner = if r.tick_at is .Some(at) { due < at } else { true }
         if sooner {
@@ -149,16 +167,32 @@ fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
 /// Looks at an input before the scene gets it.
 fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
     r.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    r.key = .None
     match input {
         .Down { x, y } | .Move { x, y } | .Up { x, y } => {
             r.pointer_x = x
             r.pointer_y = y
         }
+        .Key { key, mods } => r.note_key(scene, key, mods)
         _ => {}
     }
     if r.state.top_panel() is .Some((panel, msg)) {
         if kit.is_press_beside(scene, kit.panel_id(ui.key("root"), panel), input) { r.inbox.push(msg.clone()) }
     }
+}
+
+/// Remembers a key. A button that has the focus is pressed by Return and Space itself.
+fn Running.note_key(mut r: Running, scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) {
+    let focus = scene.focused()
+    let typing = scene.field_route(focus) is .Some(_)
+    if !typing && !focus.is_none() && key is .Enter | .Space && is_bare(mods) { return }
+    r.key = .Some(PressedKey { key, mods, typing })
+}
+
+/// Hands on the key when nothing in the window answered to it.
+fn Running.pass_key(mut r: Running) {
+    if r.key is .Some(pressed) { if r.inbox.is_empty() { r.inbox.push(.Key { key: pressed.key, mods: pressed.mods, typing: pressed.typing }) } }
+    r.key = .None
 }
 
 /// The shape of the pointer at a place of the window.
@@ -168,7 +202,10 @@ fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
     if s.drags_strip() || (over && !s.has_dialog()) { s.strip_pointer(x - left, s.map_width()) } else { .Default }
 }
 
-fn is_pointer_event(ev: ui.engine.HostEvent) -> bool { ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE }
+/// The window looks at these before `ui` gets them.
+fn is_noted_event(ev: ui.engine.HostEvent) -> bool {
+    ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT
+}
 
 /// Hands one event of the window to what is under the pointer or has the keys. False when the
 /// window closes.
@@ -179,9 +216,9 @@ fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.
     }
 }
 
-/// Runs the window until it is closed.
+/// Runs the window until it is closed. The calls of agents run between two frames.
 pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>)
-    needs { kit.Native, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+    needs { kit.Native, mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let started = std.perf.now_ns()
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
@@ -196,7 +233,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         if !(kind is .Idle) || window.has_pending_submit() || active != was_active { let _ = window.present(mut scene, kind, active) }
         was_active = active
         if scene.quit { return }
-        // An event ends the wait; a timer does not.
+        // An event ends the wait, and so does the call of an agent; a timer does not.
         let wait: u64 = if active { 16 } else { 100 }
         let count = window.poll_window(wait, mut events, mut scene, ui.OutlineText {})
         for i in 0..count {
@@ -204,11 +241,22 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
             if kit.native_event(events[i]) is .Some(event) {
                 if native_msg(event) is .Some(msg) { r.inbox.push(msg.clone()) }
             } else {
+                if events[i].kind == EV_AGENTS { continue }
                 r.by_pointer = false
-                if events[i].input(r.pointer_x, r.pointer_y) is .Some(input) && is_pointer_event(events[i]) { r.note_input(scene, input) }
+                r.key = .None
+                if is_noted_event(events[i]) && events[i].input(r.pointer_x, r.pointer_y) is .Some(input) { r.note_input(scene, input) }
                 if !route(mut r, window, mut scene, events[i]) { return }
+                r.pass_key()
             }
             r.settle(mut scene)
         }
+        r.show_agents(mut scene)
     }
+}
+
+/// Answers the agents that wait, and draws what they changed.
+fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks } {
+    if !r.answer_agents() { return }
+    r.arm_tick()
+    r.hand_over(mut scene)
 }

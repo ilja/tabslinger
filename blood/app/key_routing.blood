@@ -1,0 +1,164 @@
+/// Which key does what. A key that no button and no field of the window took comes here: the frame's
+/// own keys first, then an open lens, then the editor.
+namespace app
+
+/// The keys held with another one, as this platform names them. Off the Mac the one Ctrl key counts
+/// as command and as control, and `ui` calls the logo key control.
+@derive(Copy)
+struct HeldKeys { command: bool, control: bool, option: bool, shift: bool, logo: bool }
+
+fn HeldKeys.of(mods: ui.Mods, platform: Platform) -> HeldKeys {
+    let mac = platform == .Mac
+    HeldKeys { command: mods.cmd, control: if mac { mods.ctrl } else { mods.cmd }, option: mods.opt, shift: mods.shift, logo: !mac && mods.ctrl }
+}
+
+fn is_bare(mods: ui.Mods) -> bool { mods == ui.Mods {} }
+
+/// The editor key of a key of the window; none for one that is not the editor's.
+pub fn editor_key(key: ui.KeyIn, mods: ui.Mods, platform: Platform) -> Option<core.EditorKey> {
+    let held = HeldKeys.of(mods, platform)
+    if held.command && key is .Char(typed) {
+        if typed == 'z' { return .Some(if held.shift { .Redo } else { .Undo }) }
+        if typed == 'a' { return .Some(.SelectAll) }
+    }
+    if held.control && !held.shift && key is .Char(typed) {
+        if !held.option && typed >= '1' && typed <= '8' { return .Some(.NoteLength((typed - '0').to_u8())) }
+        if held.option && typed >= '1' && typed <= '4' { return .Some(.Voice((typed - '0').to_u8())) }
+    }
+    if held.command && held.shift && !held.option {
+        if key is .Up { return .Some(.PreviousTrack) }
+        if key is .Down { return .Some(.NextTrack) }
+    }
+    if held.command && !(platform == .Mac && held.control) && !held.option {
+        if key is .Enter { return .Some(if held.shift { .InsertBarBefore } else { .InsertBarAfter }) }
+        if key is .Delete | .Backspace { return .Some(if held.shift { .DeleteBar } else { .ClearBar }) }
+    }
+    if held.command || held.control || held.option || held.logo { return .None }
+    match key {
+        .Left => .Some(if held.shift { .ExtendLeft } else { .Left })
+        .Right => .Some(if held.shift { .ExtendRight } else { .Right })
+        .Up => .Some(if held.shift { .ExtendString } else { .Up })
+        .Down => .Some(if held.shift { .ExtendString } else { .Down })
+        .Escape => .Some(.ClearSelection)
+        .Delete | .Backspace => .Some(.Delete)
+        .Space => if held.shift { .Some(.Pad) } else { .None }
+        .Char(typed) => typed_editor_key(typed, held.shift)
+        _ => .None
+    }
+}
+
+/// The key of a typed character. Shift changes which sign a key types, so signs count with or
+/// without it.
+fn typed_editor_key(typed: u32, shift: bool) -> Option<core.EditorKey> {
+    match typed {
+        '[' => .Some(.Halve)
+        ']' => .Some(.Double)
+        '.' => .Some(.Dot)
+        '/' => .Some(.Lens(.Tuplet))
+        '>' => .Some(.Toggle(.Accent))
+        '<' => .Some(.Toggle(.Hairpin))
+        '\'' => .Some(.Toggle(.Staccato))
+        _ => {
+            if typed >= '0' && typed <= '9' { return if shift { .None } else { .Some(.Digit((typed - '0').to_u8())) } }
+            // An upper case letter without Shift comes from Caps Lock.
+            let letter = if typed >= 'A' && typed <= 'Z' { typed + 32 } else { typed }
+            if shift { shifted_letter_key(letter) } else { letter_key(letter) }
+        }
+    }
+}
+
+fn letter_key(letter: u32) -> Option<core.EditorKey> {
+    .Some(match letter {
+        't' => .Tie
+        'r' => .Rest
+        'k' => .Toggle(.Attack(.Slap))
+        'u' => .Toggle(.Strum)
+        'f' => .Lens(.LeftFinger)
+        'a' => .Toggle(.Attack(.Tap))
+        'b' => .Lens(.Bend)
+        'c' => .Lens(.Sound)
+        'd' => .Lens(.Dynamic)
+        'e' => .Lens(.Arpeggio)
+        'g' => .Lens(.Grace)
+        'h' => .Toggle(.HammerPull)
+        'i' => .Toggle(.PickStroke)
+        'l' => .Toggle(.LetRing)
+        'm' => .Toggle(.Fermata)
+        'n' => .Lens(.Harmonic)
+        'o' => .Toggle(.Ghost)
+        'p' => .Toggle(.PalmMute)
+        's' => .Lens(.Slide)
+        'v' => .Toggle(.Vibrato)
+        'w' => .Lens(.Whammy)
+        'x' => .Toggle(.Dead)
+        _ => return .None
+    })
+}
+
+fn shifted_letter_key(letter: u32) -> Option<core.EditorKey> {
+    .Some(match letter {
+        't' => .Toggle(.Trill)
+        'r' => .Toggle(.TremoloPicking)
+        'k' => .Toggle(.Attack(.Pop))
+        'u' => .Lens(.Rasgueado)
+        'p' => .Lens(.Scrape)
+        'v' => .Lens(.Swell)
+        'w' => .Lens(.Wah)
+        'x' => .Lens(.Rake)
+        'b' => .Lens(.Barre)
+        'i' => .Toggle(.AlternatePicking)
+        'o' => .Lens(.Octave)
+        'f' => .Lens(.RightFinger)
+        'a' => .StringChord(1)
+        's' => .StringChord(2)
+        'd' => .StringChord(3)
+        'g' => .StringChord(5)
+        'h' => .StringChord(6)
+        _ => return .None
+    })
+}
+
+/// A key that nothing in the window took; `typing` while a text field has the keys.
+fn AppState.press_window_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.press_frame_key(key, mods, typing, mut tx) || s.has_dialog() { return }
+    if s.lens_kind() is .Some(_) {
+        s.status_error = .None
+        if s.press_in_lens(key, mods, typing) { return }
+    }
+    if typing { return }
+    // Any key ends the time of an error.
+    s.status_error = .None
+    if key is .Enter && is_bare(mods) { return s.return_to_start() }
+    let .Some(pressed) = editor_key(key, mods, Platform.current()) else { return }
+    if pressed == .ClearSelection && s.open.session().selection() is .None { return }
+    s.press_key(pressed)
+}
+
+/// The keys of the frame itself: ⌘K and `?` open their popups and close them, Escape closes a popup,
+/// Space alone plays, and undo and redo reach the song under the track picker, to take a track change
+/// back.
+fn AppState.press_frame_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.has_modal() { return false }
+    if key == .Char('k') && mods.cmd && !mods.shift {
+        s.toggle_commands(mut tx)
+        return true
+    }
+    if key is .Escape && s.popup is .Some(_) {
+        s.close_popup()
+        return true
+    }
+    if typing { return false }
+    if key == .Char('?') {
+        if s.popup == .Some(.Keys) { s.close_popup() } else { s.show_popup(.Keys) }
+        return true
+    }
+    if key is .Space && is_bare(mods) && s.popup is .None {
+        s.play_or_stop()
+        return true
+    }
+    if s.popup != .Some(.Tracks) || s.renaming is .Some(_) { return false }
+    let .Some(pressed) = editor_key(key, mods, Platform.current()) else { return false }
+    if !(pressed is .Undo | .Redo) { return false }
+    s.press_key(pressed)
+    true
+}

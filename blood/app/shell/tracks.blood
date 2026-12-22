@@ -65,7 +65,7 @@ struct VolumeDrag { track: u64, volume: u8 }
 
 /// Removes track `index`; undo brings it back.
 fn AppState.delete_track(mut s: AppState, index: u64) {
-    let current = s.open.session.cursor().track
+    let current = s.open.session().cursor().track
     if s.edit_tracks("Delete track", .DeleteTrack(core.DeleteTrack { track: track_number(index) })) && index == current {
         s.go_to_track(std.num.min(index, s.song().tracks.len() - 1))
     }
@@ -73,7 +73,7 @@ fn AppState.delete_track(mut s: AppState, index: u64) {
 
 /// Puts the cursor on track `index`, in the same bar and on the same string.
 fn AppState.go_to_track(mut s: AppState, index: u64) {
-    s.place_cursor(later.Cursor { track: index, ..s.open.session.cursor() })
+    s.place_cursor(core.Cursor { track: index, ..s.open.session().cursor() })
     s.reveal_cursor()
 }
 
@@ -107,7 +107,8 @@ fn AppState.ask_track(mut s: AppState, index: u64, ask: TrackAsk, mut tx: Tx) {
 /// Runs one command as the user's step and reports what went wrong.
 fn AppState.edit_tracks(mut s: AppState, label: str, command: core.Command) -> bool {
     if s.has_modal() { return false }
-    let _ = try { s.open.session.edit_document<core.Outcome, core.CommandError> { mut d => d.apply(.User, label, command)? } } catch {
+    s.leave_lens_or_report()
+    let _ = try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply(.User, label, command)? })? })? } catch {
         error => {
             s.report("$error")
             return false

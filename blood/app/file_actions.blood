@@ -3,7 +3,7 @@
 namespace app
 
 pub struct FileState {
-    pub guard: later.UnsavedGuard = .Idle
+    pub guard: core.UnsavedGuard = .Idle
     pub recent: RecentSongs = RecentSongs {}
     /// A failed read or write, shown until dismissed.
     pub error: Option<FileError> = .None
@@ -24,7 +24,7 @@ pub struct FileError { title: str, reason: str }
 pub fn FileState.blocks_keys(f: FileState) -> bool { f.guard.is_asking() || f.error is .Some(_) }
 
 /// Does `action`, asking about unsaved changes first.
-pub fn AppState.request(mut s: AppState, move action: later.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn AppState.request(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
     // The question takes the place of an open Settings.
     let step = s.files.guard.request(move action, s.open.is_dirty())
@@ -39,7 +39,7 @@ pub fn AppState.request(mut s: AppState, move action: later.Pending, mut tx: Tx)
     }
 }
 
-pub fn AppState.answer_unsaved(mut s: AppState, answer: later.Answer, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn AppState.answer_unsaved(mut s: AppState, answer: core.Answer, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
     match s.files.guard.answer(answer) {
         .Save => s.write_current(mut tx)
@@ -86,7 +86,7 @@ pub fn AppState.open_first(mut s: AppState, launch_file: Option<str>) needs { st
     if found is .Some(path) { s.open_path(path) }
 }
 
-fn AppState.run_pending(mut s: AppState, move action: later.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn AppState.run_pending(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     match move action {
         .NewSong => s.replace_song(core.new_document_song(), .None)
         .Browse => {
@@ -137,7 +137,7 @@ fn AppState.finish_save(mut s: AppState, saved: bool, mut tx: Tx) needs { std.sy
 }
 
 /// True when the current revision of the song `asked_for` reached the chosen file.
-fn AppState.write_chosen(mut s: AppState, asked_for: later.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
+fn AppState.write_chosen(mut s: AppState, asked_for: core.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
     let chosen = match move file {
         .File(path) => move path
         .Cancelled => return false
@@ -219,7 +219,7 @@ fn AppState.quit_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.
     s.leave(.Quit, mut tx)
 }
 
-fn AppState.leave(mut s: AppState, move action: later.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn AppState.leave(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .None { return s.request(move action, mut tx) }
     if !s.open.is_dirty() { s.run_pending(move action, mut tx) }
 }
