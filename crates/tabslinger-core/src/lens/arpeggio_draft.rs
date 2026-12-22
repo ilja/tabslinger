@@ -141,8 +141,8 @@ impl LensDraft for ArpeggioDraft {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Fraction;
     use crate::lens::test_song::session_after;
+    use crate::{Arpeggio, Fraction};
     use serde_json::json;
 
     #[test]
@@ -154,6 +154,16 @@ mod tests {
         let focus = session.cursor();
         session.select_range(session.cursor_at(0, 1, None), focus);
         let draft = ArpeggioDraft::open(LensTargets::of(&session)).expect("a beat");
-        assert!(!draft.commands().is_empty());
+        let mut song = session.document().song().clone();
+        for command in draft.commands() {
+            crate::execute(&mut song, &command).expect("a lens writes valid commands");
+        }
+        let beats = song.tracks[0].bars[0].voices[0].beats.iter().take(3);
+        let marks: Vec<_> = beats.map(|beat| beat.marks.arpeggio).collect();
+        let picked = Some(Arpeggio {
+            direction: Strum::Up,
+            speed: ArpeggioSpeed::Sixteenth,
+        });
+        assert_eq!(marks, [picked, picked, None]);
     }
 }

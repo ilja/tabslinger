@@ -360,8 +360,6 @@ fn check_voices(song: &Song) {
                 "a trailing voice is empty"
             );
             for voice in &bar.voices {
-                let starts = voice.starts();
-                let mut ends = Vec::with_capacity(voice.beats.len());
                 for beat in &voice.beats {
                     assert!(
                         beat.duration.dots <= 3,
@@ -370,7 +368,6 @@ fn check_voices(song: &Song) {
                     );
                     let length = beat.duration.length();
                     assert!(length > Fraction::ZERO, "beat has zero length");
-                    ends.push(length);
                 }
                 let groups = tuplet_groups(voice);
                 for (index, beat) in voice.beats.iter().enumerate() {
@@ -386,17 +383,6 @@ fn check_voices(song: &Song) {
                         assert_eq!(holding, expected, "beat {index} level {level}");
                     }
                 }
-                for index in 0..voice.beats.len() {
-                    let end = starts[index] + ends[index];
-                    if let Some(&next_start) = starts.get(index + 1) {
-                        assert!(
-                            next_start >= end,
-                            "beats overlap at {} and {}",
-                            starts[index],
-                            next_start
-                        );
-                    }
-                }
             }
         }
     }
@@ -407,6 +393,8 @@ struct Suffix {
     bar: usize,
     voice: usize,
     beats: Vec<(Fraction, BeatContent)>,
+    /// The voice may stay as long as it was, or grow up to the bar.
+    longest: Fraction,
 }
 
 fn capture_suffix(song: &Song, command: &Command) -> Option<Suffix> {
@@ -415,10 +403,7 @@ fn capture_suffix(song: &Song, command: &Command) -> Option<Suffix> {
         Command::SetDuration(command) => (command.at, command.value),
         _ => return None,
     };
-    if at.track != 1 {
-        return None;
-    }
-    let track_index = 0;
+    let track_index = usize::try_from(at.track.checked_sub(1)?).ok()?;
     let bar_index = usize::try_from(at.bar.checked_sub(1)?).ok()?;
     let voice_index = usize::try_from(at.voice.checked_sub(1)?).ok()?;
     let bar = song.tracks.get(track_index)?.bars.get(bar_index)?;
@@ -428,6 +413,10 @@ fn capture_suffix(song: &Song, command: &Command) -> Option<Suffix> {
     if end > meter {
         end = meter;
     }
+    let old_length = bar
+        .voices
+        .get(voice_index)
+        .map_or(Fraction::ZERO, |voice| voice.length());
     let beats = match bar.voices.get(voice_index) {
         Some(voice) => {
             let starts = voice.starts();
@@ -446,11 +435,18 @@ fn capture_suffix(song: &Song, command: &Command) -> Option<Suffix> {
         bar: bar_index,
         voice: voice_index,
         beats,
+        longest: old_length.max(meter),
     })
 }
 
 fn verify_suffix(song: &Song, suffix: &Suffix) {
     let voice = &song.tracks[suffix.track].bars[suffix.bar].voices[suffix.voice];
+    assert!(
+        voice.length() <= suffix.longest,
+        "the voice grew to {} past {}",
+        voice.length(),
+        suffix.longest
+    );
     let starts = voice.starts();
     for (start, content) in &suffix.beats {
         let index = starts
@@ -461,24 +457,25 @@ fn verify_suffix(song: &Song, suffix: &Suffix) {
     }
 }
 
-/// Every numbered note of track 1 as it sounds, in playing order.
-fn sounding(song: &Song) -> Vec<Vec<u8>> {
+/// The numbered notes of each beat of track 1 as they sound, in playing order, with the
+/// (bar, voice, position) of the beat as a note position counts them.
+fn sounding(song: &Song) -> Vec<((u32, u32, Fraction), Vec<u8>)> {
     let tuning = song.tracks[0].sounding_tuning();
-    song.tracks[0]
-        .bars
-        .iter()
-        .flat_map(|bar| &bar.voices)
-        .flat_map(|voice| &voice.beats)
-        .map(|beat| {
-            let mut pitches: Vec<u8> = beat
-                .content
-                .notes()
-                .filter_map(|note| tuning.sounding_midi(note))
-                .collect();
-            pitches.sort_unstable();
-            pitches
-        })
-        .collect()
+    let mut beats = Vec::new();
+    for (bar, data) in (1..).zip(&song.tracks[0].bars) {
+        for (voice, data) in (1..).zip(&data.voices) {
+            for (beat, pos) in data.beats.iter().zip(data.starts()) {
+                let mut pitches: Vec<u8> = beat
+                    .content
+                    .notes()
+                    .filter_map(|note| tuning.sounding_midi(note))
+                    .collect();
+                pitches.sort_unstable();
+                beats.push(((bar, voice, pos), pitches));
+            }
+        }
+    }
+    beats
 }
 
 proptest! {
@@ -492,8 +489,27 @@ proptest! {
         let mut doc = Document::new(sample_song());
         let before = sounding(doc.song());
         if let Ok(outcome) = doc.apply(Author::User, "retune", &Command::SetTrack(command)) {
-            if outcome.unfit.is_empty() {
-                prop_assert_eq!(sounding(doc.song()), before);
+            let after = sounding(doc.song());
+            prop_assert_eq!(after.len(), before.len());
+            for ((place, was), (now_at, now)) in before.iter().zip(&after) {
+                prop_assert_eq!(place, now_at);
+                let reported = outcome
+                    .unfit
+                    .iter()
+                    .filter(|note| (note.beat.bar, note.beat.voice, note.beat.pos) == *place)
+                    .count();
+                let mut left = now.clone();
+                let lost = was
+                    .iter()
+                    .filter(|&pitch| match left.iter().position(|kept| kept == pitch) {
+                        Some(index) => {
+                            left.swap_remove(index);
+                            false
+                        }
+                        None => true,
+                    })
+                    .count();
+                prop_assert!(lost <= reported, "{place:?}: {was:?} became {now:?}");
             }
             for beat in doc.song().tracks[0].bars.iter().flat_map(|bar| &bar.voices[0].beats) {
                 let mut strings: Vec<u8> = beat.content.notes().map(|note| note.string).collect();
@@ -506,7 +522,7 @@ proptest! {
     }
 
     #[test]
-    fn no_two_beats_overlap(ops in prop::collection::vec(op_strategy(), 0..=30)) {
+    fn edits_keep_the_voices_well_formed_and_the_bars_no_longer(ops in prop::collection::vec(op_strategy(), 0..=30)) {
         let mut doc = Document::new(sample_song());
         for op in ops {
             let suffix = match &op {

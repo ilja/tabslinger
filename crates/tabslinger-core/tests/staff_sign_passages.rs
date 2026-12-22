@@ -18,7 +18,13 @@ fn passage(mark: &Value, first: usize, last: usize) -> Song {
     let command = json!({"tool": "set_mark", "bar": from.0, "pos": from.1,
                          "to": {"bar": to.0, "pos": to.1}, "mark": mark});
     run(&mut song, command);
+    assert!(beats(&song).any(signed), "no passage was made: {mark}");
     song
+}
+
+fn signed(beat: &Beat) -> bool {
+    let marks = &beat.marks;
+    marks.barre.is_some() || marks.octave.is_some() || marks.swell.is_some()
 }
 
 /// `(bar number, position)` of every beat of the first voice.
@@ -48,12 +54,7 @@ fn run(song: &mut Song, command: Value) {
 }
 
 fn hole(song: &Song) -> bool {
-    let marked: Vec<bool> = beats(song)
-        .map(|beat| {
-            let marks = &beat.marks;
-            marks.barre.is_some() || marks.octave.is_some() || marks.swell.is_some()
-        })
-        .collect();
+    let marked: Vec<bool> = beats(song).map(signed).collect();
     let first = marked.iter().position(|&on| on);
     let last = marked.iter().rposition(|&on| on);
     first

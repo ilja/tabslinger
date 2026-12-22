@@ -516,7 +516,19 @@ mod tests {
             let focus = session.cursor();
             session.select_range(session.cursor_at(0, 1, None), focus);
             let draft = ChooserDraft::open(LensTargets::of(&session), kind).expect("a beat");
-            assert!(!draft.commands().is_empty(), "{kind:?}");
+            let mut song = session.document().song().clone();
+            for command in draft.commands() {
+                crate::execute(&mut song, &command).expect("a lens writes valid commands");
+            }
+            let marks = song.tracks[0].bars[0].voices[0].beats.iter().take(3);
+            let marks: Vec<_> = marks
+                .map(|beat| (beat.marks.swell, beat.marks.wah))
+                .collect();
+            let picked = match kind {
+                ChooserKind::Swell => (Some(Swell::In), None),
+                _ => (None, Some(Wah::Open)),
+            };
+            assert_eq!(marks, [picked, picked, (None, None)], "{kind:?}");
         }
     }
 
