@@ -1,0 +1,157 @@
+/// What the pages say, read from the file's own content, with small fonts in the places of the app's.
+namespace score_pdf
+
+fn unpacked(lines: [str]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    // Lines are whole groups of letters, so that each can be read alone.
+    for line in lines { out.push_bytes(std.enc.base64_decode_vec(line, .Standard) ?? Vec.new<u8>()) }
+    out
+}
+
+fn small_fonts() -> pdf.Fonts fails { pdf.BadFont } {
+    let sans = unpacked(SMALL_SANS)
+    let music = unpacked(SMALL_MUSIC)
+    pdf.Fonts.load(pdf.BundledFonts { music, mono: sans, sans, sans_bold: sans }, .None)?
+}
+
+/// The glyphs of every text of the page, in hexadecimal digits, with a space between texts.
+fn page_glyphs(score: ScorePages, fonts: pdf.Fonts, index: u64) -> str fails { std.compress.deflate.Error, std.Malformed } {
+    let .Some(page) = draw_page(score, fonts, index) else { return "" }
+    let content = std.text.from_utf8(std.compress.deflate.inflate_zlib(page.content, .default())?)?
+    let glyphs = ""
+    for line in content.lines() {
+        if line == "ET" { glyphs.push(" ") }
+        if !line.ends_with("]TJ") { continue }
+        for piece in line.split("<") {
+            if piece.contains(">") { glyphs.push(piece.split(">")[0]) }
+        }
+    }
+    " ${glyphs}"
+}
+
+fn glyphs_of(fonts: pdf.Fonts, style: pdf.Style, text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for run in fonts.shape(style, text) { for glyph in run.glyphs { out.push_hex(glyph.id.to_u64(), 4, .Lower) } }
+    " ${out.to_str() ?? ""} "
+}
+
+/// A song of `bars` bars in letters that the small sans has.
+fn signal_song(bars: u64) -> core.Song {
+    let song = core.long_sample_song(bars)
+    song.title = "Night Signal"
+    song.subtitle = "Long"
+    song.artist = "Road"
+    song.bars[0].section = .Some("Riff")
+    song
+}
+
+fn occurrences(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+test "the file has every page and only the characters it uses" {
+    let song = signal_song(60)
+    let fonts = small_fonts()?
+    provide { std.tasks.PoolTasks } {
+        let pages = ScorePages.lay_out(song, 0, "Long", .A4).count()
+        let file = std.text.from_utf8_lossy(score_pdf(song, 0, "Long", .A4, fonts)?)
+        assert pages > 2 && file.contains("/Type/Pages/Count ${pages}/")
+        assert file.contains("+Bravura") && file.contains("+Inter")
+        assert file.contains("/Title(Long)/Author(Road)/Creator(TabSlinger)")
+        assert occurrences(file, "/MediaBox[0 0 595.28 841.89]") == pages
+    }
+}
+
+test "the bytes do not depend on how many pages are drawn at once" {
+    let song = signal_song(60)
+    let fonts = small_fonts()?
+    provide { std.tasks.PoolTasks } {
+        let score = ScorePages.lay_out(song, 0, "Long", .Letter)
+        let one_by_one = [draw_page(score, fonts, i) for i in 0..score.count()]
+        assert score.write(fonts)? == score.bind(fonts, move one_by_one)?
+    }
+}
+
+test "the first page has the title and the later ones the name" {
+    let song = signal_song(60)
+    let fonts = small_fonts()?
+    provide { std.tasks.PoolTasks } {
+        let score = ScorePages.lay_out(song, 0, "Long Road", .A4)
+        for i in 0..score.count() {
+            let glyphs = page_glyphs(score, fonts, i)?
+            assert glyphs.contains(glyphs_of(fonts, .SerifBold, "Night Signal")) == (i == 0)
+            assert glyphs.contains(glyphs_of(fonts, .SerifItalic, "Long · Road")) == (i == 0)
+            assert glyphs.contains(glyphs_of(fonts, .Sans, "Long Road")) == (i > 0)
+            assert glyphs.contains(glyphs_of(fonts, .Sans, "${i + 1} / ${score.count()}"))
+        }
+        // One page needs no number.
+        let sample = core.sample_song()
+        let short = ScorePages.lay_out(sample, 0, "Long", .A4)
+        assert short.count() == 1 && !page_glyphs(short, fonts, 0)?.contains(glyphs_of(fonts, .Sans, "1 / 1"))
+    }
+}
+
+test "a page has the texts and signs of its systems, without what helps with editing" {
+    let song = signal_song(8)
+    let fonts = small_fonts()?
+    provide { std.tasks.PoolTasks } {
+        let score = ScorePages.lay_out(song, 0, "Riff", .A4)
+        let wanted: u64 = 0
+        let hidden: u64 = 0
+        for system in score.sheets.layout.systems {
+            for item in system.items {
+                match item {
+                    .Glyph { .. } | .BarRest { .. } | .Text { .. } => wanted += 1
+                    // Bar 4 is too short.
+                    .GhostRest { .. } | .BarPill { .. } => hidden += 1
+                    _ => {}
+                }
+            }
+        }
+        for item in engrave.header_items(song, 0, score.sheets.layout.options.page_width, { _, _ => 0.0 }) {
+            if !(item is .Rule { .. }) { wanted += 1 }
+        }
+        let glyphs = page_glyphs(score, fonts, 0)?
+        assert hidden > 0 && glyphs.contains(glyphs_of(fonts, .SerifItalic, "Riff"))
+        assert occurrences(glyphs.trim(), " ") + 1 == wanted
+    }
+}
+
+test "every text is looked at for letters of other scripts" {
+    let song = signal_song(60)
+    song.tracks[0].name = "Lead"
+    let fonts = small_fonts()?
+    provide { std.tasks.PoolTasks } {
+        let score = ScorePages.lay_out(song, 0, "Name", .A4)
+        let texts = score.texts()
+        let wanted: [(pdf.Style, str); 6] = [
+            (.SerifBold, "Night Signal"), (.SerifItalic, "Long · Road"), (.SerifBold, "Lead"),
+            (.SerifItalic, "Riff"), (.Mono, "4"), (.Sans, "Name"),
+        ]
+        for text in wanted { assert texts.contains(text) }
+        // The small sans has not all capitals.
+        assert score.lacks_glyphs(fonts)
+        fonts.add_last(unpacked(SMALL_MUSIC))
+        assert !score.lacks_glyphs(fonts)
+    }
+}
+
+test "a song without bars and a track that is not there give a page" {
+    let song = signal_song(8)
+    let fonts = small_fonts()?
+    provide { std.tasks.PoolTasks } {
+        let lost = ScorePages.lay_out(song, 7, "Riff", .A4)
+        assert lost.count() == 1 && page_glyphs(lost, fonts, 0)?.contains(glyphs_of(fonts, .SerifBold, "Night Signal"))
+        let empty = core.Song { bars: [], tracks: [] }
+        assert std.text.from_utf8_lossy(score_pdf(empty, 0, "", .A4, fonts)?).starts_with("%PDF-1.7")
+    }
+}
+
+/// Eleven pages, from the song to the file, on one thread.
+pub fn bench_eleven_pages(mut b: std.perf.Bencher) -> u64 {
+    let song = core.long_sample_song(210)
+    let fonts = small_fonts() catch { pdf.BadFont { .. } => return 0 }
+    let size: u64 = 0
+    provide { std.tasks.Tasks.Deterministic } {
+        while b.step() { size = (score_pdf(song, 0, "Long", .A4, fonts) catch { pdf.BadFont { .. } => return 0 }).len() }
+    }
+    size
+}

@@ -1,0 +1,69 @@
+/// A track's score as a PDF: the page the app shows, on sheets of paper. Lines, symbols and
+/// text stay what they are, so that the file is sharp at any size and its words can be found.
+/// What only helps with editing, such as the cursor and the bar length pills, is left out.
+///
+///     let score = ScorePages.lay_out(song, track, name, .A4)
+///     if score.lacks_glyphs(fonts) { fonts.add_last(std.sys.Fs.read(pdf.LAST_FILE)?) }
+///     let file = score.write(fonts)?
+namespace score_pdf
+
+/// A track laid out on paper, ready to be drawn. It looks at the song, which stays as it is.
+pub struct ScorePages {
+    song: view core.Song
+    name: view str
+    paper: Paper
+    sheets: Sheets
+}
+
+/// Track `track` of `song`. `name` goes in the file's properties and on the pages after the first.
+pub fn ScorePages.lay_out(song: core.Song, track: u64, name: str, paper: Paper) -> ScorePages needs { std.tasks.Tasks } {
+    ScorePages { song, name, paper, sheets: Sheets.lay_out(song, track, paper) }
+}
+
+pub fn ScorePages.count(score: ScorePages) -> u64 { score.sheets.pages.len() }
+
+/// Whether a text has a character that only the font for other scripts may have, and `fonts` does
+/// not have that font. Without it the character is an empty box.
+pub fn ScorePages.lacks_glyphs(score: ScorePages, fonts: pdf.Fonts) -> bool {
+    for (style, text) in score.texts() { if fonts.lacks(style, text) { return true } }
+    false
+}
+
+/// Every text of the pages in its face, but for the page numbers and the signs of the music font.
+fn ScorePages.texts(score: ScorePages) -> Vec<(pdf.Style, str)> {
+    let layout = score.sheets.layout
+    let texts: Vec<(pdf.Style, str)> = []
+    // The widths do not change which texts there are.
+    let header = engrave.header_items(score.song, layout.track, layout.options.page_width) { _, _ => 0.0 }
+    for item in header { if item is .Text { role, value, .. } { texts.push((header_style(role), value.clone())) } }
+    for system in layout.systems {
+        for item in system.items { if item is .Text { role, value, .. } { texts.push((text_style(role), value.clone())) } }
+    }
+    if score.count() > 1 { texts.push((.Sans, score.name.to_owned())) }
+    texts
+}
+
+/// The file. Several pages are drawn side by side, as they only read the fonts; the bytes do not
+/// depend on the layer of `Tasks`.
+pub fn ScorePages.write(score: ScorePages, fonts: pdf.Fonts) -> Vec<u8> needs { std.tasks.Tasks } fails { pdf.BadFont } {
+    let numbers: Vec<u64> = [i for i in 0..score.count()]
+    score.bind(fonts, std.tasks.par_map(numbers.view_of()) { i => draw_page(score, fonts, i) })?
+}
+
+/// The file of the drawn pages.
+fn ScorePages.bind(score: ScorePages, fonts: pdf.Fonts, move pages: Vec<Option<pdf.FinishedPage>>) -> Vec<u8> fails { pdf.BadFont } {
+    let about = pdf.Metadata { title: score.name.to_owned(), creator: "TabSlinger" }
+    if !score.song.artist.is_empty() { about.authors.push(score.song.artist.clone()) }
+    let document = pdf.Document.new(move about)
+    for page in move pages {
+        if page is .Some(finished) { document.push(finished) }
+    }
+    document.finish(fonts)?
+}
+
+/// The PDF of track `track` of `song` in one step, for `fonts` that have all that the song needs.
+pub fn score_pdf(song: core.Song, track: u64, name: str, paper: Paper, fonts: pdf.Fonts) -> Vec<u8>
+    needs { std.tasks.Tasks } fails { pdf.BadFont }
+{
+    ScorePages.lay_out(song, track, name, paper).write(fonts)?
+}
