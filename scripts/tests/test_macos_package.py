@@ -1,4 +1,5 @@
 """Run with python3 -m unittest discover -s scripts/tests (requires macOS)."""
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -32,7 +33,7 @@ class MacOSPackageTests(unittest.TestCase):
             cargo.write_text('#!/bin/sh\nset -eu\nprintf "%s\\n" "$@" > cargo-arguments\nmkdir -p target/"$TEST_PROFILE"\ncp /usr/bin/true target/"$TEST_PROFILE"/tabslinger\n')
             cargo.chmod(0o755)
             environment = dict(os.environ, PATH=f"{binaries}:{os.environ['PATH']}",
-                               TEST_PROFILE=profile)
+                               IBToolNeverDeque="1", TEST_PROFILE=profile)
             result = subprocess.run(["sh", "scripts/package-macos.sh", *package_flags], cwd=root,
                                     env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -55,6 +56,16 @@ class MacOSPackageTests(unittest.TestCase):
             # The bundled music font's SIL Open Font License ships with the app.
             self.assertIn("SIL Open Font License",
                           (contents / "Resources/Bravura-OFL.txt").read_text())
+            # The Dock switches the icon with the system appearance.
+            self.assertEqual(info["CFBundleIconName"], "AppIcon")
+            self.assertTrue((contents / "Resources" / info["CFBundleIconFile"]).is_file())
+            assets = json.loads(subprocess.check_output(
+                ["xcrun", "assetutil", "--info", str(contents / "Resources/Assets.car")]))
+            images = {asset.get("Name") for asset in assets if asset.get("AssetType") == "Image"}
+            self.assertLessEqual({"AppIcon_Assets/pick-light", "AppIcon_Assets/pick-dark"}, images)
+            icons = [asset for asset in assets if asset.get("AssetType") == "IconImageStack"]
+            self.assertLessEqual({"NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"},
+                                 {icon.get("Appearance") for icon in icons})
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)],
                            check=True, capture_output=True)
             self.assertTrue(os.access(contents / "MacOS" / info["CFBundleExecutable"], os.X_OK))
