@@ -157,9 +157,10 @@ fn block_view(block: &Block, cap_width: f32, kit: &Kit, chrome: &ChromeColors) -
             .gap(SPACE_8)
             .child(
                 rune::row()
+                    .key(format!("key-room:{keys}"))
                     .w(cap_width)
                     .shrink_by(0.0)
-                    .child(key_cap(keys, KeyCapColors::of(chrome))),
+                    .child(key_cap(keys, KeyCapColors::of(chrome)).key(format!("key-cap:{keys}"))),
             )
             .child(frame_text(label.clone(), 12.0, 400.0, kit.c.text_base).truncate())
     });
@@ -174,6 +175,7 @@ fn block_view(block: &Block, cap_width: f32, kit: &Kit, chrome: &ChromeColors) -
 mod tests {
     use super::*;
     use crate::shell::actions::actions;
+    use rune::{App, Env};
 
     #[test]
     fn every_key_of_an_action_is_on_the_sheet() {
@@ -192,11 +194,21 @@ mod tests {
     #[test]
     fn a_column_of_keys_is_as_wide_as_its_longest_key() {
         tabslinger_ui::register_bundled_fonts();
-        for blocks in columns() {
-            let room = cap_width(&blocks) + SPACE_8;
-            for (keys, _) in blocks.iter().flat_map(|block| &block.rows) {
-                assert!(key_cap_width(keys) + CAP_GAP <= room, "{keys}");
-            }
+        let window = crate::WINDOW_SIZE;
+        let mut rt = App::new(crate::app_spec()).headless_runtime(window, Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.update(|state, _| state.popup = Some(Popup::Keys));
+        rt.frame(0.0);
+        let centre = |key: String| rt.find(&key).unwrap_or_else(|| panic!("no {key}")).0;
+        for (keys, _) in columns().into_iter().flatten().flat_map(|block| block.rows) {
+            // The cap starts where its room does, so the centres tell how wide the room is.
+            let cap = key_cap_width(&keys);
+            let left = centre(format!("key-cap:{keys}")) - cap / 2.0;
+            let room = 2.0 * (centre(format!("key-room:{keys}")) - left);
+            assert!(
+                cap + CAP_GAP <= room + SPACE_8 + 0.5,
+                "{keys}: {cap} in {room}"
+            );
         }
     }
 }
