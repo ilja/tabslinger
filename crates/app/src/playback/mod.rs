@@ -108,6 +108,11 @@ impl Player {
         self.state().is_running()
     }
 
+    /// The strip's window is what repeats.
+    pub fn loops_window(&self) -> bool {
+        self.loops_window
+    }
+
     /// The speed in percent.
     pub fn speed(&self) -> u16 {
         self.speed
@@ -224,10 +229,7 @@ impl AppState {
         count_in: bool,
     ) -> Result<(), String> {
         self.open_line()?;
-        self.player.range = range.and_then(|(from, to)| {
-            let to = to.and_then(|to| self.anchor(to));
-            Some((self.anchor(from)?, to))
-        });
+        self.player.range = range.and_then(|range| self.anchors(range));
         self.player.loops_window = false;
         let Some(seconds) = self.load_song().map(|timeline| timeline.seconds_of(from)) else {
             return Ok(());
@@ -283,8 +285,8 @@ impl AppState {
 
     /// Moves the playing or paused song to the start of `bar`, or of the nearest bar that loops.
     pub(crate) fn play_from_bar(&mut self, bar: usize) {
-        let bar = if self.player.loops_window {
-            let bars = self.window_bars();
+        let bars = self.window_bars();
+        let bar = if self.player.loops_window && !bars.is_empty() {
             bar.clamp(bars.start, bars.end - 1)
         } else {
             bar
@@ -347,16 +349,23 @@ impl AppState {
             self.load_song();
             return;
         }
-        let bars = self.hold_window();
-        let (from, to) = range_of(&bars);
-        self.player.range = self
-            .anchor(from)
-            .map(|from| (from, to.and_then(|to| self.anchor(to))));
+        let bars = self.take_window_range();
         let playhead = self.player.playhead;
         self.load_song();
         if playhead.is_none_or(|playhead| !bars.contains(&playhead.bar)) {
-            self.jump_to(from);
+            self.jump_to(start_of(bars.start));
         }
+    }
+
+    /// Makes the window's bars what repeats, and gives them.
+    fn take_window_range(&mut self) -> std::ops::Range<usize> {
+        let bars = self.hold_window();
+        self.player.range = self.anchors(range_of(&bars));
+        bars
+    }
+
+    fn anchors(&self, (from, to): (SongPos, Option<SongPos>)) -> Option<(Anchor, Option<Anchor>)> {
+        Some((self.anchor(from)?, to.and_then(|to| self.anchor(to))))
     }
 
     fn anchor(&self, place: SongPos) -> Option<Anchor> {
@@ -436,6 +445,9 @@ impl AppState {
         match self.player.loaded {
             Some((id, _)) if id != now.0 => self.stop_playback(),
             Some(loaded) if loaded != now => {
+                if self.player.loops_window {
+                    self.take_window_range();
+                }
                 self.load_song();
             }
             _ => {}

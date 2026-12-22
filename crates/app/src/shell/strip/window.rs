@@ -14,12 +14,20 @@ const MARK_HEAD: f32 = 14.0;
 
 #[derive(Debug, Default)]
 pub struct StripWindow {
-    /// The first and last bar it holds; None while it goes along with the score.
-    held: Option<(BarId, BarId)>,
+    /// What it holds; None while it goes along with the score.
+    held: Option<Held>,
     /// How many bars it frames once it was dragged; as many as the score shows before that.
     size: Option<usize>,
     /// The drag that is on.
     grab: Option<Grab>,
+}
+
+#[derive(Debug)]
+enum Held {
+    /// Every bar, also those that are added later.
+    Song,
+    /// These bars, as far as the song still has them, and what is put between them.
+    Bars(Vec<BarId>),
 }
 
 #[derive(Debug, Clone)]
@@ -42,16 +50,28 @@ impl StripWindow {
     }
 
     fn held_bars(&self, document: &Document) -> Option<Range<usize>> {
-        let (first, last) = self.held?;
-        let (first, last) = (document.bar_index(first)?, document.bar_index(last)?);
-        (first <= last).then_some(first..last + 1)
+        match self.held.as_ref()? {
+            Held::Song => Some(0..document.song().bars.len()),
+            Held::Bars(ids) => {
+                let left = || ids.iter().filter_map(|&id| document.bar_index(id));
+                Some(left().min()?..left().max()? + 1)
+            }
+        }
     }
 
     fn hold(&mut self, document: &Document, bars: &Range<usize>) {
-        let last = bars.end.checked_sub(1);
-        self.held = document
-            .bar_id(bars.start)
-            .zip(last.and_then(|last| document.bar_id(last)));
+        if bars.is_empty() {
+            return;
+        }
+        self.held = Some(if *bars == (0..document.song().bars.len()) {
+            Held::Song
+        } else {
+            Held::Bars(
+                bars.clone()
+                    .filter_map(|bar| document.bar_id(bar))
+                    .collect(),
+            )
+        });
         self.size = Some(bars.len());
     }
 }
@@ -76,9 +96,13 @@ impl AppState {
         self.strip.window.hold(self.open.document(), &bars);
     }
 
-    /// The score was scrolled: a window that Loop does not hold goes along once its first bar
-    /// is out of sight.
-    pub(crate) fn window_follows_score(&mut self) {
+    /// The score was scrolled to `offset`, by the user or by the app. Loop holds the window;
+    /// without it the window goes along once its first bar is out of sight.
+    pub(crate) fn score_scrolled(&mut self, offset: f32, by_hand: bool) {
+        if by_hand && self.settings.looping && self.strip.window.held.is_none() {
+            self.hold_window();
+        }
+        self.score_scroll = offset;
         if self.settings.looping || matches!(self.strip.window.grab, Some(Grab::Window(..))) {
             return;
         }
@@ -104,6 +128,7 @@ impl AppState {
                 Some(Grab::Cursor) => {
                     let bar = bars.bar_at(drag.x);
                     if bar != self.open.session().cursor().bar {
+                        self.scrolled_by_hand();
                         self.go_to_bar(bar, tx);
                     }
                 }
@@ -111,7 +136,8 @@ impl AppState {
                 None => {}
             },
             Phase::Up => {
-                if let Some(Grab::Window(..)) = self.strip.window.grab.take() {
+                self.strip.window.grab = None;
+                if self.player.loops_window() {
                     self.loop_over_window();
                 }
             }
@@ -141,6 +167,7 @@ impl AppState {
         self.strip.window.hold(self.open.document(), &to);
         // The score goes along with the window's start; the end can be out of sight.
         if grip != Grip::End {
+            self.scrolled_by_hand();
             self.scroll_to_bar(to.start, tx);
         }
     }

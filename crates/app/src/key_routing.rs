@@ -15,8 +15,7 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if state.has_dialog() {
-        // Taken, or the menu's Play / Stop would run behind the dialog.
-        return !tx.text_focused() && is_play_stop(event);
+        return false;
     }
     if state.lens.is_some() {
         state.dismiss_status(tx);
@@ -136,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn space_behind_a_dialog_is_taken_so_that_the_menu_does_not_play() {
+    fn space_behind_a_dialog_does_not_play() {
         let space = KeyEvent {
             key: Key::Text(" ".into()),
             mods: Mods::NONE,
@@ -146,10 +145,10 @@ mod tests {
         rt.frame(0.0);
         rt.update(move |state, tx| {
             state.show_export();
-            assert!(on_key(state, &space, tx));
+            assert!(!on_key(state, &space, tx));
             state.close_export();
             state.show_popup(Popup::Keys);
-            assert!(on_key(state, &space, tx));
+            assert!(!on_key(state, &space, tx));
             assert!(!state.player.is_running());
         });
     }

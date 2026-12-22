@@ -7,6 +7,9 @@ use tabslinger_ui::SPACE_12;
 
 use crate::app_state::AppState;
 
+/// More than the time of one sample at any rate in use.
+const ONE_SAMPLE: f64 = 1e-3;
+
 /// Where the song stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Playhead {
@@ -160,8 +163,24 @@ impl AppState {
 
 /// The place in the song that is being heard when the engine is at `rendered`: `latency`
 /// behind it, and not before `from`, where play started. After a jump back past `from` there
-/// is no such floor.
+/// is no such floor. The engine counts whole samples, so it can start a part of one early.
 fn heard(rendered: f64, latency: f64, from: f64) -> f64 {
-    let floor = if rendered >= from { from } else { 0.0 };
+    let floor = if rendered + ONE_SAMPLE >= from {
+        from
+    } else {
+        0.0
+    };
     (rendered - latency).max(floor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_between_two_samples_is_not_heard_as_the_bar_before() {
+        assert_eq!(heard(9.99999, 0.1, 10.0), 10.0);
+        assert_eq!(heard(10.5, 0.1, 10.0), 10.4);
+        assert_eq!(heard(5.0, 0.1, 10.0), 4.9);
+    }
 }

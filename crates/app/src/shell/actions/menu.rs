@@ -167,7 +167,7 @@ fn item(action: &'static Action, state: MenuState) -> MenuItem<AppState> {
         let shortcut: Shortcut = accelerator.parse().expect("a valid shortcut");
         item = item.key_equivalent(shortcut);
         // The window handles editor keys itself, after a text field had its turn.
-        if action.keys_first || matches!(action.run, Run::Key(_)) {
+        if matches!(action.run, Run::Key(_)) {
             item = item.keys_first();
         }
     }

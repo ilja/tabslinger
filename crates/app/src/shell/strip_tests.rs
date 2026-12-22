@@ -134,6 +134,19 @@ fn loop_holds_the_window_while_the_score_scrolls() {
 }
 
 #[test]
+fn a_loop_that_was_on_at_launch_holds_the_window_when_the_user_scrolls() {
+    let mut rt = runtime((1440.0, 900.0));
+    rt.update(|state, _| state.settings.looping = true);
+    settle(&mut rt);
+    let window = rt.state.window_bars();
+    let [x, y, width, height] = element(&rt, "score-scroll").rect;
+    rt.wheel(x + width / 2.0, y + height / 2.0, -3000.0);
+    settle(&mut rt);
+    assert!(rt.state.score_scroll > 500.0, "{}", rt.state.score_scroll);
+    assert_eq!(rt.state.window_bars(), window);
+}
+
+#[test]
 fn a_double_click_moves_the_cursor_there() {
     let mut rt = runtime((1440.0, 900.0));
     let at = over(&rt, 150);

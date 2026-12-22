@@ -122,14 +122,14 @@ fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
     let score = tabslinger_ui::score_view(state, cx, frame, |s| &s.score, AppState::point)
         // The strip frames the bars that show.
         .on_scroll_offset_state(|s: &mut AppState, at: ScrollPos, tx: &mut Tx| {
-            if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum) {
+            let by_hand = matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum);
+            if by_hand {
                 s.scrolled_by_hand();
             }
             if s.score_scroll == at.offset[1] {
                 tx.live_only();
             }
-            s.score_scroll = at.offset[1];
-            s.window_follows_score();
+            s.score_scrolled(at.offset[1], by_hand);
         });
     let mut area = rune::el().w(0.0).grow(1.0).h_full().min_h(0.0).child(score);
     if state.badge_until.is_some() {

@@ -25,7 +25,6 @@ const fn action(
         group,
         keys,
         accelerator: None,
-        keys_first: false,
         rule: Rule::Always,
         run,
     }
@@ -57,12 +56,6 @@ const fn key(
 
 const fn shortcut(mut action: Action, accelerator: &'static str) -> Action {
     action.accelerator = Some(accelerator);
-    action
-}
-
-/// The window handles the key itself, after a text field had its turn.
-const fn in_window(mut action: Action) -> Action {
-    action.keys_first = true;
     action
 }
 
@@ -544,12 +537,10 @@ pub const ACTIONS: &[Action] = &[
     voice("voice-2", "Voice 2", "⌃⌥2", "ctrl+alt+2", 2),
     voice("voice-3", "Voice 3", "⌃⌥3", "ctrl+alt+3", 3),
     voice("voice-4", "Voice 4", "⌃⌥4", "ctrl+alt+4", 4),
-    in_window(shortcut(
-        call("play-stop", "Play / Stop", Group::Play, "Space", |s, _| {
-            s.toggle_play()
-        }),
-        "space",
-    )),
+    // No menu shortcut: the menu would take the spaces typed in the system's save panel.
+    call("play-stop", "Play / Stop", Group::Play, "Space", |s, _| {
+        s.toggle_play()
+    }),
     call("play-pause", "Play / Pause", Group::Play, "", |s, _| {
         s.play_or_pause();
     }),

@@ -184,9 +184,6 @@ pub struct Action {
     pub keys: &'static str,
     /// The same key as a menu shortcut, such as "mod+n".
     pub accelerator: Option<&'static str>,
-    /// The window handles the menu's shortcut before the menu does, so that a text field can
-    /// take the key.
-    pub keys_first: bool,
     pub rule: Rule,
     pub run: Run,
 }

@@ -269,6 +269,53 @@ fn a_window_moved_while_it_loops_takes_play_along() {
 }
 
 #[test]
+fn the_loop_keeps_the_bars_that_are_left_when_one_is_deleted() {
+    for (deleted, left) in [(3, 2..3), (4, 2..3)] {
+        let mut rt = runtime();
+        loop_bars(&mut rt, 2..4);
+        click(&mut rt, "transport-loop");
+        space(&mut rt);
+        wait(&mut rt, 0.2);
+        agent(&mut rt, "delete_bars", json!({"bar": deleted, "count": 1}));
+        assert_eq!(rt.state.window_bars(), left);
+        for _ in 0..6 {
+            wait(&mut rt, 0.7 * BAR);
+            assert!(left.contains(&playhead(&rt).bar), "{:?}", playhead(&rt));
+        }
+    }
+}
+
+#[test]
+fn the_window_leaves_what_an_agent_plays_alone() {
+    let mut rt = runtime();
+    rt.state.host_call(HostRequest::Play {
+        from: 0,
+        to: None,
+        looping: Some(true),
+        speed: None,
+    });
+    wait(&mut rt, 0.2);
+    loop_bars(&mut rt, 4..6);
+    wait(&mut rt, 0.5 * BAR);
+    assert_eq!(playhead(&rt).bar, 0);
+}
+
+#[test]
+fn a_window_dragged_while_the_song_plays_stays_there() {
+    let mut rt = runtime_with(|| AppState::with_song(long_sample_song(60)));
+    space(&mut rt);
+    wait(&mut rt, 0.2);
+    let [left, top, width, height] = strip_map(&rt);
+    let (x, y) = (left + width * 3.5 / 60.0, top + height / 2.0);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + width * 40.0 / 60.0, y);
+    rt.pointer_up(x + width * 40.0 / 60.0, y);
+    wait(&mut rt, 6.0 * BAR);
+    assert_eq!(rt.state.window_bars().start, 40);
+    assert!(rt.state.visible_bars().contains(&40));
+}
+
+#[test]
 fn half_speed_takes_twice_as_long_and_changes_while_playing() {
     let mut rt = runtime();
     rt.state.set_speed(50);
