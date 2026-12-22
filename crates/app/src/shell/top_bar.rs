@@ -1,9 +1,6 @@
 //! The top bar, which is also the title bar: the app's name, the transport and the zoom.
 
-use std::sync::LazyLock;
-
-use rune::image::png_rgba_bytes;
-use rune::{ChromeInsets, El, Pixels};
+use rune::{ChromeInsets, El};
 use rune_kit::Kit;
 use tabslinger_ui::{
     ChromeColors, SPACE_4, SPACE_8, SPACE_12, SPACE_16, bar_button, disabled_unless, frame_text,
@@ -11,13 +8,12 @@ use tabslinger_ui::{
 };
 
 use crate::app_state::AppState;
+use crate::shell::logo::small_logo;
 use crate::shell::transport::{Transport, transport};
 use crate::zoom::Zoom;
 
 pub const TOP_BAR_HEIGHT: f32 = 48.0;
 const TITLE_GAP: f32 = 12.0;
-const LOGO_SIZE: f32 = 26.0;
-const LOGO_PNG: &[u8] = include_bytes!("../../assets/logo.png");
 const ZOOM_BUTTON_SIZE: f32 = 24.0;
 const ZOOM_VALUE_WIDTH: f32 = 38.0;
 
@@ -71,23 +67,12 @@ fn app_name(kit: &Kit) -> El {
         .grow(1.0)
         .min_w(0.0)
         .items_center()
-        .child(logo())
+        .child(small_logo())
         .child(
             frame_text("TabSlinger", 15.0, 700.0, kit.c.text_base)
                 .ml(TITLE_GAP)
                 .truncate(),
         )
-}
-
-fn logo() -> El {
-    static PIXELS: LazyLock<Pixels> = LazyLock::new(|| {
-        let (width, height, rgba) = png_rgba_bytes(LOGO_PNG).expect("the bundled logo is a PNG");
-        Pixels::from_rgba(width, height, rgba)
-    });
-    rune::el()
-        .size(LOGO_SIZE, LOGO_SIZE)
-        .shrink_by(0.0)
-        .pixels(&PIXELS)
 }
 
 fn zoom_control(zoom: Zoom, kit: &Kit, chrome: &ChromeColors) -> El {

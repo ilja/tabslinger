@@ -10,6 +10,7 @@ mod command_tests;
 mod commands;
 mod course;
 mod key_sheet;
+mod logo;
 mod menu_bar;
 mod playability;
 mod popup;
