@@ -61,7 +61,10 @@ impl Beat {
     /// string beside the notes, or beside another way of the picking hand to start the beat.
     pub fn raked_strings(&self) -> Vec<u8> {
         let marks = &self.marks;
-        let other = marks.strum.is_some() || marks.rasgueado.is_some() || !marks.grace.is_empty();
+        let other = marks.strum.is_some()
+            || marks.rasgueado.is_some()
+            || marks.pick_stroke.is_some()
+            || !marks.grace.is_empty();
         let Some(rake) = marks.rake.filter(|_| !other) else {
             return Vec::new();
         };

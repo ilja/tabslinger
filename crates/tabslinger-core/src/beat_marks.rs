@@ -153,6 +153,14 @@ impl BeatMarks {
         self.octave = self.octave.or(over.octave);
     }
 
+    /// The pick stroke that counts: none beside a rasgueado or the opposite strum, which a
+    /// file can hold and which say themselves how the pick goes.
+    pub fn played_pick_stroke(&self) -> Option<Strum> {
+        let pick = self.pick_stroke?;
+        let against = self.strum.is_some_and(|strum| strum != pick);
+        (!against && self.rasgueado.is_none()).then_some(pick)
+    }
+
     /// What a beat keeps when it becomes a rest: the score marks, as a rest plays nothing.
     pub(crate) fn without_playing(self) -> Self {
         Self {

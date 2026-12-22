@@ -1,4 +1,6 @@
-use crate::{Beat, BeatContent, BeatMarks, Duration, Fret, Note, Rake, RakeStrings, Strum};
+use crate::{
+    Beat, BeatContent, BeatMarks, Duration, Fret, Note, Rake, RakeStrings, Rasgueado, Strum,
+};
 
 fn beat(strings: &[u8], direction: Strum, count: u8) -> Beat {
     let mut notes = strings
@@ -51,6 +53,25 @@ fn a_strum_or_grace_beside_the_rake_keeps_it_silent() {
     let mut strummed = beat(&[2], Strum::Down, 3);
     strummed.marks.strum = Some(Strum::Down);
     assert!(strummed.raked_strings().is_empty());
+    let mut stroked = beat(&[2], Strum::Down, 3);
+    stroked.marks.pick_stroke = Some(Strum::Down);
+    assert!(stroked.raked_strings().is_empty());
+}
+
+#[test]
+fn a_pick_stroke_counts_only_where_nothing_else_says_how_the_pick_goes() {
+    let mut marks = BeatMarks {
+        pick_stroke: Some(Strum::Up),
+        ..BeatMarks::default()
+    };
+    assert_eq!(marks.played_pick_stroke(), Some(Strum::Up));
+    marks.strum = Some(Strum::Up);
+    assert_eq!(marks.played_pick_stroke(), Some(Strum::Up));
+    marks.strum = Some(Strum::Down);
+    assert_eq!(marks.played_pick_stroke(), None);
+    marks.strum = None;
+    marks.rasgueado = Some(Rasgueado::Ii);
+    assert_eq!(marks.played_pick_stroke(), None);
 }
 
 #[test]

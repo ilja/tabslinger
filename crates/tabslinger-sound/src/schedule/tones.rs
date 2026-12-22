@@ -113,7 +113,7 @@ impl Player<'_> {
         let strike = &self.voices[voice][index];
         let string = usize::from(note.string - 1);
         let at = stroke.start + delay;
-        let pick = match strike.marks.pick_stroke {
+        let pick = match strike.marks.played_pick_stroke() {
             Some(Strum::Up) if place.first => UP_STROKE_SCALE,
             _ => 1.0,
         };

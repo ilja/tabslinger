@@ -279,7 +279,7 @@ fn pick_strokes(system: &System<'_>) -> Vec<Mark> {
         .all
         .iter()
         .filter_map(|beat| {
-            let direction = beat.data.marks.pick_stroke?;
+            let direction = beat.data.marks.played_pick_stroke()?;
             if seen
                 .iter()
                 .any(|&(x, other)| other == direction && (x - beat.x).abs() < 1e-9)

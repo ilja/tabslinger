@@ -30,3 +30,13 @@ fn an_up_stroke_is_a_little_softer_and_no_later() {
         assert!((0.85..1.0).contains(&share), "{share}");
     }
 }
+
+#[test]
+fn an_up_stroke_beside_a_down_strum_changes_nothing() {
+    let strummed = || {
+        marked(beat(4, &[(1, 0), (3, 1), (6, 3)]), |marks| {
+            marks.strum = Some(Strum::Down);
+        })
+    };
+    assert_eq!(hits(stroked(strummed(), Strum::Up)), hits(strummed()));
+}
