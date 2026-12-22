@@ -1,0 +1,119 @@
+/// The calls that wait for the window, from when they come in until their caller has a reply. Pure:
+/// it is given the time, and `AgentHost.Desk` does the waiting.
+namespace mcp
+
+/// How long a call waits for the window.
+const APP_REPLY_TIMEOUT: std.time.Duration = std.time.seconds(25)
+/// How long an export_audio call waits for its file before it answers that it goes on. With the
+/// wait for the app it stays under what the bridge waits.
+const EXPORT_WAIT: std.time.Duration = std.time.seconds(20)
+
+/// A call for the window to run and to answer by its number.
+pub struct AgentCall { number: u64, request: Request }
+
+enum CallStage {
+    Waiting(Request)
+    /// The window has it.
+    Running { exports: bool }
+    /// It is answered, but the file it wrote is not finished.
+    Exporting(Response)
+    Done(Response)
+}
+
+struct QueuedCall {
+    number: u64
+    /// When its caller stops waiting.
+    until: u64
+    stage: CallStage
+}
+
+/// In the order they came in. A caller takes its call off with the reply.
+struct CallQueue { calls: Vec<QueuedCall> = [], next: u64 = 0 }
+
+/// What a caller is to do.
+enum CallWait { Reply(Response), Until(u64) }
+
+fn CallQueue.add(mut q: CallQueue, request: Request, now: u64) -> u64 {
+    let number = q.next
+    q.next += 1
+    q.calls.push(QueuedCall { number, until: now + APP_REPLY_TIMEOUT.ns.to_u64(), stage: .Waiting(request.clone()) })
+    number
+}
+
+/// The oldest call that waits. One whose caller has given up is not run any more.
+fn CallQueue.take(mut q: CallQueue, now: u64) -> Option<AgentCall> {
+    for call in mut q.calls {
+        let request = if call.stage is .Waiting(request) && now < call.until { request.clone() } else { continue }
+        call.stage = .Running { exports: request.tool == "export_audio" }
+        return .Some(AgentCall { number: call.number, request })
+    }
+    .None
+}
+
+/// The window has run call `number`. True when its caller can go on; false when it waits for a
+/// file, or has gone.
+fn CallQueue.answer(mut q: CallQueue, number: u64, response: Response, now: u64) -> bool {
+    for call in mut q.calls {
+        if call.number != number { continue }
+        let waits = !response.is_error && call.stage is .Running { exports: true }
+        if waits {
+            call.stage = .Exporting(response.clone())
+            call.until = now + EXPORT_WAIT.ns.to_u64()
+        } else { call.stage = .Done(response.clone()) }
+        return !waits
+    }
+    false
+}
+
+/// The export has ended. Returns the calls that waited for it: the app runs one at a time.
+fn CallQueue.end_export(mut q: CallQueue, end: ExportEnd) -> Vec<u64> {
+    let answered: Vec<u64> = []
+    for call in mut q.calls {
+        let reply = if call.stage is .Exporting(response) { exported(response, end) } else { continue }
+        call.stage = .Done(move reply)
+        answered.push(call.number)
+    }
+    answered
+}
+
+/// The reply of call `number`, which is then off the queue, or how long to wait for it.
+fn CallQueue.poll(mut q: CallQueue, number: u64, now: u64) -> CallWait {
+    let at = q.calls.find_index({ call => call.number == number }) ?? return .Reply(CallError.Timeout.reply())
+    if now < q.calls[at].until && !(q.calls[at].stage is .Done(_)) { return .Until(q.calls[at].until) }
+    let QueuedCall { stage, .. } = q.calls.remove(at) catch { NotFound => return .Reply(CallError.Timeout.reply()) }
+    .Reply(match stage {
+        .Done(response) => response
+        .Exporting(response) => response
+        .Waiting(_) | .Running { .. } => CallError.Timeout.reply()
+    })
+}
+
+/// How an export came out.
+@derive(Eq)
+pub enum ExportEnd {
+    /// The length of the file in seconds.
+    Done(f64)
+    Failed(str)
+    Cancelled
+}
+
+/// The reply of export_audio, `reply` when it began, now that its file has come out as `end`.
+fn exported(reply: Response, end: ExportEnd) -> Response {
+    match end {
+        .Failed(reason) => Response.failure("export_failed", reason)
+        .Cancelled => Response.failure("export_cancelled", "The user cancelled the export.")
+        .Done(seconds) => {
+            let value = parse_value(reply.result) catch { std.json.Bad { .. } => return reply.clone() }
+            let .Some(about) = value.get_view("export") else { return reply.clone() }
+            let export_fields = ReplyFields {}
+            export_fields.extend(value_text(about))
+            export_fields.text("state", "done")
+            export_fields.put("progress", 1.0f64)
+            export_fields.put("seconds", (seconds * 10.0).round() / 10.0)
+            let fields = ReplyFields {}
+            fields.extend(reply.result)
+            fields.set("export", export_fields.finish())
+            Response { is_error: false, result: fields.finish() }
+        }
+    }
+}

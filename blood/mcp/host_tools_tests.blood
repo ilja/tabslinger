@@ -2,11 +2,11 @@
 namespace mcp
 
 test "play asks the app for bars inside the song" {
-    let doc = sample_document()
-    let reply = reads(mut doc, "play", r#"{"from_bar":2,"to_bar":3,"loop":true,"speed":50}"#)
+    let open = sample_document()
+    let reply = reads(mut open, "play", r#"{"from_bar":2,"to_bar":3,"loop":true,"speed":50}"#)
     assert reply.effect == .Host(.Play { bars: HostBars { from: 1, to: .Some(2) }, looping: .Some(true), speed: .Some(50) })
     for wrong in [r#"{"from_bar":0}"#, r#"{"from_bar":9}"#, r#"{"from_bar":3,"to_bar":2}"#, r#"{"to_bar":0}"#, r#"{"speed":24}"#, r#"{"speed":201}"#] {
-        let refused = reads(mut doc, "play", wrong)
+        let refused = reads(mut open, "play", wrong)
         assert member(refused, "code") == "\"invalid_arguments\"" && refused.effect == .None
     }
 }
@@ -14,7 +14,7 @@ test "play asks the app for bars inside the song" {
 fn wav_start() -> Vec<u8> { std.bytes.of_str("RIFF\0\0\0\0WAVE") }
 
 test "export follows the file rules of save_as" {
-    let doc = sample_document()
+    let open = sample_document()
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/music")?
         std.sys.Fs.write("/music/notes.wav", std.bytes.of_str("hello"))?
@@ -24,10 +24,10 @@ test "export follows the file rules of save_as" {
             ("/music/notes.wav", ",\"overwrite\":true", "not_a_wav"), ("/music/song.wav", ",\"tracks\":[2]", "invalid_arguments")
             ("/music/song.wav", ",\"tracks\":[]", "invalid_arguments"), ("/music/old.wav", "", "file_exists")
         ] {
-            let refused = call_on(mut doc, true, "export_audio", "{\"document\":\"d1\",\"expected_revision\":0,\"path\":\"${path}\"${more}}")
+            let refused = call_tool(mut open, true, "export_audio", "{\"document\":\"d1\",\"expected_revision\":0,\"path\":\"${path}\"${more}}")
             assert member(refused, "code") == "\"${code}\""
         }
-        let reply = call_on(mut doc, true, "export_audio", r#"{"document":"d1","expected_revision":0,"path":"/music/old.wav","overwrite":true,"tracks":[1,1]}"#)
+        let reply = call_tool(mut open, true, "export_audio", r#"{"document":"d1","expected_revision":0,"path":"/music/old.wav","overwrite":true,"tracks":[1,1]}"#)
         assert reply.effect == .Host(.Export { path: "/music/old.wav", tracks: .Some([0]), bars: HostBars { from: 0, to: .None } })
     }
 }

@@ -51,6 +51,47 @@ test "a real server answers, is private and removes its file" {
     }
 }
 
+/// Answers calls with the real tools, as a window does, until `closed` is set.
+fn run_live_window(closed: std.sync.Atomic<bool>) needs { AgentDesk, std.sys.Fs, std.tasks.Tasks } {
+    let open = sample_document()
+    while !closed.load(.Acquire) {
+        while AgentDesk.next_call() is .Some(call) {
+            let reply = call_tool(mut open, true, call.request.tool, call.request.arguments)
+            AgentDesk.answer(call.number, reply.response())
+        }
+        if (try std.tasks.sleep(std.time.millis(1))) is .Err(_) {}
+    }
+}
+
+layer LiveApp = { std.sys.Host, std.os.Libc, Permissions, Link.Live, std.tasks.PoolTasks, AppWindow.Count, AgentHost.Desk }
+
+test "a window behind a real socket answers with the real tools" {
+    provide { LiveApp } {
+        let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?
+        defer temp.close()?
+        let server = SocketServer.open(std.path.join(temp.path(), "app/mcp.sock"))?
+        let closed = std.sync.Atomic.new<bool>(false)
+        let write = r#"{"document":"d1","expected_revision":0,"bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":3}]}"#
+        let save = "{\"document\":\"d1\",\"expected_revision\":1,\"path\":\"${temp.path()}/a.tabslinger\"}"
+        let (written, saved) = scope {
+            let listener = server.listener()
+            let serving = fork { listener.run() }
+            let window = fork { run_live_window(closed) }
+            let written = try call(server.path(), Request { tool: "write_beat", arguments: write }, WAIT)
+            let saved = try call(server.path(), Request { tool: "save_as", arguments: save }, WAIT)
+            closed.store(true, .Release)
+            std.tasks.Task.join_ok(move window)
+            std.tasks.scope_token().cancel()
+            std.tasks.Task.join_ok(move serving)
+            (written, saved)
+        }
+        server.close()
+        assert if written is .Ok(reply) { !reply.is_error && reply.result.contains("\"revision\":1") } else { false }
+        assert if saved is .Ok(reply) { !reply.is_error } else { false }
+        assert core.decode_song(read_document("${temp.path()}/a.tabslinger")?)? != core.sample_song()
+    }
+}
+
 test "a stale socket file is replaced, another file is not" {
     provide { Live } {
         let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?

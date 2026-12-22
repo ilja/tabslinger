@@ -1,0 +1,183 @@
+/// The technique, mark, tuplet and time tools, one family at a time.
+namespace mcp
+
+/// The sample with every mark taken off.
+fn plain_document() -> core.OpenDocument {
+    let song = core.sample_song()
+    for bar in mut song.tracks[0].bars {
+        for voice in mut bar.voices {
+            for beat in mut voice.beats {
+                beat.marks = core.BeatMarks {}
+                for note in mut beat.notes { note.marks = core.NoteMarks {} }
+            }
+        }
+    }
+    core.OpenDocument.new(move song)
+}
+
+const PLAIN_LAST_BAR: str = "pos 0 length 1 notes 3:9 4:9 5:7"
+
+test "tuplet and time tools reshape a bar" {
+    let open = plain_document()
+    let _ = edits(mut open, "make_tuplet", r#""bar":1,"pos":"0","to_pos":"1/4","tuplet":"3:2""#)
+    assert bar_lines(mut open, 1)[0] == "pos 0 length 1/8 tuplet 3:2 notes 5:9"
+    let _ = edits(mut open, "remove_tuplet", r#""bar":1,"pos":"1/12""#)
+    assert bar_lines(mut open, 1)[1] == "pos 1/8 length 1/8 notes 4:7"
+
+    let inserted = edits(mut open, "insert_time", r#""bar":2,"pos":"1/2","length":"1/8""#)
+    assert member(inserted, "replaced").contains(r#""pos":"3/4""#)
+    assert bar_lines(mut open, 2)[1] == "pos 1/2 length 1/8 rest"
+    let _ = edits(mut open, "delete_time", r#""bar":2,"pos":"1/2","length":"1/8""#)
+    assert bar_lines(mut open, 2)[1] == "pos 1/2 length 1/8 notes 3:7"
+
+    let nested = edits(mut open, "write_beat", r#""bar":8,"pos":"0","length":"1/8","tuplet":"3:2/5:4","notes":[]"#)
+    assert member(nested, "changed") == "true"
+    assert bar_lines(mut open, 8)[0] == "pos 0 length 1/8 tuplet 3:2/5:4 rest"
+    assert refused_code(mut open, "remove_tuplet", r#""bar":1,"pos":"0""#) == "no_tuplet"
+    assert refused_code(mut open, "write_beat", r#""bar":1,"pos":"0","length":"1/8","tuplet":"40:2""#) == "invalid_arguments"
+}
+
+test "note technique tools mark notes, and validate finds lost targets" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_technique", r#""bar":1,"pos":"1/8","string":4,"technique":{"type":"legato"}"#)
+    let _ = edits(mut open, "set_technique", r#""bar":2,"pos":"3/4","string":2,"technique":{"type":"harmonic","kind":"artificial"}"#)
+    let _ = edits(mut open, "set_technique", r#""bar":5,"pos":"0","to":{"bar":5,"pos":"7/8"},"technique":{"type":"palm_mute"}"#)
+    assert bar_lines(mut open, 1)[1] == "pos 1/8 length 1/8 notes 4:7{legato}"
+    assert bar_lines(mut open, 2)[3] == "pos 3/4 length 1/4 notes 2:8{harm artificial 12}"
+    assert bar_lines(mut open, 5)[3] == "pos 3/8 length 1/8 notes 5:x{pm}"
+    let _ = edits(mut open, "set_note", r#""bar":5,"pos":"0","string":5,"fret":"x""#)
+    assert bar_lines(mut open, 5)[0] == "pos 0 length 1/8 notes 5:x{pm}"
+
+    let _ = edits(mut open, "delete_beat", r#""bar":1,"pos":"1/4""#)
+    let _ = edits(mut open, "clear_range", r#""first_bar":2,"last_bar":8"#)
+    let _ = edits(mut open, "delete_beat", r#""bar":1,"pos":"5/8""#)
+    let lost = member(reads(mut open, "validate", "{}"), "dangling_techniques")
+    assert lost.contains(r#""code":"dangling_technique""#) && lost.contains(r#""pos":"1/8""#)
+
+    let _ = edits(mut open, "clear_technique", r#""bar":1,"pos":"1/8","string":4,"type":"legato""#)
+    assert bar_lines(mut open, 1)[1] == "pos 1/8 length 1/8 notes 4:7"
+    assert refused_code(mut open, "set_technique", r#""bar":1,"pos":"0","technique":{"type":"ghost"}"#) == "string_required"
+    assert refused_code(mut open, "set_technique", r#""bar":1,"pos":"0","string":5,"technique":{"type":"trill","fret":40}"#) == "invalid_arguments"
+}
+
+test "curve tools bend a note and dive a beat" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_technique", r#""bar":6,"pos":"1/4","string":2,"technique":{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":4,"quarter_tones":4},{"time":8,"quarter_tones":4},{"time":12,"quarter_tones":0}]}"#)
+    let _ = edits(mut open, "set_technique", r#""bar":8,"pos":"0","technique":{"type":"whammy","points":[{"time":0,"quarter_tones":0},{"time":12,"quarter_tones":-8}]}"#)
+    assert bar_lines(mut open, 6)[1] == "pos 1/4 length 1/2 notes 2:10{bend 0@0 4@4 4@8 0@12}"
+    assert bar_lines(mut open, 8)[0] == "${PLAIN_LAST_BAR} beat{whammy 0@0 -8@12}"
+    assert refused_code(mut open, "set_technique", r#""bar":6,"pos":"1/4","string":2,"technique":{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":6,"quarter_tones":4}]}"#) == "invalid_arguments"
+    let _ = edits(mut open, "clear_technique", r#""bar":8,"pos":"0","type":"whammy""#)
+    assert bar_lines(mut open, 8)[0] == PLAIN_LAST_BAR
+}
+
+test "beat technique tools add grace notes and strums" {
+    let open = plain_document()
+    for technique in [
+        r#"{"type":"grace","notes":[{"string":5,"fret":5,"transition":"slide"}]}"#, r#"{"type":"strum","direction":"down"}"#
+        r#"{"type":"rasgueado","pattern":"mi"}"#
+    ] { let _ = edits(mut open, "set_technique", "\"bar\":8,\"pos\":\"0\",\"technique\":${technique}") }
+    assert bar_lines(mut open, 8)[0] == "${PLAIN_LAST_BAR} beat{grace 5:5 1/32 slide; strum down; rasg mi}"
+    assert refused_code(mut open, "set_technique", r#""bar":8,"pos":"0","string":5,"technique":{"type":"tremolo_picking"}"#) == "string_not_allowed"
+}
+
+test "a rake is set, printed, refused and cleared" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_technique", r#""bar":8,"pos":"0","technique":{"type":"rake","direction":"up"}"#)
+    assert bar_lines(mut open, 8)[0] == "${PLAIN_LAST_BAR} beat{rake up 3}"
+    assert refused_code(mut open, "set_technique", r#""bar":8,"pos":"0","technique":{"type":"rake","direction":"up","strings":6}"#) == "invalid_arguments"
+    let _ = edits(mut open, "clear_technique", r#""bar":8,"pos":"0","type":"rake""#)
+    assert bar_lines(mut open, 8)[0] == PLAIN_LAST_BAR
+}
+
+test "mark, repeat and ending tools print on beats and bars" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_mark", r#""bar":8,"pos":"0","mark":{"type":"fermata"}"#)
+    let _ = edits(mut open, "set_mark", r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"mark":{"type":"hairpin","direction":"crescendo"}"#)
+    let _ = edits(mut open, "batch", r#""steps":[{"tool":"set_mark","bar":1,"pos":"0","mark":{"type":"dynamic","level":"p"}},{"tool":"set_mark","bar":1,"pos":"0","mark":{"type":"chord_name","name":"Em"}},{"tool":"set_repeat","bar":1,"start":true},{"tool":"set_repeat","bar":4,"count":3},{"tool":"set_ending","bar":4,"numbers":[1]}]"#)
+    assert bar_lines(mut open, 1)[0] == "pos 0 length 1/8 notes 5:9 beat{p; cresc; chord \"Em\"}"
+    assert bar_lines(mut open, 1)[1] == "pos 1/8 length 1/8 notes 4:7 beat{cresc}"
+    assert bar_lines(mut open, 8)[0] == "${PLAIN_LAST_BAR} beat{fermata}"
+    let bars = word(reads(mut open, "get_bars", r#"{"first_bar":1,"last_bar":4}"#), "text").lines()
+    assert bars[1].contains("repeat-start") && bars.contains("bar 4 repeat-end x3 ending 1")
+    let _ = edits(mut open, "clear_mark", r#""bar":8,"pos":"0","type":"fermata""#)
+    assert bar_lines(mut open, 8)[0] == PLAIN_LAST_BAR
+}
+
+test "a sound mark is set, read as text and JSON, and cleared" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_mark", r#""bar":8,"pos":"0","mark":{"type":"sound","sound":"distorted"}"#)
+    assert bar_lines(mut open, 8)[0] == "${PLAIN_LAST_BAR} beat{sound distorted}"
+    assert reads(mut open, "get_bars", r#"{"first_bar":8,"last_bar":8,"format":"json"}"#).result.contains(r#""sound":"distorted""#)
+    let _ = edits(mut open, "set_mark", r#""bar":7,"pos":"0","to":{"bar":7,"pos":"0"},"mark":{"type":"sound","sound":"distorted"}"#)
+    let lines = bar_lines(mut open, 7)
+    assert lines[0].ends_with("beat{sound distorted}") && lines[1].ends_with("beat{sound clean}")
+    let _ = edits(mut open, "clear_mark", r#""bar":8,"pos":"0","type":"sound""#)
+    assert bar_lines(mut open, 8)[0] == PLAIN_LAST_BAR
+}
+
+test "swing and sign tools show in bars, outline and validate" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_swing", r#""bar":2,"swing":"eighths""#)
+    let _ = edits(mut open, "set_sign", r#""bar":2,"sign":"segno""#)
+    let _ = edits(mut open, "set_sign", r#""bar":2,"sign":"ds_al_coda""#)
+    assert refused_code(mut open, "set_sign", r#""bar":2,"sign":"fine""#) == "sign_taken"
+
+    let text = word(reads(mut open, "get_bars", r#"{"first_bar":2,"last_bar":2}"#), "text")
+    assert text.contains("swing eighths") && text.contains("sign segno sign ds_al_coda")
+    let bars = member(reads(mut open, "get_bars", r#"{"first_bar":2,"last_bar":2,"format":"json"}"#), "bars")
+    assert bars.contains(r#""swing":"eighths""#) && bars.contains(r#""end_sign":"ds_al_coda""#)
+    let outline = reads(mut open, "get_outline", "{}")
+    assert member(outline, "swing_changes").starts_with(r#"[{"bar":2,"swing":"eighths"}"#)
+    assert member(outline, "signs") == r#"[{"bar":2,"sign":"segno"},{"bar":2,"sign":"ds_al_coda"}]"#
+    assert member(reads(mut open, "validate", "{}"), "signs").contains(r#""code":"no_target""#)
+
+    let _ = edits(mut open, "clear_sign", r#""bar":2,"at":"end""#)
+    let _ = edits(mut open, "set_swing", r#""bar":2,"swing":"straight""#)
+    let cleared = reads(mut open, "get_outline", "{}")
+    assert member(cleared, "signs") == r#"[{"bar":2,"sign":"segno"}]"# && member(cleared, "swing_changes") == ""
+}
+
+test "pick strokes, barres and octave signs are set, read and cleared" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_technique", r#""bar":1,"pos":"0","technique":{"type":"pick_stroke","direction":"up"}"#)
+    let range = r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"}"#
+    for mark in [r#"{"type":"barre","fret":7,"half":true}"#, r#"{"type":"octave","shift":"15mb"}"#] {
+        let _ = edits(mut open, "set_mark", "${range},\"mark\":${mark}")
+    }
+    let line = bar_lines(mut open, 1)[0]
+    assert line.contains("pick up") && line.contains("half barre 7; 15mb")
+    let bars = member(reads(mut open, "get_bars", r#"{"first_bar":1,"last_bar":1,"format":"json"}"#), "bars")
+    assert bars.contains(r#""pick_stroke":"up""#) && bars.contains(r#""barre":{"fret":7,"half":true}"#) && bars.contains(r#""octave":"15mb""#)
+
+    let _ = edits(mut open, "clear_technique", r#""bar":1,"pos":"0","type":"pick_stroke""#)
+    for kind in ["barre", "octave"] { let _ = edits(mut open, "clear_mark", "${range},\"type\":\"${kind}\"") }
+    let text = std.text.join(bar_lines(mut open, 1), "\n")
+    assert !text.contains("pick") && !text.contains("barre") && !text.contains("15mb")
+}
+
+test "arpeggio, scrape, swell and wah are set, read and cleared" {
+    let open = plain_document()
+    let _ = edits(mut open, "clear_range", r#""first_bar":1,"last_bar":1"#)
+    let _ = edits(mut open, "write_beat", r#""bar":1,"pos":"0","length":"1/4","notes":[{"string":6,"fret":"x"},{"string":3,"fret":2}]"#)
+    let _ = edits(mut open, "set_technique", r#""bar":1,"pos":"0","technique":{"type":"arpeggio","direction":"up","speed":"1/64"}"#)
+    for mark in [r#"{"type":"swell","shape":"out"}"#, r#"{"type":"wah","pedal":"closed"}"#] {
+        let _ = edits(mut open, "set_mark", "\"bar\":1,\"pos\":\"0\",\"mark\":${mark}")
+    }
+    let line = bar_lines(mut open, 1)[0]
+    for part in ["arpeggio up 1/64", "swell out", "wah closed"] { assert line.contains(part) }
+    let bars = member(reads(mut open, "get_bars", r#"{"first_bar":1,"last_bar":1,"format":"json"}"#), "bars")
+    for part in [r#""arpeggio":{"direction":"up","speed":"1/64"}"#, r#""swell":"out""#, r#""wah":"closed""#] { assert bars.contains(part) }
+
+    let scrape = r#""technique":{"type":"pick_scrape","direction":"down"}"#
+    assert refused_code(mut open, "set_technique", "\"bar\":1,\"pos\":\"0\",\"string\":3,${scrape}") == "scrape_string"
+    let _ = edits(mut open, "set_technique", "\"bar\":1,\"pos\":\"0\",\"string\":6,${scrape}")
+    let scraped = bar_lines(mut open, 1)[0]
+    assert scraped.contains("6:x{scrape down}") && !scraped.contains("arpeggio")
+    assert member(reads(mut open, "validate", "{}"), "errors") == "[]"
+
+    let _ = edits(mut open, "clear_technique", r#""bar":1,"pos":"0","string":6,"type":"pick_scrape""#)
+    for kind in ["swell", "wah"] { let _ = edits(mut open, "clear_mark", "\"bar\":1,\"pos\":\"0\",\"type\":\"${kind}\"") }
+    let cleared = bar_lines(mut open, 1)[0]
+    for part in ["scrape", "swell", "wah"] { assert !cleared.contains(part) }
+}

@@ -1,4 +1,5 @@
-"""Feeds the same lines to the Rust bridge and to the Blood one and compares what they answer.
+"""Feeds the same lines to the Rust bridge and to the Blood one and compares what they answer, before
+a scripted app and before the real tools of Rust and of Blood.
 
     cargo build -p tabslinger                                 # in the repository
     cargo build --release                                     # in blood/oracle
@@ -10,6 +11,7 @@ Every socket is in a new private directory; the one of the user's app is never t
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -19,7 +21,7 @@ import time
 
 RUST, BLOOD, ORACLE = (os.path.abspath(path) for path in sys.argv[1:4])
 WORK = tempfile.mkdtemp(prefix="tsm-", dir="/tmp")
-TOOLS = os.path.join(WORK, "tools.json")
+SONGS = os.path.join(WORK, "songs")
 PAUSE = 0.02
 
 INITIALIZE = '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","title":"T","version":"1"}}}'
@@ -85,7 +87,7 @@ class App:
 
 
 class Program:
-    """The socket server of Rust, with the real tools, or that of Blood, which echoes."""
+    """An app without a window, with the real tools, of Rust or of Blood."""
 
     heard, clients = [], []
 
@@ -123,7 +125,7 @@ def run(command, lines, path, pause=PAUSE):
 
 def both(name, lines, with_app=False, pause=PAUSE, any_order=False):
     found = []
-    for kind, command in (("rust", [RUST, "mcp"]), ("blood", [BLOOD, "bridge", TOOLS])):
+    for kind, command in (("rust", [RUST, "mcp"]), ("blood", [BLOOD, "bridge"])):
         directory = tempfile.mkdtemp(dir=WORK)
         path = os.path.join(directory, "app", "mcp.sock")
         app = with_app(path) if with_app else None
@@ -146,12 +148,106 @@ def both(name, lines, with_app=False, pause=PAUSE, any_order=False):
     return same
 
 
-def main():
-    # The tools come from Rust until they are ported.
-    listing, _ = run([RUST, "mcp"], [INITIALIZE, INITIALIZED, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'], os.path.join(WORK, "none"))
-    with open(TOOLS, "wb") as file:
-        file.write(listing[1])
+def edit(number, tool, revision, more="", document="d1"):
+    return call(number, tool, '{"document":"%s","expected_revision":%d%s}' % (document, revision, "," + more if more else ""))
 
+
+def song_calls():
+    """An agent reads, edits, plays and saves; some of its calls are wrong."""
+    solo, other = os.path.join(SONGS, "solo.tabslinger"), os.path.join(SONGS, "notes.tabslinger")
+    beat = '"bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":3}]'
+    steps = '"steps":[{"tool":"set_tempo","bpm":90},{"tool":"write_beat",%s},{"tool":"get_bars","last_bar":1}]' % beat
+    return [
+        call(1, "get_outline"),
+        edit(2, "write_beat", 0, beat),
+        call(3, "get_bars", '{"first_bar":1,"last_bar":2}'),
+        call(4, "get_bars", '{"format":"json"}'),
+        call(5, "set_tempo", '{"bpm":90}'),
+        edit(6, "set_tempo", 0, '"bpm":90'),
+        edit(7, "set_tempo", 1, '"bpm":90', "d5"),
+        edit(8, "set_tempo", 1, '"bpm":90,"beats":4'),
+        edit(9, "undo", 1),
+        edit(10, "redo", 2, '"revision":1'),
+        edit(11, "batch", 3, steps + ',"dry_run":true'),
+        edit(12, "batch", 3, steps),
+        edit(13, "batch", 4, '"steps":[{"tool":"set_tempo","bpm":70},{"tool":"delete_beat","bar":99,"pos":"0"}]'),
+        edit(14, "set_note", 4, '"bar":2,"pos":"3/8","string":1,"fret":5'),
+        call(15, "validate"),
+        call(16, "get_history"),
+        call(17, "get_cursor"),
+        call(18, "play", '{"from_bar":2}'),
+        call(19, "play", '{"from_bar":99}'),
+        call(20, "get_playback"),
+        call(21, "stop_playback"),
+        edit(22, "export_audio", 4, '"path":"%s/a.wav"' % SONGS),
+        edit(23, "save", 4),
+        edit(24, "new_document", 4),
+        edit(25, "save_as", 4, '"path":"%s","overwrite":true' % other),
+        edit(26, "save_as", 4, '"path":"%s"' % solo),
+        edit(27, "save_as", 4, '"path":"%s"' % solo),
+        edit(28, "save", 4),
+        edit(29, "new_document", 4),
+        edit(30, "add_track", 0, '"name":"Bass"', "d2"),
+        edit(31, "open", 1, '"path":"%s"' % solo, "d2"),
+        edit(32, "undo", 1, "", "d2"),
+        edit(33, "save_as", 2, '"path":"%s/none/a.tabslinger"' % SONGS, "d2"),
+        edit(34, "save_as", 2, '"path":"%s/b.tabslinger"' % SONGS, "d2"),
+        edit(35, "open", 2, '"path":"%s"' % solo, "d2"),
+        call(36, "get_outline"),
+        edit(37, "open", 0, '"path":"%s"' % other, "d3"),
+        call(38, "nothing"),
+    ]
+
+
+def with_real_tools(lines):
+    """Both bridges before both apps: four times the same replies, and the same files."""
+    found = {}
+    for app in (ORACLE, BLOOD):
+        for command in ([RUST, "mcp"], [BLOOD, "bridge"]):
+            subprocess.run(["rm", "-rf", SONGS], check=True)
+            os.makedirs(SONGS)
+            with open(os.path.join(SONGS, "notes.tabslinger"), "w") as file:
+                file.write("hello")
+            path = os.path.join(tempfile.mkdtemp(dir=WORK), "app", "mcp.sock")
+            program = Program([app, "app"], path)
+            replies, code = run_in_turn(command, lines, path)
+            program.close()
+            files = {name: open(os.path.join(SONGS, name), "rb").read() for name in sorted(os.listdir(SONGS))}
+            pair = "%s bridge, %s app" % ("Blood" if command[0] == BLOOD else "Rust", "Blood" if app == BLOOD else "Rust")
+            # The port has words of its own for what is wrong with JSON.
+            replies = [re.sub(rb"(is not a TabSlinger document: ).*?( at line)", rb"\1~\2", line) for line in replies]
+            found[pair] = [*replies, code, files]
+    first = found["Rust bridge, Rust app"]
+    refused = sum(json.loads(line)["result"].get("isError", False) for line in first[1:-2] if "result" in json.loads(line))
+    print("       a session with the real tools: %d replies, %d of them refusals" % (len(first) - 2, refused))
+    same = len(first) - 2 == len(lines) - 1
+    for pair, replies in found.items():
+        alike = replies == first
+        same = same and alike
+        print("same   " if alike else "DIFFERS", pair)
+        for left, right in zip(first, replies):
+            if left != right:
+                print("  Rust       :", str(left)[:1500])
+                print("  this pair  :", str(right)[:1500])
+    return same
+
+
+def run_in_turn(command, lines, path):
+    """As `run`, but each request waits for the reply to the one before: they are about revisions."""
+    environment = {"HOME": WORK, "TABSLINGER_MCP_SOCKET": path, "PATH": "/usr/bin:/bin"}
+    bridge = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment)
+    replies = []
+    for line in lines:
+        bridge.stdin.write(line.encode() + b"\n")
+        bridge.stdin.flush()
+        if '"id"' in line:
+            replies.append(bridge.stdout.readline())
+    bridge.stdin.close()
+    replies += bridge.stdout
+    return replies, bridge.wait(timeout=40)
+
+
+def main():
     start = [INITIALIZE, INITIALIZED]
     inline = [call(1, "get_bars", more="," + META), call(2, "get_cursor", more="," + META), '{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{%s}}' % META]
     letters = "x" * (1 << 20)
@@ -199,15 +295,7 @@ def main():
         ),
         both("bytes that are no text", start + [b'{"jsonrpc":"2.0","id":1,"method":"\xff"}', b"\xff\xfe", '{"jsonrpc":"2.0","id":2,"method":"ping"}']),
     ]
-    edits = start + [
-        call(1, "get_outline"),
-        call(2, "write_beat", '{"document":"d1","expected_revision":0,"bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":3}]}'),
-        call(3, "get_bars", '{"first_bar":1,"last_bar":2}'),
-        call(4, "set_tempo", '{"bpm":90}'),
-        call(5, "undo", '{"document":"d1","expected_revision":1}'),
-    ]
-    results.append(both("the app of Rust", edits, lambda path: Program([ORACLE, "app"], path)))
-    results.append(both("the app of Blood", edits, lambda path: Program([BLOOD, "app"], path)))
+    results.append(with_real_tools(start + song_calls()))
     subprocess.run(["rm", "-r", WORK], check=True)
     return 0 if all(results) else 1
 

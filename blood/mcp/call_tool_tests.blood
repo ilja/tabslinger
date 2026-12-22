@@ -1,0 +1,157 @@
+/// The replies to calls, and what they do to the document. `call_golden_run_tests.blood` has the
+/// long run against Rust.
+namespace mcp
+
+test "a batch of settings answers with the notes that no longer fit" {
+    let open = core.OpenDocument.new(core.new_document_song())
+    let reply = guarded(mut open, "batch", r#""steps":[{"tool":"set_song_info","title":"Song","artist":"Me"},{"tool":"set_tempo","bpm":90},{"tool":"set_key","bar":3,"key":"Bb major"},{"tool":"set_section","bar":1,"name":"Intro"},{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":5,"fret":0},{"string":6,"fret":0}]},{"tool":"set_track","tuning":"open_e","keep":"pitches"}]"#)
+    assert !reply.is_error && member(reply, "unfit") == r#"[{"bar":1,"pos":"0","string":5,"track":1,"voice":1}]"#
+    let outline = reads(mut open, "get_outline", "{}")
+    assert member(outline, "artist") == "\"Me\"" && member(outline, "tempo_changes") == r#"[{"bar":1,"bpm":90}]"#
+    assert member(outline, "key_changes") == r#"[{"bar":1,"key":"C major"},{"bar":3,"key":"B♭ major"}]"#
+    assert member(outline, "path") == "null" && member(outline, "dirty") == "true"
+}
+
+test "the checks come in order: the tool, the switch, the arguments, the document, the revision" {
+    let open = sample_document()
+    assert member(reads(mut open, "nope", "{}"), "message") == "\"There is no tool nope.\""
+    provide { std.sys.Fs.Empty } {
+        assert member(call_tool(mut open, false, "write_beat", r#"{"x":1}"#), "code") == "\"agent_edits_disabled\""
+        assert !call_tool(mut open, false, "get_outline", "{}").is_error
+    }
+    let missing = reads(mut open, "write_beat", r#"{"document":"d9","bar":1,"pos":"0","length":"1/4"}"#)
+    assert member(missing, "message") == "\"missing field `expected_revision`\"" && member(missing, "hint") == "\"Check the tool's input schema.\""
+    let other = reads(mut open, "get_outline", r#"{"document":"d9"}"#)
+    assert member(other, "message") == "\"Document d9 is not open; the open document is d1.\"" && member(other, "hint") == "\"Call get_outline.\""
+    let stale = reads(mut open, "set_tempo", r#"{"document":"d1","expected_revision":4,"bpm":90}"#)
+    assert member(stale, "code") == "\"stale_revision\"" && member(stale, "changed") == r#"[{"bars":[1,2,3,4,5,6,7,8],"track":1}]"#
+}
+
+test "set_note on a missing beat says where the beats are" {
+    let open = sample_document()
+    let reply = guarded(mut open, "set_note", r#""bar":2,"pos":"3/8","string":1,"fret":5"#)
+    assert reply == ToolReply {
+        is_error: true
+        result: r#"{"at":{"bar":2,"pos":"3/8","string":1,"track":1,"voice":1},"code":"no_beat_at","document":"d1","hint":"Use write_beat to create it.","message":"No beat at bar 2 pos 3/8 voice 1. Beats there: 0, 1/2, 5/8, 3/4.","ok":false,"revision":0}"#
+    }
+}
+
+const WRITE_THREE: str = r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":3}]}"#
+
+test "a refused step, a dry run and an incomplete bar leave the song as it was" {
+    let open = sample_document()
+    let failed = guarded(mut open, "batch", "\"steps\":[${WRITE_THREE},{\"tool\":\"delete_beat\",\"bar\":9,\"pos\":\"0\"}]")
+    assert member(failed, "rolled_back") == "true" && member(failed, "failed_step") == "2" && member(failed, "code") == "\"no_bar\""
+    let read_failed = guarded(mut open, "batch", "\"steps\":[${WRITE_THREE},{\"tool\":\"get_bars\",\"track\":9}]")
+    assert member(read_failed, "failed_step") == "2" && member(read_failed, "code") == "\"no_track\""
+    let dry = guarded(mut open, "batch", "\"dry_run\":true,\"steps\":[${WRITE_THREE}]")
+    assert !dry.is_error && dry.effect == .None && member(dry, "changed") == "true" && member(dry, "touched") == r#"[{"bars":[1],"track":1}]"#
+    let short = guarded(mut open, "batch", r#""require_complete":true,"steps":[{"tool":"delete_note","bar":4,"pos":"0","string":4}]"#)
+    assert member(short, "message") == "\"require_complete: 1 touched bars are short or long. Nothing was applied.\""
+    assert open.document().song() == core.sample_song() && open.document().revision() == 0 && !open.document().can_undo()
+}
+
+test "a batch reads what its steps wrote, and reads alone change nothing" {
+    let open = sample_document()
+    let only_reads = guarded(mut open, "batch", r#""steps":[{"tool":"get_bars","first_bar":1,"last_bar":1},{"tool":"validate"}]"#)
+    assert member(only_reads, "changed") == "false" && only_reads.effect == .None && open.document().revision() == 0
+    let reply = guarded(mut open, "batch", "\"steps\":[${WRITE_THREE},{\"tool\":\"get_bars\",\"first_bar\":1,\"last_bar\":1}]")
+    assert member(reply, "reads").contains("pos 0 length 1/4 notes 1:3") && member(reply, "reads").contains("\"step\":2")
+    assert reply.effect == .Edited(.Bars([core.BarRef { track: 0, bar: 0 }])) && open.document().revision() == 1
+}
+
+test "a batch has at most 500 steps, and only edits and two reads" {
+    let open = sample_document()
+    let steps: Vec<str> = [r#"{"tool":"validate"}"# for _ in 0..501]
+    assert member(guarded(mut open, "batch", "\"steps\":[${std.text.join(steps, ",")}]"), "message") == "\"A batch takes at most 500 steps; this one has 501.\""
+    for tool in ["undo", "batch"] {
+        assert member(guarded(mut open, "batch", "\"steps\":[{\"tool\":\"${tool}\"}]"), "message") == "\"${tool} cannot run inside a batch.\""
+    }
+}
+
+test "a batch warns about at most 20 places that are hard to play" {
+    let open = core.OpenDocument.new(core.new_document_song())
+    let steps: Vec<str> = [r#"{"tool":"insert_bars","bar":1,"count":25}"#]
+    for bar in 1..=25u64 { steps.push("{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"0\",\"length\":\"1\",\"notes\":[{\"string\":5,\"fret\":1},{\"string\":2,\"fret\":9}]}") }
+    for dry_run in [true, false] {
+        let reply = guarded(mut open, "batch", "\"require_complete\":true,\"dry_run\":${dry_run},\"steps\":[${std.text.join(steps, ",")}]")
+        assert member(reply, "warnings").split("\"code\":\"stretch\"").len() == 21
+    }
+    let some = reads(mut open, "validate", r#"{"first_bar":2,"last_bar":3}"#)
+    assert member(some, "playability").split("\"code\"").len() == 3 && member(some, "fill_warnings") == "[]"
+}
+
+test "an agent undoes and redoes its own edit, and not under a later one" {
+    let open = sample_document()
+    let _ = guarded(mut open, "delete_beat", r#""bar":1,"pos":"0""#)
+    assert member(guarded(mut open, "undo", ""), "undid") == "1" && open.document().song() == core.sample_song()
+    let redone = guarded(mut open, "redo", r#""revision":1"#)
+    assert member(redone, "redid") == "1" && member(redone, "label") == "\"Redo delete_beat\""
+    let delete = core.Command.DeleteBeat(core.DeleteBeat { at: core.BeatPosition { bar: 1, pos: core.Fraction.new(1, 8) } })
+    let _ = open.edit_session({ mut session => session.edit_document({ mut doc => doc.apply(.User, "edit", delete)? })? })?
+    let refused = guarded(mut open, "undo", "")
+    assert member(refused, "code") == "\"conflict\"" && member(refused, "later") == r#"{"author":"user","label":"edit","revision":4}"#
+    assert member(reads(mut open, "get_history", r#"{"limit":1}"#), "history") == r#"[{"applied":true,"author":"user","kind":"edit","label":"edit","revision":4,"touched":[{"bars":[1],"track":1}],"undone":false}]"#
+}
+
+test "a key that a step does not have rolls the batch back" {
+    let open = sample_document()
+    for (tool, bad) in [("set_tempo\",\"bpm\":90,\"beats", "set_tempo has no argument beats."), ("get_bars\",\"from", "get_bars has no argument from.")] {
+        let reply = guarded(mut open, "batch", "\"steps\":[{\"tool\":\"set_tempo\",\"bpm\":80},{\"tool\":\"${tool}\":1}]")
+        assert word(reply, "code") == "invalid_arguments" && member(reply, "failed_step") == "2" && word(reply, "message").starts_with(bad)
+    }
+    assert open.document().revision() == 0
+}
+
+test "a number goes on over what the agent only tried, and ends at what it did" {
+    let tempo = r#""steps":[{"tool":"set_tempo","bpm":80}]"#
+    for (tool, more, line) in [
+        ("batch", r#""steps":[{"tool":"set_tempo","bpm":80},{"tool":"delete_beat","bar":99,"pos":"0"}]"#, "1:12"), ("batch", "\"dry_run\":true,${tempo}", "1:12")
+        ("batch", r#""require_complete":true,"steps":[{"tool":"delete_time","bar":1,"pos":"0","length":"1/8"}]"#, "1:12"), ("batch", tempo, "1:2")
+        ("batch", r#""steps":[]"#, "1:2"), ("delete_beat", r#""bar":99,"pos":"0""#, "1:2"), ("redo", "", "1:2"), ("set_tempo", r#""bpm":5"#, "1:2"), ("set_tempo", r#""bpm":"5""#, "1:12")
+    ] {
+        let open = sample_document()
+        user_presses(mut open, 1, core.ZERO, 1, .Digit(1))?
+        let _ = guarded(mut open, tool, more)
+        let _ = open.edit_session({ mut session => session.press(.Digit(2))? })?
+        std.test.assert_eq("${tool} ${more}", bar_lines(mut open, 1)[0].contains("notes ${line} "), true)
+    }
+}
+
+test "a song is saved, not over another file, and opened again" {
+    let open = sample_document()
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/songs")?
+        std.sys.write_text("/songs/notes.tabslinger", "hello")?
+        std.sys.write_text("/songs/newer.tabslinger", "{\"format_version\":9}")?
+        let save = r#"{"document":"d1","expected_revision":0,"path":"/songs/solo.tabslinger"}"#
+        let saved = call_tool(mut open, true, "save_as", save)
+        assert !saved.is_error && saved.effect == .None && (open.path() ?? "") == "/songs/solo.tabslinger"
+        assert core.decode_song(std.sys.Fs.read_text("/songs/solo.tabslinger")?)? == core.sample_song()
+        let again = call_tool(mut open, true, "save_as", save)
+        assert word(again, "message") == "/songs/solo.tabslinger exists." && word(again, "hint") == "Pass overwrite true to replace it."
+        let over = call_tool(mut open, true, "save_as", r#"{"document":"d1","expected_revision":0,"overwrite":true,"path":"/songs/notes.tabslinger"}"#)
+        assert word(over, "message") == "/songs/notes.tabslinger is not a TabSlinger document; it was not replaced."
+        assert std.sys.Fs.read_text("/songs/notes.tabslinger")? == "hello"
+        let relative = call_tool(mut open, true, "save_as", r#"{"document":"d1","expected_revision":0,"path":"solo.tabslinger"}"#)
+        assert word(relative, "message") == "solo.tabslinger is not an absolute path ending in .tabslinger."
+
+        assert !call_tool(mut open, true, "new_document", r#"{"document":"d1","expected_revision":0}"#).is_error
+        let opened = call_tool(mut open, true, "open", r#"{"document":"d2","expected_revision":0,"path":"/songs/solo.tabslinger"}"#)
+        assert word(opened, "document") == "d3" && word(opened, "path") == "/songs/solo.tabslinger" && opened.effect == .Replaced
+        assert open.document().song() == core.sample_song()
+        let newer = call_tool(mut open, true, "open", r#"{"document":"d3","expected_revision":0,"path":"/songs/newer.tabslinger"}"#)
+        assert word(newer, "code") == "unsupported_format_version" && word(newer, "document") == "d3"
+        assert word(newer, "message") == "The file has format_version 9; this TabSlinger reads version 1."
+    }
+}
+
+test "arguments that Rust cannot read are a bad request" {
+    let open = sample_document()
+    for arguments in ["", "{\"a\":1e999}", "{\"a\":\"\\ud800\"}"] { assert word(reads(mut open, "get_outline", arguments), "code") == "bad_request" }
+}
+
+test "keys of a reply are in order at every depth" {
+    let text = r#"{"b":[{"d":1,"c":"\"}{"},2,[]],"a":{"z":{},"y":null},"aa":-1.5}"#
+    assert sorted_keys(text) == r#"{"a":{"y":null,"z":{}},"aa":-1.5,"b":[{"c":"\"}{","d":1},2,[]]}"#
+}

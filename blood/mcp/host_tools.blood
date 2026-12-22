@@ -75,17 +75,15 @@ pub fn host_error(head: ReplyHead, code: str, message: str) -> ToolReply {
 }
 
 /// Runs the tool `name`: its reply is for the app to replace with what came of the request.
-fn run_host(name: str, head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } {
-    let request = try {
-        match name {
-            "play" => read_play(head, doc.song(), arguments)?
-            "export_audio" => read_export(head, doc, arguments)?
-            _ => {
-                check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
-                if name == "stop_playback" { HostRequest.Stop } else { HostRequest.Report }
-            }
+fn run_host(name: str, head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
+    let request = match name {
+        "play" => read_play(head, doc.song(), arguments)?
+        "export_audio" => read_export(head, doc, arguments)?
+        _ => {
+            check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
+            if name == "stop_playback" { HostRequest.Stop } else { HostRequest.Report }
         }
-    } catch { refusal => return head.refuse(move refusal) }
+    }
     ToolReply { result: head.fields(true).finish(), effect: .Host(request) }
 }
 
@@ -126,7 +124,7 @@ fn read_export(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -
     let tracks: Option<Vec<u64>> = if args.tracks is .Some(numbers) { .Some(host_tracks(doc.song(), numbers)?) } else { .None }
     check_wav_path(args.path) catch { error => fail ToolRefusal { code: "invalid_path", message: "${error}" } }
     if exists(args.path) {
-        if !args.overwrite { fail ToolRefusal { code: "file_exists", message: "${args.path} exists.", hint: "Pass overwrite true to replace it." } }
+        if !args.overwrite { fail file_exists(args.path) }
         if !is_wav(args.path) { fail ToolRefusal { code: "not_a_wav", message: "${args.path} is not a WAV file; it was not replaced." } }
     }
     .Export { path: args.path.clone(), tracks, bars }

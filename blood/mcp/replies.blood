@@ -68,6 +68,8 @@ fn agent_edits_disabled() -> ToolRefusal {
     ToolRefusal { code: "agent_edits_disabled", message: "The user has turned off agent edits; only read tools work." }
 }
 
+fn file_exists(path: str) -> ToolRefusal { ToolRefusal { code: "file_exists", message: "${path} exists.", hint: "Pass overwrite true to replace it." } }
+
 fn wrong_document(head: ReplyHead, given: str) -> ToolRefusal {
     ToolRefusal { code: "wrong_document", message: "Document ${given} is not open; the open document is ${head.document}.", hint: "Call get_outline." }
 }

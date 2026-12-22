@@ -1,69 +1,95 @@
-/// `mcp_check bridge TOOLS`: `tabslinger mcp` with the tools of a tools/list reply in a file.
-/// `mcp_check app SOCKET`: an app that echoes each call, until it is killed.
-/// `mcp_check load SOCKET CALLS TASKS`: makes calls from several tasks and prints how long it took.
+/// `mcp_check bridge`: `tabslinger mcp`.
+/// `mcp_check app SOCKET`: an app without a window, on the sample song, until it is killed.
+/// `mcp_check load SOCKET TOOL CALLS TASKS`: calls get_outline, get_bars or set_note from several
+/// tasks and prints how long it took. Only one task can edit.
 namespace mcp_check
 
-/// The tools that a reply of the Rust bridge lists.
-layer ToolsOfRust(tools: view Vec<mcp.ToolDef>): mcp.ToolTable {
-    fn tools() -> Vec<mcp.ToolDef> { tools.to_owned() }
+service Doorbell {
+    /// Returns once `AppWindow.wake` was called.
+    fn wait()
 }
 
-fn read_tools(path: str) -> Vec<mcp.ToolDef> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
-    let .List(items) = std.json.Value.parse(std.sys.Fs.read_text(path)?)?.get("result")?.get("tools")? else { fail std.NotFound {} }
-    let tools: Vec<mcp.ToolDef> = []
-    for i in 0..items.len() {
-        let item = items.get(i)
-        let reads = item.get("annotations")?.get("readOnlyHint")?.as_bool() ?? false
-        tools.push(mcp.ToolDef {
-            name: item.get("name")?.as_str() ?? ""
-            description: item.get("description")?.as_str() ?? ""
-            kind: if reads { .Read } else { .Write }
-            schema: std.json.encode(item.get("inputSchema")?)
-        })
-    }
-    tools
+layer AppWindow.Doorbell: mcp.AppWindow, Doorbell {
+    let rings: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
+    fn wake() { std.sync.Shared.with(rings, { bell => bell.release(1) }) }
+    fn wait() { std.sync.Shared.with(rings, { bell => bell.acquire(1) }) }
 }
 
-layer Echo: mcp.AgentHost needs { std.sys.Stdio } {
-    fn call(request: mcp.Request) -> mcp.Response {
-        mcp.Response { is_error: false, result: "{\"arguments\":${request.arguments},\"ok\":true,\"tool\":${std.json.encode(request.tool)}}" }
+/// No sound, as in `oracle app`.
+@derive(Copy)
+struct NoPlayer {}
+
+impl mcp.SongPlayer for NoPlayer {
+    fn play(mut _p: Self, _bars: mcp.HostBars, _looping: Option<bool>, _speed: Option<u16>) fails { mcp.NoAudio } { fail mcp.NoAudio { reason: "no speakers" } }
+    fn stop(mut _p: Self) {}
+    fn report(mut _p: Self) -> mcp.PlaybackReport {
+        mcp.PlaybackReport { state: "stopped", place: .None, speed: 100, looping: false, listening: "as_written", export_report: .None }
     }
-    fn agents_changed(clients: Vec<str>) {
-        std.sys.Stdio.eprintln("agents: ${std.json.encode(clients)}")
+    fn export_audio(mut _p: Self, _path: str, _tracks: Option<Vec<u64>>, _bars: mcp.HostBars) -> bool { false }
+}
+
+/// What the thread of the window does between two frames.
+fn run_calls() needs { mcp.AgentDesk, Doorbell, std.sys.Fs } {
+    let open = core.OpenDocument.new(core.sample_song())
+    let player = NoPlayer {}
+    while true {
+        Doorbell.wait()
+        while mcp.AgentDesk.next_call() is .Some(call) {
+            let reply = mcp.call_tool(mut open, true, call.request.tool, call.request.arguments)
+            if reply.effect is .Host(request) { reply = mcp.host_call(mut player, mcp.ReplyHead.of(open), request) }
+            mcp.AgentDesk.answer(call.number, reply.response())
+        }
     }
 }
 
-fn serve(path: str) needs { mcp.Link, mcp.AgentHost, std.sys.Fs, std.tasks.Tasks } fails { mcp.SocketError } {
+fn run_app(path: str) needs { mcp.Link, mcp.AgentHost, mcp.AgentDesk, Doorbell, std.sys.Fs, std.tasks.Tasks } fails { mcp.SocketError } {
     let server = mcp.SocketServer.open(path)?
-    server.listener().run()
+    scope {
+        let listener = server.listener()
+        let serving = fork { listener.run() }
+        run_calls()
+        std.tasks.Task.join_ok(move serving)
+    }
     server.close()
 }
 
-fn load(path: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+/// A call that the app does not refuse, when it is made in the order of `index` on a fresh app.
+fn load_request(tool: str, index: u64) -> mcp.Request {
+    let arguments = match tool {
+        "get_bars" => "{\"first_bar\":1,\"last_bar\":8}"
+        "set_note" => "{\"document\":\"d1\",\"expected_revision\":${index},\"bar\":1,\"pos\":\"0\",\"string\":1,\"fret\":${index % 12}}"
+        _ => "{}"
+    }
+    mcp.Request { tool: tool.clone(), arguments }
+}
+
+fn load(path: str, tool: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let start = std.sys.Clock.now()
     let answered = std.sync.Atomic.new<u64>(0)
-    std.tasks.for_n_unordered(calls, tasks) { _i =>
-        let request = mcp.Request { tool: "get_outline" }
-        if (try mcp.call(path, request, std.time.seconds(5))) is .Ok(_) { let _ = answered.fetch_add(1, .Relaxed) }
+    std.tasks.for_n_unordered(calls, tasks) { index =>
+        if (try mcp.call(path, load_request(tool, index), std.time.seconds(5))) is .Ok(response) {
+            if !response.is_error { let _ = answered.fetch_add(1, .Relaxed) }
+        }
     }
     let took = std.sys.Clock.now() - start
     let count = answered.load(.Relaxed)
-    std.sys.Stdio.eprintln("${count} of ${calls} calls in ${took / 1000} us, ${count * 1_000_000_000 / took} calls per second")
+    std.sys.Stdio.eprintln("${tool}: ${count} of ${calls} calls in ${took / 1000} us, ${count * 1_000_000_000 / took} calls per second")
 }
 
 fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.os.Libc } {
     std.sys.Process.ignore_sigpipe()
     let args = std.os.args()
-    if args.len() < 2 { return 2 }
     provide { std.tasks.PoolTasks, mcp.Link.Live, mcp.Permissions } {
-        match args[0] {
-            "bridge" => {
-                let tools = read_tools(args[1]) ?? { return 2 }
-                provide { ToolsOfRust(tools) } { mcp.run_bridge() }
+        match (if args.is_empty() { "" } else { args[0].clone() }, args.len()) {
+            ("bridge", 1) => provide { mcp.ToolTable.Live } { mcp.run_bridge() }
+            ("app", 2) => provide { AppWindow.Doorbell, mcp.AgentHost.Desk } {
+                if (try run_app(args[1])) is .Err(error) {
+                    std.sys.Stdio.eprintln("$error")
+                    1
+                } else { 0 }
             }
-            "app" => provide { Echo } { if (try serve(args[1])) is .Err(error) { std.sys.Stdio.eprintln("$error"); 1 } else { 0 } }
-            "load" => {
-                load(args[1], std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 1)
+            ("load", 5) => {
+                load(args[1], args[2], std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 1)
                 0
             }
             _ => 2

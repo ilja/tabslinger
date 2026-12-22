@@ -1,0 +1,100 @@
+/// The notes-and-techniques release test: the agent writes a 16-bar solo in Drop D, fixes a
+/// mistake, undoes and redoes the fix and saves, while the user marks another bar.
+namespace mcp
+
+fn solo_beat(bar: u64, pos: str, length: str, notes: [(u8, u8)]) -> str {
+    let list = ["{\"string\":${note.0},\"fret\":${note.1}}" for note in notes]
+    "{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"${pos}\",\"length\":\"${length}\",\"notes\":[${std.text.join(list, ",")}]}"
+}
+
+fn solo_triplet(pos: str, fret: u8) -> str {
+    "{\"tool\":\"write_beat\",\"bar\":3,\"pos\":\"${pos}\",\"length\":\"1/8\",\"tuplet\":\"3:2\",\"notes\":[{\"string\":2,\"fret\":${fret}}]}"
+}
+
+fn solo_technique(bar: u64, pos: str, string: u8, technique: str) -> str {
+    "{\"tool\":\"set_technique\",\"bar\":${bar},\"pos\":\"${pos}\",\"string\":${string},\"technique\":${technique}}"
+}
+
+/// Sixteen bars; bar 10 is left a quarter short.
+fn solo_steps() -> str {
+    let steps: Vec<str> = [
+        // Bar 1: a Drop D power chord, a rest and two notes.
+        solo_beat(1, "0", "1/4", [(6, 0), (5, 0), (4, 0)]), solo_beat(1, "1/4", "1/4", []), solo_beat(1, "1/2", "1/4", [(3, 7)])
+        solo_beat(1, "3/4", "1/4", [(3, 9)])
+        // Bar 2: a hammer-on and a slide.
+        solo_beat(2, "0", "1/4", [(3, 7)]), solo_beat(2, "1/4", "1/4", [(3, 9)]), solo_beat(2, "1/2", "1/4", [(2, 8)])
+        solo_beat(2, "3/4", "1/4", [(2, 10)])
+        // Bar 3: a triplet.
+        solo_beat(3, "0", "1/4", [(2, 8)]), solo_triplet("1/4", 8), solo_triplet("1/3", 10), solo_triplet("5/12", 8)
+        solo_beat(3, "1/2", "1/2", [(3, 9)])
+        // Bars 4 and 5: a note tied over the barline.
+        solo_beat(4, "0", "1/2", [(2, 8)]), solo_beat(4, "1/2", "1/4", [(2, 10)]), solo_beat(4, "3/4", "1/2", [(1, 7)])
+        solo_beat(5, "1/4", "1/4", []), solo_beat(5, "1/2", "1/2", [(2, 8)])
+    ]
+    let places = ["0", "1/4", "1/2", "3/4"]
+    for bar in 6..=15u64 {
+        for quarter in 0..if bar == 10 { 3u64 } else { 4u64 } { steps.push(solo_beat(bar, places[quarter], "1/4", [(3, 7 + quarter.to_u8())])) }
+    }
+    steps.push(solo_beat(16, "0", "1", [(5, 7), (4, 9), (3, 9)]))
+    steps.push(solo_technique(2, "0", 3, r#"{"type":"legato"}"#))
+    steps.push(solo_technique(2, "1/2", 2, r#"{"type":"slide_out","slide":"legato"}"#))
+    steps.push(solo_technique(6, "1/2", 3, r#"{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":4,"quarter_tones":4},{"time":12,"quarter_tones":4}]}"#))
+    steps.push(solo_technique(7, "3/4", 3, r#"{"type":"vibrato","width":"wide"}"#))
+    steps.push(r#"{"tool":"set_mark","bar":16,"pos":"0","mark":{"type":"fermata"}}"#)
+    "\"label\":\"Solo\",\"steps\":[${std.text.join(steps, ",")}]"
+}
+
+fn first_short_bar(mut open: core.OpenDocument) -> str { member(reads(mut open, "validate", "{}"), "fill_warnings") }
+
+test "the agent writes a solo with techniques, fixes it and saves beside the user" {
+    let open = core.OpenDocument.new(core.new_document_song())
+
+    // 1. A new document in Drop D with sixteen bars.
+    let _ = edits(mut open, "new_document", "")
+    let _ = edits(mut open, "set_track", r#""tuning":"drop_d""#)
+    let _ = edits(mut open, "insert_bars", r#""bar":5,"count":12"#)
+
+    // 2. The solo in one batch.
+    let short = r#"[{"bar":10,"code":"bar_short","delta":"-1/4","track":1,"voice":1}]"#
+    assert member(edits(mut open, "batch", solo_steps()), "warnings") == short
+    let expected: Vec<(u32, u64, str)> = [
+        (2, 0, "pos 0 length 1/4 notes 3:7{legato}"), (2, 2, "pos 1/2 length 1/4 notes 2:8{slide legato}")
+        (3, 2, "pos 1/3 length 1/8 tuplet 3:2 notes 2:10"), (4, 2, "pos 3/4 length 1/4 notes 1:7"), (5, 0, "pos 0 length 1/4 notes 1:7~")
+        (6, 2, "pos 1/2 length 1/4 notes 3:9{bend 0@0 4@4 4@12}"), (16, 0, "pos 0 length 1 notes 3:9 4:9 5:7 beat{fermata}")
+    ]
+    for (bar, at, line) in expected { std.test.assert_eq("bar ${bar}", bar_lines(mut open, bar)[at], line) }
+
+    // 3. Validate, then fix the short bar and slur into the new note.
+    assert first_short_bar(mut open) == short
+    let _ = edits(mut open, "batch", "\"label\":\"Fix bar 10\",\"steps\":[${solo_beat(10, "3/4", "1/4", [(3, 12)])},${solo_technique(10, "1/2", 3, r#"{"type":"legato"}"#)}]")
+    let fix = open.document().revision()
+    assert first_short_bar(mut open) == "[]"
+    let fixed = bar_lines(mut open, 10)
+    assert fixed[2] == "pos 1/2 length 1/4 notes 3:9{legato}"
+
+    // 4. The user marks another bar; a stale revision changes nothing.
+    user_presses(mut open, 12, core.ZERO, 3, .Toggle(.PalmMute))?
+    let marked = bar_lines(mut open, 12)
+    assert marked[0] == "pos 0 length 1/4 notes 3:7{pm}"
+    let before = open.document().song().to_owned()
+    assert word(reads(mut open, "undo", "{\"document\":\"d2\",\"expected_revision\":${fix},\"revision\":${fix}}"), "code") == "stale_revision"
+    assert open.document().song() == before
+
+    // 5. Undo and redo the fix; the user's mark stays.
+    let _ = edits(mut open, "undo", "\"revision\":${fix}")
+    assert bar_lines(mut open, 10)[2] == "pos 1/2 length 1/4 notes 3:9" && first_short_bar(mut open) == short && bar_lines(mut open, 12) == marked
+    let _ = edits(mut open, "redo", "\"revision\":${fix}")
+    assert bar_lines(mut open, 10) == fixed && bar_lines(mut open, 12) == marked
+
+    // 6. After the user touches the fixed bar, undoing the fix conflicts.
+    user_presses(mut open, 10, core.ZERO, 3, .Toggle(.PalmMute))?
+    let touched = open.document().song().to_owned()
+    assert refused_code(mut open, "undo", "\"revision\":${fix}") == "conflict" && open.document().song() == touched
+
+    // 7. Save and read it back.
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/songs")?
+        assert !call_tool(mut open, true, "save_as", with_guard(open, r#""path":"/songs/solo.tabslinger""#)).is_error
+        assert core.decode_song(std.sys.Fs.read_text("/songs/solo.tabslinger")?)? == open.document().song()
+    }
+}
