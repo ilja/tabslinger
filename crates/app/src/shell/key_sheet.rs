@@ -3,7 +3,8 @@
 use rune::{Cx, El};
 use rune_kit::{Dialog, Kit};
 use tabslinger_ui::{
-    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_16, frame_text, key_cap, section_label,
+    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_16, frame_text, key_cap, key_cap_width,
+    section_label,
 };
 
 use crate::app_state::AppState;
@@ -16,7 +17,9 @@ const HEIGHT: f32 = 600.0;
 const MARGIN: f32 = 48.0;
 /// Below this sheet width the four columns become two.
 const FOUR_COLUMNS: f32 = 900.0;
+/// The narrowest column of keys, and the least room between a key and its meaning.
 const CAP_WIDTH: f32 = 74.0;
+const CAP_GAP: f32 = SPACE_4;
 const ROW_HEIGHT: f32 = 21.0;
 
 /// One block of the sheet: a heading and lines of key and meaning.
@@ -109,10 +112,11 @@ pub fn key_sheet(state: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El>) {
         vec![left, right]
     };
     let columns = columns.into_iter().map(|blocks| {
+        let cap_width = cap_width(&blocks);
         rune::col().w(0.0).grow(1.0).gap(SPACE_8).children(
             blocks
                 .into_iter()
-                .map(|block| block_view(&block, kit, chrome)),
+                .map(|block| block_view(&block, cap_width, kit, chrome)),
         )
     });
     let body = rune::row()
@@ -132,7 +136,16 @@ pub fn key_sheet(state: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El>) {
         .build(kit, layer);
 }
 
-fn block_view(block: &Block, kit: &Kit, chrome: &ChromeColors) -> El {
+/// The room for the keys of one column of the sheet.
+fn cap_width(blocks: &[Block]) -> f32 {
+    let caps = blocks.iter().flat_map(|block| &block.rows);
+    let widest = caps
+        .map(|(keys, _)| key_cap_width(keys))
+        .fold(0.0, f32::max);
+    (widest + CAP_GAP - SPACE_8).ceil().max(CAP_WIDTH)
+}
+
+fn block_view(block: &Block, cap_width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
     let rows = block.rows.iter().map(|(keys, label)| {
         rune::row()
             .h(ROW_HEIGHT)
@@ -141,7 +154,7 @@ fn block_view(block: &Block, kit: &Kit, chrome: &ChromeColors) -> El {
             .gap(SPACE_8)
             .child(
                 rune::row()
-                    .w(CAP_WIDTH)
+                    .w(cap_width)
                     .shrink_by(0.0)
                     .child(key_cap(keys, KeyCapColors::of(chrome))),
             )
@@ -170,6 +183,17 @@ mod tests {
             let summed = matches!(action.group, Group::Length | Group::Voice);
             let listed = shown.iter().any(|(keys, _)| keys == action.keys);
             assert!(summed || listed, "{}", action.id);
+        }
+    }
+
+    #[test]
+    fn a_column_of_keys_is_as_wide_as_its_longest_key() {
+        tabslinger_ui::register_bundled_fonts();
+        for blocks in columns() {
+            let room = cap_width(&blocks) + SPACE_8;
+            for (keys, _) in blocks.iter().flat_map(|block| &block.rows) {
+                assert!(key_cap_width(keys) + CAP_GAP <= room, "{keys}");
+            }
         }
     }
 }

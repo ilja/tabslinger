@@ -1,10 +1,7 @@
 //! Music glyphs and text leaves placed by their baseline.
 
-use rune::tok::{Family, TextStyle};
+use rune::tok::TextStyle;
 use rune::{Color, El};
-
-/// Serif face for the paper's words, with fallbacks.
-pub(crate) const HEADER_FONT: Family = Family::Named("Iowan Old Style, Palatino, Georgia, serif");
 
 /// Offset from a text leaf's top to its baseline, in logical points. The style is measured at
 /// the display scale so the returned offset matches the quantized line box Rune lays out.

@@ -5,8 +5,9 @@ use rune::{Color, El};
 use rune_kit::Kit;
 use tabslinger_core::{Song, Track, Tuning};
 
-use crate::score_text::{HEADER_FONT, cut_text, music_glyph, placed_text};
+use crate::score_text::{cut_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
+use crate::tabslinger_theme::HEADER_FONT;
 
 /// Design points per staff space in the header mockup.
 const DESIGN_POINTS_PER_SPACE: f32 = 8.0;

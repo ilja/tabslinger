@@ -24,11 +24,16 @@ pub fn frame_text(value: impl Into<String>, size: f32, weight: f32, color: Color
 
 /// One line of fixed-width text, for numbers and key names.
 pub fn mono_text(value: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
-    styled_text(
-        value,
-        TextStyle::new(size, weight).family(Family::Mono),
-        color,
-    )
+    styled_text(value, mono_style(size, weight), color)
+}
+
+fn mono_style(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight).family(Family::Mono)
+}
+
+/// The width of `frame_text`.
+pub fn frame_text_width(value: &str, size: f32, weight: f32) -> f32 {
+    rune::text::advance(value, TextStyle::new(size, weight))
 }
 
 /// An upper-case label over a group, such as "RHYTHM".
@@ -74,6 +79,12 @@ pub fn key_cap(name: &str, colors: KeyCapColors) -> El {
         .fill(colors.fill)
         .border(1.0, colors.border)
         .child(mono_text(key_names(name), KEY_CAP_TEXT, 400.0, colors.text))
+}
+
+/// The width of the `key_cap` with this name.
+pub fn key_cap_width(name: &str) -> f32 {
+    let text = rune::text::advance(&key_names(name), mono_style(KEY_CAP_TEXT, 400.0));
+    (text + 2.0 * KEY_CAP_PADDING).max(KEY_CAP_HEIGHT)
 }
 
 /// The base of a clickable part of the frame: a named button with a hover state. The caller

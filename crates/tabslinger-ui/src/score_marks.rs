@@ -1,6 +1,6 @@
 //! Drawing for the editing marks: ties, ghost rests, bar pills and the cursor overlay.
 
-use rune::tok::TextStyle;
+use rune::tok::{Family, TextStyle};
 use rune::{Color, El, LineCap, LineJoin, Path, Shape, StrokeStyle};
 use rune_kit::Kit;
 use tabslinger_core::Address;
@@ -114,14 +114,33 @@ pub(crate) fn check_points(at: Point, label_len: usize, p: f32) -> [[f32; 2]; 3]
     local.map(|(dx, dy)| [(ax + dx) as f32 * p, (ay + dy) as f32 * p])
 }
 
-/// X of the pill's divider and "Space: pad" label in staff spaces.
-fn divider_x(at: Point, label_len: usize) -> f64 {
-    at.x + 1.0 + 0.7875 * label_len as f64 + 0.776
+const PAD_WORDS: &str = "Space: pad";
+/// From the pill's divider to its words, and the least room after them, in staff spaces.
+const PAD_WORDS_INSET: f64 = 0.875;
+const PAD_WORDS_END: f64 = 0.5;
+
+fn pad_words_style(family: Family, p: f32) -> TextStyle {
+    let size = 1.25 * p;
+    TextStyle::new(size, 600.0)
+        .family(family)
+        .lh(size * LINE_HEIGHT_FACTOR)
+}
+
+/// The width of a short bar's pill in staff spaces: `width`, or more when its words need it.
+fn short_pill_width(width: f64, label_len: usize, family: Family, p: f32) -> f64 {
+    let words = rune::text::advance(PAD_WORDS, pad_words_style(family, p)) / p;
+    let words_at = divider_offset(label_len) + PAD_WORDS_INSET;
+    width.max(words_at + f64::from(words) + PAD_WORDS_END)
+}
+
+/// How far the pill's divider is from its left edge, in staff spaces.
+fn divider_offset(label_len: usize) -> f64 {
+    1.0 + 0.7875 * label_len as f64 + 0.776
 }
 
 /// End points of the short-pill divider in logical points.
 pub(crate) fn divider_points(at: Point, label_len: usize, p: f32) -> ([f32; 2], [f32; 2]) {
-    let x = divider_x(at, label_len) as f32 * p;
+    let x = (at.x + divider_offset(label_len)) as f32 * p;
     let from = [x, (at.y + 0.5) as f32 * p];
     let to = [x, (at.y + 1.75) as f32 * p];
     (from, to)
@@ -227,18 +246,23 @@ impl PillInk {
     }
 }
 
-/// Paint a bar length pill, its outline and its tone mark.
+/// Paint a bar length pill, its outline and its tone mark. `family` draws its words.
 pub(crate) fn paint_pill(
     shape: Shape,
     at: Point,
     width: f64,
     ink: PillInk,
     label: &str,
+    family: Family,
     p: f32,
 ) -> Shape {
+    let label_len = label.chars().count();
+    let width = match ink.tone {
+        PillTone::Short => short_pill_width(width, label_len, family, p),
+        PillTone::Full | PillTone::Long | PillTone::Empty => width,
+    };
     let box_ = scaled_box(at, width, PILL_HEIGHT, p);
     let radius = 1.125 * p;
-    let label_len = label.chars().count();
     let mut shape = shape.rounded_rect(box_, radius, ink.bg).stroke_path(
         &rounded_path(box_, radius),
         0.125 * p,
@@ -359,16 +383,12 @@ fn pill_leaves(
         ink.fg,
     ));
     if ink.tone == PillTone::Short {
-        let dx = divider_x(at, label.chars().count());
-        let pad_size = 1.25 * p;
-        let pad_style = TextStyle::new(pad_size, 600.0)
-            .family(kit.ty.ui.family)
-            .lh(pad_size * LINE_HEIGHT_FACTOR);
+        let dx = at.x + divider_offset(label.chars().count());
         row = row.child(placed_text(
-            "Space: pad",
-            (dx + 0.875) as f32 * p,
+            PAD_WORDS,
+            (dx + PAD_WORDS_INSET) as f32 * p,
             (at.y + 1.575) as f32 * p,
-            pad_style,
+            pad_words_style(kit.ty.ui.family, p),
             scale,
             ink.fg,
         ));
@@ -468,6 +488,18 @@ mod tests {
         assert!(close(points[1][1], (ay + 0.375) as f32 * 8.0));
         assert!(close(points[2][0], (ax + 1.0625) as f32 * 8.0));
         assert!(close(points[2][1], (ay - 0.4375) as f32 * 8.0));
+    }
+
+    #[test]
+    fn a_short_pill_grows_for_a_wide_face_only() {
+        let engraved = 10.275 + 0.7875 * 4.0;
+        let width = |family| short_pill_width(engraved, 4, family, 8.0);
+        assert_eq!(width(Family::Named("Inter")), engraved);
+
+        let wide = pad_words_style(Family::Mono, 8.0);
+        let words = f64::from(rune::text::advance(PAD_WORDS, wide)) / 8.0;
+        let words_end = divider_offset(4) + PAD_WORDS_INSET + words;
+        assert!(width(Family::Mono) >= words_end + PAD_WORDS_END);
     }
 
     #[test]

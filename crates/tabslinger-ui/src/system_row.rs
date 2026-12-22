@@ -13,8 +13,9 @@ use crate::score_marks::{
     PillInk, StrokePen, cursor_fret_leaf, mark_leaves, paint_cursor, paint_ghost, paint_pill,
     paint_polygon, paint_section_box, paint_selection, paint_stroke, scaled_bounds,
 };
-use crate::score_text::{HEADER_FONT, centred_text, music_glyph, placed_text};
+use crate::score_text::{centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
+use crate::tabslinger_theme::HEADER_FONT;
 use crate::tabslinger_theme::playhead;
 
 const FRET_WEIGHT: f32 = 700.0;
@@ -158,7 +159,15 @@ pub(crate) fn system_row(
                 ..
             } => {
                 let pill = PillInk::of(*tone, *voice == active, kit);
-                shape = paint_pill(shape, *at, *width, pill, label, points_per_space);
+                shape = paint_pill(
+                    shape,
+                    *at,
+                    *width,
+                    pill,
+                    label,
+                    kit.ty.ui.family,
+                    points_per_space,
+                );
             }
             DrawItem::Glyph { .. } | DrawItem::Text { .. } | DrawItem::BarRest { .. } => {}
         }

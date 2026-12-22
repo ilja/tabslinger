@@ -10,7 +10,28 @@ use rune_kit::{Kit, StateColors};
 /// `fonts/` and ships in the app bundle.
 pub const MUSIC_FONT: Family = Family::Named("Bravura");
 
-const BUNDLED_FONTS: [&[u8]; 1] = [include_bytes!("../fonts/Bravura.otf")];
+/// The sans and mono faces of the interface.
+pub const UI_FONT_FAMILIES: (&str, &str) = if cfg!(target_os = "macos") {
+    (
+        "SF Pro Text, .AppleSystemUIFont, Helvetica Neue",
+        "ui-monospace",
+    )
+} else {
+    BUNDLED_FAMILIES
+};
+
+/// The same faces on every machine that is not a Mac. Rune brings Inter, but uses it only when
+/// it is named.
+const BUNDLED_FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
+
+/// Serif face for the paper's words. No serif is bundled, so the list ends in the sans.
+pub(crate) const HEADER_FONT: Family = Family::Named("Iowan Old Style, Palatino, Georgia, Inter");
+
+/// Rune has IBM Plex Mono too, but only for the web. The licenses are in `fonts/`.
+const BUNDLED_FONTS: [&[u8]; 2] = [
+    include_bytes!("../fonts/Bravura.otf"),
+    include_bytes!("../fonts/IBMPlexMono-Regular.ttf"),
+];
 
 /// Register the fonts that ship inside the app and return their family names. Call once at
 /// startup, before the first frame; a repeat call registers nothing new.
@@ -63,5 +84,25 @@ fn state_colors(bg: u32, fg: u32, border: u32) -> StateColors {
         fg: Color::srgb(fg),
         border: Color::srgb(border),
         icon: Color::srgb(fg),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::text::{FontConfig, TextSystem};
+
+    #[test]
+    fn a_machine_without_the_mac_fonts_shows_the_bundled_ones() {
+        let (sans, mono) = BUNDLED_FAMILIES;
+        let config = FontConfig::new()
+            .bundled_fonts(true)
+            .fonts(&BUNDLED_FONTS)
+            .families(sans, mono)
+            .system_fonts(false);
+        let text = TextSystem::with_config(config);
+        let shown = [Family::Sans, HEADER_FONT, Family::Mono, MUSIC_FONT]
+            .map(|family| text.resolved_family(family).unwrap_or_default());
+        assert_eq!(shown, ["Inter", "Inter", "IBM Plex Mono", "Bravura"]);
     }
 }

@@ -10,8 +10,8 @@ use crate::export::export_dialog_view;
 use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
-    LensStatus, PALETTE_WIDTH, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, Transport,
-    VoiceSwitch, about_box, command_palette, is_compact, is_top_bar_compact, key_sheet, menu_bar,
+    LensStatus, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, Transport, VoiceSwitch,
+    about_box, command_palette, is_compact, is_top_bar_compact, key_sheet, menu_bar, palette_width,
     playability_list, status_bar, steps_sounds, strip, technique_palette, tool_bar, top_bar,
     track_picker,
 };
@@ -92,7 +92,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(score_area(state, cx, width - PALETTE_WIDTH))
+                .child(score_area(state, cx, width - palette_width()))
                 .child(technique_palette(&palette, kit, chrome)),
         )
         .child(status_bar(status, kit, chrome));

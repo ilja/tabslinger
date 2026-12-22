@@ -6,18 +6,15 @@ use rune_kit::Kit;
 use tabslinger_core::{CursorReadout, EditorKey, LensKind, technique_status};
 use tabslinger_ui::{
     ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_12, bar_button, disabled_unless,
-    frame_text, key_cap, key_names, section_label,
+    frame_text, frame_text_width, key_cap, key_cap_width, key_names, section_label,
 };
 
 use crate::app_state::AppState;
 use crate::shell::actions::{Action, Facts, Group, Run, in_group};
 
-/// Key names are words off the Mac, so the tiles need more room there.
-pub const PALETTE_WIDTH: f32 = if cfg!(target_os = "macos") {
-    256.0
-} else {
-    300.0
-};
+/// The narrowest the palette is. Longer key names, which are words off the Mac, widen it.
+const MIN_WIDTH: f32 = 256.0;
+const EDGE: f32 = 1.0;
 const TOP_PADDING: f32 = 11.0;
 const CARD_PADDING: (f32, f32) = (9.0, 7.0);
 const CARD_RADIUS: f32 = 6.0;
@@ -27,6 +24,9 @@ const TILE_GAP: f32 = 5.0;
 const TILE_HEIGHT: f32 = 26.0;
 const TILE_PADDING: (f32, f32) = (8.0, 5.0);
 const TILE_RADIUS: f32 = 5.0;
+const TILE_TEXT: f32 = 11.8;
+/// Least room between a tile's name and its key.
+const TILE_KEY_GAP: f32 = SPACE_8;
 const SWATCH: f32 = 9.0;
 const SWATCH_RADIUS: f32 = 2.0;
 
@@ -43,6 +43,21 @@ pub struct Palette<'a> {
     pub facts: &'a Facts,
     /// The lens that is open.
     pub open: Option<LensKind>,
+}
+
+/// The palette's width: every tile has room for its name and key.
+pub fn palette_width() -> f32 {
+    let tiles = GROUPS.into_iter().flat_map(in_group).map(tile_width);
+    let widest = tiles.fold(0.0, f32::max).ceil();
+    (2.0 * (widest + SPACE_12) + TILE_GAP + EDGE).max(MIN_WIDTH)
+}
+
+fn tile_width(action: &Action) -> f32 {
+    let key = match action.keys {
+        "" => 0.0,
+        keys => TILE_KEY_GAP + key_cap_width(keys),
+    };
+    TILE_PADDING.0 + frame_text_width(&action.label, TILE_TEXT, 400.0) + key + TILE_PADDING.1
 }
 
 /// How a tile draws.
@@ -69,11 +84,11 @@ pub fn technique_palette(shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         .children(GROUPS.map(|group| technique_group(group, shown, kit, chrome)));
     rune::col()
         .key("palette")
-        .w(PALETTE_WIDTH)
+        .w(palette_width())
         .h_full()
         .shrink_by(0.0)
         .fill(chrome.panel)
-        .border_sides([0.0, 0.0, 0.0, 1.0], kit.c.border_base)
+        .border_sides([0.0, 0.0, 0.0, EDGE], kit.c.border_base)
         .child(list)
         .child(legend(kit, chrome))
 }
@@ -176,7 +191,7 @@ fn tile(action: &Action, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         .border(1.0, border)
         .hover_border(chrome.strong_border)
         .checked(state != TileState::Off)
-        .child(frame_text(label.to_string(), 11.8, 400.0, ink));
+        .child(frame_text(label.to_string(), TILE_TEXT, 400.0, ink));
     if !action.keys.is_empty() {
         button = button.child(key_cap(action.keys, cap));
     }
@@ -224,4 +239,24 @@ fn legend(kit: &Kit, chrome: &ChromeColors) -> El {
             frame_text("…", 10.8, 600.0, strong),
             "opens a lens next to the note.",
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{App, Env};
+
+    #[test]
+    fn no_tile_is_too_narrow_for_its_name_and_key() {
+        tabslinger_ui::register_bundled_fonts();
+        let window = crate::WINDOW_SIZE;
+        let mut rt = App::new(crate::app_spec()).headless_runtime(window, Env::new(false, 1.0));
+        rt.frame(0.0);
+        let centre = |key| rt.find(key).expect("a tile").0;
+        // Two tiles side by side; all are as wide as each other.
+        let width = centre("technique-Let ring") - centre("technique-Palm mute") - TILE_GAP;
+        for action in GROUPS.into_iter().flat_map(in_group) {
+            assert!(width >= tile_width(action), "{} in {width}", action.id);
+        }
+    }
 }
