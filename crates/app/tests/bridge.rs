@@ -155,13 +155,15 @@ fn meta() -> Value {
 fn hear_one_client_and_quit(path: &Path) -> String {
     let listener = UnixListener::bind(path).expect("bind first app");
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let app = std::thread::spawn(move || {
         let (stream, _) = listener.accept().expect("accept");
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).expect("read");
         tx.send(line).expect("send");
     });
     let line = rx.recv_timeout(Duration::from_secs(5)).expect("a bridge");
+    // The next app can listen only after this one closed its socket.
+    app.join().expect("the first app quits");
     let request: Value = serde_json::from_str(&line).expect("a request");
     request["arguments"]["client"]
         .as_str()
