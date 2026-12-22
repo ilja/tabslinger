@@ -60,10 +60,8 @@ fn damp(out: &mut TrackEvents, tones: &[Tone], fade_ends: &[f64], zero: f64) {
 fn damped_at(tone: &Tone, fade_ends: &[f64]) -> f64 {
     fade_ends
         .iter()
-        .filter(|&&end| tone.start < end - DAMP_LEAD_S && !tone.plays_on_past(end))
-        .map(|end| end - DAMP_LEAD_S)
-        .next()
-        .unwrap_or(f64::INFINITY)
+        .find(|&&end| tone.start < end - DAMP_LEAD_S && !tone.plays_on_past(end))
+        .map_or(f64::INFINITY, |end| end - DAMP_LEAD_S)
 }
 
 /// The events of `tone`, which ends before `limit`, with times counted from `zero`.
