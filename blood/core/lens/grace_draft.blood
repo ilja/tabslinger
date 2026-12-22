@@ -1,0 +1,190 @@
+/// The draft of the grace lens: the chained grace notes before one beat, written into slots with
+/// their own string cursor.
+namespace core
+
+/// A grace note being written; it joins the chain once it has a fret.
+@derive(Copy, Eq)
+pub struct GraceSlot {
+    string: StringNumber
+    fret: Option<Fret> = .None
+    length: GraceLength = .ThirtySecond
+    transition: Option<GraceTransition> = .None
+}
+
+@derive(Eq)
+pub struct GraceDraft {
+    priv targets: LensTargets
+    /// The song's shown beat has grace notes.
+    priv written: bool
+    /// Never empty.
+    priv slots: Vec<GraceSlot>
+    priv selected: u64 = 0
+    priv on_beat: bool
+    /// The user wrote or changed something.
+    priv picked: bool = false
+    /// The next digit adds to the fret just typed.
+    priv typing: bool = false
+}
+
+/// None when no target plays.
+pub fn GraceDraft.open(move targets: LensTargets) -> Option<GraceDraft> {
+    if !targets.has_playing_beat() { return .None }
+    let .Some(shown) = targets.beat() else { return .None }
+    let slots: Vec<GraceSlot> = [
+        GraceSlot { string: note.string, fret: .Some(note.fret), length: note.length, transition: note.transition } for note in shown.beat.marks.grace
+    ]
+    let on_beat = shown.beat.marks.grace_on_beat
+    let written = !slots.is_empty()
+    if !written {
+        let .Some(string) = StringNumber.new(targets.cursor_string()) else { return .None }
+        slots.push(GraceSlot { string })
+    }
+    .Some(GraceDraft { targets, written, slots, on_beat })
+}
+
+pub fn GraceDraft.targets(d: GraceDraft) -> view LensTargets { d.targets }
+
+pub fn GraceDraft.slots(d: GraceDraft) -> [GraceSlot] { d.slots }
+
+pub fn GraceDraft.selected(d: GraceDraft) -> u64 { d.selected }
+
+pub fn GraceDraft.on_beat(d: GraceDraft) -> bool { d.on_beat }
+
+pub fn GraceDraft.current(d: GraceDraft) -> GraceSlot { d.slots[d.selected] }
+
+/// Move to slot `index` and to `string`, as a press on a cell does.
+pub fn GraceDraft.select(mut d: GraceDraft, index: u64, string: u8) {
+    if index >= d.slots.len() { return }
+    let .Some(number) = StringNumber.new(string) else { return }
+    d.selected = index
+    d.slots[index].string = number
+    d.typing = false
+}
+
+/// A slot after the last one, when that one is written.
+pub fn GraceDraft.add_slot(mut d: GraceDraft) {
+    let last = d.slots[d.slots.len() - 1]
+    if last.fret.is_none() { return }
+    d.slots.push(GraceSlot { string: last.string, length: last.length })
+    d.selected = d.slots.len() - 1
+    d.typing = false
+}
+
+fn GraceDraft.right(mut d: GraceDraft) {
+    if d.selected + 1 >= d.slots.len() { return d.add_slot() }
+    d.selected += 1
+    d.typing = false
+}
+
+fn GraceDraft.left(mut d: GraceDraft) {
+    d.selected = d.selected.saturating_sub(1)
+    d.typing = false
+}
+
+fn GraceDraft.type_digit(mut d: GraceDraft, digit: u8) {
+    let joined = digit
+    if d.typing { if d.current().fret is .Some(.Number(before)) { joined = before * 10 + digit } }
+    d.picked = true
+    let fits = joined <= MAX_FRET
+    d.slots[d.selected].fret = .Some(.Number(if fits { joined } else { digit }))
+    // A two-digit fret is complete.
+    d.typing = !(d.typing && fits)
+}
+
+pub fn GraceDraft.set_transition(mut d: GraceDraft, transition: GraceTransition) {
+    d.picked = true
+    d.slots[d.selected].transition = if d.current().transition == .Some(transition) { .None } else { .Some(transition) }
+}
+
+pub fn GraceDraft.set_length(mut d: GraceDraft, length: GraceLength) {
+    d.picked = true
+    d.slots[d.selected].length = length
+}
+
+fn GraceDraft.resize(mut d: GraceDraft, shorter: bool) {
+    let length: GraceLength = match d.current().length {
+        .Sixteenth => if shorter { .ThirtySecond } else { .Sixteenth }
+        .ThirtySecond => if shorter { .SixtyFourth } else { .Sixteenth }
+        .SixtyFourth => if shorter { .SixtyFourth } else { .ThirtySecond }
+    }
+    d.set_length(length)
+}
+
+pub fn GraceDraft.toggle_on_beat(mut d: GraceDraft) {
+    d.picked = true
+    d.on_beat = !d.on_beat
+}
+
+/// Take the slot out; the last one empties instead.
+fn GraceDraft.delete_slot(mut d: GraceDraft) {
+    d.picked = true
+    d.typing = false
+    if d.slots.len() == 1 {
+        d.slots[0].fret = .None
+        d.slots[0].transition = .None
+        return
+    }
+    let _ = d.slots.try_remove(d.selected)
+    d.selected = std.num.min(d.selected, d.slots.len() - 1)
+}
+
+/// The written chain.
+pub fn GraceDraft.notes(d: GraceDraft) -> Vec<GraceNote> {
+    let notes: Vec<GraceNote> = []
+    for slot in d.slots {
+        if slot.fret is .Some(fret) { notes.push(GraceNote { string: slot.string, fret, length: slot.length, transition: slot.transition }) }
+    }
+    notes
+}
+
+fn GraceDraft.press_char(mut d: GraceDraft, typed: u32) -> bool {
+    if typed_digit(typed) is .Some(digit) {
+        d.type_digit(digit)
+        return true
+    }
+    match typed {
+        'x' => {
+            d.picked = true
+            d.slots[d.selected].fret = .Some(.Muted)
+            d.typing = false
+        }
+        'h' => d.set_transition(.Legato)
+        's' => d.set_transition(.Slide)
+        'b' => d.set_transition(.Bend)
+        '[' => d.resize(true)
+        ']' => d.resize(false)
+        'o' => d.toggle_on_beat()
+        _ => return false
+    }
+    true
+}
+
+fn GraceDraft.press(mut d: GraceDraft, key: LensKey) -> bool {
+    match key {
+        .Left | .BackTab => d.left()
+        .Right | .Tab => d.right()
+        .Up => d.select(d.selected, d.current().string.value() - 1)
+        .Down => d.select(d.selected, d.current().string.value() + 1)
+        .Delete => d.delete_slot()
+        .Char(typed) => return d.press_char(typed)
+        .ShiftLeft | .ShiftRight => return false
+    }
+    true
+}
+
+fn GraceDraft.commands(d: GraceDraft) -> Vec<Command> {
+    if !d.edited() { return [] }
+    let notes = d.notes()
+    let on_beat = d.on_beat && !notes.is_empty()
+    let commands: Vec<Command> = []
+    for target in d.targets.beats {
+        if !target.plays() || (target.beat.marks.grace == notes && target.beat.marks.grace_on_beat == on_beat) { continue }
+        commands.push(.SetTechnique(SetTechnique { at: target.at, technique: .Grace { notes: notes.clone(), on_beat } }))
+    }
+    commands
+}
+
+fn GraceDraft.removal(d: GraceDraft) -> Vec<Command> { clear_from_beats(d.targets.beats, .Grace, { marks => !marks.grace.is_empty() }) }
+
+/// An empty chain where there was none takes nothing off the other beats.
+fn GraceDraft.edited(d: GraceDraft) -> bool { d.picked && (d.written || !d.notes().is_empty()) }

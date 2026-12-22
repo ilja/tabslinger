@@ -1,0 +1,242 @@
+/// The drafts behind the lenses: what a lens edits, before it is applied to the song.
+///
+/// A draft is a plain value. Keys change it, and `LensDraft.commands` says what would put it into
+/// the song. The shell shows those commands over the document while the lens is open
+/// (`draft_bars.blood`), and applies them as one history step when it closes.
+namespace core
+
+/// A key as a lens understands it. Enter, Escape and the lens's own key belong to the frame.
+@derive(Copy, Eq, Hash)
+pub enum LensKey {
+    Left
+    Right
+    Up
+    Down
+    ShiftLeft
+    ShiftRight
+    Tab
+    BackTab
+    /// Delete or Backspace.
+    Delete
+    /// A typed character, lower case.
+    Char(u32)
+}
+
+/// The number on a digit key.
+fn typed_digit(typed: u32) -> Option<u8> { if typed >= '0' && typed <= '9' { .Some((typed - '0').to_u8()) } else { .None } }
+
+/// What a lens has in hand until it is applied.
+@derive(Eq)
+pub enum LensDraft {
+    Arpeggio(ArpeggioDraft)
+    Barre(BarreDraft)
+    Chooser(ChooserDraft)
+    Curve(CurveLensDraft)
+    Grace(GraceDraft)
+    Harmonic(HarmonicDraft)
+    Rake(RakeDraft)
+    Slide(SlideDraft)
+    Text(TextDraft)
+    Tuplet(TupletDraft)
+    /// No lens. A draft of a kind leaves this behind while a key changes it.
+    None
+}
+
+/// The draft that `kind` opens on `targets`; `LensDraft.None` when they cannot take it.
+pub fn LensDraft.open(kind: LensKind, move targets: LensTargets) -> LensDraft {
+    match kind {
+        .Slide => if SlideDraft.open(move targets) is .Some(draft) { .Slide(draft) } else { .None }
+        .Bend => curve_lens(move targets, .Bend)
+        .Whammy => curve_lens(move targets, .Whammy)
+        .Grace => if GraceDraft.open(move targets) is .Some(draft) { .Grace(draft) } else { .None }
+        .Harmonic => if HarmonicDraft.open(move targets) is .Some(draft) { .Harmonic(draft) } else { .None }
+        .Rake => if RakeDraft.open(move targets) is .Some(draft) { .Rake(draft) } else { .None }
+        .Arpeggio => if ArpeggioDraft.open(move targets) is .Some(draft) { .Arpeggio(draft) } else { .None }
+        .Rasgueado => chooser_lens(move targets, .Rasgueado)
+        .Scrape => chooser_lens(move targets, .Scrape)
+        .Swell => chooser_lens(move targets, .Swell)
+        .Wah => chooser_lens(move targets, .Wah)
+        .LeftFinger => chooser_lens(move targets, .LeftFinger)
+        .RightFinger => chooser_lens(move targets, .RightFinger)
+        .Dynamic => chooser_lens(move targets, .Dynamic)
+        .Sound => chooser_lens(move targets, .Sound)
+        .Octave => chooser_lens(move targets, .Octave)
+        .Barre => if BarreDraft.open(move targets) is .Some(draft) { .Barre(draft) } else { .None }
+        .Tuplet => if TupletDraft.open(move targets) is .Some(draft) { .Tuplet(draft) } else { .None }
+        .ChordName => text_lens(move targets, .ChordName)
+        .Text => text_lens(move targets, .Text)
+    }
+}
+
+fn curve_lens(move targets: LensTargets, tab: CurveTab) -> LensDraft { if CurveLensDraft.open(move targets, tab) is .Some(draft) { .Curve(draft) } else { .None } }
+
+fn chooser_lens(move targets: LensTargets, kind: ChooserKind) -> LensDraft { if ChooserDraft.open(move targets, kind) is .Some(draft) { .Chooser(draft) } else { .None } }
+
+fn text_lens(move targets: LensTargets, kind: TextKind) -> LensDraft { if TextDraft.open(move targets, kind) is .Some(draft) { .Text(draft) } else { .None } }
+
+/// The edit's name in the history, such as "Bend".
+pub fn LensDraft.label(d: LensDraft) -> str {
+    match d {
+        .Arpeggio(_) => "Arpeggio"
+        .Barre(_) => "Barre"
+        .Chooser(draft) => draft.label()
+        .Curve(draft) => draft.label()
+        .Grace(_) => "Grace notes"
+        .Harmonic(_) => "Harmonic"
+        .Rake(_) => "Rake"
+        .Slide(_) => "Slide"
+        .Text(draft) => match draft.kind { .ChordName => "Chord name", .Text => "Text" }
+        .Tuplet(_) => "Tuplet"
+        .None => ""
+    }
+}
+
+/// Change the draft as `key` asks; false when the key means nothing to this draft.
+pub fn LensDraft.press(mut d: LensDraft, key: LensKey) -> bool {
+    // The payload of an enum cannot change in place: it moves out, and back in.
+    match move std.mem.replace(mut d, LensDraft.None) {
+        .Arpeggio(draft) => {
+            let used = draft.press(key)
+            d = .Arpeggio(move draft)
+            used
+        }
+        .Barre(draft) => {
+            let used = draft.press(key)
+            d = .Barre(move draft)
+            used
+        }
+        .Chooser(draft) => {
+            let used = draft.press(key)
+            d = .Chooser(move draft)
+            used
+        }
+        .Curve(draft) => {
+            let used = draft.press(key)
+            d = .Curve(move draft)
+            used
+        }
+        .Grace(draft) => {
+            let used = draft.press(key)
+            d = .Grace(move draft)
+            used
+        }
+        .Harmonic(draft) => {
+            let used = draft.press(key)
+            d = .Harmonic(move draft)
+            used
+        }
+        .Rake(draft) => {
+            let used = draft.press(key)
+            d = .Rake(move draft)
+            used
+        }
+        .Slide(draft) => {
+            let used = draft.press(key)
+            d = .Slide(move draft)
+            used
+        }
+        .Tuplet(draft) => {
+            let used = draft.press(key)
+            d = .Tuplet(move draft)
+            used
+        }
+        // The field takes the keys.
+        .Text(draft) => {
+            d = .Text(move draft)
+            false
+        }
+        .None => false
+    }
+}
+
+/// What puts the draft into the song; empty when it would change nothing.
+pub fn LensDraft.commands(d: LensDraft) -> Vec<Command> {
+    match d {
+        .Arpeggio(draft) => draft.commands()
+        .Barre(draft) => draft.commands()
+        .Chooser(draft) => draft.commands()
+        .Curve(draft) => draft.commands(false)
+        .Grace(draft) => draft.commands()
+        .Harmonic(draft) => draft.commands()
+        .Rake(draft) => draft.commands()
+        .Slide(draft) => draft.commands()
+        .Text(draft) => draft.commands()
+        .Tuplet(draft) => draft.commands()
+        .None => []
+    }
+}
+
+/// What goes into the song when the user leaves the lens without asking for it.
+pub fn LensDraft.commands_on_leaving(d: LensDraft) -> Vec<Command> { if d is .Curve(draft) { draft.commands(true) } else { d.commands() } }
+
+/// What takes the technique off the song; empty when the song does not have it.
+pub fn LensDraft.removal(d: LensDraft) -> Vec<Command> {
+    match d {
+        .Arpeggio(draft) => draft.removal()
+        .Barre(draft) => draft.removal()
+        .Chooser(draft) => draft.removal()
+        .Curve(draft) => draft.removal()
+        .Grace(draft) => draft.removal()
+        .Harmonic(draft) => draft.removal()
+        .Rake(draft) => draft.removal()
+        .Slide(draft) => draft.removal()
+        .Text(draft) => draft.removal()
+        .Tuplet(draft) => draft.removal()
+        .None => []
+    }
+}
+
+/// True once the user changed the draft.
+pub fn LensDraft.edited(d: LensDraft) -> bool {
+    match d {
+        .Arpeggio(draft) => draft.picked
+        .Barre(draft) => draft.picked
+        .Chooser(draft) => draft.picked
+        .Curve(draft) => draft.edited()
+        .Grace(draft) => draft.edited()
+        .Harmonic(draft) => draft.picked
+        .Rake(draft) => draft.picked
+        .Slide(draft) => draft.picked
+        .Text(draft) => draft.edited()
+        .Tuplet(draft) => !draft.text.is_empty()
+        .None => false
+    }
+}
+
+/// True for a draft nobody touched of a technique the song does not have: only Enter and the
+/// lens's own key put its default in.
+pub fn LensDraft.untouched_new(d: LensDraft) -> bool { !d.edited() && d.removal().is_empty() }
+
+/// Its targets as `document` has them now; None when the shown one is gone, and for no lens.
+pub fn LensDraft.reread(d: LensDraft, document: Document) -> Option<LensTargets> {
+    match d {
+        .Arpeggio(draft) => draft.targets.reread(document)
+        .Barre(draft) => draft.targets.reread(document)
+        .Chooser(draft) => draft.targets.reread(document)
+        .Curve(draft) => draft.targets.reread(document)
+        .Grace(draft) => draft.targets.reread(document)
+        .Harmonic(draft) => draft.targets.reread(document)
+        .Rake(draft) => draft.targets.reread(document)
+        .Slide(draft) => draft.targets.reread(document)
+        .Text(draft) => draft.targets.reread(document)
+        .Tuplet(draft) => draft.targets.reread(document)
+        .None => .None
+    }
+}
+
+/// The same draft on the same notes and beats after the song changed under the lens.
+pub fn LensDraft.retarget(mut d: LensDraft, move targets: LensTargets) {
+    match move std.mem.replace(mut d, LensDraft.None) {
+        .Arpeggio(draft) => d = .Arpeggio(ArpeggioDraft { targets, ..draft })
+        .Barre(draft) => d = .Barre(BarreDraft { targets, ..draft })
+        .Chooser(draft) => d = .Chooser(ChooserDraft { targets, ..draft })
+        .Curve(draft) => d = .Curve(CurveLensDraft { targets, ..draft })
+        .Grace(draft) => d = .Grace(GraceDraft { targets, ..draft })
+        .Harmonic(draft) => d = .Harmonic(HarmonicDraft { targets, ..draft })
+        .Rake(draft) => d = .Rake(RakeDraft { targets, ..draft })
+        .Slide(draft) => d = .Slide(SlideDraft { targets, ..draft })
+        .Text(draft) => d = .Text(TextDraft { targets, ..draft })
+        .Tuplet(draft) => d = .Tuplet(TupletDraft { targets, ..draft })
+        .None => {}
+    }
+}

@@ -1,0 +1,229 @@
+/// The drafts one by one: what their keys do and which commands they make.
+namespace core
+
+fn curve_on(tab: CurveTab, targets: LensTargets) -> CurveLensDraft needs { std.test.Asserts } {
+    let .Some(draft) = CurveLensDraft.open(targets.clone(), tab) else {
+        std.test.fail_msg("the curve lens does not open")
+        return CurveLensDraft { targets: LensTargets {}, tab }
+    }
+    draft
+}
+
+test "an unchanged bend applies nothing and can be removed" {
+    let lens = curve_on(.Bend, half_note_targets())
+    // The sample bends and releases.
+    assert lens.commands(false).is_empty() && lens.preset() == .Some(2) && lens.removal().len() == 1
+    assert lens.press(.Up) && lens.edited() && lens.commands(false).len() == 1
+    let _ = lens.press(.Down)
+    assert lens.commands(false).is_empty()
+}
+
+test "a new bend applies the first preset at once" {
+    let lens = curve_on(.Bend, lens_targets_at(5, 0, 1, 3))
+    assert lens.preset() == .Some(0) && !lens.changed_from_preset() && !lens.edited() && lens.removal().is_empty()
+    assert beat_text(commands_on(sample_song(), lens.commands(false)).tracks[0].bars[5].voices[0].beats[0]) == "length 1/4 notes 3:9{bend 0@0 4@6 4@12}"
+}
+
+test "number keys pick presets, and editing marks them changed" {
+    let lens = curve_on(.Bend, lens_targets_at(5, 0, 1, 3))
+    assert lens.press(.Char('3')) && lens.preset() == .Some(2) && lens.curve() == CurveDraft.of_bend(BendCurve.bend_release()) && !lens.changed_from_preset()
+    assert lens.press(.ShiftRight) && lens.changed_from_preset() && !lens.press(.Char('9'))
+    // Its own key is left to the frame, which closes.
+    assert !lens.press(.Char('b'))
+    assert [preset.name.clone() for preset in CurveTab.Whammy.presets()] == ["Dip", "Dive", "Dive + return", "Pre-dive", "Pre-dive + return"]
+}
+
+test "switching tabs applies only what is new and open, or changed" {
+    let lens = curve_on(.Bend, lens_targets_at(5, 0, 1, 3))
+    assert lens.press(.Char('w')) && lens.tab() == .Whammy
+    assert beat_text(commands_on(sample_song(), lens.commands(false)).tracks[0].bars[5].voices[0].beats[0]) == "length 1/4 notes 3:9 beat{whammy 0@0 -4@6 0@12}"
+    // Leaving adds no curve to a tab only looked at; Enter adds the open tab's default.
+    let bent = curve_on(.Bend, half_note_targets())
+    assert bent.press(.Char('1')) && bent.press(.Char('w'))
+    let left = bent.commands(true)
+    assert left.len() == 1 && bent.commands(false).len() == 2
+    assert if left[0] is .SetTechnique(command) { command.technique.kind() == .Bend } else { false }
+}
+
+test "a dead note takes a whammy but no bend" {
+    let targets = lens_targets_at(4, 3, 8, 5)
+    assert CurveLensDraft.open(targets.clone(), .Bend).is_none() && !curve_on(.Whammy, targets).has(.Bend)
+}
+
+test "a key picks, and each chooser writes its own mark" {
+    let left = half_note_lens(.LeftFinger)
+    assert left.press(.Char('t')) && !left.press(.Char('p'))
+    assert half_note_after(left.commands()) == "length 1/2 notes 2:10{bend 0@0 4@4 4@8 0@12; lh T}"
+    let right = half_note_lens(.RightFinger)
+    assert type_text(mut right, "a") && half_note_after(right.commands()).ends_with("rh a}")
+    let dynamic = half_note_lens(.Dynamic)
+    assert type_text(mut dynamic, "8") && half_note_after(dynamic.commands()).ends_with("beat{fff}")
+    let rasgueado = half_note_lens(.Rasgueado)
+    press_lens_keys(mut rasgueado, [.Down, .Right])
+    assert half_note_after(rasgueado.commands()).ends_with("beat{rasg pmp_triplet}") && rasgueado.removal().is_empty()
+    assert !dynamic.press(.Down) && !dynamic.press(.Delete)
+}
+
+test "a scrape writes its muted note on the cursor's wound string" {
+    let scrape = opened_lens(.Scrape, 5, 1, 4, 5)
+    assert type_text(mut scrape, "u") && half_note_after(scrape.commands()).contains("5:x{scrape up}")
+}
+
+test "the options of a chooser have their own keys, and a sound says how far it goes" {
+    for kind in [ChooserKind.LeftFinger, .RightFinger, .Rasgueado, .Dynamic, .Sound, .Octave, .Scrape, .Swell, .Wah] {
+        let options = kind.options()
+        for i in 0..options.len() {
+            assert kind.index_of_value(options[i].value) == .Some(i)
+            for other in 0..i { assert options[other].key != options[i].key }
+        }
+    }
+    let s = sample_session()
+    let _ = pressed(mut s, .ExtendRight)
+    let selected = ChooserDraft.open(LensTargets.of(s), .Sound)
+    assert if selected is .Some(draft) { draft.options()[0].name == "in the selection" && draft.choice() == 1 } else { false }
+}
+
+test "digits join into a grace fret, and right past the end adds a note" {
+    let draft = half_note_lens(.Grace)
+    // Right does nothing while the slot is empty.
+    press_lens_keys(mut draft, [.Right])
+    assert draft.commands().is_empty() && type_text(mut draft, "12") && half_note_after(draft.commands()).contains("grace 2:12 1/32")
+    assert type_text(mut draft, "3") && half_note_after(draft.commands()).contains("grace 2:3 1/32}")
+    press_lens_keys(mut draft, [.Right, .Down])
+    assert type_text(mut draft, "5h]o") && half_note_after(draft.commands()).contains("grace 2:3 1/32, 3:5 1/16 legato on-beat")
+}
+
+test "delete takes a grace note out and empties the last" {
+    let draft = half_note_lens(.Grace)
+    let _ = type_text(mut draft, "5")
+    press_lens_keys(mut draft, [.Right])
+    let _ = type_text(mut draft, "7")
+    press_lens_keys(mut draft, [.Delete])
+    assert half_note_after(draft.commands()).contains("grace 2:5 1/32}")
+    press_lens_keys(mut draft, [.Delete])
+    assert !draft.edited() && draft.commands().is_empty()
+}
+
+test "the stepper of a harmonic moves the touched fret within its range" {
+    let targets = half_note_targets()
+    let .Some(lens) = HarmonicDraft.open(move targets) else {
+        assert false
+        return
+    }
+    let _ = lens.press(.Char('2'))
+    assert lens.touch_fret(.Artificial) == .Some(22)
+    let _ = lens.press(.Right)
+    assert lens.touch_fret(.Artificial) == .Some(23)
+    for _ in 0..30u64 { let _ = lens.press(.Left) }
+    assert lens.touch_fret(.Artificial) == .Some(11)
+    let _ = lens.press(.Down)
+    let _ = lens.press(.Down)
+    assert lens.kind() == .Tapped
+    for _ in 0..30u64 { let _ = lens.press(.Right) }
+    assert lens.touch_fret(.Tapped) == .Some(24) && lens.touch_fret(.Pinch).is_none()
+}
+
+test "a picked harmonic goes on the note" {
+    let lens = half_note_lens(.Harmonic)
+    assert type_text(mut lens, "4") && half_note_after(lens.commands()).contains("harm tapped 22") && !lens.press(.Char('7'))
+}
+
+test "a rake starts down with three strings and applies untouched" {
+    let draft = half_note_lens(.Rake)
+    assert half_note_after(draft.commands()).ends_with("beat{rake down 3}") && draft.removal().is_empty()
+}
+
+test "only as many raked strings as there is room for can be chosen" {
+    let .Some(draft) = RakeDraft.open(half_note_targets()) else {
+        assert false
+        return
+    }
+    let _ = draft.press(.Char('u'))
+    assert draft.direction() == .Up && draft.strings() == 1
+    let _ = draft.press(.Char('3'))
+    let _ = draft.press(.Right)
+    assert draft.strings() == 1
+    let _ = draft.press(.Down)
+    let _ = draft.press(.Char('5'))
+    assert draft.direction() == .Down && draft.strings() == 3
+    let _ = draft.press(.Char('4'))
+    assert draft.strings() == 4
+    let _ = draft.press(.Right)
+    assert draft.strings() == 1
+}
+
+fn slide_on(targets: LensTargets) -> SlideDraft needs { std.test.Asserts } {
+    let .Some(draft) = SlideDraft.open(targets.clone()) else {
+        std.test.fail_msg("the slide lens does not open")
+        return SlideDraft { targets: LensTargets {}, initial: .None }
+    }
+    draft
+}
+
+test "a new slide starts with the first that fits the note, and s cycles past the others" {
+    // Bar 8's chord ends the song: no note follows on its strings.
+    let last = slide_on(lens_targets_at(7, 0, 1, 5))
+    assert last.choice() == .InBelow && last.blocked(.Shift) == .Some(.NoNextNote)
+    let _ = last.press(.Char('1'))
+    assert last.choice() == .InBelow
+    for expected in [SlideChoice.InAbove, .OutDown, .OutUp, .InBelow] {
+        let _ = last.press(.Char('s'))
+        assert last.choice() == expected
+    }
+    let followed = slide_on(lens_targets_at(4, 0, 1, 5))
+    assert followed.choice() == .Shift && followed.commands().len() == 1
+}
+
+test "another slide replaces the one the note has" {
+    // The eighth of bar 2 has a legato slide.
+    let lens = slide_on(lens_targets_at(1, 1, 2, 3))
+    assert lens.choice() == .Legato && lens.commands().is_empty() && lens.removal().len() == 1
+    let _ = lens.press(.Char('3'))
+    assert lens.commands().len() == 2
+    assert beat_text(commands_on(sample_song(), lens.commands()).tracks[0].bars[1].voices[0].beats[1]) == "length 1/8 notes 3:7{slide-in below}"
+}
+
+test "typed digits set the barre's fret, and h makes it half" {
+    let .Some(draft) = BarreDraft.open(half_note_targets()) else {
+        assert false
+        return
+    }
+    assert draft.barre().label() == "½C X"
+    for typed in "12f".chars() { assert draft.press(.Char(typed)) }
+    assert draft.barre().label() == "C XII" && half_note_after(draft.commands()).ends_with("beat{barre 12}")
+    assert draft.press(.Char('3')) && draft.barre().fret.value() == 3 && draft.press(.Char('h')) && draft.barre().half
+}
+
+test "typed text is trimmed and cut, and emptying it clears the mark" {
+    let .Some(draft) = TextDraft.open(half_note_targets(), .ChordName) else {
+        assert false
+        return
+    }
+    assert draft.commands().is_empty()
+    draft.set_text("  Am7 ")
+    assert half_note_after(draft.commands()).ends_with("beat{chord \"Am7\"}")
+    draft.set_text(std.text.repeat("é", 80))
+    assert if draft.value() is .Some(text) { char_count(text.as_str()) == 64 } else { false }
+    draft.set_text("   ")
+    assert draft.commands().is_empty() && !draft.edited()
+}
+
+/// The tuplet that typing `keys` asks for on bar 1.
+fn typed_tuplet(keys: str) -> str needs { std.test.Asserts } {
+    let .Some(draft) = TupletDraft.open(lens_targets_at(0, 0, 1, 5)) else { return "no lens" }
+    for key in keys.chars() { let _ = draft.press(.Char(key)) }
+    if draft.choice() is .Some(tuplet) { "${tuplet}" } else { "none" }
+}
+
+test "number keys pick common tuplets, and a colon takes any other" {
+    for (keys, tuplet) in [("", "3:2"), ("3", "3:2"), ("35", "5:4"), ("9", "9:8"), ("11", "11:8"), ("7:6", "7:6"), ("12:8", "12:8"), ("1", "none"), ("7:", "7:4"), ("2:33", "2:3")] {
+        assert typed_tuplet(keys) == tuplet
+    }
+    assert usual_m(255) == 128 && usual_m(33) == 32 && usual_m(4) == 3
+}
+
+test "a triplet takes the cursor beat and the two after it" {
+    let draft = opened_lens(.Tuplet, 0, 0, 1, 5)
+    let beats = commands_on(sample_song(), draft.commands()).tracks[0].bars[0].voices[0].beats.clone()
+    assert ["${beats[i].duration.tuplets}" for i in [0u64, 2, 3]] == ["3:2", "3:2", ""] && draft.removal().is_empty()
+}

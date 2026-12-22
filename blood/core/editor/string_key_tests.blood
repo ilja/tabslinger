@@ -1,0 +1,56 @@
+/// String keys: `10F` writes fret 10 on string 4.
+namespace core
+
+const KEY_A: EditorKey = .Toggle(.Attack(.Tap))
+const KEY_F: EditorKey = .Lens(.LeftFinger)
+
+fn string_key_session() -> EditorSession {
+    let s = blank_session()
+    s.set_string_keys(true)
+    s
+}
+
+fn first_bar_lines(s: EditorSession) -> Vec<str> { beat_lines(s.document().song(), 1, 1) }
+
+test "a string letter moves the typed fret and advances, as one step" {
+    let s = string_key_session()
+    press_all(mut s, [.Digit(1), .Digit(0), KEY_F])
+    assert first_bar_lines(s) == ["0 length 1/4 notes 4:10"] && cursor_text(s) == "0 1/4 1" && step_labels(s) == ["Write fret 10"]
+    let _ = pressed(mut s, .Undo)
+    assert first_bar_lines(s).is_empty()
+}
+
+test "a string letter takes back every digit typed on the old string" {
+    let s = string_key_session()
+    // 2 then 5 is above fret 24, so 5 replaces the 2.
+    press_all(mut s, [.Digit(3), .Right, .Left, .Digit(2), .Digit(5), KEY_F])
+    assert first_bar_lines(s) == ["0 length 1/4 notes 1:3 4:5"] && s.document().history().len() == 2
+}
+
+test "shift writes a chord without advancing" {
+    let s = string_key_session()
+    press_all(mut s, [.Digit(3), .StringChord(1), .Digit(5), .StringChord(2)])
+    assert first_bar_lines(s) == ["0 length 1/4 notes 1:3 2:5"] && s.cursor().pos == ZERO
+    // Shift+F is the right finger key otherwise.
+    press_all(mut s, [.Digit(7), .Lens(.RightFinger)])
+    assert first_bar_lines(s) == ["0 length 1/4 notes 1:3 2:5 4:7"]
+}
+
+test "letters keep their meaning without a fret just typed" {
+    let off = blank_session()
+    press_all(mut off, [.Digit(3), KEY_A])
+    assert first_bar_lines(off) == ["0 length 1/4 notes 1:3{tap}"]
+    let moved = string_key_session()
+    press_all(mut moved, [.Digit(3), .Down, .Up, KEY_A])
+    assert first_bar_lines(moved) == ["0 length 1/4 notes 1:3{tap}"] && moved.document().history().len() == 2
+    assert pressed(mut moved, .StringChord(2)) == .Nothing
+    assert KEY_A.moves_string() && !EditorKey.Lens(.Bend).moves_string()
+}
+
+test "the string key option outlives the document" {
+    let open = OpenDocument.new(new_document_song())
+    open.edit_session({ mut session => session.set_string_keys(true) })
+    let _ = open.replace(new_document_song(), .None)
+    open.edit_session({ mut session => press_all(mut session, [.Digit(3), KEY_F]) })
+    assert first_bar_lines(open.session()) == ["0 length 1/4 notes 4:3"]
+}

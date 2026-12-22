@@ -1,0 +1,149 @@
+/// Moving, typing and padding: the keys that need no selection.
+namespace core
+
+/// Presses `key`, which the song has to take.
+fn pressed(mut s: EditorSession, key: EditorKey) -> KeyEffect needs { std.test.Asserts } {
+    try { s.press(key)? } catch { e => {
+        std.test.fail_msg("a key is refused: ${e}")
+        KeyEffect.Nothing
+    } }
+}
+
+fn press_all(mut s: EditorSession, keys: [EditorKey]) needs { std.test.Asserts } { for key in keys { let _ = pressed(mut s, key) } }
+
+/// "" or why the song refuses `key`.
+fn key_refusal(mut s: EditorSession, key: EditorKey) -> str { try { let _ = s.press(key)?; "" } catch { e => "${e}" } }
+
+fn sample_session() -> EditorSession { EditorSession.new(Document.new(sample_song())) }
+
+fn blank_session() -> EditorSession { EditorSession.new(Document.new(new_document_song())) }
+
+/// The sample with the cursor in bar `bar`, from 0, at `num / den`, on `string`.
+fn session_at(bar: u64, num: i64, den: u64, string: u8) -> EditorSession requires den > 0 {
+    let session = sample_session()
+    session.set_cursor(Cursor { bar, pos: Fraction.new(num, den), string })
+    session
+}
+
+/// Runs the command `json` of the agent.
+fn agent_edit(mut s: EditorSession, json: str) needs { std.test.Asserts } {
+    let refusal = try { let _ = s.edit_document({ mut document => document.apply(.Agent, "Agent", command_of(json))? })?; "" } catch { e => "${e}" }
+    if refusal != "" { std.test.fail_msg("${json}: ${refusal}") }
+}
+
+/// The text of beat `beat` of bar `bar`, both from 0.
+fn cursor_track_text(s: EditorSession, bar: u64, beat: u64) -> str { beat_text(s.document().song().tracks[0].bars[bar].voices[0].beats[beat]) }
+
+fn step_labels(s: EditorSession) -> Vec<str> { [step.label.clone() for step in s.document().history()] }
+
+/// "bar pos string" of the cursor, the bar from 0.
+fn cursor_text(s: EditorSession) -> str { "${s.cursor().bar} ${s.cursor().pos} ${s.cursor().string}" }
+
+test "typing bar one into a new document matches the sample" {
+    let s = blank_session()
+    press_all(mut s, [.NoteLength(4), .Down, .Down, .Down, .Down, .Digit(9), .Right, .Up, .Digit(7), .Right, .Digit(1), .Digit(0)])
+    // Hammer on from the 7 to the 10.
+    press_all(mut s, [.Left, .Toggle(.HammerPull), .Right, .Right, .Up, .Digit(1), .Digit(0), .Right, .Down, .Down, .Digit(1), .Digit(0)])
+    press_all(mut s, [.Right, .Up, .Digit(9), .Right, .Up, .Digit(8), .Right, .Up, .Digit(7)])
+    assert s.document().song().tracks[0].bars[0] == sample_song().tracks[0].bars[0]
+    assert s.document().history().len() == 9 && cursor_text(s) == "0 7/8 2"
+}
+
+test "a two-digit fret updates every barline piece" {
+    let s = session_at(3, 7, 8, 1)
+    press_all(mut s, [.Digit(1), .Digit(2)])
+    assert cursor_track_text(s, 3, 4) == "length 1/8 notes 1:12"
+    assert cursor_track_text(s, 4, 0) == "length 1/8 notes 1:12~"
+    assert step_labels(s) == ["Write fret 12"]
+}
+
+test "digits on an empty append point follow the two-digit rules" {
+    for (first, second, fret, steps) in [(2u8, 5u8, "5", 2u64), (1, 1, "11", 1), (2, 4, "24", 1), (0, 1, "1", 2), (1, 0, "10", 1), (3, 1, "1", 2)] {
+        let s = blank_session()
+        press_all(mut s, [.Digit(first), .Digit(second)])
+        assert cursor_track_text(s, 0, 0) == "length 1/4 notes 1:${fret}" && s.document().history().len() == steps
+        for _ in 0..steps { let _ = pressed(mut s, .Undo) }
+        assert s.document().song() == new_document_song()
+    }
+    // Another key between them ends the number, and so does a command from elsewhere.
+    let s = blank_session()
+    press_all(mut s, [.Digit(1), .Down, .Up, .Digit(2)])
+    assert cursor_track_text(s, 0, 0) == "length 1/4 notes 1:2"
+    let _ = pressed(mut s, .Digit(1))
+    s.end_digit_run()
+    press_all(mut s, [.Digit(3)])
+    assert cursor_track_text(s, 0, 0) == "length 1/4 notes 1:3"
+    agent_edit(mut s, r#"{"tool":"set_tempo","bpm":90}"#)
+    let _ = pressed(mut s, .Digit(1))
+    agent_edit(mut s, r#"{"tool":"set_tempo","bpm":91}"#)
+    let _ = pressed(mut s, .Digit(4))
+    assert cursor_track_text(s, 0, 0) == "length 1/4 notes 1:4"
+}
+
+test "a digit amends only its own step" {
+    // The first digit writes the fret that is there: it is no step, so the second one is.
+    let s = session_at(5, 1, 4, 2)
+    let _ = pressed(mut s, .Digit(1))
+    let _ = pressed(mut s, .Down)
+    let _ = pressed(mut s, .Up)
+    assert pressed(mut s, .Digit(1)) == .Edited(Outcome { revision: 1, replaced: [.Note { at: s.cursor().note_position(), note: s.notes_at(s.cursor())[0] }] })
+    let _ = pressed(mut s, .Digit(0))
+    assert step_labels(s) == ["Write fret 1", "Write fret 10"]
+}
+
+test "the cursor moves across positions, bars and edges" {
+    let s = sample_session()
+    assert pressed(mut s, .Left) == .Nothing && cursor_text(s) == "0 0 1"
+    s.set_cursor(Cursor { pos: Fraction.new(7, 8) })
+    assert pressed(mut s, .Right) == .Cursor && cursor_text(s) == "1 0 1"
+    s.set_cursor(Cursor { bar: 3, pos: Fraction.new(3, 4) })
+    assert pressed(mut s, .Right) == .Cursor && cursor_text(s) == "3 7/8 1"
+    assert pressed(mut s, .Right) == .Cursor && cursor_text(s) == "4 0 1"
+    // Back to the append point of the short bar.
+    assert pressed(mut s, .Left) == .Cursor && cursor_text(s) == "3 7/8 1"
+    assert s.cursor_address() == Address { track: 0, bar: 3, voice: 0, beat: 4, string: .Some(1) }
+    assert pressed(mut s, .Up) == .Nothing && pressed(mut s, .Down) == .Cursor
+    // A place that does not exist becomes the one before it.
+    s.set_cursor(Cursor { track: 4, bar: 99, voice: 2, pos: Fraction.new(1, 3), string: 9 })
+    assert s.cursor() == Cursor { bar: 7, string: 6 } && pressed(mut s, .Down) == .Nothing
+    s.set_cursor(Cursor { pos: Fraction.new(1, 5) })
+    assert cursor_text(s) == "0 1/8 1"
+}
+
+test "pad fills a short bar, then does nothing" {
+    let s = session_at(3, 3, 4, 1)
+    let effect = pressed(mut s, .Pad)
+    assert if effect is .Edited(outcome) { outcome.changed && outcome.touched == refs([(0, 3)]) } else { false }
+    assert s.document().song().tracks[0].bars[3].fill(0, COMMON_TIME) == .Full && cursor_track_text(s, 3, 4) == "length 1/8 rest"
+    assert pressed(mut s, .Pad) == .Nothing && step_labels(s) == ["Pad bar"]
+}
+
+test "pad completes a triplet after its first note" {
+    let s = blank_session()
+    agent_edit(mut s, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/8","tuplet":"3:2"}"#)
+    let _ = pressed(mut s, .Pad)
+    assert s.document().song().tracks[0].bars[0].fill(0, COMMON_TIME) == .Full
+    assert cursor_track_text(s, 0, 1) == "length 1/4 tuplet 3:2 rest"
+}
+
+test "rest, dot and undo on a fresh session" {
+    let s = sample_session()
+    let _ = pressed(mut s, .Rest)
+    assert cursor_track_text(s, 0, 0) == "length 1/8 rest" && s.document().song().tracks[0].bars[0].voices[0].beats.len() == 8
+    let dotted = session_at(5, 0, 1, 1)
+    let _ = pressed(mut dotted, .Dot)
+    assert beat_lines(dotted.document().song(), 6, 1) == [
+        "0 length 1/4 dots 1 notes 3:9", "3/8 length 1/8 rest", "1/2 length 1/4 rest", "3/4 length 1/4 notes 2:8"
+    ]
+    assert dotted.note_value() == NoteValue { dots: 1, ..NoteValue.plain(4) }
+    let fresh = sample_session()
+    assert key_refusal(mut fresh, .Undo) == "Nothing to undo." && key_refusal(mut fresh, .Redo) == "Nothing to redo."
+}
+
+test "note length, halve and double set the value of the next beat where none is" {
+    let s = blank_session()
+    assert pressed(mut s, .NoteLength(8)) == .Cursor && pressed(mut s, .Halve) == .Nothing && pressed(mut s, .NoteLength(9)) == .Nothing
+    assert pressed(mut s, .Double) == .Cursor && s.note_value() == NoteValue.plain(64)
+    press_all(mut s, [.NoteLength(1), .Dot, .Dot, .Digit(3)])
+    assert cursor_track_text(s, 0, 0) == "length 1 notes 1:3" && cursor_track_text(s, 1, 0) == "length 1/2 notes 1:3~" && cursor_track_text(s, 1, 1) == "length 1/4 notes 1:3~"
+}

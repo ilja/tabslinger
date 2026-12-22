@@ -1,0 +1,236 @@
+/// The draft of the one-row choosers: left and right hand fingering, rasgueado, dynamic, the
+/// octave sign and the sound from a beat on.
+namespace core
+
+@derive(Copy, Eq, Hash)
+pub enum ChooserKind { LeftFinger, RightFinger, Rasgueado, Dynamic, Sound, Octave, Scrape, Swell, Wah }
+
+@derive(Copy, Eq)
+pub enum ChooserValue {
+    LeftFinger(LeftFinger)
+    RightFinger(RightFinger)
+    Rasgueado(Rasgueado)
+    Dynamic(Dynamic)
+    /// None takes the mark away.
+    Sound(Option<TrackSound>)
+    /// None takes the sign away.
+    Octave(Option<Ottava>)
+    /// None takes the scrape off and leaves the muted note.
+    Scrape(Option<Strum>)
+    /// None takes the mark away.
+    Swell(Option<Swell>)
+    /// None takes the mark away.
+    Wah(Option<Wah>)
+}
+
+/// One thing to choose.
+@derive(Eq)
+pub struct ChooserOption {
+    value: ChooserValue
+    /// The key that picks it, lower case.
+    key: u32
+    label: str
+    name: str
+}
+
+pub fn ChooserKind.options(k: ChooserKind) -> Vec<ChooserOption> {
+    let (first, count) = k.span()
+    [CHOOSER_OPTIONS[first + i].clone() for i in 0..count]
+}
+
+pub fn ChooserKind.option_count(k: ChooserKind) -> u64 { k.span().1 }
+
+/// How many options a row holds.
+pub fn ChooserKind.columns(k: ChooserKind) -> u64 { if k == .Rasgueado { 3 } else { k.option_count() } }
+
+/// What a lens on a beat without the mark starts with.
+fn ChooserKind.opening(k: ChooserKind, targets: LensTargets) -> u64 {
+    match k {
+        // The index finger and mezzo forte.
+        .LeftFinger => 1
+        .Dynamic => 4
+        // The other sound than the one that holds there.
+        .Sound => if targets.beat() is .Some(target) { if target.sound == .Clean { 1 } else { 0 } } else { 0 }
+        _ => 0
+    }
+}
+
+fn ChooserKind.index_of_value(k: ChooserKind, value: ChooserValue) -> Option<u64> {
+    let (first, count) = k.span()
+    for i in 0..count { if CHOOSER_OPTIONS[first + i].value == value { return .Some(i) } }
+    .None
+}
+
+/// The option the note has.
+fn ChooserKind.of_note(k: ChooserKind, target: TargetNote) -> Option<u64> {
+    let marks = target.note.marks
+    if k == .LeftFinger { if marks.left_finger is .Some(finger) { return k.index_of_value(.LeftFinger(finger)) } }
+    if k == .RightFinger { if marks.right_finger is .Some(finger) { return k.index_of_value(.RightFinger(finger)) } }
+    if k == .Scrape && marks.pick_scrape.is_some() { return k.index_of_value(.Scrape(marks.pick_scrape)) }
+    .None
+}
+
+/// The option the beat has.
+fn ChooserKind.of_beat(k: ChooserKind, target: TargetBeat) -> Option<u64> {
+    let marks = target.beat.marks
+    if k == .Rasgueado { if marks.rasgueado is .Some(pattern) { return k.index_of_value(.Rasgueado(pattern)) } }
+    if k == .Dynamic { if marks.dynamic is .Some(level) { return k.index_of_value(.Dynamic(level)) } }
+    if k == .Sound && target.sound_mark.is_some() { return k.index_of_value(.Sound(target.sound_mark)) }
+    if k == .Octave && marks.octave.is_some() { return k.index_of_value(.Octave(marks.octave)) }
+    if k == .Swell && marks.swell.is_some() { return k.index_of_value(.Swell(marks.swell)) }
+    if k == .Wah && marks.wah.is_some() { return k.index_of_value(.Wah(marks.wah)) }
+    .None
+}
+
+@derive(Eq)
+pub struct ChooserDraft {
+    priv targets: LensTargets
+    priv kind: ChooserKind
+    /// The song's value on the shown note or beat.
+    priv initial: Option<u64>
+    priv choice: u64
+    /// The user picked or stepped a value.
+    priv picked: bool = false
+}
+
+/// None when no target can take the technique.
+pub fn ChooserDraft.open(move targets: LensTargets, kind: ChooserKind) -> Option<ChooserDraft> {
+    // A rasgueado needs a beat that plays; a dynamic goes on a rest too.
+    if kind == .Rasgueado && !targets.has_playing_beat() { return .None }
+    let initial: Option<u64> = .None
+    match kind {
+        .Scrape => { if targets.scraped_note() is .Some(target) { initial = kind.of_note(target) } }
+        .LeftFinger | .RightFinger => {
+            let .Some(target) = targets.note() else { return .None }
+            initial = kind.of_note(target)
+        }
+        _ => {
+            let .Some(target) = targets.beat() else { return .None }
+            initial = kind.of_beat(target)
+        }
+    }
+    let choice = initial ?? kind.opening(targets)
+    .Some(ChooserDraft { targets, kind, initial, choice })
+}
+
+pub fn ChooserDraft.targets(d: ChooserDraft) -> view LensTargets { d.targets }
+
+pub fn ChooserDraft.kind(d: ChooserDraft) -> ChooserKind { d.kind }
+
+pub fn ChooserDraft.choice(d: ChooserDraft) -> u64 { d.choice }
+
+/// The options as they apply to the targets: a sound on a selection ends with it.
+pub fn ChooserDraft.options(d: ChooserDraft) -> Vec<ChooserOption> {
+    if d.kind != .Sound || !d.targets.selection { return d.kind.options() }
+    let (first, count) = d.kind.span()
+    [CHOOSER_OPTIONS[first + count + i].clone() for i in 0..count]
+}
+
+pub fn ChooserDraft.chosen(d: ChooserDraft) -> ChooserValue { CHOOSER_OPTIONS[d.kind.span().0 + d.choice].value }
+
+pub fn ChooserDraft.pick(mut d: ChooserDraft, index: u64) {
+    if index >= d.kind.option_count() { return }
+    d.choice = index
+    d.picked = true
+}
+
+fn ChooserDraft.step(mut d: ChooserDraft, by: u64) { d.pick((d.choice + by) % d.kind.option_count()) }
+
+/// Without a pick nothing changes where the lens shows a written value. A swell or wah still
+/// extends from the cursor beat over selected beats that have none.
+fn ChooserDraft.keeps_what_is_written(d: ChooserDraft) -> bool {
+    if d.initial.is_none() { return false }
+    if !(d.kind is .Swell | .Wah) { return true }
+    d.targets.beats.find_index({ target => d.kind.of_beat(target).is_none() }).is_none()
+}
+
+fn ChooserDraft.label(d: ChooserDraft) -> str {
+    match d.kind {
+        .LeftFinger => "Left hand fingering"
+        .RightFinger => "Right hand fingering"
+        .Rasgueado => "Rasgueado"
+        .Dynamic => "Dynamic"
+        .Sound => "Sound"
+        .Octave => "Octave sign"
+        .Scrape => "Pick scrape"
+        .Swell => "Volume swell"
+        .Wah => "Wah"
+    }
+}
+
+fn ChooserDraft.press(mut d: ChooserDraft, key: LensKey) -> bool {
+    let (first, count) = d.kind.span()
+    let columns = d.kind.columns()
+    match key {
+        .Right | .Tab => d.step(1)
+        .Left | .BackTab => d.step(count - 1)
+        .Down if columns < count => d.step(columns)
+        .Up if columns < count => d.step(count - columns)
+        .Char(typed) => {
+            for i in 0..count {
+                if CHOOSER_OPTIONS[first + i].key == typed {
+                    d.pick(i)
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+    true
+}
+
+fn ChooserDraft.commands(d: ChooserDraft) -> Vec<Command> {
+    if !d.picked && d.keeps_what_is_written() { return [] }
+    match d.chosen() {
+        .LeftFinger(finger) => d.set_on_notes(.LeftFinger(finger))
+        .RightFinger(finger) => d.set_on_notes(.RightFinger(finger))
+        .Rasgueado(pattern) => {
+            let commands: Vec<Command> = []
+            for target in d.targets.beats {
+                if d.kind.of_beat(target) == .Some(d.choice) || !target.plays() { continue }
+                commands.push(.SetTechnique(SetTechnique { at: target.at, technique: .Rasgueado(pattern) }))
+            }
+            commands
+        }
+        .Dynamic(level) => {
+            let commands: Vec<Command> = []
+            for target in d.targets.beats {
+                if d.kind.of_beat(target) != .Some(d.choice) { commands.push(.SetMark(SetMark { at: target.at, mark: .Dynamic(level) })) }
+            }
+            commands
+        }
+        .Sound(sound) => d.targets.set_sound(sound)
+        .Octave(sign) => d.targets.set_octave(sign)
+        .Scrape(direction) => d.targets.set_scrape(direction)
+        .Swell(shape) => d.targets.set_swell(shape)
+        .Wah(pedal) => d.targets.set_wah(pedal)
+    }
+}
+
+fn ChooserDraft.set_on_notes(d: ChooserDraft, technique: Technique) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for target in d.targets.notes {
+        if d.kind.of_note(target) == .Some(d.choice) { continue }
+        commands.push(.SetTechnique(SetTechnique { at: target.at, string: .Some(target.note.string), technique: technique.clone() }))
+    }
+    commands
+}
+
+fn ChooserDraft.removal(d: ChooserDraft) -> Vec<Command> {
+    match d.kind {
+        .LeftFinger => clear_from_notes(d.targets.notes, .LeftFinger, { marks => marks.left_finger.is_some() })
+        .RightFinger => clear_from_notes(d.targets.notes, .RightFinger, { marks => marks.right_finger.is_some() })
+        .Rasgueado => clear_from_beats(d.targets.beats, .Rasgueado, { marks => marks.rasgueado.is_some() })
+        .Dynamic => d.targets.clear_marks(.Dynamic, { target => target.beat.marks.dynamic.is_some() })
+        .Sound => {
+            let marked = d.targets.clear_marks(.Sound, { target => target.sound_mark.is_some() })
+            if d.targets.selection && !marked.is_empty() { d.targets.set_sound(.None) } else { marked }
+        }
+        // These write nothing where the staff shows no mark.
+        .Octave => d.targets.set_octave(.None)
+        .Scrape => d.targets.remove_scrape()
+        .Swell => d.targets.set_swell(.None)
+        .Wah => d.targets.set_wah(.None)
+    }
+}

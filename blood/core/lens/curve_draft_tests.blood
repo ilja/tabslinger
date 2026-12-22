@@ -1,0 +1,88 @@
+/// Curves while they are edited.
+namespace core
+
+fn curve_text_of(d: CurveDraft) -> str { std.text.join(["${point.time}:${point.quarter_tones}" for point in d.points()], " ") }
+
+test "a point stays between its neighbours and in range" {
+    let bend = CurveDraft.of_bend(BendCurve.bend_release())
+    bend.move_point(1, -3, 20)
+    assert curve_text_of(bend) == "0:0 0:12 8:4 12:0"
+    bend.move_point(1, 11, -2)
+    assert curve_text_of(bend) == "0:0 8:0 8:4 12:0"
+    // The two ends stay where they are in time.
+    bend.move_point(3, 3, 6)
+    bend.move_point(0, 5, 2)
+    assert curve_text_of(bend) == "0:2 8:0 8:4 12:6"
+    // Two points at one time make a jump; a third never joins them.
+    let other = CurveDraft.of_bend(BendCurve.bend_release())
+    other.move_point(1, 8, 4)
+    assert other.add_point(10, 3)
+    other.move_point(3, 8, 3)
+    assert curve_text_of(other) == "0:0 8:4 8:4 9:3 12:0"
+}
+
+test "points are added in time order, and only spare points leave" {
+    let bend = CurveDraft.of_bend(BendCurve.full())
+    assert bend.add_point(3, 1) && curve_text_of(bend) == "0:0 3:1 6:4 12:4" && bend.selected() == 1
+    assert bend.add_point(12, 2) && curve_text_of(bend) == "0:0 3:1 6:4 12:2 12:4"
+    assert !bend.add_point(12, 6)
+    bend.select(1)
+    assert bend.delete_selected() && curve_text_of(bend) == "0:0 6:4 12:2 12:4"
+    bend.select(0)
+    assert !bend.delete_selected()
+}
+
+test "tab goes around the points" {
+    let bend = CurveDraft.of_bend(BendCurve.bend_release())
+    // The end of the hold.
+    assert bend.selected() == 2
+    bend.select_next(false)
+    bend.select_next(false)
+    assert bend.selected() == 0
+    bend.select_next(true)
+    assert bend.selected() == 3 && bend.selected_segment() == 2
+}
+
+test "a whole stretch moves in time" {
+    let bend = CurveDraft.of_bend(BendCurve.bend_release())
+    assert [segment.kind for segment in bend.segments()] == [SegmentKind.Rise, .Hold, .Fall]
+    bend.move_segment(1, 2)
+    assert curve_text_of(bend) == "0:0 6:4 10:4 12:0"
+    bend.move_segment(1, 9)
+    assert curve_text_of(bend) == "0:0 8:4 12:4 12:0"
+    // The rise starts at the note's start, so only its top moves.
+    bend.move_segment(0, -3)
+    assert curve_text_of(bend) == "0:0 5:4 12:4 12:0"
+    bend.move_segment(2, -12)
+    assert curve_text_of(bend) == "0:0 5:4 5:4 12:0"
+}
+
+test "a whammy draft takes the whammy range" {
+    let dive = CurveDraft.of_whammy(WhammyCurve.dive())
+    dive.nudge(0, -40)
+    assert dive.points()[dive.selected()].quarter_tones == -24 && dive.range() == (-24i8, 12i8)
+    assert (WhammyCurve.drafted(dive)).points().to_vec() == dive.points().to_vec()
+}
+
+test "no edit takes a curve out of its rules" {
+    verify.property(seed: 1, trials: 300) { mut t =>
+        let bend = t.bool()
+        let draft = if bend { CurveDraft.of_bend(BendCurve.bend_release()) } else { CurveDraft.of_whammy(WhammyCurve.pre_dive_return()) }
+        let sound = true
+        for _ in 0..t.pick(40) {
+            let (time, pitch) = (t.pick(27).to_i64() - 13, t.pick(60).to_i64() - 30)
+            match t.pick(7) {
+                0 => draft.move_point(t.pick(13), time, pitch)
+                1 => draft.nudge(time, pitch)
+                2 => { let _ = draft.add_point(t.pick(13).to_u8(), pitch.to_i8()) }
+                3 => { let _ = draft.delete_selected() }
+                4 => draft.move_segment(t.pick(13), time)
+                5 => draft.move_segment(draft.selected_segment(), time)
+                _ => draft.select_next(t.bool())
+            }
+            let valid = if bend { (try BendCurve.new(draft.points())).is_ok() } else { (try WhammyCurve.new(draft.points())).is_ok() }
+            if !valid || draft.selected() >= draft.points().len { sound = false }
+        }
+        sound
+    }
+}

@@ -1,0 +1,242 @@
+/// The notes and beats a lens or a technique tile works on: every one of the selection, or the
+/// note and beat under the cursor.
+namespace core
+
+/// The track and bar of a target, by id: numbers name other music after an edit.
+@derive(Copy, Eq)
+struct TargetHome { track: TrackId, bar: BarId }
+
+/// `at` with the numbers its track and bar have now; None when one is gone.
+fn TargetHome.now(h: TargetHome, document: Document, at: BeatPosition) -> Option<BeatPosition> {
+    let .Some(track) = document.track_index(h.track) else { return .None }
+    let .Some(bar) = document.bar_index(h.bar) else { return .None }
+    .Some(BeatPosition { track: number_of(track), bar: number_of(bar), ..at })
+}
+
+/// A note to work on.
+@derive(Copy, Eq)
+pub struct TargetNote {
+    at: BeatPosition
+    note: Note
+    /// A later note on the same string follows in the voice.
+    next_note: bool
+    priv home: TargetHome
+}
+
+/// A muted string has no pitch to bend or to ring.
+pub fn TargetNote.pitched(t: TargetNote) -> bool { t.note.fret != .Muted }
+
+@derive(Eq)
+pub struct TargetBeat {
+    at: BeatPosition
+    beat: Beat
+    /// Where the later beats of the bar start, in this voice. Empty for the beats of a selection,
+    /// which bounds its own tuplets.
+    later: Vec<Fraction>
+    /// Where the innermost tuplet group of the beat starts.
+    tuplet_start: Option<Fraction>
+    /// The sound mark at this instant, in any voice.
+    sound_mark: Option<TrackSound>
+    /// What the track sounds like here.
+    sound: TrackSound
+    /// The barre, octave sign, swell and wah mark on the staff at this instant, from any voice.
+    staff_barre: Option<Barre>
+    staff_octave: Option<Ottava>
+    staff_swell: Option<Swell>
+    staff_wah: Option<Wah>
+    priv home: TargetHome
+}
+
+pub fn TargetBeat.plays(t: TargetBeat) -> bool { !t.beat.is_rest() }
+
+@derive(Eq)
+pub struct LensTargets {
+    notes: Vec<TargetNote> = []
+    beats: Vec<TargetBeat> = []
+    selection: bool = false
+    /// Where the cursor was: its note and beat lead, when they are among the targets.
+    priv cursor: Option<NotePosition> = .None
+}
+
+/// What the targets in one voice of one bar have in common, read once.
+struct VoiceReading {
+    place: VoicePlace
+    home: TargetHome
+    starts: Vec<Fraction>
+    groups: Vec<TupletGroup>
+    /// What the track sounds like where the bar starts, before the marks in it.
+    entering: TrackSound
+}
+
+/// Reads the voice at `place`, which the song has. `previous` is the reading before it, which
+/// spares a way back through the song.
+fn VoiceReading.of(document: Document, place: VoicePlace, previous: Option<VoiceReading>) -> Option<VoiceReading> {
+    let .Some(track) = document.track_id(place.track) else { return .None }
+    let .Some(bar) = document.bar_id(place.bar) else { return .None }
+    let voice = document.song.bar_at(place).voice_of(place.voice)
+    let in_tuplet = false
+    for beat in voice.beats { if !beat.duration.tuplets.is_empty() { in_tuplet = true } }
+    let known = false
+    let entering: TrackSound = .Clean
+    if previous is .Some(before) {
+        if before.place.track == place.track && before.place.bar + 1 == place.bar {
+            known = true
+            entering = document.song.tracks[place.track].bar_of(before.place.bar).last_sound(.None) ?? before.entering
+        }
+    }
+    if !known { entering = document.song.tracks[place.track].sound_entering(place.bar) }
+    .Some(VoiceReading {
+        place, home: TargetHome { track, bar }, starts: voice.starts(), groups: if in_tuplet { tuplet_groups(voice) } else { [] }, entering
+    })
+}
+
+/// What the track sounds like where bar `bar` starts, before the marks in it.
+fn Track.sound_entering(t: Track, bar: u64) -> TrackSound {
+    let left = std.num.min(bar, t.bars.len())
+    while left > 0 {
+        left -= 1
+        if t.bars[left].last_sound(.None) is .Some(sound) { return sound }
+    }
+    t.mix.sound
+}
+
+/// The sound mark at `pos`, from the first voice that has one there.
+fn Bar.sound_mark_at(b: Bar, pos: Fraction) -> Option<TrackSound> {
+    for voice in b.voices {
+        if voice.beat_at(pos) is .Some(i) { if voice.beats[i].marks.sound.is_some() { return voice.beats[i].marks.sound } }
+    }
+    .None
+}
+
+fn VoiceReading.beat(r: VoiceReading, song: Song, index: u64, selection: bool) -> TargetBeat {
+    let bar = song.bar_at(r.place)
+    let beat = bar.voice_of(r.place.voice).beat_of(index)
+    let pos = r.starts[index]
+    let tuplet_start: Option<Fraction> = .None
+    // Outer groups come before inner ones.
+    for group in r.groups { if group.first_beat <= index && index <= group.last_beat { tuplet_start = .Some(r.starts[group.first_beat]) } }
+    let alone = bar.voices.len() == 1
+    TargetBeat {
+        at: r.position(index)
+        beat: beat.to_owned()
+        later: if selection { [] } else { r.starts.slice(index + 1, r.starts.len()) }
+        tuplet_start
+        sound_mark: if alone { beat.marks.sound } else { bar.sound_mark_at(pos) }
+        sound: bar.last_sound(.Some(pos)) ?? r.entering
+        staff_barre: if alone { beat.marks.barre } else { bar.barre_at(pos) }
+        staff_octave: if alone { beat.marks.octave } else { bar.octave_at(pos) }
+        staff_swell: if alone { beat.marks.swell } else { bar.swell_at(pos) }
+        staff_wah: if alone { beat.marks.wah } else { bar.wah_at(pos) }
+        home: r.home
+    }
+}
+
+fn VoiceReading.position(r: VoiceReading, index: u64) -> BeatPosition {
+    BeatPosition { track: number_of(r.place.track), bar: number_of(r.place.bar), voice: number_of(r.place.voice), pos: r.starts[index] }
+}
+
+fn VoiceReading.note(r: VoiceReading, song: Song, index: u64, note: Note) -> TargetNote {
+    let next = next_note(song.tracks[r.place.track].bars, r.place.bar, r.place.voice, index, note.string)
+    TargetNote { at: r.position(index), note, next_note: next.is_some(), home: r.home }
+}
+
+pub fn LensTargets.of(session: EditorSession) -> LensTargets {
+    let document = session.document()
+    let cursor = session.cursor()
+    let selection = session.selection().is_some()
+    let targets = LensTargets { selection, cursor: .Some(cursor.note_position()) }
+    let places: Vec<Address> = if selection { session.selected_beats() } else if session.beat_index().is_some() { [session.cursor_address()] } else { [] }
+    let reading: Option<VoiceReading> = .None
+    for address in places {
+        let place = VoicePlace { track: address.track, bar: address.bar, voice: address.voice }
+        if !reads_voice(reading, place) { reading = VoiceReading.of(document, place, reading) }
+        let .Some(voice) = reading else { continue }
+        for note in document.song.bar_at(place).voice_of(place.voice).beat_of(address.beat).notes {
+            if selection || note.string == cursor.string { targets.notes.push(voice.note(document.song, address.beat, note)) }
+        }
+        targets.beats.push(voice.beat(document.song, address.beat, selection))
+    }
+    targets
+}
+
+/// `reading` is of the voice at `place`.
+fn reads_voice(reading: Option<VoiceReading>, place: VoicePlace) -> bool {
+    let .Some(read) = reading else { return false }
+    read.place.track == place.track && read.place.bar == place.bar && read.place.voice == place.voice
+}
+
+/// The last beat of a selection, as a command names the end of a range.
+pub fn LensTargets.selection_end(t: LensTargets) -> Option<RangeEnd> {
+    if !t.selection || t.beats.is_empty() { return .None }
+    let last = t.beats[t.beats.len() - 1].at
+    .Some(RangeEnd { bar: last.bar, pos: last.pos })
+}
+
+/// The note the lens shows: the one under the cursor, else the first.
+pub fn LensTargets.note(t: LensTargets) -> Option<TargetNote> {
+    if t.cursor is .Some(under) {
+        for target in t.notes { if target.at == under.beat && target.note.string == under.string { return .Some(target) } }
+    }
+    t.notes.get_cloned(0)
+}
+
+/// The string the cursor was on.
+pub fn LensTargets.cursor_string(t: LensTargets) -> u8 { if t.cursor is .Some(under) { under.string } else { 1 } }
+
+/// The beat the lens shows: the one under the cursor, else the first.
+pub fn LensTargets.beat(t: LensTargets) -> Option<view TargetBeat> from { t } {
+    if t.cursor is .Some(under) { if t.beats.find_index({ target => target.at == under.beat }) is .Some(index) { return t.beats.get_view(index) } }
+    t.beats.get_view(0)
+}
+
+/// The same notes and beats as `document` has them now, followed to the track and bar they moved
+/// to. A note that lost its fret or its place drops out, and so does a beat that plays other notes
+/// or lasts another time; None when the one the lens shows is gone.
+pub fn LensTargets.reread(t: LensTargets, document: Document) -> Option<LensTargets> {
+    let .Some(shown_beat) = t.beat() else { return .None }
+    let shown_note = t.note()
+    let now = LensTargets { selection: t.selection }
+    let has_beat = false
+    let reading: Option<VoiceReading> = .None
+    for target in t.beats {
+        let .Some(at) = target.home.now(document, target.at) else { continue }
+        if t.cursor is .Some(under) { if under.beat == target.at { now.cursor = .Some(NotePosition { beat: at, string: under.string }) } }
+        let .Some(address) = document.song.locate_beat(at) else { continue }
+        let place = VoicePlace { track: address.track, bar: address.bar, voice: address.voice }
+        if !reads_voice(reading, place) { reading = VoiceReading.of(document, place, reading) }
+        let .Some(voice) = reading else { continue }
+        if !plays_on(target.beat, document.song.bar_at(place).voice_of(place.voice).beat_of(address.beat)) { continue }
+        if target.home == shown_beat.home && target.at.pos == shown_beat.at.pos { has_beat = true }
+        now.beats.push(voice.beat(document.song, address.beat, t.selection))
+    }
+    let has_note = shown_note.is_none()
+    for target in t.notes {
+        let .Some(at) = target.home.now(document, target.at) else { continue }
+        let .Some(address) = document.song.locate_beat(at) else { continue }
+        let place = VoicePlace { track: address.track, bar: address.bar, voice: address.voice }
+        let .Some(note) = document.song.bar_at(place).voice_of(place.voice).beat_of(address.beat).note_on(target.note.string) else { continue }
+        if note.fret != target.note.fret { continue }
+        let next = next_note(document.song.tracks[place.track].bars, place.bar, place.voice, address.beat, note.string)
+        now.notes.push(TargetNote { at, note, next_note: next.is_some(), home: target.home })
+        if shown_note is .Some(shown) {
+            if target.home == shown.home && target.at.pos == shown.at.pos && target.note.string == shown.note.string { has_note = true }
+        }
+    }
+    if has_beat && has_note { .Some(now) } else { .None }
+}
+
+/// `now` still plays the notes of `before`, for as long. Marks and added notes may differ.
+fn plays_on(before: Beat, now: Beat) -> bool {
+    if before.duration != now.duration || before.is_rest() != now.is_rest() { return false }
+    for note in before.notes { if !holds_fret(now.notes, note) { return false } }
+    true
+}
+
+/// The address of the beat that starts at `at`.
+fn Song.locate_beat(s: Song, at: BeatPosition) -> Option<Address> {
+    if at.track == 0 || at.bar == 0 || at.voice == 0 { return .None }
+    let (track, bar, voice) = (at.track.to_u64() - 1, at.bar.to_u64() - 1, at.voice.to_u64() - 1)
+    let .Some(found) = s.find_voice(track, bar, voice) else { return .None }
+    let .Some(beat) = found.beat_at(at.pos) else { return .None }
+    .Some(Address { track, bar, voice, beat, string: .None })
+}

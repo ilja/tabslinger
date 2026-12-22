@@ -1,0 +1,91 @@
+/// The draft of the rake lens: which way the pick comes and how many strings it crosses. Only
+/// what the beat's notes leave room for can be chosen.
+namespace core
+
+@derive(Eq)
+pub struct RakeDraft {
+    priv targets: LensTargets
+    priv direction: Strum = .Down
+    /// What was asked for; a change of direction may leave room for less.
+    priv wanted: u8 = 3
+    /// The user picked a direction or a count.
+    priv picked: bool = false
+}
+
+/// None when no beat has a string beside its notes.
+pub fn RakeDraft.open(move targets: LensTargets) -> Option<RakeDraft> {
+    let draft = RakeDraft { targets }
+    if draft.written_rake() is .Some(rake) {
+        draft.direction = rake.direction
+        draft.wanted = rake.strings.value()
+    }
+    if draft.room(draft.direction) == 0 { draft.direction = draft.direction.turned() }
+    if draft.room(draft.direction) > 0 { .Some(draft) } else { .None }
+}
+
+/// The rake of the beat the lens shows.
+fn RakeDraft.written_rake(d: RakeDraft) -> Option<Rake> { if d.targets.beat() is .Some(shown) { shown.beat.marks.rake } else { .None } }
+
+pub fn RakeDraft.targets(d: RakeDraft) -> view LensTargets { d.targets }
+
+pub fn RakeDraft.direction(d: RakeDraft) -> Strum { d.direction }
+
+/// How many strings the pick crosses, where there is room for that many.
+pub fn RakeDraft.strings(d: RakeDraft) -> u8 { std.num.max(std.num.min(d.wanted, d.room(d.direction)), 1) }
+
+/// The most strings a target beat has beside its notes on that side.
+pub fn RakeDraft.room(d: RakeDraft, direction: Strum) -> u8 {
+    let room: u8 = 0
+    for target in d.targets.beats { room = std.num.max(room, target.beat.rake_room(direction)) }
+    room
+}
+
+pub fn RakeDraft.pick_direction(mut d: RakeDraft, direction: Strum) -> bool {
+    if d.room(direction) == 0 { return false }
+    d.direction = direction
+    d.picked = true
+    true
+}
+
+pub fn RakeDraft.pick_strings(mut d: RakeDraft, strings: u8) -> bool {
+    if strings < 1 || strings > d.room(d.direction) { return false }
+    d.wanted = strings
+    d.picked = true
+    true
+}
+
+fn RakeDraft.step(mut d: RakeDraft, up: bool) {
+    let room = d.room(d.direction)
+    if room < 2 { return }
+    let next = d.strings() + (if up { 1u8 } else { room - 1 })
+    let _ = d.pick_strings((next - 1) % room + 1)
+}
+
+fn RakeDraft.press(mut d: RakeDraft, key: LensKey) -> bool {
+    match key {
+        .Right | .Tab => d.step(true)
+        .Left | .BackTab => d.step(false)
+        .Up | .Down => { let _ = d.pick_direction(d.direction.turned()) }
+        .Char('d') => { let _ = d.pick_direction(.Down) }
+        .Char('u') => { let _ = d.pick_direction(.Up) }
+        .Char(typed) => {
+            let .Some(strings) = typed_digit(typed) else { return false }
+            let _ = d.pick_strings(strings)
+        }
+        _ => return false
+    }
+    true
+}
+
+fn RakeDraft.commands(d: RakeDraft) -> Vec<Command> {
+    if !d.picked && d.written_rake().is_some() { return [] }
+    let rake = Rake { direction: d.direction, strings: RakeStrings.new(d.strings()) ?? RakeStrings {} }
+    let commands: Vec<Command> = []
+    for target in d.targets.beats {
+        if target.beat.rake_room(d.direction) == 0 || target.beat.marks.rake == .Some(rake) { continue }
+        commands.push(.SetTechnique(SetTechnique { at: target.at, technique: .Rake { direction: rake.direction, strings: rake.strings } }))
+    }
+    commands
+}
+
+fn RakeDraft.removal(d: RakeDraft) -> Vec<Command> { clear_from_beats(d.targets.beats, .Rake, { marks => marks.rake.is_some() }) }

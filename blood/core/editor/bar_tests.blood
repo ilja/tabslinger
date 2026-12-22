@@ -1,0 +1,87 @@
+/// Bars and time: adding, deleting, clearing and shifting.
+namespace core
+
+fn bar_count_of(s: EditorSession) -> u64 { s.document().song().bars.len() }
+
+fn bar_of_track(s: EditorSession, bar: u64) -> Bar { s.document().song().tracks[0].bars[bar].clone() }
+
+test "right after the last beat of the full last bar appends a bar" {
+    let s = sample_session()
+    s.set_cursor(s.cursor_at(7, std.u64.MAX, .None))
+    let _ = pressed(mut s, .Right)
+    assert bar_count_of(s) == 9 && cursor_text(s) == "8 0 1" && step_labels(s) == ["Add bar"]
+    // An empty last bar gets no other one after it.
+    assert pressed(mut s, .Right) == .Nothing
+    let _ = pressed(mut s, .Undo)
+    assert bar_count_of(s) == 8 && cursor_text(s) == "7 0 1"
+}
+
+test "right from the append point appends, but never from an empty last bar" {
+    let s = blank_session()
+    s.set_cursor(s.cursor_at(3, 0, .None))
+    assert pressed(mut s, .Right) == .Nothing
+    press_all(mut s, [.Digit(3), .Right])
+    assert bar_count_of(s) == 4 && cursor_text(s) == "3 1/4 1"
+    let _ = pressed(mut s, .Right)
+    assert bar_count_of(s) == 5 && s.cursor().bar == 4 && pressed(mut s, .Right) == .Nothing
+}
+
+test "a string key that advances past the last bar appends a bar" {
+    let s = blank_session()
+    s.set_string_keys(true)
+    s.set_cursor(s.cursor_at(3, 0, .None))
+    // A whole note fills the bar.
+    press_all(mut s, [.NoteLength(1), .Digit(3), .Toggle(.Attack(.Tap))])
+    assert bar_count_of(s) == 5 && s.cursor().bar == 4
+}
+
+test "insert bar before and after add an empty bar and move to it" {
+    let original = sample_song().tracks[0].bars.clone()
+    let s = session_at(2, 0, 1, 1)
+    let _ = pressed(mut s, .InsertBarBefore)
+    assert bar_of_track(s, 2) == Bar.empty() && bar_of_track(s, 3) == original[2]
+    assert s.cursor().bar == 2 && step_labels(s) == ["Insert bar"]
+    let after = session_at(2, 1, 4, 1)
+    let _ = pressed(mut after, .InsertBarAfter)
+    assert bar_of_track(after, 3) == Bar.empty() && bar_of_track(after, 2) == original[2] && cursor_text(after) == "3 0 1"
+}
+
+/// The sample with a selection from bar 2 to bar 3.
+fn two_bars_selected() -> EditorSession {
+    let s = sample_session()
+    s.select_range(s.cursor_at(1, 1, .None), s.cursor_at(2, 0, .None))
+    s
+}
+
+test "delete and clear bar take every bar the selection touches" {
+    let original = sample_song().tracks[0].bars.clone()
+    let s = two_bars_selected()
+    let _ = pressed(mut s, .DeleteBar)
+    assert bar_count_of(s) == 6 && bar_of_track(s, 1) == original[3] && step_labels(s) == ["Delete 2 bars"]
+    assert s.cursor().bar == 1 && s.selection().is_none()
+    let cleared = two_bars_selected()
+    let _ = pressed(mut cleared, .ClearBar)
+    assert bar_count_of(cleared) == 8 && bar_of_track(cleared, 1) == Bar.empty() && bar_of_track(cleared, 2) == Bar.empty()
+    assert bar_of_track(cleared, 3) == original[3] && step_labels(cleared) == ["Clear 2 bars"]
+    let one = sample_session()
+    let _ = pressed(mut one, .ClearBar)
+    assert pressed(mut one, .ClearBar) == .Nothing && step_labels(one) == ["Clear bar"]
+}
+
+test "the last remaining bar is not deleted" {
+    let s = blank_session()
+    press_all(mut s, [.DeleteBar, .DeleteBar, .DeleteBar])
+    assert pressed(mut s, .DeleteBar) == .Nothing && bar_count_of(s) == 1
+}
+
+test "insert time and delete time shift the rest of the bar" {
+    let original = sample_song().tracks[0].bars[0].voices[0].beats.clone()
+    let s = sample_session()
+    let _ = pressed(mut s, .DeleteTime)
+    assert bar_of_track(s, 0).voices[0].beats[0] == original[1]
+    press_all(mut s, [.Undo, .InsertTime])
+    assert bar_of_track(s, 0).voices[0].beats[1].duration == original[0].duration
+    // Neither at the append point, where no beat is.
+    s.set_cursor(Cursor { bar: 3, pos: Fraction.new(7, 8) })
+    assert pressed(mut s, .InsertTime) == .Nothing && pressed(mut s, .DeleteTime) == .Nothing
+}

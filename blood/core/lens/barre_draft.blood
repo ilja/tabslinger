@@ -1,0 +1,92 @@
+/// The draft of the barre lens: the fret the finger lies on, and whether it covers all the
+/// strings. A new barre starts where the notes of the beats suggest.
+namespace core
+
+@derive(Eq)
+pub struct BarreDraft {
+    priv targets: LensTargets
+    priv barre: Barre
+    /// The last key was a digit, so the next one may extend the fret.
+    priv typing: bool = false
+    /// The user picked a fret or a kind.
+    priv picked: bool = false
+}
+
+/// None without a beat.
+pub fn BarreDraft.open(move targets: LensTargets) -> Option<BarreDraft> {
+    let .Some(shown) = targets.beat() else { return .None }
+    let barre = shown.beat.marks.barre ?? Barre.suggested(targets.beat_views())
+    .Some(BarreDraft { targets, barre })
+}
+
+fn LensTargets.beat_views(t: LensTargets) -> Vec<view Beat> from { t } {
+    let beats: Vec<view Beat> = Vec.with_capacity(t.beats.len())
+    for i in 0..t.beats.len() {
+        let beat: view Beat = t.beats[i].beat
+        beats.push(beat)
+    }
+    beats
+}
+
+pub fn BarreDraft.targets(d: BarreDraft) -> view LensTargets { d.targets }
+
+pub fn BarreDraft.barre(d: BarreDraft) -> Barre { d.barre }
+
+pub fn BarreDraft.pick_fret(mut d: BarreDraft, number: u8) -> bool {
+    let .Some(fret) = BarreFret.new(number) else { return false }
+    d.barre.fret = fret
+    d.typing = false
+    d.picked = true
+    true
+}
+
+pub fn BarreDraft.pick_half(mut d: BarreDraft, half: bool) {
+    d.barre.half = half
+    d.picked = true
+}
+
+/// A digit starts a new fret, or makes two digits with the one just typed.
+fn BarreDraft.type_digit(mut d: BarreDraft, digit: u8) {
+    let two = d.barre.fret.value() * 10 + digit
+    let joins = d.typing && two <= MAX_FRET
+    if d.pick_fret(if joins { two } else { digit }) { d.typing = !joins }
+}
+
+fn BarreDraft.step(mut d: BarreDraft, up: bool) {
+    let fret = d.barre.fret.value()
+    let _ = d.pick_fret(if up { fret % MAX_FRET + 1 } else { (fret + MAX_FRET - 2) % MAX_FRET + 1 })
+}
+
+fn BarreDraft.press(mut d: BarreDraft, key: LensKey) -> bool {
+    match key {
+        .Right | .Up => d.step(true)
+        .Left | .Down => d.step(false)
+        .Tab | .BackTab => d.pick_half(!d.barre.half)
+        .Char('h') => d.pick_half(true)
+        .Char('f') => d.pick_half(false)
+        .Char(typed) => {
+            let .Some(digit) = typed_digit(typed) else { return false }
+            d.type_digit(digit)
+        }
+        _ => return false
+    }
+    true
+}
+
+fn BarreDraft.commands(d: BarreDraft) -> Vec<Command> {
+    let written = true
+    let all_have_one = true
+    for target in d.targets.beats {
+        if target.beat.marks.barre != .Some(d.barre) { written = false }
+        if target.beat.marks.barre.is_none() { all_have_one = false }
+    }
+    // Unpicked, beats that all have a barre keep theirs.
+    if written || (!d.picked && all_have_one) { return [] }
+    d.targets.mark_all(.Some(Mark.Barre { fret: d.barre.fret, half: d.barre.half }), .Barre)
+}
+
+/// Takes the barre the staff shows over one of the beats, whichever voice holds it.
+fn BarreDraft.removal(d: BarreDraft) -> Vec<Command> {
+    if d.targets.beats.find_index({ target => target.staff_barre.is_some() }).is_none() { return [] }
+    d.targets.mark_all(.None, .Barre)
+}

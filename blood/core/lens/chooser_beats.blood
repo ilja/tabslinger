@@ -1,0 +1,53 @@
+/// The marks of the chooser that run over the selection or go on each of its beats.
+namespace core
+
+/// Takes the mark off each beat that `has` it.
+fn LensTargets.clear_marks(t: LensTargets, kind: MarkKind, has: TargetBeat -> bool) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    for target in t.beats { if has(target) { commands.push(.ClearMark(ClearMark { at: target.at, kind })) } }
+    commands
+}
+
+/// Puts `mark` on the first beat and all others of a selection, or takes `kind` off them.
+fn LensTargets.mark_all(t: LensTargets, move mark: Option<Mark>, kind: MarkKind) -> Vec<Command> {
+    if t.beats.is_empty() { return [] }
+    let (at, to) = (t.beats[0].at, t.selection_end())
+    if mark is .Some(put) { return [.SetMark(SetMark { at, to, mark: put.clone() })] }
+    [.ClearMark(ClearMark { at, to, kind })]
+}
+
+/// Without a selection the sound holds from the beat on; on one it covers the selection.
+fn LensTargets.set_sound(t: LensTargets, sound: Option<TrackSound>) -> Vec<Command> {
+    if t.beats.is_empty() || (!t.selection && t.beats[0].sound_mark == sound) { return [] }
+    t.mark_all(if sound is .Some(chosen) { .Some(Mark.Sound(chosen)) } else { .None }, .Sound)
+}
+
+/// An octave sign covers the selection, or the one beat. None takes what the staff shows,
+/// whichever voice holds it.
+fn LensTargets.set_octave(t: LensTargets, sign: Option<Ottava>) -> Vec<Command> {
+    let written = true
+    for target in t.beats { if (if sign.is_some() { target.beat.marks.octave } else { target.staff_octave }) != sign { written = false } }
+    if written { return [] }
+    t.mark_all(if sign is .Some(shift) { .Some(Mark.Octave(shift)) } else { .None }, .Octave)
+}
+
+/// A swell runs over the selection, or the one beat. None takes what the staff shows, whichever
+/// voice holds it.
+fn LensTargets.set_swell(t: LensTargets, shape: Option<Swell>) -> Vec<Command> {
+    let written = true
+    for i in 0..t.beats.len() {
+        let marks = t.beats[i].beat.marks
+        let same = if shape.is_some() { marks.swell == shape && (i == 0 || marks.swell_joined) } else { t.beats[i].staff_swell.is_none() }
+        if !same { written = false }
+    }
+    if written { return [] }
+    t.mark_all(if shape is .Some(chosen) { .Some(Mark.Swell(chosen)) } else { .None }, .Swell)
+}
+
+/// The pedal mark goes on every target beat.
+fn LensTargets.set_wah(t: LensTargets, pedal: Option<Wah>) -> Vec<Command> {
+    let .Some(chosen) = pedal else { return t.clear_marks(.Wah, { target => target.staff_wah.is_some() }) }
+    let commands: Vec<Command> = []
+    for target in t.beats { if target.beat.marks.wah != pedal { commands.push(.SetMark(SetMark { at: target.at, mark: .Wah(chosen) })) } }
+    commands
+}

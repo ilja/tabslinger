@@ -1,0 +1,21 @@
+/// What the session asks to hear.
+namespace core
+
+test "play starts at the cursor, and a selection ends with its last beat" {
+    let s = sample_session()
+    let _ = pressed(mut s, .Right)
+    let second = BeatRef { bar: 0, pos: Fraction.new(1, 8) }
+    assert s.play_start() == PlayStart { from: second, to: .None }
+    let _ = pressed(mut s, .ExtendRight)
+    assert s.play_start() == PlayStart { from: second, to: .Some(BeatRef { bar: 0, pos: Fraction.new(3, 8) }) }
+}
+
+test "a typed fret is the note to hear" {
+    let s = sample_session()
+    let place = s.cursor()
+    let before = s.notes_at(place)
+    let _ = pressed(mut s, .Digit(5))
+    assert s.typed_note(place, before) == .Some(Note { string: 1, fret: .Number(5) })
+    let after = s.notes_at(place)
+    assert s.typed_note(place, after).is_none() && s.notes_at(Cursor { bar: 99 }).is_empty()
+}

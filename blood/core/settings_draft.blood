@@ -1,0 +1,244 @@
+/// The typed values of the Song Settings and Bar Settings dialogs, and the commands that a change
+/// to them needs.
+namespace core
+
+/// An entry that is not a value; the text says what to type.
+@derive(Copy, Eq)
+pub enum InvalidEntry { Tempo, TimeSignature, Note { string: u64 }, Capo, Volume, Times, Ending, EndingLastBar }
+
+impl std.Show for InvalidEntry {
+    fn show(e: Self, mut s: str) {
+        s.push(match e {
+            .Tempo => "Tempo is a number from 20 to 400."
+            .TimeSignature => "A time signature has a top of 1 to 64 and a bottom of 1, 2, 4, 8, 16, 32 or 64."
+            .Note(string) => "String ${string} needs a note name such as E2."
+            .Capo => "Capo is a fret from 0 to 12."
+            .Volume => "Volume is a number from 0 to 100."
+            .Times => "A repeat is played 2 to 16 times."
+            .Ending => "Ending numbers are from 1 to 8, such as 1, 2."
+            .EndingLastBar => "The ending's last bar is this bar or a later one."
+        })
+    }
+}
+
+/// The number that was typed, white space around it left out; None for other text and past
+/// `high`.
+fn typed_number(text: str, high: u64) -> Option<u64> {
+    let digits: view str = trimmed(text)
+    let first: u64 = if digits.starts_with("+") { 1 } else { 0 }
+    if digits.len() == first { return .None }
+    let number: u64 = 0
+    for i in first..digits.len() {
+        let c = digits.byte(i)
+        if c < '0' || c > '9' { return .None }
+        number = number * 10 + (c - '0').to_u64()
+        if number > high { return .None }
+    }
+    .Some(number)
+}
+
+/// A time signature picked from a list, or typed.
+@derive(Eq)
+pub enum MeterDraft { Listed(TimeSignature), Typed { numerator: str, denominator: str } }
+
+pub fn MeterDraft.parse(m: MeterDraft) -> TimeSignature fails { InvalidEntry } {
+    match m {
+        .Listed(sig) => sig
+        .Typed { numerator, denominator } => {
+            let top = typed_number(numerator, 255) ?? fail .TimeSignature
+            let bottom = typed_number(denominator, 255) ?? fail .TimeSignature
+            TimeSignature.new(top.to_u8(), bottom.to_u8()) ?? fail .TimeSignature
+        }
+    }
+}
+
+/// A preset tuning, or six typed note names, string 6 (the lowest) first.
+@derive(Eq)
+pub enum TuningDraft { Preset(Tuning), Typed([str; 6]) }
+
+pub fn TuningDraft.parse(t: TuningDraft) -> Tuning fails { InvalidEntry } {
+    match t {
+        .Preset(tuning) => tuning
+        .Typed(names) => {
+            let tuning = Tuning { open_midi: [0; 6] }
+            for i in 0..6u64 { tuning.open_midi[5 - i] = note_midi(names[i]) ?? fail InvalidEntry.Note { string: 6 - i } }
+            tuning
+        }
+    }
+}
+
+/// The MIDI pitch of a typed note name; the letter may be lower case.
+pub fn note_midi(text: str) -> Option<u8> {
+    let name: view str = trimmed(text)
+    if name.is_empty() { return .None }
+    let first = name.byte(0)
+    if first >= 128 { return .None }
+    let spelled = name.to_owned()
+    if first >= 'a' && first <= 'g' {
+        let rest: view str = name[1..name.len()]
+        spelled = "${["A", "B", "C", "D", "E", "F", "G"][(first - 'a').to_u64()]}${rest}"
+    }
+    parse_pitch_name(spelled)
+}
+
+/// The tempo, key and time signature of one bar.
+@derive(Eq)
+pub struct BarValues { tempo: str, key: Key, meter: MeterDraft }
+
+/// The values of bar `index`, from 0, which the song has.
+pub fn BarValues.of(song: Song, index: u64) -> BarValues {
+    let bar = song.bars[index]
+    BarValues { tempo: "${bar.tempo_bpm}", key: bar.key, meter: .Listed(bar.meter) }
+}
+
+/// Commands for the values that differ from `before`, from bar `bar`, numbered from 1.
+fn BarValues.commands(v: BarValues, before: BarValues, bar: u32) -> Vec<Command> fails { InvalidEntry } {
+    let bpm = parse_tempo(v.tempo)?
+    let sig = v.meter.parse()?
+    let commands: Vec<Command> = []
+    if bpm != parse_tempo(before.tempo)? { commands.push(.SetTempo(SetTempo { bar, bpm })) }
+    if v.key != before.key { commands.push(.SetKey(SetKey { bar, key: v.key })) }
+    if sig != before.meter.parse()? { commands.push(.SetTimeSignature(SetTimeSignature { bar, sig })) }
+    commands
+}
+
+/// What the Song Settings dialog holds.
+@derive(Eq)
+pub struct SongDraft {
+    title: str
+    subtitle: str
+    artist: str
+    /// Bar 1's values.
+    opening: BarValues
+    /// The track that the track values belong to, from 0.
+    track: u64
+    track_name: str
+    instrument: str
+    tuning: TuningDraft
+    capo: str
+    keep: KeepOnRetune = .Frets
+    sound: TrackSound
+    double_take: bool
+    volume: str
+}
+
+/// The settings of the song and of the track at zero-based index `index`, which the song has.
+pub fn SongDraft.of(song: Song, index: u64) -> SongDraft {
+    let track = song.tracks[index]
+    SongDraft {
+        title: song.title.clone(), subtitle: song.subtitle.clone(), artist: song.artist.clone()
+        opening: BarValues.of(song, 0)
+        track: index, track_name: track.name.clone(), instrument: track.instrument.clone()
+        tuning: .Preset(track.tuning), capo: "${track.capo}"
+        sound: track.mix.sound, double_take: track.mix.double_take, volume: "${track.mix.volume}"
+    }
+}
+
+/// True when OK would retune a track of `song` that has notes, so the user chooses what the
+/// notes keep.
+pub fn SongDraft.asks_what_to_keep(d: SongDraft, before: SongDraft, song: Song) -> bool {
+    d.track < song.tracks.len() && song.tracks[d.track].has_notes() && d.retunes(before)
+}
+
+fn Track.has_notes(t: Track) -> bool {
+    for bar in t.bars { for voice in bar.voices { for beat in voice.beats { if !beat.is_rest() { return true } } } }
+    false
+}
+
+/// True when the tuning or the capo differs from `before`. One that is no value does not count.
+fn SongDraft.retunes(d: SongDraft, before: SongDraft) -> bool {
+    let (tuning, old_tuning) = ((try d.tuning.parse()).ok(), (try before.tuning.parse()).ok())
+    let (capo, old_capo) = ((try parse_capo(d.capo)).ok(), (try parse_capo(before.capo)).ok())
+    (tuning.is_some() && old_tuning.is_some() && tuning != old_tuning) || (capo.is_some() && old_capo.is_some() && capo != old_capo)
+}
+
+/// One command per changed setting; settings left as in `before` make none.
+pub fn SongDraft.commands(d: SongDraft, before: SongDraft) -> Vec<Command> fails { InvalidEntry } {
+    let commands: Vec<Command> = []
+    let info = SetSongInfo {
+        title: new_text(d.title, before.title), subtitle: new_text(d.subtitle, before.subtitle), artist: new_text(d.artist, before.artist)
+    }
+    if info != (SetSongInfo {}) { commands.push(.SetSongInfo(info)) }
+    commands.append_move(d.opening.commands(before.opening, 1)?)
+    let track = SetTrack {
+        track: number_of(d.track)
+        name: new_text(d.track_name, before.track_name)
+        instrument: new_text(d.instrument, before.instrument)
+        tuning: new_value(d.tuning.parse()?, before.tuning.parse()?)
+        capo: new_value(parse_capo(d.capo)?, parse_capo(before.capo)?)
+        // The dialog has no mute or solo.
+        mix: MixChange {
+            sound: new_value(d.sound, before.sound), double_take: new_value(d.double_take, before.double_take)
+            volume: new_value(parse_volume(d.volume)?, parse_volume(before.volume)?)
+        }
+    }
+    if track != (SetTrack { track: track.track }) { commands.push(.SetTrack(SetTrack { keep: d.keep, ..track })) }
+    commands
+}
+
+/// What the Bar Settings dialog holds.
+@derive(Eq)
+pub struct BarDraft {
+    values: BarValues
+    section: str
+    repeats: RepeatDraft
+    swing: Swing
+    start_sign: Option<StartSign>
+    end_sign: Option<EndSign>
+}
+
+/// The settings of bar `index`, from 0, which the song has.
+pub fn BarDraft.of(song: Song, index: u64) -> BarDraft {
+    let bar = song.bars[index]
+    BarDraft {
+        values: BarValues.of(song, index), section: if bar.section is .Some(name) { name.clone() } else { "" }
+        repeats: RepeatDraft.of(song, index), swing: bar.swing, start_sign: bar.start_sign, end_sign: bar.end_sign
+    }
+}
+
+/// Commands for the changed settings of bar `bar`, numbered from 1.
+pub fn BarDraft.commands(d: BarDraft, before: BarDraft, bar: u32) -> Vec<Command> fails { InvalidEntry } {
+    let commands = d.values.commands(before.values, bar)?
+    let section: view str = trimmed(d.section)
+    if section != trimmed(before.section) {
+        commands.push(.SetSection(SetSection { bar, name: if section.is_empty() { .None } else { .Some(section.to_owned()) } }))
+    }
+    commands.append_move(d.repeats.commands(before.repeats, bar)?)
+    if d.swing != before.swing { commands.push(.SetSwing(SetSwing { bar, swing: d.swing })) }
+    if d.start_sign != before.start_sign {
+        if before.start_sign.is_some() { commands.push(.ClearSign(ClearSign { bar, at: .Some(.Start) })) }
+        if d.start_sign is .Some(sign) { commands.push(.SetSign(SetSign { bar, sign: sign.sign() })) }
+    }
+    if d.end_sign != before.end_sign {
+        if before.end_sign.is_some() { commands.push(.ClearSign(ClearSign { bar, at: .Some(.End) })) }
+        if d.end_sign is .Some(sign) { commands.push(.SetSign(SetSign { bar, sign: sign.sign() })) }
+    }
+    commands
+}
+
+/// What to tell the user about notes a retune could not keep at their pitch.
+pub fn unfit_message(unfit: [NotePosition]) -> Option<str> {
+    if unfit.len == 0 { return .None }
+    let bars: Vec<u32> = [note.beat.bar for note in unfit]
+    bars.sort()
+    bars.dedup()
+    let listed = "${if bars.len() == 1 { "bar" } else { "bars" }} ${std.text.join(["${bar}" for bar in bars], ", ")}"
+    if unfit.len == 1 { return .Some("1 note in ${listed} did not fit the new tuning and kept its fret.") }
+    .Some("${unfit.len} notes in ${listed} did not fit the new tuning and kept their frets.")
+}
+
+/// The new text, when it differs.
+fn new_text(now: str, before: str) -> Option<str> { if now == before { .None } else { .Some(now.clone()) } }
+
+/// The new value, when it differs.
+fn new_value<T: std.Eq + std.Copy>(now: T, before: T) -> Option<T> { if now == before { .None } else { .Some(now) } }
+
+fn parse_tempo(text: str) -> u16 fails { InvalidEntry } {
+    let bpm = typed_number(text, MAX_TEMPO.to_u64()) ?? fail .Tempo
+    if bpm < MIN_TEMPO.to_u64() { fail .Tempo }
+    bpm.to_u16()
+}
+
+fn parse_volume(text: str) -> Volume fails { InvalidEntry } { Volume.new((typed_number(text, 100) ?? fail .Volume).to_u8()) ?? fail .Volume }
+
+fn parse_capo(text: str) -> u8 fails { InvalidEntry } { (typed_number(text, MAX_CAPO.to_u64()) ?? fail .Capo).to_u8() }

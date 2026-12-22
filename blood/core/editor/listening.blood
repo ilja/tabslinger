@@ -1,0 +1,45 @@
+/// What the session asks to hear: where play starts, and the note a key just typed.
+namespace core
+
+/// Where play starts, and where it ends for a selection.
+@derive(Copy, Eq)
+pub struct PlayStart {
+    from: BeatRef
+    /// The end of the last selected beat; None plays to the end of the song.
+    to: Option<BeatRef>
+}
+
+/// The selected beats, or from the cursor on.
+pub fn EditorSession.play_start(s: EditorSession) -> PlayStart {
+    let .Some(selection) = s.selection else { return PlayStart { from: s.cursor.beat_ref(), to: .None } }
+    let (from, last) = selection.range()
+    let end = last.pos
+    if s.document.song.beat_under(Cursor { bar: last.bar, pos: last.pos, ..s.cursor }) is .Some(beat) { end = end.add(beat.duration.length()) }
+    PlayStart { from, to: .Some(BeatRef { bar: last.bar, pos: end }) }
+}
+
+/// The beat that starts where `cursor` stands.
+fn Song.beat_under(s: Song, cursor: Cursor) -> Option<view Beat> from { s } {
+    let .Some(voice) = s.find_voice(cursor.track, cursor.bar, cursor.voice) else { return .None }
+    let .Some(index) = voice.beat_at(cursor.pos) else { return .None }
+    .Some(voice.beat_of(index))
+}
+
+/// The notes of the beat at `place`.
+pub fn EditorSession.notes_at(s: EditorSession, place: Cursor) -> Vec<Note> {
+    if s.document.song.beat_under(place) is .Some(beat) { beat.notes.clone() } else { [] }
+}
+
+/// The note that the beat at `place` has and did not have in `before`: a new fret, or a fret
+/// moved to another string.
+pub fn EditorSession.typed_note(s: EditorSession, place: Cursor, before: [Note]) -> Option<Note> {
+    let .Some(beat) = s.document.song.beat_under(place) else { return .None }
+    for note in beat.notes { if !holds_fret(before, note) { return .Some(note) } }
+    .None
+}
+
+/// One of `notes` is on the string and fret of `wanted`.
+fn holds_fret(notes: [Note], wanted: Note) -> bool {
+    for note in notes { if note.string == wanted.string && note.fret == wanted.fret { return true } }
+    false
+}

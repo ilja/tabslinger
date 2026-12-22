@@ -1,0 +1,129 @@
+/// The technique keys.
+namespace core
+
+/// The sample without marks; bar `bar` from 1.
+fn plain_session_at(bar: u64, num: i64, den: u64, string: u8) -> EditorSession requires den > 0 && bar > 0 {
+    let s = EditorSession.new(Document.new(plain_sample_song()))
+    s.set_cursor(Cursor { bar: bar - 1, pos: Fraction.new(num, den), string })
+    s
+}
+
+/// The texts the cursor's beat goes through when `toggle` is pressed until it is plain again.
+fn toggle_cycle(mut s: EditorSession, toggle: Toggle) -> str needs { std.test.Asserts } {
+    let texts: Vec<str> = []
+    let at = s.cursor_address()
+    let plain = cursor_track_text(s, at.bar, at.beat)
+    for _ in 0..5u64 {
+        let _ = pressed(mut s, .Toggle(toggle))
+        let text = cursor_track_text(s, at.bar, at.beat)
+        texts.push(text.replace("length 1/8 notes 4:7", ""))
+        if text == plain { break }
+    }
+    std.text.join(texts, "|")
+}
+
+test "note and beat keys toggle and cycle on the cursor" {
+    let cases: [(Toggle, str); 20] = [
+        (.HammerPull, "{legato}|"), (.Vibrato, "{vib slight}|{vib wide}|"), (.Trill, "{trill 9 1/16}|"), (.Attack(.Tap), "{tap}|")
+        (.Attack(.Slap), "{slap}|"), (.Attack(.Pop), "{pop}|"), (.PalmMute, "{pm}|"), (.LetRing, "{let-ring}|"), (.Ghost, "{ghost}|")
+        (.Accent, "{accent}|{accent heavy}|"), (.Staccato, "{staccato}|"), (.Dead, "length 1/8 notes 4:x|")
+        (.TremoloPicking, " beat{trem 1/32}| beat{trem 1/16}| beat{trem 1/8}|"), (.Strum, " beat{strum down}| beat{strum up}|")
+        (.Fermata, " beat{fermata}|"), (.PickStroke, " beat{pick down}| beat{pick up}|"), (.Hairpin, " beat{cresc}| beat{dim}|")
+        // The second eighth of the bar is off the beat.
+        (.AlternatePicking, " beat{pick up}|"), (.HammerPull, "{legato}|"), (.Dead, "length 1/8 notes 4:x|")
+    ]
+    for (toggle, expected) in cases {
+        let s = plain_session_at(1, 1, 8, 4)
+        assert toggle_cycle(mut s, toggle) == expected
+    }
+}
+
+test "a toggle on a selection sets all, and clears only when all have it" {
+    let s = plain_session_at(1, 0, 1, 5)
+    press_all(mut s, [.Toggle(.PalmMute), .ExtendRight, .Toggle(.PalmMute)])
+    assert cursor_track_text(s, 0, 0) == "length 1/8 notes 5:9{pm}" && cursor_track_text(s, 0, 1) == "length 1/8 notes 4:7{pm}" && s.document().history().len() == 2
+    let _ = pressed(mut s, .Toggle(.PalmMute))
+    assert cursor_track_text(s, 0, 0) == "length 1/8 notes 5:9" && cursor_track_text(s, 0, 1) == "length 1/8 notes 4:7"
+}
+
+test "a cycle on a mixed selection starts over and skips what cannot take it" {
+    // Bar 5, beats 3 and 4: a fretted note and a muted one.
+    let s = plain_session_at(5, 1, 4, 5)
+    press_all(mut s, [.Toggle(.Vibrato), .Toggle(.Vibrato), .ExtendRight, .Toggle(.Vibrato)])
+    assert cursor_track_text(s, 4, 2) == "length 1/8 notes 5:10" && cursor_track_text(s, 4, 3) == "length 1/8 notes 5:x"
+    let _ = pressed(mut s, .Toggle(.Vibrato))
+    assert cursor_track_text(s, 4, 2) == "length 1/8 notes 5:10{vib slight}"
+}
+
+test "a mark the note cannot take is refused with the reason" {
+    let last = plain_session_at(7, 1, 2, 1)
+    assert key_refusal(mut last, .Toggle(.HammerPull)).contains("has no note on string 1")
+    let high = blank_session()
+    press_all(mut high, [.Digit(2), .Digit(3)])
+    assert key_refusal(mut high, .Toggle(.Trill)) == "A trill goes two frets up; fret 23 has none that high above it."
+    assert cursor_track_text(high, 0, 0) == "length 1/4 notes 1:23"
+    let muted = plain_session_at(5, 3, 8, 5)
+    assert key_refusal(mut muted, .Toggle(.Trill)).contains("is muted; it has no pitch for this.")
+}
+
+test "dead gives each string its fret back, or the open string" {
+    let s = plain_session_at(2, 0, 1, 2)
+    press_all(mut s, [.ExtendRight, .Toggle(.Dead)])
+    assert cursor_track_text(s, 1, 0) == "length 1/2 notes 2:x 3:x 4:x 5:x"
+    let _ = pressed(mut s, .Toggle(.Dead))
+    assert cursor_track_text(s, 1, 0) == "length 1/2 notes 2:8 3:9 4:9 5:7" && cursor_track_text(s, 1, 1) == "length 1/8 notes 3:7"
+    // A muted note that X did not make.
+    let made = plain_session_at(5, 3, 8, 5)
+    let _ = pressed(mut made, .Toggle(.Dead))
+    assert cursor_track_text(made, 4, 3) == "length 1/8 notes 5:0"
+}
+
+test "dead writes a muted note on an empty string" {
+    let s = plain_session_at(1, 0, 1, 1)
+    let _ = pressed(mut s, .Toggle(.Dead))
+    assert cursor_track_text(s, 0, 0) == "length 1/8 notes 1:x 5:9"
+    let blank = blank_session()
+    let _ = pressed(mut blank, .Toggle(.Dead))
+    assert cursor_track_text(blank, 0, 0) == "length 1/4 notes 1:x"
+}
+
+test "a muted fret follows its bar, and is forgotten when its beat changes" {
+    let s = plain_session_at(2, 0, 1, 5)
+    let _ = pressed(mut s, .Toggle(.Dead))
+    agent_edit(mut s, r#"{"tool":"insert_bars","bar":1,"count":1}"#)
+    s.set_cursor(Cursor { bar: 2, ..s.cursor() })
+    let _ = pressed(mut s, .Toggle(.Dead))
+    assert cursor_track_text(s, 2, 0) == "length 1/2 notes 2:8 3:9 4:9 5:7"
+    let _ = pressed(mut s, .Toggle(.Dead))
+    agent_edit(mut s, r#"{"tool":"delete_note","bar":3,"pos":"0","string":5}"#)
+    agent_edit(mut s, r#"{"tool":"set_note","bar":3,"pos":"0","string":5,"fret":"x"}"#)
+    let _ = pressed(mut s, .Toggle(.Dead))
+    assert cursor_track_text(s, 2, 0).contains("5:0")
+}
+
+test "alternate picking goes down on the beat and up between" {
+    let s = plain_session_at(1, 0, 1, 6)
+    press_all(mut s, [.ExtendRight, .ExtendRight, .ExtendRight, .Toggle(.AlternatePicking)])
+    assert beat_lines(s.document().song(), 1, 1).slice(0, 5) == [
+        "0 length 1/8 notes 5:9 beat{pick down}", "1/8 length 1/8 notes 4:7 beat{pick up}", "1/4 length 1/8 notes 4:10 beat{pick down}"
+        "3/8 length 1/8 notes 3:10 beat{pick up}", "1/2 length 1/8 notes 5:10"
+    ]
+    let _ = pressed(mut s, .Toggle(.AlternatePicking))
+    assert s.document().song() == plain_sample_song()
+}
+
+test "lens keys name the note, change nothing, and need something to work on" {
+    let s = plain_session_at(1, 1, 8, 4)
+    for lens in [LensKind.Slide, .Bend, .Whammy, .Grace, .Harmonic, .Rasgueado, .LeftFinger, .RightFinger, .Dynamic, .Tuplet] {
+        assert pressed(mut s, .Lens(lens)) == .OpenLens { lens, at: s.cursor().note_position() }
+    }
+    assert s.document().revision() == 0
+    // An empty string: no note lens, but the beat's lenses open.
+    s.set_cursor(Cursor { string: 1, ..s.cursor() })
+    assert pressed(mut s, .Lens(.Bend)) == .Nothing && pressed(mut s, .Lens(.Whammy)) != .Nothing
+    let _ = pressed(mut s, .ExtendRight)
+    assert pressed(mut s, .Lens(.Bend)) != .Nothing
+    // The append point of the short bar 4: no beat yet.
+    s.set_cursor(Cursor { bar: 3, pos: Fraction.new(7, 8) })
+    assert pressed(mut s, .Lens(.Tuplet)) == .Nothing
+}

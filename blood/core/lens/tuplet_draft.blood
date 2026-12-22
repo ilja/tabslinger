@@ -1,0 +1,140 @@
+/// The draft of the tuplet lens: the n:m that a selection, or the cursor beat and the time after
+/// it, is squeezed into.
+namespace core
+
+/// The n that a single number key picks.
+pub const TUPLET_PRESETS: [u8; 5] = [3, 5, 6, 7, 9]
+
+const MAX_TUPLET_TERM: u64 = 32
+
+/// The notes whose time n notes take when only n is given: the largest note count of a power of
+/// two under n, and three for the duplet and quadruplet of compound time.
+fn usual_m(n: u8) -> u8 {
+    if n <= 2 || n == 4 { return 3 }
+    let m: u8 = 2
+    while m < 128 && m * 2 < n { m = m * 2 }
+    m
+}
+
+@derive(Eq)
+pub struct TupletDraft {
+    priv targets: LensTargets
+    /// The innermost tuplet of the shown beat.
+    priv initial: Option<Tuplet>
+    /// What was typed, such as "7" or "7:4"; empty until a key or a pick.
+    priv text: str = ""
+}
+
+/// None without a beat.
+pub fn TupletDraft.open(move targets: LensTargets) -> Option<TupletDraft> {
+    let .Some(shown) = targets.beat() else { return .None }
+    let tuplets = shown.beat.duration.tuplets
+    let initial = if tuplets.is_empty() { Option<Tuplet>.None } else { tuplets.at(tuplets.depth() - 1) }
+    .Some(TupletDraft { targets, initial })
+}
+
+pub fn TupletDraft.targets(d: TupletDraft) -> view LensTargets { d.targets }
+
+pub fn TupletDraft.text(d: TupletDraft) -> view str { d.text }
+
+/// Where the colon of the typed text is.
+fn TupletDraft.colon(d: TupletDraft) -> Option<u64> {
+    let at = d.text.find(":") catch { NotFound => return .None }
+    .Some(at)
+}
+
+/// The tuplet the draft asks for; None while the typed text is no tuplet.
+pub fn TupletDraft.choice(d: TupletDraft) -> Option<Tuplet> {
+    if d.text.is_empty() { return .Some(d.initial ?? TRIPLET) }
+    let split = d.colon() ?? d.text.len()
+    let .Some(n) = parse_small(d.text[0..split]) else { return .None }
+    if n < 2 { return .None }
+    if split + 1 >= d.text.len() { return Tuplet.new(n, usual_m(n)) }
+    let .Some(m) = parse_small(d.text[split + 1..d.text.len()]) else { return .None }
+    Tuplet.new(n, m)
+}
+
+pub fn TupletDraft.pick(mut d: TupletDraft, n: u8) { d.text = "${n}" }
+
+fn TupletDraft.type_digit(mut d: TupletDraft, digit: u64) {
+    if d.colon() is .Some(at) {
+        let before = parse_small(d.text[at + 1..d.text.len()]) ?? 0
+        let joined = before.to_u64() * 10 + digit
+        d.text = "${d.text[0..at]}:${if joined <= MAX_TUPLET_TERM { joined } else { digit }}"
+        return
+    }
+    // Only a 1, a 2 or a 3 can start a longer number; a preset key replaces the rest.
+    let joins = d.text == "1" || d.text == "2" || (d.text == "3" && digit <= 2)
+    d.text = if joins { "${d.text}${digit}" } else { "${digit}" }
+}
+
+/// The beats the tuplet goes on, one (first, last) pair for each bar. Without a selection that is
+/// the cursor beat and the beats that start within n of its lengths.
+fn TupletDraft.ranges(d: TupletDraft, n: u8) -> Vec<(BeatPosition, Fraction)> {
+    let ranges: Vec<(BeatPosition, Fraction)> = []
+    for target in d.targets.beats {
+        if !d.targets.selection {
+            // Added, not multiplied: the sum of a gap from a file stays within 64 bits.
+            let end = target.at.pos
+            for _ in 0..n { end = end.add(target.beat.duration.length()) }
+            let last = target.at.pos
+            for start in target.later { if start < end { last = start } }
+            ranges.push((target.at, last))
+            continue
+        }
+        let count = ranges.len()
+        if count > 0 && ranges[count - 1].0 == (BeatPosition { pos: ranges[count - 1].0.pos, ..target.at }) { ranges[count - 1].1 = target.at.pos } else {
+            ranges.push((target.at, target.at.pos))
+        }
+    }
+    ranges
+}
+
+fn TupletDraft.press(mut d: TupletDraft, key: LensKey) -> bool {
+    match key {
+        .Char(':') => { if !d.text.is_empty() && d.colon().is_none() { d.text.push(":") } }
+        .Char(typed) => {
+            let .Some(digit) = typed_digit(typed) else { return false }
+            d.type_digit(digit.to_u64())
+        }
+        .Right | .Tab => d.step(1)
+        .Left | .BackTab => d.step(4)
+        .Delete => {
+            if d.text.is_empty() { return false }
+            let kept: view str = d.text[0..d.text.len() - 1]
+            d.text = kept.to_owned()
+        }
+        _ => return false
+    }
+    true
+}
+
+/// The preset `by` places on; the first one from a tuplet that is none.
+fn TupletDraft.step(mut d: TupletDraft, by: u64) {
+    let next: u64 = 0
+    if d.choice() is .Some(tuplet) { for i in 0..5u64 { if TUPLET_PRESETS[i] == tuplet.n { next = (i + by) % 5 } } }
+    d.pick(TUPLET_PRESETS[next])
+}
+
+fn TupletDraft.commands(d: TupletDraft) -> Vec<Command> {
+    // An untouched draft on a beat that is in a tuplet already changes nothing.
+    if d.text.is_empty() && d.initial.is_some() { return [] }
+    let .Some(tuplet) = d.choice() else { return [] }
+    [.MakeTuplet(MakeTuplet { at, to_pos, tuplet }) for (at, to_pos) in d.ranges(tuplet.n)]
+}
+
+/// Takes each group out once.
+fn TupletDraft.removal(d: TupletDraft) -> Vec<Command> {
+    let commands: Vec<Command> = []
+    let previous: Option<BeatPosition> = .None
+    for target in d.targets.beats {
+        let .Some(start) = target.tuplet_start else { continue }
+        let group = BeatPosition { pos: start, ..target.at }
+        if previous == .Some(group) { continue }
+        previous = .Some(group)
+        commands.push(.RemoveTuplet(RemoveTuplet { at: target.at }))
+    }
+    // Later groups first: taking one out moves what comes after it.
+    commands.reverse()
+    commands
+}

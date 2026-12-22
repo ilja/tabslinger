@@ -1,0 +1,148 @@
+/// The typed values of the settings dialogs.
+namespace core
+
+fn typed_strings(names: [str; 6]) -> TuningDraft { .Typed(names.clone()) }
+
+/// The commands as JSON, or why an entry is refused.
+fn song_draft_text(d: SongDraft, before: SongDraft) -> str { try { std.json.encode(d.commands(before)?) } catch { e => "!${e}" } }
+
+fn bar_draft_text(d: BarDraft, before: BarDraft) -> str { try { std.json.encode(d.commands(before, 3)?) } catch { e => "!${e}" } }
+
+test "an untouched draft and retyped values need no command" {
+    let before = SongDraft.of(sample_song(), 0)
+    let bar = BarDraft.of(sample_song(), 2)
+    assert song_draft_text(before, before) == "[]" && bar_draft_text(bar, bar) == "[]"
+    let draft = before.clone()
+    draft.opening.tempo = " 096"
+    draft.opening.meter = .Typed { numerator: "4", denominator: "+4" }
+    draft.tuning = typed_strings(["e2", "A2", "D3", "G3", "B3", "E4"])
+    draft.capo = "00"
+    draft.keep = .Pitches
+    assert song_draft_text(draft, before) == "[]" && !draft.asks_what_to_keep(before, sample_song())
+}
+
+test "each changed setting makes its command with only the changed fields" {
+    let before = SongDraft.of(sample_song(), 0)
+    let draft = before.clone()
+    draft.artist = "Me"
+    draft.opening.tempo = "140"
+    draft.opening.key = Key.new(-1, .Minor) ?? C_MAJOR
+    draft.opening.meter = .Listed(TimeSignature { numerator: 7, denominator: 8 })
+    draft.tuning = typed_strings(["D2", "A2", "D3", "G3", "B3", "E4"])
+    draft.keep = .Pitches
+    assert draft.asks_what_to_keep(before, sample_song()) && !draft.asks_what_to_keep(before, new_document_song())
+    assert draft.commands(before)? == [
+        Command.SetSongInfo(SetSongInfo { artist: .Some("Me") }), .SetTempo(SetTempo { bpm: 140 }), .SetKey(SetKey { key: draft.opening.key })
+        .SetTimeSignature(SetTimeSignature { sig: TimeSignature { numerator: 7, denominator: 8 } })
+        .SetTrack(SetTrack { tuning: tuning_preset("drop_d"), keep: .Pitches })
+    ]
+}
+
+test "the draft of a later track reads and changes that track" {
+    let song = sample_song()
+    let bass = song.tracks[0].clone()
+    bass.name = "Bass"
+    bass.capo = 2
+    song.tracks.push(move bass)
+    let before = SongDraft.of(song, 1)
+    assert before.track_name == "Bass" && before.capo == "2" && before.volume == "80"
+    let draft = before.clone()
+    draft.tuning = typed_strings(["D2", "A2", "D3", "G3", "B3", "E4"])
+    assert draft.asks_what_to_keep(before, song) && draft.commands(before)? == [Command.SetTrack(SetTrack { track: 2, tuning: tuning_preset("drop_d") })]
+    let mixed = before.clone()
+    mixed.sound = .Distorted
+    mixed.double_take = true
+    mixed.volume = " 65"
+    let mix = MixChange { sound: .Some(.Distorted), double_take: .Some(true), volume: Volume.new(65) }
+    assert mixed.commands(before)? == [Command.SetTrack(SetTrack { track: 2, mix })]
+}
+
+test "entries that are no value are refused" {
+    let before = SongDraft.of(sample_song(), 0)
+    let refused = [before.clone() for _ in 0..8u64]
+    refused[0].opening.tempo = "19"
+    refused[1].opening.tempo = "401"
+    refused[2].capo = "13"
+    refused[3].opening.meter = .Typed { numerator: "4", denominator: "3" }
+    refused[4].tuning = typed_strings(["E2", "H2", "D3", "G3", "B3", "E4"])
+    refused[5].volume = "101"
+    refused[6].opening.tempo = "9 9"
+    refused[7].tuning = typed_strings(["E2", "A2", "D3", "G3", "", "E4"])
+    assert [song_draft_text(draft, before) for draft in refused] == [
+        "!Tempo is a number from 20 to 400.", "!Tempo is a number from 20 to 400.", "!Capo is a fret from 0 to 12."
+        "!A time signature has a top of 1 to 64 and a bottom of 1, 2, 4, 8, 16, 32 or 64.", "!String 5 needs a note name such as E2."
+        "!Volume is a number from 0 to 100.", "!Tempo is a number from 20 to 400.", "!String 2 needs a note name such as E2."
+    ]
+}
+
+test "a bar draft addresses its bar, and an empty name removes the section" {
+    let song = sample_song()
+    song.bars[2].section = .Some("Verse")
+    let before = BarDraft.of(song, 2)
+    let draft = before.clone()
+    draft.values.tempo = "80"
+    draft.section = "  "
+    assert draft.commands(before, 3)? == [Command.SetTempo(SetTempo { bar: 3, bpm: 80 }), .SetSection(SetSection { bar: 3, name: .None })]
+}
+
+test "a bar draft swaps a sign by clearing its end first" {
+    let song = sample_song()
+    song.bars[2].end_sign = .Some(.Fine)
+    let before = BarDraft.of(song, 2)
+    let draft = before.clone()
+    draft.swing = .Eighths
+    draft.start_sign = .Some(.Segno)
+    draft.end_sign = .Some(.Dc)
+    assert draft.commands(before, 3)? == [
+        Command.SetSwing(SetSwing { bar: 3, swing: .Eighths }), .SetSign(SetSign { bar: 3, sign: .Segno })
+        .ClearSign(ClearSign { bar: 3, at: .Some(.End) }), .SetSign(SetSign { bar: 3, sign: .Dc })
+    ]
+}
+
+test "repeats and endings go into their commands" {
+    let before = BarDraft.of(sample_song(), 2)
+    let draft = before.clone()
+    draft.repeats = RepeatDraft { start: true, end: true, times: "3", ending: "1, 2", ending_last_bar: "4" }
+    assert draft.commands(before, 3)? == [
+        Command.SetRepeat(SetRepeat { bar: 3, start: .Some(true), end: .Some(.Some(true)), count: PlayCount.new(3) })
+        .SetEnding(SetEnding { bar: 3, last_bar: .Some(4), numbers: Endings.new([1, 2]) ?? Endings {} })
+    ]
+}
+
+test "a shorter or removed ending clears the bars it leaves" {
+    let song = sample_song()
+    for bar in 2..5u64 { song.bars[bar].ending = Endings.new([1]) ?? Endings {} }
+    song.bars[2].repeat_end = PlayCount.new(4)
+    let before = BarDraft.of(song, 2)
+    assert before.repeats == RepeatDraft { start: false, end: true, times: "4", ending: "1", ending_last_bar: "5" }
+    let shorter = before.clone()
+    shorter.repeats.ending_last_bar = "3"
+    shorter.repeats.end = false
+    assert shorter.commands(before, 3)? == [
+        Command.SetRepeat(SetRepeat { bar: 3, end: .Some(.Some(false)) }), .SetEnding(SetEnding { bar: 4, last_bar: .Some(5), numbers: Endings {} })
+    ]
+    let removed = before.clone()
+    removed.repeats.ending = " "
+    assert removed.commands(before, 3)? == [Command.SetEnding(SetEnding { bar: 3, last_bar: .Some(5), numbers: Endings {} })]
+    let moved = before.repeats.clone()
+    moved.move_bars(-2)
+    assert moved.ending_last_bar == "3"
+}
+
+test "repeat and ending entries that are no value are refused" {
+    let before = BarDraft.of(sample_song(), 2)
+    for (repeats, words) in [
+        (RepeatDraft { start: false, end: true, times: "17", ending: "", ending_last_bar: "3" }, "!A repeat is played 2 to 16 times.")
+        (RepeatDraft { start: false, end: false, times: "2", ending: "9", ending_last_bar: "3" }, "!Ending numbers are from 1 to 8, such as 1, 2.")
+        (RepeatDraft { start: false, end: false, times: "2", ending: "1", ending_last_bar: "2" }, "!The ending's last bar is this bar or a later one.")
+    ] {
+        assert bar_draft_text(BarDraft { repeats: repeats.clone(), ..before.clone() }, before) == words
+    }
+}
+
+test "unfit notes are counted with their bars" {
+    let places = [NotePosition { beat: BeatPosition { bar, pos: ZERO }, string } for (bar, string) in [(2u32, 1u8), (2, 2), (5, 1)]]
+    assert unfit_message([]).is_none()
+    assert unfit_message(places[0..1]) == .Some("1 note in bar 2 did not fit the new tuning and kept its fret.")
+    assert unfit_message(places) == .Some("3 notes in bars 2, 5 did not fit the new tuning and kept their frets.")
+}

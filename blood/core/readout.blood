@@ -1,0 +1,10 @@
+/// What the window frame says about the cursor. Only the name of a sounding pitch, which the bend
+/// lens needs.
+namespace core
+
+/// Guitar notation is written an octave above what sounds; this names what sounds.
+fn sounding_name(written: WrittenPitch) -> str {
+    let letter = match written.letter { .C => "C", .D => "D", .E => "E", .F => "F", .G => "G", .A => "A", .B => "B" }
+    let sign = match written.alteration { .DoubleFlat => "𝄫", .Flat => "♭", .Natural => "", .Sharp => "♯", .DoubleSharp => "𝄪" }
+    "${letter}${sign}${written.octave - 1}"
+}

@@ -1,0 +1,81 @@
+/// The notes and beats a lens works on.
+namespace core
+
+test "without a selection the cursor note is the target" {
+    let targets = half_note_targets()
+    assert targets.notes.len() == 1 && targets.beats.len() == 1 && !targets.selection && targets.selection_end().is_none()
+    assert if targets.note() is .Some(target) { target.note.fret == .Number(10) && target.next_note && target.pitched() } else { false }
+    assert if targets.beat() is .Some(target) { target.later == [Fraction.new(3, 4)] && target.tuplet_start.is_none() } else { false }
+    // The append point of bar 4 has neither.
+    assert LensTargets.of(session_at(3, 7, 8, 2)).beats.is_empty()
+}
+
+test "a selection takes every note and leads with the cursor's" {
+    let s = session_at(1, 0, 1, 2)
+    s.select_range(s.cursor(), s.cursor_at(1, 1, .None))
+    let targets = LensTargets.of(s)
+    assert targets.beats.len() == 2 && targets.notes.len() == 5
+    // The cursor is on the focus end, where string 2 is empty.
+    assert if targets.note() is .Some(target) { target.note.string == 5 } else { false }
+    assert if targets.beat() is .Some(target) { target.at.pos == Fraction.new(1, 2) } else { false }
+    assert targets.selection_end() == .Some(RangeEnd { bar: 2, pos: Fraction.new(1, 2) })
+}
+
+/// The half note's targets after the agent's `json`; "gone" or where the note is.
+fn reread_text(json: str) -> str needs { std.test.Asserts } {
+    let doc = Document.new(sample_song())
+    let targets = half_note_targets()
+    if json != "" { let _ = step(mut doc, .Agent, json) }
+    let .Some(now) = targets.reread(doc) else { return "gone" }
+    if json == "" { assert now == targets }
+    let .Some(target) = now.note() else { return "no note" }
+    "${target.at.track} ${target.at.bar} ${target.at.pos} ${target.note.fret} ${now.cursor_string()}"
+}
+
+test "rereading follows marks and moves, and ends when the note goes" {
+    assert reread_text("") == "1 6 1/4 10 2"
+    assert reread_text(r#"{"tool":"set_note","bar":6,"pos":"1/4","string":2,"fret":3}"#) == "gone"
+    assert reread_text(r#"{"tool":"delete_note","bar":6,"pos":"1/4","string":2}"#) == "gone"
+    assert reread_text(r#"{"tool":"set_duration","bar":6,"pos":"1/4","length":"1/4"}"#) == "gone"
+    assert reread_text(r#"{"tool":"set_note","bar":6,"pos":"1/4","string":3,"fret":3}"#) == "1 6 1/4 10 2"
+    assert reread_text(r#"{"tool":"insert_bars","bar":1,"count":2}"#) == "1 8 1/4 10 2"
+    assert reread_text(r#"{"tool":"add_track","name":"Bass","at":1}"#) == "2 6 1/4 10 2"
+    assert reread_text(r#"{"tool":"delete_bars","bar":6,"count":1}"#) == "gone"
+}
+
+test "a target knows the sound, the signs and the tuplet it stands in" {
+    let s = session_after([
+        r#"{"tool":"set_mark","bar":1,"pos":"1/4","mark":{"type":"sound","sound":"distorted"}}"#
+        r#"{"tool":"set_mark","bar":3,"pos":"1/3","mark":{"type":"barre","fret":7}}"#
+    ])
+    s.select_range(Cursor {}, Cursor { bar: 2, pos: Fraction.new(1, 3) })
+    let targets = LensTargets.of(s)
+    let count = targets.beats.len()
+    assert [target.sound for target in targets.beats].slice(0, 4) == [TrackSound.Clean, .Clean, .Distorted, .Distorted]
+    assert targets.beats[2].sound_mark == .Some(.Distorted) && targets.beats[3].sound_mark.is_none() && targets.beats[count - 1].sound == .Distorted
+    assert targets.beats[count - 1].staff_barre.is_some() && targets.beats[count - 1].tuplet_start == .Some(Fraction.new(1, 4))
+    // One beat alone reads the same as in the selection.
+    s.set_cursor(Cursor { bar: 2, pos: Fraction.new(1, 3) })
+    let alone = LensTargets.of(s).beats[0].clone()
+    alone.later = []
+    assert alone == targets.beats[count - 1]
+}
+
+fn heap_allocs_of_targets(mut s: EditorSession) -> u64 {
+    let before = std.perf.heap_allocs()
+    let _ = s.targets().beats.len()
+    std.perf.heap_allocs() - before
+}
+
+test "a redraw of a long selection reads its targets once, in time that goes with their number" {
+    let allocs: Vec<u64> = []
+    for bars in [100u64, 1000] {
+        let s = EditorSession.new(Document.new(long_sample_song(bars)))
+        let _ = pressed(mut s, .SelectAll)
+        allocs.push(heap_allocs_of_targets(mut s))
+        assert s.targets().beats.len() == s.selected_beats().len() && heap_allocs_of_targets(mut s) == 0
+        let _ = pressed(mut s, .Left)
+        assert !s.targets().selection && s.targets().beats.len() == 1
+    }
+    assert allocs[1] < allocs[0] * 11
+}

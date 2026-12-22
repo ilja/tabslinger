@@ -1,0 +1,91 @@
+/// What each chooser offers, with the key that picks it.
+namespace core
+
+fn chooser_option(value: ChooserValue, key: u32, label: str, name: str) -> ChooserOption { ChooserOption { value, key, label: label.clone(), name: name.clone() } }
+
+/// The options of all choosers, one kind after the other; `ChooserKind.span` says which are whose.
+const CHOOSER_OPTIONS: [ChooserOption; 58] = [
+    chooser_option(.LeftFinger(.Thumb), 't', "T", "Thumb"),
+    chooser_option(.LeftFinger(.Index), '1', "1", "Index"),
+    chooser_option(.LeftFinger(.Middle), '2', "2", "Middle"),
+    chooser_option(.LeftFinger(.Ring), '3', "3", "Ring"),
+    chooser_option(.LeftFinger(.Little), '4', "4", "Little"),
+
+    chooser_option(.RightFinger(.P), 'p', "p", "Thumb"),
+    chooser_option(.RightFinger(.I), 'i', "i", "Index"),
+    chooser_option(.RightFinger(.M), 'm', "m", "Middle"),
+    chooser_option(.RightFinger(.A), 'a', "a", "Ring"),
+    chooser_option(.RightFinger(.C), 'c', "c", "Little"),
+
+    chooser_option(.Rasgueado(.Ii), '1', "ii", "down, up"),
+    chooser_option(.Rasgueado(.Mi), '2', "mi", "two fingers"),
+    chooser_option(.Rasgueado(.MiiTriplet), '3', "mii", "triplet"),
+    chooser_option(.Rasgueado(.MiiAnapaest), '4', "mii", "anapaest"),
+    chooser_option(.Rasgueado(.PmpTriplet), '5', "pmp", "triplet"),
+    chooser_option(.Rasgueado(.PmpAnapaest), '6', "pmp", "anapaest"),
+    chooser_option(.Rasgueado(.PeiTriplet), '7', "pei", "triplet"),
+    chooser_option(.Rasgueado(.PeiAnapaest), '8', "pei", "anapaest"),
+    chooser_option(.Rasgueado(.PaiTriplet), '9', "pai", "triplet"),
+    chooser_option(.Rasgueado(.PaiAnapaest), 'a', "pai", "anapaest"),
+    chooser_option(.Rasgueado(.AmiTriplet), 'b', "ami", "triplet"),
+    chooser_option(.Rasgueado(.AmiAnapaest), 'c', "ami", "anapaest"),
+    chooser_option(.Rasgueado(.Ppp), 'd', "ppp", "thumb"),
+    chooser_option(.Rasgueado(.Amii), 'e', "amii", "four strokes"),
+    chooser_option(.Rasgueado(.Amip), 'f', "amip", "four strokes"),
+    chooser_option(.Rasgueado(.Eami), 'g', "eami", "four strokes"),
+    chooser_option(.Rasgueado(.Eamii), 'h', "eamii", "five strokes"),
+    chooser_option(.Rasgueado(.Peami), 'i', "peami", "five strokes"),
+
+    chooser_option(.Dynamic(.Ppp), '1', "ppp", "Softest"),
+    chooser_option(.Dynamic(.Pp), '2', "pp", "Very soft"),
+    chooser_option(.Dynamic(.P), '3', "p", "Soft"),
+    chooser_option(.Dynamic(.Mp), '4', "mp", "Medium soft"),
+    chooser_option(.Dynamic(.Mf), '5', "mf", "Medium loud"),
+    chooser_option(.Dynamic(.F), '6', "f", "Loud"),
+    chooser_option(.Dynamic(.Ff), '7', "ff", "Very loud"),
+    chooser_option(.Dynamic(.Fff), '8', "fff", "Loudest"),
+
+    chooser_option(.Sound(.Some(.Clean)), '1', "Clean", "from here on"),
+    chooser_option(.Sound(.Some(.Distorted)), '2', "Distorted", "from here on"),
+    chooser_option(.Sound(.None), '3', "None", "no mark here"),
+
+    // The sounds again, as they hold for a selection.
+    chooser_option(.Sound(.Some(.Clean)), '1', "Clean", "in the selection"),
+    chooser_option(.Sound(.Some(.Distorted)), '2', "Distorted", "in the selection"),
+    chooser_option(.Sound(.None), '3', "None", "no marks in it"),
+
+    chooser_option(.Octave(.Some(.Up8)), '1', "8va", "written lower"),
+    chooser_option(.Octave(.Some(.Down8)), '2', "8vb", "written higher"),
+    chooser_option(.Octave(.Some(.Up15)), '3', "15ma", "two lower"),
+    chooser_option(.Octave(.Some(.Down15)), '4', "15mb", "two higher"),
+    chooser_option(.Octave(.None), '5', "None", "as it sounds"),
+
+    chooser_option(.Scrape(.Some(.Down)), 'd', "Down", "pitch falls"),
+    chooser_option(.Scrape(.Some(.Up)), 'u', "Up", "pitch rises"),
+    chooser_option(.Scrape(.None), 'n', "None", "plain x"),
+
+    chooser_option(.Swell(.Some(.In)), '1', "Fade in", "no attack"),
+    chooser_option(.Swell(.Some(.Out)), '2', "Fade out", "to silence"),
+    chooser_option(.Swell(.Some(.Both)), '3', "Both", "in, then out"),
+    chooser_option(.Swell(.None), '4', "None", "full volume"),
+
+    chooser_option(.Wah(.Some(.Open)), 'o', "o", "open"),
+    chooser_option(.Wah(.Some(.Closed)), 'c', "+", "closed"),
+    chooser_option(.Wah(.Some(.Off)), 'x', "Off", "wah off"),
+    chooser_option(.Wah(.None), 'n', "None", "no mark here"),
+]
+
+/// The first of the kind's options in `CHOOSER_OPTIONS`, and how many there are.
+fn ChooserKind.span(k: ChooserKind) -> (u64, u64) {
+    match k {
+        .LeftFinger => (0, 5)
+        .RightFinger => (5, 5)
+        .Rasgueado => (10, 18)
+        .Dynamic => (28, 8)
+        .Sound => (36, 3)
+        .Octave => (42, 5)
+        .Scrape => (47, 3)
+        .Swell => (50, 4)
+        .Wah => (54, 4)
+    }
+}

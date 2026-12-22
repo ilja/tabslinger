@@ -1,0 +1,90 @@
+/// The repeat signs and ending numbers of the Bar Settings dialog.
+namespace core
+
+/// What Bar Settings holds about repeats and endings.
+@derive(Eq)
+pub struct RepeatDraft {
+    start: bool
+    end: bool
+    /// How often the passage is played; counts only with `end`.
+    times: str
+    /// The ending numbers, such as "1, 2"; empty outside an ending.
+    ending: str
+    /// The number of the last bar under the ending, from 1.
+    ending_last_bar: str
+}
+
+/// The signs of bar `index`, from 0. Its ending runs on over the following bars with the same
+/// numbers.
+fn RepeatDraft.of(song: Song, index: u64) -> RepeatDraft {
+    let bar = song.bars[index]
+    let past = index + 1
+    if !bar.ending.is_empty() { while past < song.bars.len() && song.bars[past].ending == bar.ending { past += 1 } }
+    RepeatDraft {
+        start: bar.repeat_start
+        end: bar.repeat_end.is_some()
+        // A new end sign plays the passage twice.
+        times: if bar.repeat_end is .Some(count) { "${count}" } else { "2" }
+        ending: std.text.join(["${number}" for number in bar.ending.numbers()], ", ")
+        ending_last_bar: "${past}"
+    }
+}
+
+/// Follow the bar to its new number after bars were added or removed before it.
+pub fn RepeatDraft.move_bars(mut r: RepeatDraft, by: i64) {
+    if parse_signed(trimmed(r.ending_last_bar)) is .Some(last) { r.ending_last_bar = "${last.saturating_add(by)}" }
+}
+
+/// Commands for the changed signs of bar `bar`, numbered from 1.
+fn RepeatDraft.commands(r: RepeatDraft, before: RepeatDraft, bar: u32) -> Vec<Command> fails { InvalidEntry } {
+    let commands: Vec<Command> = []
+    let count = r.play_count()?
+    let end_changed = r.end != before.end || count != before.play_count()?
+    if r.start != before.start || end_changed {
+        commands.push(.SetRepeat(SetRepeat {
+            bar, start: new_value(r.start, before.start), end: if end_changed { .Some(.Some(r.end)) } else { .None }
+            count: if end_changed { count } else { .None }
+        }))
+    }
+    commands.append_move(r.ending_commands(before, bar)?)
+    commands
+}
+
+/// None without an end sign, whose times do not count.
+fn RepeatDraft.play_count(r: RepeatDraft) -> Option<PlayCount> fails { InvalidEntry } {
+    if !r.end { return .None }
+    .Some(PlayCount.new((typed_number(r.times, 255) ?? fail .Times).to_u8()) ?? fail .Times)
+}
+
+/// Put the numbers over the bars up to the last one, and clear the bars the ending no longer
+/// covers.
+fn RepeatDraft.ending_commands(r: RepeatDraft, before: RepeatDraft, bar: u32) -> Vec<Command> fails { InvalidEntry } {
+    let numbers = r.numbers()?
+    let old_numbers = before.numbers()?
+    let last = r.last_bar(bar)?
+    let old_last = before.last_bar(bar)?
+    let commands: Vec<Command> = []
+    if numbers == old_numbers && (numbers.is_empty() || last == old_last) { return commands }
+    if numbers.is_empty() { return [.SetEnding(SetEnding { bar, last_bar: .Some(old_last), numbers })] }
+    // A shorter ending with the same numbers only clears.
+    if numbers != old_numbers || last > old_last { commands.push(.SetEnding(SetEnding { bar, last_bar: .Some(last), numbers })) }
+    if !old_numbers.is_empty() && old_last > last { commands.push(.SetEnding(SetEnding { bar: last + 1, last_bar: .Some(old_last), numbers: Endings {} })) }
+    commands
+}
+
+fn RepeatDraft.numbers(r: RepeatDraft) -> Endings fails { InvalidEntry } {
+    let numbers: Vec<u8> = []
+    for part in r.ending.replace(",", " ").split(" ") {
+        if part.is_empty() { continue }
+        // White space other than a blank is no part of a number.
+        if part != trimmed(part) { fail .Ending }
+        numbers.push((typed_number(part, 255) ?? fail .Ending).to_u8())
+    }
+    Endings.new(numbers) ?? fail .Ending
+}
+
+fn RepeatDraft.last_bar(r: RepeatDraft, bar: u32) -> u32 fails { InvalidEntry } {
+    let last = typed_number(r.ending_last_bar, 4_294_967_295) ?? fail .EndingLastBar
+    if last < bar.to_u64() { fail .EndingLastBar }
+    last.to_u32()
+}

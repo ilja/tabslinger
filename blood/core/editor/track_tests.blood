@@ -1,0 +1,56 @@
+/// The cursor among tracks and voices.
+namespace core
+
+fn track_at_cursor(s: EditorSession) -> str { s.document().song().tracks[s.cursor().track].name.clone() }
+
+test "the cursor follows its track through edits, undo and redo" {
+    let s = sample_session()
+    agent_edit(mut s, r#"{"tool":"add_track","name":"Bass"}"#)
+    assert pressed(mut s, .NextTrack) == .Cursor && pressed(mut s, .NextTrack) == .Nothing && track_at_cursor(s) == "Bass"
+    agent_edit(mut s, r#"{"tool":"add_track","name":"Lead","at":1}"#)
+    assert track_at_cursor(s) == "Bass" && s.cursor().track == 2
+    agent_edit(mut s, r#"{"tool":"move_track","track":3,"to":1}"#)
+    assert track_at_cursor(s) == "Bass" && s.cursor().track == 0
+    let _ = pressed(mut s, .Undo)
+    assert track_at_cursor(s) == "Bass" && s.cursor().track == 2
+    let _ = pressed(mut s, .Redo)
+    assert s.cursor().track == 0
+    agent_edit(mut s, r#"{"tool":"delete_track","track":1}"#)
+    assert s.cursor().track == 0 && track_at_cursor(s) == "Lead"
+    assert pressed(mut s, .PreviousTrack) == .Nothing
+}
+
+test "voice switching is refused while voices are off" {
+    let s = sample_session()
+    assert key_refusal(mut s, .Voice(2)) == "Voice 2 is off: multiple voices are not enabled for this song."
+    assert s.cursor().voice == 0 && pressed(mut s, .Voice(1)) == .Nothing && pressed(mut s, .Voice(5)) == .Nothing
+}
+
+test "an empty voice starts at the bar start when typed in" {
+    let s = sample_session()
+    agent_edit(mut s, r#"{"tool":"set_voices_enabled","enabled":true}"#)
+    press_all(mut s, [.Right, .Right])
+    assert pressed(mut s, .Voice(2)) == .Cursor && s.cursor().pos == ZERO
+    let _ = pressed(mut s, .Digit(5))
+    assert beat_lines(s.document().song(), 1, 2) == ["0 length 1/4 notes 1:5"]
+    // Undo empties the voice again; the cursor stays in it at the bar start.
+    let _ = pressed(mut s, .Undo)
+    assert s.cursor() == Cursor { voice: 1 }
+    agent_edit(mut s, r#"{"tool":"set_voices_enabled","enabled":false}"#)
+    assert s.cursor() == Cursor {}
+}
+
+test "switching tracks keeps the bar and drops the selection" {
+    let s = sample_session()
+    agent_edit(mut s, r#"{"tool":"add_track","name":"Bass"}"#)
+    s.set_cursor(Cursor { bar: 2 })
+    press_all(mut s, [.ExtendRight, .NextTrack])
+    assert s.selection().is_none() && s.cursor() == Cursor { track: 1, bar: 2 }
+    let _ = pressed(mut s, .PreviousTrack)
+    // A selection stays on its track when another one goes, and not when its own does.
+    let _ = pressed(mut s, .ExtendRight)
+    agent_edit(mut s, r#"{"tool":"move_track","track":1,"to":2}"#)
+    assert s.selection().is_some() && s.cursor().track == 1
+    agent_edit(mut s, r#"{"tool":"delete_track","track":2}"#)
+    assert s.selection().is_none()
+}
