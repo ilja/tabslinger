@@ -5,6 +5,8 @@ use rune::Color;
 use rune::tok::Family;
 use rune_kit::{Kit, StateColors};
 
+use crate::chrome_colors::mix;
+
 /// The music font: Bravura, whose glyphs follow the SMuFL layout (clefs, noteheads, flags,
 /// rests, accidentals). Licensed under the SIL Open Font License; the license is beside it in
 /// `fonts/` and ships in the app bundle.
@@ -45,18 +47,12 @@ pub(crate) fn accent() -> Color {
     Color::srgb(0xf28519)
 }
 
-/// The playhead on the paper: the strip's cyan, deep enough to read, apart from the orange of
-/// the cursor.
-pub(crate) fn playhead() -> Color {
-    Color::srgb(0x0b7f9e)
-}
-
-/// The kit the score page draws with, the same in every theme.
+/// The kit the score page draws with on beige paper, in every light theme.
 ///
 /// Page: `white`. Ink: `black`. Subtitle: `text_muted`. Header labels: `text_faint`. Bar
 /// numbers: `text_weak`. Staff and string lines: `icon_muted`. Header dividers: `border_base`.
-/// Header rule: `border_strong`.
-pub fn paper_kit() -> Kit {
+/// Header rule: `border_strong`. Playhead: `info.fg`. A bar of the wrong length: `warning`.
+pub(crate) fn paper_kit() -> Kit {
     let mut kit = Kit::neutral(false);
     kit.c.white = Color::srgb(0xfbf8f0);
     kit.c.black = Color::srgb(0x1b1a18);
@@ -68,12 +64,38 @@ pub fn paper_kit() -> Kit {
     kit.c.border_strong = Color::srgb(0xcfc9bb);
     kit.c.success = state_colors(0xe8efe2, 0x3f6a3c, 0xb5c8ab);
     kit.c.warning = state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3);
+    // The strip's cyan, deep enough to read, apart from the orange of the cursor.
+    kit.c.info.fg = Color::srgb(0x0b7f9e);
+    orange_cursor(&mut kit);
+    kit
+}
+
+/// The kit for paper in a dark theme's own colours: `paper` with `ink` on it. It paints the same
+/// things as `paper_kit`; `theme` gives the rest.
+pub(crate) fn dark_paper_kit(theme: Kit, paper: Color, ink: Color, playhead: Color) -> Kit {
+    let tint = |amount: f32| mix(paper, ink, amount);
+    let mut kit = theme;
+    kit.c.white = paper;
+    kit.c.black = ink;
+    kit.c.text_muted = tint(0.72);
+    kit.c.text_faint = tint(0.45);
+    kit.c.text_weak = tint(0.6);
+    kit.c.icon_muted = tint(0.4);
+    kit.c.border_base = tint(0.18);
+    kit.c.border_strong = tint(0.24);
+    kit.c.info.fg = playhead;
+    // Red, as on beige: the theme's amber is too close to the cursor.
+    kit.c.warning = kit.c.danger;
+    orange_cursor(&mut kit);
+    kit
+}
+
+fn orange_cursor(kit: &mut Kit) {
     kit.c.bg_accent = accent();
     kit.c.text_accent = accent();
     kit.c.icon_accent = accent();
     kit.c.submit_fg = Color::srgb(0x1d1204);
     kit.c.submit_icon = kit.c.submit_fg;
-    kit
 }
 
 fn state_colors(bg: u32, fg: u32, border: u32) -> StateColors {

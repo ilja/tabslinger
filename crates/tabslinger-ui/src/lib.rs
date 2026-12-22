@@ -33,6 +33,5 @@ pub use system_row::LENS_ANCHOR_KEY;
 pub use tabslinger_engrave::{DrawItem, SystemHit};
 pub use tabslinger_spacing::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24};
 pub use tabslinger_theme::{
-    BRAVURA, INTER, INTER_SEMIBOLD, MUSIC_FONT, PLEX_MONO, UI_FONT_FAMILIES, paper_kit,
-    register_bundled_fonts,
+    BRAVURA, INTER, INTER_SEMIBOLD, MUSIC_FONT, PLEX_MONO, UI_FONT_FAMILIES, register_bundled_fonts,
 };

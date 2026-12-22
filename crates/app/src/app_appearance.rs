@@ -12,6 +12,7 @@ use crate::app_settings::{AppSettings, ThemeChoice};
 struct ShownTheme {
     kit: Kit,
     chrome: ChromeColors,
+    paper: Kit,
 }
 
 /// Light and dark themes for the current settings, and the OS appearance last seen.
@@ -31,6 +32,7 @@ impl AppAppearance {
             ShownTheme {
                 kit: named.kit(),
                 chrome: named.chrome(),
+                paper: named.paper(),
             }
         };
         Self {
@@ -64,6 +66,11 @@ impl AppAppearance {
 
     pub fn chrome(&self) -> &ChromeColors {
         &self.shown().chrome
+    }
+
+    /// The kit of the score page.
+    pub fn paper(&self) -> &Kit {
+        &self.shown().paper
     }
 
     fn shown(&self) -> &ShownTheme {

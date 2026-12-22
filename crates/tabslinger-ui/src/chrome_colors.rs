@@ -180,7 +180,7 @@ pub(crate) fn opaque_over(color: Color, ground: Color) -> Color {
 }
 
 /// `from` moved `amount` of the way to `to`, opaque.
-fn mix(from: Color, to: Color, amount: f32) -> Color {
+pub(crate) fn mix(from: Color, to: Color, amount: f32) -> Color {
     let channel = |a: f32, b: f32| a + (b - a) * amount;
     Color {
         r: channel(from.r, to.r),

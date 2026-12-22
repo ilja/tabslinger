@@ -111,6 +111,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
 fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
     let kit = state.appearance.kit();
     let frame = ScoreFrame {
+        paper: state.appearance.paper().clone(),
         desk: kit.c.page,
         width,
         zoom: state.settings.zoom.factor(),

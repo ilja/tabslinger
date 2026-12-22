@@ -9,7 +9,7 @@ use rune::theme::Theme;
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use crate::chrome_colors::{ChromeColors, ThemeColors, ensure_readable, opaque_over};
-use crate::tabslinger_theme::accent as cursor_orange;
+use crate::tabslinger_theme::{accent as cursor_orange, dark_paper_kit, paper_kit};
 
 pub const DEFAULT_LIGHT_THEME: &str = "Default Light";
 pub const DEFAULT_DARK_THEME: &str = "Default Dark";
@@ -76,6 +76,16 @@ impl NamedTheme {
     /// The frame colours the kit has no token for.
     pub fn chrome(&self) -> ChromeColors {
         self.chrome_beside(&seed_kit(&self.colors, self.is_dark()))
+    }
+
+    /// The kit of the score page: beige paper in a light theme, the panel's colour in a dark one.
+    pub fn paper(&self) -> Kit {
+        if !self.is_dark() {
+            return paper_kit();
+        }
+        let chrome = self.chrome();
+        let ink = opaque_over(self.colors.card_fg, chrome.panel);
+        dark_paper_kit(self.kit(), chrome.panel, ink, chrome.link)
     }
 
     fn chrome_beside(&self, kit: &Kit) -> ChromeColors {
@@ -636,6 +646,20 @@ mod tests {
             let ratio = contrast(fg, bg);
             assert!(ratio >= 3.0, "{} {role}: {ratio:.2}", named.name);
         }
+        let paper = named.paper().c;
+        for (role, fg, least) in [
+            ("ink", paper.black, 3.0),
+            ("subtitle", paper.text_muted, 3.0),
+            ("bar number", paper.text_weak, 3.0),
+            ("label", paper.text_faint, 2.5),
+            ("staff", paper.icon_muted, 2.0),
+            ("playhead", paper.info.fg, 3.0),
+            ("cursor", paper.bg_accent, 2.0),
+            ("short bar", paper.warning.fg, 3.0),
+        ] {
+            let ratio = contrast(fg, paper.white);
+            assert!(ratio >= least, "{} paper {role}: {ratio:.2}", named.name);
+        }
     }
 
     #[test]
@@ -671,6 +695,22 @@ mod tests {
             ]
             .map(hex)
         );
+    }
+
+    #[test]
+    fn the_paper_is_beige_in_the_light_and_the_panels_colour_in_the_dark() {
+        let registry = ThemeRegistry::builtin();
+        for named in registry.dark_themes() {
+            assert_eq!(
+                named.paper().c.white,
+                named.chrome().panel,
+                "{}",
+                named.name
+            );
+        }
+        for named in registry.light_themes() {
+            assert_eq!(named.paper().c.white, Color::srgb(0xfbf8f0));
+        }
     }
 
     #[test]

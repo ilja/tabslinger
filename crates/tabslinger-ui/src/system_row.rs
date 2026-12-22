@@ -16,7 +16,6 @@ use crate::score_marks::{
 use crate::score_text::{centred_text, music_glyph, placed_text};
 use crate::score_view::ScoreView;
 use crate::tabslinger_theme::HEADER_FONT;
-use crate::tabslinger_theme::playhead;
 
 const FRET_WEIGHT: f32 = 700.0;
 const NUMBER_WEIGHT: f32 = 500.0;
@@ -56,6 +55,7 @@ fn paint_playhead(
     system: &SystemLayout,
     x: f64,
     points_per_space: f32,
+    color: Color,
 ) -> rune::Shape {
     let top = system.frame.staff_top - PLAYHEAD_OVERHANG_SP;
     let height = system.frame.tab_bottom() + PLAYHEAD_OVERHANG_SP - top;
@@ -67,7 +67,7 @@ fn paint_playhead(
             PLAYHEAD_WIDTH,
             height as f32 * points_per_space,
         ],
-        playhead(),
+        color,
     )
 }
 
@@ -196,7 +196,7 @@ pub(crate) fn system_row(
         shape = paint_cursor(shape, geometry, kit, points_per_space);
     }
     if let Some(x) = playhead_on(doc, system) {
-        shape = paint_playhead(shape, system, x, points_per_space);
+        shape = paint_playhead(shape, system, x, points_per_space, kit.c.info.fg);
     }
     row = row.child(rune::canvas(shape).absolute(0.0, 0.0).w_full().h(height));
 

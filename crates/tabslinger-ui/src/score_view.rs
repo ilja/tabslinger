@@ -1,6 +1,7 @@
 //! The score page view: one paper sheet in a virtualized vertical scroll.
 
 use rune::{Color, Cx, El, GrowthSpec, Shadow, col};
+use rune_kit::Kit;
 use tabslinger_core::{Address, Song};
 use tabslinger_engrave::{Engraver, LayoutOptions, ScoreLayout};
 
@@ -137,8 +138,10 @@ fn points_per_space(viewport_width: f32, paper_width: f64) -> f32 {
 }
 
 /// How the score shows in its viewport.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ScoreFrame {
+    /// The colours of the page, from `NamedTheme::paper`.
+    pub paper: Kit,
     /// The colour around the paper.
     pub desk: Color,
     /// The viewport's width in logical points.
@@ -157,10 +160,10 @@ pub fn score_view<S: 'static>(
     on_gesture: fn(&mut S, ScoreGesture),
 ) -> El {
     let doc = read(state);
-    let light = crate::paper_kit();
+    let kit = frame.paper;
     let p = points_per_space(frame.width, doc.paper_width) * frame.zoom;
     let scale = cx.env().scale;
-    let paper = light.c.white;
+    let paper = kit.c.white;
     // Sizes from the last layout; a view runs again when they change.
     let viewport_height = cx.layout_size("score-scroll").map_or(0.0, |[_, h]| h);
     let content_height = cx.layout_size("score-content").map_or(0.0, |[_, h]| h);
@@ -171,7 +174,7 @@ pub fn score_view<S: 'static>(
     } else {
         0.0
     };
-    let header = title_block(doc, &light, p, scale)
+    let header = title_block(doc, &kit, p, scale)
         .on_double_press(move |s: &mut S| on_gesture(s, ScoreGesture::TitleDoubleClick));
     let rows = col()
         .key("score-systems")
@@ -183,7 +186,7 @@ pub fn score_view<S: 'static>(
             move |s, i| format!("system-{}", read(s).layout.systems[i].bars.start).into(),
             move |s, i| {
                 let first_bar = read(s).layout.systems[i].bars.start;
-                let row = system_row(read(s), i, &light, p, scale);
+                let row = system_row(read(s), i, &kit, p, scale);
                 pointer_row(row, first_bar, p, read, on_gesture)
             },
         )
