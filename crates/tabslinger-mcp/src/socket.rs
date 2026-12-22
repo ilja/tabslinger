@@ -256,6 +256,8 @@ pub fn call(path: &Path, request: &Request, timeout: Duration) -> Result<Respons
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Condvar, Mutex};
+
     use super::*;
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -349,6 +351,78 @@ mod tests {
         let too_large = raw_call(&path, &huge);
         assert_eq!(too_large.result["code"], "bad_request");
 
+        drop(server);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_full_server_waits_for_a_connection_to_end() {
+        let dir = temp_dir();
+        let path = dir.join("mcp.sock");
+        let entered = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let (in_handler, held) = (Arc::clone(&entered), Arc::clone(&gate));
+        let echo = echo_handler();
+        let server = serve(
+            &path,
+            Arc::new(move |request: Request| {
+                if request.tool == "hold" {
+                    in_handler.fetch_add(1, Ordering::AcqRel);
+                    let (open, opened) = &*held;
+                    let open = open.lock().unwrap();
+                    drop(opened.wait_while(open, |open| !*open).unwrap());
+                }
+                echo(request)
+            }),
+        )
+        .unwrap();
+        let hold = Request {
+            tool: "hold".into(),
+            ..get_outline()
+        };
+        let holding: Vec<_> = (0..MAX_CONNECTIONS)
+            .map(|_| {
+                let (path, hold) = (path.clone(), hold.clone());
+                thread::spawn(move || call(&path, &hold, Duration::from_secs(4)).is_ok())
+            })
+            .collect();
+        while entered.load(Ordering::Acquire) < MAX_CONNECTIONS {
+            thread::sleep(ACCEPT_RETRY);
+        }
+
+        let refused = call(&path, &get_outline(), Duration::from_millis(100));
+        assert!(matches!(refused, Err(CallError::Timeout)), "{refused:?}");
+
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        assert!(holding.into_iter().all(|call| call.join().unwrap()));
+        assert!(call(&path, &get_outline(), Duration::from_secs(2)).is_ok());
+        drop(server);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_panicked_or_closed_connection_frees_its_place() {
+        let dir = temp_dir();
+        let path = dir.join("mcp.sock");
+        let echo = echo_handler();
+        let server = serve(
+            &path,
+            Arc::new(move |request: Request| {
+                assert_ne!(request.tool, "panic", "a handler that fails");
+                echo(request)
+            }),
+        )
+        .unwrap();
+        let panic = Request {
+            tool: "panic".into(),
+            ..get_outline()
+        };
+        for _ in 0..=MAX_CONNECTIONS {
+            assert!(call(&path, &panic, Duration::from_secs(2)).is_err());
+            drop(UnixStream::connect(&path).unwrap());
+        }
+        assert!(call(&path, &get_outline(), Duration::from_secs(2)).is_ok());
         drop(server);
         let _ = fs::remove_dir_all(&dir);
     }
