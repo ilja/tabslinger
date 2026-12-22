@@ -229,8 +229,8 @@ pub fn Page.draw_glyphs(mut page: Page, font: Font, face: u64, text: str, glyphs
         }
         for k in i..end {
             let g = glyphs[k]
-            let used_text = if k == i { part } else { "" }
-            page.use_glyph(face, g.id, is_plain, used_text)
+            // Not a text chosen with `if` before the call: that would copy it.
+            if k == i { page.use_glyph(face, g.id, is_plain, part) } else { page.use_glyph(face, g.id, is_plain, "") }
             if g.y != rise {
                 page.close_glyphs(mut is_open)
                 rise = g.y

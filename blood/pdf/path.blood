@@ -55,6 +55,7 @@ pub fn Path.close(mut path: Path) {
 /// A box; a width or height below zero gives an empty path.
 pub fn Path.rect(x: f32, y: f32, width: f32, height: f32) -> Path {
     let path = Path.new()
+    path.parts.reserve(5)
     if width >= 0.0 && height >= 0.0 {
         path.move_to(x, y)
         path.line_to(x + width, y)
