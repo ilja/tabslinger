@@ -66,11 +66,6 @@ impl Track {
         })
     }
 
-    /// True when any beat of the track changes the sound.
-    pub fn changes_sound(&self) -> bool {
-        self.bars.iter().any(marked)
-    }
-
     pub fn sounds(&self) -> Sounds {
         let start = self.mix.sound;
         let mut holds = start;
@@ -185,8 +180,6 @@ mod tests {
             }
         }
         assert_eq!(song.tracks[0].sound_at(999, Fraction::ZERO), Clean);
-        assert!(song.tracks[0].changes_sound());
-        assert!(!plain_sample_song().tracks[0].changes_sound());
     }
 
     #[test]

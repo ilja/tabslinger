@@ -3,7 +3,7 @@
 
 use crate::{
     Accidental, Beat, BeatContent, Cursor, Fraction, Fret, Note, NoteValue, Song, TimeSignature,
-    TrackSound, Tuning, Tuplet, WrittenPitch, next_note, pitch_name,
+    Tuning, Tuplet, WrittenPitch, next_note, pitch_name,
 };
 
 mod mark_names;
@@ -100,33 +100,6 @@ pub fn counter_at(bar: usize, pos: f64, meter: TimeSignature) -> String {
 
 fn counter(bar: usize, beat: i128, tick: i128) -> String {
     format!("{bar:03}.{beat:02}.{tick:03}")
-}
-
-/// "E minor · 4/4 · Standard tuning": the key and meter at the cursor and the track's tuning.
-pub fn song_summary(song: &Song, cursor: Cursor) -> String {
-    let bar = song.bars.get(cursor.bar).map(|bar| {
-        let meter = bar.meter;
-        format!(
-            "{} · {}/{}",
-            bar.key.label(),
-            meter.numerator,
-            meter.denominator
-        )
-    });
-    let track = song.tracks.get(cursor.track);
-    let tuning = track.map(|track| tuning_name(track.tuning));
-    let capo = track
-        .filter(|track| track.capo > 0)
-        .map(|track| format!("Capo {}", track.capo));
-    // Only for a track that changes its sound: elsewhere Song Settings says it.
-    let sound = track.filter(|track| track.changes_sound()).map(|track| {
-        match track.sound_at(cursor.bar, cursor.pos) {
-            TrackSound::Clean => "Clean sound".to_string(),
-            TrackSound::Distorted => "Distorted sound".to_string(),
-        }
-    });
-    let parts: Vec<String> = [bar, tuning, capo, sound].into_iter().flatten().collect();
-    parts.join(" · ")
 }
 
 /// "Drop D tuning", or the open strings from the lowest up.
@@ -363,16 +336,5 @@ mod tests {
             read(&song).position_text(),
             "bar 1 · beat 1 · string 1 · voice 1"
         );
-    }
-
-    #[test]
-    fn the_summary_names_key_meter_and_tuning() {
-        let mut song = sample_song();
-        assert_eq!(
-            song_summary(&song, Cursor::START),
-            "E minor · 4/4 · Standard tuning"
-        );
-        song.tracks[0].tuning.open_midi[5] = 38;
-        assert!(song_summary(&song, Cursor::START).ends_with("Drop D tuning"));
     }
 }

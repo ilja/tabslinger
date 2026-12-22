@@ -181,9 +181,20 @@ fn the_pointer_shows_what_it_can_take_and_that_it_has_it() {
 fn an_edge_sizes_the_window_and_scrolling_takes_it_along() {
     let mut rt = runtime((1440.0, 900.0));
     let end = rt.state.window_bars().end;
-    let (from, to) = (edge(&rt, end), edge(&rt, 3));
+    // The lit notes are those in the window, not those that the score shows.
+    let lit_in_frame = |rt: &Runtime<AppState>| {
+        let (lit, frame) = (element(rt, "strip-lit"), element(rt, "strip-frame"));
+        assert!((lit.rect[0] - frame.rect[0]).abs() < 0.1);
+        assert!((lit.rect[2] - frame.rect[2]).abs() < 0.1);
+    };
+    let (from, to) = (edge(&rt, end), edge(&rt, 30));
+    drag(&mut rt, from, to);
+    assert_eq!(rt.state.window_bars(), 0..30);
+    lit_in_frame(&rt);
+    let (from, to) = (edge(&rt, 30), edge(&rt, 3));
     drag(&mut rt, from, to);
     assert_eq!(rt.state.window_bars(), 0..3);
+    lit_in_frame(&rt);
     rt.update(|state, tx| state.scroll_to_bar(100, tx));
     settle(&mut rt);
     let visible = rt.state.visible_bars();

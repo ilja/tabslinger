@@ -130,13 +130,11 @@ fn track_block(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -
         .child(text)
 }
 
-/// The whole song: section headers, notes and barlines, the bars in the score viewport in
-/// darker ink, the window and the cursor.
+/// The whole song: section headers, notes and barlines, the window with its notes lit, and the
+/// cursor.
 fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
     let bars = StripBars::new(state.strip.bars.len(), width);
-    let visible = state.visible_bars();
     let height = STRIP_HEIGHT - 1.0;
-    let layer = |shape: Shape| rune::canvas(shape).absolute(0.0, 0.0).size(width, height);
     let mut map = rune::el()
         .key("strip-map")
         .absolute(MAP_GAP, 0.0)
@@ -145,11 +143,14 @@ fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
             song_picture(state, bars, width, kit, chrome)
                 .absolute(0.0, 0.0)
                 .size(width, height),
-        )
-        .child(layer(ticks(state, bars, visible.clone(), chrome.link)));
+        );
     let window = state.window_bars();
     if !window.is_empty() {
-        map = map.children(window_frame(
+        let lit = rune::canvas(ticks(state, bars, window.clone(), chrome.link))
+            .key("strip-lit")
+            .absolute(bars.x(window.start), 0.0)
+            .size(bars.x(window.len()), height);
+        map = map.child(lit).children(window_frame(
             bars,
             &window,
             height,
@@ -313,7 +314,7 @@ fn header(
     header
 }
 
-/// One dash per note of the bars `shown`, higher for higher notes.
+/// One dash per note of the bars `shown`, higher for higher notes. The first of them is at 0.
 fn ticks(
     state: &AppState,
     bars: StripBars,
@@ -323,12 +324,12 @@ fn ticks(
     let (top, bottom) = NOTES;
     let room = bottom - top - TICK_HEIGHT;
     let mut shape = Shape::new();
-    for bar in shown {
+    for (place, bar) in shown.enumerate() {
         let Some(data) = state.strip.bars.get(bar) else {
             continue;
         };
         for tick in bars.thinned(&data.ticks) {
-            let x = bars.x(bar) + 1.0 + tick.x * (bars.bar_width - 2.0).max(0.0);
+            let x = bars.x(place) + 1.0 + tick.x * (bars.bar_width - 2.0).max(0.0);
             let width = (tick.width * bars.bar_width - 1.0).max(MIN_TICK_WIDTH);
             let y = top + (1.0 - tick.height) * room;
             shape = shape.rect([x, y, width, TICK_HEIGHT], color);

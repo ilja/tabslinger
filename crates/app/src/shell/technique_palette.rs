@@ -47,12 +47,18 @@ pub struct Palette<'a> {
 
 /// The palette's width: every tile has room for its name and key.
 pub fn palette_width() -> f32 {
-    let tiles = GROUPS.into_iter().flat_map(in_group).map(tile_width);
+    let tiles = GROUPS.into_iter().flat_map(in_group).map(needed_width);
     let widest = tiles.fold(0.0, f32::max).ceil();
     (2.0 * (widest + SPACE_12) + TILE_GAP + EDGE).max(MIN_WIDTH)
 }
 
-fn tile_width(action: &Action) -> f32 {
+/// Two tiles fill a row of a palette this wide; a tile alone in its row is as wide as the others.
+fn tile_width(palette_width: f32) -> f32 {
+    (palette_width - EDGE - 2.0 * SPACE_12 - TILE_GAP) / 2.0
+}
+
+/// The least width that `action`'s tile needs.
+fn needed_width(action: &Action) -> f32 {
     let key = match action.keys {
         "" => 0.0,
         keys => TILE_KEY_GAP + key_cap_width(keys),
@@ -71,6 +77,8 @@ enum TileState {
 }
 
 pub fn technique_palette(shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
+    let width = palette_width();
+    let tile_width = tile_width(width);
     let list = rune::col()
         .key("technique-list")
         .w_full()
@@ -83,10 +91,10 @@ pub fn technique_palette(shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         .px(SPACE_12)
         .child(header(kit, chrome))
         .child(cursor_card(&shown.facts.readout, kit, chrome))
-        .children(GROUPS.map(|group| technique_group(group, shown, kit, chrome)));
+        .children(GROUPS.map(|group| technique_group(group, tile_width, shown, kit, chrome)));
     rune::col()
         .key("palette")
-        .w(palette_width())
+        .w(width)
         .h_full()
         .shrink_by(0.0)
         .fill(chrome.panel)
@@ -134,16 +142,19 @@ fn cursor_card(readout: &CursorReadout, kit: &Kit, chrome: &ChromeColors) -> El 
         .child(frame_text(readout.detail_text(), 11.5, 400.0, muted).w_full())
 }
 
-fn technique_group(group: Group, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> El {
+fn technique_group(
+    group: Group,
+    tile_width: f32,
+    shown: &Palette,
+    kit: &Kit,
+    chrome: &ChromeColors,
+) -> El {
     let tiles: Vec<&Action> = in_group(group).collect();
     let rows = tiles.chunks(2).map(|pair| {
-        let tiles = pair.iter().map(|entry| tile(entry, shown, kit, chrome));
-        let row = rune::row().w_full().gap(TILE_GAP).children(tiles);
-        if pair.len() == 1 {
-            row.child(rune::el().w(0.0).grow(1.0))
-        } else {
-            row
-        }
+        let tiles = pair
+            .iter()
+            .map(|entry| tile(entry, shown, kit, chrome).w(tile_width).shrink_by(0.0));
+        rune::row().w_full().gap(TILE_GAP).children(tiles)
     });
     rune::col()
         .w_full()
@@ -180,8 +191,6 @@ fn tile(action: &Action, shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         TileState::Off | TileState::Lit => KeyCapColors::of(chrome),
     };
     let mut button = bar_button(&format!("technique-{label}"), label, kit)
-        .w(0.0)
-        .grow(1.0)
         .h(TILE_HEIGHT)
         .items_center()
         .justify_between()
@@ -220,16 +229,29 @@ mod tests {
     use rune::{App, Env};
 
     #[test]
-    fn no_tile_is_too_narrow_for_its_name_and_key() {
+    fn the_tiles_are_in_two_even_columns_with_room_for_name_and_key() {
         tabslinger_ui::register_bundled_fonts();
         let window = crate::WINDOW_SIZE;
         let mut rt = App::new(crate::app_spec()).headless_runtime(window, Env::new(false, 1.0));
         rt.frame(0.0);
-        let centre = |key| rt.find(key).expect("a tile").0;
-        // Two tiles side by side; all are as wide as each other.
-        let width = centre("technique-Let ring") - centre("technique-Palm mute") - TILE_GAP;
+        let elements = rt.elements();
+        let rect = |action: &Action| {
+            let key = format!("technique-{}", action.label);
+            let tile = elements.iter().find(|el| el.key.as_deref() == Some(&*key));
+            tile.expect("a tile").rect
+        };
+        let width = tile_width(palette_width());
+        let left = rect(in_group(Group::LeftHand).next().expect("a technique"))[0];
+        for group in GROUPS {
+            for (index, action) in in_group(group).enumerate() {
+                let [x, _, shown, _] = rect(action);
+                let column = left + (index % 2) as f32 * (width + TILE_GAP);
+                assert!((shown - width).abs() < 0.6, "{}: {shown}", action.id);
+                assert!((x - column).abs() < 0.6, "{}: {x}", action.id);
+            }
+        }
         for action in GROUPS.into_iter().flat_map(in_group) {
-            assert!(width >= tile_width(action), "{} in {width}", action.id);
+            assert!(width >= needed_width(action), "{} in {width}", action.id);
         }
     }
 }

@@ -1,4 +1,4 @@
-//! The status bar: mode, cursor position, key hints or the last error, and the song's summary.
+//! The status bar: mode, cursor position, the last error, and the button for all keys.
 //! An open lens names itself as the mode and shows its own keys.
 
 use rune::El;
@@ -17,16 +17,6 @@ const HINT_MARGIN: f32 = 15.0;
 /// How many of a lens's own keys a compact bar shows.
 const COMPACT_LENS_HINTS: usize = 3;
 
-/// The keys and what they do.
-const HINTS: [(&str, &str); 6] = [
-    ("0–9", "Fret"),
-    ("← →", "Beat"),
-    ("↑ ↓", "String"),
-    ("⌃1–8", "Length"),
-    ("Space", "Play"),
-    ("⇧Space", "Pad bar"),
-];
-
 /// The open lens as the status bar shows it.
 pub struct LensStatus {
     pub name: &'static str,
@@ -37,9 +27,6 @@ pub struct LensStatus {
 pub struct StatusBar<'a> {
     pub lens: Option<LensStatus>,
     pub position: String,
-    /// The song has more than one voice.
-    pub voices: bool,
-    pub summary: String,
     pub error: Option<&'a str>,
     /// How many playability notes the song has.
     pub playability: usize,
@@ -74,15 +61,6 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], kit.c.border_base)
         .child(mode.shrink_by(0.0))
         .child(position.shrink_by(0.0));
-    let cap = match bar.lens {
-        Some(_) => KeyCapColors {
-            fill: chrome.kbd_bg,
-            border: chrome.accent.alpha(0.35),
-            text: chrome.accent_text,
-        },
-        None => KeyCapColors::of(chrome),
-    };
-    let lens_open = bar.lens.is_some();
     row = match (bar.error, bar.lens) {
         (Some(message), _) => row.child(
             frame_text(message, 12.0, 500.0, kit.c.danger.fg)
@@ -92,6 +70,11 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
                 .truncate(),
         ),
         (None, Some(lens)) => {
+            let cap = KeyCapColors {
+                fill: chrome.kbd_bg,
+                border: chrome.accent.alpha(0.35),
+                text: chrome.accent_text,
+            };
             // A compact bar keeps the lens's first keys beside Enter and Esc.
             let shown = if bar.compact {
                 COMPACT_LENS_HINTS
@@ -106,21 +89,9 @@ pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
                     .map(|&hint| key_hint(hint, cap, kit)),
             )
         }
-        (None, None) => {
-            let voice_hint = bar.voices.then_some(("⌃⌥1–4", "Voice"));
-            let hints = HINTS.into_iter().chain(voice_hint.filter(|_| !bar.compact));
-            row.children(hints.map(|hint| key_hint(hint, cap, kit)))
-        }
+        (None, None) => row,
     };
     row = row.child(rune::spacer());
-    // A lens's hints take the summary's room.
-    if !bar.compact && !lens_open {
-        row = row.child(
-            frame_text(bar.summary, 11.5, 400.0, kit.c.text_muted)
-                .pr(CHIP_PADDING)
-                .shrink_by(0.0),
-        );
-    }
     if bar.playability > 0 {
         row = row.child(playability_button(
             bar.playability,

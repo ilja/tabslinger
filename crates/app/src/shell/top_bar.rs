@@ -1,4 +1,4 @@
-//! The top bar, which is also the title bar: the song's name, the transport and the zoom.
+//! The top bar, which is also the title bar: the app's name, the transport and the zoom.
 
 use rune::{ChromeInsets, Color, El, LineCap, Shape};
 use rune_kit::Kit;
@@ -13,7 +13,6 @@ use crate::zoom::Zoom;
 
 pub const TOP_BAR_HEIGHT: f32 = 48.0;
 const TITLE_GAP: f32 = 12.0;
-const EXTENSION_GAP: f32 = 6.0;
 const LOGO_SIZE: (f32, f32) = (26.0, 24.0);
 const LOGO_STROKE: f32 = 3.2;
 /// x, top and bottom of each of the logo's five bars.
@@ -28,8 +27,7 @@ const ZOOM_BUTTON_SIZE: f32 = 24.0;
 const ZOOM_VALUE_WIDTH: f32 = 38.0;
 
 /// What the top bar shows.
-pub struct TopBar<'a> {
-    pub title: &'a str,
+pub struct TopBar {
     pub transport: Transport,
     pub zoom: Zoom,
     /// Room the window's own controls take at the two ends.
@@ -50,7 +48,7 @@ pub fn top_bar(bar: &TopBar, kit: &Kit, chrome: &ChromeColors) -> El {
         .fill(chrome.top_bar)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
         .window_drag()
-        .child(song_name(bar, kit, chrome))
+        .child(app_name(kit, chrome))
         .child(transport(&bar.transport, bar.compact, kit, chrome))
         .child(
             rune::row()
@@ -72,7 +70,7 @@ fn start_padding(controls: f32) -> f32 {
     }
 }
 
-fn song_name(bar: &TopBar, kit: &Kit, chrome: &ChromeColors) -> El {
+fn app_name(kit: &Kit, chrome: &ChromeColors) -> El {
     rune::row()
         .w(0.0)
         .grow(1.0)
@@ -80,14 +78,9 @@ fn song_name(bar: &TopBar, kit: &Kit, chrome: &ChromeColors) -> El {
         .items_center()
         .child(logo(chrome.link))
         .child(
-            frame_text(bar.title, 15.0, 700.0, kit.c.text_base)
+            frame_text("TabSlinger", 15.0, 700.0, kit.c.text_base)
                 .ml(TITLE_GAP)
                 .truncate(),
-        )
-        .child(
-            frame_text(".tabslinger", 11.5, 500.0, chrome.faint_text)
-                .ml(EXTENSION_GAP)
-                .shrink_by(0.0),
         )
 }
 

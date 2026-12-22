@@ -2,7 +2,6 @@
 //! settings dialog.
 
 use rune::{Cx, El, ScrollPos, ScrollSource, Tx};
-use tabslinger_core::song_summary;
 use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
@@ -35,9 +34,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let song = state.open.document().song();
     let width = cx.window_size().0;
     let compact = is_compact(width);
-    let name = state.open.name();
     let top = TopBar {
-        title: &name,
         transport: Transport::of(
             state,
             readout.counter_text(),
@@ -60,8 +57,6 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let status = StatusBar {
         lens,
         position: readout.position_text(),
-        voices: facts.place.voices_enabled,
-        summary: song_summary(song, state.open.session().cursor()),
         error: state.status_error.as_ref().map(|error| &*error.message),
         playability: state.playability.warnings.len(),
         compact,

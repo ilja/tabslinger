@@ -191,11 +191,11 @@ fn a_zoomed_score_follows_the_cursor_sideways() {
 }
 
 #[test]
-fn the_top_bar_names_a_song_without_a_title() {
+fn the_top_bar_names_the_app() {
     let rt = runtime((1440.0, 900.0));
     let [_, top, _, height] = rect_of(&rt, "top-bar");
     let named = rt.elements().into_iter().any(|element| {
-        element.text.as_deref() == Some("Untitled") && element.rect[1] < top + height
+        element.text.as_deref() == Some("TabSlinger") && element.rect[1] < top + height
     });
     assert!(named);
 }
