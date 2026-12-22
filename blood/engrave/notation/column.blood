@@ -32,12 +32,22 @@ fn Member.stem_direction(m: Member) -> Direction { m.plan.direction ?? Direction
 
 fn Member.is_whole(m: Member) -> bool { m.raw.graphics == 0 }
 
+/// Lists that the columns of a bar use one after the other: the heads of all members, and where
+/// those of each one stand.
+struct ColumnScratch { heads: Vec<HeadLayout> = [], placed: Vec<PlacedMember> = [] }
+
 /// Lay out the beats of one column, in voice order, and add each to its voice. Returns the width
 /// of the column's tab numbers.
-fn lay_out_column(members: [Member], mut voices: Vec<PreparedVoice>) -> f64 {
+fn lay_out_column(members: [Member], mut scratch: ColumnScratch, mut voices: Vec<PreparedVoice>) -> f64 {
+    scratch.heads.clear()
+    scratch.placed.clear()
+    lay_out_members(members, mut scratch.heads, mut scratch.placed, mut voices)
+}
+
+fn lay_out_members(
+    members: [Member], mut heads: Vec<HeadLayout>, mut placed: Vec<PlacedMember>, mut voices: Vec<PreparedVoice>,
+) -> f64 {
     let (tab_dx, mask) = tab_offsets(members)
-    let heads: Vec<HeadLayout> = []
-    let placed: Vec<PlacedMember> = Vec.with_capacity(members.len)
     for member in members {
         let first = heads.len()
         for head in member.heads { heads.push(head) }

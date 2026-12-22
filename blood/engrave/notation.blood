@@ -163,6 +163,7 @@ fn prepare_bar(bar: core.Bar, meter: core.TimeSignature, tuning: core.Tuning, ke
         })
     }
     let masks: Vec<f64> = Vec.with_capacity(times.len())
+    let scratch = ColumnScratch {}
     for column in 0..times.len() {
         let members: Vec<Member> = Vec.with_capacity(active.len())
         for slot in 0..active.len() {
@@ -182,7 +183,7 @@ fn prepare_bar(bar: core.Bar, meter: core.TimeSignature, tuning: core.Tuning, ke
                 grace: notated[voice][beat].grace
             })
         }
-        masks.push(lay_out_column(members, mut voices))
+        masks.push(lay_out_column(members, mut scratch, mut voices))
     }
     PreparedBar { voices: move voices, times: move times, masks: move masks }
 }

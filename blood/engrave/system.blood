@@ -72,7 +72,9 @@ fn emit_system(input: SystemInput, range: BarRange, links: [Link], left: f64, wi
     let key = input.masters[range.start].key
     let before = key_before(input.masters, range.start)
     let place = Placement { left, right, factor, cursor: left + key_room(before, key).opening }
-    let layers = Layers {}
+    let beats: u64 = 0
+    for bar in range.start..range.end { for voice in input.prepared[bar].voices { beats += voice.beats.len() } }
+    let layers = Layers.with_room(beats)
     let columns: Vec<BeatColumn> = []
     for bar in range.start..range.end { emit_bar(input, range, bar, mut place, mut layers, mut columns) }
     layers.ties = tie_items(Ties { bars: input.bars, prepared: input.prepared, range, columns, right })
@@ -101,6 +103,17 @@ fn emit_system(input: SystemInput, range: BarRange, links: [Link], left: f64, wi
     (move layers).settle(left, frame, header_rise, mut items)
     items.append_move(move stacked_items)
     SystemInk { items: move items, columns: move columns, frame, marks: move boxes }
+}
+
+/// Layers with room for what `beats` beats usually paint.
+fn Layers.with_room(beats: u64) -> Layers {
+    Layers {
+        stems: Vec.with_capacity(beats)
+        beat_glyphs: Vec.with_capacity(2 * beats)
+        frets: Vec.with_capacity(2 * beats)
+        stem_ends: Vec.with_capacity(beats)
+        ink: TechniqueInk { masks: Vec.with_capacity(2 * beats) }
+    }
 }
 
 /// How many items the layers hold.
