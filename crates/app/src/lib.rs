@@ -9,6 +9,7 @@ mod agent_link;
 mod app_appearance;
 mod app_settings;
 mod app_state;
+mod connect_dialog;
 mod export;
 mod file_actions;
 mod key_routing;
@@ -34,7 +35,7 @@ use std::process::ExitCode;
 use rune::dirs::AppDirs;
 use rune::prefs::Prefs;
 use rune::{App, AppHandle, AppSpec, Titlebar, Tx};
-use tabslinger_mcp::SocketServer;
+use tabslinger_mcp::{AgentsChanged, SocketServer};
 
 pub use crate::agent_link::{APP_REPLY_TIMEOUT, agent_handler};
 use crate::app_settings::AppSettings;
@@ -143,7 +144,7 @@ pub fn run() -> ExitCode {
         state.refresh_menu();
     });
     let _server = (!rune::is_headless())
-        .then(|| start_agent_server(handle))
+        .then(|| open_agent_access(handle))
         .flatten();
     app.run();
     ExitCode::SUCCESS
@@ -155,26 +156,34 @@ fn launch_file(args: &[String]) -> Option<PathBuf> {
     std::path::absolute(named).ok()
 }
 
-/// Listen on the agent socket; errors leave the app running without agent access.
-fn start_agent_server(handle: AppHandle<AppState>) -> Option<SocketServer> {
-    let path = match tabslinger_mcp::socket_path() {
-        Ok(path) => path,
-        Err(error) => {
-            eprintln!("tabslinger: agent socket path unavailable: {error}");
-            return None;
-        }
-    };
-    let handler = agent_handler(handle, APP_REPLY_TIMEOUT);
-    match tabslinger_mcp::serve(&path, handler) {
+/// Listen on the agent socket; errors leave the app running without agent access, and the
+/// Connect an Agent dialog shows them.
+fn open_agent_access(handle: AppHandle<AppState>) -> Option<SocketServer> {
+    match start_agent_server(handle.clone()) {
         Ok(server) => Some(server),
-        Err(error) => {
-            eprintln!(
-                "tabslinger: agent server not started at {}: {error}",
-                path.display()
-            );
+        Err(reason) => {
+            eprintln!("tabslinger: agent server not started: {reason}");
+            handle.update(move |state, _| state.agent_access.failure = Some(reason));
             None
         }
     }
+}
+
+fn start_agent_server(handle: AppHandle<AppState>) -> Result<SocketServer, String> {
+    let path = tabslinger_mcp::socket_path().map_err(|error| error.to_string())?;
+    let agents = agents_watcher(handle.clone());
+    let handler = agent_handler(handle, APP_REPLY_TIMEOUT);
+    tabslinger_mcp::serve_watching(&path, handler, agents)
+        .map_err(|error| format!("{error} ({})", path.display()))
+}
+
+/// Keep the state's list of connected agents.
+fn agents_watcher(handle: AppHandle<AppState>) -> AgentsChanged {
+    let handle = std::sync::Mutex::new(handle);
+    std::sync::Arc::new(move |clients| {
+        let handle = handle.lock().expect("agent handle lock").clone();
+        handle.update(move |state, _| state.agent_access.clients = clients);
+    })
 }
 
 #[cfg(test)]

@@ -667,13 +667,23 @@ const fn quit(label: &'static str, keys: &'static str, accelerator: &'static str
     )
 }
 
-const LINUX_ACTIONS: &[Action] = &[quit("Quit", "⌃Q", "ctrl+q")];
+/// Windows has no socket for agents yet, so it has no setup to offer.
+const CONNECT_AGENT: Action = call(
+    "connect-agent",
+    "Connect an Agent…",
+    Group::Help,
+    "",
+    |s, _| s.show_connect_agent(),
+);
+
+const MAC_ACTIONS: &[Action] = &[CONNECT_AGENT];
+const LINUX_ACTIONS: &[Action] = &[quit("Quit", "⌃Q", "ctrl+q"), CONNECT_AGENT];
 const WINDOWS_ACTIONS: &[Action] = &[quit("Exit", "⌥F4", "alt+f4")];
 
 /// What `platform` has beside the shared actions. The Mac's application menu has Quit already.
 pub fn own_actions(platform: KeyPlatform) -> &'static [Action] {
     match platform {
-        KeyPlatform::Mac => &[],
+        KeyPlatform::Mac => MAC_ACTIONS,
         KeyPlatform::Linux => LINUX_ACTIONS,
         KeyPlatform::Windows => WINDOWS_ACTIONS,
     }

@@ -6,6 +6,7 @@ use tabslinger_core::song_summary;
 use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
+use crate::connect_dialog::connect_dialog_view;
 use crate::export::export_dialog_view;
 use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
@@ -100,6 +101,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         layer.extend(lens_overlay(state, cx));
     }
     settings_dialog_view(state, &mut layer);
+    connect_dialog_view(state, &mut layer);
     song_dialog_view(state, &mut layer);
     export_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);

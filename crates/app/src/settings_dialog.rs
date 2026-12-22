@@ -1,6 +1,6 @@
 //! The Settings dialog: appearance, theme import and the agent switch.
 
-use rune::{El, Tx, col, row, text};
+use rune::{El, KeyPlatform, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, Dialog, Kit, SegmentedControl, Select, SelectAppearance, Switch,
 };
@@ -8,6 +8,7 @@ use tabslinger_ui::{SPACE_8, SPACE_12, SPACE_16};
 
 use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
+use crate::shell::actions_on;
 use crate::theme_import::import_theme_dialog;
 
 const DIALOG_WIDTH: f32 = 440.0;
@@ -49,7 +50,7 @@ impl SettingsDialogState {
         self.notice = None;
     }
 
-    fn close(&mut self) {
+    pub fn close(&mut self) {
         *self = Self::default();
     }
 }
@@ -78,7 +79,7 @@ pub fn settings_dialog_view(state: &AppState, layer: &mut Vec<El>) {
         .child(field(kit, "Custom theme", import_button(kit)))
         .child(field(kit, "Typing", string_keys_switch(state, kit)))
         .child(field(kit, "Sound", typing_sound_switch(state, kit)))
-        .child(field(kit, "Agents", agent_switch(state, kit)));
+        .child(field(kit, "Agents", agent_settings(state, kit)));
     let dialog = &state.settings_dialog;
     if let Some(notice) = &dialog.notice {
         body.push_child(message(kit, notice, state.appearance.chrome().accent_text));
@@ -212,6 +213,19 @@ fn typing_sound_switch(state: &AppState, kit: &Kit) -> El {
             state.change_settings(|settings| settings.sound_typing = !settings.sound_typing);
         })
         .build(kit)
+}
+
+/// The switch, and the way to the setup texts where agents can connect.
+fn agent_settings(state: &AppState, kit: &Kit) -> El {
+    let settings = col().gap(SPACE_8).child(agent_switch(state, kit));
+    if !actions_on(KeyPlatform::current()).any(|action| action.id == "connect-agent") {
+        return settings;
+    }
+    let connect = Button::new("Connect an Agent…")
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut AppState, _: &mut Tx| state.show_connect_agent())
+        .build(kit);
+    settings.child(row().child(connect))
 }
 
 fn agent_switch(state: &AppState, kit: &Kit) -> El {

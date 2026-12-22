@@ -16,6 +16,7 @@ use tabslinger_ui::{ScoreGesture, ScoreView, SystemHit, ThemeRegistry};
 
 use crate::app_appearance::{AppAppearance, window_color_scheme};
 use crate::app_settings::AppSettings;
+use crate::connect_dialog::{AgentAccess, ConnectDialog};
 use crate::export::ExportState;
 use crate::file_actions::FileState;
 use crate::lens::OpenLens;
@@ -49,6 +50,8 @@ pub struct AppState {
     /// Where imported themes are kept; None without a home folder.
     pub themes_dir: Option<PathBuf>,
     pub settings_dialog: SettingsDialogState,
+    pub connect_dialog: Option<ConnectDialog>,
+    pub agent_access: AgentAccess,
     /// The last editing key's error, shown in the status bar.
     pub status_error: Option<StatusError>,
     pub song_dialogs: SongDialogs,
@@ -116,6 +119,8 @@ impl AppState {
             appearance,
             themes_dir: None,
             settings_dialog: SettingsDialogState::default(),
+            connect_dialog: None,
+            agent_access: AgentAccess::default(),
             status_error: None,
             song_dialogs: SongDialogs::default(),
             color_scheme_dirty: true,
@@ -177,6 +182,7 @@ impl AppState {
     /// A dialog or a file question that holds the window until it is answered.
     pub fn has_modal(&self) -> bool {
         self.settings_dialog.open
+            || self.connect_dialog.is_some()
             || self.song_dialogs.is_open()
             || self.files.blocks_keys()
             || self.export.open

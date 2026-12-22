@@ -58,6 +58,10 @@ pub const SCENES: &[Scene] = &[
         dark_sample(s);
         s.settings_dialog.open = true;
     }),
+    ("connect-agent", |s| {
+        dark_sample(s);
+        s.show_connect_agent();
+    }),
     ("selection", |s| {
         *s = AppState::with_song(sample_song());
         let hit = |bar, beat| SystemHit {

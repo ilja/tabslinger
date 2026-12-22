@@ -34,7 +34,6 @@ mod voice_switch;
 pub use about::about_box;
 #[cfg(test)]
 pub use actions::action;
-#[cfg(test)]
 pub use actions::actions_on;
 pub use actions::{MenuState, SongPlace, menu_items};
 pub use command_palette::command_palette;

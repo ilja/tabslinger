@@ -267,3 +267,11 @@ fn track_items_dim_at_the_ends_and_voices_until_enabled() {
     });
     assert_eq!(middle, Vec::<String>::new());
 }
+
+#[test]
+fn only_where_agents_can_connect_is_the_setup_offered() {
+    let offered = |platform| actions_on(platform).any(|action| action.id == "connect-agent");
+    assert!(offered(KeyPlatform::Mac));
+    assert!(offered(KeyPlatform::Linux));
+    assert!(!offered(KeyPlatform::Windows));
+}
