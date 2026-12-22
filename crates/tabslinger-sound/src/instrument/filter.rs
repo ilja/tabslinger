@@ -94,3 +94,47 @@ pub(super) fn cascade_block<const N: usize>(filters: &mut [Biquad], block: &mut 
         }
     }
 }
+
+/// A second order band pass that stays stable while its frequency moves (Simper's state
+/// variable filter).
+#[derive(Clone, Copy, Default)]
+pub(super) struct Svf {
+    a: [f64; 3],
+    k: f64,
+    z: [f64; 2],
+}
+
+impl Svf {
+    pub fn tune(&mut self, frequency: f64, q: f64, rate: f64) {
+        let g = (PI * (frequency / rate).clamp(1e-5, 0.45)).tan();
+        self.k = 1.0 / q;
+        let first = 1.0 / (1.0 + g * (g + self.k));
+        self.a = [first, g * first, g * g * first];
+    }
+
+    /// The band output, which rings with the filter's Q.
+    #[inline]
+    pub fn band(&mut self, x: f64) -> f64 {
+        let v3 = x - self.z[1];
+        let v1 = self.a[0] * self.z[0] + self.a[1] * v3;
+        let v2 = self.z[1] + self.a[1] * self.z[0] + self.a[2] * v3;
+        self.z = [2.0 * v1 - self.z[0], 2.0 * v2 - self.z[1]];
+        v1
+    }
+
+    /// The band output with a gain of 1 at the peak.
+    #[inline]
+    pub fn peak(&mut self, x: f64) -> f64 {
+        self.band(x) * self.k
+    }
+
+    pub fn flush(&mut self) {
+        if self.z[0].abs() < SILENCE && self.z[1].abs() < SILENCE {
+            self.z = [0.0; 2];
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.z = [0.0; 2];
+    }
+}

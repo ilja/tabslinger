@@ -5,14 +5,25 @@
 use std::time::Instant;
 
 use tabslinger_sound::{
-    AmpSound, Event, EventKind, MixTrack, Mixer, Pick, PickStyle, STRINGS, SoundChange, TrackEvents,
+    AmpSound, ControlPoint, Event, EventKind, MixTrack, Mixer, Pick, PickStyle, STRINGS,
+    SoundChange, TrackEvents,
 };
 
 const RATE: u32 = 48_000;
 const SECONDS: f64 = 1.0;
 
 /// All six strings picked every eighth of a second.
-fn chords() -> TrackEvents {
+fn chords(pedals: bool) -> TrackEvents {
+    // A wah that sweeps every eighth and a swell every beat.
+    let moving = |step: f64| {
+        (0..48)
+            .filter(|_| pedals)
+            .map(|i| ControlPoint {
+                at: f64::from(i) * step,
+                value: Some(f64::from(i % 2)),
+            })
+            .collect()
+    };
     let events = (0..24)
         .flat_map(|beat| {
             (0..STRINGS).map(move |string| Event {
@@ -31,6 +42,8 @@ fn chords() -> TrackEvents {
         .collect();
     TrackEvents {
         events,
+        volume: moving(0.5),
+        wah: moving(0.25),
         end: 3.0,
         // The amp changes four times a second, which runs both for a while.
         sounds: (1..4)
@@ -43,8 +56,8 @@ fn chords() -> TrackEvents {
 }
 
 /// Seconds of sound rendered per second, the best of three runs.
-fn speed(count: usize, sound: AmpSound, double_take: bool, mute: bool) -> f64 {
-    let events = chords();
+fn speed(count: usize, sound: AmpSound, double_take: bool, mute: bool, pedals: bool) -> f64 {
+    let events = chords(pedals);
     let track = MixTrack {
         events: &events,
         sound,
@@ -72,15 +85,40 @@ fn speed(count: usize, sound: AmpSound, double_take: bool, mute: bool) -> f64 {
 fn full_mixes_render_faster_than_real_time() {
     use AmpSound::{Clean, Distorted};
     let cases = [
-        ("4 double take distorted", 4, Distorted, true, false, 3.0),
-        ("8 clean", 8, Clean, false, false, 3.5),
-        ("8 distorted", 8, Distorted, false, false, 3.0),
-        ("8 double take distorted", 8, Distorted, true, false, 1.5),
-        ("32 muted", 32, Distorted, true, true, 30.0),
+        (
+            "4 double take distorted",
+            4,
+            Distorted,
+            true,
+            false,
+            false,
+            3.0,
+        ),
+        ("8 clean", 8, Clean, false, false, false, 3.5),
+        ("8 distorted", 8, Distorted, false, false, false, 3.0),
+        (
+            "8 double take distorted",
+            8,
+            Distorted,
+            true,
+            false,
+            false,
+            1.5,
+        ),
+        ("32 muted", 32, Distorted, true, true, false, 30.0),
+        (
+            "8 distorted, wah and swells",
+            8,
+            Distorted,
+            false,
+            false,
+            true,
+            3.0,
+        ),
     ];
     let mut slow = Vec::new();
-    for (name, count, sound, double_take, mute, floor) in cases {
-        let speed = speed(count, sound, double_take, mute);
+    for (name, count, sound, double_take, mute, pedals, floor) in cases {
+        let speed = speed(count, sound, double_take, mute, pedals);
         println!("{name}: {speed:.2} times real time");
         // Tests run with overflow checks and debug assertions, which cost about this much.
         let floor = if cfg!(debug_assertions) {

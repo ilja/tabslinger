@@ -15,6 +15,19 @@ pub struct TrackEvents {
     /// Where the guitar changes its amp, in time order. Before the first it is the sound the
     /// track is mixed with.
     pub sounds: Vec<SoundChange>,
+    /// The guitar's volume knob in time order, 0 silent to 1 full; full without points.
+    pub volume: Vec<ControlPoint>,
+    /// The wah pedal in time order, 0 heel down to 1 toe down, None switched off; off without
+    /// points.
+    pub wah: Vec<ControlPoint>,
+}
+
+/// Where a control stands at one time. Between two points that have a value it moves in a
+/// straight line, else it holds the value of the first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlPoint {
+    pub at: f64,
+    pub value: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,6 +60,9 @@ pub enum EventKind {
     Mute { depth: f64 },
     /// The finger lets go: the note stops in about a tenth of a second.
     Release,
+    /// The edge of the pick is dragged along the winding for `over` seconds, falling in pitch,
+    /// or rising with `up`.
+    Scrape { up: bool, over: f64, velocity: f64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

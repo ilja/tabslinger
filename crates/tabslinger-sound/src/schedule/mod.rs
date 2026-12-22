@@ -7,6 +7,7 @@ mod attack;
 mod emit;
 mod loudness;
 mod offset;
+mod pedals;
 mod sounds;
 mod strikes;
 mod strokes;
@@ -80,8 +81,11 @@ pub(crate) fn schedule_span(
         .collect();
     let sounds = sounds::sounds(&song.tracks[track], &strikes, map, span);
     let tones = tones::tones(&song.tracks[track], &strikes);
+    let (volume, wah) = pedals::pedals(song, track, map, span);
     let events = TrackEvents {
         sounds,
+        volume,
+        wah,
         ..emit::events(tones, (span.zero, span.end))
     };
     (events, lead_ins)

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use player_songs::{RATE, play, source};
 use tabslinger_core::{OpenDocument, TrackSound, Volume, sample_song};
 use tabslinger_sound::{
-    AmpSound, Command, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack, Mixer, Pick,
-    PickStyle, Playback, PreviewGuitars, SoundChange, TrackEvents, link,
+    AmpSound, Command, ControlPoint, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack,
+    Mixer, Pick, PickStyle, Playback, PreviewGuitars, SoundChange, TrackEvents, link,
 };
 
 struct Counting;
@@ -57,6 +57,11 @@ fn events() -> TrackEvents {
         },
         EventKind::Mute { depth: 0.8 },
         EventKind::Release,
+        EventKind::Scrape {
+            up: true,
+            over: 0.05,
+            velocity: 0.8,
+        },
     ];
     let events = (0..600)
         .map(|i| Event {
@@ -65,8 +70,19 @@ fn events() -> TrackEvents {
             kind: kinds[i as usize / 6 % kinds.len()],
         })
         .collect();
+    // The knob and the pedal move all the time, and the pedal switches off now and then.
+    let moving = |off: bool| {
+        (0..300)
+            .map(|i| ControlPoint {
+                at: f64::from(i) * 0.02,
+                value: (!off || i % 7 != 0).then_some(f64::from(i % 5) / 4.0),
+            })
+            .collect()
+    };
     TrackEvents {
         events,
+        volume: moving(false),
+        wah: moving(true),
         end: 6.0,
         sounds: (1..100)
             .map(|i| SoundChange {

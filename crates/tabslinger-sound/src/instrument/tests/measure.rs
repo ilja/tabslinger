@@ -40,7 +40,7 @@ pub fn track(events: Vec<Event>) -> TrackEvents {
     TrackEvents {
         events,
         end,
-        sounds: Vec::new(),
+        ..TrackEvents::default()
     }
 }
 

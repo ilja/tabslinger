@@ -120,7 +120,7 @@ fn loop_room(events: &[TrackEvents], (start, end): (f64, f64)) -> f64 {
     let last_pick = events
         .iter()
         .flat_map(|track| &track.events)
-        .filter(|event| matches!(event.kind, EventKind::Pick(_)))
+        .filter(|event| matches!(event.kind, EventKind::Pick(_) | EventKind::Scrape { .. }))
         .map(|event| event.at)
         .fold(start, f64::max);
     (end - last_pick).max(0.0) * RAKE_MAX_SHARE

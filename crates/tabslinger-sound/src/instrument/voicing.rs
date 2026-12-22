@@ -235,3 +235,40 @@ pub(super) const JUMP_FADE: f64 = 0.005;
 /// The limiter is linear below the knee and never exceeds the ceiling.
 pub(super) const LIMITER_KNEE: f64 = 0.85;
 pub(super) const LIMITER_CEILING: f64 = 0.98;
+
+/// Pick scrape: ridges of the winding per second at the fast and the slow end of a sweep, and
+/// how much faster they come on strings 4, 5 and 6.
+pub(super) const SCRAPE_FAST: f64 = 1300.0;
+pub(super) const SCRAPE_SLOW: f64 = 140.0;
+pub(super) const SCRAPE_STRING_RATE: [f64; 3] = [1.2, 1.0, 0.83];
+/// How unevenly the ridges are spaced, and how unevenly hard each is hit, as shares.
+pub(super) const SCRAPE_UNEVEN: f64 = 0.07;
+pub(super) const SCRAPE_ROUGH: f64 = 0.3;
+/// The pick's edge resonates this many times above the ridge rate, within these limits.
+pub(super) const SCRAPE_BODY: f64 = 3.0;
+pub(super) const SCRAPE_BODY_LOWEST: f64 = 450.0;
+pub(super) const SCRAPE_BODY_HIGHEST: f64 = 4200.0;
+pub(super) const SCRAPE_Q: f64 = 3.0;
+pub(super) const SCRAPE_LEVEL: f64 = 4.0;
+/// Seconds the pick takes to bite, and to leave the string.
+pub(super) const SCRAPE_RISE: f64 = 0.006;
+pub(super) const SCRAPE_FADE: f64 = 0.025;
+/// Share of the scrape that shakes the string; the rest reaches the pickup at once.
+pub(super) const SCRAPE_DRIVE: f64 = 0.35;
+
+/// Seconds the volume knob takes from full to silent when a mark jumps.
+pub(super) const KNOB_TRAVEL: f64 = 0.005;
+/// Seconds the wah pedal takes from heel to toe when a mark jumps, and the pedal to switch.
+pub(super) const PEDAL_TRAVEL: f64 = 0.03;
+pub(super) const WAH_SWITCH: f64 = 0.01;
+/// The wah's peak with the heel down and with the toe down, its sharpness, its gain at the
+/// peak and the share of the plain signal left in.
+pub(super) const WAH_HEEL: f64 = 400.0;
+pub(super) const WAH_TOE: f64 = 2000.0;
+pub(super) const WAH_Q: f64 = 4.5;
+pub(super) const WAH_GAIN: f64 = 2.6;
+pub(super) const WAH_DRY: f64 = 0.04;
+/// Above this many times its peak the pedal also takes the highs.
+pub(super) const WAH_TOP: f64 = 1.5;
+/// The open strings in standard tuning, which a scraped string rings with.
+pub(super) const SCRAPE_STRING_PITCH: [f64; 6] = [64.0, 59.0, 55.0, 50.0, 45.0, 40.0];

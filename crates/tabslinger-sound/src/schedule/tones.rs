@@ -118,7 +118,9 @@ impl Player<'_> {
             _ => 1.0,
         };
         let velocity = (strength(strike.velocity, note) * pick).clamp(0.05, 1.0);
-        let end = if note.marks.let_ring {
+        // A scrape lasts its beat.
+        let scraped = note.marks.pick_scrape.is_some() && !note.tied;
+        let end = if note.marks.let_ring && !scraped {
             ring_until.max(stroke.end)
         } else if note.marks.staccato {
             at + (stroke.end - at) * STACCATO_SHARE
@@ -128,7 +130,7 @@ impl Player<'_> {
 
         // Only the first stroke can carry a note on.
         let from = self.left[voice][string]
-            .filter(|_| place.first)
+            .filter(|_| place.first && !scraped)
             .filter(|left| self.holder[string] == Some(left.tone))
             .filter(|left| self.follows(voice, left.strike, index, note));
         let raked = strike.raked;

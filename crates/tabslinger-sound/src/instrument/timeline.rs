@@ -85,6 +85,11 @@ pub(super) fn playable(string: usize, kind: EventKind) -> Option<(usize, EventKi
         },
         EventKind::Mute { depth: d } => EventKind::Mute { depth: depth(d) },
         EventKind::Release => EventKind::Release,
+        EventKind::Scrape { up, over, velocity } => EventKind::Scrape {
+            up,
+            over: seconds(over),
+            velocity: unit(velocity),
+        },
     };
     (string < STRINGS).then_some((string, kind))
 }
@@ -155,6 +160,7 @@ pub(super) fn cues(events: &TrackEvents, seed: u64, timing_spread: f64, rate: f6
         cue.played = played;
         match cue.kind {
             EventKind::Pick(pick) => mutes[cue.string] = pick.mute,
+            EventKind::Scrape { .. } => mutes[cue.string] = 0.0,
             EventKind::Mute { depth } => mutes[cue.string] = depth,
             _ => {}
         }

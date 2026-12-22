@@ -13,7 +13,9 @@ mod swing;
 mod time_map;
 mod wav;
 
-pub use events::{Event, EventKind, Harmonic, Pick, PickStyle, STRINGS, SoundChange, TrackEvents};
+pub use events::{
+    ControlPoint, Event, EventKind, Harmonic, Pick, PickStyle, STRINGS, SoundChange, TrackEvents,
+};
 pub use export::{Export, ExportSource};
 pub use instrument::{AmpSound, Carried, Guitar, GuitarOptions, MAX_TRACKS, MixTrack, Mixer, Take};
 pub use play_order::{MAX_PLAYED_BARS, PlayedBar, play_order};

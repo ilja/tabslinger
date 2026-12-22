@@ -171,6 +171,9 @@ pub fn describe(events: &TrackEvents) -> String {
             EventKind::Bend { semitones, over } => format!("bend {semitones:.3} over {over:.4}"),
             EventKind::Mute { depth } => format!("mute {depth:.2}"),
             EventKind::Release => "release".into(),
+            EventKind::Scrape { up, over, velocity } => {
+                format!("scrape up {up} over {over:.4} vel {velocity:.2}")
+            }
         };
         text.push_str(&format!("{:8.4} s{} {what}\n", event.at, event.string + 1));
     }

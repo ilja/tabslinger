@@ -1,5 +1,7 @@
 //! The events of the tones: a tone is cut where the next one takes its string.
 
+use tabslinger_core::Strum;
+
 use super::tone::Tone;
 use crate::time_map::SAME_TIME_S;
 use crate::{Event, EventKind, STRINGS, TrackEvents};
@@ -40,10 +42,15 @@ fn add(out: &mut TrackEvents, tone: &Tone, limit: f64, zero: f64) {
     within.sort_by(|a, b| a.0.total_cmp(&b.0));
     // A pick right after lets go of the string itself.
     let release = (limit - end > SAME_TIME_S).then_some((end, EventKind::Release));
-    let events = [(start, EventKind::Pick(tone.pick))]
-        .into_iter()
-        .chain(within)
-        .chain(release);
+    let first = match tone.scrape {
+        Some(direction) => EventKind::Scrape {
+            up: direction == Strum::Up,
+            over: end - start,
+            velocity: tone.pick.velocity,
+        },
+        None => EventKind::Pick(tone.pick),
+    };
+    let events = [(start, first)].into_iter().chain(within).chain(release);
     out.events.extend(events.map(|(at, kind)| Event {
         at: (at - zero).max(0.0),
         string: tone.string,

@@ -2,6 +2,7 @@
 
 use super::amp::AmpSound;
 use super::delay::CHUNK;
+use super::pedals::Pedals;
 use super::rate::Rate;
 use super::rig::{Rig, setup};
 use super::rng::Rng;
@@ -53,6 +54,7 @@ pub(super) struct Voice {
     options: GuitarOptions,
     strings: [GuitarString; STRINGS],
     rig: Rig,
+    pedals: Pedals,
     /// The sound the track starts with, and where its marks change it.
     written: AmpSound,
     turns: Vec<(u64, AmpSound)>,
@@ -83,6 +85,7 @@ impl Voice {
             options,
             strings: std::array::from_fn(|i| GuitarString::new(i, pickup, start.feedback, rate)),
             rig: Rig::new(sound, &rate),
+            pedals: Pedals::new(&rate),
             written: sound,
             turns: Vec::new(),
             listening: None,
@@ -107,6 +110,7 @@ impl Voice {
             self.rate.internal,
         );
         self.turns = turns(events, self.rate.internal);
+        self.pedals.load(events);
         self.jump(self.clock / self.rate.oversample);
     }
 
@@ -123,6 +127,7 @@ impl Voice {
         self.strings.iter_mut().for_each(GuitarString::clear);
         self.still = self.settle;
         self.rig.clear();
+        self.pedals.set(self.clock);
         self.follow_sound(self.sound_at(self.clock + self.rate.oversample - 1));
         self.noise = Rng::new(self.options.seed, NOISE_SALT);
         self.still = self.settle;
@@ -163,6 +168,7 @@ impl Voice {
             }
         }
         self.rig.clear();
+        self.pedals.set(self.clock);
         // The amp was just cleared, so it takes the sound at once, ringing strings or not.
         self.set_amp(self.sound_at(self.clock));
         self.press_palm();
@@ -183,6 +189,7 @@ impl Voice {
         }
         std::mem::swap(&mut self.cues, &mut fresh.cues);
         std::mem::swap(&mut self.turns, &mut fresh.turns);
+        self.pedals.swap_points(&mut fresh.pedals);
         self.written = fresh.written;
         self.next_cue = next;
         self.from = 0;
@@ -283,7 +290,7 @@ impl Voice {
             if cue.written >= self.from {
                 let (string, kind, written, variation) =
                     (cue.string, cue.kind, cue.written, cue.variation);
-                if matches!(kind, EventKind::Pick(_)) {
+                if matches!(kind, EventKind::Pick(_) | EventKind::Scrape { .. }) {
                     self.place_pickup(string, written);
                 }
                 self.strings[string].apply(kind, &variation);
@@ -311,6 +318,8 @@ impl Voice {
             let settling = self.settle.saturating_sub(self.still + 1).min(len as u64);
             self.still += len as u64;
             let settling = settling as usize;
+            // Nothing is heard of the knob and the pedal, so they need not travel.
+            self.pedals.set(self.clock);
             self.rig.process(&mut out[..settling], room);
             return;
         }
@@ -330,6 +339,7 @@ impl Voice {
                 string.sound(&excitations[i], out);
             }
         }
+        self.pedals.process(out, self.clock - len as u64);
         self.rig.process(out, room);
     }
 
@@ -340,6 +350,7 @@ impl Voice {
             self.follow_sound(coming);
         }
         self.strings.iter_mut().for_each(GuitarString::control);
+        self.pedals.advance(self.clock);
         self.rig.flush();
     }
 }
@@ -361,6 +372,10 @@ fn held_note(cues: &[Cue], string: usize) -> Option<(f64, Option<Harmonic>, bool
                 moved = moved.or(Some(pitch));
             }
             EventKind::Release => return None,
+            // No pitch: the two ways differ from each other and from every note.
+            EventKind::Scrape { up, .. } => {
+                return Some((-1.0 - f64::from(u8::from(up)), None, true));
+            }
             EventKind::Bend { .. } | EventKind::Mute { .. } => {}
         }
     }

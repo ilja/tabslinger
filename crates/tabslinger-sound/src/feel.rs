@@ -4,6 +4,13 @@ use tabslinger_core::Dynamic;
 
 /// Seconds between the strings of a strummed chord.
 pub const STRUM_STEP_S: f64 = 0.018;
+/// Longest part of its beat that an arpeggio may take to reach its last string.
+pub const ARPEGGIO_MAX_SHARE: f64 = 0.75;
+/// The least time between the strings of an arpeggio, well over a strum's.
+pub const ARPEGGIO_LEAST_STEP_S: f64 = 0.028;
+/// Seconds before its place that the volume knob or the wah pedal jumps, so that it has
+/// arrived when the earliest pick there lands.
+pub const PEDAL_LEAD_S: f64 = 0.012;
 /// Seconds between the strings of one rasgueado stroke, a fast flick of one finger.
 pub const RASGUEADO_STEP_S: f64 = 0.008;
 /// Longest part of a note's time that a strum may take to reach its last string.

@@ -1,6 +1,6 @@
 //! What one string does from a pick until it is let go.
 
-use tabslinger_core::{Note, SlideOut, Trill, TrillSpeed, Vibrato};
+use tabslinger_core::{Note, SlideOut, Strum, Trill, TrillSpeed, Vibrato};
 
 use super::offset::{Line, Offsets};
 use super::strokes::Stroke;
@@ -33,6 +33,8 @@ pub struct Tone {
     /// The vibrato running now: from, to and depth.
     pub vibrato: Option<(f64, f64, f64)>,
     pub slide_out: Option<SlideOut>,
+    /// The pick is dragged along the string instead: down or up.
+    pub scrape: Option<Strum>,
 }
 
 impl Tone {

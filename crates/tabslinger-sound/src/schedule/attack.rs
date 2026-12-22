@@ -70,6 +70,7 @@ pub fn picked(open: f64, string: usize, voice: usize, note: Note, at: f64, veloc
         mute: pick.mute,
         vibrato: None,
         slide_out: None,
+        scrape: note.marks.pick_scrape.filter(|_| !note.tied),
     }
 }
 

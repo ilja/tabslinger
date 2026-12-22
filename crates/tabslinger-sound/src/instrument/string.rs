@@ -8,6 +8,7 @@ use super::finger::Finger;
 use super::harmonic::{snapped_node, touch};
 use super::rate::Rate;
 use super::rng::Rng;
+use super::scrape::Scrape;
 use super::timeline::Variation;
 use super::voicing::{self as v, Decay};
 use super::waveguide::{self, LoopShape, Waveguide};
@@ -109,6 +110,9 @@ pub(super) struct GuitarString {
     finger: Finger,
     hands: Hands,
     exciter: Exciter,
+    scrape: Scrape,
+    /// 0 to 5.
+    index: usize,
     feedback: Feedback,
     wound: bool,
     /// Length of the loop in samples.
@@ -143,6 +147,8 @@ impl GuitarString {
             finger: Finger::at(60.0),
             hands: Hands::default(),
             exciter: Exciter::new(&rate),
+            scrape: Scrape::new(&rate),
+            index,
             feedback: Feedback::new(feedback, &rate),
             wound,
             period: 400.0,
@@ -176,7 +182,11 @@ impl GuitarString {
                 self.finger.bend(semitones, self.periods(over));
             }
             EventKind::Mute { depth } => self.hands.mute = depth,
-            EventKind::Release => self.hands.held = false,
+            EventKind::Release => {
+                self.hands.held = false;
+                self.scrape.release();
+            }
+            EventKind::Scrape { up, over, velocity } => self.scrape(up, over, velocity),
         }
         self.shape();
     }
@@ -197,8 +207,24 @@ impl GuitarString {
             mute,
             harmonic: pick.harmonic.map(snapped),
         };
+        self.scrape.release();
         self.exciter
             .start(Attack::picked(pick, velocity, mute, self.wound, variation));
+        self.wake();
+    }
+
+    /// The fretting hand lies across the strings while the pick runs along this one.
+    fn scrape(&mut self, up: bool, over: f64, velocity: f64) {
+        self.finger = Finger::at(v::SCRAPE_STRING_PITCH[self.index.min(5)]);
+        self.hands = Hands {
+            held: true,
+            dead: true,
+            velocity: 0.0,
+            mute: 0.0,
+            harmonic: None,
+        };
+        self.pickup = self.pickup_to_be;
+        self.scrape.start(self.index, up, over, velocity);
         self.wake();
     }
 
@@ -275,16 +301,21 @@ impl GuitarString {
     pub fn excite(&mut self, sample: usize, rng: &mut Rng, into: &mut Excitation) {
         let singing = self.singing();
         let (drive, click, thump) = self.exciter.step(self.period, rng);
+        let scraped = self.scrape.step(rng);
+        let drive = drive + scraped * v::SCRAPE_DRIVE;
         into.drive[sample] = std::array::from_fn(|i| {
             drive * v::POLARISATION_DRIVE[i] + click * v::POLARISATION_NOISE[i]
         });
-        into.direct[sample] = thump + self.feedback.step(singing, self.exciter.since());
+        into.direct[sample] = thump
+            + scraped * (1.0 - v::SCRAPE_DRIVE)
+            + self.feedback.step(singing, self.exciter.since());
     }
 
     /// True when the next chunk of `len` samples needs [`GuitarString::excite`]. Otherwise
     /// its time passes here.
     pub fn excited(&mut self, len: usize) -> bool {
-        let excited = self.exciter.active() || !self.feedback.idle(self.singing());
+        let excited =
+            self.exciter.active() || self.scrape.active() || !self.feedback.idle(self.singing());
         if !excited {
             self.exciter.idle(len);
         }
@@ -319,6 +350,7 @@ impl GuitarString {
         self.quiet = if loud { 0 } else { self.quiet + len };
         if self.quiet > CAPACITY
             && !self.exciter.active()
+            && !self.scrape.active()
             && !self.feedback.sounding()
             && !self.singing()
         {
@@ -331,6 +363,7 @@ impl GuitarString {
         self.finger = Finger::at(60.0);
         self.hands = Hands::default();
         self.exciter.clear();
+        self.scrape.clear();
         self.feedback.clear();
         self.shaped = None;
         self.quiet = 0;

@@ -170,7 +170,21 @@ fn command_strategy() -> impl Strategy<Value = Command> {
             sign.name()
         )
     });
+    // The knob, the pedal, the arpeggio and the scrape, on whatever is there.
+    let gesture = (
+        place.clone(),
+        prop::sample::select(vec![
+            r#""tool":"set_mark","mark":{"type":"swell","shape":"in"}"#,
+            r#""tool":"set_mark","mark":{"type":"swell","shape":"out"}"#,
+            r#""tool":"set_mark","mark":{"type":"wah","pedal":"open"}"#,
+            r#""tool":"set_mark","mark":{"type":"wah","pedal":"off"}"#,
+            r#""tool":"set_technique","technique":{"type":"arpeggio","direction":"up"}"#,
+            r#""tool":"set_technique","string":6,"technique":{"type":"pick_scrape","direction":"up"}"#,
+        ]),
+    )
+        .prop_map(|(at, rest)| format!("{{{at},{rest}}}"));
     prop_oneof![
+        4 => gesture,
         5 => write,
         1 => swing,
         2 => sign,
@@ -228,6 +242,10 @@ fn check_strings(events: &[Event]) {
     for event in events {
         let sounds = &mut sounding[event.string];
         match event.kind {
+            EventKind::Scrape { over, velocity, .. } => {
+                assert!(over >= 0.0 && (0.0..=1.0).contains(&velocity), "{event:?}");
+                *sounds = true;
+            }
             EventKind::Pick(pick) => {
                 assert!((0.0..=1.0).contains(&pick.velocity), "{event:?}");
                 assert!((0.0..=1.0).contains(&pick.mute), "{event:?}");

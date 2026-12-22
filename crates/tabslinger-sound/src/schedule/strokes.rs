@@ -1,10 +1,12 @@
 //! How the picking hand goes through a beat: once, as a strum, as the strokes of a rasgueado,
 //! or again and again for tremolo picking.
 
-use tabslinger_core::{Note, Rasgueado, Strum, Tremolo};
+use tabslinger_core::{ArpeggioSpeed, Note, Rasgueado, Strum, Tremolo};
 
 use super::strikes::Strike;
-use crate::feel::{RASGUEADO_STEP_S, STRUM_MAX_SHARE, STRUM_STEP_S};
+use crate::feel::{
+    ARPEGGIO_LEAST_STEP_S, ARPEGGIO_MAX_SHARE, RASGUEADO_STEP_S, STRUM_MAX_SHARE, STRUM_STEP_S,
+};
 
 /// One stroke of the picking hand.
 pub struct Stroke {
@@ -26,11 +28,23 @@ pub fn strokes(strike: &Strike) -> Vec<Stroke> {
             .zip(shares)
             .map(|(&direction, share)| {
                 let end = at + length * share / whole;
-                let stroke = stroke(strike, (at, end), Some(direction), RASGUEADO_STEP_S);
+                let spread = (RASGUEADO_STEP_S, STRUM_MAX_SHARE);
+                let stroke = stroke(strike, (at, end), Some(direction), spread);
                 at = end;
                 stroke
             })
             .collect();
+    }
+    if let Some(arpeggio) = strike.marks.arpeggio {
+        let parts = match arpeggio.speed {
+            ArpeggioSpeed::Sixteenth => 16.0,
+            ArpeggioSpeed::ThirtySecond => 32.0,
+            ArpeggioSpeed::SixtyFourth => 64.0,
+        };
+        let step = (strike.whole / parts).max(ARPEGGIO_LEAST_STEP_S);
+        let times = (strike.start, strike.end);
+        let direction = Some(arpeggio.direction);
+        return vec![stroke(strike, times, direction, (step, ARPEGGIO_MAX_SHARE))];
     }
     let repeats = strike.marks.tremolo.map_or(1, |speed| {
         let parts = match speed {
@@ -50,7 +64,7 @@ pub fn strokes(strike: &Strike) -> Vec<Stroke> {
                 strike,
                 (start, start + step),
                 strike.marks.strum,
-                STRUM_STEP_S,
+                (STRUM_STEP_S, STRUM_MAX_SHARE),
             )
         })
         .collect()
@@ -60,7 +74,7 @@ fn stroke(
     strike: &Strike,
     (start, end): (f64, f64),
     direction: Option<Strum>,
-    step: f64,
+    (step, share): (f64, f64),
 ) -> Stroke {
     let mut notes = strike.notes.clone();
     let Some(direction) = direction else {
@@ -73,7 +87,7 @@ fn stroke(
         notes.reverse();
     }
     let gaps = notes.len().saturating_sub(1).max(1) as f64;
-    let step = step.min((end - start) * STRUM_MAX_SHARE / gaps);
+    let step = step.min((end - start) * share / gaps);
     let notes = notes
         .into_iter()
         .enumerate()

@@ -38,7 +38,7 @@ impl Voice {
             .iter()
             .take_while(|cue| cue.at <= ahead)
             .any(|cue| {
-                matches!(cue.kind, EventKind::Pick(_))
+                matches!(cue.kind, EventKind::Pick(_) | EventKind::Scrape { .. })
                     && cue.written >= self.from
                     && self.sound_at(cue.written) != sound
             })
