@@ -1,0 +1,204 @@
+/// What a whole beat carries, beside its notes.
+namespace core
+
+@derive(Copy, Eq, Hash, std.Json)
+pub enum GraceLength {
+    @std.Json(rename: "1/16") Sixteenth
+    @std.Json(rename: "1/32") ThirtySecond
+    @std.Json(rename: "1/64") SixtyFourth
+}
+
+/// How a grace note leads to the next one, or to the beat's note.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum GraceTransition { Legato, Slide, Bend }
+
+/// A short note played just before a beat, or right on it.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct GraceNote {
+    string: StringNumber
+    /// 0 to 24, or "x".
+    fret: Fret
+    /// Default 1/32.
+    length: GraceLength = .ThirtySecond
+    @std.Json(omit_empty: true) transition: Option<GraceTransition> = .None
+}
+
+/// Tremolo picking speed: one to three strokes through the stem.
+@derive(Copy, Eq, Hash, std.Json)
+pub enum Tremolo {
+    @std.Json(rename: "1/8") Eighth
+    @std.Json(rename: "1/16") Sixteenth
+    @std.Json(rename: "1/32") ThirtySecond
+}
+
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Strum { Down, Up }
+
+/// A rasgueado finger pattern, with its rhythm where two exist.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Rasgueado {
+    Ii, Mi, MiiTriplet, MiiAnapaest, PmpTriplet, PmpAnapaest, PeiTriplet, PeiAnapaest, PaiTriplet
+    PaiAnapaest, AmiTriplet, AmiAnapaest, Ppp, Amii, Amip, Eami, Eamii, Peami
+}
+
+/// The marks of one beat; the default has none.
+@derive(Eq, Hash)
+pub struct BeatMarks {
+    /// Chained grace notes in playing order.
+    grace: Vec<GraceNote> = []
+    /// The grace notes take time from this beat instead of the one before.
+    grace_on_beat: bool = false
+    whammy: Option<WhammyCurve> = .None
+    tremolo: Option<Tremolo> = .None
+    strum: Option<Strum> = .None
+    rasgueado: Option<Rasgueado> = .None
+    /// The way the pick goes, as written over the tab.
+    pick_stroke: Option<Strum> = .None
+    /// The pick dragged across muted strings onto the beat.
+    rake: Option<Rake> = .None
+    /// The chord rolled string by string.
+    arpeggio: Option<Arpeggio> = .None
+    dynamic: Option<Dynamic> = .None
+    hairpin: Option<Hairpin> = .None
+    fermata: bool = false
+    chord_name: Option<MarkText> = .None
+    text: Option<MarkText> = .None
+    /// A barre held over this beat; neighbouring beats with the same one draw as one.
+    barre: Option<Barre> = .None
+    /// The staff is written an octave or two away over this beat.
+    octave: Option<Ottava> = .None
+    /// The volume knob turned over this beat.
+    swell: Option<Swell> = .None
+    /// The swell of the beat before goes on over this one, if it has the same shape: the two are
+    /// one swell.
+    swell_joined: bool = false
+    /// Where the wah pedal stands from this beat on.
+    wah: Option<Wah> = .None
+    /// The track's sound from this beat on.
+    sound: Option<TrackSound> = .None
+}
+
+/// `BeatMarks` as JSON writes it.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct BeatMarksJson {
+    @std.Json(omit_empty: true) grace: Vec<GraceNote> = []
+    @std.Json(omit_empty: true) grace_on_beat: Option<bool> = .None
+    @std.Json(omit_empty: true) whammy: Option<WhammyCurve> = .None
+    @std.Json(omit_empty: true) tremolo: Option<Tremolo> = .None
+    @std.Json(omit_empty: true) strum: Option<Strum> = .None
+    @std.Json(omit_empty: true) rasgueado: Option<Rasgueado> = .None
+    @std.Json(omit_empty: true) pick_stroke: Option<Strum> = .None
+    @std.Json(omit_empty: true) rake: Option<Rake> = .None
+    @std.Json(omit_empty: true) arpeggio: Option<Arpeggio> = .None
+    @std.Json(omit_empty: true) dynamic: Option<Dynamic> = .None
+    @std.Json(omit_empty: true) hairpin: Option<Hairpin> = .None
+    @std.Json(omit_empty: true) fermata: Option<bool> = .None
+    @std.Json(omit_empty: true) chord_name: Option<MarkText> = .None
+    @std.Json(omit_empty: true) text: Option<MarkText> = .None
+    @std.Json(omit_empty: true) barre: Option<Barre> = .None
+    @std.Json(omit_empty: true) octave: Option<Ottava> = .None
+    @std.Json(omit_empty: true) swell: Option<Swell> = .None
+    @std.Json(omit_empty: true) swell_joined: Option<bool> = .None
+    @std.Json(omit_empty: true) wah: Option<Wah> = .None
+    @std.Json(omit_empty: true) sound: Option<TrackSound> = .None
+}
+
+impl std.Json for BeatMarks {
+    fn to_json(m: Self, mut out: [u8], mut at: u64) {
+        std.Json.to_json(BeatMarksJson {
+            grace: m.grace.clone()
+            grace_on_beat: json_flag(m.grace_on_beat)
+            whammy: m.whammy
+            tremolo: m.tremolo
+            strum: m.strum
+            rasgueado: m.rasgueado
+            pick_stroke: m.pick_stroke
+            rake: m.rake
+            arpeggio: m.arpeggio
+            dynamic: m.dynamic
+            hairpin: m.hairpin
+            fermata: json_flag(m.fermata)
+            chord_name: m.chord_name.clone()
+            text: m.text.clone()
+            barre: m.barre
+            octave: m.octave
+            swell: m.swell
+            swell_joined: json_flag(m.swell_joined)
+            wah: m.wah
+            sound: m.sound
+        }, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let j: BeatMarksJson = std.Json.from_json_at(bytes, mut at, depth)?
+        BeatMarks {
+            grace: j.grace.clone()
+            grace_on_beat: j.grace_on_beat ?? false
+            whammy: j.whammy
+            tremolo: j.tremolo
+            strum: j.strum
+            rasgueado: j.rasgueado
+            pick_stroke: j.pick_stroke
+            rake: j.rake
+            arpeggio: j.arpeggio
+            dynamic: j.dynamic
+            hairpin: j.hairpin
+            fermata: j.fermata ?? false
+            chord_name: j.chord_name.clone()
+            text: j.text.clone()
+            barre: j.barre
+            octave: j.octave
+            swell: j.swell
+            swell_joined: j.swell_joined ?? false
+            wah: j.wah
+            sound: j.sound
+        }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "marks") }
+}
+
+/// The marks that go on every piece of a beat split across beats.
+pub fn BeatMarks.sustained(m: BeatMarks) -> BeatMarks {
+    BeatMarks { hairpin: m.hairpin, swell: m.swell, swell_joined: m.swell.is_some(), barre: m.barre, octave: m.octave }
+}
+
+/// Takes from `over` the barre, octave sign and swell that are not set here: a beat written
+/// inside a marked passage stays inside it.
+pub fn BeatMarks.take_staff_signs(mut m: BeatMarks, over: BeatMarks) {
+    if m.barre.is_none() { m.barre = over.barre }
+    if m.octave.is_none() { m.octave = over.octave }
+    if m.swell.is_none() {
+        m.swell = over.swell
+        m.swell_joined = over.swell_joined
+    }
+}
+
+/// The pick stroke that counts: none beside a rasgueado or the opposite strum, which a file can
+/// hold and which say themselves how the pick goes.
+pub fn BeatMarks.played_pick_stroke(m: BeatMarks) -> Option<Strum> {
+    let .Some(pick) = m.pick_stroke else { return .None }
+    let against = if m.strum is .Some(strum) { strum != pick } else { false }
+    if against || m.rasgueado.is_some() { .None } else { .Some(pick) }
+}
+
+/// What a beat keeps when it becomes a rest: the score marks, as a rest plays nothing.
+pub fn BeatMarks.without_playing(m: BeatMarks) -> BeatMarks {
+    BeatMarks {
+        dynamic: m.dynamic
+        hairpin: m.hairpin
+        fermata: m.fermata
+        chord_name: m.chord_name.clone()
+        text: m.text.clone()
+        swell: m.swell
+        swell_joined: m.swell_joined
+        wah: m.wah
+        sound: m.sound
+        barre: m.barre
+        octave: m.octave
+    }
+}

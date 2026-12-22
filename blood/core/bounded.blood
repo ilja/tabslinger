@@ -1,0 +1,109 @@
+/// Small numbers with a range, checked where they are read. Every type here has the same shape;
+/// refinement types would say it shorter, but the compiler cannot derive JSON for them yet.
+namespace core
+
+/// Reads a whole number from `low` to `high`.
+fn read_bounded(bytes: [u8], mut at: u64, low: u8, high: u8) -> u8 fails { std.json.Bad } {
+    let start = at
+    let value: u8 = std.Json.from_json(bytes, mut at)?
+    if value < low || value > high { fail bad_value(start, "${value} is out of range; use ${low} to ${high}") }
+    value
+}
+
+/// How loud a track plays. 0 to 100.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Volume { priv value: u8 = 80 }
+
+pub fn Volume.new(value: u8) -> Option<Volume> { if value <= 100 { .Some(Volume { value }) } else { .None } }
+pub fn Volume.value(x: Volume) -> u8 { x.value }
+impl std.Show for Volume { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for Volume {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { Volume { value: read_bounded(bytes, mut at, 0, 100)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 0 to 100") }
+}
+
+/// How often a repeated passage is played. 2 to 16.
+@derive(Copy, Eq, Ord, Hash)
+pub struct PlayCount { priv value: u8 }
+
+pub fn PlayCount.new(value: u8) -> Option<PlayCount> { if value >= 2 && value <= 16 { .Some(PlayCount { value }) } else { .None } }
+pub fn PlayCount.value(x: PlayCount) -> u8 { x.value }
+impl std.Show for PlayCount { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for PlayCount {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { PlayCount { value: read_bounded(bytes, mut at, 2, 16)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 2 to 16") }
+}
+
+/// How many muted strings the pick crosses. 1 to 5.
+@derive(Copy, Eq, Ord, Hash)
+pub struct RakeStrings { priv value: u8 = 3 }
+
+pub fn RakeStrings.new(value: u8) -> Option<RakeStrings> { if value >= 1 && value <= 5 { .Some(RakeStrings { value }) } else { .None } }
+pub fn RakeStrings.value(x: RakeStrings) -> u8 { x.value }
+impl std.Show for RakeStrings { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for RakeStrings {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { RakeStrings { value: read_bounded(bytes, mut at, 1, 5)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 5") }
+}
+
+/// The fret a barre lies on. 1 to 24.
+@derive(Copy, Eq, Ord, Hash)
+pub struct BarreFret { priv value: u8 }
+
+pub fn BarreFret.new(value: u8) -> Option<BarreFret> { if value >= 1 && value <= 24 { .Some(BarreFret { value }) } else { .None } }
+pub fn BarreFret.value(x: BarreFret) -> u8 { x.value }
+impl std.Show for BarreFret { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for BarreFret {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { BarreFret { value: read_bounded(bytes, mut at, 1, 24)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 24") }
+}
+
+/// A string: 1 (highest) to 6. 1 to 6.
+@derive(Copy, Eq, Ord, Hash)
+pub struct StringNumber { priv value: u8 }
+
+pub fn StringNumber.new(value: u8) -> Option<StringNumber> { if value >= 1 && value <= 6 { .Some(StringNumber { value }) } else { .None } }
+pub fn StringNumber.value(x: StringNumber) -> u8 { x.value }
+impl std.Show for StringNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for StringNumber {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { StringNumber { value: read_bounded(bytes, mut at, 1, 6)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 6") }
+}
+
+/// A fret number. 0 to 24.
+@derive(Copy, Eq, Ord, Hash)
+pub struct FretNumber { priv value: u8 }
+
+pub fn FretNumber.new(value: u8) -> Option<FretNumber> { if value <= 24 { .Some(FretNumber { value }) } else { .None } }
+pub fn FretNumber.value(x: FretNumber) -> u8 { x.value }
+impl std.Show for FretNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for FretNumber {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { FretNumber { value: read_bounded(bytes, mut at, 0, 24)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 0 to 24") }
+}
+
+/// Where an artificial harmonic is touched, in semitones above the fret; an octave up by default. 1 to 24.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Touch { priv value: u8 = 12 }
+
+pub fn Touch.new(value: u8) -> Option<Touch> { if value >= 1 && value <= 24 { .Some(Touch { value }) } else { .None } }
+pub fn Touch.value(x: Touch) -> u8 { x.value }
+impl std.Show for Touch { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+impl std.Json for Touch {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { Touch { value: read_bounded(bytes, mut at, 1, 24)? } }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 24") }
+}

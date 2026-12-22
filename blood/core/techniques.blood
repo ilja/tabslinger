@@ -1,0 +1,216 @@
+/// What a single note carries: hammer-ons, slides, vibrato, harmonics and the other marks.
+namespace core
+
+/// How the note is left.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum SlideOut {
+    /// To the next note on the string, which is picked again.
+    Shift
+    /// To the next note on the string without picking it.
+    Legato
+    Down
+    Up
+}
+
+/// True when the slide ends on the next note of the string.
+pub fn SlideOut.needs_next_note(s: SlideOut) -> bool { s is .Shift | .Legato }
+
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum SlideIn { Below, Above }
+
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Vibrato { Slight, Wide }
+
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Accent { Normal, Heavy }
+
+/// A right hand stroke other than picking.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Attack { Tap, Slap, Pop }
+
+@derive(Copy, Eq, Hash, std.Json)
+pub enum TrillSpeed {
+    @std.Json(rename: "1/16") Sixteenth
+    @std.Json(rename: "1/32") ThirtySecond
+    @std.Json(rename: "1/64") SixtyFourth
+}
+
+/// Quick hammering between the note and `fret` on its string.
+@derive(Copy, Eq, Hash, std.Json)
+pub struct Trill { fret: FretNumber, speed: TrillSpeed = .Sixteenth }
+
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum Harmonic {
+    Natural
+    Artificial { touch: Touch = Touch {} }
+    Pinch
+    Tapped { fret: FretNumber }
+    Semi
+    Feedback
+}
+
+/// A fretting-hand finger.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum LeftFinger { Thumb, Index, Middle, Ring, Little }
+
+/// A picking-hand finger, by its classical letter.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum RightFinger { P, I, M, A, C }
+
+/// The marks of one note; the default has none.
+@derive(Copy, Eq, Hash)
+pub struct NoteMarks {
+    /// Hammer-on or pull-off to the next note on this string.
+    legato: bool = false
+    slide_out: Option<SlideOut> = .None
+    slide_in: Option<SlideIn> = .None
+    vibrato: Option<Vibrato> = .None
+    palm_mute: bool = false
+    let_ring: bool = false
+    ghost: bool = false
+    staccato: bool = false
+    accent: Option<Accent> = .None
+    attack: Option<Attack> = .None
+    trill: Option<Trill> = .None
+    harmonic: Option<Harmonic> = .None
+    bend: Option<BendCurve> = .None
+    /// The pick's edge dragged along the winding, falling (down) or rising (up). Only on a muted
+    /// note of a wound string.
+    pick_scrape: Option<Strum> = .None
+    left_finger: Option<LeftFinger> = .None
+    right_finger: Option<RightFinger> = .None
+}
+
+/// `NoteMarks` as JSON writes it.
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields)
+struct NoteMarksJson {
+    @std.Json(omit_empty: true) legato: Option<bool> = .None
+    @std.Json(omit_empty: true) slide_out: Option<SlideOut> = .None
+    @std.Json(omit_empty: true) slide_in: Option<SlideIn> = .None
+    @std.Json(omit_empty: true) vibrato: Option<Vibrato> = .None
+    @std.Json(omit_empty: true) palm_mute: Option<bool> = .None
+    @std.Json(omit_empty: true) let_ring: Option<bool> = .None
+    @std.Json(omit_empty: true) ghost: Option<bool> = .None
+    @std.Json(omit_empty: true) staccato: Option<bool> = .None
+    @std.Json(omit_empty: true) accent: Option<Accent> = .None
+    @std.Json(omit_empty: true) attack: Option<Attack> = .None
+    @std.Json(omit_empty: true) trill: Option<Trill> = .None
+    @std.Json(omit_empty: true) harmonic: Option<Harmonic> = .None
+    @std.Json(omit_empty: true) bend: Option<BendCurve> = .None
+    @std.Json(omit_empty: true) pick_scrape: Option<Strum> = .None
+    @std.Json(omit_empty: true) left_finger: Option<LeftFinger> = .None
+    @std.Json(omit_empty: true) right_finger: Option<RightFinger> = .None
+}
+
+impl std.Json for NoteMarks {
+    fn to_json(m: Self, mut out: [u8], mut at: u64) {
+        std.Json.to_json(NoteMarksJson {
+            legato: json_flag(m.legato)
+            slide_out: m.slide_out
+            slide_in: m.slide_in
+            vibrato: m.vibrato
+            palm_mute: json_flag(m.palm_mute)
+            let_ring: json_flag(m.let_ring)
+            ghost: json_flag(m.ghost)
+            staccato: json_flag(m.staccato)
+            accent: m.accent
+            attack: m.attack
+            trill: m.trill
+            harmonic: m.harmonic
+            bend: m.bend
+            pick_scrape: m.pick_scrape
+            left_finger: m.left_finger
+            right_finger: m.right_finger
+        }, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let j: NoteMarksJson = std.Json.from_json_at(bytes, mut at, depth)?
+        NoteMarks {
+            legato: j.legato ?? false
+            slide_out: j.slide_out
+            slide_in: j.slide_in
+            vibrato: j.vibrato
+            palm_mute: j.palm_mute ?? false
+            let_ring: j.let_ring ?? false
+            ghost: j.ghost ?? false
+            staccato: j.staccato ?? false
+            accent: j.accent
+            attack: j.attack
+            trill: j.trill
+            harmonic: j.harmonic
+            bend: j.bend
+            pick_scrape: j.pick_scrape
+            left_finger: j.left_finger
+            right_finger: j.right_finger
+        }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "marks") }
+}
+
+/// The marks that go on every piece of a note split across beats.
+pub fn NoteMarks.sustained(m: NoteMarks) -> NoteMarks {
+    NoteMarks { palm_mute: m.palm_mute, let_ring: m.let_ring, vibrato: m.vibrato }
+}
+
+/// The lowest-sounding strings, 4 to 6, have a winding to scrape.
+pub const FIRST_WOUND_STRING: u8 = 4
+
+/// True when `fret` can carry these marks: a muted string has no pitch to work with.
+pub fn NoteMarks.fits(m: NoteMarks, fret: Fret) -> bool {
+    match fret {
+        .Muted => m == m.without_pitch_marks()
+        .Number(_) => m.pick_scrape.is_none()
+    }
+}
+
+/// The marks a note on `fret` can keep.
+pub fn NoteMarks.fitting(m: NoteMarks, fret: Fret) -> NoteMarks {
+    match fret {
+        .Muted => m.without_pitch_marks()
+        .Number(_) => NoteMarks { pick_scrape: .None, ..m }
+    }
+}
+
+pub fn NoteMarks.without_pitch_marks(m: NoteMarks) -> NoteMarks {
+    NoteMarks { legato: false, vibrato: .None, trill: .None, harmonic: .None, bend: .None, ..m }
+}
+
+/// True when the note leads into the next one on its string.
+pub fn NoteMarks.needs_next_note(m: NoteMarks) -> bool {
+    if m.legato { return true }
+    if m.slide_out is .Some(slide) { slide.needs_next_note() } else { false }
+}
+
+/// Where a beat is in its track's voice.
+@derive(Copy, Eq)
+pub struct BeatPlace { bar: u64, beat: u64 }
+
+/// Where the note on `string` of beat `beat` of bar `bar` leads, in voice `voice` of one track's
+/// `bars`: the directly following beat, past the note's tied continuation. None when that beat
+/// has no note on the string.
+pub fn next_note(bars: [Bar], bar: u64, voice: u64, beat: u64, string: u8) -> Option<BeatPlace> {
+    let first = beat + 1
+    for index in bar..bars.len {
+        // A bar without beats is a rest.
+        if voice >= bars[index].voices.len() || bars[index].voices[voice].beats.is_empty() {
+            if index == bar { continue } else { return .None }
+        }
+        for at in first..bars[index].voices[voice].beats.len() {
+            let note = bars[index].voices[voice].beats[at].note_on(string)
+            let .Some(found) = note else { return .None }
+            if !found.tied { return .Some(BeatPlace { bar: index, beat: at }) }
+        }
+        first = 0
+    }
+    .None
+}

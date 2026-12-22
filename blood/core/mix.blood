@@ -1,0 +1,43 @@
+/// How a track sounds and how loud it plays.
+namespace core
+
+/// The amp a track plays through.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum TrackSound { Clean, Distorted }
+
+/// The playback settings of one track.
+@derive(Copy, Eq, std.Json)
+pub struct Mix {
+    sound: TrackSound = .Clean
+    /// Two takes of the part, left and right.
+    double_take: bool = false
+    volume: Volume = Volume {}
+    muted: bool = false
+    solo: bool = false
+}
+
+/// The playback settings to change; the others stay.
+@derive(Copy, Eq, std.Json)
+pub struct MixChange {
+    /// The amp: "clean" or "distorted".
+    @std.Json(omit_empty: true) sound: Option<TrackSound> = .None
+    /// Play the part twice, left and right.
+    @std.Json(omit_empty: true) double_take: Option<bool> = .None
+    /// 0 to 100.
+    @std.Json(omit_empty: true) volume: Option<Volume> = .None
+    @std.Json(omit_empty: true) muted: Option<bool> = .None
+    /// While any track is solo, only solo tracks play.
+    @std.Json(omit_empty: true) solo: Option<bool> = .None
+}
+
+/// These settings with `change` made.
+pub fn Mix.changed(m: Mix, change: MixChange) -> Mix {
+    Mix {
+        sound: change.sound ?? m.sound
+        double_take: change.double_take ?? m.double_take
+        volume: change.volume ?? m.volume
+        muted: change.muted ?? m.muted
+        solo: change.solo ?? m.solo
+    }
+}

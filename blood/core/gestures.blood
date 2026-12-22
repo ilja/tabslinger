@@ -1,0 +1,44 @@
+/// The arpeggio of a beat and the marks for the guitar's volume knob and wah pedal.
+namespace core
+
+/// The time between the strings of an arpeggio, as a note value.
+@derive(Copy, Eq, Hash, std.Json)
+pub enum ArpeggioSpeed {
+    @std.Json(rename: "1/16") Sixteenth
+    @std.Json(rename: "1/32") ThirtySecond
+    @std.Json(rename: "1/64") SixtyFourth
+}
+
+/// A chord rolled one string after the other, from the beat on.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Arpeggio {
+    /// down starts at the lowest-sounding string, up at the highest.
+    direction: Strum
+    /// Default 1/32.
+    speed: ArpeggioSpeed = .ThirtySecond
+}
+
+/// The volume knob turned over the marked beats.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Swell {
+    /// From silence to full: the pick is not heard.
+    In
+    /// From full to silence.
+    Out
+    /// In over the first half, out over the second.
+    Both
+}
+
+/// Where the wah pedal stands from a beat on.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Wah {
+    /// o: the toe down, bright.
+    Open
+    /// +: the heel down, dark.
+    Closed
+    /// The pedal is switched off.
+    Off
+}

@@ -1,0 +1,136 @@
+/// The signs that hold for the whole staff, whichever voice carries them: barre, octave sign,
+/// swell and wah.
+namespace core
+
+/// Strings 1 to this one lie under a half barre.
+pub const HALF_BARRE_STRINGS: u8 = 3
+
+/// One finger held across the strings: drawn as "C VII", or "½C VII" for a half barre.
+@derive(Copy, Eq, Hash)
+pub struct Barre {
+    fret: BarreFret
+    half: bool = false
+}
+
+/// `Barre` as JSON writes it.
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields)
+struct BarreJson {
+    fret: BarreFret
+    @std.Json(omit_empty: true) half: Option<bool> = .None
+}
+
+impl std.Json for Barre {
+    fn to_json(m: Self, mut out: [u8], mut at: u64) {
+        std.Json.to_json(BarreJson {
+            fret: m.fret
+            half: json_flag(m.half)
+        }, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let j: BarreJson = std.Json.from_json_at(bytes, mut at, depth)?
+        Barre {
+            fret: j.fret
+            half: j.half ?? false
+        }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a barre") }
+}
+
+/// "C VII" or "½C VII".
+pub fn Barre.label(b: Barre) -> str { "${if b.half { "½" } else { "" }}C ${roman(b.fret.value())}" }
+
+/// True for a string the barring finger lies on.
+pub fn Barre.covers(b: Barre, string: u8) -> bool { !b.half || string <= HALF_BARRE_STRINGS }
+
+/// The barre the notes of `beats` suggest: the lowest fret they hold, else the first; half when
+/// that fret is only held on the high strings.
+pub fn Barre.suggested(beats: [view Beat]) -> Barre {
+    let lowest: u8 = 0
+    let half = false
+    for beat in beats {
+        for note in beat.notes {
+            let .Number(fret) = note.fret else { continue }
+            if fret == 0 || (lowest != 0 && fret > lowest) { continue }
+            let high = note.string <= HALF_BARRE_STRINGS
+            half = if fret == lowest { half && high } else { high }
+            lowest = fret
+        }
+    }
+    Barre { fret: BarreFret.new(lowest) ?? FIRST_FRET, half }
+}
+
+const FIRST_FRET: BarreFret = BarreFret { value: 1 }
+
+const ROMAN_UNITS: [str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"]
+
+/// A fret number, 1 to 24, as barre marks write it.
+fn roman(number: u8) -> str {
+    let text = ""
+    for _ in 0..number / 10 { text.push("X") }
+    text.push(ROMAN_UNITS[(number % 10).to_u64()])
+    text
+}
+
+/// Where the staff is written away from the sounding octave. The tab and the sound stay.
+@derive(Copy, Eq, Hash, std.Json)
+pub enum Ottava {
+    /// Written an octave lower than it sounds.
+    @std.Json(rename: "8va") Up8
+    /// Written an octave higher than it sounds.
+    @std.Json(rename: "8vb") Down8
+    @std.Json(rename: "15ma") Up15
+    @std.Json(rename: "15mb") Down15
+}
+
+/// Octaves the written note moves by.
+pub fn Ottava.written_octaves(o: Ottava) -> i8 { match o { .Up8 => -1, .Down8 => 1, .Up15 => -2, .Down15 => 2 } }
+
+pub fn Ottava.name(o: Ottava) -> str { match o { .Up8 => "8va", .Down8 => "8vb", .Up15 => "15ma", .Down15 => "15mb" } }
+
+/// The sign goes above the staff, else below it.
+pub fn Ottava.is_above(o: Ottava) -> bool { o is .Up8 | .Up15 }
+
+/// The beat of `voice` whose time holds `pos`.
+fn Voice.sounding_at(v: Voice, pos: Fraction) -> Option<u64> {
+    let start = ZERO
+    for i in 0..v.beats.len() {
+        let end = start.add(v.beats[i].duration.length())
+        if start <= pos && pos < end { return .Some(i) }
+        start = end
+    }
+    .None
+}
+
+/// The barre held at `pos`, from the first voice that has one there.
+pub fn Bar.barre_at(b: Bar, pos: Fraction) -> Option<Barre> {
+    for voice in b.voices {
+        if voice.sounding_at(pos) is .Some(i) { if voice.beats[i].marks.barre.is_some() { return voice.beats[i].marks.barre } }
+    }
+    .None
+}
+
+/// The octave sign over `pos`, from the first voice that has one there.
+pub fn Bar.octave_at(b: Bar, pos: Fraction) -> Option<Ottava> {
+    for voice in b.voices {
+        if voice.sounding_at(pos) is .Some(i) { if voice.beats[i].marks.octave.is_some() { return voice.beats[i].marks.octave } }
+    }
+    .None
+}
+
+/// The volume swell over `pos`, from the first voice that has one there.
+pub fn Bar.swell_at(b: Bar, pos: Fraction) -> Option<Swell> {
+    for voice in b.voices {
+        if voice.sounding_at(pos) is .Some(i) { if voice.beats[i].marks.swell.is_some() { return voice.beats[i].marks.swell } }
+    }
+    .None
+}
+
+/// The wah mark written at `pos`, from the first voice that has one there.
+pub fn Bar.wah_at(b: Bar, pos: Fraction) -> Option<Wah> {
+    for voice in b.voices {
+        if voice.beat_at(pos) is .Some(i) { if voice.beats[i].marks.wah.is_some() { return voice.beats[i].marks.wah } }
+    }
+    .None
+}

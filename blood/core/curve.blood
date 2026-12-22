@@ -1,0 +1,129 @@
+/// Pitch curves over the length of a note: bends and whammy bar moves.
+namespace core
+
+/// A pitch at a moment of the note.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct CurvePoint {
+    /// Twelfths of the note, 0 to 12.
+    time: u8
+    /// Quarter tones above the fretted pitch; 4 is a whole tone.
+    quarter_tones: i8
+}
+
+const MAX_CURVE_POINTS: u64 = 12
+const CURVE_END: u8 = 12
+
+@derive(Copy, Eq)
+pub enum CurveError { PointCount, Ends, Order, Pitch }
+
+impl std.Show for CurveError {
+    fn show(e: Self, mut s: str) {
+        s.push(match e {
+            .PointCount => "a curve has 2 to 12 points"
+            .Ends => "a curve starts at time 0 and ends at time 12"
+            .Order => "curve times never go back, and at most two points share a time"
+            .Pitch => "a pitch of this curve is out of range"
+        })
+    }
+}
+
+/// Two to twelve points from time 0 to time 12. Times never go back; two points at one time are
+/// a jump.
+@derive(Copy, Eq, Hash)
+struct CurvePoints { points: [CurvePoint; 12] = [CurvePoint { time: 0, quarter_tones: 0 }; 12], len: u8 = 0 }
+
+fn CurvePoints.new(points: [CurvePoint], lowest: i8, highest: i8) -> CurvePoints fails { CurveError } {
+    if points.len < 2 || points.len > MAX_CURVE_POINTS { fail .PointCount }
+    if points[0].time != 0 || points[points.len - 1].time != CURVE_END { fail .Ends }
+    for i in 1..points.len {
+        if points[i].time < points[i - 1].time { fail .Order }
+        if i >= 2 && points[i].time == points[i - 2].time { fail .Order }
+    }
+    for point in points { if point.quarter_tones < lowest || point.quarter_tones > highest { fail .Pitch } }
+    CurvePoints.of(points)
+}
+
+/// `points` already follow the rules.
+fn CurvePoints.of(points: [CurvePoint]) -> CurvePoints requires points.len <= 12 {
+    let curve = CurvePoints { len: points.len.to_u8() }
+    for i in 0..points.len { curve.points[i] = points[i] }
+    curve
+}
+
+/// A bend: up to three whole tones above the note.
+@derive(Copy, Eq, Hash)
+pub struct BendCurve { priv curve: CurvePoints }
+
+/// A whammy bar move: six whole tones down to three up.
+@derive(Copy, Eq, Hash)
+pub struct WhammyCurve { priv curve: CurvePoints }
+
+pub fn BendCurve.new(points: [CurvePoint]) -> BendCurve fails { CurveError } {
+    BendCurve { curve: CurvePoints.new(points, 0, 12)? }
+}
+
+pub fn WhammyCurve.new(points: [CurvePoint]) -> WhammyCurve fails { CurveError } {
+    WhammyCurve { curve: CurvePoints.new(points, -24, 12)? }
+}
+
+pub fn BendCurve.points(b: BendCurve) -> [CurvePoint] { b.curve.points[0..b.curve.len.to_u64()] }
+pub fn WhammyCurve.points(w: WhammyCurve) -> [CurvePoint] { w.curve.points[0..w.curve.len.to_u64()] }
+
+fn curve_point(time: u8, quarter_tones: i8) -> CurvePoint { CurvePoint { time, quarter_tones } }
+
+/// The bends a lens starts from.
+pub fn BendCurve.full() -> BendCurve {
+    BendCurve { curve: CurvePoints.of([curve_point(0, 0), curve_point(6, 4), curve_point(12, 4)]) }
+}
+pub fn BendCurve.half() -> BendCurve {
+    BendCurve { curve: CurvePoints.of([curve_point(0, 0), curve_point(6, 2), curve_point(12, 2)]) }
+}
+pub fn BendCurve.bend_release() -> BendCurve {
+    BendCurve { curve: CurvePoints.of([curve_point(0, 0), curve_point(4, 4), curve_point(8, 4), curve_point(12, 0)]) }
+}
+pub fn BendCurve.pre_bend() -> BendCurve { BendCurve { curve: CurvePoints.of([curve_point(0, 4), curve_point(12, 4)]) } }
+pub fn BendCurve.pre_bend_release() -> BendCurve {
+    BendCurve { curve: CurvePoints.of([curve_point(0, 4), curve_point(4, 4), curve_point(8, 0), curve_point(12, 0)]) }
+}
+
+/// The whammy bar moves a lens starts from.
+pub fn WhammyCurve.dip() -> WhammyCurve {
+    WhammyCurve { curve: CurvePoints.of([curve_point(0, 0), curve_point(6, -4), curve_point(12, 0)]) }
+}
+pub fn WhammyCurve.dive() -> WhammyCurve {
+    WhammyCurve { curve: CurvePoints.of([curve_point(0, 0), curve_point(9, -8), curve_point(12, -8)]) }
+}
+pub fn WhammyCurve.dive_return() -> WhammyCurve {
+    WhammyCurve { curve: CurvePoints.of([curve_point(0, 0), curve_point(4, -8), curve_point(8, -8), curve_point(12, 0)]) }
+}
+pub fn WhammyCurve.pre_dive() -> WhammyCurve { WhammyCurve { curve: CurvePoints.of([curve_point(0, -8), curve_point(12, -8)]) } }
+pub fn WhammyCurve.pre_dive_return() -> WhammyCurve {
+    WhammyCurve { curve: CurvePoints.of([curve_point(0, -8), curve_point(4, -8), curve_point(8, 0), curve_point(12, 0)]) }
+}
+
+fn read_curve(bytes: [u8], mut at: u64, depth: u64, lowest: i8, highest: i8) -> CurvePoints fails { std.json.Bad } {
+    let start = at
+    let points: Vec<CurvePoint> = std.Json.from_json_at(bytes, mut at, depth)?
+    try { CurvePoints.new(points, lowest, highest)? } catch { e => fail bad_value(start, "${e}") }
+}
+
+fn write_curve(points: [CurvePoint], mut out: [u8], mut at: u64) { std.Json.to_json(points.to_vec(), mut out, mut at) }
+
+impl std.Json for BendCurve {
+    fn to_json(b: Self, mut out: [u8], mut at: u64) { write_curve(b.points(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        BendCurve { curve: read_curve(bytes, mut at, depth, 0, 12)? }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a curve") }
+}
+
+impl std.Json for WhammyCurve {
+    fn to_json(w: Self, mut out: [u8], mut at: u64) { write_curve(w.points(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        WhammyCurve { curve: read_curve(bytes, mut at, depth, -24, 12)? }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a curve") }
+}

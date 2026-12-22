@@ -1,0 +1,169 @@
+/// Exact musical time: fractions of a whole note, and note lengths with dots.
+namespace core
+
+/// An exact amount of musical time, in whole notes. Always reduced.
+///
+/// Every position note values reach is a multiple of 1/`TIME_GRID`, whose terms fit 64 bits for
+/// any bar a song can hold. Check outside input with `is_on_time_grid` before adding it.
+@derive(Copy, Eq, Hash)
+pub struct Fraction { num: i64, den: u64 }
+
+/// 2^10 (1/128 with three dots) times lcm(1..=32) (tuplets).
+const TIME_GRID: u64 = 147_869_238_163_046_400
+
+/// lcm(1..=32).
+const TUPLET_GRID: u64 = 144_403_552_893_600
+
+/// The longest gap: 32 whole notes.
+const MAX_BASE: Fraction = Fraction { num: 32, den: 1 }
+
+pub const ZERO: Fraction = Fraction { num: 0, den: 1 }
+
+fn gcd(a: u64, b: u64) -> u64 {
+    let x = a
+    let y = b
+    while y != 0 {
+        let rest = x % y
+        x = y
+        y = rest
+    }
+    x
+}
+
+fn magnitude(n: i64) -> u64 { if n < 0 { (-(n + 1)).to_u64() + 1 } else { n.to_u64() } }
+
+/// `num / den` in lowest terms.
+fn reduced(num: i64, den: u64) -> Fraction requires den > 0 {
+    let g = gcd(magnitude(num), den)
+    if g <= 1 { return Fraction { num, den: if num == 0 { 1u64 } else { den } } }
+    Fraction { num: num / g.to_i64(), den: den / g }
+}
+
+/// `num / den` of a whole note.
+pub fn Fraction.new(num: i64, den: u64) -> Fraction requires den > 0 { reduced(num, den) }
+
+/// The value as a float. Only layout spacing needs this; time arithmetic stays exact.
+pub fn Fraction.to_f64(f: Fraction) -> f64 { f.num.to_f64() / f.den.to_f64() }
+
+/// True for 1, 1/2, 1/4, ... 1/128: the lengths a plain note value can have.
+pub fn Fraction.is_note_value(f: Fraction) -> bool { f.num == 1 && f.den <= 128 && f.den & (f.den - 1) == 0 }
+
+/// True when a tuplet with this ratio keeps lengths on the time grid.
+fn Fraction.divides_tuplet_grid(f: Fraction) -> bool { TUPLET_GRID % f.den == 0 }
+
+/// True when note values can add up to this. Check outside input before adding it.
+pub fn Fraction.is_on_time_grid(f: Fraction) -> bool { TIME_GRID % f.den == 0 }
+
+pub fn Fraction.add(a: Fraction, b: Fraction) -> Fraction {
+    if a.den == b.den { return reduced(a.num + b.num, a.den) }
+    let g = gcd(a.den, b.den)
+    let up = b.den / g
+    reduced(a.num * up.to_i64() + b.num * (a.den / g).to_i64(), a.den * up)
+}
+
+pub fn Fraction.neg(f: Fraction) -> Fraction { Fraction { num: -f.num, den: f.den } }
+
+pub fn Fraction.sub(a: Fraction, b: Fraction) -> Fraction { a.add(b.neg()) }
+
+pub fn Fraction.mul(a: Fraction, b: Fraction) -> Fraction {
+    // Cancelling first keeps the products small, and leaves nothing to cancel after.
+    let x = reduced(a.num, b.den)
+    let y = reduced(b.num, a.den)
+    Fraction { num: x.num * y.num, den: x.den * y.den }
+}
+
+pub fn Fraction.div(a: Fraction, b: Fraction) -> Fraction requires b.num != 0 {
+    let turned = if b.num < 0 { Fraction { num: -(b.den.to_i64()), den: magnitude(b.num) } } else {
+        Fraction { num: b.den.to_i64(), den: b.num.to_u64() }
+    }
+    a.mul(turned)
+}
+
+pub fn Fraction.min(a: Fraction, b: Fraction) -> Fraction { if b < a { b } else { a } }
+
+pub fn Fraction.max(a: Fraction, b: Fraction) -> Fraction { if b > a { b } else { a } }
+
+impl std.Ord for Fraction {
+    /// Compares the products in 128 bits, so that any two fractions compare.
+    fn cmp(a: Self, b: Self) -> Ordering {
+        if a.den == b.den { return std.Ord.cmp(a.num, b.num) }
+        if (a.num < 0) != (b.num < 0) { return if a.num < 0 { .Less } else { .Greater } }
+        let left = magnitude(a.num).mul_wide(b.den)
+        let right = magnitude(b.num).mul_wide(a.den)
+        let larger = if left.hi != right.hi { std.Ord.cmp(left.hi, right.hi) } else { std.Ord.cmp(left.lo, right.lo) }
+        if a.num < 0 { larger.reverse() } else { larger }
+    }
+    fn unordered(_f: Self) -> bool { false }
+}
+
+impl std.Show for Fraction {
+    fn show(f: Self, mut s: str) {
+        std.text.push_i64(mut s, f.num)
+        if f.den != 1 {
+            s.push("/")
+            std.text.push_u64(mut s, f.den)
+        }
+    }
+}
+
+/// A whole number as Rust reads one: digits after at most one sign.
+fn parse_signed(text: str) -> Option<i64> {
+    let digits: str = if text.starts_with("+") { text[1..text.len()] } else { text }
+    if digits.starts_with("+") { return .None }
+    .Some(std.num.parse_i64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+}
+
+/// `3/8`, `-1/8` or `2`; none for other text.
+pub fn Fraction.parse(text: str) -> Option<Fraction> {
+    let slash = text.find("/") catch { NotFound => {
+        let .Some(whole) = parse_signed(text) else { return .None }
+        return .Some(Fraction { num: whole, den: 1 })
+    } }
+    let .Some(num) = parse_signed(text[0..slash]) else { return .None }
+    let .Some(den) = parse_signed(text[slash + 1..text.len()]) else { return .None }
+    if den <= 0 { .None } else { .Some(Fraction.new(num, den.to_u64())) }
+}
+
+impl std.Json for Fraction {
+    fn to_json(f: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${f}", mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a fraction as text, such as \"3/8\"")?
+        let .Some(f) = Fraction.parse(text) else { fail bad_value(start, "\"${text}\" is not a fraction such as 3/8") }
+        f
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a fraction") }
+}
+
+/// A note length: the written note value, augmentation dots and tuplets. An eighth-note triplet
+/// member has base 1/8 and tuplet 3:2. A gap no note value writes has an arbitrary base and
+/// neither dots nor tuplets.
+@derive(Copy, Eq)
+pub struct Duration { base: Fraction, dots: u8 = 0, tuplets: Tuplets = Tuplets {} }
+
+pub const MAX_DOTS: u8 = 3
+
+/// An undotted length of `1 / denominator` of a whole note.
+pub fn Duration.plain(denominator: u64) -> Duration requires denominator > 0 {
+    Duration { base: Fraction.new(1, denominator) }
+}
+
+/// The exact sounding length.
+pub fn Duration.length(d: Duration) -> Fraction requires d.dots <= MAX_DOTS {
+    if d.tuplets.is_empty() { d.written() } else { d.written().mul(d.tuplets.ratio()) }
+}
+
+/// The length as written, before tuplets: each dot adds half of the length before it.
+pub fn Duration.written(d: Duration) -> Fraction requires d.dots <= MAX_DOTS {
+    if d.dots == 0 { return d.base }
+    let halves = 1u64 << d.dots.to_u64()
+    d.base.mul(Fraction.new((2 * halves - 1).to_i64(), halves))
+}
+
+/// True for a note value (with any tuplets and dots), or a plain length on the time grid, which
+/// the editor writes to fill a gap between tuplets.
+pub fn Duration.is_writable(d: Duration) -> bool {
+    d.dots <= MAX_DOTS && d.base.is_note_value()
+        || (d.dots == 0 && d.tuplets.is_empty() && d.base > ZERO && d.base <= MAX_BASE && d.base.is_on_time_grid())
+}

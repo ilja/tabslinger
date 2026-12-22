@@ -1,0 +1,48 @@
+/// The rake: the pick is dragged across muted strings in one motion and lands on the beat's note.
+/// Which strings it crosses follows from the notes of the beat, so it stays right when they move.
+namespace core
+
+/// A rake before a beat.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Rake {
+    /// down starts at the lower-sounding strings and moves toward the note, up starts at the
+    /// higher-sounding ones.
+    direction: Strum
+    /// Default 3. With fewer strings beside the note, those are raked.
+    strings: RakeStrings = RakeStrings {}
+}
+
+/// The strings beside the outermost of `notes` on the side `direction` comes from, at most
+/// `count` of them, in the order the pick meets them.
+fn beside(notes: [Note], direction: Strum, count: u8) -> Vec<u8> {
+    if notes.len == 0 { return [] }
+    let lowest = notes[0].string
+    let highest = notes[0].string
+    for note in notes {
+        lowest = std.num.max(lowest, note.string)
+        highest = std.num.min(highest, note.string)
+    }
+    match direction {
+        // The lower-sounding strings have the higher numbers.
+        .Down => {
+            let strings = [s for s in lowest.saturating_add(1)..=std.num.min(lowest.saturating_add(count), STRING_COUNT)]
+            strings.reverse()
+            strings
+        }
+        .Up => [s for s in (if highest > count { highest - count } else { 1u8 })..highest]
+    }
+}
+
+/// How many strings lie beside the beat's notes for a rake in `direction`.
+pub fn Beat.rake_room(b: Beat, direction: Strum) -> u8 { beside(b.notes, direction, 5).len().to_u8() }
+
+/// The strings the beat's rake crosses, in playing order. None without a rake, without a string
+/// beside the notes, or beside another way of the picking hand to start the beat.
+pub fn Beat.raked_strings(b: Beat) -> Vec<u8> {
+    let .Some(rake) = b.marks.rake else { return [] }
+    if b.marks.strum.is_some() || b.marks.rasgueado.is_some() || b.marks.arpeggio.is_some() { return [] }
+    if b.marks.pick_stroke.is_some() || !b.marks.grace.is_empty() { return [] }
+    for note in b.notes { if note.marks.pick_scrape.is_some() { return [] } }
+    beside(b.notes, rake.direction, rake.strings.value())
+}

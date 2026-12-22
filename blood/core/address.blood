@@ -1,0 +1,13 @@
+/// Where something sits in a song.
+namespace core
+
+/// The place of a beat, or of one string of it. Indices count from zero; strings count from 1.
+@derive(Copy, Eq, Hash)
+pub struct Address {
+    track: u64
+    bar: u64
+    voice: u64
+    beat: u64
+    /// None addresses the whole beat.
+    string: Option<u8>
+}

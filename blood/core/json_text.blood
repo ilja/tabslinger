@@ -1,0 +1,20 @@
+/// Values that are one word of text in JSON, such as "3/8", and the message of a value that is
+/// not one.
+namespace core
+
+/// The text at `at`, and `at` moved past it.
+fn read_json_text(bytes: [u8], mut at: u64, expected: str) -> str fails { std.json.Bad } {
+    let start = std.json.skip_ws(bytes, at)
+    try { std.Json.from_json(bytes, mut at)? } catch {
+        std.json.Bad { found, .. } => fail std.json.Bad { at: start, expected: expected.clone(), found }
+    }
+}
+
+/// Refuses the value that starts at `at`: `message` says what is wrong with it.
+fn bad_value(at: u64, message: str) -> std.json.Bad {
+    std.json.Bad { at, expected: message.clone(), found: .Other }
+}
+
+/// How a flag is written that is left out while false: the derived JSON can leave out an Option,
+/// not a bool. A struct with such flags has a private twin that holds them this way.
+fn json_flag(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }

@@ -1,0 +1,156 @@
+/// Marks on master bars that change how the song is played: swing feel, and the signs and jumps
+/// that send the player elsewhere.
+namespace core
+
+/// How the off-beats of a pair of equal notes are placed. It holds until the next change.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Swing {
+    Straight
+    /// Pairs of eighths are played 2:1.
+    Eighths
+    /// Pairs of sixteenths are played 2:1.
+    Sixteenths
+}
+
+pub const SWINGS: [Swing; 3] = [.Straight, .Eighths, .Sixteenths]
+
+pub fn Swing.name(s: Swing) -> str {
+    match s { .Straight => "straight", .Eighths => "eighths", .Sixteenths => "sixteenths" }
+}
+
+/// A sign at the start of a bar that a jump goes to.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum StartSign { Segno, Coda }
+
+/// A sign at the end of a bar.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum EndSign {
+    /// Goes to the Coda, after a jump "al Coda".
+    ToCoda
+    /// Ends the song, after a jump "al Fine".
+    Fine
+    Dc
+    DcAlFine
+    DcAlCoda
+    Ds
+    DsAlFine
+    DsAlCoda
+}
+
+/// Where a jump plays up to.
+@derive(Copy, Eq)
+pub enum Until { End, Fine, Coda }
+
+/// What a jump plays up to; None for a sign that is no jump.
+pub fn EndSign.jump_until(s: EndSign) -> Option<Until> {
+    match s {
+        .ToCoda | .Fine => .None
+        .Dc | .Ds => .Some(.End)
+        .DcAlFine | .DsAlFine => .Some(.Fine)
+        .DcAlCoda | .DsAlCoda => .Some(.Coda)
+    }
+}
+
+/// True for D.S.; D.C. goes to the start of the song.
+pub fn EndSign.goes_to_segno(s: EndSign) -> bool { s is .Ds | .DsAlFine | .DsAlCoda }
+
+/// One sign as commands name it. A bar holds at most one at its start and one at its end.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Sign { Segno, Coda, ToCoda, Fine, Dc, DcAlFine, DcAlCoda, Ds, DsAlFine, DsAlCoda }
+
+pub const SIGNS: [Sign; 10] = [
+    .Segno, .Coda, .ToCoda, .Fine, .Dc, .DcAlFine, .DcAlCoda, .Ds, .DsAlFine, .DsAlCoda,
+]
+
+/// Which end of its bar a sign stands at.
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum SignPlace { Start, End }
+
+pub fn SignPlace.word(p: SignPlace) -> str { match p { .Start => "start", .End => "end" } }
+
+/// The bar a D.S. at the end of bar `jump` goes to: the last Segno at or before it.
+pub fn segno_for(bars: [MasterBar], jump: u64) -> Option<u64> {
+    if jump >= bars.len { return .None }
+    let found: Option<u64> = .None
+    for i in 0..=jump { if bars[i].start_sign == .Some(StartSign.Segno) { found = .Some(i) } }
+    found
+}
+
+/// The bar a To Coda at the end of bar `from` goes to: the first Coda after it.
+pub fn coda_for(bars: [MasterBar], from: u64) -> Option<u64> {
+    for i in from + 1..bars.len { if bars[i].start_sign == .Some(StartSign.Coda) { return .Some(i) } }
+    .None
+}
+
+/// A sign at its place.
+@derive(Copy, Eq)
+pub enum PlacedSign { Start(StartSign), End(EndSign) }
+
+pub fn Sign.placed(s: Sign) -> PlacedSign {
+    match s {
+        .Segno => .Start(.Segno)
+        .Coda => .Start(.Coda)
+        .ToCoda => .End(.ToCoda)
+        .Fine => .End(.Fine)
+        .Dc => .End(.Dc)
+        .DcAlFine => .End(.DcAlFine)
+        .DcAlCoda => .End(.DcAlCoda)
+        .Ds => .End(.Ds)
+        .DsAlFine => .End(.DsAlFine)
+        .DsAlCoda => .End(.DsAlCoda)
+    }
+}
+
+/// The name commands use: "ds_al_coda".
+pub fn Sign.name(s: Sign) -> str {
+    match s {
+        .Segno => "segno"
+        .Coda => "coda"
+        .ToCoda => "to_coda"
+        .Fine => "fine"
+        .Dc => "dc"
+        .DcAlFine => "dc_al_fine"
+        .DcAlCoda => "dc_al_coda"
+        .Ds => "ds"
+        .DsAlFine => "ds_al_fine"
+        .DsAlCoda => "ds_al_coda"
+    }
+}
+
+pub fn StartSign.sign(s: StartSign) -> Sign { match s { .Segno => .Segno, .Coda => .Coda } }
+
+pub fn EndSign.sign(s: EndSign) -> Sign {
+    match s {
+        .ToCoda => .ToCoda
+        .Fine => .Fine
+        .Dc => .Dc
+        .DcAlFine => .DcAlFine
+        .DcAlCoda => .DcAlCoda
+        .Ds => .Ds
+        .DsAlFine => .DsAlFine
+        .DsAlCoda => .DsAlCoda
+    }
+}
+
+/// The sign as a score writes it: "D.S. al Coda", "To Coda", "Fine".
+impl std.Show for Sign {
+    fn show(x: Self, mut s: str) {
+        s.push(match x {
+            .Segno => "Segno"
+            .Coda => "Coda"
+            .ToCoda => "To Coda"
+            .Fine => "Fine"
+            .Dc => "D.C."
+            .DcAlFine => "D.C. al Fine"
+            .DcAlCoda => "D.C. al Coda"
+            .Ds => "D.S."
+            .DsAlFine => "D.S. al Fine"
+            .DsAlCoda => "D.S. al Coda"
+        })
+    }
+}

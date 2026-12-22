@@ -1,0 +1,195 @@
+/// The song model: song > track > bar > voice > beat > note.
+namespace core
+
+/// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
+@derive(Copy, Eq, Hash)
+pub enum Fret { Number(u8), Muted }
+
+impl std.Show for Fret {
+    fn show(f: Self, mut s: str) { match f { .Number(n) => std.text.push_u64(mut s, n.to_u64()), .Muted => s.push("x") } }
+}
+
+impl std.Json for Fret {
+    fn to_json(f: Self, mut out: [u8], mut at: u64) {
+        match f { .Number(n) => std.Json.to_json(n, mut out, mut at), .Muted => std.Json.to_json("x", mut out, mut at) }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = std.json.skip_ws(bytes, at)
+        if start < bytes.len && bytes[start] == '"' {
+            let text = read_json_text(bytes, mut at, "a fret")?
+            if text != "x" { fail bad_value(start, "\"${text}\" is not a fret; use 0 to 24 or \"x\"") }
+            return .Muted
+        }
+        let number: i64 = try { std.Json.from_json(bytes, mut at)? } catch {
+            std.json.Bad { found, .. } => fail std.json.Bad {
+                at: start, expected: "a fret number 0 to 24 or \"x\" for a muted string", found
+            }
+        }
+        if number < 0 || number > 255 { fail bad_value(start, "${number} is not a fret number") }
+        .Number(number.to_u8())
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a fret") }
+}
+
+/// One string of a beat. Strings count from 1 (the highest, drawn on top) to 6.
+@derive(Copy, Eq)
+pub struct Note {
+    string: u8
+    fret: Fret
+    /// Tied from the note on the same string in the beat just before, in this voice, also across
+    /// a barline. The tie belongs to the second note.
+    tied: bool = false
+    marks: NoteMarks = NoteMarks {}
+}
+
+pub const STRING_COUNT: u8 = 6
+pub const MAX_FRET: u8 = 24
+/// Voices per bar that commands accept.
+pub const MAX_VOICES: u64 = 4
+/// Most bars a song may hold after inserting bars.
+pub const MAX_BARS: u64 = 10_000
+/// Most tracks a song may hold.
+pub const MAX_TRACKS: u64 = 32
+
+/// One rhythmic event of a voice: the notes that start together, or a rest without any. A chord
+/// holds each string at most once.
+@derive(Eq)
+pub struct Beat { duration: Duration, notes: Vec<Note> = [], marks: BeatMarks = BeatMarks {} }
+
+pub fn Beat.rest(duration: Duration) -> Beat { Beat { duration } }
+
+pub fn Beat.is_rest(b: Beat) -> bool { b.notes.is_empty() }
+
+/// The note on `string`.
+pub fn Beat.note_on(b: Beat, string: u8) -> Option<Note> {
+    for note in b.notes { if note.string == string { return .Some(note) } }
+    .None
+}
+
+/// True when the beat starts a sound: it plays a note that no tie holds over.
+pub fn Beat.is_picked(b: Beat) -> bool {
+    for note in b.notes { if !note.tied { return true } }
+    false
+}
+
+/// Beats in playing order. A beat starts where the beats before it end; positions are derived,
+/// never stored.
+@derive(Eq)
+pub struct Voice { beats: Vec<Beat> = [] }
+
+/// Total time of the beats.
+pub fn Voice.length(v: Voice) -> Fraction {
+    let sum = ZERO
+    for beat in v.beats { sum = sum.add(beat.duration.length()) }
+    sum
+}
+
+/// Start of every beat, in order: 0, then running sums of lengths.
+pub fn Voice.starts(v: Voice) -> Vec<Fraction> {
+    let starts: Vec<Fraction> = Vec.with_capacity<Fraction>(v.beats.len())
+    let pos = ZERO
+    for beat in v.beats {
+        starts.push(pos)
+        pos = pos.add(beat.duration.length())
+    }
+    starts
+}
+
+/// Index of the beat that starts exactly at `pos`.
+pub fn Voice.beat_at(v: Voice, pos: Fraction) -> Option<u64> {
+    let start = ZERO
+    for i in 0..v.beats.len() {
+        if start == pos { return .Some(i) }
+        start = start.add(v.beats[i].duration.length())
+    }
+    .None
+}
+
+/// One bar of one track. Its voices may hold less or more time than the meter allows.
+@derive(Eq)
+pub struct Bar { voices: Vec<Voice> }
+
+/// A bar with one empty voice.
+pub fn Bar.empty() -> Bar { Bar { voices: [Voice {}] } }
+
+/// Drops the empty voices after the last one with beats. Voice 1 always stays.
+pub fn Bar.trim_voices(mut b: Bar) {
+    let kept = b.voices.len()
+    while kept > 1 && b.voices[kept - 1].beats.is_empty() { kept -= 1 }
+    b.voices.truncate(kept)
+    if kept == 0 { b.voices.push(Voice {}) }
+}
+
+/// How a voice fills its bar.
+@derive(Copy, Eq)
+pub enum BarFill {
+    Full
+    /// Missing time, positive.
+    Short(Fraction)
+    /// Extra time, positive.
+    Long(Fraction)
+}
+
+/// How voice `voice` (zero-based) fills `meter`. A missing voice is empty.
+pub fn Bar.fill(b: Bar, voice: u64, meter: TimeSignature) -> BarFill {
+    let total = if voice < b.voices.len() { b.voices[voice].length() } else { ZERO }
+    let full = meter.length()
+    if total == full { .Full } else if total < full { .Short(full.sub(total)) } else { .Long(total.sub(full)) }
+}
+
+/// What every track shares in one bar. Each value is resolved per bar.
+@derive(Eq)
+pub struct MasterBar {
+    meter: TimeSignature = COMMON_TIME
+    key: Key = C_MAJOR
+    tempo_bpm: u16 = 120
+    /// Name of the section that starts here.
+    section: Option<str> = .None
+    /// A repeat sign at the start of the bar.
+    repeat_start: bool = false
+    /// A repeat sign at the end of the bar, with how often the passage is played.
+    repeat_end: Option<PlayCount> = .None
+    /// The ending numbers over the bar.
+    ending: Endings = Endings {}
+    /// The swing feel of the bar.
+    swing: Swing = .Straight
+    /// Segno or Coda at the start of the bar.
+    start_sign: Option<StartSign> = .None
+    /// To Coda, Fine, D.C. or D.S. at the end of the bar.
+    end_sign: Option<EndSign> = .None
+}
+
+pub const MIN_TEMPO: u16 = 20
+pub const MAX_TEMPO: u16 = 400
+pub const MAX_CAPO: u8 = 12
+/// Most characters of a title, subtitle, artist, track name, instrument or section name.
+pub const MAX_TEXT_CHARS: u64 = 200
+
+/// One six-string instrument and its bars.
+@derive(Eq)
+pub struct Track {
+    name: str
+    /// The sound for later playback.
+    instrument: str
+    tuning: Tuning = STANDARD_TUNING
+    /// Frets count from the capo.
+    capo: u8 = 0
+    mix: Mix = Mix {}
+    bars: Vec<Bar>
+}
+
+/// The pitches the strings sound at fret 0: the tuning raised by the capo.
+pub fn Track.sounding_tuning(t: Track) -> Tuning { t.tuning.with_capo(t.capo) }
+
+/// A whole song. Every track has as many bars as `bars`.
+@derive(Eq)
+pub struct Song {
+    title: str = ""
+    subtitle: str = ""
+    artist: str = ""
+    /// Voices 2 to 4 can be written; while false they are empty.
+    voices_enabled: bool = false
+    bars: Vec<MasterBar>
+    tracks: Vec<Track>
+}

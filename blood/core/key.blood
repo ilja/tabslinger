@@ -1,0 +1,23 @@
+/// Song key signatures and accidental spelling.
+namespace core
+
+/// Relative major and minor share a signature.
+@derive(Copy, Eq)
+pub enum Mode { Major, Minor }
+
+/// Signed circle-of-fifths position: flats negative, sharps positive; -7 to 7.
+@derive(Copy, Eq)
+pub struct Key { priv fifths: i8, priv mode: Mode }
+
+pub const C_MAJOR: Key = Key { fifths: 0, mode: .Major }
+
+/// One sharp, relative minor of G major.
+pub const E_MINOR: Key = Key { fifths: 1, mode: .Minor }
+
+/// Rejects signatures outside seven flats through seven sharps.
+pub fn Key.new(fifths: i8, mode: Mode) -> Option<Key> {
+    if fifths >= -7 && fifths <= 7 { .Some(Key { fifths, mode }) } else { .None }
+}
+
+pub fn Key.fifths(k: Key) -> i8 { k.fifths }
+pub fn Key.mode(k: Key) -> Mode { k.mode }

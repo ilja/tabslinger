@@ -1,0 +1,51 @@
+//! Blood source with constants.
+
+use std::fmt::Write;
+use std::path::Path;
+use std::{fs, io};
+
+/// A `.blood` file of golden constants.
+pub struct Golden {
+    source: String,
+}
+
+impl Golden {
+    pub fn new(namespace: &str, about: &str) -> Self {
+        Self {
+            source: format!("/// {about} Written by `blood/oracle`.\nnamespace {namespace}\n"),
+        }
+    }
+
+    /// `const NAME: [str; N]`.
+    pub fn strings(&mut self, name: &str, values: &[String]) {
+        let count = values.len();
+        writeln!(self.source, "\nconst {name}: [str; {count}] = [").expect("a string");
+        for value in values {
+            writeln!(self.source, "    {},", quoted(value)).expect("a string");
+        }
+        self.source.push_str("]\n");
+    }
+
+    /// Writes `path`, which counts from the `blood` directory.
+    pub fn save(&self, path: &str) -> io::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
+        fs::create_dir_all(path.parent().expect("a file in a directory"))?;
+        fs::write(path, &self.source)
+    }
+}
+
+/// A Blood string literal: `$` starts an interpolation, so it is escaped too.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' | '$' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}

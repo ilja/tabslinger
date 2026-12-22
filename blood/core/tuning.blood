@@ -1,0 +1,88 @@
+/// The open-string pitches of a six-string guitar.
+namespace core
+
+/// Open-string MIDI pitches, from string 1 (the highest, drawn on top) to string 6.
+@derive(Copy, Eq)
+pub struct Tuning { open_midi: [u8; 6] }
+
+/// E A D G B E, listed here from the high e down.
+pub const STANDARD_TUNING: Tuning = Tuning { open_midi: [64, 59, 55, 50, 45, 40] }
+
+/// Highest open pitch, capo included, at which the top fret still sounds within MIDI.
+pub const MAX_OPEN_MIDI: u8 = 103
+
+/// The open pitches with a capo on fret `capo`. Call only when `fits_capo`.
+pub fn Tuning.with_capo(t: Tuning, capo: u8) -> Tuning {
+    let raised = t
+    for i in 0..6 { raised.open_midi[i] = t.open_midi[i].saturating_add(capo) }
+    raised
+}
+
+/// True when every fret stays within MIDI with a capo on fret `capo`.
+pub fn Tuning.fits_capo(t: Tuning, capo: u8) -> bool {
+    for midi in t.open_midi { if midi.saturating_add(capo) > MAX_OPEN_MIDI { return false } }
+    true
+}
+
+/// Sounding MIDI 0 to 127. None for a mute, invalid string or out-of-range sum.
+pub fn Tuning.sounding_midi(t: Tuning, note: Note) -> Option<u8> {
+    let .Number(fret) = note.fret else { return .None }
+    if note.string < 1 || note.string > STRING_COUNT { return .None }
+    let midi = t.open_midi[(note.string - 1).to_u64()].saturating_add(fret)
+    if midi <= 127 { .Some(midi) } else { .None }
+}
+
+const PITCH_CLASSES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+/// "C-1" (0) to "G9" (127), sharps: 64 -> "E4", 38 -> "D2", 61 -> "C#4".
+pub fn pitch_name(midi: u8) -> str { "${PITCH_CLASSES[(midi % 12).to_u64()]}${(midi / 12).to_i64() - 1}" }
+
+/// Letter A-G, optional '#' or 'b', octave -1 to 9; None outside MIDI 0 to 127. "Db4" -> 61.
+pub fn parse_pitch_name(text: str) -> Option<u8> {
+    if text.is_empty() { return .None }
+    let base: i64 = match text.byte(0) {
+        'C' => 0
+        'D' => 2
+        'E' => 4
+        'F' => 5
+        'G' => 7
+        'A' => 9
+        'B' => 11
+        _ => return .None
+    }
+    let alteration: i64 = if text.len() < 2 { 0 } else if text.byte(1) == '#' { 1 } else if text.byte(1) == 'b' { -1 } else { 0 }
+    let from: u64 = if alteration == 0 { 1 } else { 2 }
+    let .Some(octave) = parse_signed(text[from..text.len()]) else { return .None }
+    if octave < -1 || octave > 9 { return .None }
+    let midi = (octave + 1) * 12 + base + alteration
+    if midi >= 0 && midi <= 127 { .Some(midi.to_u8()) } else { .None }
+}
+
+/// A named tuning with a stable id.
+pub struct TuningPreset { id: str, label: str, tuning: Tuning }
+
+/// A preset from its open pitches, listed from string 1 (highest) to string 6.
+fn preset(id: str, label: str, open_midi: [u8; 6]) -> TuningPreset {
+    TuningPreset { id: id.clone(), label: label.clone(), tuning: Tuning { open_midi } }
+}
+
+pub const TUNING_PRESETS: [TuningPreset; 12] = [
+    preset("standard", "Standard", [64, 59, 55, 50, 45, 40]),
+    preset("half_step_down", "Half step down", [63, 58, 54, 49, 44, 39]),
+    preset("full_step_down", "Full step down", [62, 57, 53, 48, 43, 38]),
+    preset("drop_d", "Drop D", [64, 59, 55, 50, 45, 38]),
+    preset("drop_c", "Drop C", [62, 57, 53, 48, 43, 36]),
+    preset("double_drop_d", "Double drop D", [62, 59, 55, 50, 45, 38]),
+    preset("dadgad", "DADGAD", [62, 57, 55, 50, 45, 38]),
+    preset("open_g", "Open G", [62, 59, 55, 50, 43, 38]),
+    preset("open_d", "Open D", [62, 57, 54, 50, 45, 38]),
+    preset("open_e", "Open E", [64, 59, 56, 52, 47, 40]),
+    preset("open_a", "Open A", [64, 61, 57, 52, 45, 40]),
+    preset("open_c", "Open C", [64, 60, 55, 48, 43, 36]),
+]
+
+/// The tuning of preset `id`.
+pub fn tuning_preset(id: str) -> Option<Tuning> {
+    for i in 0..12 { if TUNING_PRESETS[i].id == id { return .Some(TUNING_PRESETS[i].tuning) } }
+    .None
+}

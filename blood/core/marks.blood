@@ -1,0 +1,76 @@
+/// Score marks: dynamics, texts, and the repeat signs of master bars.
+namespace core
+
+/// Loudness, from ppp to fff.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Dynamic { Ppp, Pp, P, Mp, Mf, F, Ff, Fff }
+
+/// A wedge over beats; neighbouring beats with the same value draw as one.
+@derive(Copy, Eq, Hash, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Hairpin { Crescendo, Diminuendo }
+
+pub const MAX_MARK_CHARS: u64 = 64
+
+/// A chord name or a free text above a beat: trimmed, 1 to 64 characters.
+@derive(Eq, Hash)
+pub struct MarkText { priv text: str }
+
+pub fn MarkText.new(text: str) -> Option<MarkText> {
+    let trimmed = std.text.trim(text)
+    let count = char_count(trimmed)
+    if count >= 1 && count <= MAX_MARK_CHARS { .Some(MarkText { text: move trimmed }) } else { .None }
+}
+
+pub fn MarkText.as_str(m: MarkText) -> view str { m.text }
+
+/// How many characters `text` has.
+pub fn char_count(text: str) -> u64 {
+    let count: u64 = 0
+    for _ in text.chars() { count += 1 }
+    count
+}
+
+impl std.Json for MarkText {
+    fn to_json(m: Self, mut out: [u8], mut at: u64) { std.Json.to_json(m.text, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a text")?
+        MarkText.new(text) ?? fail bad_value(start, "a text has 1 to 64 characters")
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a text") }
+}
+
+/// The ending numbers over a bar, each 1 to 8; none for a bar outside an ending.
+@derive(Copy, Eq, Hash)
+pub struct Endings { priv bits: u8 = 0 }
+
+/// None when a number is not 1 to 8.
+pub fn Endings.new(numbers: [u8]) -> Option<Endings> {
+    let bits: u8 = 0
+    for number in numbers {
+        if number < 1 || number > 8 { return .None }
+        bits = bits | (1u8 << (number - 1))
+    }
+    .Some(Endings { bits })
+}
+
+/// Ascending.
+pub fn Endings.numbers(e: Endings) -> Vec<u8> {
+    [n for n in 1..=8u8 if e.bits & (1u8 << (n - 1)) != 0]
+}
+
+pub fn Endings.is_empty(e: Endings) -> bool { e.bits == 0 }
+
+impl std.Json for Endings {
+    fn to_json(e: Self, mut out: [u8], mut at: u64) { std.Json.to_json(e.numbers(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let numbers: Vec<u8> = std.Json.from_json_at(bytes, mut at, depth)?
+        Endings.new(numbers) ?? fail bad_value(start, "ending numbers are 1 to 8")
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "ending numbers") }
+}

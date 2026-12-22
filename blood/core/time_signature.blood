@@ -1,0 +1,51 @@
+/// The written meter of a bar.
+namespace core
+
+/// A time signature as written. 4/4 and 2/2 last equally long but stay distinct.
+@derive(Copy, Eq)
+pub struct TimeSignature { numerator: u8, denominator: u8 }
+
+pub const COMMON_TIME: TimeSignature = TimeSignature { numerator: 4, denominator: 4 }
+
+/// The largest numerator and denominator a file may hold.
+const MAX_METER_TERM: u8 = 64
+
+/// None unless the numerator is 1 to 64 and the denominator a power of two up to 64.
+pub fn TimeSignature.new(numerator: u8, denominator: u8) -> Option<TimeSignature> {
+    let valid = numerator >= 1 && numerator <= MAX_METER_TERM
+        && denominator >= 1 && denominator <= MAX_METER_TERM
+        && denominator & (denominator - 1) == 0
+    if valid { .Some(TimeSignature { numerator, denominator }) } else { .None }
+}
+
+/// The length of a full bar.
+pub fn TimeSignature.length(t: TimeSignature) -> Fraction requires t.denominator > 0 {
+    Fraction.new(t.numerator.to_i64(), t.denominator.to_u64())
+}
+
+impl std.Show for TimeSignature {
+    fn show(t: Self, mut s: str) {
+        std.text.push_u64(mut s, t.numerator.to_u64())
+        s.push("/")
+        std.text.push_u64(mut s, t.denominator.to_u64())
+    }
+}
+
+pub fn TimeSignature.parse(text: str) -> Option<TimeSignature> {
+    let slash = text.find("/") catch { NotFound => return .None }
+    let .Some(numerator) = parse_small(text[0..slash]) else { return .None }
+    let .Some(denominator) = parse_small(text[slash + 1..text.len()]) else { return .None }
+    TimeSignature.new(numerator, denominator)
+}
+
+impl std.Json for TimeSignature {
+    fn to_json(t: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${t}", mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a time signature as text, such as \"4/4\"")?
+        let .Some(t) = TimeSignature.parse(text) else { fail bad_value(start, "\"${text}\" is not a time signature such as 4/4") }
+        t
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a time signature") }
+}

@@ -1,0 +1,199 @@
+/// Tuplets: the ratios a duration carries, and the groups they form in a voice.
+namespace core
+
+/// `n` notes in the time of `m`: "3:2" is a triplet. Both are 1 to 32.
+@derive(Copy, Eq, Hash)
+pub struct Tuplet { n: u8, m: u8 }
+
+pub const TRIPLET: Tuplet = Tuplet { n: 3, m: 2 }
+
+/// None unless both are 1 to 32.
+pub fn Tuplet.new(n: u8, m: u8) -> Option<Tuplet> {
+    if n >= 1 && n <= 32 && m >= 1 && m <= 32 { .Some(Tuplet { n, m }) } else { .None }
+}
+
+/// What a written length is multiplied by: m/n.
+fn Tuplet.ratio(t: Tuplet) -> Fraction { Fraction.new(t.m.to_i64(), t.n.to_u64()) }
+
+impl std.Show for Tuplet {
+    fn show(t: Self, mut s: str) {
+        std.text.push_u64(mut s, t.n.to_u64())
+        s.push(":")
+        std.text.push_u64(mut s, t.m.to_u64())
+    }
+}
+
+fn parse_small(text: str) -> Option<u8> {
+    let .Some(n) = parse_signed(text) else { return .None }
+    if n < 0 || n > 255 { .None } else { .Some(n.to_u8()) }
+}
+
+pub fn Tuplet.parse(text: str) -> Option<Tuplet> {
+    let colon = text.find(":") catch { NotFound => return .None }
+    let .Some(n) = parse_small(text[0..colon]) else { return .None }
+    let .Some(m) = parse_small(text[colon + 1..text.len()]) else { return .None }
+    Tuplet.new(n, m)
+}
+
+/// The tuplets of one duration, outermost first: at most three, and their lengths stay on the
+/// time grid.
+@derive(Copy, Eq, Hash)
+pub struct Tuplets { levels: [Option<Tuplet>; 3] = [.None; 3] }
+
+pub const MAX_TUPLET_DEPTH: u64 = 3
+
+/// None when there are more than three levels or their product leaves the time grid.
+pub fn Tuplets.new(levels: [Tuplet]) -> Option<Tuplets> {
+    if levels.len > MAX_TUPLET_DEPTH { return .None }
+    let tuplets = Tuplets {}
+    for i in 0..levels.len { tuplets.levels[i] = .Some(levels[i]) }
+    if tuplets.ratio().divides_tuplet_grid() { .Some(tuplets) } else { .None }
+}
+
+pub fn Tuplets.one(tuplet: Tuplet) -> Tuplets { Tuplets { levels: [.Some(tuplet), .None, .None] } }
+
+pub fn Tuplets.to_vec(t: Tuplets) -> Vec<Tuplet> {
+    let list: Vec<Tuplet> = []
+    for level in t.levels { if level is .Some(tuplet) { list.push(tuplet) } }
+    list
+}
+
+pub fn Tuplets.depth(t: Tuplets) -> u64 {
+    let depth: u64 = 0
+    for level in t.levels { if level.is_some() { depth += 1 } }
+    depth
+}
+
+pub fn Tuplets.is_empty(t: Tuplets) -> bool { t.levels[0].is_none() }
+
+pub fn Tuplets.at(t: Tuplets, level: u64) -> Option<Tuplet> { if level < MAX_TUPLET_DEPTH { t.levels[level] } else { .None } }
+
+/// The outer `depth` levels.
+pub fn Tuplets.outer(t: Tuplets, depth: u64) -> Tuplets {
+    let outer = t
+    for i in std.num.min(depth, MAX_TUPLET_DEPTH)..MAX_TUPLET_DEPTH { outer.levels[i] = .None }
+    outer
+}
+
+/// With `tuplet` as the new level `level`; deeper levels move inward.
+pub fn Tuplets.inserted(t: Tuplets, level: u64, tuplet: Tuplet) -> Option<Tuplets> {
+    let levels = t.to_vec()
+    let at = std.num.min(level, levels.len())
+    let list = levels.slice(0, at)
+    list.push(tuplet)
+    for i in at..levels.len() { list.push(levels[i]) }
+    Tuplets.new(list)
+}
+
+/// Without level `level`.
+pub fn Tuplets.removed(t: Tuplets, level: u64) -> Tuplets {
+    let kept: Vec<Tuplet> = []
+    for i in 0..MAX_TUPLET_DEPTH {
+        if t.levels[i] is .Some(tuplet) { if i != level { kept.push(tuplet) } }
+    }
+    Tuplets.new(kept) ?? Tuplets {}
+}
+
+/// The product of every m/n.
+pub fn Tuplets.ratio(t: Tuplets) -> Fraction { t.ratio_from(0) }
+
+/// The product of m/n of level `level` and the levels inside it.
+pub fn Tuplets.ratio_from(t: Tuplets, level: u64) -> Fraction {
+    let ratio = Fraction { num: 1, den: 1 }
+    for i in level..MAX_TUPLET_DEPTH { if t.levels[i] is .Some(tuplet) { ratio = ratio.mul(tuplet.ratio()) } }
+    ratio
+}
+
+impl std.Show for Tuplets {
+    fn show(t: Self, mut s: str) {
+        for i in 0..MAX_TUPLET_DEPTH {
+            if t.levels[i] is .Some(tuplet) {
+                if i > 0 { s.push("/") }
+                std.Show.show(tuplet, mut s)
+            }
+        }
+    }
+}
+
+pub fn Tuplets.parse(text: str) -> Option<Tuplets> {
+    let levels: Vec<Tuplet> = []
+    for part in text.split("/") {
+        let .Some(tuplet) = Tuplet.parse(part) else { return .None }
+        levels.push(tuplet)
+    }
+    Tuplets.new(levels)
+}
+
+fn not_a_tuplet(at: u64, text: str) -> std.json.Bad {
+    bad_value(at, "\"${text}\" is not a tuplet such as 3:2 (n and m 1 to 32), nested outer first such as 3:2/5:4")
+}
+
+impl std.Json for Tuplet {
+    fn to_json(t: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${t}", mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a tuplet as text, such as \"3:2\"")?
+        let .Some(t) = Tuplet.parse(text) else { fail not_a_tuplet(start, text) }
+        t
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a tuplet") }
+}
+
+impl std.Json for Tuplets {
+    fn to_json(t: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${t}", mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let text = read_json_text(bytes, mut at, "a tuplet as text, such as \"3:2\"")?
+        let .Some(t) = Tuplets.parse(text) else { fail not_a_tuplet(start, text) }
+        t
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a tuplet") }
+}
+
+/// One bracket: beats `first_beat ..= last_beat` of a voice, `level` 0 the outermost.
+@derive(Copy, Eq)
+pub struct TupletGroup { level: u64, first_beat: u64, last_beat: u64, n: u8, m: u8 }
+
+/// The tuplet groups of one bar's voice, outer before inner. A group takes beats with the same
+/// tuplets down to its level and closes when its written length is n times a note value no
+/// shorter than its shortest beat.
+pub fn tuplet_groups(voice: Voice) -> Vec<TupletGroup> {
+    let groups: Vec<TupletGroup> = []
+    let index: u64 = 0
+    while index < voice.beats.len() {
+        index = if voice.beats[index].duration.tuplets.is_empty() { index + 1 } else {
+            close_group(voice.beats, index, 0, mut groups)
+        }
+    }
+    groups.sort_by_key({ g => g.first_beat * MAX_TUPLET_DEPTH + g.level })
+    groups
+}
+
+/// Adds the group of `level` that starts at beat `first`, and its inner groups. Returns the index
+/// after it.
+fn close_group(beats: [Beat], first: u64, level: u64, mut groups: Vec<TupletGroup>) -> u64 {
+    let shared = beats[first].duration.tuplets.outer(level + 1)
+    let .Some(tuplet) = shared.at(level) else { return first + 1 }
+    let written = ZERO
+    let shortest = beats[first].duration.base
+    let end = first
+    while end < beats.len && beats[end].duration.tuplets.outer(level + 1) == shared {
+        let next = if beats[end].duration.tuplets.at(level + 1).is_some() {
+            close_group(beats, end, level + 1, mut groups)
+        } else {
+            end + 1
+        }
+        for i in end..next {
+            let duration = beats[i].duration
+            written = written.add(duration.written().mul(duration.tuplets.ratio_from(level + 1)))
+            shortest = shortest.min(duration.base)
+        }
+        end = next
+        let unit = written.div(Fraction { num: tuplet.n.to_i64(), den: 1 })
+        if unit.num == 1 && unit.den & (unit.den - 1) == 0 && unit >= shortest { break }
+    }
+    groups.push(TupletGroup { level, first_beat: first, last_beat: end - 1, n: tuplet.n, m: tuplet.m })
+    end
+}
