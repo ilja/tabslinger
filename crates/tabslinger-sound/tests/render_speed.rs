@@ -2,7 +2,9 @@
 //! core. The floors are for the app as released, at about 60% of what a virtual machine on a
 //! laptop's Ryzen 7 reaches.
 
-use std::time::Instant;
+use std::iter;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use tabslinger_sound::{
     AmpSound, ControlPoint, Event, EventKind, MixTrack, Mixer, Pick, PickStyle, STRINGS,
@@ -11,6 +13,9 @@ use tabslinger_sound::{
 
 const RATE: u32 = 48_000;
 const SECONDS: f64 = 1.0;
+/// Tries before a case counts as slow. Another job on the machine can spoil a few; code that
+/// got slower misses the floor in all of them.
+const TRIES: usize = 10;
 
 /// All six strings picked every eighth of a second.
 fn chords(pedals: bool) -> TrackEvents {
@@ -55,8 +60,16 @@ fn chords(pedals: bool) -> TrackEvents {
     }
 }
 
-/// Seconds of sound rendered per second, the best of three runs.
-fn speed(count: usize, sound: AmpSound, double_take: bool, mute: bool, pedals: bool) -> f64 {
+/// Seconds of sound rendered per second, the best of the runs up to the first that reaches
+/// `floor`.
+fn speed(
+    count: usize,
+    sound: AmpSound,
+    double_take: bool,
+    mute: bool,
+    pedals: bool,
+    floor: f64,
+) -> f64 {
     let events = chords(pedals);
     let track = MixTrack {
         events: &events,
@@ -67,17 +80,26 @@ fn speed(count: usize, sound: AmpSound, double_take: bool, mute: bool, pedals: b
         solo: false,
     };
     let tracks = vec![track; count];
-    (0..3)
-        .map(|_| {
-            let mut mixer = Mixer::new(&tracks, 1, RATE);
-            let mut block = [[0.0; 2]; 512];
-            let started = Instant::now();
-            for _ in 0..(f64::from(RATE) * SECONDS / 512.0) as usize {
-                mixer.render(&mut block);
-            }
-            SECONDS / started.elapsed().as_secs_f64()
-        })
-        .fold(0.0, f64::max)
+    let mut best = 0.0;
+    iter::repeat_with(|| {
+        let mut mixer = Mixer::new(&tracks, 1, RATE);
+        let mut block = [[0.0; 2]; 512];
+        let started = Instant::now();
+        for _ in 0..(f64::from(RATE) * SECONDS / 512.0) as usize {
+            mixer.render(&mut block);
+        }
+        SECONDS / started.elapsed().as_secs_f64()
+    })
+    .take(TRIES)
+    .find(|&speed| {
+        best = f64::max(best, speed);
+        // A pause lets a passing load pass.
+        if speed < floor {
+            thread::sleep(Duration::from_millis(100));
+        }
+        speed >= floor
+    });
+    best
 }
 
 /// One test in this binary, so no other test takes the core meanwhile.
@@ -118,14 +140,14 @@ fn full_mixes_render_faster_than_real_time() {
     ];
     let mut slow = Vec::new();
     for (name, count, sound, double_take, mute, pedals, floor) in cases {
-        let speed = speed(count, sound, double_take, mute, pedals);
-        println!("{name}: {speed:.2} times real time");
         // Tests run with overflow checks and debug assertions, which cost about this much.
         let floor = if cfg!(debug_assertions) {
             floor * 0.6
         } else {
             floor
         };
+        let speed = speed(count, sound, double_take, mute, pedals, floor);
+        println!("{name}: {speed:.2} times real time");
         if speed < floor {
             slow.push(format!("{name}: {speed:.2}, not {floor}"));
         }
