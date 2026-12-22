@@ -1,0 +1,66 @@
+/// The faces of the page and what is set in them.
+namespace pdf
+
+/// The small fonts in the places of the app's. The sans stands in for the bold one.
+fn small_fonts() -> Fonts fails { BadFont } {
+    let music = unpacked(SMALL_MUSIC)
+    let mono = unpacked(SMALL_MONO)
+    let sans = small_sans()
+    Fonts.load(BundledFonts { music, mono, sans, sans_bold: sans }, .None)?
+}
+
+fn words(runs: Vec<Run>) -> str { std.text.join([run.text.clone() for run in runs], "") }
+
+test "a long text is cut to its room" {
+    let fonts = small_fonts()?
+    let title = "Night Signal and the Very Long Road Home"
+    let whole = fonts.shape(.SerifBold, title)
+    assert words(whole) == title
+    let room = advance(whole) / 2.0
+    let cut = fonts.shape_within(.SerifBold, title, room)
+    assert advance(cut) <= room
+    assert words(cut).starts_with("Night Signal") && words(cut).ends_with("…")
+    assert fonts.shape_within(.Sans, title, 0.0).is_empty()
+    assert words(fonts.shape_within(.Sans, title, advance(whole))) == title
+}
+
+test "words read from the right start on the right" {
+    let fonts = small_fonts()?
+    let order = ["אבג 123", "Riff 123", "Lead\tone\n"]
+    let found: Vec<str> = []
+    for text in order {
+        let parts = [run.text.trim() for run in fonts.shape(.Sans, text) if !run.text.trim().is_empty()]
+        found.push(std.text.join(parts, "|"))
+    }
+    assert found == ["123|אבג", "Riff 123", "Lead one"]
+}
+
+test "a character the face lacks comes from another one" {
+    let fonts = small_fonts()?
+    // The music font has no letters.
+    let runs = fonts.shape(.Music, "\u{E050}A")
+    assert [run.text.clone() for run in runs] == ["\u{E050}", "A"]
+    assert runs.all { run => run.glyphs.all { glyph => glyph.id != 0 } }
+    assert runs[0].face == MUSIC && runs[1].face == SANS
+}
+
+test "the font for other scripts is asked for only when a text needs it" {
+    let fonts = small_fonts()?
+    assert !fonts.lacks(.Mono, "Night 12\n") && fonts.lacks(.Mono, "Night b")
+    // This font has a b, which none of the others has.
+    fonts.add_last(unpacked(SMALL_SHARED))
+    assert !fonts.lacks(.Mono, "b")
+    assert fonts.shape(.Mono, "0b")[1].face == 4
+    // A letter that no face has stays in its own, as a box.
+    assert fonts.shape(.Mono, "0z").len() == 1
+}
+
+test "a serif is four fonts or none" {
+    let sans = small_sans()
+    let two = unpacked(SMALL_TWO)
+    let bundled = BundledFonts { music: sans, mono: sans, sans, sans_bold: sans }
+    assert Fonts.load(bundled, .Some(two))?.faces.len() == 4
+    let broken = BundledFonts { mono: two[0..40], ..bundled }
+    let reason = try { "${Fonts.load(broken, .None)?.faces.len()}" } catch { BadFont { reason } => reason }
+    assert reason == "a font of the app cannot be read"
+}

@@ -1,0 +1,28 @@
+/// Numbers of a font file. They are big-endian, and 0 where the file has ended: a broken offset
+/// inside a table leads to a wrong glyph and never to a trap.
+namespace pdf
+
+/// A part of the file.
+@derive(Copy, Eq)
+struct Span { at: u64 = 0, len: u64 = 0 }
+
+@inline
+fn u8_at(d: [u8], at: u64) -> u64 { if at < d.len() { d[at].to_u64() } else { 0 } }
+
+@inline
+fn u16_at(d: [u8], at: u64) -> u64 {
+    if d.len() >= 2 && at <= d.len() - 2 { d[at].to_u64() << 8 | d[at + 1].to_u64() } else { 0 }
+}
+
+@inline
+fn u32_at(d: [u8], at: u64) -> u64 { u16_at(d, at) << 16 | u16_at(d, at + 2) }
+
+@inline
+fn i16_at(d: [u8], at: u64) -> i64 { u16_at(d, at).to_u16().to_i16().to_i64() }
+
+fn i32_at(d: [u8], at: u64) -> i64 { u32_at(d, at).to_u32().to_i32().to_i64() }
+
+/// The bytes of `span`, none when it does not lie in `d`.
+fn bytes_of(d: [u8], span: Span) -> [u8] {
+    if span.at <= d.len() && span.len <= d.len() - span.at { d[span.at..span.at + span.len] } else { d[0..0] }
+}

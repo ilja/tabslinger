@@ -1,0 +1,169 @@
+/// A TrueType font with the outlines of some glyphs only. Each keeps its number, so that a page
+/// can be written before the font is.
+namespace pdf
+
+// The bits of a part of a composite glyph.
+const HAS_WIDE_ARGUMENTS: u64 = 0x01
+const HAS_SCALE: u64 = 0x08
+const HAS_MORE_PARTS: u64 = 0x20
+const HAS_TWO_SCALES: u64 = 0x40
+const HAS_MATRIX: u64 = 0x80
+
+/// Adds the glyphs that those in `glyphs` are made of.
+fn Font.add_parts(font: Font, mut glyphs: Vec<u64>) fails { BadFont } {
+    let d: [u8] = font.data
+    let open: Vec<u64> = bits_of(glyphs)
+    while open.try_pop() is .Some(glyph) {
+        let .Some(outline) = font.outline(glyph) else { fail bad("a glyph lies outside of its table") }
+        if outline.len < 10 || i16_at(d, outline.at) >= 0 { continue }
+        let at = outline.at + 10
+        let end = outline.at + outline.len
+        while at < end {
+            let flags = u16_at(d, at)
+            let part = u16_at(d, at + 2)
+            if part >= font.glyphs { fail bad("a glyph is made of one that is not there") }
+            if !has_bit(glyphs, part) {
+                set_bit(mut glyphs, part)
+                open.push(part)
+            }
+            if flags & HAS_MORE_PARTS == 0 { break }
+            at += if flags & HAS_WIDE_ARGUMENTS != 0 { 8 } else { 6 }
+            at += if flags & HAS_SCALE != 0 { 2 } else if flags & HAS_TWO_SCALES != 0 { 4 } else if flags & HAS_MATRIX != 0 { 8 } else { 0 }
+        }
+    }
+}
+
+/// The numbers whose bits are set, in order.
+fn bits_of(bits: Vec<u64>) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for word in 0..bits.len() {
+        let rest = bits[word]
+        while rest != 0 {
+            found.push(64 * word + rest.trailing_zeros())
+            rest = rest.clear_lowest()
+        }
+    }
+    found
+}
+
+fn push_u16(mut out: Vec<u8>, value: u64) {
+    out.push((value >> 8 & 0xFF).to_u8())
+    out.push((value & 0xFF).to_u8())
+}
+
+fn push_u32(mut out: Vec<u8>, value: u64) {
+    push_u16(mut out, value >> 16)
+    push_u16(mut out, value)
+}
+
+fn put_u16(mut out: Vec<u8>, at: u64, value: u64) requires at + 2 <= out.len() {
+    out[at] = (value >> 8 & 0xFF).to_u8()
+    out[at + 1] = (value & 0xFF).to_u8()
+}
+
+fn put_u32(mut out: Vec<u8>, at: u64, value: u64) requires at + 4 <= out.len() {
+    put_u16(mut out, at, value >> 16)
+    put_u16(mut out, at + 2, value)
+}
+
+/// The sum of the words of a table, by which a file shows that it is whole.
+fn checksum(table: [u8]) -> u64 {
+    let sum: u64 = 0
+    let at: u64 = 0
+    while at < table.len() {
+        // A word that the table ends in goes on with zeros.
+        sum += u8_at(table, at) << 24 | u8_at(table, at + 1) << 16 | u8_at(table, at + 2) << 8 | u8_at(table, at + 3)
+        at += 4
+    }
+    sum & 0xFFFF_FFFF
+}
+
+/// The font file with the glyphs of `wanted`, their parts and the glyph for what is missing.
+fn Font.truetype_subset(font: Font, wanted: Vec<u64>) -> Vec<u8> fails { BadFont } {
+    let d: [u8] = font.data
+    let t = font.tables
+    let glyphs = wanted.clone()
+    set_bit(mut glyphs, 0)
+    font.add_parts(mut glyphs)?
+    let all = bits_of(glyphs)
+    let count = all[all.len() - 1] + 1
+
+    let glyf: Vec<u8> = []
+    let loca: Vec<u8> = Vec.with_capacity(4 * (count + 1))
+    let hmtx: Vec<u8> = Vec.with_capacity(4 * count)
+    for glyph in 0..count {
+        push_u32(mut loca, glyf.len())
+        if !has_bit(glyphs, glyph) {
+            push_u32(mut hmtx, 0)
+            continue
+        }
+        let .Some(outline) = font.outline(glyph) else { fail bad("a glyph lies outside of its table") }
+        glyf.push_bytes(bytes_of(d, outline))
+        while glyf.len() % 4 != 0 { glyf.push(0) }
+        push_u16(mut hmtx, font.advance(glyph.to_u32()).to_u64())
+        push_u16(mut hmtx, font.left_bearing(glyph))
+    }
+    push_u32(mut loca, glyf.len())
+
+    let head = bytes_of(d, Span { at: t.head.at, len: 54 }).to_vec()
+    put_u32(mut head, 8, 0)
+    // Offsets of glyphs with four bytes.
+    put_u16(mut head, 50, 1)
+    let hhea = bytes_of(d, Span { at: t.hhea.at, len: 36 }).to_vec()
+    put_u16(mut hhea, 34, count)
+    let maxp = bytes_of(d, t.maxp).to_vec()
+    put_u16(mut maxp, 4, count)
+
+    // In the order of their tags. The three programs move points on a coarse screen.
+    let parts: Vec<(u32, Vec<u8>)> = []
+    if t.cvt.len != 0 { parts.push((0x63767420, bytes_of(d, t.cvt).to_vec())) }
+    if t.fpgm.len != 0 { parts.push((0x6670676d, bytes_of(d, t.fpgm).to_vec())) }
+    parts.push((0x676c7966, move glyf))
+    parts.push((0x68656164, move head))
+    parts.push((0x68686561, move hhea))
+    parts.push((0x686d7478, move hmtx))
+    parts.push((0x6c6f6361, move loca))
+    parts.push((0x6d617870, move maxp))
+    if t.prep.len != 0 { parts.push((0x70726570, bytes_of(d, t.prep).to_vec())) }
+    font_file(parts)
+}
+
+/// The bearing of a glyph as it stands in the table, as 16 bits.
+fn Font.left_bearing(font: Font, glyph: u64) -> u64 {
+    let hmtx = font.tables.hmtx
+    let at = if glyph < font.wide_glyphs { 4 * glyph + 2 } else { 4 * font.wide_glyphs + 2 * (glyph - font.wide_glyphs) }
+    if at + 2 > hmtx.len { 0 } else { u16_at(font.data, hmtx.at + at) }
+}
+
+fn font_file(parts: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
+    let count = parts.len()
+    // The largest power of two of tables, as the format wants it for a search.
+    let power: u64 = 0
+    while 2u64 << power <= count { power += 1 }
+    let range = 16u64 << power
+    let size = 12 + 16 * count
+    for part in parts { size += part.1.len() + 3 }
+    let out: Vec<u8> = Vec.with_capacity(size)
+    push_u32(mut out, TRUETYPE)
+    push_u16(mut out, count)
+    push_u16(mut out, range)
+    push_u16(mut out, power)
+    push_u16(mut out, 16 * count - range)
+    let at = 12 + 16 * count
+    let head_at: u64 = 0
+    for part in parts {
+        if part.0 == 0x68656164 { head_at = at }
+        push_u32(mut out, part.0.to_u64())
+        push_u32(mut out, checksum(part.1))
+        push_u32(mut out, at)
+        push_u32(mut out, part.1.len())
+        at += (part.1.len() + 3) / 4 * 4
+    }
+    for part in parts {
+        out.push_bytes(part.1)
+        while out.len() % 4 != 0 { out.push(0) }
+    }
+    let sum = checksum(out)
+    if head_at != 0 { put_u32(mut out, head_at + 8, (0x1_B1B0_AFBA - sum) & 0xFFFF_FFFF) }
+    out
+}

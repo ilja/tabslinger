@@ -1,0 +1,185 @@
+/// The faces of the page, and text shaped in them. A character that a face lacks is set in the
+/// next one that has it.
+namespace pdf
+
+/// The page's serif on a Mac: its faces in this file are roman, bold, italic and bold italic.
+/// Its licence bits allow a PDF to carry it.
+pub const SERIF_FILE: str = "/System/Library/Fonts/Supplemental/Iowan Old Style.ttc"
+/// For scripts that no other face has.
+pub const LAST_FILE: str = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
+
+/// The font files inside the app.
+@derive(Copy)
+pub struct BundledFonts { pub music: [u8], pub mono: [u8], pub sans: [u8], pub sans_bold: [u8] }
+
+/// A face of the page.
+@derive(Copy, Eq)
+pub enum Style { Music, Mono, Sans, SansBold, Serif, SerifBold, SerifItalic, SerifBoldItalic }
+
+/// A piece of text in one face. Its advance is for a font size of 1.
+pub struct Run {
+    /// The place of the face in `Fonts.faces`.
+    pub face: u64
+    pub text: str
+    pub glyphs: Vec<PlacedGlyph>
+}
+
+pub fn Run.advance(run: Run) -> f32 {
+    let sum: f32 = 0.0
+    for glyph in run.glyphs { sum += glyph.advance }
+    sum
+}
+
+/// How far `runs` reach at font size 1.
+pub fn advance(runs: Vec<Run>) -> f32 {
+    let sum: f32 = 0.0
+    for run in runs { sum += run.advance() }
+    sum
+}
+
+const MUSIC: u64 = 0
+const MONO: u64 = 1
+const SANS: u64 = 2
+const SANS_BOLD: u64 = 3
+const SERIFS: u64 = 4
+
+pub struct Fonts {
+    /// The bundled faces, the four of the serif, and the one for other scripts. The last two are
+    /// there only when their files are: the sans stands in for a serif, as it does on screen.
+    pub faces: Vec<Font>
+    has_serif: bool
+    last: Option<u64> = .None
+}
+
+/// `serif` is what `SERIF_FILE` holds, none on a machine without it.
+pub fn Fonts.load(bundled: BundledFonts, serif: Option<[u8]>) -> Fonts fails { BadFont } {
+    let faces: Vec<Font> = []
+    for file in [bundled.music, bundled.mono, bundled.sans, bundled.sans_bold] {
+        faces.push(Font.parse(file, 0) catch { BadFont { .. } => fail bad("a font of the app cannot be read") })
+    }
+    let has_serif = false
+    if serif is .Some(file) {
+        has_serif = true
+        for i in 0u64..4 {
+            faces.push(Font.parse(file, i) catch { BadFont { .. } => {
+                has_serif = false
+                faces.truncate(SERIFS)
+                break
+            } })
+        }
+    }
+    Fonts { faces: move faces, has_serif }
+}
+
+/// Whether `text` has a character that only the font for other scripts may have, and that font is
+/// not there yet. It is large, so it is read for such a text only.
+pub fn Fonts.lacks(fonts: Fonts, style: Style, text: str) -> bool {
+    if fonts.last.is_some() { return false }
+    for character in text.chars() {
+        if !is_control(character) && !fonts.has(style, character) { return true }
+    }
+    false
+}
+
+/// Takes the font for other scripts, what `LAST_FILE` holds. One that cannot be read is left out.
+pub fn Fonts.add_last(mut fonts: Fonts, file: [u8]) {
+    let font = Font.parse(file, 0) catch { BadFont { .. } => return }
+    fonts.last = .Some(fonts.faces.len())
+    fonts.faces.push(font)
+}
+
+fn Fonts.face(fonts: Fonts, style: Style) -> u64 {
+    match style {
+        .Music => MUSIC
+        .Mono => MONO
+        .Sans => SANS
+        .SansBold => SANS_BOLD
+        .Serif => if fonts.has_serif { SERIFS } else { SANS }
+        .SerifBold => if fonts.has_serif { SERIFS + 1 } else { SANS_BOLD }
+        .SerifItalic => if fonts.has_serif { SERIFS + 2 } else { SANS }
+        .SerifBoldItalic => if fonts.has_serif { SERIFS + 3 } else { SANS_BOLD }
+    }
+}
+
+fn sans_for(style: Style) -> u64 { if style is .SansBold | .SerifBold | .SerifBoldItalic { SANS_BOLD } else { SANS } }
+
+fn Fonts.has(fonts: Fonts, style: Style, character: u32) -> bool {
+    fonts.faces[fonts.face(style)].glyph(character).is_some() || fonts.faces[sans_for(style)].glyph(character).is_some()
+}
+
+/// The face for `character` in text of `style`.
+fn Fonts.face_for(fonts: Fonts, style: Style, character: u32) -> u64 {
+    let own = fonts.face(style)
+    if fonts.faces[own].glyph(character).is_some() { return own }
+    let sans = sans_for(style)
+    if fonts.faces[sans].glyph(character).is_some() { return sans }
+    if fonts.last is .Some(last) {
+        if fonts.faces[last].glyph(character).is_some() { return last }
+    }
+    own
+}
+
+fn is_control(character: u32) -> bool { character < 0x20 || character >= 0x7F && character < 0xA0 }
+
+fn without_controls(text: str) -> str {
+    let out: str = ""
+    for character in text.chars() { out.push_scalar(if is_control(character) { ' ' } else { character }) }
+    out
+}
+
+/// `text` as one line in the faces that have its characters: its runs from left to right, also
+/// where it is read from right to left.
+pub fn Fonts.shape(fonts: Fonts, style: Style, text: str) -> Vec<Run> {
+    let line = without_controls(text)
+    let runs: Vec<Run> = []
+    for part in visual_runs(line) { fonts.shape_part(style, line, part, mut runs) }
+    runs
+}
+
+/// Appends the runs of a text that is read in one direction, from left to right.
+fn Fonts.shape_part(fonts: Fonts, style: Style, line: str, part: VisualRun, mut runs: Vec<Run>) {
+    let pieces: Vec<(u64, u64, u64)> = []
+    let at = part.from
+    while at < part.to {
+        let read = std.text.decode_char(line, at)
+        let face = fonts.face_for(style, read.c)
+        let end = at + read.len
+        let last = pieces.len()
+        if last > 0 && pieces[last - 1].0 == face { pieces[last - 1].2 = end } else { pieces.push((face, at, end)) }
+        at = end
+    }
+    if part.backwards { pieces.reverse() }
+    for piece in pieces {
+        let text = line[piece.1..piece.2].clone()
+        let glyphs = fonts.faces[piece.0].shape(text, part.backwards)
+        runs.push(Run { face: piece.0, text: move text, glyphs: move glyphs })
+    }
+}
+
+/// `text` shaped to fit `room` at font size 1, ending in an ellipsis when it is longer.
+pub fn Fonts.shape_within(fonts: Fonts, style: Style, text: str, room: f32) -> Vec<Run> {
+    let whole = fonts.shape(style, text)
+    if advance(whole) <= room { return whole }
+    let end = text.len()
+    while end > 0 {
+        end = std.text.char_start_before(text, end)
+        let start = text[0..without_spaces(text, end)].clone()
+        let cut = fonts.shape(style, "${start}…")
+        if advance(cut) <= room { return cut }
+    }
+    []
+}
+
+/// Where the first `end` bytes of `text` end without the spaces at their end.
+fn without_spaces(text: str, end: u64) -> u64 {
+    let at = end
+    while at > 0 {
+        let start = std.text.char_start_before(text, at)
+        let character = std.text.decode_char(text, start).c
+        let is_space = char_kind(character) == .Space || character >= 0x09 && character <= 0x0D
+            || character is 0x85 | 0x2028 | 0x2029
+        if !is_space { return at }
+        at = start
+    }
+    0
+}

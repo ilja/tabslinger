@@ -1,0 +1,86 @@
+/// Which system goes on which page, and where. A system is never cut in two.
+namespace pdf
+
+/// One staff space on paper, in points: a staff of 6.2 mm.
+pub const SPACE: f32 = 4.4
+/// Room around the staves, in points.
+pub const MARGIN: f32 = 34.0
+/// The header brings room of its own above the title.
+const HEADER_TOP: f32 = 22.0
+/// Room at the bottom of a page, which the page number stands in.
+const FOOTER: f32 = 42.0
+
+@derive(Copy, Eq)
+pub enum Paper { A4, Letter }
+
+pub const PAPERS: [Paper; 2] = [.A4, .Letter]
+
+pub fn Paper.label(paper: Paper) -> str {
+    match paper {
+        .A4 => "A4"
+        .Letter => "Letter"
+    }
+}
+
+/// Width and height of an upright sheet, in points.
+pub fn Paper.points(paper: Paper) -> At {
+    match paper {
+        .A4 => At { x: 595.28, y: 841.89 }
+        .Letter => At { x: 612.0, y: 792.0 }
+    }
+}
+
+/// What the page breaks need of the engraver's options and of a system, in staff spaces.
+@derive(Copy)
+pub struct Spacing { pub margin: f64, pub header_height: f64, pub system_gap: f64 }
+
+@derive(Copy)
+pub struct SystemSize { pub width: f64, pub height: f64 }
+
+/// A system on its page.
+@derive(Copy, Eq)
+pub struct Row {
+    pub system: u64
+    /// Its top left corner, in points.
+    pub at: At
+    /// Points per staff space; less than usual for a system that is too big for the page.
+    pub space: f32
+}
+
+pub struct Sheets {
+    pub header_at: At
+    /// At least one page, also for a song without bars.
+    pub pages: Vec<Vec<Row>>
+}
+
+/// How wide the engraver's page is for `paper`, in staff spaces.
+pub fn Paper.engraved_width(paper: Paper, margin: f64) -> f64 {
+    ((paper.points().x - 2.0 * MARGIN) / SPACE).to_f64() + 2.0 * margin
+}
+
+/// Lays out systems that were engraved for a page `Paper.engraved_width` wide.
+pub fn Sheets.lay_out(systems: Vec<SystemSize>, spacing: Spacing, paper: Paper) -> Sheets {
+    let sheet = paper.points()
+    let content = sheet.x - 2.0 * MARGIN
+    let margin = spacing.margin.to_f32()
+    let bottom = sheet.y - FOOTER
+    let y = HEADER_TOP + spacing.header_height.to_f32() * SPACE
+    let pages: Vec<Vec<Row>> = []
+    let rows: Vec<Row> = []
+    for index in 0..systems.len() {
+        let system = systems[index]
+        let gap = if index + 1 < systems.len() { spacing.system_gap } else { 0.0 }
+        let tall = (system.height - gap).to_f32()
+        let space = std.f32.min(std.f32.min(SPACE, content / system.width.to_f32()), (bottom - MARGIN) / tall)
+        // A first system that leaves no room under the header starts the next page.
+        if y + tall * space > bottom && (!rows.is_empty() || index == 0) {
+            pages.push(move rows)
+            rows = []
+            y = MARGIN
+        }
+        rows.push(Row { system: index, at: At { x: MARGIN - margin * space, y }, space })
+        y += system.height.to_f32() * space
+    }
+    pages.push(move rows)
+    Sheets { header_at: At { x: MARGIN - margin * SPACE, y: HEADER_TOP }, pages: move pages }
+}

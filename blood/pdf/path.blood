@@ -1,0 +1,135 @@
+/// Outlines made of lines and curves, and how they are drawn.
+namespace pdf
+
+@derive(Copy, Eq)
+pub struct Color { pub red: u8, pub green: u8, pub blue: u8 }
+
+/// A place on the page in points, counted from its top left corner.
+@derive(Copy, Eq)
+pub struct At { pub x: f32, pub y: f32 }
+
+pub fn At.new(x: f32, y: f32) -> At { At { x, y } }
+
+@derive(Copy, Eq)
+enum PathPart {
+    Move { to: At }
+    Line { to: At }
+    Cubic { first: At, second: At, to: At }
+    Close
+}
+
+pub struct Path { parts: Vec<PathPart>, start: At, last: At }
+
+pub fn Path.new() -> Path { Path { parts: [], start: At { x: 0.0, y: 0.0 }, last: At { x: 0.0, y: 0.0 } } }
+
+pub fn Path.move_to(mut path: Path, x: f32, y: f32) {
+    path.start = At { x, y }
+    path.last = path.start
+    path.parts.push(.Move(path.last))
+}
+
+pub fn Path.line_to(mut path: Path, x: f32, y: f32) {
+    path.last = At { x, y }
+    path.parts.push(.Line(path.last))
+}
+
+pub fn Path.cubic_to(mut path: Path, first: At, second: At, x: f32, y: f32) {
+    path.last = At { x, y }
+    path.parts.push(.Cubic { first, second, to: path.last })
+}
+
+/// A curve with one control point, which PDF does not have: the same curve with two.
+pub fn Path.quad_to(mut path: Path, control_x: f32, control_y: f32, x: f32, y: f32) {
+    let from = path.last
+    let two_thirds: f32 = 2.0 / 3.0
+    let first = At { x: from.x + (control_x - from.x) * two_thirds, y: from.y + (control_y - from.y) * two_thirds }
+    let second = At { x: x + (control_x - x) * two_thirds, y: y + (control_y - y) * two_thirds }
+    path.cubic_to(first, second, x, y)
+}
+
+pub fn Path.close(mut path: Path) {
+    path.last = path.start
+    path.parts.push(.Close)
+}
+
+/// A box; a width or height below zero gives an empty path.
+pub fn Path.rect(x: f32, y: f32, width: f32, height: f32) -> Path {
+    let path = Path.new()
+    if width >= 0.0 && height >= 0.0 {
+        path.move_to(x, y)
+        path.line_to(x + width, y)
+        path.line_to(x + width, y + height)
+        path.line_to(x, y + height)
+        path.close()
+    }
+    path
+}
+
+fn At.is_finite(p: At) -> bool { p.x.is_finite() && p.y.is_finite() }
+
+fn Path.is_finite(path: Path) -> bool {
+    path.parts.all { part => match part {
+        .Move(to) | .Line(to) => to.is_finite()
+        .Cubic { first, second, to } => first.is_finite() && second.is_finite() && to.is_finite()
+        .Close => true
+    } }
+}
+
+/// The width and height around all points of the path, those of a curve's control included.
+fn Path.size(path: Path) -> At {
+    let low = path.start
+    let high = path.start
+    for part in path.parts {
+        match part {
+            .Move(to) | .Line(to) => widen(mut low, mut high, to)
+            .Cubic { first, second, to } => {
+                widen(mut low, mut high, first)
+                widen(mut low, mut high, second)
+                widen(mut low, mut high, to)
+            }
+            .Close => {}
+        }
+    }
+    At { x: high.x - low.x, y: high.y - low.y }
+}
+
+fn widen(mut low: At, mut high: At, by: At) {
+    low = At { x: std.f32.min(low.x, by.x), y: std.f32.min(low.y, by.y) }
+    high = At { x: std.f32.max(high.x, by.x), y: std.f32.max(high.y, by.y) }
+}
+
+fn Path.can_be_drawn(path: Path) -> bool {
+    path.parts.len() >= 2 && path.parts[0] is .Move(_) && path.is_finite()
+}
+
+/// Some viewers fill a line as thin as a hair, so what has no area is not filled.
+fn Path.can_be_filled(path: Path) -> bool {
+    if !path.can_be_drawn() { return false }
+    let size = path.size()
+    size.x > 0.0 && size.y > 0.0 && path.parts.len() > 2
+}
+
+fn Path.can_be_stroked(path: Path) -> bool {
+    if !path.can_be_drawn() { return false }
+    let size = path.size()
+    size.x > 0.0 || size.y > 0.0
+}
+
+@derive(Copy, Eq)
+pub enum LineCap { Butt, Round, Square }
+
+@derive(Copy, Eq)
+pub enum LineJoin { Miter, Round, Bevel }
+
+/// Lengths of what is drawn and what is left out, in turn, starting `offset` into them.
+@derive(Copy, Eq)
+pub struct Dash { pub on: f32, pub off: f32, pub offset: f32 = 0.0 }
+
+@derive(Copy, Eq)
+pub struct Stroke {
+    pub color: Color
+    pub width: f32 = 1.0
+    pub cap: LineCap = .Butt
+    pub join: LineJoin = .Miter
+    pub dash: Option<Dash> = .None
+}

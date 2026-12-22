@@ -1,0 +1,184 @@
+/// A font read from a TrueType or OpenType file, or from a collection of them.
+namespace pdf
+
+/// Why a font cannot be used.
+@derive(Eq)
+pub struct BadFont { pub reason: str }
+
+fn bad(reason: str) -> BadFont { BadFont { reason: reason.clone() } }
+
+/// The tables that shaping and embedding need, in the order of `TABLE_TAGS`.
+const TABLE_TAGS: [u32; 18] = [
+    0x68656164, 0x68686561, 0x6d617870, 0x686d7478, 0x636d6170, 0x6e616d65, // head hhea maxp hmtx cmap name
+    0x4f532f32, 0x706f7374, 0x47444546, 0x47535542, 0x47504f53, 0x6b65726e, // OS/2 post GDEF GSUB GPOS kern
+    0x43464620, 0x676c7966, 0x6c6f6361, 0x63767420, 0x6670676d, 0x70726570, // CFF glyf loca cvt fpgm prep
+]
+
+@derive(Copy)
+struct Tables {
+    head: Span, hhea: Span, maxp: Span, hmtx: Span, cmap: Span, name: Span
+    os2: Span, post: Span, gdef: Span, gsub: Span, gpos: Span, kern: Span
+    cff: Span, glyf: Span, loca: Span, cvt: Span, fpgm: Span, prep: Span
+}
+
+pub struct Font {
+    /// The tables of `TABLE_TAGS` one after the other.
+    data: Vec<u8>
+    tables: Tables
+    units_per_em: u64
+    /// How many glyphs there are.
+    glyphs: u64
+    /// How many of them have an advance of their own.
+    wide_glyphs: u64
+    cmap: Cmap
+    /// The first character of each glyph, 0 for one without.
+    characters: Vec<u32>
+    classes: GlyphClasses
+    substitutions: LayoutTable
+    positions: LayoutTable
+    plans: Plans
+    /// The name for programs, such as `Inter-SemiBold`.
+    pub name: str
+}
+
+const COLLECTION: u64 = 0x74746366
+const TRUETYPE: u64 = 0x00010000
+const APPLE_TRUETYPE: u64 = 0x74727565
+const OPENTYPE_CFF: u64 = 0x4f54544f
+
+/// The start of font `index` in the file.
+fn font_offset(d: [u8], index: u64) -> u64 fails { BadFont } {
+    if u32_at(d, 0) != COLLECTION {
+        if index != 0 { fail bad("the file has one font") }
+        return 0
+    }
+    if index >= u32_at(d, 8) || index >= d.len() / 4 { fail bad("the collection has no such font") }
+    u32_at(d, 12 + 4 * index)
+}
+
+/// The tables of font `index`, copied out of `file` into `data`: a collection has other fonts too.
+fn copy_tables(file: [u8], index: u64, mut data: Vec<u8>) -> [Span; 18] fails { BadFont } {
+    let start = font_offset(file, index)?
+    let kind = u32_at(file, start)
+    if kind != TRUETYPE && kind != APPLE_TRUETYPE && kind != OPENTYPE_CFF { fail bad("the file is not a font") }
+    let found: [Span; 18] = [Span {}; 18]
+    let size: u64 = 0
+    for i in 0..u16_at(file, start + 4) {
+        let record = start + 12 + 16 * i
+        let tag = u32_at(file, record)
+        let span = Span { at: u32_at(file, record + 8), len: u32_at(file, record + 12) }
+        for slot in 0..TABLE_TAGS.len() {
+            if TABLE_TAGS[slot].to_u64() == tag && found[slot].len == 0 {
+                if bytes_of(file, span).len() != span.len { fail bad("a table lies outside of the file") }
+                found[slot] = span
+                size += span.len
+            }
+        }
+    }
+    data.reserve_u8(size)
+    for span in mut found {
+        let at = data.len()
+        data.push_bytes(bytes_of(file, span))
+        span.at = at
+    }
+    found
+}
+
+/// Reads font `index` of a file; a file that is no collection has only font 0.
+pub fn Font.parse(file: [u8], index: u64) -> Font fails { BadFont } {
+    let data: Vec<u8> = []
+    let t = copy_tables(file, index, mut data)?
+    let tables = Tables {
+        head: t[0], hhea: t[1], maxp: t[2], hmtx: t[3], cmap: t[4], name: t[5]
+        os2: t[6], post: t[7], gdef: t[8], gsub: t[9], gpos: t[10], kern: t[11]
+        cff: t[12], glyf: t[13], loca: t[14], cvt: t[15], fpgm: t[16], prep: t[17]
+    }
+    if tables.head.len < 54 || tables.hhea.len < 36 || tables.maxp.len < 6 { fail bad("a table is missing") }
+    if tables.cff.len == 0 && (tables.glyf.len == 0 || tables.loca.len == 0) { fail bad("the font has no outlines") }
+    let units_per_em = u16_at(data, tables.head.at + 18)
+    if units_per_em < 16 || units_per_em > 16_384 { fail bad("the size of the em is wrong") }
+    let glyphs = u16_at(data, tables.maxp.at + 4)
+    let wide_glyphs = u16_at(data, tables.hhea.at + 34)
+    if glyphs == 0 || wide_glyphs == 0 || tables.hmtx.len < 4 * wide_glyphs { fail bad("the glyphs have no widths") }
+    let cmap = Cmap.find(data, tables.cmap)?
+    let characters = cmap.characters(data, glyphs)
+    let classes = GlyphClasses.read(data, tables.gdef)
+    let substitutions = LayoutTable.read(data, tables.gsub, false)
+    let positions = LayoutTable.read(data, tables.gpos, true)
+    let plans = Plans.read(data, substitutions, positions, tables.gpos.len != 0)
+    let name = postscript_name(data, tables.name)
+    Font {
+        data: move data, tables, units_per_em, glyphs, wide_glyphs, cmap, classes
+        characters: move characters
+        substitutions: move substitutions, positions: move positions
+        plans: move plans, name: move name
+    }
+}
+
+/// How many units of the font its size has.
+pub fn Font.em(font: Font) -> u64 { font.units_per_em }
+
+/// The glyph of `character`; none where the font lacks it.
+pub fn Font.glyph(font: Font, character: u32) -> Option<u32> {
+    let glyph = font.cmap.glyph(font.data, character.to_u64())
+    if glyph == 0 || glyph >= font.glyphs { .None } else { .Some(glyph.to_u32()) }
+}
+
+/// The advance of `glyph` in units of the font.
+pub fn Font.advance(font: Font, glyph: u32) -> i64 {
+    let g = glyph.to_u64()
+    if g >= font.glyphs { return 0 }
+    let at = if g < font.wide_glyphs { g } else { font.wide_glyphs - 1 }
+    u16_at(font.data, font.tables.hmtx.at + 4 * at).to_i64()
+}
+
+/// The first character of `glyph`, 0 for one without.
+fn Font.character(font: Font, glyph: u32) -> u32 {
+    if glyph.to_u64() < font.characters.len() { font.characters[glyph.to_u64()] } else { 0 }
+}
+
+/// A length in units of the font as PDF counts it, in thousandths of the size, rounded as it is
+/// written.
+fn Font.pdf_units(font: Font, value: i64) -> f64 {
+    (value.to_f64() * 1000.0 / font.units_per_em.to_f64() * PARTS).round() / PARTS
+}
+
+fn Font.pdf_width(font: Font, glyph: u32) -> f64 { font.pdf_units(font.advance(glyph)) }
+
+/// The bytes of `glyph` in the table of outlines: none for an empty one.
+fn Font.outline(font: Font, glyph: u64) -> Option<Span> {
+    let t = font.tables
+    let long = u16_at(font.data, t.head.at + 50) != 0
+    let size: u64 = if long { 4 } else { 2 }
+    if (glyph + 2) * size > t.loca.len { return .None }
+    let from = if long { u32_at(font.data, t.loca.at + 4 * glyph) } else { 2 * u16_at(font.data, t.loca.at + 2 * glyph) }
+    let to = if long { u32_at(font.data, t.loca.at + 4 * glyph + 4) } else { 2 * u16_at(font.data, t.loca.at + 2 * glyph + 2) }
+    if to > t.glyf.len || from > to { return .None }
+    .Some(Span { at: t.glyf.at + from, len: to - from })
+}
+
+/// The name with ID 6, in the characters that a PDF name can hold as they are.
+fn postscript_name(d: [u8], table: Span) -> str {
+    if table.len < 6 { return "Font" }
+    let words = table.at + u16_at(d, table.at + 4)
+    for i in 0..u16_at(d, table.at + 2) {
+        let record = table.at + 6 + 12 * i
+        if u16_at(d, record + 6) != 6 { continue }
+        let bytes = bytes_of(d, Span { at: words + u16_at(d, record + 10), len: u16_at(d, record + 8) })
+        // Windows and Unicode names have two bytes for each letter.
+        let step: u64 = if u16_at(d, record) == 1 { 1 } else { 2 }
+        let name: Vec<u8> = []
+        let at = step - 1
+        while at < bytes.len() && name.len() < 63 {
+            let c = bytes[at]
+            if is_name_letter(c) { name.push(c) }
+            at += step
+        }
+        if !name.is_empty() { return std.text.from_utf8(name) ?? "Font" }
+    }
+    "Font"
+}
+
+fn is_name_letter(c: u8) -> bool {
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.'
+}

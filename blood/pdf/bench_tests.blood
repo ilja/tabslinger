@@ -1,0 +1,69 @@
+/// How long the hot entry points take, with the small fonts.
+namespace pdf
+
+/// Ten pages as full as those of a score: 1100 texts, 700 lines and 60 curves on each.
+fn full_page(fonts: Fonts, number: u64) -> FinishedPage {
+    let page = Page.new(595.28, 841.89) ?? blank_page()
+    for i in 0u64..700 {
+        let y = 30.0 + (i % 100).to_f32() * 7.9
+        page.fill_path(Path.rect(34.0 + (i / 100).to_f32() * 75.0, y, 70.0, 0.55), BLACK)
+    }
+    let round = Stroke { color: BLACK, width: 0.8, cap: .Round, join: .Round }
+    for i in 0u64..60 {
+        let y = 40.0 + i.to_f32() * 13.0
+        let curve = Path.new()
+        curve.move_to(50.0, y)
+        curve.quad_to(70.0, y - 9.0, 90.0, y)
+        page.stroke_path(curve, round)
+    }
+    for i in 0u64..1100 {
+        let at = At.new(40.0 + (i % 20).to_f32() * 25.0, 30.0 + (i / 20).to_f32() * 14.0)
+        let (style, text): (Style, str) = match i % 4 {
+            0 => (.Music, "\u{E0A4}")
+            1 => (.SansBold, "${(i + number) % 5}")
+            2 => (.Mono, "${i % 4}")
+            _ => (.SerifItalic, "let ring")
+        }
+        for run in fonts.shape(style, text) { page.draw_run(fonts, run, at, 6.6, BLACK) }
+    }
+    page.finish()
+}
+
+fn ten_pages(fonts: Fonts) -> u64 {
+    let document = Document.new(Metadata { title: "Ten" })
+    for number in 0u64..10 { document.push(full_page(fonts, number)) }
+    (document.finish(fonts) ?? Vec.new<u8>()).len()
+}
+
+pub fn bench_ten_pages(mut b: std.perf.Bencher) -> u64 {
+    let fonts = small_fonts() catch { BadFont { .. } => return 0 }
+    let size: u64 = 0
+    while b.step() { size = ten_pages(fonts) }
+    size
+}
+
+pub fn bench_shape_a_title(mut b: std.perf.Bencher) -> u64 {
+    let fonts = small_fonts() catch { BadFont { .. } => return 0 }
+    let glyphs: u64 = 0
+    while b.step() { glyphs += fonts.shape(.Sans, "Night Signal and the Very Long Road Home").len() }
+    glyphs
+}
+
+pub fn bench_shape_a_fret(mut b: std.perf.Bencher) -> u64 {
+    let fonts = small_fonts() catch { BadFont { .. } => return 0 }
+    let glyphs: u64 = 0
+    while b.step() { glyphs += fonts.shape(.Sans, "12").len() }
+    glyphs
+}
+
+pub fn bench_read_a_font(mut b: std.perf.Bencher) -> u64 {
+    let file = small_sans()
+    let glyphs: u64 = 0
+    while b.step() { glyphs += (Font.parse(file, 0) catch { BadFont { .. } => return 0 }).glyphs }
+    glyphs
+}
+
+test "ten full pages make a file" {
+    let fonts = small_fonts()?
+    assert ten_pages(fonts) > 10_000
+}

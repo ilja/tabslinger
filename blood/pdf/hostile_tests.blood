@@ -1,0 +1,83 @@
+/// Broken fonts give an error or a wrong letter, and never stop the program.
+namespace pdf
+
+/// All that is done with a font; how many glyphs came out of it.
+fn use_font(file: [u8]) -> u64 fails { BadFont } {
+    let font = Font.parse(file, 0)?
+    let count: u64 = 0
+    let used: Vec<u64> = [1]
+    for text in ["AVé e\u{301}\u{323}x\u{301} 1\u{2044}2->", "abc d", "\u{E050}\u{E0A4} 01i\u{307}"] {
+        for backwards in [false, true] {
+            for glyph in font.shape(text, backwards) {
+                count += 1
+                set_bit(mut used, glyph.id.to_u64() & 0xFFFF)
+            }
+        }
+    }
+    let out = if font.tables.cff.len != 0 { font.cff_subset(used)? } else { font.truetype_subset(used)? }
+    count + out.len()
+}
+
+/// Either outcome is right; a trap would end the test.
+fn outcome(file: [u8]) -> bool {
+    let result = try use_font(file)
+    result.is_ok() || result.is_err()
+}
+
+/// The font with some of its bytes changed, most of them where the tables of rules lie.
+fn broken(mut t: std.Tape, file: Vec<u8>) -> Vec<u8> {
+    let out = file.clone()
+    for _ in 0..t.pick(6) + 1 {
+        let at = t.pick(out.len())
+        let value: u8 = match t.pick(4) {
+            0 => 0
+            1 => 0xFF
+            _ => t.pick(256).to_u8()
+        }
+        out[at] = value
+    }
+    if t.pick(8) == 0 { out.truncate(t.pick(out.len())) }
+    out
+}
+
+test "changed bytes of a font with rules do no harm" {
+    let sans = small_sans()
+    let mono = unpacked(SMALL_MONO)
+    verify.property(seed: 61, trials: 150) { mut t => outcome(broken(mut t, sans)) }
+    verify.property(seed: 62, trials: 150) { mut t => outcome(broken(mut t, mono)) }
+}
+
+test "changed bytes of a font with shared outlines do no harm" {
+    let shared = unpacked(SMALL_SHARED)
+    let keyed = unpacked(SMALL_KEYED)
+    let music = unpacked(SMALL_MUSIC)
+    verify.property(seed: 63, trials: 300) { mut t => outcome(broken(mut t, shared)) }
+    verify.property(seed: 64, trials: 300) { mut t => outcome(broken(mut t, keyed)) }
+    verify.property(seed: 65, trials: 100) { mut t => outcome(broken(mut t, music)) }
+}
+
+test "any text is put in order and shaped" {
+    let fonts = small_fonts()?
+    verify.property(seed: 66, trials: 150) { mut t =>
+        let text = ""
+        for _ in 0..t.pick(12) {
+            let start: u32 = match t.pick(6) {
+                0 => 0x20
+                1 => 0x590
+                2 => 0x600
+                3 => 0x2000
+                4 => 0x300
+                _ => 0
+            }
+            text.push_scalar(start + t.pick(if start == 0 { 0x10FFFF } else { 0x70 }).to_u32())
+        }
+        let page = blank_page()
+        let whole = ""
+        for run in fonts.shape(.Sans, text) {
+            page.draw_run(fonts, run, At.new(1.0, 1.0), 9.0, BLACK)
+            whole.push(run.text)
+        }
+        // No letter gets lost on the way, up to the end of the first line.
+        text.contains("\u{2029}") || whole.len() == without_controls(text).len()
+    }
+}

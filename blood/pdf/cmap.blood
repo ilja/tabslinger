@@ -1,0 +1,114 @@
+/// The glyph of a character.
+namespace pdf
+
+/// Where the character map lies that knows the most characters, and its format: 4, 6 or 12.
+@derive(Copy)
+struct Cmap { at: u64, format: u64 }
+
+/// How much a map of this platform and encoding is worth; 0 for one of another character set.
+fn cmap_rank(platform: u64, encoding: u64) -> u64 {
+    if platform == 3 && encoding == 10 || platform == 0 && encoding is 4 | 6 { return 2 }
+    if platform == 3 && encoding == 1 || platform == 0 && encoding <= 3 { return 1 }
+    0
+}
+
+fn Cmap.find(d: [u8], table: Span) -> Cmap fails { BadFont } {
+    let best: u64 = 0
+    let found = Cmap { at: 0, format: 0 }
+    for i in 0..u16_at(d, table.at + 2) {
+        let record = table.at + 4 + 8 * i
+        let at = table.at + u32_at(d, record + 4)
+        let format = u16_at(d, at)
+        let rank = cmap_rank(u16_at(d, record), u16_at(d, record + 2))
+        if rank > best && format is 4 | 6 | 12 {
+            best = rank
+            found = Cmap { at, format }
+        }
+    }
+    if best == 0 { fail bad("the font has no map of Unicode characters") }
+    found
+}
+
+/// A run of characters in the map. Their glyphs count on from `glyph`, or stand in a list at
+/// `list`.
+@derive(Copy)
+struct Segment { first: u64, last: u64, glyph: u64, list: u64 = 0, delta: u64 = 0 }
+
+fn Cmap.segment_count(cmap: Cmap, d: [u8]) -> u64 {
+    match cmap.format {
+        4 => u16_at(d, cmap.at + 6) / 2
+        6 => 1
+        _ => std.num.min(u32_at(d, cmap.at + 12), d.len() / 12)
+    }
+}
+
+fn Cmap.last_of(cmap: Cmap, d: [u8], i: u64) -> u64 {
+    match cmap.format {
+        4 => u16_at(d, cmap.at + 14 + 2 * i)
+        6 => u16_at(d, cmap.at + 6) + u16_at(d, cmap.at + 8) - std.num.min(u16_at(d, cmap.at + 8), 1)
+        _ => u32_at(d, cmap.at + 16 + 12 * i + 4)
+    }
+}
+
+fn Cmap.segment(cmap: Cmap, d: [u8], i: u64) -> Segment {
+    let last = cmap.last_of(d, i)
+    match cmap.format {
+        4 => {
+            let size = 2 * cmap.segment_count(d)
+            let starts = cmap.at + 16 + size + 2 * i
+            let delta = u16_at(d, starts + size)
+            let first = u16_at(d, starts)
+            let range = u16_at(d, starts + 2 * size)
+            if range == 0 { return Segment { first, last, glyph: first + delta } }
+            Segment { first, last, glyph: 0, list: starts + 2 * size + range, delta }
+        }
+        6 => {
+            let first = u16_at(d, cmap.at + 6)
+            Segment { first, last, glyph: 0, list: cmap.at + 10 }
+        }
+        _ => Segment { first: u32_at(d, cmap.at + 16 + 12 * i), last, glyph: u32_at(d, cmap.at + 16 + 12 * i + 8) }
+    }
+}
+
+/// The glyph of `character`, which lies in the segment.
+fn Cmap.glyph_in(cmap: Cmap, d: [u8], s: Segment, character: u64) -> u64 {
+    let step = character - s.first
+    let glyph = if s.list == 0 { s.glyph + step } else {
+        let listed = u16_at(d, s.list + 2 * step)
+        if listed == 0 { 0 } else { listed + s.delta }
+    }
+    // The other formats calculate in 16 bits.
+    if cmap.format == 12 { glyph } else { glyph & 0xFFFF }
+}
+
+/// 0 for a character that the map lacks.
+fn Cmap.glyph(cmap: Cmap, d: [u8], character: u64) -> u64 {
+    let low: u64 = 0
+    let high = cmap.segment_count(d)
+    let end = high
+    while low < high {
+        let middle = (low + high) / 2
+        if cmap.last_of(d, middle) < character { low = middle + 1 } else { high = middle }
+    }
+    if low == end { return 0 }
+    let segment = cmap.segment(d, low)
+    if character < segment.first || character > segment.last { 0 } else { cmap.glyph_in(d, segment, character) }
+}
+
+/// The first character of each glyph, 0 for one without. Fonts give a space to controls as well.
+fn Cmap.characters(cmap: Cmap, d: [u8], glyphs: u64) -> Vec<u32> {
+    let found: Vec<u32> = Vec.filled(glyphs, 0u32)
+    let next: u64 = 1
+    for i in 0..cmap.segment_count(d) {
+        let segment = cmap.segment(d, i)
+        // Segments of a broken map may overlap: each character is visited once.
+        let from = std.num.max(segment.first, next)
+        let to = std.num.min(segment.last, 0x10_FFFF)
+        for character in from..to + 1 {
+            let glyph = cmap.glyph_in(d, segment, character)
+            if glyph != 0 && glyph < glyphs && found[glyph] == 0 && !is_control(character.to_u32()) { found[glyph] = character.to_u32() }
+        }
+        next = std.num.max(next, to + 1)
+    }
+    found
+}

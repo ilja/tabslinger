@@ -1,0 +1,159 @@
+/// A font inside the file: the glyphs that the pages use, their widths, and the text they stand
+/// for, so that it can be searched and copied.
+namespace pdf
+
+const TAG_LENGTH: u64 = 6
+
+/// What all pages together use of a face.
+fn merged(pages: Vec<FinishedPage>, face: u64) -> UsedGlyphs {
+    let found = UsedGlyphs {}
+    for page in pages {
+        if face >= page.used.len() { continue }
+        merge_bits(mut found.all, page.used[face].all)
+        merge_bits(mut found.plain, page.used[face].plain)
+        for entry in page.used[face].texts {
+            if !(found.texts.any { other => other.glyph == entry.glyph }) { found.texts.push(entry.clone()) }
+        }
+    }
+    found
+}
+
+fn merge_bits(mut into: Vec<u64>, bits: Vec<u64>) {
+    while into.len() < bits.len() { into.push(0) }
+    for i in 0..bits.len() { into[i] |= bits[i] }
+}
+
+/// The name of a font of which only some glyphs are there: six letters of its own come first.
+fn subset_name(font: Font, glyphs: Vec<u64>) -> str {
+    let key = std.bytes.Bytes.new()
+    key.push_str(font.name)
+    for glyph in glyphs { key.push_u16_le(glyph.to_u16()) }
+    let hash = std.hash.xxh64(key, 0)
+    let name = ""
+    for _ in 0..TAG_LENGTH {
+        name.push_byte((0x41 + hash % 26).to_u8())
+        hash /= 26
+    }
+    "${name}+${font.name}"
+}
+
+/// The widths of the glyphs, in groups of neighbours.
+fn widths(font: Font, glyphs: Vec<u64>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('[')
+    for i in 0..glyphs.len() {
+        let follows = i > 0 && glyphs[i - 1] + 1 == glyphs[i]
+        if !follows {
+            if i > 0 { out.push_byte(']') }
+            out.push_u64(glyphs[i])
+        }
+        out.push_byte(if follows { ' ' } else { '[' })
+        push_decimal(mut out, font.pdf_width(glyphs[i].to_u32()))
+    }
+    out.push_str("]]")
+    out
+}
+
+const LONGEST_LIST: u64 = 100
+
+/// The map from glyphs to text.
+fn text_map(font: Font, glyphs: Vec<u64>, used: UsedGlyphs) -> std.bytes.Bytes {
+    let lines = std.bytes.Bytes.new()
+    let entries: Vec<str> = []
+    for glyph in glyphs {
+        let own = font.character(glyph.to_u32())
+        let line = std.bytes.Bytes.new()
+        line.push_byte('<')
+        line.push_hex(glyph, 4, .Lower)
+        line.push_str("><")
+        let start = line.len()
+        if has_bit(used.plain, glyph) { push_utf16(mut line, own) } else {
+            for entry in used.texts {
+                if entry.glyph.to_u64() != glyph { continue }
+                for character in entry.text.chars() { push_utf16(mut line, character) }
+            }
+        }
+        // A glyph without text of its own is part of a piece that has it.
+        if line.len() == start { continue }
+        line.push_str(">\n")
+        entries.push(line.to_str() ?? "")
+    }
+    lines.push_str("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n")
+    lines.push_str("/CIDSystemInfo <</Registry(Adobe)/Ordering(UCS)/Supplement 0>> def\n")
+    lines.push_str("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n")
+    lines.push_str("1 begincodespacerange\n<0000><ffff>\nendcodespacerange\n")
+    let at: u64 = 0
+    while at < entries.len() {
+        let end = std.num.min(at + LONGEST_LIST, entries.len())
+        lines.push_u64(end - at)
+        lines.push_str(" beginbfchar\n")
+        for entry in entries[at..end] { lines.push_str(entry) }
+        lines.push_str("endbfchar\n")
+        at = end
+    }
+    lines.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
+    lines
+}
+
+// Bits of what a font looks like.
+const FIXED_PITCH: u64 = 1
+const SYMBOLIC: u64 = 4
+const ITALIC: u64 = 64
+
+/// Writes the font as `FONT_OBJECTS` objects, the first of which is number `first`.
+fn Font.embed(font: Font, mut file: PdfFile, first: u64, used: UsedGlyphs) fails { BadFont } {
+    let d: [u8] = font.data
+    let t = font.tables
+    let glyphs = bits_of(used.all)
+    let is_cff = t.cff.len != 0
+    let name = subset_name(font, glyphs)
+
+    file.begin(first)
+    file.out.push_str("<</Type/Font/Subtype/Type0/BaseFont/${name}")
+    if is_cff { file.out.push_str("-Identity-H") }
+    file.out.push_str("/Encoding/Identity-H/DescendantFonts[${first + 1} 0 R]/ToUnicode ${first + 4} 0 R>>")
+    file.end()
+
+    file.begin(first + 1)
+    file.out.push_str(if is_cff { "<</Type/Font/Subtype/CIDFontType0" } else { "<</Type/Font/Subtype/CIDFontType2/CIDToGIDMap/Identity" })
+    file.out.push_str("/BaseFont/${name}/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>")
+    file.out.push_str("/FontDescriptor ${first + 2} 0 R/DW 0/W")
+    file.out.push_bytes(widths(font, glyphs))
+    file.out.push_str(">>")
+    file.end()
+
+    let has_looks = t.post.len >= 16
+    let angle = if has_looks { i32_at(d, t.post.at + 4).to_f64() / 65_536.0 } else { 0.0 }
+    let is_fixed = has_looks && u32_at(d, t.post.at + 12) != 0
+    let flags = SYMBOLIC | (if is_fixed { FIXED_PITCH } else { 0 }) | (if angle != 0.0 { ITALIC } else { 0 })
+    let weight = if t.os2.len >= 6 { u16_at(d, t.os2.at + 4) } else { 400 }
+    let ascent = i16_at(d, t.hhea.at + 4)
+    let has_cap_height = t.os2.len >= 90 && u16_at(d, t.os2.at) >= 2
+    file.begin(first + 2)
+    file.out.push_str("<</Type/FontDescriptor/FontName/${name}/Flags ${flags}/FontBBox[")
+    for i in 0u64..4 {
+        if i > 0 { file.out.push_byte(' ') }
+        push_decimal(mut file.out, font.pdf_units(i16_at(d, t.head.at + 36 + 2 * i)))
+    }
+    file.out.push_str("]/ItalicAngle ")
+    push_decimal(mut file.out, angle)
+    file.out.push_str("/Ascent ")
+    push_decimal(mut file.out, font.pdf_units(ascent))
+    file.out.push_str("/Descent ")
+    push_decimal(mut file.out, font.pdf_units(i16_at(d, t.hhea.at + 6)))
+    file.out.push_str("/CapHeight ")
+    push_decimal(mut file.out, font.pdf_units(if has_cap_height { i16_at(d, t.os2.at + 88) } else { ascent }))
+    file.out.push_str("/StemV ")
+    push_decimal(mut file.out, 10.0 + 0.244 * (weight.to_f64() - 50.0))
+    file.out.push_str(if is_cff { "/FontFile3 " } else { "/FontFile2 " })
+    file.out.push_str("${first + 3} 0 R>>")
+    file.end()
+
+    let outlines = if is_cff { font.cff_subset(used.all)? } else { font.truetype_subset(used.all)? }
+    let about = if is_cff { "/Subtype/CIDFontType0C" } else { "/Length1 ${outlines.len()}" }
+    file.stream(first + 3, about, std.compress.deflate.deflate_zlib(outlines))
+    file.stream(first + 4, "", std.compress.deflate.deflate_zlib(text_map(font, glyphs, used)))
+}
+
+/// How many objects a font is.
+const FONT_OBJECTS: u64 = 5

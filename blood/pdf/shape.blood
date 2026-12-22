@@ -1,0 +1,697 @@
+/// Text in one font and one direction as glyphs with places. It does what `rustybuzz` does for
+/// scripts whose letters stand one after the other, and joins Arabic letters. Scripts that move
+/// letters around, such as Devanagari and Khmer, come out letter by letter. Thai sara am stays one
+/// letter, and rare marks of Arabic and Hebrew stay in the order of their classes.
+namespace pdf
+
+/// A glyph with its place. All lengths are for a font size of 1, and `y` counts upwards. It
+/// stands for the bytes `from` up to `to` of the text of its run.
+@derive(Copy)
+pub struct PlacedGlyph { pub id: u32, pub advance: f32, pub x: f32, pub y: f32, pub from: u64, pub to: u64 }
+
+const NUMERATOR: u32 = 2
+const DENOMINATOR: u32 = 4
+const FRACTION: u32 = 8
+/// Glyphs whose character has a mirror image that the font lacks as a character.
+const UNMIRRORED: u32 = 16
+const ISOLATED: u32 = 32
+const FINAL: u32 = 64
+const MEDIAL: u32 = 128
+const INITIAL: u32 = 256
+
+const TAG_KERN: u64 = 0x6b65726e
+const TAG_MARK: u64 = 0x6d61726b
+const TAG_FRAC: u64 = 0x66726163
+const TAG_NUMR: u64 = 0x6e756d72
+const TAG_DNOM: u64 = 0x646e6f6d
+
+/// The features that are on for every script.
+const FEATURES: [Feature; 21] = [
+    Feature { tag: 0x7276726e, stage: 0 } // rvrn
+    Feature { tag: 0x63636d70 } // ccmp
+    Feature { tag: 0x6c6f636c } // locl
+    Feature { tag: 0x726c6967 } // rlig
+    Feature { tag: 0x63616c74 } // calt
+    Feature { tag: 0x636c6967 } // clig
+    Feature { tag: 0x6c696761 } // liga
+    Feature { tag: 0x72636c74 } // rclt
+    Feature { tag: TAG_FRAC, mask: FRACTION }
+    Feature { tag: TAG_NUMR, mask: NUMERATOR }
+    Feature { tag: TAG_DNOM, mask: DENOMINATOR }
+    Feature { tag: 0x6162766d } // abvm
+    Feature { tag: 0x626c776d } // blwm
+    Feature { tag: TAG_MARK, skips_zwnj: false, skips_zwj: false }
+    Feature { tag: 0x6d6b6d6b, skips_zwnj: false, skips_zwj: false } // mkmk
+    Feature { tag: 0x63757273 } // curs
+    Feature { tag: 0x64697374 } // dist
+    Feature { tag: TAG_KERN }
+    Feature { tag: 0x6c747261 } // ltra
+    Feature { tag: 0x6c74726d } // ltrm
+    Feature { tag: 0x48617266 } // Harf
+]
+
+/// The ones for text from right to left, in place of the last three.
+const BACKWARDS_FEATURES: [Feature; 2] = [
+    Feature { tag: 0x72746c61 } // rtla
+    Feature { tag: 0x72746c6d, mask: UNMIRRORED } // rtlm
+]
+
+/// Arabic takes its features in this order, the forms of a letter before the ligatures. There a
+/// zero width joiner keeps letters apart as well.
+const ARABIC_FEATURES: [Feature; 10] = [
+    Feature { tag: 0x63636d70, stage: 2, skips_zwj: false } // ccmp
+    Feature { tag: 0x6c6f636c, stage: 2, skips_zwj: false } // locl
+    Feature { tag: 0x69736f6c, stage: 3, mask: ISOLATED, skips_zwj: false } // isol
+    Feature { tag: 0x66696e61, stage: 4, mask: FINAL, skips_zwj: false } // fina
+    Feature { tag: 0x6d656469, stage: 5, mask: MEDIAL, skips_zwj: false } // medi
+    Feature { tag: 0x696e6974, stage: 6, mask: INITIAL, skips_zwj: false } // init
+    Feature { tag: 0x726c6967, stage: 7, skips_zwj: false } // rlig
+    Feature { tag: 0x63616c74, stage: 8, skips_zwj: false } // calt
+    Feature { tag: 0x6c696761, stage: 9, skips_zwj: false } // liga
+    Feature { tag: 0x636c6967, stage: 9, skips_zwj: false } // clig
+]
+
+fn features_for(script: Script, backwards: bool) -> Vec<Feature> {
+    let found: Vec<Feature> = Vec.with_capacity(40)
+    if script == .Arabic {
+        for feature in ARABIC_FEATURES { found.push(feature) }
+        // One that is in both lists is taken from the first.
+        for feature in FEATURES {
+            if !(found.any { other => other.tag == feature.tag }) {
+                found.push(if feature.tag == 0x72636c74 { Feature { stage: 9, ..feature } } else { feature })
+            }
+        }
+    } else { for feature in FEATURES { found.push(feature) } }
+    if backwards {
+        found.truncate(found.len() - 3)
+        for feature in BACKWARDS_FEATURES { found.push(feature) }
+    }
+    found
+}
+
+/// The script of the first letter that has one.
+fn first_script(text: str) -> Script {
+    for character in text.chars() {
+        let script = script_of(character)
+        if script != .None { return script }
+    }
+    .None
+}
+
+/// Whether the text is written from right to left; none where the script does not say it.
+fn Script.is_backwards(script: Script) -> Option<bool> {
+    match script {
+        .None | .Unlisted => .None
+        .Hebrew | .Arabic => .Some(true)
+        _ => .Some(false)
+    }
+}
+
+/// Shapes `text`, all of whose characters are read in one direction. The glyphs come from left to
+/// right, also where the text is read from right to left.
+pub fn Font.shape(font: Font, text: str, backwards: bool) -> Vec<PlacedGlyph> {
+    let count = text.len()
+    let s = Shaping {
+        glyphs: Vec.with_capacity(count), is_forward: !backwards
+        calls_left: std.num.max(count * 64, 16_384), longest: std.num.max(count * 64, 16_384)
+    }
+    let script = first_script(text)
+    let at: u64 = 0
+    let is_ascii = true
+    while at < count {
+        let read = std.text.decode_char(text, at)
+        let glyph = Glyph { id: read.c, character: read.c, cluster: at }
+        glyph.describe(read.c)
+        s.glyphs.push(glyph)
+        if read.c >= 0x80 { is_ascii = false }
+        at += read.len
+    }
+    if !is_ascii { s.join_graphemes() }
+    s.turn_to_script(script)
+    if backwards { s.mirror(font) }
+    s.shape_glyphs(font, script, backwards)
+    if !s.is_forward { s.glyphs.reverse() }
+    s.hide_ignorables(font)
+    s.placed(font, count)
+}
+
+/// What a font does for a script and a direction, found once when the font is read.
+struct Plan {
+    substitutions: Vec<Step>
+    positions: Vec<Step>
+    has_fractions: bool
+    /// Marks have anchors, so that letters need not be joined with them for that.
+    has_mark_rules: bool
+    /// The table GPOS says where glyphs stand, also where it has nothing to say.
+    is_placed: bool
+    /// Pairs of glyphs move by GPOS and not by the older table.
+    has_kerning: bool
+}
+
+/// The plans of a font. Most scripts share one.
+struct Plans { all: Vec<Plan>, by_script: Vec<u64> }
+
+fn Plans.of(plans: Plans, script: Script, backwards: bool) -> view Plan {
+    plans.all[plans.by_script[2 * script.index() + (if backwards { 1 } else { 0 })]]
+}
+
+fn Script.index(script: Script) -> u64 {
+    for i in 0..SCRIPTS.len() { if SCRIPTS[i] == script { break i } } else { 0 }
+}
+
+/// Which rules a plan is made of: two scripts for which this is equal share a plan.
+@derive(Copy, Eq)
+struct PlanKey { substitutions: u64, positions: u64, is_arabic: bool, is_placed: bool, backwards: bool }
+
+fn Plans.read(d: [u8], substitutions: LayoutTable, positions: LayoutTable, has_positions: bool) -> Plans {
+    let plans = Plans { all: [], by_script: [] }
+    let keys: Vec<PlanKey> = []
+    for script in SCRIPTS {
+        let of_letters = substitutions.script(d, script.tag())
+        let of_places = positions.script(d, script.tag())
+        let has_mark_rules = if of_places is .Some(rules) { positions.has_feature(d, rules, TAG_MARK) } else { false }
+        let is_placed = has_positions
+        // Fonts place Hebrew points under the name of the script or not at all.
+        if script == .Hebrew && !(of_places is .Some(rules) && rules.tag == script.tag()) {
+            of_places = .None
+            is_placed = false
+        }
+        for backwards in [false, true] {
+            let key = PlanKey {
+                substitutions: if of_letters is .Some(rules) { rules.system } else { 0 }
+                positions: if of_places is .Some(rules) { rules.system } else { 0 }
+                is_arabic: script == .Arabic, is_placed, backwards
+            }
+            if keys.find_index({ other => other == key }) is .Some(known) {
+                plans.by_script.push(known)
+                continue
+            }
+            let features = features_for(script, backwards)
+            plans.by_script.push(plans.all.len())
+            keys.push(key)
+            plans.all.push(Plan {
+                substitutions: if of_letters is .Some(rules) { substitutions.steps(d, rules, features) } else { [] }
+                positions: if of_places is .Some(rules) { positions.steps(d, rules, features) } else { [] }
+                has_fractions: if of_letters is .Some(rules) {
+                    substitutions.has_feature(d, rules, TAG_FRAC)
+                        || substitutions.has_feature(d, rules, TAG_NUMR) && substitutions.has_feature(d, rules, TAG_DNOM)
+                } else { false }
+                has_mark_rules, is_placed
+                has_kerning: if of_places is .Some(rules) { positions.has_feature(d, rules, TAG_KERN) } else { false }
+            })
+        }
+    }
+    plans
+}
+
+fn Shaping.shape_glyphs(mut s: Shaping, font: Font, script: Script, backwards: bool) {
+    let d: [u8] = font.data
+    let plan = font.plans.of(script, backwards)
+    s.normalize(font, script == .Hebrew && !plan.has_mark_rules)
+    if plan.has_fractions { s.mark_fractions() }
+    if script == .Arabic { s.join_arabic() }
+    for g in mut s.glyphs {
+        g.class = if font.classes.classes != 0 { font.classes.of(d, g.id.to_u64()) }
+            else if g.kind == .NonspacingMark && !g.ignorable { MARK }
+            else { BASE }
+    }
+    for step in plan.substitutions { s.run(font, step) }
+
+    s.positions = true
+    for g in mut s.glyphs {
+        g.advance = font.advance(g.id)
+        if g.space != .Own && g.class & LIGATED == 0 { g.advance = font.space_width(g.space, g.advance) }
+    }
+    for step in plan.positions { s.run(font, step) }
+    if !plan.has_kerning { s.kern(font) }
+    let hangs_back = !plan.is_placed && s.is_forward
+    for g in mut s.glyphs {
+        if !g.is_mark() { continue }
+        // Without rules a mark hangs over the glyph before it.
+        if hangs_back { g.x -= g.advance }
+        g.advance = 0
+    }
+    for g in mut s.glyphs {
+        if g.is_ignorable() {
+            g.advance = 0
+            g.x = 0
+            g.y = 0
+        }
+    }
+    s.settle()
+    if !plan.is_placed && script != .Thai && script != .Lao { s.place_marks(font) }
+}
+
+/// Letters with their marks, flags and emoji sequences count as one piece of text.
+fn Shaping.join_graphemes(mut s: Shaping) {
+    let start: u64 = 0
+    for i in 1..s.glyphs.len() {
+        let c = s.glyphs[i].character
+        let before = s.glyphs[i - 1]
+        let continues = s.glyphs[i].continues
+            || c >= 0x1F3FB && c <= 0x1F3FF
+            || is_flag_half(c) && is_flag_half(before.character) && !before.continues
+            || c == ZWJ || before.character == ZWJ && is_emoji(c)
+            || c >= 0xFF9E && c <= 0xFF9F || c >= 0xE0020 && c <= 0xE007F
+        s.glyphs[i].continues = continues
+        if !continues {
+            s.merge_clusters(start, i)
+            start = i
+        }
+    }
+    s.merge_clusters(start, s.glyphs.len())
+}
+
+fn is_flag_half(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
+
+fn is_emoji(c: u32) -> bool { c >= 0x2600 && c <= 0x27BF || c >= 0x1F000 && c <= 0x1FAFF }
+
+/// Rules work in the direction of the script: a run that is read the other way is turned around.
+/// Numbers go from left to right in every script.
+fn Shaping.turn_to_script(mut s: Shaping, script: Script) {
+    let .Some(is_backwards) = script.is_backwards() else { return }
+    if is_backwards != s.is_forward { return }
+    if is_backwards {
+        let has_letters = s.glyphs.any { g => g.kind == .Letter }
+        if !has_letters && s.glyphs.any({ g => g.kind == .Digit || is_flag_half(g.character) }) { return }
+    }
+    s.glyphs.reverse()
+    // The marks of a letter still come after it.
+    let from: u64 = 0
+    while from < s.glyphs.len() {
+        let to = from
+        while to + 1 < s.glyphs.len() && s.glyphs[to].continues { to += 1 }
+        let step: u64 = 0
+        while from + step < to - std.num.min(step, to) {
+            s.glyphs.swap(from + step, to - step)
+            step += 1
+        }
+        from = to + 1
+    }
+    s.is_forward = !s.is_forward
+}
+
+/// Text read from right to left shows brackets the other way around.
+fn Shaping.mirror(mut s: Shaping, font: Font) {
+    for g in mut s.glyphs {
+        if mirrored(g.character) is .Some(other) && font.glyph(other).is_some() { g.character = other } else { g.mask |= UNMIRRORED }
+    }
+}
+
+/// Writes the glyph of each character in place of it. Letters with marks become the one
+/// character that has both where the font has it, and what the font lacks is taken apart.
+fn Shaping.normalize(mut s: Shaping, font: Font, joins_points: bool) {
+    let whole = s.glyphs.view_of()
+    let out: Vec<Glyph> = Vec.with_capacity(whole.len())
+    let has_marks = false
+    let i: u64 = 0
+    while i < whole.len() {
+        let end = i + 1
+        while end < whole.len() && whole[end].kind.is_mark() { end += 1 }
+        if end == i + 1 { append_character(font, whole[i], true, mut out) } else {
+            has_marks = true
+            let is_selected = has_selector(whole[i..end])
+            for k in i..end {
+                if is_selected { append_glyph(font, whole[k], mut out) } else { append_character(font, whole[k], false, mut out) }
+            }
+        }
+        i = end
+    }
+    s.glyphs = move out
+    if !has_marks { return }
+    s.sort_marks()
+    s.compose_marks(font, joins_points)
+}
+
+fn is_selector(c: u32) -> bool { c >= 0xFE00 && c <= 0xFE0F || c >= 0xE0100 && c <= 0xE01EF }
+
+fn has_selector(glyphs: [Glyph]) -> bool { for g in glyphs { if is_selector(g.character) { break true } } else { false } }
+
+fn append_glyph(font: Font, g: Glyph, mut out: Vec<Glyph>) { out.push(Glyph { id: font.glyph(g.character) ?? 0, ..g }) }
+
+/// Appends the glyph of a character, or those of its parts. With `whole` only a character that
+/// the font lacks is taken apart.
+fn append_character(font: Font, g: Glyph, whole: bool, mut out: Vec<Glyph>) {
+    let found = font.glyph(g.character)
+    if (!whole || found.is_none()) && append_parts(font, g, g.character, whole, mut out) { return }
+    if found is .Some(id) {
+        out.push(Glyph { id, ..g })
+        return
+    }
+    if g.kind == .Space {
+        let width = space_width_of(g.character)
+        if width is .Some(space) && font.glyph(' ') is .Some(id) {
+            out.push(Glyph { id, space, ..g })
+            return
+        }
+    }
+    let hyphen: Option<u32> = if g.character == 0x2011 { font.glyph(0x2010) } else { .None }
+    out.push(Glyph { id: hyphen ?? 0, ..g })
+}
+
+/// Appends the parts of `character` when the font has them all.
+fn append_parts(font: Font, g: Glyph, character: u32, whole: bool, mut out: Vec<Glyph>) -> bool {
+    let .Some(parts) = decomposed(character) else { return false }
+    let second: Option<u32> = if parts.1 == 0 { .None } else { font.glyph(parts.1) }
+    if parts.1 != 0 && second.is_none() { return false }
+    let first = font.glyph(parts.0)
+    if !((!whole || first.is_none()) && append_parts(font, g, parts.0, whole, mut out)) {
+        let .Some(id) = first else { return false }
+        append_part(g, parts.0, id, mut out)
+    }
+    if second is .Some(id) { append_part(g, parts.1, id, mut out) }
+    true
+}
+
+fn append_part(g: Glyph, character: u32, id: u32, mut out: Vec<Glyph>) {
+    let part = Glyph { id, ..g }
+    part.describe(character)
+    out.push(part)
+}
+
+/// Marks of one letter in the order in which fonts expect them.
+const LONGEST_MARKS: u64 = 32
+
+fn Shaping.sort_marks(mut s: Shaping) {
+    let from: u64 = 0
+    while from < s.glyphs.len() {
+        let to = from
+        while to < s.glyphs.len() && s.glyphs[to].mark_class != 0 { to += 1 }
+        if to - from <= LONGEST_MARKS {
+            for i in from + 1..to {
+                let j = i
+                while j > from && s.glyphs[j - 1].mark_class > s.glyphs[i].mark_class { j -= 1 }
+                if j == i { continue }
+                s.merge_clusters(j, i + 1)
+                let moved = s.glyphs[i]
+                let k = i
+                while k > j {
+                    s.glyphs[k] = s.glyphs[k - 1]
+                    k -= 1
+                }
+                s.glyphs[j] = moved
+            }
+        }
+        from = to + 1
+    }
+    // A joiner that kept no marks apart is passed over like others.
+    for i in 1..std.num.max(s.glyphs.len(), 1) - 1 {
+        if s.glyphs[i].character != GRAPHEME_JOINER { continue }
+        let after = s.glyphs[i + 1].mark_class
+        if after == 0 || s.glyphs[i - 1].mark_class <= after { s.glyphs[i].hidden = false }
+    }
+}
+
+fn Shaping.compose_marks(mut s: Shaping, font: Font, joins_points: bool) {
+    let letter: u64 = 0
+    let i: u64 = 1
+    while i < s.glyphs.len() {
+        let mark = s.glyphs[i]
+        if mark.kind.is_mark() && (letter + 1 == i || s.glyphs[i - 1].mark_class < mark.mark_class) {
+            let a = s.glyphs[letter].character
+            let both = composed(a, mark.character)
+            if both.is_none() && joins_points { both = composed_hebrew(a, mark.character) }
+            if both is .Some(character) {
+                if font.glyph(character) is .Some(id) {
+                    s.merge_clusters(letter, i + 1)
+                    let _ = s.glyphs.try_remove(i)
+                    s.glyphs[letter].describe(character)
+                    s.glyphs[letter].id = id
+                    continue
+                }
+            }
+        }
+        if mark.mark_class == 0 { letter = i }
+        i += 1
+    }
+}
+
+/// Hebrew letters with a dagesh, from alef on; 0 for those that have none.
+const DAGESH_FORMS: [u32; 27] = [
+    0xFB30, 0xFB31, 0xFB32, 0xFB33, 0xFB34, 0xFB35, 0xFB36, 0, 0xFB38, 0xFB39, 0xFB3A, 0xFB3B, 0xFB3C, 0,
+    0xFB3E, 0, 0xFB40, 0xFB41, 0, 0xFB43, 0xFB44, 0, 0xFB46, 0xFB47, 0xFB48, 0xFB49, 0xFB4A,
+]
+
+/// Pointed Hebrew letters that Unicode leaves apart, for fonts that cannot place the points.
+/// `rustybuzz` makes the Yiddish double yod out of one yod with a patah; here it stays a yod.
+fn composed_hebrew(letter: u32, point: u32) -> Option<u32> {
+    let found: u32 = match (letter, point) {
+        (0x05D9, 0x05B4) => 0xFB1D
+        (0x05F2, 0x05B7) => 0xFB1F
+        (0x05D0, 0x05B7) => 0xFB2E
+        (0x05D0, 0x05B8) => 0xFB2F
+        (0x05D5, 0x05B9) => 0xFB4B
+        (0xFB2A, 0x05BC) => 0xFB2C
+        (0xFB2B, 0x05BC) => 0xFB2D
+        (0x05D1, 0x05BF) => 0xFB4C
+        (0x05DB, 0x05BF) => 0xFB4D
+        (0x05E4, 0x05BF) => 0xFB4E
+        (0x05E9, 0x05C1) => 0xFB2A
+        (0x05E9, 0x05C2) => 0xFB2B
+        (0xFB49, 0x05C1) => 0xFB2C
+        (0xFB49, 0x05C2) => 0xFB2D
+        _ => if point == 0x05BC && letter >= 0x05D0 && letter <= 0x05EA { DAGESH_FORMS[(letter - 0x05D0).to_u64()] } else { 0 }
+    }
+    if found == 0 { .None } else { .Some(found) }
+}
+
+/// Spaces that a font may lack are as wide as Unicode describes them.
+fn space_width_of(character: u32) -> Option<SpaceWidth> {
+    .Some(match character {
+        0x20 | 0xA0 => .Own
+        0x2001 | 0x2003 | 0x3000 => .Share { parts: 1 }
+        0x2000 | 0x2002 => .Share { parts: 2 }
+        0x2004 => .Share { parts: 3 }
+        0x2005 => .Share { parts: 4 }
+        0x2009 => .Share { parts: 5 }
+        0x2006 => .Share { parts: 6 }
+        0x200A => .Share { parts: 16 }
+        0x205F => .FourEighteenths
+        0x2007 => .Figure
+        0x2008 => .Punctuation
+        0x202F => .Narrow
+        _ => return .None
+    })
+}
+
+fn Font.space_width(font: Font, space: SpaceWidth, own: i64) -> i64 {
+    let em = font.units_per_em.to_i64()
+    match space {
+        .Own => own
+        .Share(parts) => (em + parts / 2) / std.num.max(parts, 1)
+        .FourEighteenths => em * 4 / 18
+        .Figure => {
+            for digit in 0x30u32..0x3A { if font.glyph(digit) is .Some(id) { return font.advance(id) } }
+            own
+        }
+        .Punctuation => if font.glyph('.') is .Some(id) { font.advance(id) } else if font.glyph(',') is .Some(id) { font.advance(id) } else { own }
+        .Narrow => own / 2
+    }
+}
+
+/// Digits around a fraction slash become a fraction.
+fn Shaping.mark_fractions(mut s: Shaping) {
+    let before = FRACTION | (if s.is_forward { NUMERATOR } else { DENOMINATOR })
+    let after = FRACTION | (if s.is_forward { DENOMINATOR } else { NUMERATOR })
+    let i: u64 = 0
+    while i < s.glyphs.len() {
+        let slash = i
+        i += 1
+        if s.glyphs[slash].character != 0x2044 { continue }
+        let start = slash
+        while start > 0 && s.glyphs[start - 1].kind == .Digit { start -= 1 }
+        let end = slash + 1
+        while end < s.glyphs.len() && s.glyphs[end].kind == .Digit { end += 1 }
+        if start == slash || end == slash + 1 { continue }
+        for k in start..slash { s.glyphs[k].mask |= before }
+        s.glyphs[slash].mask |= FRACTION
+        for k in slash + 1..end { s.glyphs[k].mask |= after }
+        i = end
+    }
+}
+
+/// How the letters from U+0600 on join: D on both sides, R with the one before only, U not at
+/// all; T is passed over, and x is when it is a mark.
+const JOINING: [str; 8] = [
+    "UUUUUUxxUxxUxxxxxxxxxxxxxxxxxxxxDURRRRDRDRDDDDDRRRRDDDDDDDDDDDDDDDDDDDDDRDDxxxxxxxxxxxxxxxxxxxxxxxxx"
+    "xxxxxxxxxxDDxRRRURRRDDDDDDDDDDDDDDDDRRRRRRRRRRRRRRRRRRDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDRDDRRRRR"
+    "RRRRDRDRDDRRxRxxxxxxxUxxxxxxxxxxxxxxxxRRxxxxxxxxxxDDDxxDxxxxxxxxxxxxxxxTRxDDDRRRRRDDDDRDDDDDDDDDRDRD"
+    "RDDRxxxxxxxxxxxxxxxxxxxxxxxxxxxxxRDDDDDDDDDDDRRRDDDDDDDDDDDDDDDRRDDDDRDRRDDDRRDDDDDDxxxxxxxxxxxxxxxx"
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDxxxxxxxxx"
+    "xxxxxxDxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxRDDDDDRRDRDDDDDDDDDDRDRR"
+    "RxxxxxxxDUDDDDURDRRxxxxxRRRRRRRRRRRRRRRRRRRDDDDUUDDDDDRxUUxxxxxxxxxxxxxxDDDDDDDDDDRRRURDDRRDDDDDDRDD"
+    "DDDDDDDDDDDDDxxxxxxxxxxxxxxxxxxxxxxxxxU",
+]
+
+fn joining_of(g: Glyph) -> u8 {
+    let c = g.character
+    if c == ZWJ { return 'D' }
+    let kind: u8 = 'x'
+    if c >= 0x600 && c < 0x600 + 739 {
+        let at = (c - 0x600).to_u64()
+        kind = JOINING[at / 100].byte(at % 100)
+    }
+    if kind != 'x' { return kind }
+    // Letters of other scripts, and everything else, keep letters apart.
+    if g.kind is .NonspacingMark | .EnclosingMark || g.kind == .Format && c != ZWNJ { 'T' } else { 'U' }
+}
+
+/// Gives each Arabic letter the mask of the form that its neighbours ask for.
+fn Shaping.join_arabic(mut s: Shaping) {
+    // The last letter, whether it joins the next one, and whether it is joined to the one before.
+    let last: Option<u64> = .None
+    let is_open = false
+    let is_joined = false
+    for i in 0..s.glyphs.len() {
+        let joining = joining_of(s.glyphs[i])
+        if joining == 'T' { continue }
+        let joins = is_open && joining != 'U'
+        if last is .Some(before) { s.glyphs[before].mask |= form_of(is_joined, joins) }
+        last = if joining == 'U' { .None } else { .Some(i) }
+        is_open = joining == 'D'
+        is_joined = joins
+    }
+    if last is .Some(before) { s.glyphs[before].mask |= form_of(is_joined, false) }
+}
+
+priv fn form_of(joined_before: bool, joined_after: bool) -> u32 {
+    if joined_before { if joined_after { MEDIAL } else { FINAL } } else if joined_after { INITIAL } else { ISOLATED }
+}
+
+/// The ink of a glyph around its origin.
+@derive(Copy)
+struct Ink { left: i64, top: i64, width: i64, height: i64 }
+
+/// None for a font whose outlines are not in the table glyf: their size is not written down.
+fn Font.ink(font: Font, glyph: u32) -> Option<Ink> {
+    if font.tables.glyf.len == 0 { return .None }
+    let .Some(span) = font.outline(glyph.to_u64()) else { return .None }
+    if span.len < 10 { return .Some(Ink { left: 0, top: 0, width: 0, height: 0 }) }
+    let d: [u8] = font.data
+    let left = i16_at(d, span.at + 2)
+    let bottom = i16_at(d, span.at + 4)
+    let top = i16_at(d, span.at + 8)
+    .Some(Ink { left, top, width: i16_at(d, span.at + 6) - left, height: top - bottom })
+}
+
+/// Places marks by the ink of the letters, for a font without rules for it.
+fn Shaping.place_marks(mut s: Shaping, font: Font) {
+    let base: u64 = 0
+    while base < s.glyphs.len() {
+        let end = base + 1
+        while end < s.glyphs.len() && s.glyphs[end].kind.is_mark() { end += 1 }
+        if end > base + 1 && !s.glyphs[base].kind.is_mark() { s.place_marks_on(font, base, end) }
+        base = end
+    }
+}
+
+/// Above, below or beside the letter, as the class of the mark says.
+@derive(Copy, Eq)
+enum MarkSide { Above, Below, Other }
+
+fn Shaping.place_marks_on(mut s: Shaping, font: Font, base: u64, end: u64) {
+    let letter = s.glyphs[base]
+    let .Some(ink) = font.ink(letter.id) else {
+        for i in base + 1..end {
+            if s.glyphs[i].kind == .NonspacingMark { s.glyphs[i].advance = 0 }
+        }
+        return
+    }
+    let width = font.advance(letter.id)
+    let gap = font.units_per_em.to_i64() / 16
+    // What stands over and under the letter grows with each mark.
+    let top = ink.top + letter.y
+    let bottom = top - ink.height
+    let back = if s.is_forward { -letter.advance } else { 0 }
+    let previous: u8 = 255
+    let edges = (top, bottom)
+    for i in base + 1..end {
+        let mark = s.glyphs[i]
+        if mark.mark_class == 0 {
+            back += if s.is_forward { -mark.advance } else { mark.advance }
+            continue
+        }
+        let class = fallback_class(mark)
+        if class != previous {
+            previous = class
+            edges = (top, bottom)
+        }
+        s.glyphs[i].advance = 0
+        let .Some(own) = font.ink(mark.id) else { continue }
+        let x = match class {
+            233 | 234 => (if s.is_forward { width } else { 0 }) - own.width / 2 - own.left
+            200 | 218 | 228 => -own.left
+            216 | 222 | 232 => width - own.width - own.left
+            _ => (width - own.width) / 2 - own.left
+        }
+        let is_attached = class is 200 | 202 | 214 | 216
+        let y: i64 = 0
+        if class is 200 | 202 | 218 | 220 | 222 | 233 {
+            if !is_attached { edges.1 -= gap }
+            y = edges.1 - own.top
+            // Never moves such a mark up.
+            if y > 0 {
+                edges.1 -= y
+                y = 0
+            }
+            edges.1 -= own.height
+        } else if class is 214 | 216 | 228 | 230 | 232 | 234 {
+            if !is_attached { edges.0 += gap }
+            y = edges.0 - (own.top - own.height)
+            // Moves it down by half at most.
+            if y <= 0 {
+                let up = -y / 2
+                edges.0 += up
+                y += up
+            }
+            edges.0 += own.height
+        }
+        s.glyphs[i].x = x + back
+        s.glyphs[i].y = y
+    }
+}
+
+/// The class of a mark by the side of the letter on which it stands.
+fn fallback_class(g: Glyph) -> u8 {
+    let class = g.mark_class
+    if class >= 200 { return class }
+    match class {
+        22 | 15 | 16 | 17 | 23 | 18 | 19 | 20 | 21 | 24 | 25 | 30 | 33 | 118 | 129 | 131 => 220
+        13 => 214
+        10 | 107 => 232
+        11 | 14 => 228
+        26 | 28 | 29 | 31 | 32 | 27 | 34 | 35 | 36 | 122 | 132 => 230
+        3 => 222
+        _ => class
+    }
+}
+
+/// Characters that show nothing become spaces without width.
+fn Shaping.hide_ignorables(mut s: Shaping, font: Font) {
+    if font.glyph(' ') is .Some(space) {
+        for g in mut s.glyphs { if g.is_ignorable() { g.id = space } }
+    } else { s.glyphs.retain { g => !g.is_ignorable() } }
+}
+
+fn Shaping.placed(s: Shaping, font: Font, end: u64) -> Vec<PlacedGlyph> {
+    let em = font.units_per_em.to_f32()
+    let starts: Vec<u64> = [g.cluster for g in s.glyphs]
+    starts.sort_unstable()
+    starts.dedup()
+    starts.push(end)
+    let placed: Vec<PlacedGlyph> = Vec.with_capacity(s.glyphs.len())
+    for g in s.glyphs {
+        // The text of a glyph ends where that of another starts.
+        let low: u64 = 0
+        let high = starts.len() - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if starts[middle] <= g.cluster { low = middle + 1 } else { high = middle }
+        }
+        placed.push(PlacedGlyph {
+            id: g.id, advance: g.advance.to_f32() / em, x: g.x.to_f32() / em, y: g.y.to_f32() / em
+            from: g.cluster, to: starts[low]
+        })
+    }
+    placed
+}

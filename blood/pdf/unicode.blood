@@ -1,0 +1,174 @@
+/// What shaping needs to know of a character. The tables are in `unicode_data.blood`.
+namespace pdf
+
+/// The value of the run in which `character` lies.
+fn run_value(runs: [u32], character: u32) -> u32 {
+    let low: u64 = 0
+    let high = runs.len()
+    while low + 1 < high {
+        let middle = (low + high) / 2
+        if runs[middle] >> 8 <= character { low = middle } else { high = middle }
+    }
+    if low < high { runs[low] & 0xFF } else { 0 }
+}
+
+/// The row of a table of `width` columns that starts with `key`: the index of its first value.
+fn row_of(table: [u32], width: u64, key: u32) -> Option<u64> requires width > 0 {
+    let low: u64 = 0
+    let high = table.len() / width
+    while low < high {
+        let middle = (low + high) / 2
+        let found = table[middle * width]
+        if found == key { return .Some(middle * width) }
+        if found < key { low = middle + 1 } else { high = middle }
+    }
+    .None
+}
+
+/// The general categories that shaping tells apart.
+@derive(Copy, Eq)
+enum CharKind { Other, NonspacingMark, SpacingMark, EnclosingMark, Digit, Space, Format, Letter }
+
+const KINDS: [CharKind; 8] = [.Other, .NonspacingMark, .SpacingMark, .EnclosingMark, .Digit, .Space, .Format, .Letter]
+
+fn char_kind(character: u32) -> CharKind {
+    if character >= 0x40 && character < 0x80 {
+        // The two rows of ASCII letters, the most common characters.
+        let letter = character & 0x1F
+        return if letter >= 1 && letter <= 26 { .Letter } else { .Other }
+    }
+    KINDS[run_value(CHAR_KIND_RUNS, character).to_u64() & 7]
+}
+
+fn CharKind.is_mark(kind: CharKind) -> bool { kind is .NonspacingMark | .SpacingMark | .EnclosingMark }
+
+/// The scripts whose rules a font may have under a name of their own.
+@derive(Copy, Eq)
+enum Script {
+    None
+    Latin
+    Greek
+    Cyrillic
+    Armenian
+    Hebrew
+    Arabic
+    Georgian
+    Hangul
+    Hiragana
+    Katakana
+    Bopomofo
+    Han
+    Thai
+    Lao
+    /// One that has only the rules for any script.
+    Unlisted
+}
+
+const SCRIPTS: [Script; 16] = [
+    .None, .Latin, .Greek, .Cyrillic, .Armenian, .Hebrew, .Arabic, .Georgian,
+    .Hangul, .Hiragana, .Katakana, .Bopomofo, .Han, .Thai, .Lao, .Unlisted,
+]
+
+fn script_of(character: u32) -> Script { SCRIPTS[run_value(SCRIPT_RUNS, character).to_u64() & 15] }
+
+/// The name of the script in a font.
+fn Script.tag(script: Script) -> u64 {
+    match script {
+        .Latin => LATIN_SCRIPT
+        .Greek => 0x6772656b
+        .Cyrillic => 0x6379726c
+        .Armenian => 0x61726d6e
+        .Hebrew => 0x68656272
+        .Arabic => 0x61726162
+        .Georgian => 0x67656f72
+        .Hangul => 0x68616e67
+        .Hiragana | .Katakana => 0x6b616e61
+        .Bopomofo => 0x626f706f
+        .Han => 0x68616e69
+        .Thai => 0x74686169
+        .Lao => 0x6c616f20
+        .None | .Unlisted => DEFAULT_SCRIPT
+    }
+}
+
+/// The combining classes 10 to 35 in the order in which fonts expect the marks, not that of
+/// Unicode: a dagesh before the vowel, a shadda before the others.
+const MARK_ORDER: [u8; 27] = [22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26, 28, 29, 30, 31, 32, 33, 27, 34, 35, 36]
+
+/// Where a mark stands among the marks of its letter, 0 for what is no such mark.
+fn mark_class(character: u32) -> u8 {
+    if character < 0x300 { return 0 }
+    match character {
+        // Tibetan and Tai Tham signs that come after all others, and one that comes first.
+        0x1A60 | 0x0FC6 => return 254
+        0x0F39 => return 127
+        _ => {}
+    }
+    let class = run_value(COMBINING_CLASS_RUNS, character).to_u8()
+    match class {
+        84 | 91 => 0
+        103 => 3
+        130 => 132
+        132 => 131
+        _ => if class >= 10 && class <= 36 { MARK_ORDER[class.to_u64() - 10] } else { class }
+    }
+}
+
+fn mirrored(character: u32) -> Option<u32> {
+    let .Some(at) = row_of(MIRRORS, 2, character) else { return .None }
+    .Some(MIRRORS[at + 1])
+}
+
+/// Characters that leave no mark on the page unless the font has a rule for them.
+fn is_default_ignorable(c: u32) -> bool {
+    c == 0xAD || c == 0x34F || c == 0x61C || c >= 0x17B4 && c <= 0x17B5 || c >= 0x180B && c <= 0x180E
+        || c >= 0x200B && c <= 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x206F
+        || c >= 0xFE00 && c <= 0xFE0F || c == 0xFEFF || c >= 0xFFF0 && c <= 0xFFF8
+        || c >= 0x1D173 && c <= 0x1D17A || c >= 0xE0000 && c <= 0xE0FFF
+}
+
+const SYLLABLES: u32 = 0xAC00
+const LEADS: u32 = 0x1100
+const VOWELS: u32 = 0x1161
+const TAILS: u32 = 0x11A7
+const LEAD_COUNT: u32 = 19
+const VOWEL_COUNT: u32 = 21
+const TAIL_COUNT: u32 = 28
+const SYLLABLE_COUNT: u32 = 11_172
+
+fn composed_hangul(a: u32, b: u32) -> Option<u32> {
+    if a >= LEADS && a < LEADS + LEAD_COUNT && b >= VOWELS && b < VOWELS + VOWEL_COUNT {
+        return .Some(SYLLABLES + ((a - LEADS) * VOWEL_COUNT + (b - VOWELS)) * TAIL_COUNT)
+    }
+    let is_open = a >= SYLLABLES && a < SYLLABLES + SYLLABLE_COUNT && (a - SYLLABLES) % TAIL_COUNT == 0
+    if is_open && b >= TAILS && b < TAILS + TAIL_COUNT { .Some(a + (b - TAILS)) } else { .None }
+}
+
+/// The one character that `a` and `b` are equal to.
+fn composed(a: u32, b: u32) -> Option<u32> {
+    if composed_hangul(a, b) is .Some(whole) { return .Some(whole) }
+    // The table is sorted by both.
+    let low: u64 = 0
+    let high = COMPOSITIONS.len() / 3
+    while low < high {
+        let middle = (low + high) / 2
+        let first = COMPOSITIONS[3 * middle]
+        let second = COMPOSITIONS[3 * middle + 1]
+        if first == a && second == b { return .Some(COMPOSITIONS[3 * middle + 2]) }
+        if first < a || first == a && second < b { low = middle + 1 } else { high = middle }
+    }
+    .None
+}
+
+/// The two characters that `character` is equal to; the second is 0 where it is equal to one.
+fn decomposed(character: u32) -> Option<(u32, u32)> {
+    if character >= SYLLABLES && character < SYLLABLES + SYLLABLE_COUNT {
+        let index = character - SYLLABLES
+        let tail = index % TAIL_COUNT
+        if tail != 0 { return .Some((character - tail, TAILS + tail)) }
+        let vowel = index / TAIL_COUNT % VOWEL_COUNT
+        return .Some((LEADS + index / TAIL_COUNT / VOWEL_COUNT, VOWELS + vowel))
+    }
+    let .Some(at) = row_of(DECOMPOSITIONS, 3, character) else { return .None }
+    .Some((DECOMPOSITIONS[at + 1], DECOMPOSITIONS[at + 2]))
+}

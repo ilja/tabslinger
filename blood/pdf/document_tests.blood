@@ -1,0 +1,277 @@
+/// The file: its structure, what a page says, and that the small fonts in it are whole.
+namespace pdf
+
+const RED: Color = Color { red: 255, green: 0, blue: 0 }
+const BLACK: Color = Color { red: 0, green: 0, blue: 0 }
+
+fn index_in(d: [u8], from: u64, words: str) -> u64 { std.bytes.find(d, std.num.min(from, d.len()), d.len(), words) }
+
+fn number_in(d: [u8], at: u64) -> u64 {
+    let value: u64 = 0
+    let i = at
+    while u8_at(d, i) >= 0x30 && u8_at(d, i) <= 0x39 {
+        value = value * 10 + u8_at(d, i) - 0x30
+        i += 1
+    }
+    value
+}
+
+/// Where each object starts, as the table at the end says it.
+fn object_starts(file: [u8]) -> Vec<u64> {
+    let table = number_in(file, index_in(file, file.len() - 40, "startxref\n") + 10)
+    let count = number_in(file, table + 7)
+    let rows = index_in(file, table + 5, "\n") + 1
+    [number_in(file, rows + 20 * i) for i in 1..count]
+}
+
+/// Object `number` without its stream.
+fn object(file: [u8], number: u64) -> str {
+    let start = object_starts(file)[number - 1]
+    let end = std.num.min(index_in(file, start, "endobj"), index_in(file, start, "stream\n"))
+    std.text.from_utf8_lossy(file[start..end])
+}
+
+fn stream(file: [u8], number: u64) -> Vec<u8> fails { std.compress.deflate.Error } {
+    let start = object_starts(file)[number - 1]
+    let length = number_in(file, index_in(file, start, "/Length ") + 8)
+    let data = index_in(file, start, "stream\n") + 7
+    std.compress.deflate.inflate_zlib(file[data..data + length], .default())?
+}
+
+/// What stands between `from` and `to` in object `number`.
+fn between(text: str, from: str, to: str) -> str {
+    let start = (text.find(from) ?? text.len()) + from.len()
+    if start > text.len() { return "" }
+    text[start..text.find_from(to, start) ?? text.len()].clone()
+}
+
+fn blank_page() -> Page { Page.new(200.0, 100.0) ?? blank_page() }
+
+fn file_of(fonts: Fonts, move page: Page) -> Vec<u8> fails { BadFont } {
+    let document = Document.new(Metadata { title: "Riff (1) é", creator: "TabSlinger", authors: ["A\\B"] })
+    document.push(page.finish())
+    document.finish(fonts)?
+}
+
+/// What a page with the text says.
+fn text_page(fonts: Fonts, style: Style, text: str) -> str fails { std.Malformed } {
+    let page = blank_page()
+    for run in fonts.shape(style, text) { page.draw_run(fonts, run, At.new(10.0, 20.5), 12.0, BLACK) }
+    page.content.to_str()?
+}
+
+test "a file has its parts where the table says" {
+    let fonts = small_fonts()?
+    let page = blank_page()
+    for run in fonts.shape(.Sans, "Night") { page.draw_run(fonts, run, At.new(10.0, 20.0), 12.0, BLACK) }
+    let file = file_of(fonts, move page)?
+    let starts = object_starts(file)
+    // Four for the file, two for the page, five for the font.
+    assert starts.len() == 11
+    for i in 0..starts.len() { assert object(file, i + 1).starts_with("${i + 1} 0 obj\n<<") }
+    assert object(file, 2) == "2 0 obj\n<</Type/Pages/Count 1/Kids[5 0 R]>>\n"
+    assert object(file, 3) == "3 0 obj\n<</Title<feff00520069006600660020002800310029002000e9>/Author(A\\\\B)/Creator(TabSlinger)>>\n"
+    assert object(file, 4) == "4 0 obj\n<</Font<</F2 7 0 R>>>>\n"
+    assert object(file, 5) == "5 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Resources 4 0 R/Contents 6 0 R>>\n"
+}
+
+test "the same pages give the same bytes" {
+    let fonts = small_fonts()?
+    let files: Vec<Vec<u8>> = []
+    for _ in 0u64..2 {
+        let page = blank_page()
+        for run in fonts.shape(.Sans, "The Long Night") { page.draw_run(fonts, run, At.new(10.0, 20.0), 12.0, BLACK) }
+        files.push(file_of(fonts, move page)?)
+    }
+    assert files[0] == files[1]
+}
+
+test "a document without pages or fonts is a file" {
+    let file = Document.new(Metadata {}).finish(small_fonts()?)?
+    assert object(file, 2) == "2 0 obj\n<</Type/Pages/Count 0/Kids[]>>\n" && object(file, 4) == "4 0 obj\n<<>>\n"
+}
+
+test "paths are written with the state they need, once" {
+    let page = blank_page()
+    page.fill_path(Path.rect(1.0, 2.0, 30.0, 0.5), RED)
+    page.fill_path(Path.rect(1.0, 3.0, 30.0, 0.5), RED)
+    let curve = Path.new()
+    curve.move_to(0.0, 0.0)
+    curve.quad_to(3.0, 6.0, 6.0, 0.0)
+    let round = Stroke { color: RED, width: 0.8125, cap: .Round, join: .Round, dash: .Some(Dash { on: 2.0, off: 1.0 }) }
+    page.stroke_path(curve, round)
+    page.stroke_path(curve, round)
+    page.stroke_path(curve, Stroke { dash: .None, ..round })
+    let bent = "0 0 m\n2 4 4 4 6 0 c\nS\n"
+    let said = [
+        "1 0 0 -1 0 100 cm\n1 0 0 rg\n1 2 m\n31 2 l\n31 2.5 l\n1 2.5 l\nh\nf\n"
+        "1 3 m\n31 3 l\n31 3.5 l\n1 3.5 l\nh\nf\n1 0 0 RG\n0.813 w\n1 J\n1 j\n[2 1] 0 d\n${bent}${bent}[] 0 d\n${bent}"
+    ]
+    assert page.content.to_str()? == "${said[0]}${said[1]}"
+}
+
+test "what has no extent or no place is not drawn" {
+    assert Page.new(0.0, 10.0).is_none() && Page.new(10.0, std.f32.NAN).is_none()
+    let page = blank_page()
+    let before = page.content.len()
+    let dot = Path.new()
+    dot.move_to(1.0, 1.0)
+    dot.line_to(1.0, 1.0)
+    let line = Path.new()
+    line.move_to(1.0, 1.0)
+    line.line_to(9.0, 1.0)
+    let lost = Path.new()
+    lost.move_to(1.0, 1.0)
+    lost.line_to(std.f32.INFINITY, 1.0)
+    let stroke = Stroke { color: RED }
+    for path in [Path.new(), Path.rect(0.0, 0.0, -1.0, 5.0), Path.rect(0.0, 0.0, 5.0, 0.0), dot.clone(), line.clone(), lost.clone()] {
+        page.fill_path(path, RED)
+    }
+    for path in [Path.new(), dot, lost] { page.stroke_path(path, stroke) }
+    page.stroke_path(line, Stroke { width: 0.0, ..stroke })
+    assert page.content.len() == before
+    page.stroke_path(line, stroke)
+    assert page.content.len() > before
+}
+
+test "text is glyphs with the steps between them" {
+    let fonts = small_fonts()?
+    let said = text_page(fonts, .Sans, "AV")?
+    let ids = [g.id for g in fonts.shape(.Sans, "AV")[0].glyphs]
+    assert said.contains("BT\n/F2 12 Tf\n1 0 0 -1 10 20.5 Tm\n[<")
+    assert between(said, "Tm\n", "ET") == shown_pair(fonts.faces[SANS], ids[0], ids[1])
+}
+
+/// Two glyphs with the step that their pair asks for.
+fn shown_pair(font: Font, first: u32, second: u32) -> str {
+    let kerned = font.shape("AV", false)
+    let step = font.pdf_width(first) - kerned[0].advance.to_f64() * 1000.0
+    let out = std.bytes.Bytes.new()
+    out.push_str("[<")
+    out.push_hex(first.to_u64(), 4, .Lower)
+    out.push_byte('>')
+    push_decimal(mut out, step)
+    out.push_byte('<')
+    out.push_hex(second.to_u64(), 4, .Lower)
+    out.push_str(">]TJ\n")
+    out.to_str() ?? ""
+}
+
+test "glyphs that do not say their text are marked with it" {
+    let fonts = small_fonts()?
+    // An arrow stands for the two signs, and a mark above its letter is part of it.
+    let arrow = text_page(fonts, .Sans, "a->a")?
+    assert arrow.contains("/Span<</ActualText<feff002d>>>BDC") || arrow.contains("/Span<</ActualText<feff002d003e>>>BDC")
+    let marked = text_page(fonts, .Sans, "x\u{301}\u{323}")?
+    assert marked.contains("/Span<</ActualText<feff")
+    assert marked.contains(" Ts\n") == (fonts.shape(.Sans, "x\u{301}\u{323}")[0].glyphs.any { g => g.y != 0.0 })
+    assert !text_page(fonts, .Sans, "Night")?.contains("Span")
+}
+
+test "the text of glyphs can be found again" {
+    let fonts = small_fonts()?
+    let page = blank_page()
+    for run in fonts.shape(.Sans, "aé") { page.draw_run(fonts, run, At.new(10.0, 20.0), 12.0, BLACK) }
+    let map = std.text.from_utf8(stream(file_of(fonts, move page)?, 11)?)?
+    assert map.contains("2 beginbfchar\n") && map.contains("><0061>\n") && map.contains("><00e9>\n")
+}
+
+/// Where the tables of a font file lie, by their place in `TABLE_TAGS`.
+fn spans_of(file: [u8]) -> [Span; 18] fails { BadFont } {
+    let copy: Vec<u8> = []
+    let spans = copy_tables(file, 0, mut copy)?
+    // The spans count in the copy; the same tables lie in the file.
+    for slot in 0..spans.len() {
+        if spans[slot].len != 0 { spans[slot].at = std.bytes.find(file, 12, file.len(), bytes_of(copy, spans[slot])) }
+    }
+    spans
+}
+
+test "a TrueType font in the file has the outlines of its glyphs and of their parts" {
+    let font = Font.parse(small_sans(), 0)?
+    let accented = font.glyph(0xE9) ?? 0
+    let used: Vec<u64> = []
+    set_bit(mut used, accented.to_u64())
+    let file = font.truetype_subset(used)?
+    assert checksum(file) == 0xB1B0_AFBA
+
+    let spans = spans_of(file)?
+    let (maxp, hhea, loca, glyf) = (spans[2], spans[1], spans[14], spans[13])
+    let count = u16_at(file, maxp.at + 4)
+    assert count == u16_at(file, hhea.at + 34) && loca.len == 4 * (count + 1)
+    let kept: Vec<u64> = []
+    for glyph in 0..count {
+        let start = u32_at(file, loca.at + 4 * glyph)
+        let size = u32_at(file, loca.at + 4 * glyph + 4) - start
+        if size == 0 { continue }
+        kept.push(glyph)
+        let outline = bytes_of(font.data, font.outline(glyph) ?? Span {})
+        assert file[glyf.at + start..glyf.at + start + outline.len()] == outline && size < outline.len() + 4
+    }
+    // The letter is made of an e and its accent.
+    assert kept.contains(accented.to_u64()) && kept.contains((font.glyph('e') ?? 0).to_u64()) && kept.len() >= 3
+}
+
+/// The glyph numbers that the font lists, and the lengths of its shared pieces.
+fn cff_shown(d: [u8]) -> str fails { BadFont } {
+    let cff = Cff.read(d)?
+    let dict = CffIndex.read(d, CffIndex.read(d, 4)?.end)?.item(d, 0)?
+    let at = dict.at
+    let numbers: Vec<str> = []
+    while next_entry(d, mut at, dict.at + dict.len) is .Some(entry) {
+        if entry.operator != OP_CHARSET { continue }
+        for i in 1..cff.outlines.count { numbers.push("${u16_at(d, entry.number(0) + 1 + 2 * (i - 1))}") }
+    }
+    let shared = ["${cff.subroutines.item(d, i)?.len}" for i in 0..cff.subroutines.count]
+    let own = [std.text.join(["${font.subroutines.item(d, i)?.len}" for i in 0..font.subroutines.count], " ") for font in cff.fonts]
+    let fonts = ["${cff.font_index(d, i)?}" for i in 0..cff.outlines.count]
+    "${std.text.join(numbers, " ")}|${std.text.join(shared, " ")}|${std.text.join(own, "/")}|${std.text.join(fonts, " ")}"
+}
+
+fn cff_of(file: Vec<u8>, letters: str) -> Vec<u8> fails { BadFont } {
+    let font = Font.parse(file, 0)?
+    let used: Vec<u64> = []
+    for letter in letters.chars() { set_bit(mut used, (font.glyph(letter) ?? 0).to_u64()) }
+    font.cff_subset(used)?
+}
+
+test "a font of the Compact Font Format keeps the shared pieces that its glyphs use" {
+    // Numbers of the glyphs, then the lengths of the pieces, 1 for an unused one: a calls one of its
+    // own font, b one of all glyphs.
+    let shared = unpacked(SMALL_SHARED)
+    assert cff_shown(cff_of(shared, "a")?)? == "2|1 1|10 1|0 0"
+    assert cff_shown(cff_of(shared, "bd")?)? == "3 5|1 13|1 1|0 0 0"
+    assert cff_shown(cff_of(shared, "cd")?)? == "4 5|1 13|10 1|0 0 0"
+    // The same letters in two groups; the pieces of the second are another copy.
+    let keyed = unpacked(SMALL_KEYED)
+    assert cff_shown(cff_of(keyed, "abd")?)? == "2 3 5|1 13|10 1/1 1|0 0 1 1"
+}
+
+test "the outlines of a small font are those of the large one" {
+    let file = unpacked(SMALL_MUSIC)
+    let font = Font.parse(file, 0)?
+    let whole = bytes_of(font.data, font.tables.cff)
+    let small = cff_of(file, "\u{E0A4}\u{E262}")?
+    let from = Cff.read(whole)?
+    let to = Cff.read(small)?
+    let glyphs: Vec<u64> = [0, (font.glyph(0xE0A4) ?? 0).to_u64(), (font.glyph(0xE262) ?? 0).to_u64()]
+    glyphs.sort()
+    assert to.outlines.count == 3
+    for i in 0..glyphs.len() {
+        assert bytes_of(small, to.outlines.item(small, i)?) == bytes_of(whole, from.outlines.item(whole, glyphs[i])?)
+    }
+}
+
+test "a font is named after the glyphs it has" {
+    let fonts = small_fonts()?
+    let names: Vec<str> = []
+    for text in ["\u{E050}", "\u{E0A4}"] {
+        let page = blank_page()
+        for run in fonts.shape(.Music, text) { page.draw_run(fonts, run, At.new(10.0, 20.0), 12.0, BLACK) }
+        let file = file_of(fonts, move page)?
+        assert object(file, 7).contains("/Subtype/Type0") && object(file, 8).contains("/Subtype/CIDFontType0/")
+        assert object(file, 10).contains("/Subtype/CIDFontType0C")
+        names.push(between(object(file, 9), "/FontName/", "/"))
+    }
+    assert names[0].ends_with("+Bravura") && names[0].len() == 14 && names[0] != names[1]
+}

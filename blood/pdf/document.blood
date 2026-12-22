@@ -1,0 +1,165 @@
+/// A PDF file. The same pages and fonts give the same bytes: nothing of the day or the machine
+/// goes in.
+///
+///     let fonts = Fonts.load(bundled, .Some(serif_file))?
+///     let document = Document.new(Metadata { title: "Riff" })
+///     let .Some(page) = Page.new(595.28, 841.89) else { return }
+///     page.fill_path(Path.rect(34.0, 60.0, 527.0, 0.55), ink)
+///     for run in fonts.shape(.SerifBold, "Riff") { page.draw_run(fonts, run, At.new(34.0, 40.0), 14.3, ink) }
+///     document.push(page.finish())
+///     let file = document.finish(fonts)?
+///
+/// Pages only read the fonts, so `std.tasks.par_map` can draw them side by side.
+namespace pdf
+
+/// What the file says about itself.
+pub struct Metadata { pub title: str = "", pub creator: str = "", pub authors: Vec<str> = [] }
+
+/// The bytes of a file, and where its objects start.
+struct PdfFile { out: std.bytes.Bytes, starts: Vec<u64> }
+
+/// Starts object `number`, from 1 on. All of them are written by the end.
+fn PdfFile.begin(mut file: PdfFile, number: u64) {
+    while file.starts.len() < number { file.starts.push(0) }
+    file.starts[number - 1] = file.out.len()
+    file.out.push_u64(number)
+    file.out.push_str(" 0 obj\n")
+}
+
+fn PdfFile.end(mut file: PdfFile) { file.out.push_str("\nendobj\n") }
+
+/// A stream that is compressed already; `about` is what its dictionary says besides.
+fn PdfFile.stream(mut file: PdfFile, number: u64, about: str, data: Vec<u8>) {
+    file.begin(number)
+    file.out.push_str("<<${about}/Filter/FlateDecode/Length ${data.len()}>>stream\n")
+    file.out.push_bytes(data)
+    file.out.push_str("\nendstream")
+    file.end()
+}
+
+/// A text of the metadata: letters of ASCII as they are, others in UTF-16.
+fn push_text(mut out: std.bytes.Bytes, text: str) {
+    let is_plain = for character in text.chars() { if character < 0x20 || character > 0x7E { break false } } else { true }
+    if !is_plain {
+        out.push_str("<feff")
+        for character in text.chars() { push_utf16(mut out, character) }
+        out.push_byte('>')
+        return
+    }
+    out.push_byte('(')
+    for byte in std.bytes.of_str(text) {
+        if byte is '(' | ')' | '\\' { out.push_byte('\\') }
+        out.push_byte(byte)
+    }
+    out.push_byte(')')
+}
+
+pub struct Document { metadata: Metadata, pages: Vec<FinishedPage> }
+
+pub fn Document.new(move metadata: Metadata) -> Document { Document { metadata: move metadata, pages: [] } }
+
+pub fn Document.push(mut document: Document, move page: FinishedPage) { document.pages.push(page) }
+
+// The first objects of a file.
+const CATALOG: u64 = 1
+const PAGES: u64 = 2
+const ABOUT: u64 = 3
+const RESOURCES: u64 = 4
+const FIRST_PAGE: u64 = 5
+
+/// The file. It fails only for a font whose outlines are broken.
+pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadFont } {
+    let pages = document.pages
+    let size: u64 = 65_536
+    for page in pages { size += page.content.len() + 256 }
+    let file = PdfFile { out: std.bytes.Bytes.with_capacity(size), starts: [] }
+    file.out.push_str("%PDF-1.7\n%")
+    // Bytes that are no text, so that programs which copy the file leave it alone.
+    file.out.push_bytes(b"\xE2\xE3\xCF\xD3\n")
+
+    file.begin(CATALOG)
+    file.out.push_str("<</Type/Catalog/Pages ${PAGES} 0 R>>")
+    file.end()
+    file.begin(PAGES)
+    file.out.push_str("<</Type/Pages/Count ${pages.len()}/Kids[")
+    for i in 0..pages.len() {
+        if i > 0 { file.out.push_byte(' ') }
+        file.out.push_str("${FIRST_PAGE + 2 * i} 0 R")
+    }
+    file.out.push_str("]>>")
+    file.end()
+    file.write_about(document.metadata)
+
+    let first_font = FIRST_PAGE + 2 * pages.len()
+    let used: Vec<(u64, UsedGlyphs)> = []
+    for face in 0..fonts.faces.len() {
+        let glyphs = merged(pages, face)
+        if !glyphs.all.is_empty() { used.push((face, move glyphs)) }
+    }
+    file.begin(RESOURCES)
+    file.out.push_str("<<")
+    if !used.is_empty() {
+        file.out.push_str("/Font<<")
+        for i in 0..used.len() { file.out.push_str("/F${used[i].0} ${first_font + FONT_OBJECTS * i} 0 R") }
+        file.out.push_str(">>")
+    }
+    file.out.push_str(">>")
+    file.end()
+
+    for i in 0..pages.len() {
+        let number = FIRST_PAGE + 2 * i
+        file.begin(number)
+        file.out.push_str("<</Type/Page/Parent ${PAGES} 0 R/MediaBox[0 0 ")
+        push_number(mut file.out, pages[i].width)
+        file.out.push_byte(' ')
+        push_number(mut file.out, pages[i].height)
+        file.out.push_str("]/Resources ${RESOURCES} 0 R/Contents ${number + 1} 0 R>>")
+        file.end()
+        file.stream(number + 1, "", pages[i].content)
+    }
+    for i in 0..used.len() { fonts.faces[used[i].0].embed(mut file, first_font + FONT_OBJECTS * i, used[i].1)? }
+    file.write_end()
+    file.out.into_vec()
+}
+
+fn PdfFile.write_about(mut file: PdfFile, about: Metadata) {
+    file.begin(ABOUT)
+    file.out.push_str("<<")
+    if !about.title.is_empty() {
+        file.out.push_str("/Title")
+        push_text(mut file.out, about.title)
+    }
+    if !about.authors.is_empty() {
+        file.out.push_str("/Author")
+        push_text(mut file.out, std.text.join(about.authors, ", "))
+    }
+    if !about.creator.is_empty() {
+        file.out.push_str("/Creator")
+        push_text(mut file.out, about.creator)
+    }
+    file.out.push_str(">>")
+    file.end()
+}
+
+/// The table of where the objects start, and the number that tells this file from others.
+fn PdfFile.write_end(mut file: PdfFile) {
+    let start = file.out.len()
+    let hash = std.hash.xxh64(file.out, 0)
+    let again = std.hash.xxh64(file.out, 1)
+    let count = file.starts.len() + 1
+    file.out.push_str("xref\n0 ${count}\n0000000000 65535 f \n")
+    for at in file.starts {
+        let digits = "${at}"
+        for _ in digits.len()..10 { file.out.push_byte('0') }
+        file.out.push_str(digits)
+        file.out.push_str(" 00000 n \n")
+    }
+    file.out.push_str("trailer\n<</Size ${count}/Root ${CATALOG} 0 R/Info ${ABOUT} 0 R/ID[")
+    for _ in 0u64..2 {
+        file.out.push_byte('<')
+        file.out.push_hex(hash, 16, .Lower)
+        file.out.push_hex(again, 16, .Lower)
+        file.out.push_byte('>')
+    }
+    file.out.push_str("]>>\nstartxref\n${start}\n%%EOF\n")
+}
