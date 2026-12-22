@@ -10,19 +10,16 @@ use rune_kit::{Kit, StateColors};
 /// `fonts/` and ships in the app bundle.
 pub const MUSIC_FONT: Family = Family::Named("Bravura");
 
-/// The sans and mono faces of the interface.
+/// The sans and mono faces of the interface. Rune brings Inter, but uses it only when it is
+/// named; the Mac keeps its own mono.
 pub const UI_FONT_FAMILIES: (&str, &str) = if cfg!(target_os = "macos") {
-    (
-        "SF Pro Text, .AppleSystemUIFont, Helvetica Neue",
-        "ui-monospace",
-    )
+    (SANS, "ui-monospace")
 } else {
-    BUNDLED_FAMILIES
+    (SANS, BUNDLED_MONO)
 };
 
-/// The same faces on every machine that is not a Mac. Rune brings Inter, but uses it only when
-/// it is named.
-const BUNDLED_FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
+const SANS: &str = "Inter";
+const BUNDLED_MONO: &str = "IBM Plex Mono";
 
 /// Serif face for the paper's words. No serif is bundled, so the list ends in the sans.
 pub(crate) const HEADER_FONT: Family = Family::Named("Iowan Old Style, Palatino, Georgia, Inter");
@@ -94,11 +91,10 @@ mod tests {
 
     #[test]
     fn a_machine_without_the_mac_fonts_shows_the_bundled_ones() {
-        let (sans, mono) = BUNDLED_FAMILIES;
         let config = FontConfig::new()
             .bundled_fonts(true)
             .fonts(&BUNDLED_FONTS)
-            .families(sans, mono)
+            .families(SANS, BUNDLED_MONO)
             .system_fonts(false);
         let text = TextSystem::with_config(config);
         let shown = [Family::Sans, HEADER_FONT, Family::Mono, MUSIC_FONT]
