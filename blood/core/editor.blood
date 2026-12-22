@@ -167,6 +167,18 @@ pub fn EditorSession.edit_document<T>(mut s: EditorSession, f: (mut Document) ->
     result
 }
 
+/// Run `f` on the document as `edit_document` does, unless `f` took back all it did and says false:
+/// then the user goes on as if nothing had been tried, also in the middle of a number.
+pub fn EditorSession.try_document<T>(mut s: EditorSession, f: (mut Document) -> (T, bool)) -> T {
+    let before = s.watched_parts()
+    let (result, kept) = f(mut s.document)
+    if kept {
+        s.digit = .None
+        follow_document(mut s, before)
+    }
+    result
+}
+
 /// What an edit of any kind may have moved or changed under the session.
 struct WatchedParts {
     bars: Option<SelectedBars>

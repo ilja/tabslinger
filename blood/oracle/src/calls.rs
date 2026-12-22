@@ -1,9 +1,10 @@
 //! Tool calls on an open document, right and wrong ones, with the whole reply.
 
-use std::io;
+use std::path::Path;
+use std::{fs, io};
 
 use serde_json::{Map, Value, json};
-use tabslinger_core::{EditorKey, OpenDocument, sample_song, technique_song};
+use tabslinger_core::{EditorKey, OpenDocument, encode_song, sample_song, technique_song};
 use tabslinger_mcp::{Effect, HostRequest, TOOLS, ToolKind, call_tool};
 
 use crate::commands::{broken, command, templates, touched_text};
@@ -13,6 +14,9 @@ use crate::writer::Golden;
 
 const SESSIONS: u64 = 90;
 const CALLS: usize = 24;
+/// Sessions with files and a user at the keys.
+const SHARED_SESSIONS: u64 = 90;
+const SHARED_STEPS: usize = 30;
 /// Longer replies are compared by their hash.
 const MAX_REPLY: usize = 700;
 
@@ -211,10 +215,11 @@ fn write_call(random: &mut Random, open: &OpenDocument) -> (String, Map<String, 
     }
 }
 
-fn call(random: &mut Random, open: &mut OpenDocument) -> String {
+/// Whether edits are allowed, the tool and its arguments.
+fn call(random: &mut Random, open: &OpenDocument) -> (bool, String, Value) {
     if random.chance(28) {
         let (tool, arguments) = read(random, open);
-        return call_line(open, random.chance(80), tool, Value::Object(arguments));
+        return (random.chance(80), tool.into(), Value::Object(arguments));
     }
     let (tool, mut arguments) = write_call(random, open);
     let revision = open.document().revision();
@@ -225,12 +230,16 @@ fn call(random: &mut Random, open: &mut OpenDocument) -> String {
         _ => json!(revision),
     };
     arguments.insert("expected_revision".into(), given);
-    let document = if random.chance(3) { "d7" } else { "d1" };
+    let document = if random.chance(3) {
+        "d7".into()
+    } else {
+        open.id().to_string()
+    };
     arguments.insert("document".into(), json!(document));
     if random.chance(3) {
         arguments.remove(random.pick(&["document", "expected_revision"]));
     }
-    call_line(open, random.chance(97), &tool, Value::Object(arguments))
+    (random.chance(97), tool, Value::Object(arguments))
 }
 
 fn session(index: u64) -> String {
@@ -241,7 +250,12 @@ fn session(index: u64) -> String {
         technique_song()
     };
     let mut open = OpenDocument::new(song);
-    let calls: Vec<String> = (0..CALLS).map(|_| call(&mut random, &mut open)).collect();
+    let calls: Vec<String> = (0..CALLS)
+        .map(|_| {
+            let (allowed, tool, arguments) = call(&mut random, &open);
+            call_line(&mut open, allowed, &tool, arguments)
+        })
+        .collect();
     calls.join("\n")
 }
 
@@ -281,7 +295,7 @@ fn wrong_arguments() -> Vec<String> {
     lines
 }
 
-/// "<cursor>\t<selection>\t<reply>" of get_cursor after some keys.
+/// "<keys>\t<reply>" of get_cursor after the keys.
 fn cursors() -> Vec<String> {
     let presses: [&[EditorKey]; 6] = [
         &[],
@@ -302,24 +316,226 @@ fn cursors() -> Vec<String> {
             for key in *keys {
                 let _ = open.session_mut().press(*key);
             }
-            let cursor = open.session().cursor();
-            let selection = open.session().selection().map(|selection| {
-                let (from, to) = selection.range();
-                format!("{} {} {} {}", from.bar, from.pos, to.bar, to.pos)
-            });
+            let words: Vec<String> = keys.iter().map(|key| format!("{key:?}")).collect();
             let reply = call_tool(&mut open, true, "get_cursor", Map::new());
-            format!(
-                "{} {} {} {} {}\t{}\t{}",
-                cursor.track,
-                cursor.bar,
-                cursor.voice,
-                cursor.pos,
-                cursor.string,
-                selection.unwrap_or_default(),
-                reply.result
-            )
+            format!("{}\t{}", words.join(" "), reply.result)
         })
         .collect()
+}
+
+/// The keys a user presses beside the agent: mostly frets, whose second digit joins the first
+/// while nothing came between.
+fn user_key(random: &mut Random) -> EditorKey {
+    let keys = [
+        EditorKey::Digit(1),
+        EditorKey::Digit(1),
+        EditorKey::Digit(2),
+        EditorKey::Digit(2),
+        EditorKey::Digit(0),
+        EditorKey::Digit(5),
+        EditorKey::Left,
+        EditorKey::Right,
+        EditorKey::Right,
+        EditorKey::Up,
+        EditorKey::Down,
+        EditorKey::Dot,
+        EditorKey::Rest,
+        EditorKey::Delete,
+        EditorKey::Undo,
+        EditorKey::Redo,
+        EditorKey::ExtendRight,
+        EditorKey::SelectAll,
+        EditorKey::InsertBarBefore,
+        EditorKey::DeleteBar,
+    ];
+    keys[random.below(keys.len())]
+}
+
+/// Where the golden sessions have their files; the oracle uses a directory of its own.
+const SONGS: &str = "/songs";
+/// Before the words of serde.
+const NO_JSON: &str = "The file is not a TabSlinger document: ";
+
+/// Runs one step of a session: "<what>\t...\t<state>".
+struct SharedSession<'a> {
+    open: OpenDocument,
+    directory: &'a str,
+    lines: Vec<String>,
+}
+
+impl SharedSession<'_> {
+    /// Adds `line` with the document after it.
+    fn note(&mut self, line: &str) {
+        let session = self.open.session();
+        let cursor = session.cursor();
+        let selection = session.selection().map_or("-".into(), |selection| {
+            let (from, to) = selection.range();
+            format!("{} {} {} {}", from.bar, from.pos, to.bar, to.pos)
+        });
+        let path = self
+            .open
+            .path()
+            .map_or("-".into(), |path| path.display().to_string());
+        let state = format!(
+            "{} {} {} {} {}|{selection}|{} {} {path}",
+            cursor.track,
+            cursor.bar,
+            cursor.voice,
+            cursor.pos,
+            cursor.string,
+            self.open.id(),
+            self.open.is_dirty(),
+        );
+        self.lines
+            .push(format!("{line}\t{state}").replace(self.directory, SONGS));
+    }
+
+    fn press(&mut self, key: EditorKey) {
+        let done = match self.open.session_mut().press(key) {
+            Ok(_) => "ok".into(),
+            Err(error) => error.to_string(),
+        };
+        self.note(&format!("key\t{key:?}\t{done}"));
+    }
+
+    /// Calls `tool` with the guard of the open document.
+    fn call(&mut self, tool: &str, mut arguments: Value) {
+        arguments["document"] = json!(self.open.id().to_string());
+        arguments["expected_revision"] = json!(self.open.document().revision());
+        self.call_with(true, tool, arguments);
+    }
+
+    fn call_with(&mut self, allowed: bool, tool: &str, arguments: Value) {
+        let text = arguments.to_string();
+        let arguments = arguments.as_object().expect("an object").clone();
+        let reply = call_tool(&mut self.open, allowed, tool, arguments);
+        let effect = effect_text(&reply.effect);
+        // The hash is that of the text with the paths of the goldens.
+        let mut result = reply.result.to_string().replace(self.directory, SONGS);
+        // The port has words of its own for what is wrong with JSON.
+        if let Some((start, rest)) = result.split_once(NO_JSON) {
+            let end = rest.find("\",\"ok\"").expect("a message");
+            result = format!("{start}{NO_JSON}~{}", &rest[end..]);
+        }
+        if result.len() > MAX_REPLY {
+            result = format!("#{}", hash(&[result]));
+        }
+        self.note(&format!(
+            "{allowed}\t{tool}\t{text}\t{}\t{effect}\t{result}",
+            reply.is_error
+        ));
+    }
+
+    fn file_call(&mut self, random: &mut Random) {
+        let names = [
+            "a.tabslinger",
+            "a.tabslinger",
+            "b.tabslinger",
+            "old.tabslinger",
+            "old.tabslinger",
+            "notes.tabslinger",
+            "newer.tabslinger",
+            "half.tabslinger",
+            "bytes.tabslinger",
+            "folder.tabslinger",
+            "none/a.tabslinger",
+            "old.tabslinger/a.tabslinger",
+            "a.txt",
+        ];
+        let mut path = format!("{}/{}", self.directory, random.pick(&names));
+        if random.chance(4) {
+            path = "a.tabslinger".into();
+        }
+        match random.below(10) {
+            0 => self.call("new_document", json!({})),
+            1..=3 => self.call("open", json!({"path": path})),
+            4 | 5 => self.call("save", json!({})),
+            _ => {
+                let overwrite = random.chance(60);
+                self.call("save_as", json!({"path": path, "overwrite": overwrite}));
+            }
+        }
+    }
+
+    /// The agent calls something in the middle of a fret that the user types.
+    fn call_between_digits(&mut self, random: &mut Random) {
+        self.press(EditorKey::Digit(1));
+        let tempo = json!({"tool": "set_tempo", "bpm": 60 + random.below(90)});
+        let refused = json!({"tool": "delete_beat", "bar": 99, "pos": "0"});
+        match random.below(8) {
+            0 => self.call("batch", json!({"steps": [tempo, refused]})),
+            1 => self.call("batch", json!({"steps": [tempo], "dry_run": true})),
+            2 => self.call("batch", json!({"steps": [{"tool": "delete_time", "bar": 1, "pos": "0", "length": "1/8"}], "require_complete": true})),
+            3 => self.call("batch", json!({"steps": []})),
+            4 => self.call("delete_beat", json!({"bar": 99, "pos": "0"})),
+            5 => self.call("redo", json!({"revision": 999})),
+            6 => self.call_with(false, "undo", json!({})),
+            _ => self.call("get_cursor", json!({})),
+        }
+        self.press(EditorKey::Digit(2));
+    }
+
+    fn step(&mut self, random: &mut Random) {
+        match random.below(100) {
+            0..=34 => self.press(user_key(random)),
+            35..=46 => self.call_between_digits(random),
+            47..=69 => self.file_call(random),
+            _ => {
+                let (allowed, tool, arguments) = call(random, &self.open);
+                self.call_with(allowed, &tool, arguments);
+            }
+        }
+    }
+}
+
+/// The names in `directory` in order, each with the hash of what is in it.
+fn files_text(directory: &Path) -> io::Result<String> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let content = match fs::read_to_string(entry.path()) {
+            Ok(text) => hash(&[text]),
+            Err(_) => "-".into(),
+        };
+        files.push(format!("{name} {content}"));
+    }
+    files.sort();
+    Ok(files.join("|"))
+}
+
+/// A session of an agent and a user on songs in files: a line for each step, then one for the
+/// files and the song at the end.
+fn shared_session(index: u64) -> io::Result<String> {
+    let mut random = Random(5000 + index);
+    let directory =
+        std::env::temp_dir().join(format!("oracle-songs-{}-{index}", std::process::id()));
+    fs::create_dir_all(directory.join("folder.tabslinger"))?;
+    fs::write(
+        directory.join("old.tabslinger"),
+        encode_song(&technique_song()),
+    )?;
+    fs::write(directory.join("notes.tabslinger"), "hello")?;
+    fs::write(directory.join("newer.tabslinger"), "{\"format_version\":9}")?;
+    fs::write(
+        directory.join("half.tabslinger"),
+        "{\"format_version\":1,\"song\":{",
+    )?;
+    fs::write(directory.join("bytes.tabslinger"), [0xff, 0xfe])?;
+
+    let mut session = SharedSession {
+        open: OpenDocument::new(sample_song()),
+        directory: directory.to_str().expect("a path that is text"),
+        lines: Vec::new(),
+    };
+    for _ in 0..SHARED_STEPS {
+        session.step(&mut random);
+    }
+    let song = hash(&[encode_song(session.open.document().song())]);
+    let end = format!("end\t{}\t{song}", files_text(&directory)?);
+    session.lines.push(end);
+    fs::remove_dir_all(&directory)?;
+    Ok(session.lines.join("\n"))
 }
 
 pub fn write() -> io::Result<()> {
@@ -328,5 +544,12 @@ pub fn write() -> io::Result<()> {
     golden.strings("GOLDEN_CALLS", &sessions);
     golden.strings("GOLDEN_WRONG_ARGUMENTS", &wrong_arguments());
     golden.strings("GOLDEN_CURSORS", &cursors());
-    golden.save("mcp/golden/call_golden_tests.blood")
+    golden.save("mcp/golden/call_golden_tests.blood")?;
+
+    let shared: Vec<String> = (0..SHARED_SESSIONS)
+        .map(shared_session)
+        .collect::<io::Result<_>>()?;
+    let mut golden = Golden::new("mcp", "Sessions of an agent and a user on songs in files.");
+    golden.strings("GOLDEN_SHARED_SESSIONS", &shared);
+    golden.save("mcp/golden/shared_golden_tests.blood")
 }

@@ -1,11 +1,13 @@
 //! Agent access: tool schemas, wire JSON, setup texts, and what the bridge answers.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
-use std::time::Duration;
+use std::thread::{scope, sleep, spawn};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tabslinger_core::{OpenDocument, sample_song};
@@ -55,10 +57,7 @@ pub fn write() -> io::Result<()> {
     golden.strings("GOLDEN_SETUP", &setup);
 
     let sessions = sessions();
-    let replies: Vec<String> = sessions
-        .iter()
-        .map(|lines| replies(lines))
-        .collect::<io::Result<_>>()?;
+    let replies = all_replies(&sessions)?;
     // The long instructions once, not in every handshake.
     let handshake: Value = serde_json::from_str(replies[0].lines().next().expect("a reply"))
         .expect("the reply to initialize");
@@ -509,7 +508,88 @@ pub fn serve_app(path: &str) -> ! {
     }
 }
 
+/// The id of the ping that follows each line of a script.
+const MARK: &str = "after the line";
+/// How long a request may go without its reply before it counts as one that gets none. Only a few
+/// do, so this may be long.
+const NO_REPLY: Duration = Duration::from_secs(5);
+/// The bridge answers every ping at once; this only ends a run that hangs.
+const PATIENCE: Duration = Duration::from_secs(60);
+/// Bridges that run at the same time.
+const BRIDGES: usize = 16;
+
+/// `replies` of every session, in order.
+fn all_replies(sessions: &[Vec<String>]) -> io::Result<Vec<String>> {
+    let next = AtomicUsize::new(0);
+    let found: Vec<Mutex<io::Result<String>>> = sessions
+        .iter()
+        .map(|_| Mutex::new(Ok(String::new())))
+        .collect();
+    scope(|threads| {
+        for _ in 0..BRIDGES {
+            threads.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(lines) = sessions.get(index) else {
+                        return;
+                    };
+                    *found[index].lock().expect("a reply") = replies(lines);
+                }
+            });
+        }
+    });
+    found
+        .into_iter()
+        .map(|reply| reply.into_inner().expect("a reply"))
+        .collect()
+}
+
+/// The id of a line that a server has to answer, when it is one.
+fn request_id(line: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(line.trim_start_matches('\u{feff}')).ok()?;
+    value.get("method")?;
+    value.get("id").cloned()
+}
+
+fn is_reply_to(line: &str, id: &Value) -> bool {
+    let reply: Value = serde_json::from_str(line).expect("a reply is JSON");
+    // An id such as 1.0 comes back as 1.
+    match (reply["id"].as_f64(), id.as_f64()) {
+        (Some(given), Some(asked)) => given.to_bits() == asked.to_bits(),
+        _ => reply["id"] == *id,
+    }
+}
+
+/// Takes the replies that come before the one to the mark, and the one to `id` if the mark's was
+/// quicker. False when the bridge has ended.
+fn take_replies(from: &Receiver<String>, id: Option<&Value>, out: &mut Vec<String>) -> bool {
+    let mark = Value::from(MARK);
+    let mut answered = id.is_none();
+    loop {
+        let Ok(line) = from.recv_timeout(PATIENCE) else {
+            return false;
+        };
+        if is_reply_to(&line, &mark) {
+            break;
+        }
+        answered = answered || id.is_some_and(|id| is_reply_to(&line, id));
+        out.push(line);
+    }
+    let end = Instant::now() + NO_REPLY;
+    while !answered {
+        let Ok(line) = from.recv_timeout(end.saturating_duration_since(Instant::now())) else {
+            break;
+        };
+        answered = id.is_some_and(|id| is_reply_to(&line, id));
+        out.push(line);
+    }
+    true
+}
+
 /// What the bridge writes for `lines`, then its exit code. No app is there.
+///
+/// The bridge may answer in any order, so each line waits until the one before is done with. What
+/// it has nothing to say about is over when it answers a ping after it.
 fn replies(lines: &[String]) -> io::Result<String> {
     let mut bridge = Command::new(std::env::current_exe()?)
         .arg(BRIDGE)
@@ -519,20 +599,29 @@ fn replies(lines: &[String]) -> io::Result<String> {
         .stderr(Stdio::null())
         .spawn()?;
     let mut stdin = bridge.stdin.take().expect("a pipe");
+    let stdout = BufReader::new(bridge.stdout.take().expect("a pipe"));
+    let (sender, receiver) = channel();
+    let reader = spawn(move || {
+        for line in stdout.lines().map_while(Result::ok) {
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut out = Vec::new();
     for line in lines {
-        // The bridge may answer in any order, so give it time to answer each line.
-        if writeln!(stdin, "{line}").is_err() {
+        let ping = format!(r#"{{"jsonrpc":"2.0","id":"{MARK}","method":"ping"}}"#);
+        if writeln!(stdin, "{line}\n{ping}").is_err() {
             break;
         }
-        sleep(Duration::from_millis(15));
+        if !take_replies(&receiver, request_id(line).as_ref(), &mut out) {
+            break;
+        }
     }
     drop(stdin);
-    let mut out = String::new();
-    bridge
-        .stdout
-        .take()
-        .expect("a pipe")
-        .read_to_string(&mut out)?;
+    reader.join().expect("the reader");
+    out.extend(receiver.try_iter());
     let ok = bridge.wait()?.success();
-    Ok(format!("{out}{}", if ok { "ok" } else { "failed" }))
+    let text: String = out.iter().map(|line| format!("{line}\n")).collect();
+    Ok(format!("{text}{}", if ok { "ok" } else { "failed" }))
 }

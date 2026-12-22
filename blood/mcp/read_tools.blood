@@ -1,36 +1,16 @@
 /// The read tools: outline, bars, cursor, validate and history.
 namespace mcp
 
-/// The selected beats, first and last; bars count from 0.
-@derive(Copy)
-pub struct SelectedBeats { from_bar: u64, from: core.Fraction, to_bar: u64, to: core.Fraction }
-
-/// What the read tools see of the open document and its editor.
-pub struct OpenView {
-    /// "d1".
-    id: view str
-    document: view core.Document
-    path: Option<view str>
-    is_dirty: bool
-    cursor: core.Cursor
-    selection: Option<SelectedBeats>
-}
-
-pub fn OpenView.head(o: OpenView) -> ReplyHead { ReplyHead { document: o.id.to_owned(), revision: o.document.revision() } }
-
 /// Runs the read tool `name` with the arguments that `read_arguments` gave.
-fn run_read(name: str, open: OpenView, arguments: std.json.Value) -> ToolReply {
-    let head = open.head()
-    let fields = try {
-        match name {
-            "get_outline" => read_outline(open, head, arguments)?
-            "get_bars" => read_bars(open, head, arguments)?
-            "get_cursor" => read_cursor(open, head, arguments)?
-            "validate" => read_validate(open, head, arguments)?
-            "get_history" => read_history(open, head, arguments)?
-            _ => fail unknown_tool(name)
-        }
-    } catch { refusal => return head.refuse(move refusal) }
+fn run_read(name: str, open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
+    let fields = match name {
+        "get_outline" => read_outline(open, head, arguments)?
+        "get_bars" => read_bars(open, head, arguments)?
+        "get_cursor" => read_cursor(open, head, arguments)?
+        "validate" => read_validate(open, head, arguments)?
+        "get_history" => read_history(open, head, arguments)?
+        _ => fail unknown_tool(name)
+    }
     ToolReply { result: fields.finish() }
 }
 
@@ -38,16 +18,16 @@ fn check_read_document(head: ReplyHead, document: Option<str>) fails { ToolRefus
     if document is .Some(given) { if given != head.document { fail wrong_document(head, given) } }
 }
 
-fn read_outline(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+fn read_outline(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
     outline_fields(open, head)
 }
 
-fn outline_fields(open: OpenView, head: ReplyHead) -> ReplyFields {
+fn outline_fields(open: core.OpenDocument, head: ReplyHead) -> ReplyFields {
     let fields = head.fields(true)
-    fields.extend(std.json.encode(core.outline(open.document.song())))
-    if open.path is .Some(path) { fields.text("path", path) } else { fields.set("path", "null") }
-    fields.put("dirty", open.is_dirty)
+    fields.extend(std.json.encode(core.outline(open.document().song())))
+    if open.path() is .Some(path) { fields.text("path", path) } else { fields.set("path", "null") }
+    fields.put("dirty", open.is_dirty())
     fields
 }
 
@@ -63,27 +43,28 @@ fn add_bars(mut fields: ReplyFields, song: core.Song, query: BarsQuery) fails { 
     }
 }
 
-fn read_bars(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+fn read_bars(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     let args = parse_arguments<GetBarsArgs>(arguments)?
     check_read_document(head, args.document)?
     let fields = head.fields(true)
-    add_bars(mut fields, open.document.song(), args.query)?
+    add_bars(mut fields, open.document().song(), args.query)?
     fields
 }
 
-/// `{"bar":2,"pos":"1/4"}`, from a bar counted from 0.
-fn place_json(bar: u64, pos: core.Fraction) -> str { "{\"bar\":${bar + 1},\"pos\":\"${pos}\"}" }
+/// `{"bar":2,"pos":"1/4"}`.
+fn place_json(at: core.BeatRef) -> str { "{\"bar\":${at.bar + 1},\"pos\":\"${at.pos}\"}" }
 
-fn read_cursor(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+fn read_cursor(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
-    let cursor = open.cursor
+    let cursor = open.session().cursor()
     let (track, voice) = (cursor.track + 1, cursor.voice + 1)
     let fields = head.fields(true)
     fields.set("cursor", "{\"track\":${track},\"bar\":${cursor.bar + 1},\"voice\":${voice},\"pos\":\"${cursor.pos}\",\"string\":${cursor.string}}")
-    fields.put("on_beat", is_on_beat(open.document.song(), cursor))
+    fields.put("on_beat", is_on_beat(open.document().song(), cursor))
     // The selected beat range, 1-based like the cursor, or null.
-    fields.set("selection", if open.selection is .Some(s) {
-        "{\"track\":${track},\"voice\":${voice},\"from\":${place_json(s.from_bar, s.from)},\"to\":${place_json(s.to_bar, s.to)}}"
+    fields.set("selection", if open.session().selection() is .Some(selection) {
+        let (from, to) = selection.range()
+        "{\"track\":${track},\"voice\":${voice},\"from\":${place_json(from)},\"to\":${place_json(to)}}"
     } else { "null" })
     fields.put("active_track", track)
     fields.put("active_voice", voice)
@@ -103,23 +84,23 @@ fn add_warnings(mut fields: ReplyFields, song: core.Song, query: ValidateQuery) 
     fields.extend(std.json.encode(found))
 }
 
-fn read_validate(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+fn read_validate(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     let args = parse_arguments<ValidateArgs>(arguments)?
     check_read_document(head, args.document)?
     let fields = head.fields(true)
-    add_warnings(mut fields, open.document.song(), args.query)?
+    add_warnings(mut fields, open.document().song(), args.query)?
     fields
 }
 
 /// Most steps get_history lists.
 const MAX_HISTORY: u64 = 500
 
-fn read_history(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+fn read_history(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     let args = parse_arguments<GetHistoryArgs>(arguments)?
     check_read_document(head, args.document)?
-    let steps = open.document.history()
+    let steps = open.document().history()
     let count = std.num.min(std.num.max(args.limit.to_u64(), 1), std.num.min(MAX_HISTORY, steps.len()))
-    let entries = [step_json(steps[steps.len() - 1 - i], open.document.song()) for i in 0..count]
+    let entries = [step_json(steps[steps.len() - 1 - i], open.document().song()) for i in 0..count]
     let fields = head.fields(true)
     fields.set("history", "[${std.text.join(entries, ",")}]")
     fields

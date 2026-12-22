@@ -1,19 +1,23 @@
 /// Arguments that have no place in the schema of their tool.
 namespace mcp
 
-/// Calls `tool` on the sample, with the guard before the members `more`.
-fn guarded(mut doc: core.Document, tool: str, more: str) -> ToolReply {
-    provide { std.sys.Fs.Empty } {
-        call_on(mut doc, true, tool, "{\"document\":\"d1\",\"expected_revision\":${doc.revision()}${if more == "" { "" } else { "," }}${more}}")
-    }
+/// The guard of `open`, then the members `more`.
+fn with_guard(open: core.OpenDocument, more: str) -> str {
+    "{\"document\":\"${open.id()}\",\"expected_revision\":${open.document().revision()}${if more == "" { "" } else { "," }}${more}}"
+}
+
+/// Calls `tool` with the guard before the members `more`.
+fn guarded(mut open: core.OpenDocument, tool: str, more: str) -> ToolReply {
+    let arguments = with_guard(open, more)
+    provide { std.sys.Fs.Empty } { call_tool(mut open, true, tool, arguments) }
 }
 
 /// Calls a read tool without a document.
-fn reads(mut doc: core.Document, tool: str, arguments: str) -> ToolReply {
-    provide { std.sys.Fs.Empty } { call_on(mut doc, true, tool, arguments) }
+fn reads(mut open: core.OpenDocument, tool: str, arguments: str) -> ToolReply {
+    provide { std.sys.Fs.Empty } { call_tool(mut open, true, tool, arguments) }
 }
 
-fn sample_document() -> core.Document { core.Document.new(core.sample_song()) }
+fn sample_document() -> core.OpenDocument { core.OpenDocument.new(core.sample_song()) }
 
 /// The member `key` of a reply as JSON; empty when it is left out.
 fn member(reply: ToolReply, key: str) -> str {
@@ -38,25 +42,25 @@ const MISPLACED: [(str, str, str); 6] = [
 ]
 
 test "a misplaced nested key is refused with its path, alone and in a batch" {
-    let doc = sample_document()
+    let open = sample_document()
     for (tool, arguments, message) in MISPLACED {
-        let alone = guarded(mut doc, tool, arguments)
+        let alone = guarded(mut open, tool, arguments)
         assert member(alone, "code") == "\"invalid_arguments\"" && member(alone, "message") == std.json.encode(message)
-        let batched = guarded(mut doc, "batch", "\"steps\":[{\"tool\":\"set_tempo\",\"bpm\":80},{\"tool\":\"${tool}\",${arguments}}]")
+        let batched = guarded(mut open, "batch", "\"steps\":[{\"tool\":\"set_tempo\",\"bpm\":80},{\"tool\":\"${tool}\",${arguments}}]")
         assert member(batched, "failed_step") == "2" && member(batched, "message") == std.json.encode(message)
     }
-    assert doc.revision() == 0 && doc.song() == core.sample_song()
+    assert open.document().revision() == 0 && open.document().song() == core.sample_song()
 }
 
 test "steps sent to a tool other than batch are refused" {
-    let doc = sample_document()
-    let reply = guarded(mut doc, "set_tempo", r#""bar":1,"bpm":90,"steps":[{"tool":"set_tempo","bar":3,"bpm":140}]"#)
-    assert member(reply, "message").starts_with("\"set_tempo has no argument steps.") && doc.revision() == 0
+    let open = sample_document()
+    let reply = guarded(mut open, "set_tempo", r#""bar":1,"bpm":90,"steps":[{"tool":"set_tempo","bar":3,"bpm":140}]"#)
+    assert member(reply, "message").starts_with("\"set_tempo has no argument steps.") && open.document().revision() == 0
 }
 
 test "an unknown argument is refused with the valid ones" {
-    let doc = sample_document()
-    assert member(reads(mut doc, "get_bars", r#"{"to":3,"from":2}"#), "message") == "\"get_bars has no argument from, to. Its arguments are document, first_bar, format, last_bar, track.\""
+    let open = sample_document()
+    assert member(reads(mut open, "get_bars", r#"{"to":3,"from":2}"#), "message") == "\"get_bars has no argument from, to. Its arguments are document, first_bar, format, last_bar, track.\""
 }
 
 fn takes_step_arguments(tool: str, step: str) -> bool fails { std.json.Bad, std.NotFound } {

@@ -35,24 +35,31 @@ pub fn bench_read_request(mut b: std.perf.Bencher) -> u64 {
     bytes
 }
 
-/// A call of a read tool or of the batch, from its text to that of the reply.
+/// A call from its text to that of the reply, on a song of 300 bars.
 fn bench_tool(mut b: std.perf.Bencher, name: str, text: str) -> u64 {
-    let doc = core.Document.new(core.long_sample_song(300))
-    let cursor = core.Cursor { track: 0, bar: 0, voice: 0, pos: core.ZERO, string: 1 }
+    let open = core.OpenDocument.new(core.long_sample_song(300))
     let bytes: u64 = 0
-    while b.step() {
-        let head = ReplyHead { document: "d1", revision: doc.revision() }
-        let size = try {
-            let arguments = read_arguments(text)?
-            let at = tool_index(name) ?? 0
-            assert unknown_in_call(TOOLS[at], arguments).is_none()
-            let reply = if name == "batch" { run_batch("d1", mut doc, read_batch(head, doc, arguments)?) } else {
-                run_read(name, OpenView { id: "d1", document: doc, path: .None, is_dirty: false, cursor, selection: .None }, arguments)
-            }
+    provide { std.sys.Fs.Empty } {
+        while b.step() {
+            let reply = call_tool(mut open, true, name, text)
             assert !reply.is_error
-            reply.result.len()
-        } catch { std.json.Bad { .. } | ToolRefusal { .. } => 0u64 }
-        bytes = bytes.wrapping_add(size)
+            bytes = bytes.wrapping_add(reply.result.len())
+        }
+    }
+    bytes
+}
+
+/// Each call changes the note, so that each is a step.
+pub fn bench_set_note(mut b: std.perf.Bencher) -> u64 {
+    let open = core.OpenDocument.new(core.long_sample_song(300))
+    let bytes: u64 = 0
+    provide { std.sys.Fs.Empty } {
+        while b.step() {
+            let revision = open.document().revision()
+            let reply = call_tool(mut open, true, "set_note", "{\"document\":\"d1\",\"expected_revision\":${revision},\"bar\":150,\"pos\":\"0\",\"string\":1,\"fret\":${revision % 12}}")
+            assert !reply.is_error
+            bytes = bytes.wrapping_add(reply.result.len())
+        }
     }
     bytes
 }
