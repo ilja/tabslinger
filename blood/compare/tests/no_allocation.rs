@@ -46,7 +46,7 @@ fn events() -> TrackEvents {
     };
     let point = |i: usize| ControlPoint {
         at: i as f64 * 0.02,
-        value: (i % 7 != 0).then_some((i % 5) as f64 / 4.0),
+        value: (!i.is_multiple_of(7)).then_some((i % 5) as f64 / 4.0),
     };
     let change = |i: usize| SoundChange {
         at: i as f64 * 0.2,

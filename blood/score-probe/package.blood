@@ -1,0 +1,13 @@
+/// Draws one system of a score with Blood's `ui`, offscreen, into a PNG:
+///
+///     blood run score_probe.main -- LAYOUT SYSTEM POINTS_PER_SPACE FONT_DIR OUT.png
+///
+/// `LAYOUT` is what `cargo run --example score_layout` in `blood/compare` prints.
+Package {
+    name: "score_probe"
+    entry: "score_probe.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+}

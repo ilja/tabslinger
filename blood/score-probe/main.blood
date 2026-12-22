@@ -1,0 +1,66 @@
+/// Opens an offscreen surface, draws the system and writes the PNG. No window is shown.
+namespace score_probe
+
+const SCALE: f32 = 2.0
+/// Room right of the system, the margin of the page.
+const MARGIN: f32 = 4.0
+
+/// The faces of the score: bundled files, and the system's Iowan Old Style by name.
+fn load_faces(mut sh: ui.Window, fonts: str) -> bool needs { ui.WindowHost } {
+    sh.font(MUSIC, "${fonts}/Bravura.otf", 0)
+        && sh.font(SANS_BOLD, "${fonts}/Inter-SemiBold.ttf", 0)
+        && sh.font(MONO, "${fonts}/IBMPlexMono-Regular.ttf", 0)
+        && sh.font(SERIF, "IowanOldStyle-Roman", 0)
+        && sh.font(SERIF_ITALIC, "IowanOldStyle-Italic", 0)
+        && sh.font(SERIF_BOLD, "IowanOldStyle-Bold", 0)
+        && sh.font(SERIF_BOLD_ITALIC, "IowanOldStyle-BoldItalic", 0)
+}
+
+fn middles(sh: ui.Window) -> Vec<f32> needs { ui.WindowHost } {
+    let middles: Vec<f32> = Vec.with_capacity<f32>(FACES)
+    for face in 0..FACES {
+        let middle: f32 = 0.0
+        if sh.font_metrics(100.0, face.to_u8()) is .Some(m) { middle = (m.ascent - m.descent) / 200.0 }
+        middles.push(middle)
+    }
+    middles
+}
+
+fn render(args: Vec<str>) -> bool
+    needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.Malformed, std.Overflow }
+{
+    let system = read_system(std.sys.Fs.read_text(args[0])?, std.num.parse_u64(args[1])?)?
+    let p = std.num.parse_f64(args[2])?.to_f32()
+    let w = ((system.width + 2.0 * MARGIN) * p).ceil()
+    let h = (system.height * p).ceil()
+    let sh = ui.Window.open(w, h, "score probe", ui.tokens.Theme.Light, .Headless {})
+    if !sh.is_open() { return false }
+    defer sh.close()
+    if !load_faces(mut sh, args[3]) { return false }
+    let page = Page { system: move system, points_per_space: p, scale: SCALE, middles: middles(sh) }
+    let scene = ui.Scene.open<()>(4096, w, h)
+    let kind = scene.step_host_with(page, mut sh, draw_page)
+    let _ = sh.present_offscreen(mut scene, kind, false)
+    let saved = sh.screenshot(args[4])
+    scene.close()
+    saved
+}
+
+fn probe() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, ui.WindowHost } {
+    let args = std.os.args()
+    if args.len() != 5 {
+        std.sys.Stdio.eprintln("usage: LAYOUT SYSTEM POINTS_PER_SPACE FONT_DIR OUT.png")
+        return 2
+    }
+    let saved = render(args) catch {
+        std.sys.IoError { .. } => false
+        std.Malformed { .. } => false
+        std.Overflow { .. } => false
+    }
+    if saved { 0 } else {
+        std.sys.Stdio.eprintln("the system could not be read or drawn")
+        1
+    }
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, ui.WindowHost } { probe() } }
