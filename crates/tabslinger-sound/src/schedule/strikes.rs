@@ -14,12 +14,16 @@ use crate::time_map::SAME_TIME_S;
 /// Something one voice does at one time: a beat, a rest or a grace note.
 pub struct Strike<'song> {
     pub played: usize,
+    /// The written position of its beat in the bar.
+    pub pos: Fraction,
     pub grace: bool,
     pub start: f64,
     /// When its time is up.
     pub end: f64,
     /// Seconds of a whole note here.
     pub whole: f64,
+    /// How much longer than written it lasts; swing makes this other than 1.
+    pub stretch: f64,
     /// Empty for a rest.
     pub notes: Vec<Note>,
     pub marks: &'song BeatMarks,
@@ -84,20 +88,24 @@ pub fn strikes<'song>(
                 let Some(data) = track.bars[bar.bar].voices.get(voice) else {
                     continue;
                 };
+                let times = map.voice_times(played, data);
                 let mut pos = Fraction::ZERO;
                 for beat in &data.beats {
-                    let start = map.seconds(played, pos);
+                    // The span names written places, so the bar's time decides what is in it.
+                    let in_bar = map.seconds(played, pos);
                     let written = pos;
                     pos = pos + beat.duration.length();
-                    if start < span.0 - SAME_TIME_S || start >= span.1 - SAME_TIME_S {
+                    if in_bar < span.0 - SAME_TIME_S || in_bar >= span.1 - SAME_TIME_S {
                         continue;
                     }
                     let strike = Strike {
                         played,
+                        pos: written,
                         grace: false,
-                        start,
-                        end: map.seconds(played, pos).min(span.1),
+                        start: times.seconds(written),
+                        end: times.seconds(pos).min(span.1),
                         whole: map.whole_seconds(played),
+                        stretch: times.stretch(written, pos),
                         notes: match beat.content {
                             BeatContent::Rest => Vec::new(),
                             BeatContent::Notes { .. } => beat.content.notes().collect(),

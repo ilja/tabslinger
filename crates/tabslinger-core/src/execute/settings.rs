@@ -3,7 +3,7 @@
 use super::{Applied, bar_index, refinger, track_index};
 use crate::{
     CommandError, KeepOnRetune, MAX_CAPO, MAX_TEMPO, MAX_TEXT_CHARS, MIN_TEMPO, MasterBar, SetKey,
-    SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack, Song,
+    SetSection, SetSongInfo, SetSwing, SetTempo, SetTimeSignature, SetTrack, Song,
 };
 
 pub(super) fn bounded(field: &'static str, text: &str) -> Result<String, CommandError> {
@@ -60,6 +60,10 @@ pub(super) fn set_tempo(song: &mut Song, command: &SetTempo) -> Result<Applied, 
         return Err(CommandError::InvalidTempo { bpm: command.bpm });
     }
     set_until_change(song, command.bar, |bar| &mut bar.tempo_bpm, command.bpm)
+}
+
+pub(super) fn set_swing(song: &mut Song, command: &SetSwing) -> Result<Applied, CommandError> {
+    set_until_change(song, command.bar, |bar| &mut bar.swing, command.swing)
 }
 
 pub(super) fn set_key(song: &mut Song, command: &SetKey) -> Result<Applied, CommandError> {

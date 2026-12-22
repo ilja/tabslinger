@@ -3,12 +3,14 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod course;
 mod mark;
 mod settings;
 mod technique;
 mod time;
 mod tracks;
 
+pub use course::{ClearSign, SetSign, SetSwing};
 pub use mark::{ClearMark, Mark, MarkKind, SetEnding, SetMark, SetRepeat};
 pub use settings::{
     KeepOnRetune, SetKey, SetSection, SetSongInfo, SetTempo, SetTimeSignature, SetTrack,
@@ -49,6 +51,9 @@ pub enum Command {
     ClearMark(ClearMark),
     SetRepeat(SetRepeat),
     SetEnding(SetEnding),
+    SetSwing(SetSwing),
+    SetSign(SetSign),
+    ClearSign(ClearSign),
     AddTrack(AddTrack),
     DeleteTrack(DeleteTrack),
     DuplicateTrack(DuplicateTrack),
@@ -85,6 +90,9 @@ impl Command {
             Command::ClearMark(_) => "clear_mark",
             Command::SetRepeat(_) => "set_repeat",
             Command::SetEnding(_) => "set_ending",
+            Command::SetSwing(_) => "set_swing",
+            Command::SetSign(_) => "set_sign",
+            Command::ClearSign(_) => "clear_sign",
             Command::AddTrack(_) => "add_track",
             Command::DeleteTrack(_) => "delete_track",
             Command::DuplicateTrack(_) => "duplicate_track",

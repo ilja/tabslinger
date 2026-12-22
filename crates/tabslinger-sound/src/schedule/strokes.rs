@@ -38,7 +38,9 @@ pub fn strokes(strike: &Strike) -> Vec<Stroke> {
             Tremolo::Sixteenth => 16.0,
             Tremolo::ThirtySecond => 32.0,
         };
-        (length * parts / strike.whole).round().max(1.0) as usize
+        (length / strike.stretch * parts / strike.whole)
+            .round()
+            .max(1.0) as usize
     });
     let step = length / repeats as f64;
     (0..repeats)

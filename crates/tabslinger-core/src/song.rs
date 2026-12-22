@@ -7,8 +7,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-    BarFill, BeatMarks, Duration, Endings, Fraction, Key, Mix, NoteMarks, PlayCount, TimeSignature,
-    Tuning,
+    BarFill, BeatMarks, Duration, EndSign, Endings, Fraction, Key, Mix, NoteMarks, PlayCount,
+    StartSign, Swing, TimeSignature, Tuning,
 };
 
 /// What the left hand does on a string: a fret, or a muted ("dead") string, drawn as `x`.
@@ -244,6 +244,12 @@ pub struct MasterBar {
     pub repeat_end: Option<PlayCount>,
     /// The ending numbers over the bar.
     pub ending: Endings,
+    /// The swing feel of the bar.
+    pub swing: Swing,
+    /// Segno or Coda at the start of the bar.
+    pub start_sign: Option<StartSign>,
+    /// To Coda, Fine, D.C. or D.S. at the end of the bar.
+    pub end_sign: Option<EndSign>,
 }
 
 pub const MIN_TEMPO: u16 = 20;

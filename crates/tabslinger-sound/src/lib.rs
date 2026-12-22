@@ -8,6 +8,7 @@ mod instrument;
 mod play_order;
 mod player;
 mod schedule;
+mod swing;
 mod time_map;
 mod wav;
 

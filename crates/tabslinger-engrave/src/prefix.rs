@@ -217,6 +217,9 @@ mod tests {
             repeat_start: false,
             repeat_end: None,
             ending: Default::default(),
+            swing: Default::default(),
+            start_sign: None,
+            end_sign: None,
         }
     }
 

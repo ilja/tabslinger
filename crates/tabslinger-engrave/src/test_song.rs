@@ -13,6 +13,9 @@ pub(crate) fn masters(count: usize) -> Vec<MasterBar> {
         repeat_start: false,
         repeat_end: None,
         ending: Default::default(),
+        swing: Default::default(),
+        start_sign: None,
+        end_sign: None,
     };
     vec![master; count]
 }

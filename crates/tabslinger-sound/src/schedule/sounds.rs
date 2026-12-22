@@ -1,6 +1,8 @@
 //! Where the amp of one track changes. It follows the written place, so a repeated bar plays
 //! with the sound written there each time.
 
+use std::collections::HashMap;
+
 use tabslinger_core::{Fraction, Track};
 
 use super::strikes::Strike;
@@ -19,17 +21,17 @@ pub fn sounds(
     if !written.changes() {
         return Vec::new();
     }
-    let graces = grace_runs(strikes);
+    let earliest = earliest_strikes(strikes);
     let mut changes: Vec<SoundChange> = Vec::new();
     for (played, bar) in map.played().iter().enumerate() {
         let entering = (Fraction::ZERO, written.at(bar.bar, Fraction::ZERO));
         for &(pos, sound) in [entering].iter().chain(written.marks(bar.bar)) {
             let mark = map.seconds(played, pos);
-            // Grace notes before a marked beat belong to it.
-            let at = graces
-                .iter()
-                .filter(|&&(_, beat)| (beat - mark).abs() < SAME_TIME_S)
-                .fold(mark, |at, &(grace, _)| at.min(grace));
+            // Grace notes before a marked beat belong to it, and so does a voice that plays a
+            // swung pair as written.
+            let at = earliest
+                .get(&(played, pos))
+                .map_or(mark, |&at| mark.min(at));
             if at >= span.1 - SAME_TIME_S {
                 continue;
             }
@@ -49,18 +51,14 @@ pub fn sounds(
     changes
 }
 
-/// `(start of its first grace note, start of the beat)` for each beat with grace notes.
-fn grace_runs(strikes: &[Vec<Strike>]) -> Vec<(f64, f64)> {
-    let mut runs = Vec::new();
-    for voice in strikes {
-        let mut first = None;
-        for strike in voice {
-            if strike.grace {
-                first.get_or_insert(strike.start);
-            } else if let Some(first) = first.take() {
-                runs.push((first, strike.start));
-            }
-        }
+/// When the first note of each written place sounds.
+fn earliest_strikes(strikes: &[Vec<Strike>]) -> HashMap<(usize, Fraction), f64> {
+    let mut earliest = HashMap::new();
+    for strike in strikes.iter().flatten() {
+        earliest
+            .entry((strike.played, strike.pos))
+            .and_modify(|at: &mut f64| *at = at.min(strike.start))
+            .or_insert(strike.start);
     }
-    runs
+    earliest
 }

@@ -15,6 +15,9 @@ pub fn expected_song() -> Song {
         repeat_start: false,
         repeat_end: None,
         ending: Endings::default(),
+        swing: Default::default(),
+        start_sign: None,
+        end_sign: None,
     };
     let bars = solo_bars();
     Song {

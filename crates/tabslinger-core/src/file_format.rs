@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bar, Beat, BeatContent, BeatMarks, Duration, Endings, Fraction, Fret, Key, MasterBar, Mix,
-    Mode, Note, NoteMarks, PlayCount, Song, TimeSignature, Track, TrackSound, Tuning, Tuplets,
-    Voice, Volume,
+    Bar, Beat, BeatContent, BeatMarks, Duration, EndSign, Endings, Fraction, Fret, Key, MasterBar,
+    Mix, Mode, Note, NoteMarks, PlayCount, Song, StartSign, Swing, TimeSignature, Track,
+    TrackSound, Tuning, Tuplets, Voice, Volume,
 };
 
 mod validate;
@@ -161,6 +161,12 @@ struct MasterBarFile {
     repeat_end: Option<PlayCount>,
     #[serde(default, skip_serializing_if = "Endings::is_empty")]
     ending: Endings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    swing: Swing,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start_sign: Option<StartSign>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end_sign: Option<EndSign>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -250,6 +256,9 @@ fn master_bar_file(bar: &MasterBar) -> MasterBarFile {
         repeat_start: bar.repeat_start,
         repeat_end: bar.repeat_end,
         ending: bar.ending,
+        swing: bar.swing,
+        start_sign: bar.start_sign,
+        end_sign: bar.end_sign,
     }
 }
 
@@ -317,6 +326,9 @@ fn into_song(file: SongFile) -> Song {
                 repeat_start: bar.repeat_start,
                 repeat_end: bar.repeat_end,
                 ending: bar.ending,
+                swing: bar.swing,
+                start_sign: bar.start_sign,
+                end_sign: bar.end_sign,
             })
             .collect(),
         tracks: tracks
@@ -709,5 +721,28 @@ mod tests {
         assert_eq!(decode_song(&encode_song(&song)), Ok(song));
         file["tracks"][0]["volume"] = json!(101);
         assert!(decode_song(&file.to_string()).is_err());
+    }
+
+    #[test]
+    fn swing_and_signs_round_trip_and_are_left_out_when_unset() {
+        let plain = encode_song(&crate::sample_song());
+        for field in ["swing", "start_sign", "end_sign"] {
+            assert!(!plain.contains(field), "{field}");
+        }
+        assert_eq!(encode_song(&decode_song(&plain).unwrap()), plain);
+
+        let mut song = crate::sample_song();
+        song.bars[0].swing = Swing::Sixteenths;
+        song.bars[1].start_sign = Some(StartSign::Segno);
+        song.bars[2].end_sign = Some(EndSign::DsAlCoda);
+        let text = encode_song(&song);
+        for field in [
+            r#""swing": "sixteenths""#,
+            r#""start_sign": "segno""#,
+            r#""end_sign": "ds_al_coda""#,
+        ] {
+            assert!(text.contains(field), "{field}");
+        }
+        assert_eq!(decode_song(&text), Ok(song));
     }
 }

@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::{BarView, BarsView, BeatView, NoteView, beat_view};
+use crate::Sign;
 use crate::{
     Accent, Attack, Beat, BeatMarks, CurvePoint, Fraction, Hairpin, Harmonic, LeftFinger, Mix,
     NoteMarks, RightFinger, SlideIn, SlideOut, Strum, TrackSound, Tremolo, TrillSpeed, Vibrato,
@@ -89,6 +90,15 @@ fn bar_line(bar: &BarView) -> String {
     if !bar.ending.is_empty() {
         let numbers: Vec<String> = bar.ending.numbers().map(|n| n.to_string()).collect();
         line.push_str(&format!(" ending {}", numbers.join(",")));
+    }
+    if let Some(swing) = bar.swing {
+        line.push_str(&format!(" swing {}", swing.name()));
+    }
+    for sign in [bar.start_sign.map(Sign::from), bar.end_sign.map(Sign::from)]
+        .into_iter()
+        .flatten()
+    {
+        line.push_str(&format!(" sign {}", sign.name()));
     }
     if let Some(section) = &bar.section {
         line.push_str(&format!(" section {section}"));

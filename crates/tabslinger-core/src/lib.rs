@@ -7,6 +7,7 @@ mod bounded;
 mod changed_bars;
 mod command;
 mod command_error;
+mod course;
 mod curve;
 mod document;
 mod editor;
@@ -42,13 +43,17 @@ pub use beat_marks::{
     BeatMarks, GraceLength, GraceNote, GraceTransition, Rasgueado, StringNumber, Strum, Tremolo,
 };
 pub use command::{
-    AddTrack, ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote,
-    DeleteTime, DeleteTrack, DuplicateTrack, InsertBars, InsertTime, KeepOnRetune, MakeTuplet,
-    Mark, MarkKind, MoveTrack, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark,
-    SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature,
-    SetTrack, SetVoicesEnabled, Technique, TechniqueKind, WriteBeat,
+    AddTrack, ClearMark, ClearRange, ClearSign, ClearTechnique, Command, DeleteBars, DeleteBeat,
+    DeleteNote, DeleteTime, DeleteTrack, DuplicateTrack, InsertBars, InsertTime, KeepOnRetune,
+    MakeTuplet, Mark, MarkKind, MoveTrack, RangeEnd, RemoveTuplet, SetDuration, SetEnding, SetKey,
+    SetMark, SetNote, SetRepeat, SetSection, SetSign, SetSongInfo, SetSwing, SetTechnique,
+    SetTempo, SetTie, SetTimeSignature, SetTrack, SetVoicesEnabled, Technique, TechniqueKind,
+    WriteBeat,
 };
 pub use command_error::CommandError;
+pub use course::{
+    EndSign, PlacedSign, Sign, SignPlace, StartSign, Swing, Until, coda_for, segno_for,
+};
 pub use curve::{BendCurve, Curve, CurveError, CurvePoint, WhammyCurve};
 pub use document::{
     AgentHistoryError, BarId, Document, HistoryError, HistoryOutcome, Outcome, Plan, StepError,

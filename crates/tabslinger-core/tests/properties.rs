@@ -2,15 +2,16 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    AddTrack, Author, Bar, Beat, BeatContent, BeatPosition, ClearMark, ClearRange, ClearTechnique,
-    Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, DeleteTrack, Document, Duration,
-    Endings, Fraction, Fret, InsertBars, InsertTime, KeepOnRetune, Key, MAX_CAPO, MAX_FRET,
-    MAX_TEMPO, MIN_TEMPO, MakeTuplet, Mark, MasterBar, Mix, MixChange, Mode, MoveTrack, Note,
-    NoteInput, NotePosition, NoteValue, PlayCount, RangeEnd, RemoveTuplet, SetDuration, SetEnding,
-    SetKey, SetMark, SetNote, SetRepeat, SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie,
-    SetTimeSignature, SetTrack, SetVoicesEnabled, Song, TUNING_PRESETS, Technique, TimeSignature,
-    Track, TrackSound, Tuning, Tuplet, Tuplets, Voice, Volume, WriteBeat, decode_song, encode_song,
-    sample_song, tuplet_groups,
+    AddTrack, Author, Bar, Beat, BeatContent, BeatPosition, ClearMark, ClearRange, ClearSign,
+    ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote, DeleteTime, DeleteTrack, Document,
+    Duration, EndSign, Endings, Fraction, Fret, InsertBars, InsertTime, KeepOnRetune, Key,
+    MAX_CAPO, MAX_FRET, MAX_TEMPO, MIN_TEMPO, MakeTuplet, Mark, MasterBar, Mix, MixChange, Mode,
+    MoveTrack, Note, NoteInput, NotePosition, NoteValue, PlayCount, RangeEnd, RemoveTuplet,
+    SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat, SetSection, SetSign, SetSongInfo,
+    SetSwing, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack, SetVoicesEnabled, Sign,
+    Song, StartSign, Swing, TUNING_PRESETS, Technique, TimeSignature, Track, TrackSound, Tuning,
+    Tuplet, Tuplets, Voice, Volume, WriteBeat, decode_song, encode_song, sample_song,
+    tuplet_groups,
 };
 
 #[derive(Clone, Debug)]
@@ -254,6 +255,11 @@ fn setting_strategy() -> impl Strategy<Value = Command> {
             ..SetSongInfo::default()
         })),
         (1u32..=10, 0u16..=500).prop_map(|(bar, bpm)| Command::SetTempo(SetTempo { bar, bpm })),
+        (1u32..=10, prop::sample::select(Swing::ALL.to_vec()))
+            .prop_map(|(bar, swing)| Command::SetSwing(SetSwing { bar, swing })),
+        (1u32..=10, prop::sample::select(Sign::ALL.to_vec()))
+            .prop_map(|(bar, sign)| Command::SetSign(SetSign { bar, sign })),
+        (1u32..=10).prop_map(|bar| Command::ClearSign(ClearSign { bar, at: None })),
         (1u32..=10, key_strategy()).prop_map(|(bar, key)| Command::SetKey(SetKey { bar, key })),
         (1u32..=10, meter_strategy())
             .prop_map(|(bar, sig)| Command::SetTimeSignature(SetTimeSignature { bar, sig })),
@@ -686,16 +692,32 @@ fn master_bar_strategy() -> impl Strategy<Value = MasterBar> {
         key_strategy(),
         MIN_TEMPO..=MAX_TEMPO,
         prop::option::of(text_strategy()),
+        prop::sample::select(Swing::ALL.to_vec()),
+        prop::option::of(prop::sample::select(vec![
+            StartSign::Segno,
+            StartSign::Coda,
+        ])),
+        prop::option::of(prop::sample::select(vec![
+            EndSign::ToCoda,
+            EndSign::Fine,
+            EndSign::Dc,
+            EndSign::DsAlCoda,
+        ])),
     )
-        .prop_map(|(meter, key, tempo_bpm, section)| MasterBar {
-            meter,
-            key,
-            tempo_bpm,
-            section,
-            repeat_start: meter.numerator == 3,
-            repeat_end: PlayCount::new(meter.numerator),
-            ending: Endings::new([meter.denominator]).unwrap_or_default(),
-        })
+        .prop_map(
+            |(meter, key, tempo_bpm, section, swing, start_sign, end_sign)| MasterBar {
+                meter,
+                key,
+                tempo_bpm,
+                section,
+                repeat_start: meter.numerator == 3,
+                repeat_end: PlayCount::new(meter.numerator),
+                ending: Endings::new([meter.denominator]).unwrap_or_default(),
+                swing,
+                start_sign,
+                end_sign,
+            },
+        )
 }
 
 fn track_strategy(bar_count: usize) -> impl Strategy<Value = Track> {

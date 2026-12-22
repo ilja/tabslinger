@@ -2,6 +2,7 @@
 
 mod bars;
 mod beats;
+mod course;
 mod mark;
 #[cfg(test)]
 mod mark_tests;
@@ -96,6 +97,9 @@ pub fn execute(song: &mut Song, command: &Command) -> Result<Applied, CommandErr
         Command::ClearMark(command) => mark::execute_clear_mark(song, command),
         Command::SetRepeat(command) => mark::execute_set_repeat(song, command),
         Command::SetEnding(command) => mark::execute_set_ending(song, command),
+        Command::SetSwing(command) => settings::set_swing(song, command),
+        Command::SetSign(command) => course::execute_set_sign(song, command),
+        Command::ClearSign(command) => course::execute_clear_sign(song, command),
         Command::AddTrack(command) => tracks::add_track(song, command),
         Command::DeleteTrack(command) => tracks::delete_track(song, command),
         Command::DuplicateTrack(command) => tracks::duplicate_track(song, command),

@@ -41,6 +41,9 @@ pub fn technique_song() -> Song {
         repeat_start: false,
         repeat_end: None,
         ending: Default::default(),
+        swing: Default::default(),
+        start_sign: None,
+        end_sign: None,
     };
     let mut song = Song {
         voices_enabled: false,

@@ -44,6 +44,8 @@ pub(super) fn execute_insert_bars(
         repeat_start: false,
         repeat_end: None,
         ending: Default::default(),
+        start_sign: None,
+        end_sign: None,
         ..song.bars[index.saturating_sub(1)].clone()
     };
     song.bars

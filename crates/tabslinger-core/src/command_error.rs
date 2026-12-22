@@ -1,6 +1,7 @@
 //! Errors from validating and running an editing command.
 
 use crate::Fraction;
+use crate::{Sign, SignPlace};
 
 /// A command that cannot run; Display text is the MCP `message`.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
@@ -73,6 +74,8 @@ pub enum CommandError {
     RestBeat { bar: u32, pos: Fraction },
     #[error("This technique does not take a range of beats.")]
     RangeNotAllowed,
+    #[error("Bar {bar} already has {held} at its {}; a bar takes one sign there. Clear it first.", .at.word())]
+    SignTaken { bar: u32, held: Sign, at: SignPlace },
     #[error("The next note on string {string} is not at bar {bar} pos {pos}.")]
     NotNextNote { bar: u32, pos: Fraction, string: u8 },
     #[error("The range ends before it starts.")]
@@ -140,6 +143,7 @@ impl CommandError {
             CommandError::StringNotAllowed => "string_not_allowed",
             CommandError::RestBeat { .. } => "rest_beat",
             CommandError::RangeNotAllowed => "range_not_allowed",
+            CommandError::SignTaken { .. } => "sign_taken",
             CommandError::NotNextNote { .. } => "not_next_note",
             CommandError::InvalidRange | CommandError::SplitsTuplet { .. } => "invalid_range",
             CommandError::InvalidTime { .. } => "invalid_time",

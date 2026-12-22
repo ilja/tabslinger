@@ -6,11 +6,11 @@ use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use serde_json::{Map, Value};
 use tabslinger_core::{
-    AddTrack, ClearMark, ClearRange, ClearTechnique, Command, DeleteBars, DeleteBeat, DeleteNote,
-    DeleteTime, DeleteTrack, DuplicateTrack, InsertBars, InsertTime, MakeTuplet, MoveTrack,
-    OpenDocument, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote, SetRepeat,
-    SetSection, SetSongInfo, SetTechnique, SetTempo, SetTie, SetTimeSignature, SetTrack,
-    SetVoicesEnabled, WriteBeat,
+    AddTrack, ClearMark, ClearRange, ClearSign, ClearTechnique, Command, DeleteBars, DeleteBeat,
+    DeleteNote, DeleteTime, DeleteTrack, DuplicateTrack, InsertBars, InsertTime, MakeTuplet,
+    MoveTrack, OpenDocument, RemoveTuplet, SetDuration, SetEnding, SetKey, SetMark, SetNote,
+    SetRepeat, SetSection, SetSign, SetSongInfo, SetSwing, SetTechnique, SetTempo, SetTie,
+    SetTimeSignature, SetTrack, SetVoicesEnabled, WriteBeat,
 };
 
 use crate::args::{
@@ -70,14 +70,14 @@ macro_rules! edit_tool {
 pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "get_outline",
-        description: "Document id, revision, path, dirty flag, title, subtitle, artist, bar count, voices_enabled, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures and sections, each with the bar where it starts. Call this first.",
+        description: "Document id, revision, path, dirty flag, title, subtitle, artist, bar count, voices_enabled, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures, sections, swing_changes and signs, each with the bar where it starts. Call this first.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ReadArgs>().expect("object schema"),
         run: Run::Call(read_outline),
     },
     ToolDef {
         name: "get_bars",
-        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, ppp..fff, cresc|dim, fermata, sound clean|distorted (the amp from this beat on), chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays> and ending 1,2. format json returns the same as objects.",
+        description: "Read bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, ppp..fff, cresc|dim, fermata, sound clean|distorted (the amp from this beat on), chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays>, ending 1,2, swing straight|eighths|sixteenths where the feel changes, and sign <name> as set_sign names it. format json returns the same as objects.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<GetBarsArgs>().expect("object schema"),
         run: Run::Call(read_bars),
@@ -91,7 +91,7 @@ pub static TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "validate",
-        description: "Warnings for the whole song or for bars first_bar to last_bar, in groups: errors; fill_warnings (bar_short, bar_long; delta = filled minus meter); dangling_techniques (a hammer-on or slide with no note on its string in the following beat); playability (stretch, too_many_fingers, string_conflict, fast_shift, let_ring_conflict, bend_range), each with a message saying what to change. At most 200 entries; truncated counts the rest.",
+        description: "Warnings for the whole song or for bars first_bar to last_bar, in groups: errors; fill_warnings (bar_short, bar_long; delta = filled minus meter); dangling_techniques (a hammer-on or slide with no note on its string in the following beat); playability (stretch, too_many_fingers, string_conflict, fast_shift, let_ring_conflict, bend_range), each with a message saying what to change; signs (no_target: a D.S. without Segno, To Coda without Coda, al Fine or al Coda without its sign; unused_sign: a sign no jump uses). At most 200 entries; truncated counts the rest.",
         kind: ToolKind::Read,
         schema: || schema_for_input::<ValidateArgs>().expect("object schema"),
         run: Run::Call(read_validate),
@@ -167,6 +167,11 @@ pub static TOOLS: &[ToolDef] = &[
         "set_time_signature",
         SetTimeSignature,
         "Set the time signature from bar (default 1) up to the next change. Beats are never moved or deleted; bars that are now short or long come back as warnings."
+    ),
+    edit_tool!(
+        "set_swing",
+        SetSwing,
+        "Set the swing feel from bar (default 1) up to the next change: straight, eighths or sixteenths (2:1). Written notes and positions stay straight; only playback changes. Tuplets are not swung."
     ),
     edit_tool!(
         "set_section",
@@ -252,6 +257,16 @@ pub static TOOLS: &[ToolDef] = &[
         "set_ending",
         SetEnding,
         "Put ending numbers such as [1] over bars bar to last_bar (default bar); [] removes them."
+    ),
+    edit_tool!(
+        "set_sign",
+        SetSign,
+        "Put a sign on bar. segno and coda stand at its start; to_coda, fine, dc, dc_al_fine, dc_al_coda, ds, ds_al_fine and ds_al_coda at its end. A bar takes one sign at each end. A jump is taken once; after it repeats are not taken again and the last ending plays. al_fine stops after the Fine bar; al_coda goes from To Coda to the Coda. validate reports jumps without a target."
+    ),
+    edit_tool!(
+        "clear_sign",
+        ClearSign,
+        "Remove the signs of bar: at \"start\", \"end\" or, left out, both."
     ),
     ToolDef {
         name: "batch",
@@ -386,6 +401,7 @@ mod tests {
                 "set_tempo",
                 "set_key",
                 "set_time_signature",
+                "set_swing",
                 "set_section",
                 "set_track",
                 "add_track",
@@ -403,6 +419,8 @@ mod tests {
                 "clear_mark",
                 "set_repeat",
                 "set_ending",
+                "set_sign",
+                "clear_sign",
                 "batch",
                 "undo",
                 "redo",

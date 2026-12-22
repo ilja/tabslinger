@@ -2,6 +2,11 @@
 
 use serde::Serialize;
 
+mod signs;
+
+pub use signs::SignWarning;
+use signs::sign_warnings;
+
 use crate::{
     BarRef, CommandError, FillWarning, Fraction, PlayabilityWarning, Song, Touched, fill_warnings,
     next_note, playability_warnings,
@@ -17,6 +22,9 @@ pub struct ValidateView {
     pub fill_warnings: Vec<FillWarning>,
     pub dangling_techniques: Vec<DanglingTechnique>,
     pub playability: Vec<PlayabilityWarning>,
+    /// Jumps without their target and signs nothing uses.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<SignWarning>,
     /// Entries left out to stay within the limit.
     pub truncated: usize,
 }
@@ -61,6 +69,10 @@ pub fn validate(
             .filter(|entry| (first..=last).contains(&entry.bar))
             .collect(),
         playability: playability_warnings(song, &touched),
+        signs: sign_warnings(&song.bars)
+            .into_iter()
+            .filter(|entry| (first..=last).contains(&entry.bar))
+            .collect(),
         truncated: 0,
     };
     view.truncate(MAX_ENTRIES);
@@ -70,10 +82,14 @@ pub fn validate(
 impl ValidateView {
     /// Keep the first `limit` entries, fill warnings first and playability last.
     fn truncate(&mut self, limit: usize) {
-        let total =
-            self.fill_warnings.len() + self.dangling_techniques.len() + self.playability.len();
+        let total = self.fill_warnings.len()
+            + self.signs.len()
+            + self.dangling_techniques.len()
+            + self.playability.len();
         self.fill_warnings.truncate(limit);
-        let left = limit - self.fill_warnings.len();
+        let mut left = limit - self.fill_warnings.len();
+        self.signs.truncate(left);
+        left -= self.signs.len();
         self.dangling_techniques.truncate(left);
         self.playability
             .truncate(left - self.dangling_techniques.len());

@@ -101,6 +101,9 @@ fn master_bar(tempo_bpm: u16, key: Key) -> MasterBar {
         repeat_start: false,
         repeat_end: None,
         ending: Default::default(),
+        swing: Default::default(),
+        start_sign: None,
+        end_sign: None,
     }
 }
 

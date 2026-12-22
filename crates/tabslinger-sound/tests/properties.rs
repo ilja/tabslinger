@@ -1,7 +1,9 @@
 //! Properties of the schedule over songs that random editing commands build.
 
 use proptest::prelude::*;
-use tabslinger_core::{Author, Command, Document, Fraction, SetVoicesEnabled, Song, sample_song};
+use tabslinger_core::{
+    Author, Command, Document, Fraction, SetVoicesEnabled, Sign, Song, sample_song,
+};
 use tabslinger_sound::{
     Event, EventKind, MAX_PLAYED_BARS, ScheduleOptions, SongPos, Speed, TimeMap, play_order,
     schedule,
@@ -155,8 +157,23 @@ fn command_strategy() -> impl Strategy<Value = Command> {
         r#"{"tool":"set_track","capo":12}"#,
     ])
     .prop_map(str::to_string);
+    let swing = (
+        1u32..=9,
+        prop::sample::select(vec!["straight", "eighths", "sixteenths"]),
+    )
+        .prop_map(|(bar, swing)| {
+            format!(r#"{{"tool":"set_swing","bar":{bar},"swing":"{swing}"}}"#)
+        });
+    let sign = (1u32..=9, prop::sample::select(Sign::ALL.to_vec())).prop_map(|(bar, sign)| {
+        format!(
+            r#"{{"tool":"set_sign","bar":{bar},"sign":"{}"}}"#,
+            sign.name()
+        )
+    });
     prop_oneof![
         5 => write,
+        1 => swing,
+        2 => sign,
         1 => repeat,
         1 => ending,
         1 => tempo,
@@ -231,6 +248,24 @@ fn check_strings(events: &[Event]) {
     assert_eq!(sounding, [false; 6], "a note is never let go");
 }
 
+/// The song with no swing under its fermatas: swing moves a held beat's edges, and with that
+/// how long the fermata holds. Everywhere else it leaves a bar as long as written.
+fn without_swung_fermatas(mut song: Song) -> Song {
+    for (index, master) in song.bars.iter_mut().enumerate() {
+        let held = song.tracks.iter().any(|track| {
+            let mut beats = track.bars[index]
+                .voices
+                .iter()
+                .flat_map(|voice| &voice.beats);
+            beats.any(|beat| beat.marks.fermata)
+        });
+        if held {
+            master.swing = Default::default();
+        }
+    }
+    song
+}
+
 /// The seconds of the whole song, summed bar by bar from its beats and fermatas.
 fn musical_seconds(song: &Song) -> f64 {
     play_order(song)
@@ -285,6 +320,7 @@ proptest! {
 
     #[test]
     fn the_song_lasts_its_musical_length_plus_fermatas(song in built_song()) {
+        let song = without_swung_fermatas(song);
         let total = TimeMap::new(&song, Speed::default()).total();
         prop_assert!((total - musical_seconds(&song)).abs() < 1e-6, "{total}");
     }

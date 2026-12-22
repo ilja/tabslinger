@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::changed;
-use crate::{MasterBar, Mix, Song, TimeSignature, Tuning};
+use crate::{MasterBar, Mix, Sign, Song, Swing, TimeSignature, Tuning};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct OutlineView {
@@ -19,6 +19,11 @@ pub struct OutlineView {
     pub key_changes: Vec<KeyChange>,
     pub time_signatures: Vec<MeterChange>,
     pub sections: Vec<SectionStart>,
+    /// Where the swing feel changes; bar 1 only when it is not straight.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub swing_changes: Vec<SwingChange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<BarSign>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -51,6 +56,18 @@ pub struct KeyChange {
 pub struct MeterChange {
     pub bar: u32,
     pub meter: TimeSignature,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct SwingChange {
+    pub bar: u32,
+    pub swing: Swing,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct BarSign {
+    pub bar: u32,
+    pub sign: Sign,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -115,6 +132,22 @@ pub fn outline(song: &Song) -> OutlineView {
                 bar.section.clone().map(|name| SectionStart {
                     bar: number(index),
                     name,
+                })
+            })
+            .collect(),
+        swing_changes: changes(bars, |bar| bar.swing)
+            .filter(|&(bar, swing)| bar > 1 || swing != Swing::Straight)
+            .map(|(bar, swing)| SwingChange { bar, swing })
+            .collect(),
+        signs: bars
+            .iter()
+            .enumerate()
+            .flat_map(|(index, bar)| {
+                let start = bar.start_sign.map(Sign::from);
+                let end = bar.end_sign.map(Sign::from);
+                start.into_iter().chain(end).map(move |sign| BarSign {
+                    bar: number(index),
+                    sign,
                 })
             })
             .collect(),

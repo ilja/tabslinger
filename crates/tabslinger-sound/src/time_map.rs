@@ -1,8 +1,11 @@
 //! Where each played bar lies in time, for the playhead and for playing from a place.
 
-use tabslinger_core::{Fraction, Song};
+use std::collections::BTreeSet;
+
+use tabslinger_core::{Fraction, Song, Voice};
 
 use crate::feel::FERMATA_STRETCH;
+use crate::swing::SwingGrid;
 use crate::{PlayedBar, play_order};
 
 /// Times closer than this are one moment.
@@ -63,9 +66,10 @@ struct BarShape {
     length: Fraction,
     /// Seconds of a whole note outside a fermata.
     whole: f64,
-    /// `(position, seconds from the bar start)` where the pace changes, from the start of the
-    /// bar to its end.
+    /// `(sounding position, seconds from the bar start)` where the pace changes, from the start
+    /// of the bar to its end.
     points: Vec<(Fraction, f64)>,
+    swing: Option<SwingGrid>,
 }
 
 impl BarShape {
@@ -90,6 +94,12 @@ impl BarShape {
             }
             length = length.max(pos);
         }
+        let swing = SwingGrid::of(master.swing, master.meter, length);
+        if let Some(swing) = swing {
+            for (from, to) in &mut held {
+                (*from, *to) = (swing.sounding(*from), swing.sounding(*to));
+            }
+        }
         let mut edges: Vec<Fraction> = held.iter().flat_map(|&(from, to)| [from, to]).collect();
         edges.extend([Fraction::ZERO, length]);
         edges.sort_unstable();
@@ -108,6 +118,7 @@ impl BarShape {
             length,
             whole,
             points,
+            swing,
         }
     }
 
@@ -115,8 +126,12 @@ impl BarShape {
         self.points.last().expect("starts with a point").1
     }
 
-    /// Seconds from the bar start to `pos`, held to the bar.
+    /// Seconds from the bar start to the written position `pos`, held to the bar.
     fn seconds_at(&self, pos: Fraction) -> f64 {
+        self.seconds_at_sounding(self.swing.map_or(pos, |swing| swing.sounding(pos)))
+    }
+
+    fn seconds_at_sounding(&self, pos: Fraction) -> f64 {
         let pos = pos.max(Fraction::ZERO).min(self.length);
         let next = self.points.partition_point(|point| point.0 < pos).max(1);
         let ((from, start), (to, end)) = (self.points[next - 1], self.points[next]);
@@ -126,6 +141,7 @@ impl BarShape {
     /// [`Self::seconds_at`] for a position between two written ones.
     fn seconds_at_f64(&self, pos: f64) -> f64 {
         let pos = pos.clamp(0.0, self.length.as_f64());
+        let pos = self.swing.map_or(pos, |swing| swing.sounding_f64(pos));
         let next = self
             .points
             .partition_point(|point| point.0.as_f64() < pos)
@@ -134,14 +150,15 @@ impl BarShape {
         start + (end - start) * ((pos - from.as_f64()) / (to - from).as_f64())
     }
 
-    /// The position `seconds` after the bar start.
+    /// The written position that sounds `seconds` after the bar start.
     fn pos_at(&self, seconds: f64) -> f64 {
         let next = self
             .points
             .partition_point(|point| point.1 <= seconds)
             .clamp(1, self.points.len() - 1);
         let ((from, start), (to, end)) = (self.points[next - 1], self.points[next]);
-        from.as_f64() + (to - from).as_f64() * ((seconds - start) / (end - start))
+        let pos = from.as_f64() + (to - from).as_f64() * ((seconds - start) / (end - start));
+        self.swing.map_or(pos, |swing| swing.written_f64(pos))
     }
 }
 
@@ -215,6 +232,19 @@ impl TimeMap {
         self.played.iter().position(|played| played.bar == bar)
     }
 
+    /// The times of the beats of `voice` in played bar `played`.
+    pub(crate) fn voice_times(&self, played: usize, voice: &Voice) -> VoiceTimes<'_> {
+        let shape = self.shape(played);
+        VoiceTimes {
+            start: self.starts[played],
+            as_written: shape
+                .swing
+                .map(|swing| swing.tuplet_pairs(voice))
+                .unwrap_or_default(),
+            shape,
+        }
+    }
+
     /// Seconds of a whole note in played bar `played`.
     pub(crate) fn whole_seconds(&self, played: usize) -> f64 {
         self.shape(played).whole
@@ -246,5 +276,42 @@ impl TimeMap {
 
     fn shape(&self, played: usize) -> &BarShape {
         &self.shapes[self.played[played].bar]
+    }
+}
+
+/// The times of one voice in one played bar. They differ from the bar's where the voice plays a
+/// swung pair as written, and meet them again at both ends of the pair.
+pub(crate) struct VoiceTimes<'map> {
+    shape: &'map BarShape,
+    start: f64,
+    as_written: BTreeSet<i128>,
+}
+
+impl VoiceTimes<'_> {
+    pub(crate) fn seconds(&self, pos: Fraction) -> f64 {
+        let Some((swing, pair)) = self.written_pair(pos) else {
+            return self.start + self.shape.seconds_at(pos);
+        };
+        let (from, to) = swing.bounds(pair);
+        let (early, late) = (self.shape.seconds_at(from), self.shape.seconds_at(to));
+        self.start + early + (late - early) * ((pos - from) / (to - from)).as_f64()
+    }
+
+    /// How much longer than written the beat from `from` to `to` sounds.
+    pub(crate) fn stretch(&self, from: Fraction, to: Fraction) -> f64 {
+        let Some(swing) = self.shape.swing else {
+            return 1.0;
+        };
+        let sounding = |pos| match self.written_pair(pos) {
+            Some(_) => pos,
+            None => swing.sounding(pos),
+        };
+        ((sounding(to) - sounding(from)) / (to - from)).as_f64()
+    }
+
+    fn written_pair(&self, pos: Fraction) -> Option<(SwingGrid, i128)> {
+        let swing = self.shape.swing?;
+        let pair = swing.pair_of(pos)?;
+        self.as_written.contains(&pair).then_some((swing, pair))
     }
 }

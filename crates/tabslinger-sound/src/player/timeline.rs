@@ -98,7 +98,9 @@ pub fn relocate(old: &Timeline, new: &Timeline, seconds: f64) -> Option<f64> {
             .map
             .played()
             .iter()
-            .position(|other| other.bar == bar && other.pass == played.pass)
+            .position(|other| {
+                (other.bar, other.pass, other.after_jump) == (bar, played.pass, played.after_jump)
+            })
             .or_else(|| new.map.first_played(bar));
         if let Some(found) = found {
             let time = new.map.seconds_within(found, place.pos);
