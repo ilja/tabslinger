@@ -8,8 +8,11 @@ use tabslinger_core::{OverviewBar, OverviewTick};
 const MIN_BARLINE_WIDTH: f32 = 6.0;
 /// A bar shows one tick for each of these points of its width.
 const POINTS_PER_TICK: f32 = 2.0;
-/// How far beside an edge of the window a press still takes that edge.
-pub const GRIP_REACH: f32 = 6.0;
+/// How far from an edge of the window, or from a mark, the pointer still takes hold of it.
+const EDGE_REACH: f32 = 8.0;
+const MARK_REACH: f32 = 6.0;
+/// What a mark on an edge leaves of that edge starts this far outside it.
+const EDGE_WIDTH: f32 = 2.0;
 /// The part of a system that has to show for its bars to count as visible.
 const VISIBLE_PART: f32 = 0.25;
 
@@ -63,7 +66,7 @@ impl StripBars {
     }
 }
 
-/// What a press on the window takes hold of.
+/// A part of the window to drag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grip {
     Start,
@@ -71,21 +74,56 @@ pub enum Grip {
     Body,
 }
 
+/// What the pointer can take hold of on the strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    Playhead,
+    Cursor,
+    Window(Grip),
+}
+
 impl StripBars {
-    /// The part of the `window` under `x`; None beside it.
-    pub fn grip_at(self, window: &Range<usize>, x: f32) -> Option<Grip> {
+    /// Where each thing on the strip is taken hold of; where two overlap, the first one is.
+    /// A mark comes before the window, but beside a mark on the window's edge there is still
+    /// some edge left, on the outside.
+    pub fn holds(
+        self,
+        window: &Range<usize>,
+        playhead: Option<f32>,
+        cursor: f32,
+    ) -> Vec<(Hold, Range<f32>)> {
+        let mark = |x: f32| x - MARK_REACH..x + MARK_REACH;
+        let marks = playhead
+            .map(|x| (Hold::Playhead, mark(x)))
+            .into_iter()
+            .chain([(Hold::Cursor, mark(cursor))]);
+        if window.is_empty() {
+            return marks.collect();
+        }
         let (start, end) = (self.x(window.start), self.x(window.end));
         // A narrow window keeps a third of its width to move it by.
-        let inside = GRIP_REACH.min((end - start) / 3.0);
-        if window.is_empty() || x < start - GRIP_REACH || x > end + GRIP_REACH {
-            None
-        } else if x <= start + inside {
-            Some(Grip::Start)
-        } else if x >= end - inside {
-            Some(Grip::End)
-        } else {
-            Some(Grip::Body)
-        }
+        let inside = EDGE_REACH.min((end - start) / 3.0);
+        let outer = [
+            (Grip::Start, start - EDGE_REACH..start - EDGE_WIDTH),
+            (Grip::End, end + EDGE_WIDTH..end + EDGE_REACH),
+        ];
+        let inner = [
+            (Grip::Start, start - EDGE_WIDTH..start + inside),
+            (Grip::End, end - inside..end + EDGE_WIDTH),
+            (Grip::Body, start..end),
+        ];
+        let window = |(grip, zone)| (Hold::Window(grip), zone);
+        outer
+            .map(window)
+            .into_iter()
+            .chain(marks)
+            .chain(inner.map(window))
+            .collect()
+    }
+
+    /// The bar that starts nearest to `x`.
+    pub fn nearest_start(self, x: f32) -> usize {
+        self.bar_at(x + self.bar_width / 2.0)
     }
 
     /// The `window` after a drag of its `grip` over `dx`. It stays in the song, and moving it
@@ -232,21 +270,37 @@ mod tests {
     }
 
     #[test]
-    fn a_press_takes_the_near_edge_or_the_middle_of_the_window() {
+    fn the_pointer_takes_a_mark_before_the_window_and_an_edge_before_the_middle() {
         let bars = StripBars::new(100, 1000.0);
-        let grip = |x| bars.grip_at(&(20..30), x);
-        assert_eq!((grip(190.0), grip(310.0)), (None, None));
+        let hold = |x: f32, cursor| {
+            let holds = bars.holds(&(20..30), Some(500.0), cursor);
+            holds
+                .into_iter()
+                .find(|(_, zone)| zone.contains(&x))
+                .map(|(hold, _)| hold)
+        };
+        let window = |grip| Some(Hold::Window(grip));
+        assert_eq!((hold(190.0, 0.0), hold(310.0, 0.0)), (None, None));
         assert_eq!(
-            (grip(195.0), grip(204.0)),
-            (Some(Grip::Start), Some(Grip::Start))
+            (hold(194.0, 0.0), hold(206.0, 0.0)),
+            (window(Grip::Start), window(Grip::Start))
         );
         assert_eq!(
-            (grip(296.0), grip(305.0)),
-            (Some(Grip::End), Some(Grip::End))
+            (hold(294.0, 0.0), hold(306.0, 0.0)),
+            (window(Grip::End), window(Grip::End))
         );
-        assert_eq!(grip(250.0), Some(Grip::Body));
-        assert_eq!(bars.grip_at(&(20..21), 205.0), Some(Grip::Body));
-        assert_eq!(bars.grip_at(&(0..0), 0.0), None);
+        assert_eq!(hold(250.0, 0.0), window(Grip::Body));
+        assert_eq!(
+            (hold(250.0, 252.0), hold(500.0, 0.0)),
+            (Some(Hold::Cursor), Some(Hold::Playhead))
+        );
+        // The cursor's mark on the window's edge.
+        assert_eq!(
+            (hold(200.0, 200.0), hold(205.0, 200.0)),
+            (Some(Hold::Cursor), Some(Hold::Cursor))
+        );
+        assert_eq!(hold(196.0, 200.0), window(Grip::Start));
+        assert!(bars.holds(&(0..0), None, 0.0).len() == 1);
     }
 
     #[test]

@@ -18,6 +18,7 @@ use crate::shell::Popup;
 
 pub use data::StripData;
 pub use geometry::{Edge, ScorePlace, SectionSpan, StripBars, section_spans};
+use geometry::{Grip, Hold};
 
 pub const STRIP_HEIGHT: f32 = 50.0;
 /// The track block is the anchor of the track picker.
@@ -65,7 +66,7 @@ pub fn strip(strip: &Strip, kit: &Kit, chrome: &ChromeColors) -> El {
         .fill(chrome.strip)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
         .child(track_block(strip.state, block_width, kit, chrome))
-        .child(map(strip.state, map_width, kit, chrome).ml(MAP_GAP))
+        .child(map(strip.state, map_width, kit, chrome))
 }
 
 fn track_block(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
@@ -138,13 +139,8 @@ fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
     let layer = |shape: Shape| rune::canvas(shape).absolute(0.0, 0.0).size(width, height);
     let mut map = rune::el()
         .key("strip-map")
-        .role("button")
-        .label("Song overview")
+        .absolute(MAP_GAP, 0.0)
         .size(width, height)
-        .shrink_by(0.0)
-        .on_drag(move |s: &mut AppState, drag: &mut Drag, tx: &mut Tx| {
-            s.drag_strip(bars, drag, tx);
-        })
         .child(
             song_picture(state, bars, width, kit, chrome)
                 .absolute(0.0, 0.0)
@@ -165,7 +161,43 @@ fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
     if let Some(x) = state.playhead_x(bars) {
         map = map.child(playhead_mark(x, kit));
     }
-    map
+    // The room beside the map belongs to it too, so that an edge at its end has two sides.
+    let area = rune::el()
+        .key("strip-area")
+        .role("button")
+        .label("Song overview")
+        .size(MAP_GAP + width + MAP_END, height)
+        .shrink_by(0.0)
+        .on_drag(move |s: &mut AppState, drag: &mut Drag, tx: &mut Tx| {
+            s.drag_strip(bars, drag, drag.x - MAP_GAP, tx);
+        })
+        .child(map);
+    match state.drag_cursor() {
+        Some(cursor) => area.cursor(cursor),
+        None => area.children(hold_zones(state, bars, height)),
+    }
+}
+
+/// An unseen layer that gives the pointer its shape over each thing it can take hold of. The
+/// first of them is on top.
+fn hold_zones(state: &AppState, bars: StripBars, height: f32) -> impl Iterator<Item = El> {
+    let zones = state.strip_holds(bars).into_iter().rev();
+    let mut made: Vec<Hold> = Vec::new();
+    zones.map(move |(hold, zone)| {
+        // An edge has two zones.
+        let nth = made.iter().filter(|&&other| other == hold).count();
+        made.push(hold);
+        let cursor = match hold {
+            Hold::Window(Grip::Start | Grip::End) => rune::Cursor::ResizeEw,
+            _ => rune::Cursor::Grab,
+        };
+        rune::el()
+            .key(format!("strip-hold-{hold:?}-{nth}"))
+            .absolute(MAP_GAP + zone.start, 0.0)
+            .size(zone.end - zone.start, height)
+            .hit()
+            .cursor(cursor)
+    })
 }
 
 /// The window's frame, filled while its bars loop, with a grip on each edge.
@@ -182,8 +214,7 @@ fn window_frame(
         .absolute(start, 2.0)
         .size(end - start, height - 4.0)
         .radius(FRAME_RADIUS)
-        .border(2.0, chrome.link)
-        .cursor(rune::Cursor::Grab);
+        .border(2.0, chrome.link);
     if loops {
         frame = frame.fill(chrome.link.alpha(TINT));
     }
@@ -194,7 +225,6 @@ fn window_frame(
             .size(GRIP.0, GRIP.1)
             .radius(FRAME_RADIUS)
             .fill(chrome.link)
-            .cursor(rune::Cursor::ResizeEw)
     };
     [
         frame,
@@ -331,7 +361,6 @@ fn cursor_mark(state: &AppState, bars: StripBars, chrome: &ChromeColors) -> El {
         .key("strip-cursor")
         .absolute(x - CURSOR_HEAD, 0.0)
         .size(CURSOR_HEAD * 2.0, height)
-        .cursor(rune::Cursor::Grab)
 }
 
 /// A thin line where the song sounds.
@@ -341,7 +370,6 @@ fn playhead_mark(x: f32, kit: &Kit) -> El {
         .absolute(x - PLAYHEAD_WIDTH / 2.0, 0.0)
         .size(PLAYHEAD_WIDTH, STRIP_HEIGHT - 1.0)
         .fill(kit.c.text_base)
-        .cursor(rune::Cursor::Grab)
 }
 
 impl AppState {
@@ -352,6 +380,9 @@ impl AppState {
 
     fn playhead_x(&self, bars: StripBars) -> Option<f32> {
         let playhead = self.player.playhead()?;
+        if let Some(bar) = self.dragged_playhead() {
+            return Some(bars.x(bar));
+        }
         Some(self.strip_x(bars, playhead.bar, playhead.pos))
     }
 

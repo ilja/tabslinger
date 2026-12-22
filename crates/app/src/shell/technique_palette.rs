@@ -1,12 +1,12 @@
-//! The technique palette: the note under the cursor, the groups of techniques and the legend.
+//! The technique palette: the note under the cursor and the groups of techniques.
 //! A tile presses the editor key that the keyboard would.
 
 use rune::{El, ScrollSpec, Tx};
 use rune_kit::Kit;
 use tabslinger_core::{CursorReadout, EditorKey, LensKind, technique_status};
 use tabslinger_ui::{
-    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, SPACE_12, bar_button, disabled_unless,
-    frame_text, frame_text_width, key_cap, key_cap_width, key_names, section_label,
+    ChromeColors, KeyCapColors, SPACE_8, SPACE_12, bar_button, disabled_unless, frame_text,
+    frame_text_width, key_cap, key_cap_width, key_names, section_label,
 };
 
 use crate::app_state::AppState;
@@ -28,8 +28,6 @@ const TILE_TEXT: f32 = 11.8;
 /// Least room between a tile's name and its key.
 const TILE_KEY_GAP: f32 = SPACE_8;
 const FADE: f32 = 28.0;
-const SWATCH: f32 = 9.0;
-const SWATCH_RADIUS: f32 = 2.0;
 
 /// The groups of the palette, in order; their tiles are the actions of the group.
 const GROUPS: [Group; 5] = [
@@ -94,7 +92,6 @@ pub fn technique_palette(shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         .fill(chrome.panel)
         .border_sides([0.0, 0.0, 0.0, EDGE], kit.c.border_base)
         .child(list)
-        .child(legend(kit, chrome))
 }
 
 fn header(kit: &Kit, chrome: &ChromeColors) -> El {
@@ -215,39 +212,6 @@ fn tooltip(action: &Action) -> String {
         "" => label.to_string(),
         keys => format!("{label} ({})", key_names(keys)),
     }
-}
-
-fn legend(kit: &Kit, chrome: &ChromeColors) -> El {
-    let faint = chrome.faint_text;
-    let swatch = rune::el()
-        .size(SWATCH, SWATCH)
-        .radius(SWATCH_RADIUS)
-        .fill(chrome.accent);
-    rune::col()
-        .key("palette-legend")
-        .shrink_by(0.0)
-        .mx(SPACE_12)
-        .py(SPACE_8)
-        .gap(SPACE_4)
-        .border_sides([1.0, 0.0, 0.0, 0.0], kit.c.border_base)
-        .child(
-            rune::row()
-                .items_center()
-                .gap(SPACE_4)
-                .child(swatch)
-                .child(frame_text(
-                    "Orange is on the cursor note.",
-                    10.8,
-                    400.0,
-                    faint,
-                )),
-        )
-        .child(frame_text(
-            "A name ending in … opens a small panel.",
-            10.8,
-            400.0,
-            faint,
-        ))
 }
 
 #[cfg(test)]

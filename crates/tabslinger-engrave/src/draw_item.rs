@@ -21,11 +21,8 @@ pub struct Bounds {
 /// How a bar fills its meter, as its pill shows it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PillTone {
-    Full,
     Short,
     Long,
-    /// The first voice has no beats yet: only the meter shows.
-    Empty,
 }
 
 /// What a piece of text is. A fret, a section letter and a label are anchored at the centre

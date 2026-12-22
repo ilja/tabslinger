@@ -290,10 +290,8 @@ fn text_role(role: TextRole) -> &'static str {
 
 fn pill_tone(tone: PillTone) -> &'static str {
     match tone {
-        PillTone::Full => "Full",
         PillTone::Short => "Short",
         PillTone::Long => "Long",
-        PillTone::Empty => "Empty",
     }
 }
 
@@ -387,13 +385,6 @@ column 0 0 12.000
 column 0 1 20.500
 ";
         assert_eq!(dump_layout(&layout), expected);
-
-        let mut full = layout.clone();
-        if let DrawItem::BarPill { tone, label, .. } = &mut full.systems[0].items[2] {
-            *tone = PillTone::Full;
-            *label = "4/4".to_string();
-        }
-        assert!(dump_layout(&full).contains("pill Full 6.375 -0.125 13.425 \"4/4\" 0\n"));
 
         let mut long = layout;
         if let DrawItem::BarPill { tone, .. } = &mut long.systems[0].items[2] {

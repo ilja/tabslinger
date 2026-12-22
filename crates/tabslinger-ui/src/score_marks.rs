@@ -106,14 +106,6 @@ pub(crate) fn paint_polygon(shape: Shape, points: &[Point], color: Color, p: f32
     shape.fill(scaled_points(points, p), color)
 }
 
-/// Points of the full-pill check mark in logical points.
-pub(crate) fn check_points(at: Point, label_len: usize, p: f32) -> [[f32; 2]; 3] {
-    let ax = at.x + 1.0 + 0.7875 * label_len as f64 + 0.425;
-    let ay = at.y + 1.1875;
-    let local = [(0.0, 0.0), (0.375, 0.375), (1.0625, -0.4375)];
-    local.map(|(dx, dy)| [(ax + dx) as f32 * p, (ay + dy) as f32 * p])
-}
-
 const PAD_WORDS: &str = "⇧Space: pad";
 /// From the pill's divider to its words, and the least room after them, in staff spaces.
 const PAD_WORDS_INSET: f64 = 0.875;
@@ -219,29 +211,13 @@ pub(crate) struct PillInk {
 
 impl PillInk {
     pub(crate) fn of(tone: PillTone, active: bool, kit: &Kit) -> Self {
-        let state = match tone {
-            PillTone::Full => kit.c.success,
-            PillTone::Short | PillTone::Long => kit.c.warning,
-            PillTone::Empty => {
-                return Self::faded(
-                    tone,
-                    active,
-                    kit.c.bg_base,
-                    kit.c.border_base,
-                    kit.c.text_muted,
-                );
-            }
-        };
-        Self::faded(tone, active, state.bg, state.border, state.fg)
-    }
-
-    fn faded(tone: PillTone, active: bool, bg: Color, border: Color, fg: Color) -> Self {
         let fade = |color: Color| if active { color } else { color.alpha(0.6) };
+        let warning = kit.c.warning;
         Self {
             tone,
-            bg: fade(bg),
-            border: fade(border),
-            fg: fade(fg),
+            bg: fade(warning.bg),
+            border: fade(warning.border),
+            fg: fade(warning.fg),
         }
     }
 }
@@ -259,7 +235,7 @@ pub(crate) fn paint_pill(
     let label_len = label.chars().count();
     let width = match ink.tone {
         PillTone::Short => short_pill_width(width, label_len, family, p),
-        PillTone::Full | PillTone::Long | PillTone::Empty => width,
+        PillTone::Long => width,
     };
     let box_ = scaled_box(at, width, PILL_HEIGHT, p);
     let radius = 1.125 * p;
@@ -269,10 +245,7 @@ pub(crate) fn paint_pill(
         LineCap::Butt,
         ink.border,
     );
-    if ink.tone == PillTone::Full {
-        let points = check_points(at, label_len, p);
-        shape = shape.stroke_with(points, false, 0.2 * p, LineCap::Round, ink.fg);
-    } else if ink.tone == PillTone::Short {
+    if ink.tone == PillTone::Short {
         let (from, to) = divider_points(at, label_len, p);
         shape = shape.line(from, to, 0.125 * p, LineCap::Butt, ink.border);
     }
@@ -474,20 +447,6 @@ mod tests {
         assert!(close(points[1][1], 31.875));
         assert!(close(points[2][0], -3.75));
         assert!(close(points[2][1], 5.625));
-    }
-
-    #[test]
-    fn check_mark_follows_the_label_width() {
-        let at = Point { x: 2.0, y: -0.125 };
-        let points = check_points(at, 3, 8.0);
-        let ax = 2.0 + 1.0 + 0.7875 * 3.0 + 0.425;
-        let ay = -0.125 + 1.1875;
-        assert!(close(points[0][0], ax as f32 * 8.0));
-        assert!(close(points[0][1], ay as f32 * 8.0));
-        assert!(close(points[1][0], (ax + 0.375) as f32 * 8.0));
-        assert!(close(points[1][1], (ay + 0.375) as f32 * 8.0));
-        assert!(close(points[2][0], (ax + 1.0625) as f32 * 8.0));
-        assert!(close(points[2][1], (ay - 0.4375) as f32 * 8.0));
     }
 
     #[test]

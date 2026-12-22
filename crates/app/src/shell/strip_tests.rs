@@ -1,6 +1,6 @@
 //! The section strip, driven with the pointer.
 
-use rune::{App, AppSpec, ElementInfo, Env, Runtime};
+use rune::{App, AppSpec, Cursor, ElementInfo, Env, Runtime};
 use tabslinger_core::long_sample_song;
 
 use crate::app_spec;
@@ -97,15 +97,84 @@ fn the_window_is_dragged_with_the_score_and_keeps_its_size() {
     assert!(x <= to.0 && to.0 <= x + width);
 }
 
+/// The middle of the cursor's mark.
+fn mark(rt: &Runtime<AppState>) -> (f32, f32) {
+    let [x, y, width, height] = element(rt, "strip-cursor").rect;
+    (x + width / 2.0, y + height / 2.0)
+}
+
 #[test]
-fn the_cursor_mark_is_dragged_to_another_bar() {
+fn the_cursor_mark_moves_alone_until_it_is_let_go_out_of_sight() {
     let mut rt = runtime((1440.0, 900.0));
-    let mark = element(&rt, "strip-cursor").rect;
-    let from = (mark[0] + mark[2] / 2.0, mark[1] + 4.0);
+    let window = rt.state.window_bars();
+    let inside = over(&rt, 8);
+    let from = mark(&rt);
+    drag(&mut rt, from, (inside.0, from.1));
+    assert!((8..=9).contains(&cursor_bar(&rt)));
+    assert_eq!(
+        (rt.state.window_bars(), rt.state.score_scroll),
+        (window.clone(), 0.0)
+    );
+
+    let from = mark(&rt);
     let to = over(&rt, 150);
-    drag(&mut rt, from, to);
-    assert_eq!(cursor_bar(&rt), 150);
-    assert!(rt.state.visible_bars().contains(&150));
+    rt.pointer_down(from.0, from.1);
+    rt.frame(FRAME);
+    rt.pointer_move(to.0, to.1);
+    settle(&mut rt);
+    assert!((150..=151).contains(&cursor_bar(&rt)));
+    assert_eq!(
+        (rt.state.window_bars(), rt.state.score_scroll),
+        (window, 0.0)
+    );
+    rt.pointer_up(to.0, to.1);
+    settle(&mut rt);
+    assert!(rt.state.visible_bars().contains(&cursor_bar(&rt)));
+}
+
+#[test]
+fn a_mark_on_the_edge_of_the_window_is_taken_and_not_the_edge() {
+    let mut rt = runtime((1440.0, 900.0));
+    let window = rt.state.window_bars();
+    let (from, to) = (mark(&rt), over(&rt, 6));
+    drag(&mut rt, (from.0 + 3.0, from.1), to);
+    assert_eq!(rt.state.window_bars(), window);
+    assert!(cursor_bar(&rt) >= 6);
+}
+
+#[test]
+fn the_pointer_shows_what_it_can_take_and_that_it_has_it() {
+    let mut rt = runtime((1440.0, 900.0));
+    let window = rt.state.window_bars();
+    let middle = over(&rt, window.len() / 2);
+    let end = edge(&rt, window.end);
+    let outside = over(&rt, 200);
+    let mark = mark(&rt);
+    let mut shape = |(x, y): (f32, f32)| {
+        rt.pointer_move(x, y);
+        rt.frame(FRAME);
+        rt.cursor()
+    };
+    assert_eq!(shape(middle), Cursor::Grab);
+    assert_eq!(shape(end), Cursor::ResizeEw);
+    assert_eq!(shape(mark), Cursor::Grab);
+    assert_eq!(shape(outside), Cursor::Default);
+
+    for (from, held) in [
+        (middle, Cursor::Grabbing),
+        (end, Cursor::ResizeEw),
+        (mark, Cursor::Grabbing),
+    ] {
+        rt.pointer_move(from.0, from.1);
+        rt.pointer_down(from.0, from.1);
+        rt.frame(FRAME);
+        assert_eq!(rt.cursor(), held, "pressed");
+        rt.pointer_move(from.0 + 3.0, from.1 + 60.0);
+        rt.frame(FRAME);
+        assert_eq!(rt.cursor(), held, "dragged off the strip");
+        rt.pointer_up(from.0, from.1);
+        settle(&mut rt);
+    }
 }
 
 #[test]

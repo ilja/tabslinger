@@ -4,13 +4,10 @@
 use std::ops::Range;
 
 use rune::{Drag, Phase, Tx};
-use tabslinger_core::{BarId, Document};
+use tabslinger_core::{BarId, Cursor, Document, Fraction};
 
-use super::geometry::{GRIP_REACH, Grip, StripBars};
+use super::geometry::{Grip, Hold, StripBars};
 use crate::app_state::AppState;
-
-/// A mark on an edge of the window is grabbed above this height.
-const MARK_HEAD: f32 = 14.0;
 
 #[derive(Debug, Default)]
 pub struct StripWindow {
@@ -26,16 +23,19 @@ pub struct StripWindow {
 enum Held {
     /// Every bar, also those that are added later.
     Song,
-    /// These bars in the song's order, as far as the song still has them, and what is put between them.
+    /// These bars in the song's order, as far as the song still has them, and what is put
+    /// between them.
     Bars(Vec<BarId>),
 }
 
+/// What is being dragged.
 #[derive(Debug, Clone)]
 enum Grab {
     /// The window, from the bars it framed.
     Window(Grip, Range<usize>),
     Cursor,
-    Playhead,
+    /// The playhead, to this bar once it is let go.
+    Playhead(Option<usize>),
 }
 
 impl StripWindow {
@@ -114,53 +114,89 @@ impl AppState {
     }
 
     /// The pointer on the strip: the window is dragged by its middle and sized by its edges,
-    /// the marks of the cursor and the playhead are dragged to another bar, and a double click
-    /// puts the cursor in a bar. A click does nothing.
-    pub(super) fn drag_strip(&mut self, bars: StripBars, drag: &Drag, tx: &mut Tx) {
+    /// and the marks of the cursor and the playhead are dragged to another bar. Those move
+    /// alone: the score and the window stay until the mark is let go out of sight. A double
+    /// click puts the cursor in a bar; a click does nothing.
+    pub(super) fn drag_strip(&mut self, bars: StripBars, drag: &Drag, x: f32, tx: &mut Tx) {
         match drag.phase {
             Phase::Down if drag.clicks >= 2 => {
-                self.scrolled_by_hand();
-                self.go_to_bar(bars.bar_at(drag.x), tx);
+                self.place_cursor_in(bars.bar_at(x));
+                self.show_cursor_bar(tx);
             }
-            Phase::Down => {
-                self.strip.window.grab = self.grab_at(bars, drag.x, drag.y);
-            }
+            Phase::Down => self.strip.window.grab = self.grab_at(bars, x),
             Phase::Move => match self.strip.window.grab.clone() {
                 Some(Grab::Window(grip, from)) => {
                     self.move_window(grip, bars.dragged(&from, grip, drag.dx), tx);
                 }
-                Some(Grab::Cursor) => {
-                    let bar = bars.bar_at(drag.x);
-                    if bar != self.open.session().cursor().bar {
-                        self.scrolled_by_hand();
-                        self.go_to_bar(bar, tx);
-                    }
+                Some(Grab::Cursor) => self.place_cursor_in(bars.nearest_start(x)),
+                Some(Grab::Playhead(_)) => {
+                    self.strip.window.grab = Some(Grab::Playhead(Some(bars.nearest_start(x))));
                 }
-                Some(Grab::Playhead) => self.play_from_bar(bars.bar_at(drag.x)),
                 None => {}
             },
-            Phase::Up => {
-                self.strip.window.grab = None;
-                if self.player.loops_window() {
-                    self.loop_over_window();
-                }
-            }
+            Phase::Up => match self.strip.window.grab.take() {
+                Some(Grab::Cursor) => self.show_cursor_bar(tx),
+                Some(Grab::Playhead(Some(bar))) if !drag.cancelled() => self.play_from_bar(bar),
+                Some(Grab::Window(..)) if self.player.loops_window() => self.loop_over_window(),
+                _ => {}
+            },
         }
     }
 
-    /// What a press at `x` and `y` takes. A mark on an edge of the window is taken by its
-    /// upper part only.
-    fn grab_at(&self, bars: StripBars, x: f32, y: f32) -> Option<Grab> {
-        let window = self.window_bars();
-        let grip = bars.grip_at(&window, x);
-        let on_edge = matches!(grip, Some(Grip::Start | Grip::End));
-        let marked = |mark: f32| (x - mark).abs() <= GRIP_REACH && (!on_edge || y < MARK_HEAD);
-        if self.playhead_x(bars).is_some_and(marked) {
-            Some(Grab::Playhead)
-        } else if marked(self.cursor_x(bars)) {
-            Some(Grab::Cursor)
-        } else {
-            grip.map(|grip| Grab::Window(grip, window))
+    /// Something on the strip is being dragged.
+    pub(crate) fn drags_strip(&self) -> bool {
+        self.strip.window.grab.is_some()
+    }
+
+    /// The bar that the dragged playhead is over.
+    pub(super) fn dragged_playhead(&self) -> Option<usize> {
+        match self.strip.window.grab {
+            Some(Grab::Playhead(bar)) => bar,
+            _ => None,
+        }
+    }
+
+    /// The shape of the pointer during a drag.
+    pub(super) fn drag_cursor(&self) -> Option<rune::Cursor> {
+        self.strip.window.grab.as_ref().map(|grab| match grab {
+            Grab::Window(Grip::Start | Grip::End, _) => rune::Cursor::ResizeEw,
+            _ => rune::Cursor::Grabbing,
+        })
+    }
+
+    /// Where the pointer takes hold of what, first come first.
+    pub(super) fn strip_holds(&self, bars: StripBars) -> Vec<(Hold, Range<f32>)> {
+        let (playhead, cursor) = (self.playhead_x(bars), self.cursor_x(bars));
+        bars.holds(&self.window_bars(), playhead, cursor)
+    }
+
+    fn grab_at(&self, bars: StripBars, x: f32) -> Option<Grab> {
+        let holds = self.strip_holds(bars);
+        let (hold, _) = holds.into_iter().find(|(_, zone)| zone.contains(&x))?;
+        Some(match hold {
+            Hold::Playhead => Grab::Playhead(None),
+            Hold::Cursor => Grab::Cursor,
+            Hold::Window(grip) => Grab::Window(grip, self.window_bars()),
+        })
+    }
+
+    fn place_cursor_in(&mut self, bar: usize) {
+        let cursor = self.open.session().cursor();
+        if cursor.bar != bar {
+            self.place_cursor(Cursor {
+                bar,
+                pos: Fraction::ZERO,
+                ..cursor
+            });
+        }
+    }
+
+    /// Scroll to the cursor's bar when the score does not show it.
+    fn show_cursor_bar(&mut self, tx: &mut Tx) {
+        let bar = self.open.session().cursor().bar;
+        if !self.visible_bars().contains(&bar) {
+            self.scrolled_by_hand();
+            self.scroll_to_bar(bar, tx);
         }
     }
 

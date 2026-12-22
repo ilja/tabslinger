@@ -192,7 +192,7 @@ mod tests {
     use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
     use std::time::Duration;
     use tabslinger_core::{Fret, sample_song};
-    use tabslinger_ui::{DrawItem, PillTone};
+    use tabslinger_ui::DrawItem;
 
     fn press(rt: &mut Runtime<AppState>, event: KeyEvent) {
         rt.key(event);
@@ -255,17 +255,13 @@ mod tests {
             rt.state.open.document().song().tracks[0].bars[0],
             sample_song().tracks[0].bars[0]
         );
-        assert!(rt.state.score.layout.systems[0].items.iter().any(|item| {
-            matches!(
-                item,
-                DrawItem::BarPill {
-                    tone: PillTone::Full,
-                    label,
-                    bar: 0,
-                    ..
-                } if label == "4/4"
-            )
-        }));
+        let pill = |rt: &Runtime<AppState>| {
+            let items = &rt.state.score.layout.systems[0].items;
+            items
+                .iter()
+                .any(|item| matches!(item, DrawItem::BarPill { bar: 0, .. }))
+        };
+        assert!(!pill(&rt), "a full bar needs no word about its length");
 
         #[cfg(target_os = "macos")]
         {
@@ -276,6 +272,7 @@ mod tests {
                     mods: Mods::CMD,
                 },
             );
+            assert!(pill(&rt));
             let bar = &rt.state.open.document().song().tracks[0].bars[0];
             assert_eq!(bar.voices[0].beats.len(), 7);
             assert_eq!(

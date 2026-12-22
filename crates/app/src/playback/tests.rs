@@ -197,13 +197,14 @@ fn strip_map(rt: &Runtime<AppState>) -> [f32; 4] {
 fn loop_bars(rt: &mut Runtime<AppState>, bars: std::ops::Range<usize>) {
     let map = strip_map(rt);
     let all = rt.state.open.document().song().bars.len();
-    let x = |bar: usize| (map[0] + map[2] * bar as f32 / all as f32).min(map[0] + map[2] - 1.0);
+    let x = |bar: usize| map[0] + map[2] * bar as f32 / all as f32;
     let y = map[1] + map[3] / 2.0;
     let now = rt.state.window_bars();
-    for (from, to) in [(now.end, bars.end), (now.start, bars.start)] {
-        rt.pointer_down(x(from), y);
-        rt.pointer_move(x(to), y);
-        rt.pointer_up(x(to), y);
+    // From just outside each edge, clear of a mark on it.
+    for (from, to, beside) in [(now.end, bars.end, 4.0), (now.start, bars.start, -4.0)] {
+        rt.pointer_down(x(from) + beside, y);
+        rt.pointer_move(x(to) + beside, y);
+        rt.pointer_up(x(to) + beside, y);
         rt.frame(FRAME);
     }
     assert_eq!(rt.state.window_bars(), bars);
@@ -241,7 +242,7 @@ fn the_playhead_is_dragged_to_another_bar_and_plays_on() {
         left + (now.bar as f32 + now.pos as f32) * bar,
         top + height / 2.0,
     );
-    let to = x + 4.0 * bar;
+    let to = x + 3.6 * bar;
     rt.pointer_down(x, y);
     rt.frame(FRAME);
     rt.pointer_move(to, y);

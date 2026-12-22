@@ -590,16 +590,11 @@ mod tests {
     #[test]
     fn sample_pills_ghosts_columns_and_ties_match_the_oracle() {
         let layout = layout_score(&plain_sample(), LayoutOptions::default());
-        let expected_x = [
-            // Bar 1's pill follows its "Intro" section mark.
-            [14.625, 53.787, 78.493, 111.899],
-            [6.375, 48.875, 69.775, 104.275],
-        ];
         let mut pills = Vec::new();
         let mut ghosts = Vec::new();
         let mut columns = Vec::new();
         let mut ties = 0;
-        for (system_index, system) in layout.systems.iter().enumerate() {
+        for system in &layout.systems {
             let last_fret = system
                 .items
                 .iter()
@@ -613,14 +608,11 @@ mod tests {
                     )
                 })
                 .unwrap();
-            let first_overlay = system
-                .items
-                .iter()
-                .position(|item| {
-                    matches!(item, DrawItem::GhostRest { .. } | DrawItem::BarPill { .. })
-                })
-                .unwrap();
-            assert!(last_fret < first_overlay);
+            let is_overlay = |item: &DrawItem| {
+                matches!(item, DrawItem::GhostRest { .. } | DrawItem::BarPill { .. })
+            };
+            let first_overlay = system.items.iter().position(is_overlay);
+            assert!(first_overlay.is_none_or(|first| last_fret < first));
             let mut seen_pill = false;
             for item in &system.items {
                 match item {
@@ -641,29 +633,20 @@ mod tests {
                     ..
                 } = item
                 {
-                    pills.push((system_index, *bar, *at, *width, *tone, label.clone()));
+                    pills.push((*bar, *at, *width, *tone, label.clone()));
                 }
             }
             columns.extend_from_slice(&system.columns);
         }
-        assert_eq!(pills.len(), 8);
-        for (index, (system, bar, at, width, tone, label)) in pills.iter().enumerate() {
-            let system_index = index / 4;
-            let position = index % 4;
-            assert_eq!(*system, system_index);
-            assert_eq!(*bar, index);
-            assert!((at.x - expected_x[system_index][position]).abs() < 1e-3);
-            assert!((at.y + 0.125).abs() < 1e-3);
-            if bar == &3 {
-                assert_eq!(*tone, crate::PillTone::Short);
-                assert_eq!(label, "\u{2212}1/8");
-                assert!((width - 14.45).abs() < 1e-3);
-            } else {
-                assert_eq!(*tone, crate::PillTone::Full);
-                assert_eq!(label, "4/4");
-                assert!((width - 5.5375).abs() < 1e-3);
-            }
-        }
+        let [(bar, at, width, tone, label)] = pills.as_slice() else {
+            panic!("only the short bar has a pill: {pills:?}");
+        };
+        assert_eq!(
+            (*bar, *tone, &**label),
+            (3, crate::PillTone::Short, "\u{2212}1/8")
+        );
+        assert!((at.x - 111.899).abs() < 1e-3 && (at.y + 0.125).abs() < 1e-3);
+        assert!((width - 14.45).abs() < 1e-3);
 
         assert_eq!(ghosts.len(), 1);
         let DrawItem::GhostRest {

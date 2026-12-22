@@ -23,7 +23,8 @@ pub(crate) fn shown_voices(bar: &Bar) -> Vec<usize> {
     }
 }
 
-/// The pills of one bar, one per shown voice, after its number at `number_x`. A voice is
+/// The pills of one bar, one per shown voice that does not fill it exactly, after its number at
+/// `number_x`. A voice without beats rests for the whole bar and needs none. A voice is
 /// named when the bar does not show the first voice alone.
 pub(crate) fn pills(
     bar_index: usize,
@@ -37,11 +38,10 @@ pub(crate) fn pills(
     let mut x = number_x + 2.0 + 0.875 * (digit_count as f64 - 1.0);
     voices
         .into_iter()
-        .map(|voice| {
-            let whole = || format!("{}/{}", meter.numerator, meter.denominator);
+        .filter(|&voice| !bar.voices[voice].beats.is_empty())
+        .filter_map(|voice| {
             let (tone, mut label) = match bar.fill(voice, meter) {
-                _ if bar.voices[voice].beats.is_empty() => (PillTone::Empty, whole()),
-                BarFill::Full => (PillTone::Full, whole()),
+                BarFill::Full => return None,
                 BarFill::Short(missing) => (PillTone::Short, format!("\u{2212}{missing}")),
                 BarFill::Long(extra) => (PillTone::Long, format!("+{extra}")),
             };
@@ -50,20 +50,19 @@ pub(crate) fn pills(
             }
             let n = label.chars().count() as f64;
             let width = match tone {
-                PillTone::Full => 3.175 + 0.7875 * n,
                 PillTone::Short => 11.3 + 0.7875 * n,
-                PillTone::Long | PillTone::Empty => 2.0 + 0.7875 * n,
+                PillTone::Long => 2.0 + 0.7875 * n,
             };
             let at = Point { x, y: -0.125 };
             x += width + PILL_GAP;
-            DrawItem::BarPill {
+            Some(DrawItem::BarPill {
                 at,
                 width,
                 tone,
                 label,
                 bar: bar_index,
                 voice,
-            }
+            })
         })
         .collect()
 }
@@ -102,24 +101,15 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_without_beats_shows_its_meter_and_a_whole_rest_without_a_ghost() {
+    fn a_bar_without_beats_shows_a_whole_rest_without_a_ghost_or_a_pill() {
         let layout = layout_score(&song_with_bar(bar(Vec::new())), LayoutOptions::default());
         let system = &layout.systems[0];
         assert!(
             !system
                 .items
                 .iter()
-                .any(|item| matches!(item, DrawItem::GhostRest { .. }))
+                .any(|item| matches!(item, DrawItem::GhostRest { .. } | DrawItem::BarPill { .. }))
         );
-        let pills: Vec<(PillTone, &str)> = system
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                DrawItem::BarPill { tone, label, .. } => Some((*tone, label.as_str())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(pills, [(PillTone::Empty, "4/4")]);
         let rest = system
             .items
             .iter()

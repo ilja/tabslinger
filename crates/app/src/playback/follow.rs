@@ -126,7 +126,8 @@ impl AppState {
 
     /// Scrolls the score to the playhead's system when it comes to another one.
     fn follow_playhead(&mut self, tx: &mut Tx) {
-        if !self.settings.follow_playhead || self.player.follow.let_go {
+        let held = self.player.follow.let_go || self.drags_strip();
+        if !self.settings.follow_playhead || held {
             return;
         }
         let Some(playhead) = self.player.playhead else {
