@@ -208,6 +208,19 @@ test "typed text is trimmed and cut, and emptying it clears the mark" {
     assert draft.commands().is_empty() && !draft.edited()
 }
 
+test "remove takes every tuplet of the selection out, the later ones first" {
+    let s = session_after([
+        r#"{"tool":"make_tuplet","bar":1,"pos":"1/2","to_pos":"3/4","tuplet":"3:2"}"#, r#"{"tool":"make_tuplet","bar":1,"pos":"0","to_pos":"1/4","tuplet":"3:2"}"#
+    ])
+    s.select_range(Cursor {}, Cursor { bar: 2, pos: ONE })
+    let removal = LensDraft.open(.Tuplet, LensTargets.of(s)).removal()
+    let places = [if command is .RemoveTuplet(remove) { "${remove.at.bar} ${remove.at.pos}" } else { "" } for command in removal]
+    assert places == ["3 1/4", "1 1/2", "1 0"]
+    for bar in commands_on(s.document().song().to_owned(), removal).tracks[0].bars { for beat in bar.voices[0].beats { assert beat.duration.tuplets.is_empty() } }
+}
+
+const ONE: Fraction = Fraction { num: 1, den: 1 }
+
 /// The tuplet that typing `keys` asks for on bar 1.
 fn typed_tuplet(keys: str) -> str needs { std.test.Asserts } {
     let .Some(draft) = TupletDraft.open(lens_targets_at(0, 0, 1, 5)) else { return "no lens" }

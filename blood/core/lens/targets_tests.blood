@@ -43,6 +43,18 @@ test "rereading follows marks and moves, and ends when the note goes" {
     assert reread_text(r#"{"tool":"delete_bars","bar":6,"count":1}"#) == "gone"
 }
 
+test "rereading a selection leaves out the notes and beats that changed" {
+    let s = sample_session()
+    s.select_range(s.cursor_at(0, 2, .None), Cursor {})
+    let targets = LensTargets.of(s)
+    agent_edit(mut s, r#"{"tool":"set_note","bar":1,"pos":"1/8","string":4,"fret":3}"#)
+    let .Some(now) = targets.reread(s.document()) else {
+        assert false
+        return
+    }
+    assert [target.at.pos for target in now.notes] == [ZERO, Fraction.new(1, 4)] && now.beats.len() == 2 && now.selection
+}
+
 test "a target knows the sound, the signs and the tuplet it stands in" {
     let s = session_after([
         r#"{"tool":"set_mark","bar":1,"pos":"1/4","mark":{"type":"sound","sound":"distorted"}}"#

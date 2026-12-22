@@ -6,8 +6,6 @@ namespace core
 struct DigitRun {
     cursor: Cursor
     fret: u8
-    /// A second digit may still follow.
-    extends: bool
     /// The revision before the first digit: every later step is part of this typing.
     start: u64
     revision: u64
@@ -38,11 +36,12 @@ fn EditorSession.press_digit(mut s: EditorSession, digit: u8) -> KeyEffect fails
     s.digit = .None
     let start = if live is .Some(run) { run.start } else { s.document.revision() }
     if live is .Some(run) {
-        let longer = DigitRun { fret: 10 * run.fret + digit, extends: false, ..run }
-        if run.extends && run.fret is 1 | 2 && longer.fret <= MAX_FRET { return s.write_run(longer, run.folds)? }
+        // A two-digit fret is 10 or more, so that a third digit starts a new one.
+        let longer = DigitRun { fret: 10 * run.fret + digit, ..run }
+        if run.fret is 1 | 2 && longer.fret <= MAX_FRET { return s.write_run(longer, run.folds)? }
     }
     let written: Option<NoteValue> = if s.beat_index().is_some() { .None } else { .Some(s.value) }
-    s.write_run(DigitRun { cursor: s.cursor, fret: digit, extends: true, start, revision: 0, folds: false, written }, false)?
+    s.write_run(DigitRun { cursor: s.cursor, fret: digit, start, revision: 0, folds: false, written }, false)?
 }
 
 /// Writes the fret of `run` as a step, or with `amend` into the last one, and goes on from there.
@@ -54,6 +53,6 @@ fn EditorSession.write_run(mut s: EditorSession, run: DigitRun, amend: bool) -> 
         s.apply_command(label, run.command())?
     }
     s.normalize_cursor()
-    s.digit = .Some(DigitRun { cursor: s.cursor, revision: outcome.revision, folds: run.extends && outcome.changed, ..run })
+    s.digit = .Some(DigitRun { cursor: s.cursor, revision: outcome.revision, folds: outcome.changed, ..run })
     .Edited(move outcome)
 }

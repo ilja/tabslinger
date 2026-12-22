@@ -167,6 +167,18 @@ test "amend_last removes a step that it takes back" {
     assert doc.song() == new_document_song() && doc.history().is_empty() && !doc.can_undo()
 }
 
+test "undoing an amended setting leads back over both" {
+    let doc = Document.new(sample_song())
+    for json in [
+        r#"{"tool":"set_tempo","bpm":100}"#, r#"{"tool":"set_tempo","bpm":110}"#, r#"{"tool":"set_track","name":"Lead"}"#, r#"{"tool":"set_track","name":"Solo"}"#
+        r#"{"tool":"set_song_info","title":"One"}"#, r#"{"tool":"set_song_info","title":"Two"}"#
+    ] { let _ = doc.amend_last(.User, "Set", command_of(json))? }
+    let edited = doc.song().to_owned()
+    assert doc.history().len() == 1 && edited.title == "Two" && edited.bars[0].tempo_bpm == 110
+    assert undone(mut doc) == "" && doc.song() == sample_song()
+    assert redone(mut doc) == "" && doc.song() == edited
+}
+
 test "amend_last folds into a step that moved bars" {
     let doc = Document.new(sample_song())
     let _ = step(mut doc, .User, r#"{"tool":"insert_bars","bar":2,"count":1}"#)
