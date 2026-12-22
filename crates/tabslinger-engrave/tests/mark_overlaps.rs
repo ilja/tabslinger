@@ -699,6 +699,16 @@ fn stays_apart(voices: Vec<Vec<Beat>>) {
     check_all(&song).unwrap();
 }
 
+/// The width of a one-bar song of these voices; its only system is not stretched.
+fn natural_width(voices: Vec<Vec<Beat>>) -> f64 {
+    let mut song = new_document_song();
+    song.voices_enabled = true;
+    song.bars.truncate(1);
+    song.tracks[0].bars.truncate(1);
+    song.tracks[0].bars[0].voices = voices.into_iter().map(|beats| Voice { beats }).collect();
+    layout_score(&song, LayoutOptions::default()).systems[0].width
+}
+
 /// The marks of one bar in voices 1 and 3, whose stems point the same way.
 fn marks_stay_apart(first: Vec<Beat>, third: Vec<Beat>) {
     stays_apart(vec![first, Vec::new(), third]);
@@ -922,4 +932,12 @@ fn a_head_of_another_voice_stops_short_of_a_parenthesis() {
     let mut scrape = marked(4, 0, |marks| marks.pick_scrape = Some(Strum::Down));
     scrape.fret = Fret::Muted;
     stays_apart(vec![vec![high], vec![chord(1, vec![plain(3, 8), scrape])]]);
+}
+
+#[test]
+fn two_ghost_notes_a_step_apart_need_little_more_room_than_two_plain_ones() {
+    let bar = |note: Note| vec![chord(4, vec![note]); 4];
+    let usual = natural_width(vec![bar(plain(1, 0)), bar(plain(2, 3))]);
+    let ghosts = natural_width(vec![bar(ghost(1, 0)), bar(ghost(2, 3))]);
+    assert!(ghosts < usual * 1.12, "{ghosts} against {usual}");
 }

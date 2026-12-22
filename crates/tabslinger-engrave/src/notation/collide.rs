@@ -154,7 +154,7 @@ impl Chord {
     fn widest(&self) -> f64 {
         self.heads
             .iter()
-            .map(|head| head.right - head.left)
+            .map(|head| head.right + head.overhang - head.left)
             .fold(0.0, f64::max)
     }
 
