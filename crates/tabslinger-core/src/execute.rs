@@ -11,6 +11,9 @@ mod place;
 mod range;
 mod refinger;
 mod settings;
+mod sound_range;
+#[cfg(test)]
+mod sound_range_tests;
 mod technique;
 #[cfg(test)]
 mod technique_tests;

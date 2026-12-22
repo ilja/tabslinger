@@ -72,6 +72,7 @@ impl Lens for ChooserLens {
             ChooserKind::RightFinger => "Right hand",
             ChooserKind::Rasgueado => "Rasgueado",
             ChooserKind::Dynamic => "Dynamic",
+            ChooserKind::Sound if self.draft.targets().selection => "Sound of the selection",
             ChooserKind::Sound => "Sound from here",
         }
     }
@@ -103,7 +104,7 @@ impl Lens for ChooserLens {
     }
 
     fn body(&self, context: &LensContext) -> El {
-        let options = self.draft.kind().options();
+        let options = self.draft.options();
         let columns = self.draft.kind().columns();
         let rows = options.chunks(columns).enumerate().map(|(row, chunk)| {
             let tiles = chunk

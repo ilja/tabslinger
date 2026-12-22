@@ -58,7 +58,7 @@ fn c_offers_the_other_sound_and_each_choice_is_one_undo_step() {
 }
 
 #[test]
-fn a_sound_on_a_selection_marks_its_first_beat() {
+fn a_sound_on_a_selection_ends_with_the_selection() {
     let mut rt = half_note();
     send(&mut rt, Key::Right, Mods::SHIFT);
     typed(&mut rt, "c");
@@ -67,6 +67,9 @@ fn a_sound_on_a_selection_marks_its_first_beat() {
 
     assert_eq!(sound(&rt, 1), Some(TrackSound::Distorted));
     assert_eq!(sound(&rt, 2), None);
+    let track = &rt.state.open.document().song().tracks[0];
+    assert_eq!(track.sound_at(6, Fraction::ZERO), TrackSound::Clean);
+    assert_eq!(revision(&rt), 1);
 }
 
 #[test]

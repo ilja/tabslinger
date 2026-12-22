@@ -60,7 +60,7 @@ impl Mark {
 pub struct SetMark {
     #[serde(flatten)]
     pub at: BeatPosition,
-    /// Every beat up to this one; only for a hairpin.
+    /// Every beat up to this one; only for a hairpin or a sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<RangeEnd>,
     pub mark: Mark,

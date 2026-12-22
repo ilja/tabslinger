@@ -241,12 +241,12 @@ pub static TOOLS: &[ToolDef] = &[
     edit_tool!(
         "set_mark",
         SetMark,
-        "Put a score mark on the beat at pos: dynamic (level ppp to fff), hairpin (direction crescendo or diminuendo; takes to {bar, pos}), fermata, chord_name (name), text, or sound (sound \"clean\" or \"distorted\": the track plays this amp from this beat until the next sound mark, in every voice; before the first one the sound of set_track counts; a different sound mark of another voice at the same pos is removed). Names and texts have 1 to 64 characters."
+        "Put a score mark on the beat at pos: dynamic (level ppp to fff), hairpin (direction crescendo or diminuendo; takes to {bar, pos}), fermata, chord_name (name), text, or sound (sound \"clean\" or \"distorted\": the track plays this amp from this beat until the next sound mark, in every voice; before the first one the sound of set_track counts; a different sound mark of another voice at the same pos is removed. With to {bar, pos} the sound covers that range only: sound marks of every voice inside it go, and the first beat after it gets a mark that keeps its sound). Names and texts have 1 to 64 characters."
     ),
     edit_tool!(
         "clear_mark",
         ClearMark,
-        "Remove the mark of this type from the beat at pos (a hairpin also from a range with to; a sound mark from every voice at that pos)."
+        "Remove the mark of this type from the beat at pos (a hairpin also from a range with to; a sound mark from every voice at that pos). A sound with to {bar, pos} removes the sound marks inside that range, and the music after it keeps its sound."
     ),
     edit_tool!(
         "set_repeat",

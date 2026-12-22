@@ -104,20 +104,25 @@ const DYNAMIC: &[ChooserOption] = options![Dynamic:
     Fff '8' "fff" "Loudest",
 ];
 
+const fn sound(
+    sound: TrackSound,
+    key: char,
+    label: &'static str,
+    name: &'static str,
+) -> ChooserOption {
+    option(ChooserValue::Sound(Some(sound)), key, label, name)
+}
+
 const SOUND: &[ChooserOption] = &[
-    option(
-        ChooserValue::Sound(Some(TrackSound::Clean)),
-        '1',
-        "Clean",
-        "from here on",
-    ),
-    option(
-        ChooserValue::Sound(Some(TrackSound::Distorted)),
-        '2',
-        "Distorted",
-        "from here on",
-    ),
+    sound(TrackSound::Clean, '1', "Clean", "from here on"),
+    sound(TrackSound::Distorted, '2', "Distorted", "from here on"),
     option(ChooserValue::Sound(None), '3', "None", "no mark here"),
+];
+
+const SOUND_OF_SELECTION: &[ChooserOption] = &[
+    sound(TrackSound::Clean, '1', "Clean", "in the selection"),
+    sound(TrackSound::Distorted, '2', "Distorted", "in the selection"),
+    option(ChooserValue::Sound(None), '3', "None", "no marks in it"),
 ];
 
 impl ChooserKind {
@@ -247,8 +252,16 @@ impl ChooserDraft {
         self.choice
     }
 
+    /// The options as they apply to the targets: a sound on a selection ends with it.
+    pub fn options(&self) -> &'static [ChooserOption] {
+        match self.kind {
+            ChooserKind::Sound if self.targets.selection => SOUND_OF_SELECTION,
+            kind => kind.options(),
+        }
+    }
+
     pub fn chosen(&self) -> ChooserOption {
-        self.kind.options()[self.choice]
+        self.options()[self.choice]
     }
 
     pub fn pick(&mut self, index: usize) {
@@ -288,28 +301,27 @@ impl ChooserDraft {
             .collect()
     }
 
-    /// A sound holds from its beat on, so of a selection only the first beat is marked and
-    /// the later marks in it go.
+    /// Without a selection the sound holds from the beat on; on one it covers the selection.
     fn set_sound(&self, sound: Option<TrackSound>) -> Vec<Command> {
-        self.targets
-            .beats
-            .iter()
-            .enumerate()
-            .filter_map(|(index, target)| {
-                let wanted = sound.filter(|_| index == 0);
-                if target.sound_mark == wanted {
-                    return None;
-                }
-                Some(match wanted {
-                    Some(sound) => Command::SetMark(SetMark {
-                        at: target.at,
-                        to: None,
-                        mark: Mark::Sound { sound },
-                    }),
-                    None => clear_mark(target, MarkKind::Sound),
-                })
-            })
-            .collect()
+        let Some(first) = self.targets.beats.first() else {
+            return Vec::new();
+        };
+        let to = self.targets.selection_end();
+        if to.is_none() && first.sound_mark == sound {
+            return Vec::new();
+        }
+        vec![match sound {
+            Some(sound) => Command::SetMark(SetMark {
+                at: first.at,
+                to,
+                mark: Mark::Sound { sound },
+            }),
+            None => Command::ClearMark(ClearMark {
+                at: first.at,
+                to,
+                kind: MarkKind::Sound,
+            }),
+        }]
     }
 
     fn set_on_beats(&self) -> Vec<Command> {
@@ -411,6 +423,13 @@ impl LensDraft for ChooserDraft {
             })
         };
         match self.kind.technique_kind() {
+            None if self.kind == ChooserKind::Sound && self.targets.selection => {
+                if beats.count() > 0 {
+                    self.set_sound(None)
+                } else {
+                    Vec::new()
+                }
+            }
             None => {
                 let kind = if self.kind == ChooserKind::Sound {
                     MarkKind::Sound

@@ -1,16 +1,19 @@
 //! set_mark, clear_mark, set_repeat and set_ending.
 
 use super::range::{range_beats, target};
-use super::{Applied, bar_index};
+use super::{Applied, bar_index, sound_range};
 use crate::{
     Bar, BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd, SetEnding,
-    SetMark, SetRepeat, Song,
+    SetMark, SetRepeat, Song, TrackSound,
 };
 
 pub(super) fn execute_set_mark(
     song: &mut Song,
     command: &SetMark,
 ) -> Result<Applied, CommandError> {
+    if let (Some(to), &Mark::Sound { sound }) = (command.to, &command.mark) {
+        return set_sound_over(song, command.at, to, Some(sound));
+    }
     change_marks(
         song,
         command.at,
@@ -27,10 +30,27 @@ pub(super) fn execute_set_mark(
     )
 }
 
+/// A sound mark with `to` covers that range only; without it, it holds from its beat on.
+fn set_sound_over(
+    song: &mut Song,
+    at: BeatPosition,
+    to: RangeEnd,
+    sound: Option<TrackSound>,
+) -> Result<Applied, CommandError> {
+    let target = target(song, at)?;
+    let beats = range_beats(song, &target, Some(to))?;
+    let last = *beats.last().expect("a range holds its first beat");
+    sound_range::set_over(song, &target, last, sound);
+    Ok(Applied::default())
+}
+
 pub(super) fn execute_clear_mark(
     song: &mut Song,
     command: &ClearMark,
 ) -> Result<Applied, CommandError> {
+    if let (Some(to), MarkKind::Sound) = (command.to, command.kind) {
+        return set_sound_over(song, command.at, to, None);
+    }
     change_marks(
         song,
         command.at,

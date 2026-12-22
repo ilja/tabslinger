@@ -3,7 +3,8 @@
 
 use crate::{
     Address, Bar, BarId, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
-    Fraction, Fret, Note, Song, Sounds, Track, TrackId, TrackSound, next_note, tuplet_groups,
+    Fraction, Fret, Note, RangeEnd, Song, Sounds, Track, TrackId, TrackSound, next_note,
+    tuplet_groups,
 };
 
 /// The track and bar of a target, by id: numbers name other music after an edit.
@@ -136,6 +137,15 @@ impl LensTargets {
         let track = &song.tracks[address.track];
         self.beats
             .push(target_beat(track, sounds, address, at, home));
+    }
+
+    /// The last beat of a selection, as a command names the end of a range.
+    pub fn selection_end(&self) -> Option<RangeEnd> {
+        let last = self.beats.last().filter(|_| self.selection)?;
+        Some(RangeEnd {
+            bar: last.at.bar,
+            pos: last.at.pos,
+        })
     }
 
     /// The note the lens shows: the one under the cursor, else the first.
