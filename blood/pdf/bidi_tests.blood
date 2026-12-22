@@ -1,0 +1,15 @@
+/// The order of a line against `unicode-bidi`.
+namespace pdf
+
+test "runs come in the order of Rust" {
+    for line in GOLDEN_RUNS {
+        let part = line.split("|")
+        let runs = ["${r.from} ${r.to} ${if r.backwards { 1u64 } else { 0u64 }}" for r in visual_runs(unhexed(part[0]))]
+        assert std.text.join(runs, ";") == part[1]
+    }
+}
+
+test "text after the end of a paragraph is not part of the line" {
+    assert visual_runs("a\u{2029}b") == [VisualRun { from: 0, to: 4, backwards: false }]
+    assert visual_runs("").is_empty()
+}

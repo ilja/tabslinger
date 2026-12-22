@@ -1,0 +1,337 @@
+/// The tables GSUB, GPOS and GDEF: which glyphs a rule covers, and which rules a script turns on.
+namespace pdf
+
+/// The place of `glyph` among the covered ones.
+fn covered(d: [u8], at: u64, glyph: u64) -> Option<u64> {
+    let low: u64 = 0
+    let high = u16_at(d, at + 2)
+    match u16_at(d, at) {
+        1 => {
+            while low < high {
+                let middle = (low + high) / 2
+                let other = u16_at(d, at + 4 + 2 * middle)
+                if other == glyph { return .Some(middle) }
+                if other < glyph { low = middle + 1 } else { high = middle }
+            }
+            .None
+        }
+        2 => {
+            while low < high {
+                let middle = (low + high) / 2
+                let range = at + 4 + 6 * middle
+                if glyph < u16_at(d, range) { high = middle }
+                else if glyph > u16_at(d, range + 2) { low = middle + 1 }
+                else { return .Some(u16_at(d, range + 4) + glyph - u16_at(d, range)) }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// The class of `glyph`, 0 for one that the definition does not name.
+fn class_of(d: [u8], at: u64, glyph: u64) -> u64 {
+    match u16_at(d, at) {
+        1 => {
+            let first = u16_at(d, at + 2)
+            if glyph < first || glyph - first >= u16_at(d, at + 4) { 0 } else { u16_at(d, at + 6 + 2 * (glyph - first)) }
+        }
+        2 => {
+            let low: u64 = 0
+            let high = u16_at(d, at + 2)
+            while low < high {
+                let middle = (low + high) / 2
+                let range = at + 4 + 6 * middle
+                if glyph < u16_at(d, range) { high = middle }
+                else if glyph > u16_at(d, range + 2) { low = middle + 1 }
+                else { return u16_at(d, range + 4) }
+            }
+            0
+        }
+        _ => 0
+    }
+}
+
+/// What a glyph is. The first three are the bits with which a lookup leaves such glyphs out.
+const BASE: u64 = 0x02
+const LIGATURE: u64 = 0x04
+const MARK: u64 = 0x08
+const SUBSTITUTED: u64 = 0x10
+const LIGATED: u64 = 0x20
+const MULTIPLIED: u64 = 0x40
+
+const IGNORED_KINDS: u64 = 0x0E
+const USES_MARK_SET: u64 = 0x10
+/// The kind of attachment of a mark, in a lookup's flag and in what a glyph is.
+const ATTACHMENT: u64 = 0xFF00
+
+/// The table GDEF. Offsets are 0 for what the font does not have.
+@derive(Copy)
+struct GlyphClasses { classes: u64 = 0, attachments: u64 = 0, mark_sets: u64 = 0 }
+
+fn GlyphClasses.read(d: [u8], table: Span) -> GlyphClasses {
+    if table.len < 12 || u16_at(d, table.at) != 1 { return GlyphClasses {} }
+    GlyphClasses {
+        classes: offset_at(d, table.at, 4)
+        attachments: offset_at(d, table.at, 10)
+        mark_sets: if u16_at(d, table.at + 2) >= 2 { offset_at(d, table.at, 12) } else { 0 }
+    }
+}
+
+/// Where the offset in `field` of the table at `base` leads; 0 for an empty one.
+fn offset_at(d: [u8], base: u64, field: u64) -> u64 {
+    let offset = u16_at(d, base + field)
+    if offset == 0 { 0 } else { base + offset }
+}
+
+/// What `glyph` is, with the kind of attachment of a mark in the high byte.
+fn GlyphClasses.of(c: GlyphClasses, d: [u8], glyph: u64) -> u64 {
+    if c.classes == 0 { return 0 }
+    match class_of(d, c.classes, glyph) {
+        1 => BASE
+        2 => LIGATURE
+        3 => MARK | (if c.attachments == 0 { 0 } else { class_of(d, c.attachments, glyph) & 0xFF }) << 8
+        _ => 0
+    }
+}
+
+fn GlyphClasses.is_in_mark_set(c: GlyphClasses, d: [u8], set: u64, glyph: u64) -> bool {
+    if c.mark_sets == 0 || set >= u16_at(d, c.mark_sets + 2) { return false }
+    covered(d, c.mark_sets + u32_at(d, c.mark_sets + 4 + 4 * set), glyph).is_some()
+}
+
+/// Which glyphs a lookup may touch: a glyph that is not in here is certainly not covered.
+@derive(Copy)
+struct Digest { low: u64 = 0, middle: u64 = 0, high: u64 = 0 }
+
+const FULL_DIGEST: Digest = Digest { low: std.u64.MAX, middle: std.u64.MAX, high: std.u64.MAX }
+
+@inline
+fn Digest.may_have(x: Digest, glyph: u64) -> bool {
+    (x.low >> (glyph & 63)) & (x.middle >> (glyph >> 4 & 63)) & (x.high >> (glyph >> 9 & 63)) & 1 != 0
+}
+
+/// The bits `first` to `last` of a word that starts again after 64.
+fn bits_between(first: u64, last: u64) -> u64 {
+    if last - first >= 63 { return std.u64.MAX }
+    let ones = (1u64 << (last - first + 1)) - 1
+    ones.rotate_left(first & 63)
+}
+
+fn Digest.add(mut x: Digest, first: u64, last: u64) {
+    if last < first { return }
+    x.low |= bits_between(first, last)
+    x.middle |= bits_between(first >> 4, last >> 4)
+    x.high |= bits_between(first >> 9, last >> 9)
+}
+
+fn Digest.add_covered(mut x: Digest, d: [u8], at: u64) {
+    let count = u16_at(d, at + 2)
+    match u16_at(d, at) {
+        1 => { for i in 0..count { x.add(u16_at(d, at + 4 + 2 * i), u16_at(d, at + 4 + 2 * i)) } }
+        2 => { for i in 0..count { x.add(u16_at(d, at + 4 + 6 * i), u16_at(d, at + 6 + 6 * i)) } }
+        _ => {}
+    }
+}
+
+@derive(Copy, Eq)
+enum RuleKind {
+    Single
+    Multiple
+    Alternate
+    Ligature
+    Context
+    ChainedContext
+    ReverseChain
+    Adjust
+    PairAdjust
+    Cursive
+    MarkToBase
+    MarkToLigature
+    MarkToMark
+}
+
+const EXTENSION_SUBSTITUTION: u64 = 7
+const EXTENSION_POSITIONING: u64 = 9
+
+fn rule_kind(positions: bool, number: u64) -> Option<RuleKind> {
+    .Some(match (positions, number) {
+        (false, 1) => .Single
+        (false, 2) => .Multiple
+        (false, 3) => .Alternate
+        (false, 4) => .Ligature
+        (false, 5) | (true, 7) => .Context
+        (false, 6) | (true, 8) => .ChainedContext
+        (false, 8) => .ReverseChain
+        (true, 1) => .Adjust
+        (true, 2) => .PairAdjust
+        (true, 3) => .Cursive
+        (true, 4) => .MarkToBase
+        (true, 5) => .MarkToLigature
+        (true, 6) => .MarkToMark
+        _ => return .None
+    })
+}
+
+/// One table of rules of a lookup, tried after the ones before it.
+@derive(Copy)
+struct Rules { kind: RuleKind, at: u64 }
+
+/// Where the first glyph of the rules is covered.
+fn Rules.coverage(r: Rules, d: [u8]) -> u64 {
+    // In the third format of a context a list of coverages stands in for the one of the others.
+    let third = u16_at(d, r.at) == 3
+    let field: u64 = match r.kind {
+        .Context if third => 6 
+        .ChainedContext if third => 4 + 2 * u16_at(d, r.at + 2) + 2 
+        _ => 2
+    }
+    r.at + u16_at(d, r.at + field)
+}
+
+@derive(Copy)
+struct Lookup {
+    flag: u64
+    mark_set: u64
+    first: u64
+    end: u64
+    /// It works from the end of the run to its start.
+    is_reverse: bool
+    digest: Digest
+}
+
+/// GSUB or GPOS; without lookups where the font does not have the table.
+struct LayoutTable { at: u64, lookups: Vec<Lookup>, rules: Vec<Rules> }
+
+/// More rules than this no font has: a file that says so is broken, and gets no rules at all.
+const MAX_RULES: u64 = 20_000
+const MAX_COVERED: u64 = 2_000_000
+
+fn LayoutTable.read(d: [u8], span: Span, positions: bool) -> LayoutTable {
+    let table = LayoutTable { at: span.at, lookups: [], rules: [] }
+    if span.len < 10 || u16_at(d, span.at) != 1 { return table }
+    let list = span.at + u16_at(d, span.at + 8)
+    let extension = if positions { EXTENSION_POSITIONING } else { EXTENSION_SUBSTITUTION }
+    let covered_so_far: u64 = 0
+    for i in 0..u16_at(d, list) {
+        let at = list + u16_at(d, list + 2 + 2 * i)
+        let number = u16_at(d, at)
+        let count = u16_at(d, at + 4)
+        let first = table.rules.len()
+        if first + count > MAX_RULES { return LayoutTable { at: span.at, lookups: [], rules: [] } }
+        let digest = Digest {}
+        for j in 0..count {
+            let rules = at + u16_at(d, at + 6 + 2 * j)
+            let is_far = number == extension
+            let kind = rule_kind(positions, if is_far { u16_at(d, rules + 2) } else { number })
+            let .Some(kind) = kind else { continue }
+            let found = Rules { kind, at: if is_far { rules + u32_at(d, rules + 4) } else { rules } }
+            table.rules.push(found)
+            covered_so_far += u16_at(d, found.coverage(d) + 2)
+            if covered_so_far > MAX_COVERED { digest = FULL_DIGEST } else { digest.add_covered(d, found.coverage(d)) }
+        }
+        let flag = u16_at(d, at + 2)
+        let mark_set = if flag & USES_MARK_SET == 0 { 0 } else { u16_at(d, at + 6 + 2 * count) }
+        let end = table.rules.len()
+        let is_reverse = first < end && table.rules[first].kind == .ReverseChain
+        table.lookups.push(Lookup { flag, mark_set, first, end, is_reverse, digest })
+    }
+    table
+}
+
+/// `tag` in a list of tags with offsets that count from `base`.
+fn tagged(d: [u8], list: u64, base: u64, tag: u64) -> Option<u64> {
+    for i in 0..u16_at(d, list) {
+        if u32_at(d, list + 2 + 6 * i) == tag { return .Some(base + u16_at(d, list + 2 + 6 * i + 4)) }
+    }
+    .None
+}
+
+/// The rules that a script turns on.
+@derive(Copy)
+struct ScriptRules { system: u64, tag: u64 }
+
+const DEFAULT_SCRIPT: u64 = 0x44464c54 // DFLT
+const DEFAULT_LANGUAGE: u64 = 0x64666c74 // dflt
+const LATIN_SCRIPT: u64 = 0x6c61746e // latn
+
+/// The rules for the script `tag`, or those that the font has for any script.
+fn LayoutTable.script(table: LayoutTable, d: [u8], tag: u64) -> Option<ScriptRules> {
+    if table.lookups.is_empty() { return .None }
+    let scripts = table.at + u16_at(d, table.at + 4)
+    for wanted in [tag, DEFAULT_SCRIPT, DEFAULT_LANGUAGE, LATIN_SCRIPT] {
+        if tagged(d, scripts, scripts, wanted) is .Some(script) {
+            let of_language = tagged(d, script + 2, script, DEFAULT_LANGUAGE)
+            let system = of_language ?? offset_at(d, script, 0)
+            return if system == 0 { .None } else { .Some(ScriptRules { system, tag: wanted }) }
+        }
+    }
+    .None
+}
+
+/// A lookup that a feature turns on, for the glyphs that have a bit of `mask`.
+@derive(Copy)
+struct Step { stage: u64, lookup: u64, mask: u32, skips_zwnj: bool, skips_zwj: bool }
+
+/// A feature that shaping turns on. All steps of a stage come before those of the next.
+@derive(Copy)
+struct Feature { tag: u64, stage: u64 = 1, mask: u32 = ALL_GLYPHS, skips_zwnj: bool = true, skips_zwj: bool = true }
+
+const ALL_GLYPHS: u32 = 1
+
+/// The features by their index in the table: `(feature, index)` of each that the script has.
+fn LayoutTable.steps(table: LayoutTable, d: [u8], script: ScriptRules, features: [Feature]) -> Vec<Step> {
+    let steps: Vec<Step> = []
+    let list = table.at + u16_at(d, table.at + 6)
+    let required = u16_at(d, script.system + 2)
+    if required < u16_at(d, list) {
+        let tag = u32_at(d, list + 2 + 6 * required)
+        let stage: u64 = for feature in features { if feature.tag == tag { break feature.stage } } else { 0 }
+        table.add_steps(d, list, required, Feature { tag, stage }, mut steps)
+    }
+    for feature in features {
+        for i in 0..u16_at(d, script.system + 4) {
+            let index = u16_at(d, script.system + 6 + 2 * i)
+            if index < u16_at(d, list) && u32_at(d, list + 2 + 6 * index) == feature.tag {
+                table.add_steps(d, list, index, feature, mut steps)
+                break
+            }
+        }
+    }
+    steps.sort_by { a, b => a.stage.cmp(b.stage).then(a.lookup.cmp(b.lookup)) }
+    // A lookup of two features is applied once, for the glyphs of both.
+    let kept: Vec<Step> = Vec.with_capacity(steps.len())
+    for step in steps {
+        let last = kept.len()
+        if last > 0 && kept[last - 1].stage == step.stage && kept[last - 1].lookup == step.lookup {
+            let before = kept[last - 1]
+            kept[last - 1] = Step {
+                mask: before.mask | step.mask
+                skips_zwnj: before.skips_zwnj && step.skips_zwnj
+                skips_zwj: before.skips_zwj && step.skips_zwj
+                ..before
+            }
+        } else { kept.push(step) }
+    }
+    kept
+}
+
+fn LayoutTable.add_steps(table: LayoutTable, d: [u8], list: u64, index: u64, feature: Feature, mut steps: Vec<Step>) {
+    let at = list + u16_at(d, list + 2 + 6 * index + 4)
+    for i in 0..u16_at(d, at + 2) {
+        let lookup = u16_at(d, at + 4 + 2 * i)
+        if lookup < table.lookups.len() {
+            steps.push(Step { stage: feature.stage, lookup, mask: feature.mask, skips_zwnj: feature.skips_zwnj, skips_zwj: feature.skips_zwj })
+        }
+    }
+}
+
+/// Whether the script has the feature `tag`.
+fn LayoutTable.has_feature(table: LayoutTable, d: [u8], script: ScriptRules, tag: u64) -> bool {
+    let list = table.at + u16_at(d, table.at + 6)
+    for i in 0..u16_at(d, script.system + 4) {
+        let index = u16_at(d, script.system + 6 + 2 * i)
+        if index < u16_at(d, list) && u32_at(d, list + 2 + 6 * index) == tag { return true }
+    }
+    false
+}

@@ -1,0 +1,152 @@
+/// Compares text and pages with those of the Rust crates.
+namespace pdf_check
+
+const GOLDENS: str = "oracle/target/pdf"
+const BUNDLED: str = "../crates/tabslinger-ui/fonts"
+
+fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.read(path)? }
+
+fn read_lines(name: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("${GOLDENS}/${name}")?.lines()
+}
+
+fn unhex(text: str) -> str fails { std.Malformed } {
+    let bytes = std.bytes.Bytes.new()
+    let _ = bytes.push_hex_decoded(text)?
+    bytes.to_str()?
+}
+
+/// Counts what agrees and shows the first cases that do not.
+struct Tally { name: str, right: u64 = 0, wrong: u64 = 0 }
+
+fn Tally.take(mut t: Tally, about: str, found: str, wanted: str) needs { std.sys.Stdio } {
+    if found == wanted {
+        t.right += 1
+        return
+    }
+    t.wrong += 1
+    if t.wrong <= 12 { std.sys.Stdio.eprintln("${t.name}: ${about}\n  found  ${found}\n  wanted ${wanted}") }
+}
+
+fn Tally.show(t: Tally) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${t.name}: ${t.right} right, ${t.wrong} wrong")
+    t.wrong == 0
+}
+
+fn check_bidi() -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let tally = Tally { name: "bidi" }
+    for line in read_lines("bidi.txt")? {
+        let part = line.split("|")
+        let text = unhex(part[0])?
+        let runs = ["${r.from} ${r.to} ${if r.backwards { 1u64 } else { 0u64 }}" for r in pdf.visual_runs(text)]
+        tally.take(part[0], std.text.join(runs, ";"), part[1])
+    }
+    tally.show()
+}
+
+/// Lengths of a font size of 1 back in units of the font.
+fn units(value: f32, em: u64) -> i64 { (value * em.to_f32()).round().to_i64() }
+
+fn show_glyphs(font: pdf.Font, glyphs: Vec<pdf.PlacedGlyph>) -> str {
+    let em = font.em()
+    std.text.join(["${g.id} ${units(g.advance, em)} ${units(g.x, em)} ${units(g.y, em)} ${g.from} ${g.to}" for g in glyphs], ";")
+}
+
+fn check_glyphs(fonts: Vec<pdf.Font>) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let tallies: Vec<Tally> = [Tally { name: "glyphs of ${font.name}" } for font in fonts]
+    for line in read_lines("glyphs.txt")? {
+        let part = line.split("|")
+        let index = std.num.parse_u64(part[0]) ?? 0
+        let text = unhex(part[2])?
+        let glyphs = fonts[index].shape(text, part[1] == "1")
+        tallies[index].take("${text} ${part[2]}", show_glyphs(fonts[index], glyphs), part[3])
+    }
+    let good = true
+    for tally in tallies { good = tally.show() && good }
+    good
+}
+
+fn show_runs(runs: Vec<pdf.Run>) -> str {
+    let shown: Vec<str> = []
+    for run in runs {
+        let text = std.bytes.Bytes.new()
+        for byte in std.bytes.of_str(run.text) { text.push_hex(byte.to_u64(), 2, .Lower) }
+        let glyphs = ["${g.id} ${g.advance.to_bits()} ${g.x.to_bits()} ${g.y.to_bits()} ${g.from} ${g.to}" for g in run.glyphs]
+        shown.push("${text.to_str() ?? ""}=${std.text.join(glyphs, ";")}")
+    }
+    "${pdf.advance(runs).to_bits()} ${std.text.join(shown, "/")}"
+}
+
+const STYLES: [pdf.Style; 8] = [.Music, .Mono, .Sans, .SansBold, .Serif, .SerifBold, .SerifItalic, .SerifBoldItalic]
+
+fn check_lines(fonts: pdf.Fonts) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let tally = Tally { name: "lines" }
+    for line in read_lines("lines.txt")? {
+        let part = line.split("|")
+        let style = STYLES[std.num.parse_u64(part[0]) ?? 0]
+        let text = unhex(part[1])?
+        tally.take("${text} whole", show_runs(fonts.shape(style, text)), part[2])
+        let room = std.f32.from_bits((std.num.parse_u64(part[3]) ?? 0).to_u32())
+        tally.take("${text} cut", show_runs(fonts.shape_within(style, text, room)), part[4])
+    }
+    tally.show()
+}
+
+/// The shortest of some runs, in microseconds.
+fn fastest(fonts: pdf.Fonts, score: Score, name: str) -> u64 needs { std.tasks.Tasks } fails { pdf.BadFont } {
+    let best = std.u64.MAX
+    for _ in 0u64..20 {
+        let start = std.perf.now_ns()
+        let _ = score_pdf(fonts, score, name)?
+        best = std.num.min(best, (std.perf.now_ns() - start) / 1000)
+    }
+    best
+}
+
+/// Writes each score beside the one that Rust made of it, to look at.
+fn write_scores(fonts: pdf.Fonts) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, pdf.BadFont } {
+    for name in ["sample", "techniques", "long", "ten", "titles"] {
+        let score = Score.read(std.sys.Fs.read_text("${GOLDENS}/${name}.txt")?)
+        let alone = provide { std.tasks.Tasks.Deterministic } { fastest(fonts, score, name)? }
+        let together = fastest(fonts, score, name)?
+        let file = score_pdf(fonts, score, name)?
+        std.sys.Stdio.eprintln("${name}: ${score.pages.len()} pages, ${file.len()} bytes, ${alone} us, side by side ${together} us")
+        std.sys.Fs.write("${GOLDENS}/${name}-blood.pdf", file)?
+    }
+}
+
+fn check() -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, pdf.BadFont } {
+    let music = read_file("${BUNDLED}/Bravura.otf")?
+    let mono = read_file("${BUNDLED}/IBMPlexMono-Regular.ttf")?
+    let sans = read_file("${BUNDLED}/Inter-Regular.ttf")?
+    let sans_bold = read_file("${BUNDLED}/Inter-SemiBold.ttf")?
+    let serif = read_file(pdf.SERIF_FILE)?
+    let last = read_file(pdf.LAST_FILE)?
+    let fonts = pdf.Fonts.load(pdf.BundledFonts { music, mono, sans, sans_bold }, .Some(serif))?
+    fonts.add_last(last)
+    let bidi = check_bidi()?
+    let glyphs = check_glyphs(fonts.faces)?
+    let lines = check_lines(fonts)?
+    write_scores(fonts)?
+    bidi && glyphs && lines
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let good = try { check()? } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("a file cannot be read: run the oracle first, and this in blood/")
+                false
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("a golden file is broken")
+                false
+            }
+            pdf.BadFont { reason } => {
+                std.sys.Stdio.eprintln(reason)
+                false
+            }
+        }
+        if good { 0 } else { 1 }
+    }
+}

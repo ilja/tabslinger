@@ -1,0 +1,356 @@
+/// The rules of GPOS, and those of the older table kern: where glyphs stand.
+namespace pdf
+
+/// What a rule changes of a glyph.
+@derive(Copy)
+struct Adjustment { x: i64 = 0, y: i64 = 0, advance: i64 = 0, is_empty: bool = true }
+
+/// How long a value of `format` is: two bytes for each bit.
+fn value_size(format: u64) -> u64 { 2 * (format & 0xFF).popcount() }
+
+fn read_value(d: [u8], at: u64, format: u64) -> Adjustment {
+    let found = Adjustment {}
+    let field = at
+    for bit in 0u64..8 {
+        if format >> bit & 1 == 0 { continue }
+        let value = i16_at(d, field)
+        field += 2
+        if value != 0 { found.is_empty = false }
+        match bit {
+            0 => { found.x = value }
+            1 => { found.y = value }
+            2 => { found.advance = value }
+            _ => {}
+        }
+    }
+    found
+}
+
+fn Glyph.adjust(mut g: Glyph, by: Adjustment) {
+    g.x += by.x
+    g.y += by.y
+    g.advance += by.advance
+}
+
+fn Shaping.adjust(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let .Some(index) = covered(d, at + u16_at(d, at + 2), s.glyphs[s.at].id.to_u64()) else { return false }
+    let format = u16_at(d, at + 4)
+    let value_at = match u16_at(d, at) {
+        1 => at + 6
+        2 => {
+            if index >= u16_at(d, at + 6) { return false }
+            at + 8 + index * value_size(format)
+        }
+        _ => return false
+    }
+    s.glyphs[s.at].adjust(read_value(d, value_at, format))
+    s.at += 1
+    true
+}
+
+fn Shaping.adjust_pair(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let first = s.glyphs[s.at].id.to_u64()
+    let .Some(index) = covered(d, at + u16_at(d, at + 2), first) else { return false }
+    let .Some(other) = s.next(font, s.at, ANY, 0, false) else { return false }
+    let second = s.glyphs[other].id.to_u64()
+    let formats = (u16_at(d, at + 4), u16_at(d, at + 6))
+    let size = value_size(formats.0) + value_size(formats.1)
+    let values = match u16_at(d, at) {
+        1 => {
+            if index >= u16_at(d, at + 8) { return false }
+            let .Some(found) = pair_in_set(d, at + u16_at(d, at + 10 + 2 * index), 2 + size, second) else { return false }
+            found + 2
+        }
+        2 => {
+            let row = class_of(d, at + u16_at(d, at + 8), first)
+            let column = class_of(d, at + u16_at(d, at + 10), second)
+            let columns = u16_at(d, at + 14)
+            if row >= u16_at(d, at + 12) || column >= columns { return false }
+            at + 16 + (row * columns + column) * size
+        }
+        _ => return false
+    }
+    s.glyphs[s.at].adjust(read_value(d, values, formats.0))
+    let on_second = read_value(d, values + value_size(formats.0), formats.1)
+    s.glyphs[other].adjust(on_second)
+    s.at = if on_second.is_empty { other } else { other + 1 }
+    true
+}
+
+/// The record for `second` in a set of records of `size` bytes, sorted by glyph.
+fn pair_in_set(d: [u8], set: u64, size: u64, second: u64) -> Option<u64> {
+    let low: u64 = 0
+    let high = u16_at(d, set)
+    while low < high {
+        let middle = (low + high) / 2
+        let record = set + 2 + middle * size
+        let glyph = u16_at(d, record)
+        if glyph == second { return .Some(record) }
+        if glyph < second { low = middle + 1 } else { high = middle }
+    }
+    .None
+}
+
+@derive(Copy)
+struct Anchor { x: i64, y: i64 }
+
+/// The anchor whose offset stands in `field` and counts from `base`.
+fn anchor_at(d: [u8], base: u64, field: u64) -> Option<Anchor> {
+    let at = offset_at(d, base, field - base)
+    if at == 0 || !(u16_at(d, at) is 1 | 2 | 3) { return .None }
+    .Some(Anchor { x: i16_at(d, at + 2), y: i16_at(d, at + 4) })
+}
+
+fn difference(to: u64, from: u64) -> i64 { to.to_i64() - from.to_i64() }
+
+/// Hangs the current mark on the glyph at `on`: its anchor onto the one for its class in row
+/// `row` of the matrix at `anchors`.
+fn Shaping.hang(mut s: Shaping, font: Font, marks: u64, mark: u64, class_count: u64, anchors: u64, row: u64, on: u64) -> bool {
+    let d: [u8] = font.data
+    if mark >= u16_at(d, marks) || row >= u16_at(d, anchors) { return false }
+    let class = u16_at(d, marks + 2 + 4 * mark)
+    if class >= class_count { return false }
+    let .Some(own) = anchor_at(d, marks, marks + 4 + 4 * mark) else { return false }
+    let .Some(base) = anchor_at(d, anchors, anchors + 2 + 2 * (row * class_count + class)) else { return false }
+    let at = s.at
+    s.glyphs[at].x = base.x - own.x
+    s.glyphs[at].y = base.y - own.y
+    s.glyphs[at].hangs_on = difference(on, at)
+    s.glyphs[at].is_cursive = false
+    s.at += 1
+    true
+}
+
+/// Looks back for the glyph that carries the current mark; `bases` is the coverage that it must
+/// be in when it is a later part of a glyph taken apart.
+fn Shaping.find_base(mut s: Shaping, font: Font, bases: Option<u64>) -> Option<u64> {
+    if s.base_known_to > s.at {
+        s.base_known_to = 0
+        s.base = .None
+    }
+    let i = s.at
+    while i > s.base_known_to {
+        i -= 1
+        let g = s.glyphs[i]
+        if !is_seen(font, g, MARK, 0) || !(s.fit_seen(font, g, ANY, 0, false) is .Yes) { continue }
+        if bases is .Some(coverage) {
+            if !s.is_first_part(i) && covered(font.data, coverage, g.id.to_u64()).is_none() { continue }
+        }
+        s.base = .Some(i)
+        break
+    }
+    s.base_known_to = s.at
+    s.base
+}
+
+/// Whether the glyph is whole, or the first of the parts after a mark.
+fn Shaping.is_first_part(s: Shaping, i: u64) -> bool {
+    let g = s.glyphs[i]
+    if g.class & MULTIPLIED == 0 || g.mark_component() == 0 || i == 0 { return true }
+    let before = s.glyphs[i - 1]
+    before.is_mark() || before.class & MULTIPLIED == 0 || g.ligature != before.ligature
+        || g.mark_component() != before.mark_component() + 1
+}
+
+fn Shaping.hang_on_base(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    if u16_at(d, at) != 1 { return false }
+    let .Some(mark) = covered(d, at + u16_at(d, at + 2), s.glyphs[s.at].id.to_u64()) else { return false }
+    let bases = at + u16_at(d, at + 4)
+    let .Some(base) = s.find_base(font, .Some(bases)) else { return false }
+    let .Some(row) = covered(d, bases, s.glyphs[base].id.to_u64()) else { return false }
+    s.hang(font, at + u16_at(d, at + 8), mark, u16_at(d, at + 6), at + u16_at(d, at + 10), row, base)
+}
+
+fn Shaping.hang_on_ligature(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    if u16_at(d, at) != 1 { return false }
+    let g = s.glyphs[s.at]
+    let .Some(mark) = covered(d, at + u16_at(d, at + 2), g.id.to_u64()) else { return false }
+    let .Some(base) = s.find_base(font, .None) else { return false }
+    let .Some(index) = covered(d, at + u16_at(d, at + 4), s.glyphs[base].id.to_u64()) else { return false }
+    let list = at + u16_at(d, at + 10)
+    if index >= u16_at(d, list) { return false }
+    let parts = offset_at(d, list, 2 + 2 * index)
+    let count = u16_at(d, parts)
+    if parts == 0 || count == 0 { return false }
+    // On the part it stood on, or on the last one.
+    let ligature = s.glyphs[base].ligature
+    let part = g.mark_component().to_u64()
+    let is_own = ligature != 0 && ligature == g.ligature && part > 0
+    let row = if is_own { std.num.min(part, count) - 1 } else { count - 1 }
+    s.hang(font, at + u16_at(d, at + 8), mark, u16_at(d, at + 6), parts, row, base)
+}
+
+fn Shaping.hang_on_mark(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    if u16_at(d, at) != 1 { return false }
+    let g = s.glyphs[s.at]
+    let .Some(mark) = covered(d, at + u16_at(d, at + 2), g.id.to_u64()) else { return false }
+    let flag = s.flag
+    s.flag = flag & ~IGNORED_KINDS
+    let found = s.previous(font, s.at, ANY, 0, false)
+    s.flag = flag
+    let .Some(other) = found else { return false }
+    let o = s.glyphs[other]
+    if !o.is_mark() { return false }
+    // Both on the same part of the same glyph, or one of them a ligature of marks.
+    let belongs = if g.ligature == o.ligature { g.ligature == 0 || g.mark_component() == o.mark_component() } else {
+        g.ligature > 0 && g.mark_component() == 0 || o.ligature > 0 && o.mark_component() == 0
+    }
+    if !belongs { return false }
+    let .Some(row) = covered(d, at + u16_at(d, at + 4), o.id.to_u64()) else { return false }
+    s.hang(font, at + u16_at(d, at + 8), mark, u16_at(d, at + 6), at + u16_at(d, at + 10), row, other)
+}
+
+/// Joins the exit of the glyph before with the entry of the current one.
+fn Shaping.join_cursive(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    if u16_at(d, at) != 1 { return false }
+    let coverage = at + u16_at(d, at + 2)
+    let count = u16_at(d, at + 4)
+    let j = s.at
+    let .Some(own) = covered(d, coverage, s.glyphs[j].id.to_u64()) else { return false }
+    if own >= count { return false }
+    let .Some(entry) = anchor_at(d, at, at + 6 + 4 * own) else { return false }
+    let .Some(i) = s.previous(font, j, ANY, 0, false) else { return false }
+    let .Some(before) = covered(d, coverage, s.glyphs[i].id.to_u64()) else { return false }
+    if before >= count { return false }
+    let .Some(exit) = anchor_at(d, at, at + 8 + 4 * before) else { return false }
+    if s.is_forward {
+        s.glyphs[i].advance = exit.x + s.glyphs[i].x
+        let step = entry.x + s.glyphs[j].x
+        s.glyphs[j].advance -= step
+        s.glyphs[j].x -= step
+    } else {
+        let step = exit.x + s.glyphs[i].x
+        s.glyphs[i].advance -= step
+        s.glyphs[i].x -= step
+        s.glyphs[j].advance = entry.x + s.glyphs[j].x
+    }
+    // The flag says which of the two stays on the line.
+    let hangs_before = s.flag & 1 != 0
+    let child = if hangs_before { i } else { j }
+    let parent = if hangs_before { j } else { i }
+    s.turn_chain(child, parent)
+    s.glyphs[child].is_cursive = true
+    s.glyphs[child].hangs_on = difference(parent, child)
+    s.glyphs[child].y = if hangs_before { entry.y - exit.y } else { exit.y - entry.y }
+    if s.glyphs[parent].hangs_on == -s.glyphs[child].hangs_on {
+        s.glyphs[parent].hangs_on = 0
+        s.glyphs[parent].y = 0
+    }
+    s.at += 1
+    true
+}
+
+/// Turns the chain on which `from` hangs around, so that all of it hangs on `from`; it stops
+/// where the chain reaches `parent`.
+fn Shaping.turn_chain(mut s: Shaping, from: u64, parent: u64) {
+    let i = from
+    let link = s.glyphs[i].hangs_on
+    let is_cursive = s.glyphs[i].is_cursive
+    let y = s.glyphs[i].y
+    if link == 0 || !is_cursive { return }
+    s.glyphs[i].hangs_on = 0
+    loop {
+        let j = (i.to_i64() + link).to_u64()
+        if j == parent || j >= s.glyphs.len() { return }
+        let next = s.glyphs[j]
+        s.glyphs[j].y = -y
+        s.glyphs[j].hangs_on = -link
+        s.glyphs[j].is_cursive = true
+        if next.hangs_on == 0 || !next.is_cursive { return }
+        i = j
+        link = next.hangs_on
+        y = next.y
+    }
+}
+
+/// Moves each glyph that hangs on another by what that one is moved.
+fn Shaping.settle(mut s: Shaping) {
+    let path: Vec<u64> = []
+    for start in 0..s.glyphs.len() {
+        // Down to the glyph that hangs on nothing, then back up.
+        let i = start
+        while s.glyphs[i].hangs_on != 0 {
+            let j = i.to_i64() + s.glyphs[i].hangs_on
+            if j < 0 || j.to_u64() >= s.glyphs.len() || path.len() > s.glyphs.len() {
+                s.glyphs[i].hangs_on = 0
+                break
+            }
+            path.push(i)
+            i = j.to_u64()
+        }
+        while path.try_pop() is .Some(child) {
+            s.settle_one(child, (child.to_i64() + s.glyphs[child].hangs_on).to_u64())
+            s.glyphs[child].hangs_on = 0
+        }
+    }
+}
+
+fn Shaping.settle_one(mut s: Shaping, child: u64, parent: u64) {
+    let base = s.glyphs[parent]
+    s.glyphs[child].y += base.y
+    if s.glyphs[child].is_cursive { return }
+    s.glyphs[child].x += base.x
+    if s.is_forward {
+        for k in parent..child { s.glyphs[child].x -= s.glyphs[k].advance }
+    } else {
+        for k in parent + 1..child + 1 { s.glyphs[child].x += s.glyphs[k].advance }
+    }
+}
+
+/// Moves pairs by the table kern, for a font whose GPOS does not. Subtables in the format of
+/// Apple's own shaping are left out.
+fn Shaping.kern(mut s: Shaping, font: Font) {
+    let d: [u8] = font.data
+    let table = font.tables.kern
+    if table.len < 4 || u16_at(d, table.at) != 0 { return }
+    s.positions = true
+    s.mask = ALL_GLYPHS
+    s.flag = MARK
+    s.mark_set = 0
+    let at = table.at + 4
+    for _ in 0..u16_at(d, table.at + 2) {
+        let coverage = u16_at(d, at + 4)
+        let is_plain = coverage & 0xFF05 == 1
+        if is_plain { s.kern_pairs(font, at + 6) }
+        at += u16_at(d, at + 2)
+    }
+}
+
+fn Shaping.kern_pairs(mut s: Shaping, font: Font, at: u64) {
+    // The table is for text from left to right.
+    if !s.is_forward { s.glyphs.reverse() }
+    let i: u64 = 0
+    while i < s.glyphs.len() {
+        let .Some(j) = s.next(font, i, ANY, 0, false) else {
+            i += 1
+            continue
+        }
+        let kern = kern_of(font.data, at, s.glyphs[i].id.to_u64(), s.glyphs[j].id.to_u64())
+        let half = kern >> 1
+        s.glyphs[i].advance += half
+        s.glyphs[j].advance += kern - half
+        s.glyphs[j].x += kern - half
+        i = j
+    }
+    if !s.is_forward { s.glyphs.reverse() }
+}
+
+fn kern_of(d: [u8], at: u64, left: u64, right: u64) -> i64 {
+    let key = left << 16 | right
+    let low: u64 = 0
+    let high = u16_at(d, at)
+    while low < high {
+        let middle = (low + high) / 2
+        let record = at + 8 + 6 * middle
+        let found = u32_at(d, record)
+        if found == key { return i16_at(d, record + 4) }
+        if found < key { low = middle + 1 } else { high = middle }
+    }
+    0
+}

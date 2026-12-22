@@ -1,0 +1,485 @@
+/// The glyphs of a run while the rules of the font work on them, and what a rule matches.
+namespace pdf
+
+@derive(Copy)
+struct Glyph {
+    /// The character until the glyphs are looked up, then the glyph.
+    id: u32
+    /// The character that the glyph stands for.
+    character: u32
+    /// Where the text of the glyph starts.
+    cluster: u64
+    mask: u32 = ALL_GLYPHS
+    kind: CharKind = .Other
+    mark_class: u8 = 0
+    ignorable: bool = false
+    /// Left out by GSUB only with care, although it is ignorable.
+    hidden: bool = false
+    /// Belongs to the character before it.
+    continues: bool = false
+    /// The width of a space that the font lacks.
+    space: SpaceWidth = .Own
+    /// What the glyph is: the bits of `GlyphClasses.of` and those of its past.
+    class: u64 = 0
+    /// The ligature that the glyph is or belongs to, 0 for none.
+    ligature: u8 = 0
+    /// The part of the ligature that a mark stands on, from 1.
+    component: u8 = 0
+    /// How many parts the glyph has as a ligature.
+    components: u8 = 0
+    advance: i64 = 0
+    x: i64 = 0
+    y: i64 = 0
+    /// How far away the glyph is that this one hangs on.
+    hangs_on: i64 = 0
+    /// It hangs on as cursive writing does, by its height only.
+    is_cursive: bool = false
+}
+
+@derive(Copy, Eq)
+enum SpaceWidth {
+    Own
+    /// This share of an em.
+    Share { parts: i64 }
+    FourEighteenths
+    Figure
+    Punctuation
+    Narrow
+}
+
+const ZWNJ: u32 = 0x200C
+const ZWJ: u32 = 0x200D
+const GRAPHEME_JOINER: u32 = 0x34F
+
+/// Reads what `character` is into the glyph.
+fn Glyph.describe(mut g: Glyph, character: u32) {
+    g.character = character
+    g.kind = char_kind(character)
+    g.mark_class = 0
+    g.ignorable = false
+    g.hidden = false
+    g.continues = false
+    if character < 0x80 { return }
+    if is_default_ignorable(character) {
+        g.ignorable = true
+        g.hidden = character == GRAPHEME_JOINER || character >= 0x180B && character <= 0x180D
+            || character == 0x180F || character >= 0xE0020 && character <= 0xE007F
+    }
+    if g.kind.is_mark() {
+        g.continues = true
+        g.mark_class = mark_class(character)
+    }
+}
+
+/// Whether rules may pass over the glyph; one that a rule has made is no longer ignorable.
+fn Glyph.is_ignorable(g: Glyph) -> bool { g.ignorable && g.class & SUBSTITUTED == 0 }
+
+fn Glyph.is_mark(g: Glyph) -> bool { g.class & MARK != 0 }
+
+/// The part of its ligature that the mark stands on; 0 for what is no such mark.
+fn Glyph.mark_component(g: Glyph) -> u8 { if g.components != 0 { 0 } else { g.component } }
+
+fn Glyph.component_count(g: Glyph) -> u8 { if g.class & LIGATURE != 0 && g.components != 0 { g.components } else { 1 } }
+
+const MAX_DEPTH: u64 = 64
+/// The longest pattern that is matched.
+const MAX_PATTERN: u64 = 64
+
+struct Shaping {
+    glyphs: Vec<Glyph>
+    /// The glyph that a rule is tried on.
+    at: u64 = 0
+    is_forward: bool
+    /// GPOS and not GSUB.
+    positions: bool = false
+    // Of the lookup at work.
+    mask: u32 = ALL_GLYPHS
+    flag: u64 = 0
+    mark_set: u64 = 0
+    skips_zwnj: bool = true
+    skips_zwj: bool = true
+    // The glyph that a mark hangs on, and how far it was looked for.
+    base: Option<u64> = .None
+    base_known_to: u64 = 0
+    depth: u64 = 0
+    /// Rules that may still be called by other rules, and how long the run may become: a broken
+    /// font has rules that never end.
+    calls_left: u64
+    longest: u64
+    ligatures: u8 = 0
+}
+
+/// Whether the lookup looks at the glyph at all.
+fn Shaping.sees(s: Shaping, font: Font, g: Glyph) -> bool { is_seen(font, g, s.flag, s.mark_set) }
+
+fn is_seen(font: Font, g: Glyph, flag: u64, mark_set: u64) -> bool {
+    if g.class & flag & IGNORED_KINDS != 0 { return false }
+    if g.class & MARK != 0 {
+        if flag & USES_MARK_SET != 0 { return font.classes.is_in_mark_set(font.data, mark_set, g.id.to_u64()) }
+        if flag & ATTACHMENT != 0 { return flag & ATTACHMENT == g.class & ATTACHMENT }
+    }
+    true
+}
+
+@derive(Copy)
+enum PatternKind {
+    /// The values are glyphs.
+    Glyphs
+    /// The values are classes of the definition at `at`.
+    Classes { at: u64 }
+    /// The values are offsets of coverages, from `base`.
+    Coverages { base: u64 }
+    /// Any glyph.
+    Any
+}
+
+/// Glyphs that must follow each other: `count` values from `at` on.
+@derive(Copy)
+struct Pattern { kind: PatternKind, at: u64, count: u64 }
+
+fn Pattern.fits(p: Pattern, d: [u8], index: u64, glyph: u64) -> bool {
+    let value = u16_at(d, p.at + 2 * index)
+    match p.kind {
+        .Glyphs => value == glyph
+        .Classes(at) => class_of(d, at, glyph) == value
+        .Coverages(base) => covered(d, base + value, glyph).is_some()
+        .Any => true
+    }
+}
+
+@derive(Copy, Eq)
+enum Fit { Yes, No, Skip }
+
+/// How the glyph fits value `index` of the pattern. Context is looked at whatever its mask.
+fn Shaping.fit(s: Shaping, font: Font, g: Glyph, p: Pattern, index: u64, is_context: bool) -> Fit {
+    if !s.sees(font, g) { return .Skip }
+    s.fit_seen(font, g, p, index, is_context)
+}
+
+fn Shaping.fit_seen(s: Shaping, font: Font, g: Glyph, p: Pattern, index: u64, is_context: bool) -> Fit {
+    let may_skip = g.is_ignorable()
+        && (s.positions || is_context && s.skips_zwnj || g.character != ZWNJ)
+        && (is_context || s.skips_zwj || g.character != ZWJ)
+        && (s.positions || !g.hidden)
+    if (is_context || g.mask & s.mask != 0) && (p.kind is .Any || p.fits(font.data, index, g.id.to_u64())) {
+        // Any glyph fits, but not one that can be passed over.
+        return if p.kind is .Any && may_skip { .Skip } else { .Yes }
+    }
+    if may_skip { .Skip } else { .No }
+}
+
+const ANY: Pattern = Pattern { kind: .Any, at: 0, count: 1 }
+
+/// The next glyph after `from` that fits.
+fn Shaping.next(s: Shaping, font: Font, from: u64, p: Pattern, index: u64, is_context: bool) -> Option<u64> {
+    let i = from + 1
+    while i < s.glyphs.len() {
+        match s.fit(font, s.glyphs[i], p, index, is_context) {
+            .Yes => return .Some(i)
+            .No => return .None
+            .Skip => { i += 1 }
+        }
+    }
+    .None
+}
+
+/// The glyph before `from` that fits.
+fn Shaping.previous(s: Shaping, font: Font, from: u64, p: Pattern, index: u64, is_context: bool) -> Option<u64> {
+    let i = from
+    while i > 0 {
+        i -= 1
+        match s.fit(font, s.glyphs[i], p, index, is_context) {
+            .Yes => return .Some(i)
+            .No => return .None
+            .Skip => {}
+        }
+    }
+    .None
+}
+
+/// Whether the glyphs before the current one fit `p`, whose first value is the nearest.
+fn Shaping.follows(s: Shaping, font: Font, p: Pattern) -> bool {
+    let at = s.at
+    for index in 0..p.count {
+        let .Some(found) = s.previous(font, at, p, index, true) else { return false }
+        at = found
+    }
+    true
+}
+
+/// Whether the glyphs from `end` on fit `p`.
+fn Shaping.precedes(s: Shaping, font: Font, p: Pattern, end: u64) -> bool {
+    let at = end - std.num.min(end, 1)
+    for index in 0..p.count {
+        let .Some(found) = s.next(font, at, p, index, true) else { return false }
+        at = found
+    }
+    true
+}
+
+/// Matches the glyphs after the current one, and writes where they are; the first place is that
+/// of the current one. A ligature is not made across marks of different ligatures.
+fn Shaping.matches(s: Shaping, font: Font, p: Pattern, mut places: [u64; 64]) -> bool {
+    if p.count >= MAX_PATTERN { return false }
+    let first = s.glyphs[s.at]
+    let component = first.mark_component()
+    let passes_base: Option<bool> = .None
+    let at = s.at
+    places[0] = at
+    for index in 0..p.count {
+        let .Some(found) = s.next(font, at, p, index, false) else { return false }
+        at = found
+        places[index + 1] = at
+        let other = s.glyphs[at]
+        if first.ligature != 0 && component != 0 {
+            if first.ligature == other.ligature && component == other.mark_component() { continue }
+            // Unless the ligature they stand on is one that the lookup leaves out.
+            let passes = passes_base ?? s.passes_ligature(font, first.ligature)
+            passes_base = .Some(passes)
+            if !passes { return false }
+        } else if other.ligature != 0 && other.mark_component() != 0 && other.ligature != first.ligature {
+            return false
+        }
+    }
+    true
+}
+
+fn Shaping.passes_ligature(s: Shaping, font: Font, ligature: u8) -> bool {
+    let i = s.at
+    while i > 0 && s.glyphs[i - 1].ligature == ligature {
+        i -= 1
+        if s.glyphs[i].mark_component() == 0 { return !s.sees(font, s.glyphs[i]) }
+    }
+    false
+}
+
+/// Gives the glyphs `from` up to `to`, and those of the same text around them, one text.
+fn Shaping.merge_clusters(mut s: Shaping, from: u64, to: u64) {
+    if to < from + 2 { return }
+    let cluster = s.glyphs[from].cluster
+    for i in from..to { cluster = std.num.min(cluster, s.glyphs[i].cluster) }
+    let start = from
+    let end = to
+    while end < s.glyphs.len() && s.glyphs[end].cluster == s.glyphs[to - 1].cluster { end += 1 }
+    while start > 0 && s.glyphs[start - 1].cluster == s.glyphs[from].cluster { start -= 1 }
+    for i in start..end { s.glyphs[i].cluster = cluster }
+}
+
+/// Applies the lookup to every glyph that it is for.
+fn Shaping.run(mut s: Shaping, font: Font, step: Step) {
+    let lookup = if s.positions { font.positions.lookups[step.lookup] } else { font.substitutions.lookups[step.lookup] }
+    if !(s.glyphs.any { g => lookup.digest.may_have(g.id.to_u64()) }) { return }
+    s.mask = step.mask
+    s.flag = lookup.flag
+    s.mark_set = lookup.mark_set
+    s.skips_zwnj = step.skips_zwnj
+    s.skips_zwj = step.skips_zwj
+    s.base = .None
+    s.base_known_to = 0
+    if lookup.is_reverse {
+        s.at = s.glyphs.len()
+        while s.at > 0 {
+            s.at -= 1
+            let _ = s.try_lookup(font, lookup)
+        }
+        return
+    }
+    s.at = 0
+    while s.at < s.glyphs.len() {
+        let before = s.at
+        let left = s.glyphs.len() - before
+        if !s.try_lookup(font, lookup) || s.at <= before && s.glyphs.len() - s.at >= left { s.at = before + 1 }
+    }
+}
+
+fn Shaping.try_lookup(mut s: Shaping, font: Font, lookup: Lookup) -> bool {
+    let g = s.glyphs[s.at]
+    g.mask & s.mask != 0 && lookup.digest.may_have(g.id.to_u64()) && s.sees(font, g) && s.apply(font, lookup)
+}
+
+/// Tries the rules of the lookup on the current glyph, up to the first that fits. That one moves
+/// `at` past what it has dealt with.
+fn Shaping.apply(mut s: Shaping, font: Font, lookup: Lookup) -> bool {
+    for i in lookup.first..lookup.end {
+        let rules = if s.positions { font.positions.rules[i] } else { font.substitutions.rules[i] }
+        let did = match rules.kind {
+            .Single => s.substitute_one(font, rules.at)
+            .Multiple => s.substitute_many(font, rules.at)
+            .Alternate => s.substitute_first_alternate(font, rules.at)
+            .Ligature => s.substitute_ligature(font, rules.at)
+            .ReverseChain => s.substitute_backwards(font, rules.at)
+            .Context => s.apply_context(font, rules.at)
+            .ChainedContext => s.apply_chained_context(font, rules.at)
+            .Adjust => s.adjust(font, rules.at)
+            .PairAdjust => s.adjust_pair(font, rules.at)
+            .Cursive => s.join_cursive(font, rules.at)
+            .MarkToBase => s.hang_on_base(font, rules.at)
+            .MarkToLigature => s.hang_on_ligature(font, rules.at)
+            .MarkToMark => s.hang_on_mark(font, rules.at)
+        }
+        if did { return true }
+    }
+    false
+}
+
+/// A rule that matches in a context and calls other lookups: where its parts lie.
+@derive(Copy)
+struct ContextRule { before: Pattern, input: Pattern, after: Pattern, calls: u64, call_count: u64 }
+
+const NOTHING: Pattern = Pattern { kind: .Glyphs, at: 0, count: 0 }
+
+/// The rules for the glyph or class `index` of the table at `at`, whose list is at `list`.
+fn Shaping.apply_rule_set(mut s: Shaping, font: Font, at: u64, list: u64, index: u64, kinds: [PatternKind; 3], chained: bool) -> bool {
+    let d: [u8] = font.data
+    if index >= u16_at(d, list) { return false }
+    let set = offset_at(d, at, list - at + 2 + 2 * index)
+    if set == 0 { return false }
+    for i in 0..u16_at(d, set) {
+        let rule = set + u16_at(d, set + 2 + 2 * i)
+        if s.apply_rule(font, if chained { chained_rule(d, rule, kinds) } else { context_rule(d, rule, kinds[1]) }) { return true }
+    }
+    false
+}
+
+fn context_rule(d: [u8], at: u64, kind: PatternKind) -> ContextRule {
+    let count = u16_at(d, at)
+    let more = count - std.num.min(count, 1)
+    ContextRule {
+        before: NOTHING, after: NOTHING
+        input: Pattern { kind, at: at + 4, count: if count == 0 { MAX_PATTERN } else { more } }
+        calls: at + 4 + 2 * more, call_count: u16_at(d, at + 2)
+    }
+}
+
+/// Reads three lists of values one after the other. Only coverages list the first glyph of the
+/// input, which is known to fit; it is counted in any case.
+fn chained_rule(d: [u8], at: u64, kinds: [PatternKind; 3]) -> ContextRule {
+    let before = Pattern { kind: kinds[0], at: at + 2, count: u16_at(d, at) }
+    let input_at = before.at + 2 * before.count
+    let count = u16_at(d, input_at)
+    let more = count - std.num.min(count, 1)
+    let listed_at = input_at + 2 + (if kinds[1] is .Coverages(_) { 2 } else { 0 })
+    let input = Pattern { kind: kinds[1], at: listed_at, count: if count == 0 { MAX_PATTERN } else { more } }
+    let after_at = listed_at + 2 * more
+    let after = Pattern { kind: kinds[2], at: after_at + 2, count: u16_at(d, after_at) }
+    let calls_at = after.at + 2 * after.count
+    ContextRule { before, input, after, calls: calls_at + 2, call_count: u16_at(d, calls_at) }
+}
+
+fn Shaping.apply_rule(mut s: Shaping, font: Font, rule: ContextRule) -> bool {
+    let places: [u64; 64] = [0; 64]
+    if !s.matches(font, rule.input, mut places) { return false }
+    let end = places[rule.input.count] + 1
+    if !s.precedes(font, rule.after, end) || !s.follows(font, rule.before) { return false }
+    s.call_lookups(font, rule, mut places, end)
+    true
+}
+
+fn Shaping.apply_context(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let glyph = s.glyphs[s.at].id.to_u64()
+    match u16_at(d, at) {
+        1 => {
+            let .Some(index) = covered(d, at + u16_at(d, at + 2), glyph) else { return false }
+            s.apply_rule_set(font, at, at + 4, index, [.Glyphs; 3], false)
+        }
+        2 => {
+            if covered(d, at + u16_at(d, at + 2), glyph).is_none() { return false }
+            let classes = at + u16_at(d, at + 4)
+            s.apply_rule_set(font, at, at + 6, class_of(d, classes, glyph), [PatternKind.Classes(classes); 3], false)
+        }
+        3 => {
+            let count = u16_at(d, at + 2)
+            if count == 0 || covered(d, at + u16_at(d, at + 6), glyph).is_none() { return false }
+            s.apply_rule(font, ContextRule {
+                before: NOTHING, after: NOTHING
+                input: Pattern { kind: .Coverages(at), at: at + 8, count: count - 1 }
+                calls: at + 6 + 2 * count, call_count: u16_at(d, at + 4)
+            })
+        }
+        _ => false
+    }
+}
+
+fn Shaping.apply_chained_context(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let glyph = s.glyphs[s.at].id.to_u64()
+    match u16_at(d, at) {
+        1 => {
+            let .Some(index) = covered(d, at + u16_at(d, at + 2), glyph) else { return false }
+            s.apply_rule_set(font, at, at + 4, index, [.Glyphs; 3], true)
+        }
+        2 => {
+            if covered(d, at + u16_at(d, at + 2), glyph).is_none() { return false }
+            let input = at + u16_at(d, at + 6)
+            let kinds: [PatternKind; 3] = [.Classes(at + u16_at(d, at + 4)), .Classes(input), .Classes(at + u16_at(d, at + 8))]
+            s.apply_rule_set(font, at, at + 10, class_of(d, input, glyph), kinds, true)
+        }
+        3 => {
+            let before = u16_at(d, at + 2)
+            let input = at + 4 + 2 * before
+            if u16_at(d, input) == 0 || covered(d, at + u16_at(d, input + 2), glyph).is_none() { return false }
+            s.apply_rule(font, chained_rule(d, at + 2, [PatternKind.Coverages(at); 3]))
+        }
+        _ => false
+    }
+}
+
+/// Applies the lookups that a rule calls at the places it matched.
+fn Shaping.call_lookups(mut s: Shaping, font: Font, rule: ContextRule, mut places: [u64; 64], matched_end: u64) {
+    let d: [u8] = font.data
+    let count = rule.input.count + 1
+    let end = matched_end
+    for i in 0..rule.call_count {
+        let index = u16_at(d, rule.calls + 4 * i)
+        if index >= count || places[index] >= s.glyphs.len() { continue }
+        let before = s.glyphs.len()
+        s.at = places[index]
+        if !s.call(font, u16_at(d, rule.calls + 4 * i + 2)) { continue }
+        let after = s.glyphs.len()
+        if after == before { continue }
+        // The call has changed the length. New glyphs are taken to come right after the place, and
+        // lost ones to be those of the next places.
+        let next = index + 1
+        if after > before {
+            let more = after - before
+            end += more
+            if count + more > MAX_PATTERN { break }
+            for k in 0..count - next { places[count + more - 1 - k] = places[count - 1 - k] + more }
+            for k in next..next + more { places[k] = places[k - 1] + 1 }
+            count += more
+        } else {
+            let less = before - after
+            // The end never moves before the place of the call.
+            if end < places[index] + less {
+                less = end - std.num.min(end, places[index])
+                end = places[index]
+            } else { end -= less }
+            let gone = std.num.min(less, count - next)
+            for k in next..count - gone {
+                let place = places[k + gone]
+                places[k] = place - std.num.min(place, gone)
+            }
+            count -= gone
+        }
+    }
+    s.at = std.num.min(end, s.glyphs.len())
+}
+
+/// Applies lookup `index` to the current glyph.
+fn Shaping.call(mut s: Shaping, font: Font, index: u64) -> bool {
+    let lookups = if s.positions { font.positions.lookups.len() } else { font.substitutions.lookups.len() }
+    if index >= lookups || s.depth == MAX_DEPTH || s.calls_left == 0 { return false }
+    let lookup = if s.positions { font.positions.lookups[index] } else { font.substitutions.lookups[index] }
+    let flag = s.flag
+    let mark_set = s.mark_set
+    s.calls_left -= 1
+    s.depth += 1
+    s.flag = lookup.flag
+    s.mark_set = lookup.mark_set
+    let did = s.apply(font, lookup)
+    s.depth -= 1
+    s.flag = flag
+    s.mark_set = mark_set
+    did
+}

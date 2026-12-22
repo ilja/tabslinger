@@ -1,0 +1,494 @@
+/// The order of a line that holds text read from left to right and from right to left: the
+/// Unicode Bidirectional Algorithm, UAX #9. Rule names are those of the standard.
+namespace pdf
+
+@derive(Copy, Eq)
+enum BidiClass {
+    L, R, AL, EN, ES, ET, AN, CS, NSM, BN, B, S, WS, ON
+    LRE, LRO, RLE, RLO, PDF, LRI, RLI, FSI, PDI
+}
+
+const BIDI_CLASSES: [BidiClass; 23] = [
+    .L, .R, .AL, .EN, .ES, .ET, .AN, .CS, .NSM, .BN, .B, .S, .WS, .ON,
+    .LRE, .LRO, .RLE, .RLO, .PDF, .LRI, .RLI, .FSI, .PDI,
+]
+
+fn bidi_class(character: u32) -> BidiClass {
+    let value = run_value(BIDI_CLASS_RUNS, character).to_u64()
+    if value < BIDI_CLASSES.len() { BIDI_CLASSES[value] } else { .L }
+}
+
+/// The deepest level that text may nest to.
+const MAX_LEVEL: u8 = 125
+/// Brackets open at once that are looked at.
+const MAX_BRACKETS: u64 = 63
+
+fn direction_of(level: u8) -> BidiClass { if level & 1 == 1 { .R } else { .L } }
+
+fn BidiClass.is_isolate_start(c: BidiClass) -> bool { c is .LRI | .RLI | .FSI }
+
+/// Characters that rule X9 takes out: they are kept, and passed over.
+fn BidiClass.is_removed(c: BidiClass) -> bool { c is .LRE | .LRO | .RLE | .RLO | .PDF | .BN }
+
+/// Neutral characters and isolates.
+fn BidiClass.is_neutral(c: BidiClass) -> bool { c is .B | .S | .WS | .ON | .LRI | .RLI | .FSI | .PDI }
+
+/// Part of a line that is read in one direction, as bytes of the text.
+@derive(Copy, Eq)
+pub struct VisualRun { pub from: u64, pub to: u64, pub backwards: bool }
+
+@derive(Copy)
+struct BidiChar { at: u64, character: u32, original: BidiClass, class: BidiClass, level: u8 = 0 }
+
+/// P2, P3 and X5c: the level of the line, and what each FSI stands for.
+fn read_classes(text: str, mut line: Vec<BidiChar>) -> u8 {
+    let level: Option<u8> = .None
+    let isolates: Vec<u64> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let read = std.text.decode_char(text, at)
+        let character = read.c
+        let class = bidi_class(character)
+        line.push(BidiChar { at, character, original: class, class })
+        match class {
+            .L | .R | .AL => {
+                let count = isolates.len()
+                if count > 0 {
+                    let start = isolates[count - 1]
+                    if line[start].original == .FSI {
+                        line[start].original = if class == .L { .LRI } else { .RLI }
+                        line[start].class = line[start].original
+                    }
+                } else if level.is_none() { level = .Some(if class == .L { 0 } else { 1 }) }
+            }
+            .LRI | .RLI | .FSI => isolates.push(line.len() - 1)
+            .PDI => { let _ = isolates.try_pop() }
+            _ => {}
+        }
+        // The paragraph ends here; what comes after it is not part of the line.
+        if class == .B { break }
+        at += read.len
+    }
+    level ?? 0
+}
+
+@derive(Copy, Eq)
+enum Forced { No, Left, Right, Isolate }
+
+/// An entry of the stack of nested directions.
+@derive(Copy)
+struct Nesting { level: u8, forced: Forced }
+
+/// Gives `c` the class that an override around it forces.
+fn BidiChar.force(mut c: BidiChar, forced: Forced) {
+    match forced {
+        .Left => { c.class = .L }
+        .Right => { c.class = .R }
+        .No | .Isolate => {}
+    }
+}
+
+/// X1 to X8: the level of each character by the controls around it.
+fn nest(mut line: Vec<BidiChar>, base: u8) {
+    let stack: Vec<Nesting> = [Nesting { level: base, forced: .No }]
+    let lost_isolates: u64 = 0
+    let lost_embeddings: u64 = 0
+    let isolates: u64 = 0
+    for c in mut line {
+        let top = stack[stack.len() - 1]
+        match c.original {
+            .RLE | .LRE | .RLO | .LRO | .RLI | .LRI | .FSI => {
+                c.level = top.level
+                let is_isolate = c.original.is_isolate_start()
+                if is_isolate { c.force(top.forced) }
+                let next = if c.original is .RLE | .RLO | .RLI { top.level + 1 | 1 } else { top.level + 2 & 254 }
+                if next <= MAX_LEVEL && lost_isolates == 0 && lost_embeddings == 0 {
+                    let forced: Forced = match c.original {
+                        .RLO => .Right
+                        .LRO => .Left
+                        _ => if is_isolate { .Isolate } else { .No }
+                    }
+                    stack.push(Nesting { level: next, forced })
+                    if is_isolate { isolates += 1 } else { c.level = next }
+                } else if is_isolate { lost_isolates += 1 } else if lost_isolates == 0 { lost_embeddings += 1 }
+                if !is_isolate { c.class = .BN }
+            }
+            .PDI => {
+                if lost_isolates > 0 { lost_isolates -= 1 } else if isolates > 0 {
+                    lost_embeddings = 0
+                    // The base stays: an isolate that is counted is on the stack above it.
+                    while stack.len() > 1 {
+                        let closed = stack[stack.len() - 1]
+                        stack.truncate(stack.len() - 1)
+                        if closed.forced == .Isolate { break }
+                    }
+                    isolates -= 1
+                }
+                let around = stack[stack.len() - 1]
+                c.level = around.level
+                c.force(around.forced)
+            }
+            .PDF => {
+                if lost_isolates == 0 {
+                    if lost_embeddings > 0 { lost_embeddings -= 1 } else if top.forced != .Isolate && stack.len() > 1 {
+                        stack.truncate(stack.len() - 1)
+                    }
+                }
+                c.level = stack[stack.len() - 1].level
+                c.class = .BN
+            }
+            .B => { c.level = base }
+            .BN => { c.level = top.level }
+            _ => {
+                c.level = top.level
+                c.force(top.forced)
+            }
+        }
+    }
+}
+
+/// Characters that are resolved together, by index: runs of one level, with the text of an
+/// isolate between them left out. `before` and `after` stand for what is around them.
+struct Sequence { chars: Vec<u64>, before: BidiClass, after: BidiClass }
+
+/// BD13 and X10.
+fn sequences(line: Vec<BidiChar>, base: u8) -> Vec<Sequence> {
+    let done: Vec<Vec<u64>> = []
+    let open: Vec<Vec<u64>> = []
+    let from: u64 = 0
+    while from < line.len() {
+        let to = from + 1
+        while to < line.len() && (line[to].original.is_removed() || line[to].level == line[from].level) { to += 1 }
+        let chars: Vec<u64> = []
+        if line[from].original == .PDI {
+            if open.try_pop() is .Some(interrupted) { chars = interrupted }
+        }
+        let last = line[from].original
+        for i in from..to {
+            chars.push(i)
+            if !line[i].original.is_removed() { last = line[i].original }
+        }
+        if last.is_isolate_start() { open.push(move chars) } else { done.push(move chars) }
+        from = to
+    }
+    while open.try_pop() is .Some(chars) { done.push(chars) }
+    let found: Vec<Sequence> = Vec.with_capacity(done.len())
+    for chars in move done { found.push(bounded(line, base, move chars)) }
+    found
+}
+
+fn bounded(line: Vec<BidiChar>, base: u8, move chars: Vec<u64>) -> Sequence {
+    let first = chars[0]
+    let last = chars[chars.len() - 1]
+    let level = line[(for i in chars { if !line[i].original.is_removed() { break i } } else { first })].level
+    let end = last
+    let ends_in_isolate = false
+    for k in 0..chars.len() {
+        let i = chars[chars.len() - 1 - k]
+        if !line[i].original.is_removed() {
+            end = i
+            ends_in_isolate = line[i].original.is_isolate_start()
+            break
+        }
+    }
+    let previous = base
+    let i = first
+    while i > 0 {
+        i -= 1
+        if !line[i].original.is_removed() {
+            previous = line[i].level
+            break
+        }
+    }
+    let next = base
+    // After an isolate that nothing closes comes the end of the line.
+    if !ends_in_isolate {
+        for k in last + 1..line.len() {
+            if !line[k].original.is_removed() {
+                next = line[k].level
+                break
+            }
+        }
+    }
+    Sequence {
+        chars: move chars
+        before: direction_of(std.num.max(level, previous))
+        after: direction_of(std.num.max(line[end].level, next))
+    }
+}
+
+/// W1 to W7: marks, numbers and what belongs to them.
+fn resolve_weak(mut line: Vec<BidiChar>, s: Sequence) {
+    // The class before this character for W1, W4 and W5: each rule sees the work of others only
+    // as far as the order of the rules says.
+    let before_w1 = s.before
+    let before_w4 = s.before
+    let before_w5 = s.before
+    let after_arabic = false
+    // Terminators that become numbers when one follows, and removed characters among them.
+    let terminators: Vec<u64> = []
+    let removed: Vec<u64> = []
+    for k in 0..s.chars.len() {
+        let i = s.chars[k]
+        if line[i].class == .BN {
+            removed.push(i)
+            continue
+        }
+        if line[i].class == .NSM {
+            line[i].class = if before_w1.is_isolate_start() || before_w1 == .PDI { .ON } else { before_w1 }
+        }
+        let strong = line[i].class
+        before_w1 = strong
+        if strong == .EN && after_arabic { line[i].class = .AN }
+        if strong == .AL { line[i].class = .R }
+        if strong is .L | .R { after_arabic = false }
+        if strong == .AL { after_arabic = true }
+
+        let class = line[i].class
+        match class {
+            .EN => {
+                for j in terminators { line[j].class = .EN }
+                terminators.clear()
+            }
+            .ES | .CS => {
+                let next = for j in s.chars[k + 1..s.chars.len()] {
+                    if line[j].class != .BN { break line[j].class }
+                } else { s.after }
+                if next == .EN && after_arabic { next = .AN }
+                let joins_european = before_w4 == .EN && next == .EN
+                let joins_arabic = class == .CS && before_w4 == .AN && next == .AN
+                line[i].class = if joins_european { .EN } else if joins_arabic { .AN } else { .ON }
+                if line[i].class == .ON {
+                    let back = k
+                    while back > 0 && line[s.chars[back - 1]].class == .BN {
+                        back -= 1
+                        line[s.chars[back]].class = .ON
+                    }
+                    let ahead = k + 1
+                    while ahead < s.chars.len() && line[s.chars[ahead]].class == .BN {
+                        line[s.chars[ahead]].class = .ON
+                        ahead += 1
+                    }
+                }
+            }
+            .ET => {
+                if before_w5 == .EN { line[i].class = .EN } else {
+                    for j in removed { terminators.push(j) }
+                    terminators.push(i)
+                }
+            }
+            _ => {}
+        }
+        removed.clear()
+        before_w5 = line[i].class
+        if before_w5 != .ET {
+            for j in terminators { line[j].class = .ON }
+            terminators.clear()
+        }
+        before_w4 = class
+    }
+    for j in terminators { line[j].class = .ON }
+
+    let after_left = s.before == .L
+    for i in s.chars {
+        match line[i].class {
+            .EN => { if after_left { line[i].class = .L } }
+            .L => { after_left = true }
+            .R | .AL => { after_left = false }
+            _ => {}
+        }
+    }
+}
+
+/// Brackets that belong together, as places in the sequence.
+@derive(Copy)
+struct BracketPair { open: u64, close: u64 }
+
+/// BD16.
+fn bracket_pairs(line: Vec<BidiChar>, s: Sequence) -> Vec<BracketPair> {
+    let pairs: Vec<BracketPair> = []
+    // The bracket that stands for the pair, and its place.
+    let open: Vec<(u32, u64)> = []
+    for k in 0..s.chars.len() {
+        let c = line[s.chars[k]]
+        if c.class != .ON { continue }
+        let .Some(row) = row_of(BRACKETS, 3, c.character) else { continue }
+        let opening = BRACKETS[row + 1]
+        if BRACKETS[row + 2] == 1 {
+            if open.len() >= MAX_BRACKETS { break }
+            open.push((opening, k))
+            continue
+        }
+        let depth = open.len()
+        while depth > 0 {
+            depth -= 1
+            let entry = open[depth]
+            if entry.0 == opening {
+                pairs.push(BracketPair { open: entry.1, close: k })
+                open.truncate(depth)
+                break
+            }
+        }
+    }
+    pairs.sort_by { a, b => a.open.cmp(b.open) }
+    pairs
+}
+
+/// The direction in which a number counts for its neighbours: right.
+fn BidiClass.as_strong(c: BidiClass) -> BidiClass { if c is .EN | .AN { .R } else { c } }
+
+/// N0 for one pair of brackets.
+fn resolve_brackets(mut line: Vec<BidiChar>, s: Sequence, pair: BracketPair, own: BidiClass) {
+    let has_own = false
+    let has_other = false
+    for k in pair.open + 1..pair.close {
+        let class = line[s.chars[k]].class.as_strong()
+        if class == own {
+            has_own = true
+            break
+        }
+        if class is .L | .R { has_other = true }
+    }
+    if !has_own && !has_other { return }
+    let class = own
+    if !has_own {
+        class = s.before
+        let k = pair.open
+        while k > 0 {
+            k -= 1
+            let strong = line[s.chars[k]].class.as_strong()
+            if strong is .L | .R {
+                class = strong
+                break
+            }
+        }
+    }
+    let back = pair.open
+    while back > 0 && line[s.chars[back - 1]].class == .BN {
+        back -= 1
+        line[s.chars[back]].class = class
+    }
+    for bracket in [pair.open, pair.close] {
+        line[s.chars[bracket]].class = class
+        // Marks on the bracket go with it.
+        let k = bracket + 1
+        while k < s.chars.len() && (line[s.chars[k]].original == .NSM || line[s.chars[k]].class == .BN) {
+            line[s.chars[k]].class = class
+            k += 1
+        }
+    }
+}
+
+/// N0 to N2: brackets, spaces and signs.
+fn resolve_neutral(mut line: Vec<BidiChar>, s: Sequence) {
+    let own = direction_of(line[s.chars[0]].level)
+    for pair in bracket_pairs(line, s) { resolve_brackets(mut line, s, pair, own) }
+    let previous = s.before
+    let k: u64 = 0
+    while k < s.chars.len() {
+        let class = line[s.chars[k]].class
+        if !class.is_neutral() && class != .BN {
+            previous = class
+            k += 1
+            continue
+        }
+        let end = k
+        while end < s.chars.len() && (line[s.chars[end]].class.is_neutral() || line[s.chars[end]].class == .BN) { end += 1 }
+        let next = if end < s.chars.len() { line[s.chars[end]].class } else { s.after }
+        let left = previous.as_strong()
+        let right = next.as_strong()
+        let resolved = if left == right && left is .L | .R { left } else { own }
+        for j in k..end { line[s.chars[j]].class = resolved }
+        previous = if end < s.chars.len() { next } else { resolved }
+        k = end
+    }
+}
+
+/// L1: spaces and separators at the end have the direction of the line.
+fn reset_spaces(mut line: Vec<BidiChar>, base: u8) {
+    let from: Option<u64> = .Some(0)
+    let previous = base
+    for i in 0..line.len() {
+        match line[i].original {
+            .B | .S => {
+                for j in from ?? i..i + 1 { line[j].level = base }
+                from = .None
+            }
+            .WS | .FSI | .LRI | .RLI | .PDI => { from = .Some(from ?? i) }
+            .RLE | .LRE | .RLO | .LRO | .PDF | .BN => {
+                from = .Some(from ?? i)
+                line[i].level = previous
+            }
+            _ => { from = .None }
+        }
+        previous = line[i].level
+    }
+    if from is .Some(start) {
+        for i in start..line.len() { line[i].level = base }
+    }
+}
+
+/// The runs of the first line of `text` from left to right.
+pub fn visual_runs(text: str) -> Vec<VisualRun> {
+    if text.is_empty() { return [] }
+    let bytes: [u8] = text
+    let is_plain = for byte in bytes { if byte < 0x20 || byte > 0x7E { break false } } else { true }
+    if is_plain { return [VisualRun { from: 0, to: text.len(), backwards: false }] }
+    let line: Vec<BidiChar> = Vec.with_capacity(text.len())
+    let base = read_classes(text, mut line)
+    let last = line[line.len() - 1]
+    let end = last.at + std.text.decode_char(text, last.at).len
+    let is_mixed = line.any { c => c.original is .R | .AL | .AN | .LRE | .RLE | .LRO | .RLO | .RLI | .LRI | .FSI }
+    if !is_mixed { return [VisualRun { from: 0, to: end, backwards: false }] }
+
+    nest(mut line, base)
+    for s in sequences(line, base) {
+        resolve_weak(mut line, s)
+        resolve_neutral(mut line, s)
+    }
+    for c in mut line {
+        // I1 and I2.
+        let backwards = c.level & 1 == 1
+        c.level += match c.class {
+            .AN | .EN => if backwards { 1 } else { 2 }
+            .R => if backwards { 0 } else { 1 }
+            .L => if backwards { 1 } else { 0 }
+            _ => 0
+        }
+    }
+    reset_spaces(mut line, base)
+    reordered(line, end)
+}
+
+/// L2.
+fn reordered(line: Vec<BidiChar>, end: u64) -> Vec<VisualRun> {
+    let runs: Vec<VisualRun> = []
+    let levels: Vec<u8> = []
+    let highest: u8 = 0
+    for i in 0..line.len() {
+        let level = line[i].level
+        if i > 0 && level == line[i - 1].level { continue }
+        if runs.len() > 0 { runs[runs.len() - 1].to = line[i].at }
+        runs.push(VisualRun { from: line[i].at, to: end, backwards: level & 1 == 1 })
+        levels.push(level)
+        highest = std.num.max(highest, level)
+    }
+    let order: Vec<u64> = [i for i in 0..runs.len()]
+    let level = highest
+    while level > 0 {
+        let from: u64 = 0
+        while from < order.len() {
+            let to = from
+            while to < order.len() && levels[order[to]] >= level { to += 1 }
+            // Reverses from..to.
+            let step: u64 = 0
+            while from + step + 1 < to - step {
+                order.swap(from + step, to - 1 - step)
+                step += 1
+            }
+            from = to + 1
+        }
+        level -= 1
+    }
+    [runs[i] for i in order]
+}

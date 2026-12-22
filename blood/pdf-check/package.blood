@@ -1,0 +1,10 @@
+/// Holds `blood/pdf` against the Rust crates with the whole fonts, which are too large for a test:
+///
+///     cargo run --release --bin pdf        # in blood/oracle, writes what is compared
+///     blood run pdf_check.main             # in blood
+Package {
+    name: "pdf_check"
+    entry: "pdf_check.main"
+    caps: [.Env, .Fs, .Scheduler, .Stdio]
+    deps: [Dep { name: "pdf", source: .Path { path: "../pdf" } }]
+}

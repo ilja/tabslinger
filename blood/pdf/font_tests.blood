@@ -1,0 +1,64 @@
+/// Reading fonts, and shaping against what `rustybuzz` gives for the same small fonts.
+namespace pdf
+
+fn unpacked(lines: [str]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    // Lines are whole groups of letters, so that each can be read alone.
+    for line in lines { out.push_bytes(std.enc.base64_decode_vec(line, .Standard) ?? Vec.new<u8>()) }
+    out
+}
+
+fn small_sans() -> Vec<u8> { unpacked(SMALL_SANS) }
+
+fn unhexed(text: str) -> str {
+    let bytes = std.bytes.Bytes.new()
+    let _ = bytes.push_hex_decoded(text) ?? 0
+    bytes.to_str() ?? "?"
+}
+
+/// `glyph advance x y from to` of each glyph, in units of the font.
+fn shown(font: Font, glyphs: Vec<PlacedGlyph>) -> str {
+    let em = font.em().to_f32()
+    let parts: Vec<str> = []
+    for g in glyphs {
+        let (advance, x, y) = ((g.advance * em).round().to_i64(), (g.x * em).round().to_i64(), (g.y * em).round().to_i64())
+        parts.push("${g.id} ${advance} ${x} ${y} ${g.from} ${g.to}")
+    }
+    std.text.join(parts, ";")
+}
+
+test "text is shaped as in Rust" {
+    let fonts: Vec<Font> = [Font.parse(small_sans(), 0)?, Font.parse(unpacked(SMALL_MONO), 0)?, Font.parse(unpacked(SMALL_SHARED), 0)?]
+    for line in GOLDEN_SHAPES {
+        let part = line.split("|")
+        let index = std.num.parse_u64(part[0])?
+        assert shown(fonts[index], fonts[index].shape(unhexed(part[2]), part[1] == "1")) == part[3]
+    }
+}
+
+test "a font of a collection is read by its number" {
+    let two = unpacked(SMALL_TWO)
+    assert Font.parse(two, 0)?.name == "IBMPlexMono"
+    let second = Font.parse(two, 1)?
+    assert second.name == "Shared" && second.glyph('a') is .Some(_)
+    assert (try Font.parse(two, 2)).is_err() && (try Font.parse(small_sans(), 1)).is_err()
+}
+
+test "a font knows its characters and widths" {
+    let font = Font.parse(unpacked(SMALL_SHARED), 0)?
+    assert font.glyph('a') == .Some(2) && font.glyph('z').is_none()
+    assert font.character(2) == 'a' && font.character(0) == 0 && font.character(99) == 0
+    assert font.advance(3) == 500 && font.advance(99) == 0
+}
+
+test "a file that is no font says so" {
+    let sans = small_sans()
+    for (file, reason) in [
+        (Vec.new<u8>(), "the file is not a font")
+        (b"not a font at all, only words".to_vec(), "the file is not a font")
+        (sans[0..sans.len() / 2].to_vec(), "a table lies outside of the file")
+        (sans[0..12].to_vec(), "a table is missing")
+    ] {
+        assert (try { Font.parse(file, 0)?.name } catch { BadFont { reason } => reason }) == reason
+    }
+}

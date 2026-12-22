@@ -1,0 +1,204 @@
+/// The rules of GSUB: glyphs that take the place of others.
+namespace pdf
+
+/// `class` is what the new glyph is where the font does not say it.
+fn Glyph.become(mut g: Glyph, font: Font, glyph: u64, class: u64, past: u64) {
+    g.id = glyph.to_u32()
+    // A ligature that is taken apart and made again counts as a ligature only.
+    let kept = if past == LIGATED { g.class & ~MULTIPLIED } else { g.class }
+    let history = kept & (SUBSTITUTED | LIGATED | MULTIPLIED) | SUBSTITUTED | past
+    g.class = if font.classes.classes != 0 { history | font.classes.of(font.data, glyph) }
+        else if class != 0 { history | class }
+        else { g.class & (BASE | LIGATURE | MARK | ATTACHMENT) | history }
+}
+
+fn Shaping.replace(mut s: Shaping, font: Font, glyph: u64) -> bool {
+    s.glyphs[s.at].become(font, glyph, 0, 0)
+    s.at += 1
+    true
+}
+
+fn Shaping.substitute_one(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let glyph = s.glyphs[s.at].id.to_u64()
+    let .Some(index) = covered(d, at + u16_at(d, at + 2), glyph) else { return false }
+    match u16_at(d, at) {
+        1 => s.replace(font, glyph + u16_at(d, at + 4) & 0xFFFF)
+        2 => index < u16_at(d, at + 4) && s.replace(font, u16_at(d, at + 6 + 2 * index))
+        _ => false
+    }
+}
+
+/// The list for the current glyph in a table that has one for each covered glyph; 0 for none.
+fn Shaping.list_of(s: Shaping, d: [u8], at: u64) -> u64 {
+    if u16_at(d, at) != 1 { return 0 }
+    let .Some(index) = covered(d, at + u16_at(d, at + 2), s.glyphs[s.at].id.to_u64()) else { return 0 }
+    if index < u16_at(d, at + 4) { offset_at(d, at, 6 + 2 * index) } else { 0 }
+}
+
+fn Shaping.substitute_first_alternate(mut s: Shaping, font: Font, at: u64) -> bool {
+    let list = s.list_of(font.data, at)
+    list != 0 && u16_at(font.data, list) != 0 && s.replace(font, u16_at(font.data, list + 2))
+}
+
+fn Shaping.substitute_many(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let list = s.list_of(d, at)
+    if list == 0 { return false }
+    let count = u16_at(d, list)
+    match count {
+        0 => {
+            s.delete_glyph()
+            return true
+        }
+        1 => return s.replace(font, u16_at(d, list + 2))
+        _ => {}
+    }
+    if s.glyphs.len() + count > s.longest { return false }
+    let whole = s.glyphs[s.at]
+    let class = if whole.class & LIGATURE != 0 { BASE } else { 0 }
+    let parts: Vec<Glyph> = Vec.with_capacity(count)
+    for i in 0..count {
+        let part = whole
+        // A part of what stands on a ligature stays with that.
+        if whole.ligature == 0 {
+            part.component = std.num.min(i, 15).to_u8()
+            part.components = 0
+        }
+        part.become(font, u16_at(d, list + 2 + 2 * i), class, MULTIPLIED)
+        parts.push(part)
+    }
+    let rest = s.glyphs.slice(s.at + 1, s.glyphs.len())
+    s.glyphs.truncate(s.at)
+    s.glyphs.append_copy(parts)
+    s.glyphs.append_copy(rest)
+    s.at += count
+    true
+}
+
+/// Takes the current glyph out. Its text goes to a neighbour when no other glyph has it.
+fn Shaping.delete_glyph(mut s: Shaping) {
+    let at = s.at
+    let cluster = s.glyphs[at].cluster
+    let has_next = at + 1 < s.glyphs.len()
+    let survives = has_next && s.glyphs[at + 1].cluster == cluster || at > 0 && s.glyphs[at - 1].cluster == cluster
+    if !survives {
+        if at > 0 {
+            let before = s.glyphs[at - 1].cluster
+            if cluster < before {
+                let i = at
+                while i > 0 && s.glyphs[i - 1].cluster == before {
+                    i -= 1
+                    s.glyphs[i].cluster = cluster
+                }
+            }
+        } else if has_next { s.merge_clusters(at, at + 2) }
+    }
+    let _ = s.glyphs.try_remove(at)
+}
+
+fn Shaping.substitute_ligature(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    let set = s.list_of(d, at)
+    if set == 0 { return false }
+    for i in 0..u16_at(d, set) {
+        let ligature = set + u16_at(d, set + 2 + 2 * i)
+        let count = u16_at(d, ligature + 2)
+        if count == 0 { continue }
+        let glyph = u16_at(d, ligature)
+        if count == 1 { return s.replace(font, glyph) }
+        let places: [u64; 64] = [0; 64]
+        if s.matches(font, Pattern { kind: .Glyphs, at: ligature + 4, count: count - 1 }, mut places) {
+            s.ligate(font, glyph, places[0..count])
+            return true
+        }
+    }
+    false
+}
+
+/// A number for a new ligature, 1 to 7.
+fn Shaping.new_ligature(mut s: Shaping) -> u8 {
+    s.ligatures = s.ligatures % 7 + 1
+    s.ligatures
+}
+
+/// Makes the glyphs at `places` one. A base with marks stays a base, so that more marks can hang
+/// on it, and marks alone stay what they were on their letter. Marks between the parts of a
+/// ligature remember on which part they stand.
+fn Shaping.ligate(mut s: Shaping, font: Font, glyph: u64, places: [u64]) {
+    let first_at = s.at
+    let last_at = places[places.len() - 1]
+    let has_only_marks = for place in places[1..places.len()] { if !s.glyphs[place].is_mark() { break false } } else { true }
+    let stays_mark = has_only_marks && s.glyphs[first_at].is_mark()
+    let is_ligature = !(has_only_marks && (stays_mark || s.glyphs[first_at].class & BASE != 0))
+
+    let total: u64 = 0
+    for place in places { total += s.glyphs[place].component_count().to_u64() }
+    s.merge_clusters(first_at, last_at + 1)
+    let ligature: u8 = if is_ligature { s.new_ligature() } else { 0 }
+    let old_ligature = s.glyphs[first_at].ligature
+    let part_count = s.glyphs[first_at].component_count()
+    let count_so_far = part_count.to_u64()
+    if is_ligature {
+        s.glyphs[first_at].ligature = ligature
+        s.glyphs[first_at].component = 0
+        s.glyphs[first_at].components = std.num.min(total, 15).to_u8()
+        if s.glyphs[first_at].kind == .NonspacingMark { s.glyphs[first_at].kind = .Letter }
+    }
+    s.glyphs[first_at].become(font, glyph, if is_ligature { LIGATURE } else { 0 }, LIGATED)
+
+    // Moves the glyphs that stay down over those that go.
+    let kept = first_at + 1
+    let next = first_at + 1
+    for place in places[1..places.len()] {
+        while next < place {
+            let mark = s.glyphs[next]
+            if is_ligature { mark.stand_on(ligature, count_so_far, part_count) }
+            s.glyphs[kept] = mark
+            kept += 1
+            next += 1
+        }
+        old_ligature = s.glyphs[place].ligature
+        part_count = s.glyphs[place].component_count()
+        count_so_far += part_count.to_u64()
+        next = place + 1
+    }
+    let after = kept
+    while next < s.glyphs.len() {
+        s.glyphs[kept] = s.glyphs[next]
+        kept += 1
+        next += 1
+    }
+    s.glyphs.truncate(kept)
+    if !stays_mark && old_ligature != 0 {
+        // Marks that follow the last part, itself a ligature before.
+        for i in after..s.glyphs.len() {
+            if s.glyphs[i].ligature != old_ligature || s.glyphs[i].mark_component() == 0 { break }
+            s.glyphs[i].stand_on(ligature, count_so_far, part_count)
+        }
+    }
+    s.at = after
+}
+
+/// Puts a mark on a part of a new ligature. It stood on a part of the last glyph that went into
+/// it, which had `part_count` of the `count_so_far` parts.
+fn Glyph.stand_on(mut g: Glyph, ligature: u8, count_so_far: u64, part_count: u8) {
+    let own = g.mark_component()
+    let part = if own == 0 || own > part_count { part_count } else { own }
+    g.ligature = ligature
+    g.component = std.num.min(count_so_far - part_count.to_u64() + part.to_u64(), 15).to_u8()
+    g.components = 0
+}
+
+fn Shaping.substitute_backwards(mut s: Shaping, font: Font, at: u64) -> bool {
+    let d: [u8] = font.data
+    if s.depth != 0 || u16_at(d, at) != 1 { return false }
+    let .Some(index) = covered(d, at + u16_at(d, at + 2), s.glyphs[s.at].id.to_u64()) else { return false }
+    let before = Pattern { kind: .Coverages(at), at: at + 6, count: u16_at(d, at + 4) }
+    let after_at = before.at + 2 * before.count
+    let after = Pattern { kind: .Coverages(at), at: after_at + 2, count: u16_at(d, after_at) }
+    let glyphs = after.at + 2 * after.count
+    if index >= u16_at(d, glyphs) || !s.follows(font, before) || !s.precedes(font, after, s.at + 1) { return false }
+    s.glyphs[s.at].become(font, u16_at(d, glyphs + 2 + 2 * index), 0, 0)
+    true
+}
