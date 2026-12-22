@@ -112,6 +112,41 @@ fn draw_hostile_song(mut t: std.Tape) -> Song {
     song
 }
 
+fn draw_master_bar(mut t: std.Tape) -> MasterBar {
+    MasterBar {
+        meter: METERS[t.pick(5)], key: Key.new(t.pick(15).to_i8() - 7, if t.bool() { .Major } else { .Minor }) ?? C_MAJOR
+        tempo_bpm: t.uint_span(MIN_TEMPO.to_u64(), MAX_TEMPO.to_u64()).to_u16(), section: if t.bool() { .Some(draw_text(mut t)) } else { .None }
+        repeat_start: t.bool(), repeat_end: PlayCount.new(t.pick(18).to_u8()), ending: Endings.new([t.uint_span(1, 8).to_u8()]) ?? Endings {}
+        swing: SWINGS[t.pick(3)], start_sign: [Option<StartSign>.None, .Some(.Segno), .Some(.Coda)][t.pick(3)]
+        end_sign: [Option<EndSign>.None, .Some(.ToCoda), .Some(.Fine), .Some(.Dc), .Some(.DsAlCoda)][t.pick(5)]
+    }
+}
+
+test "a song of any content saves and loads as it was" {
+    verify.property(seed: 14, trials: 150) { mut t =>
+        let song = draw_hostile_song(mut t)
+        song.title = draw_text(mut t)
+        song.subtitle = draw_text(mut t)
+        song.artist = draw_text(mut t)
+        for bar in mut song.bars { bar = draw_master_bar(mut t) }
+        song.tracks.push(song.tracks[0].clone())
+        for track in mut song.tracks {
+            track.name = draw_text(mut t)
+            for i in 0..6u64 { track.tuning.open_midi[i] = t.pick(104).to_u8() }
+            let capo = t.pick(13).to_u8()
+            // One that would push the top fret past MIDI is no capo.
+            track.capo = if track.tuning.fits_capo(capo) { capo } else { 0 }
+            track.mix = Mix {
+                sound: if t.bool() { .Clean } else { .Distorted }, double_take: t.bool(), volume: Volume.new(t.pick(101).to_u8()) ?? Volume {}
+                muted: t.bool(), solo: t.bool()
+            }
+        }
+        // A file that uses more voices turns them on.
+        for bar in song.tracks[0].bars { if bar.voices.len() > 1 { song.voices_enabled = true } }
+        (try decode_song(encode_song(song))).ok() == .Some(song)
+    }
+}
+
 test "voices with positions past 64 bits take keys, commands and lenses" {
     verify.property(seed: 13, trials: 250) { mut t =>
         let song = draw_hostile_song(mut t)

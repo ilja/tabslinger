@@ -348,7 +348,7 @@ fn run_lines(run: u64) -> Vec<String> {
     let mut random = Random(1000 + run);
     let mut session = EditorSession::new(Document::new(song_of(run)));
     let mut lines = Vec::new();
-    if run % 3 == 0 {
+    if run.is_multiple_of(3) {
         session.set_string_keys(true);
         lines.push(format!("strings true\t\t{}", state_text(&session)));
     }

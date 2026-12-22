@@ -110,6 +110,19 @@ test "the cursor moves across positions, bars and edges" {
     assert cursor_text(s) == "0 1/8 1"
 }
 
+@budget(max_heap_allocs: 0)
+fn move_without_allocating(mut s: EditorSession) -> bool {
+    for key in [EditorKey.Right, EditorKey.Down, EditorKey.ExtendRight, EditorKey.SelectAll, EditorKey.ClearSelection, EditorKey.Left, EditorKey.Up] {
+        if (try s.press(key)).is_err() { return false }
+    }
+    true
+}
+
+test "keys that move the cursor or the selection take nothing from the heap" {
+    let s = sample_session()
+    assert move_without_allocating(mut s) && cursor_text(s) == "6 7/8 1"
+}
+
 test "pad fills a short bar, then does nothing" {
     let s = session_at(3, 3, 4, 1)
     let effect = pressed(mut s, .Pad)
@@ -145,5 +158,6 @@ test "note length, halve and double set the value of the next beat where none is
     assert pressed(mut s, .NoteLength(8)) == .Cursor && pressed(mut s, .Halve) == .Nothing && pressed(mut s, .NoteLength(9)) == .Nothing
     assert pressed(mut s, .Double) == .Cursor && s.note_value() == NoteValue.plain(64)
     press_all(mut s, [.NoteLength(1), .Dot, .Dot, .Digit(3)])
-    assert cursor_track_text(s, 0, 0) == "length 1 notes 1:3" && cursor_track_text(s, 1, 0) == "length 1/2 notes 1:3~" && cursor_track_text(s, 1, 1) == "length 1/4 notes 1:3~"
+    assert cursor_track_text(s, 0, 0) == "length 1 notes 1:3"
+    assert cursor_track_text(s, 1, 0) == "length 1/2 notes 1:3~" && cursor_track_text(s, 1, 1) == "length 1/4 notes 1:3~"
 }

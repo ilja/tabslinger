@@ -95,9 +95,16 @@ fn Track.sound_entering(t: Track, bar: u64) -> TrackSound {
     let left = std.num.min(bar, t.bars.len())
     while left > 0 {
         left -= 1
+        if !t.bars[left].marks_sound() { continue }
         if t.bars[left].last_sound(.None) is .Some(sound) { return sound }
     }
     t.mix.sound
+}
+
+/// A beat of the bar changes the sound. Most songs have few such bars, or none.
+fn Bar.marks_sound(b: Bar) -> bool {
+    for voice in b.voices { for beat in voice.beats { if beat.marks.sound.is_some() { return true } } }
+    false
 }
 
 /// The sound mark at `pos`, from the first voice that has one there.

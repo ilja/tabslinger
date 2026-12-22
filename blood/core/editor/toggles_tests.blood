@@ -117,7 +117,8 @@ test "alternate picking goes down on the beat and up between" {
 fn odd_gap_session() -> EditorSession {
     let song = sample_song()
     let gap = Duration { base: Fraction { num: 1, den: TIME_GRID } }
-    let beats: Vec<Beat> = [Beat { duration: gap, notes: [fretted(1, 3)] }, Beat { duration: Duration { base: Fraction { num: TIME_GRID.to_i64() * 31 - 1, den: TIME_GRID } }, notes: [fretted(1, 5)] }]
+    let rest_of_31 = Duration { base: Fraction { num: TIME_GRID.to_i64() * 31 - 1, den: TIME_GRID } }
+    let beats: Vec<Beat> = [Beat { duration: gap, notes: [fretted(1, 3)] }, Beat { duration: rest_of_31, notes: [fretted(1, 5)] }]
     song.tracks[0].bars[0] = one_voice(move beats)
     EditorSession.new(Document.new(move song))
 }

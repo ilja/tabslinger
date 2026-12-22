@@ -182,7 +182,8 @@ fn EditorSession.trill_toggle(s: EditorSession) -> Vec<Command> fails { EditErro
     let commands = mark_notes(notes) { note =>
         // A muted string gets the command's refusal.
         let above = if note.fret is .Number(fret) { fret + TRILL_STEP } else { 0u8 }
-        if note.marks.trill.is_some() { Option<Technique>.None } else if FretNumber.new(above) is .Some(fret) { .Some(Technique.Trill { fret, speed: .Sixteenth }) } else { .None }
+        if note.marks.trill.is_some() { return Option<Technique>.None }
+        if FretNumber.new(above) is .Some(fret) { .Some(Technique.Trill { fret, speed: .Sixteenth }) } else { .None }
     }
     if commands.is_empty() { if too_high is .Some(fret) { fail EditError.NoTrillRoom { fret } } }
     commands
