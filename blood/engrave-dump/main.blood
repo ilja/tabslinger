@@ -1,0 +1,78 @@
+/// The layout of a song file as text, or a comparison with the dumps the Rust engraver wrote:
+///
+///     cargo run --release -- layouts DIR 500      # in blood/oracle
+///     blood run engrave_dump.main -- --check DIR
+///     blood run engrave_dump.main -- DIR/random-7 | diff - DIR/random-7.dump
+///
+/// The page of NAME.json is as wide as the one in NAME.dump, else as the window's.
+namespace engrave_dump
+
+/// The dump of the last track of the song `path`.json.
+fn dump_file(path: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
+    let song = core.decode_song(std.sys.Fs.read_text("${path}.json")?)?
+    let options = engrave.LayoutOptions {}
+    if std.sys.Fs.exists("${path}.dump")? {
+        let words = std.sys.Fs.read_text("${path}.dump")?.lines()[0].split(" ")
+        options.page_width = std.num.parse_f64(words[1])?
+    }
+    let engraver = engrave.Engraver.new()
+    let track = std.num.max(song.tracks.len(), 1u64) - 1
+    engrave.dump_layout(engraver.engrave(song, track, options, []))
+}
+
+/// The first line in which two texts differ, as "line number: ours / theirs".
+fn first_difference(ours: str, theirs: str) -> str {
+    let left = ours.lines()
+    let right = theirs.lines()
+    let i: u64 = 0
+    while i < left.len() && i < right.len() && left[i] == right[i] { i += 1 }
+    let own = if i < left.len() { left[i].clone() } else { "(end)" }
+    let other = if i < right.len() { right[i].clone() } else { "(end)" }
+    "line ${i + 1}\n  Blood ${own}\n  Rust  ${other}"
+}
+
+/// Compares every NAME.json of `directory` with NAME.dump; returns how many differ.
+fn check_directory(directory: str) -> u64
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError }
+{
+    let checked: u64 = 0
+    let different: u64 = 0
+    for entry in std.sys.Fs.list(directory)? {
+        if !entry.name.ends_with(".json") { continue }
+        let name = entry.name.replace(".json", "")
+        let ours = dump_file("${directory}/${name}")?
+        let theirs = std.sys.Fs.read_text("${directory}/${name}.dump")?
+        checked += 1
+        if ours == theirs { continue }
+        different += 1
+        std.sys.Stdio.eprintln("${name} ${first_difference(ours, theirs)}")
+    }
+    std.sys.Stdio.eprintln("${checked} layouts, ${different} different")
+    different
+}
+
+fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: SONG... | --check DIR")
+        return 2
+    }
+    if args[0] == "--check" && args.len() == 2 { return if check_directory(args[1])? == 0 { 0 } else { 1 } }
+    for path in args { std.sys.Stdio.write_out(dump_file(path)?)? }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try { run()? } catch {
+            std.sys.IoError { .. } => failed("a file cannot be read or written")
+            std.Malformed { .. } => failed("a file is no text")
+            e => failed("${e}")
+        }
+    }
+}
+
+fn failed(problem: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(problem)
+    1
+}
