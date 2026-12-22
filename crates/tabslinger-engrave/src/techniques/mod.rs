@@ -1,6 +1,7 @@
 //! Drawing what the techniques of one system add to its staves.
 
 mod bends;
+mod gestures;
 mod labels;
 mod links;
 mod over_staff;
@@ -16,6 +17,7 @@ use std::ops::Range;
 
 use tabslinger_core::{Address, Bar, Beat, Note};
 
+pub(crate) use gestures::ARPEGGIO_ROOM;
 pub(crate) use links::{Link, note_links};
 pub(crate) use spacing::extra_room;
 pub(crate) use staff_signs::marks as staff_sign_marks;
@@ -195,6 +197,7 @@ pub(crate) fn draw(system: &System<'_>, links: &[Link]) -> Ink {
         labels::draw(system, beat, &mut ink);
         over_staff::draw(system, beat, &mut ink);
         bends::draw(system, beat, &mut ink);
+        gestures::draw(system, beat, &mut ink);
     }
     whammy::draw(system, &mut ink);
     ranges::draw(system, &mut ink);

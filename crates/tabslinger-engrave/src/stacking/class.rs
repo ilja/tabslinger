@@ -38,6 +38,10 @@ pub enum MarkClass {
     Harmonic,
     Bend,
     Whammy,
+    /// The wedge of a volume swell.
+    Swell,
+    /// "o", "+" and "wah off".
+    Wah,
     Vibrato,
     LetRing,
     PalmMute,
@@ -85,6 +89,8 @@ impl MarkClass {
             | MarkClass::Harmonic
             | MarkClass::Bend
             | MarkClass::Whammy
+            | MarkClass::Swell
+            | MarkClass::Wah
             | MarkClass::Vibrato
             | MarkClass::LetRing
             | MarkClass::PalmMute

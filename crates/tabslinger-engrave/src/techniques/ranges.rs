@@ -1,10 +1,11 @@
 //! Marks that run over neighbouring beats as one: palm mute, let ring, vibrato and hairpins.
 
-use tabslinger_core::{Beat, Hairpin, Vibrato};
+use tabslinger_core::{Beat, Hairpin, Swell, Vibrato};
 
 use crate::draw_item::{DrawItem, Point, TextRole};
 use crate::rake::half_width as rake_half_width;
 use crate::stacking::{Mark, MarkClass};
+use crate::techniques::gestures::said_below;
 use crate::techniques::labels::{DYNAMIC_BOX, dynamic_width};
 use crate::techniques::{Ink, PlacedBeat, System, line};
 use crate::text_width::text_width;
@@ -20,6 +21,9 @@ const LINE_LIFT: f64 = 0.4;
 /// Gap between the word and its line, and the shortest line worth drawing.
 const WORD_GAP: f64 = 0.4;
 const SHORTEST_LINE: f64 = 0.8;
+/// Half the height of a swell's wedge, and its box.
+const SWELL_OPENING: f64 = 0.6;
+const SWELL_BOX: f64 = 1.3;
 /// Half the opening of a hairpin, and its middle line under the top of its box.
 const OPENING: f64 = 0.62;
 const HAIRPIN_MIDDLE: f64 = 1.3;
@@ -63,6 +67,14 @@ pub(crate) fn draw(system: &System<'_>, ink: &mut Ink) {
             any_note(beat, |marks| marks.vibrato == Some(width))
         }) {
             ink.marks.push(wiggle(system, &run, width));
+        }
+    }
+    for shape in [Swell::In, Swell::Out, Swell::Both] {
+        for run in runs(system, |beat| beat.marks.swell == Some(shape)) {
+            let first = &system.beats[run.first];
+            if !said_below(system, first, |marks| marks.swell.is_some()) {
+                ink.marks.push(swell(system, &run, shape));
+            }
         }
     }
     for shape in [Hairpin::Crescendo, Hairpin::Diminuendo] {
@@ -350,6 +362,69 @@ fn hairpin(system: &System<'_>, run: &Run, shape: Hairpin) -> Mark {
                     )
                 })
                 .to_vec()
+        }),
+    }
+}
+
+/// The closed wedge of the volume knob over the tab: thin where it is silent.
+fn swell(system: &System<'_>, run: &Run, shape: Swell) -> Mark {
+    let first = &system.beats[run.first];
+    let last = &system.beats[run.last];
+    let start = first.x - 0.6;
+    let reach = if run.goes_on {
+        system.right - BREAK_GAP
+    } else {
+        last.end - 1.0
+    };
+    let width = (reach - start).max(2.0);
+    let left = system.fit(start, width);
+    let right = left + width;
+    // (x, half height) along the wedge.
+    let half = SWELL_OPENING;
+    let cut = |carried: bool| if carried { half / 2.0 } else { 0.0 };
+    let profile: Vec<(f64, f64)> = match shape {
+        Swell::In => vec![(left, cut(run.from_before)), (right, half)],
+        Swell::Out => vec![(left, half), (right, cut(run.goes_on))],
+        // Across a system break it closes on the far side of the break.
+        Swell::Both if run.from_before && !run.goes_on => vec![(left, half), (right, 0.0)],
+        Swell::Both if run.goes_on && !run.from_before => vec![(left, 0.0), (right, half)],
+        Swell::Both => vec![
+            (left, cut(run.from_before)),
+            (left + width / 2.0, half),
+            (right, cut(run.goes_on)),
+        ],
+    };
+    let address = Some(first.address());
+    Mark {
+        class: MarkClass::Swell,
+        left,
+        right,
+        height: SWELL_BOX,
+        bar: first.bar,
+        beat: first.beat,
+        draw: Box::new(move |bottom| {
+            let middle = bottom - SWELL_BOX / 2.0;
+            let above = profile.iter().map(|&(x, half)| Point {
+                x,
+                y: middle - half,
+            });
+            let below = profile.iter().rev().map(|&(x, half)| Point {
+                x,
+                y: middle + half,
+            });
+            let mut outline = above.chain(below);
+            let start = outline.next().expect("two points at least");
+            let segments = outline
+                .chain([start])
+                .map(crate::draw_item::Segment::Line)
+                .collect();
+            vec![DrawItem::Stroke {
+                start,
+                segments,
+                thickness: HAIRPIN_THICKNESS,
+                dash: None,
+                address,
+            }]
         }),
     }
 }

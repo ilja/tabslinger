@@ -3,11 +3,12 @@
 use proptest::option::of;
 use proptest::prelude::*;
 use tabslinger_core::{
-    Accent, Attack, Bar, Barre, BarreFret, Beat, BeatContent, BeatMarks, BendCurve, Duration,
-    Dynamic, EndSign, Endings, Fret, FretNumber, GraceLength, GraceNote, GraceTransition, Hairpin,
-    Harmonic, LeftFinger, MarkText, Note, NoteMarks, Ottava, PlayCount, Rake, RakeStrings,
-    Rasgueado, RightFinger, SlideIn, SlideOut, Song, StartSign, StringNumber, Strum, Swing, Touch,
-    TrackSound, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, WhammyCurve, new_document_song,
+    Accent, Arpeggio, ArpeggioSpeed, Attack, Bar, Barre, BarreFret, Beat, BeatContent, BeatMarks,
+    BendCurve, Duration, Dynamic, EndSign, Endings, Fret, FretNumber, GraceLength, GraceNote,
+    GraceTransition, Hairpin, Harmonic, LeftFinger, MarkText, Note, NoteMarks, Ottava, PlayCount,
+    Rake, RakeStrings, Rasgueado, RightFinger, SlideIn, SlideOut, Song, StartSign, StringNumber,
+    Strum, Swell, Swing, Touch, TrackSound, Tremolo, Trill, Tuplet, Tuplets, Vibrato, Voice, Wah,
+    WhammyCurve, new_document_song,
 };
 use tabslinger_engrave::{
     Bounds, DrawItem, LayoutOptions, LineRole, MarkClass, ScoreLayout, SystemLayout, TextRole,
@@ -68,9 +69,10 @@ fn note_marks() -> impl Strategy<Value = NoteMarks> {
             BendCurve::pre_bend_release(),
         ]),
         rare(vec![RightFinger::P, RightFinger::A]),
+        rare(vec![Strum::Down, Strum::Up]),
     );
     (flags, slides, sounds, hands).prop_map(|(flags, (slide_out, slide_in), sounds, hands)| {
-        let (vibrato, attack, trill, harmonic, bend, right_finger) = sounds;
+        let (vibrato, attack, trill, harmonic, bend, right_finger, pick_scrape) = sounds;
         NoteMarks {
             legato: flags[0] && slide_out.is_none(),
             palm_mute: flags[1],
@@ -87,6 +89,7 @@ fn note_marks() -> impl Strategy<Value = NoteMarks> {
             harmonic,
             bend,
             right_finger,
+            pick_scrape,
         }
     })
 }
@@ -161,7 +164,13 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
             Ottava::Down15,
         ]),
     );
-    (played, written, signs).prop_map(|(played, written, signs)| {
+    let gestures = (
+        rare(vec![Strum::Down, Strum::Up]),
+        rare(vec![Swell::In, Swell::Out, Swell::Both]),
+        rare(vec![Wah::Open, Wah::Closed, Wah::Off]),
+    );
+    (played, written, signs, gestures).prop_map(|(played, written, signs, gestures)| {
+        let (rolled, swell, wah) = gestures;
         let (pick_stroke, barre, octave) = signs;
         let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat, rake) = played;
         let (dynamic, hairpin, fermata, chord_name, text, sound) = written;
@@ -169,6 +178,13 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
         let rasgueado = rasgueado.filter(|_| rake.is_none());
         let grace = if rake.is_none() { grace } else { Vec::new() };
         let pick_stroke = pick_stroke.filter(|_| rake.is_none() && rasgueado.is_none());
+        let other = strum.is_some() || rasgueado.is_some() || rake.is_some() || tremolo.is_some();
+        let arpeggio = rolled
+            .filter(|_| !other && pick_stroke.is_none())
+            .map(|direction| Arpeggio {
+                direction,
+                speed: ArpeggioSpeed::ThirtySecond,
+            });
         BeatMarks {
             pick_stroke,
             barre,
@@ -186,6 +202,9 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
             chord_name: chord_name.and_then(MarkText::new),
             text: text.and_then(MarkText::new),
             sound,
+            arpeggio,
+            swell,
+            wah,
         }
     })
 }
@@ -208,6 +227,23 @@ fn beat() -> impl Strategy<Value = Beat> {
             let mut notes = notes.into_iter().map(|(string, (fret, marks))| {
                 let mut note = Note::new(string, Fret::Number(fret));
                 note.marks = marks;
+                if string >= NoteMarks::FIRST_WOUND_STRING && marks.pick_scrape.is_some() {
+                    note.fret = Fret::Muted;
+                    note.marks = NoteMarks {
+                        legato: false,
+                        vibrato: None,
+                        trill: None,
+                        harmonic: None,
+                        bend: None,
+                        slide_in: None,
+                        slide_out: None,
+                        attack: None,
+                        palm_mute: false,
+                        ..marks
+                    };
+                } else {
+                    note.marks.pick_scrape = None;
+                }
                 note
             });
             let content = notes

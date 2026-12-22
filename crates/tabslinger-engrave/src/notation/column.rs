@@ -13,7 +13,7 @@ use crate::note_layout::{
 };
 use crate::note_signs;
 use crate::rake::add_rake;
-use crate::techniques::extra_room;
+use crate::techniques::{ARPEGGIO_ROOM, extra_room};
 
 use super::collide::{self, Chord, Writing};
 use super::raw::RawBeat;
@@ -168,6 +168,7 @@ pub(super) fn lay_out(members: Vec<Member<'_>>) -> (Vec<(usize, PreparedBeat)>, 
             // A whole note has no stem, but its signs still go where one would leave room.
             let direction = member.plan.direction.unwrap_or(Direction::Down);
             note_signs::add(&mut beat, member.data, direction);
+            add_arpeggio(&mut beat, member.data, mask);
             add_grace(&mut beat, member.data, member.grace, graced);
             add_rake(&mut beat, member.data);
             if beat.lead_left > 0.0 {
@@ -375,5 +376,13 @@ impl Extents {
 
     fn right(&self) -> f64 {
         self.max.max(0.0)
+    }
+}
+
+/// Room for the arrow of an arpeggio, left of the heads and their accidentals.
+fn add_arpeggio(beat: &mut PreparedBeat, data: &Beat, mask: f64) {
+    if data.marks.arpeggio.is_some() {
+        let numbers = mask / 2.0 + extra_room(data).0 - ARPEGGIO_ROOM;
+        beat.left = beat.left.max(numbers) + ARPEGGIO_ROOM;
     }
 }

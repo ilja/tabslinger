@@ -3,6 +3,7 @@
 use tabslinger_core::{Beat, Note, SlideOut};
 
 use crate::techniques::bends::TIER_SHIFT;
+use crate::techniques::gestures::{ARPEGGIO_ROOM, SCRAPE_ROOM};
 use crate::techniques::tab_signs::sign_room;
 
 /// Room a slide line needs between two numbers.
@@ -37,6 +38,16 @@ pub(crate) fn extra_room(beat: &Beat) -> (f64, f64) {
     right += TIER_SHIFT * curves.len().saturating_sub(1) as f64;
     if beat.marks.strum.is_some() {
         left += STRUM;
+    }
+    if beat.marks.arpeggio.is_some() {
+        left += ARPEGGIO_ROOM;
+    }
+    if beat
+        .content
+        .notes()
+        .any(|note| note.marks.pick_scrape.is_some())
+    {
+        right = right.max(SCRAPE_ROOM);
     }
     if beat.marks.whammy.is_some() {
         right = right.max(WHAMMY);
