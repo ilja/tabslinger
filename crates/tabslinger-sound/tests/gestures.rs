@@ -513,3 +513,56 @@ fn a_scrape_rings_on_the_open_string_of_the_track() {
     ));
     assert_ne!(standard, heard(&song, AmpSound::Clean, 1.0));
 }
+
+#[test]
+fn a_tied_note_rings_on_from_a_fade_out_into_a_fade_in() {
+    let note = || beat(2, &[(6, 3)]);
+    let faded = || swelled(note(), Swell::Out);
+    for shape in [Swell::In, Swell::Both] {
+        let song = one_bar(vec![faded(), swelled(tied(note()), shape)]);
+        for sound in [AmpSound::Clean, AmpSound::Distorted] {
+            let samples = heard(&song, sound, 2.0);
+            let loud = loudest(window(&samples, RATE, 0.0, 0.5));
+            let turn = loudest(window(&samples, RATE, 0.995, 1.0)) / loud;
+            let back = loudest(window(&samples, RATE, 1.3, 1.6)) / loud;
+            assert!(
+                turn < 0.1 && back > 0.04,
+                "{shape:?} {sound:?}: {turn} {back}"
+            );
+        }
+    }
+    // Without a fade in the knob jumps back up, so the string is stopped first.
+    for second in [tied(note()), swelled(tied(note()), Swell::Out)] {
+        let events = play(&one_bar(vec![faded(), second]));
+        let damped = events
+            .events
+            .iter()
+            .any(|event| event.kind == EventKind::Damp);
+        assert!(damped, "{events:?}");
+    }
+}
+
+#[test]
+fn a_fade_out_past_the_last_note_adds_no_event_after_the_end() {
+    let rest = || beat(4, &[]);
+    let note = || beat(4, &[(6, 3)]);
+    let trailing_rests = one_bar(vec![note(), swelled(rest(), Swell::Out), rest()]);
+    let cut_by_the_range = one_bar(vec![note(), swelled(note(), Swell::Out)]);
+    let to_the_first_beat = ScheduleOptions {
+        to: Some(SongPos {
+            bar: 0,
+            pos: Fraction::new(1, 16),
+        }),
+        ..ScheduleOptions::default()
+    };
+    for (events, end) in [
+        (play(&trailing_rests), 0.5),
+        (schedule(&cut_by_the_range, 0, &to_the_first_beat), 0.125),
+    ] {
+        near(events.end, end);
+        assert!(
+            events.events.iter().all(|event| event.at <= events.end),
+            "{events:?}"
+        );
+    }
+}

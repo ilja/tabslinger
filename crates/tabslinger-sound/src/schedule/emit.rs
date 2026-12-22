@@ -2,14 +2,15 @@
 
 use tabslinger_core::Strum;
 
+use super::pedals::FadeEnd;
 use super::tone::Tone;
 use crate::feel::DAMP_LEAD_S;
 use crate::time_map::SAME_TIME_S;
 use crate::{Event, EventKind, STRINGS, TrackEvents};
 
-/// The events of `tones` in time order, counted from the start of `span`. `fade_ends` are the
-/// times, in order, at which a fade out has turned the volume knob down.
-pub fn events(mut tones: Vec<Tone>, fade_ends: &[f64], span: (f64, f64)) -> TrackEvents {
+/// The events of `tones` in time order, counted from the start of `span`. `fade_ends` are, in
+/// order, where a fade out has turned the volume knob down.
+pub fn events(mut tones: Vec<Tone>, fade_ends: &[FadeEnd], span: (f64, f64)) -> TrackEvents {
     // Of two tones written at one time the later voice keeps the string.
     tones.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.voice.cmp(&b.voice)));
     let mut out = TrackEvents::default();
@@ -27,25 +28,30 @@ pub fn events(mut tones: Vec<Tone>, fade_ends: &[f64], span: (f64, f64)) -> Trac
             add(&mut out, tone, limit, span.0);
         }
     }
+    // With the last note let go nothing is left to stop.
+    let end = out.end;
+    out.events
+        .retain(|event| event.kind != EventKind::Damp || event.at <= end);
     // Stable, so events of one time keep the order their tone gave them.
     out.events.sort_by(|a, b| a.at.total_cmp(&b.at));
     out
 }
 
 /// Stop the strings before the knob comes back up, so that nothing faded out is heard again.
-/// A string that hammers or slides on out of the fade keeps sounding.
-fn damp(out: &mut TrackEvents, tones: &[Tone], fade_ends: &[f64], zero: f64) {
-    for &end in fade_ends {
-        let at = end - DAMP_LEAD_S;
-        if at <= zero {
-            continue;
-        }
-        for string in 0..STRINGS {
-            let mut before = tones
-                .iter()
-                .filter(|tone| tone.string == string && tone.start < at)
-                .peekable();
-            if before.peek().is_some() && !before.any(|tone| tone.plays_on_past(end)) {
+/// `tones` are in the order of their picks.
+fn damp(out: &mut TrackEvents, tones: &[Tone], fade_ends: &[FadeEnd], zero: f64) {
+    for string in 0..STRINGS {
+        let mut picks = tones.iter().filter(|tone| tone.string == string).peekable();
+        let mut sounding = None;
+        for end in fade_ends {
+            let at = end.at - DAMP_LEAD_S;
+            if at <= zero {
+                continue;
+            }
+            while let Some(tone) = picks.next_if(|tone| tone.start < at) {
+                sounding = Some(tone);
+            }
+            if sounding.is_some_and(|tone| !outlasts(tone, end)) {
                 out.events.push(Event {
                     at: at - zero,
                     string,
@@ -57,11 +63,18 @@ fn damp(out: &mut TrackEvents, tones: &[Tone], fade_ends: &[f64], zero: f64) {
 }
 
 /// When the first fade out over `tone` stops it.
-fn damped_at(tone: &Tone, fade_ends: &[f64]) -> f64 {
-    fade_ends
+fn damped_at(tone: &Tone, fade_ends: &[FadeEnd]) -> f64 {
+    let first = fade_ends.partition_point(|end| end.at - DAMP_LEAD_S <= tone.start);
+    fade_ends[first..]
         .iter()
-        .find(|&&end| tone.start < end - DAMP_LEAD_S && !tone.plays_on_past(end))
-        .map_or(f64::INFINITY, |end| end - DAMP_LEAD_S)
+        .find(|end| !outlasts(tone, end))
+        .map_or(f64::INFINITY, |end| end.at - DAMP_LEAD_S)
+}
+
+/// True when `tone` keeps sounding past `end`: it hammers or slides on out of the fade, or it
+/// is held into a fade in.
+fn outlasts(tone: &Tone, end: &FadeEnd) -> bool {
+    tone.plays_on_past(end.at) || (end.fade_in_follows && tone.end > end.at + SAME_TIME_S)
 }
 
 /// The events of `tone`, which ends before `limit`, with times counted from `zero`.
