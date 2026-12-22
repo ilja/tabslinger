@@ -1,0 +1,41 @@
+/// The playability notes of the song: their count in the status bar, and the list that takes the
+/// cursor to each.
+namespace app
+
+/// The warnings of the whole song, checked once per document revision.
+pub struct Playability { priv of: Option<ShownSong> = .None, pub warnings: Vec<later.PlayabilityWarning> = [] }
+
+fn Playability.follow(mut p: Playability, song: core.Song, now: ShownSong) {
+    // The warnings are of every track.
+    let checked = ShownSong { track: 0, ..now }
+    if p.of == .Some(checked) { return }
+    p.of = .Some(checked)
+    p.warnings = later.playability_warnings(song, .AllBars)
+}
+
+/// The warning's place as the list names it; the track only when there are several.
+fn warning_place(song: core.Song, warning: later.PlayabilityWarning) -> str {
+    let bar = warning.bar.to_u64() - 1
+    let beat = warning.pos.num * song.bars[bar].meter.denominator.to_i64() / warning.pos.den.to_i64() + 1
+    let place = "Bar ${warning.bar} · beat $beat"
+    if song.tracks.len() > 1 { "${song.tracks[warning.track.to_u64() - 1].name} · $place" } else { place }
+}
+
+/// The cursor on the warning's beat, on the string of its first note.
+fn cursor_at_warning(song: core.Song, warning: later.PlayabilityWarning, string: u8) -> later.Cursor {
+    let c = later.Cursor {
+        track: warning.track.to_u64() - 1, bar: warning.bar.to_u64() - 1, voice: warning.voice.to_u64() - 1, pos: warning.pos, string
+    }
+    let voice: view core.Voice = song.tracks[c.track].bars[c.bar].voices[c.voice]
+    if voice.beat_at(warning.pos) is .Some(beat) && !voice.beats[beat].notes.is_empty() { c.string = voice.beats[beat].notes[0].string }
+    c
+}
+
+/// Puts the cursor where warning `index` is and shows it.
+fn AppState.go_to_warning(mut s: AppState, index: u64) {
+    if index >= s.playability.warnings.len() { return }
+    let cursor = cursor_at_warning(s.song(), s.playability.warnings[index], s.open.session.cursor().string)
+    s.close_popup()
+    s.place_cursor(cursor)
+    s.scroll_to_bar(cursor.bar)
+}

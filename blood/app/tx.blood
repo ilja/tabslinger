@@ -1,0 +1,22 @@
+/// What an update asks the window, the system or the clock for. The state never does it itself:
+/// the event loop does, and sends the answer back as a message.
+namespace app
+
+pub enum Effect {
+    /// Ask for a song to open; `Msg.OpenChosen` answers.
+    OpenPanel
+    /// Ask where to save; `Msg.SaveChosen` answers.
+    SavePanel { name: str }
+    /// Ask for a theme file; `Msg.ThemeChosen` answers.
+    ThemePanel
+    CloseWindow
+    Quit
+    Focus { id: ui.Id }
+    /// Send the tooltip what it waits for, after its time.
+    Help { msg: kit.HelpMsg }
+}
+
+/// The effects of one update.
+pub struct Tx { effects: Vec<Effect> = [] }
+
+fn Tx.ask(mut tx: Tx, move effect: Effect) { tx.effects.push(move effect) }

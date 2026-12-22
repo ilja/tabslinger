@@ -1,0 +1,15 @@
+namespace app
+
+test "zoom steps stop at half and double size" {
+    let zoom = Zoom {}
+    for _ in 0..ZOOM_STEPS.len() { zoom = zoom.stepped_in() }
+    assert zoom.percent() == 200
+    for _ in 0..ZOOM_STEPS.len() { zoom = zoom.stepped_out() }
+    assert zoom.percent() == 50
+}
+
+test "a stored zoom snaps to the nearest step" {
+    assert Zoom.nearest(0).percent() == 50
+    assert Zoom.nearest(130).percent() == 125
+    assert Zoom.nearest(std.u16.MAX).percent() == 200
+}

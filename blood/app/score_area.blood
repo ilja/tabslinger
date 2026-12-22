@@ -1,0 +1,123 @@
+/// The score in its viewport: the desk, the paper, the systems that show, the playhead and the
+/// scroll bar over them.
+namespace app
+
+const PAGE_RADIUS: f32 = 3.0
+
+/// What system `index` depends on.
+fn AppState.system_stamp(s: AppState, index: u64, p: f32) -> Stamp {
+    let bars = s.score.layout.systems[index].bars
+    let stamp = s.frame_stamp().with(s.score.painted_in[index]).with(s.score.active_voice()).with_f32(p)
+    if s.score.cursor is .Some(at) && bars.contains(at.bar) { stamp = stamp.with(at.bar).with(at.beat).with((at.string ?? 0).to_u64()) }
+    for at in s.score.selection { if bars.contains(at.bar) { stamp = stamp.with(at.bar).with(at.beat) } }
+    for bar in s.score.flash { if bars.contains(bar) { stamp = stamp.with(bar) } }
+    stamp
+}
+
+fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
+    let place = s.score_place()
+    let size = place.view
+    let k = s.appearance.kit()
+    let paper = s.appearance.paper()
+    let scroll = s.score.scroll
+    let left = place.paper.x - scroll.x
+    let top = place.paper.y - scroll.y
+    let desk = v.style(ui.Style { bg: .Some(k.c.page), clip_children: true, pad: ui.Insets.zero() })
+    v.stack("score", ui.Box { w: points(size.w), h: points(size.h), style: desk }) { mut v =>
+        draw_paper(place, left, top, paper.white, mut v)
+        let p = place.points_per_space
+        let header = s.score.layout.options.header_height.to_f32() * p
+        let shift = ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 }
+        v.row("page", ui.Box { w: .Fill, h: .Fill, pad: shift }) { mut v =>
+            draw_systems(s, place, header, paper, mut v)
+        }
+        draw_playhead(s, place, left, paper, mut v)
+        if s.score_bar_until is .Some(_) && place.scroll_height > size.h {
+            let (thumb, height) = kit.scroll_thumb(scroll.y, size.h, place.scroll_height)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(size.w - 8.0, thumb, 6.0, height), fill: k.c.border_strong.with_alpha(0.8), radius: 3.0 })
+        }
+        if s.marks.badge_until is .Some(_) {
+            let corner = ui.Insets { left: 0.0, top: 0.0, right: kit.SPACE_24, bottom: 0.0 }
+            v.col("badge", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { top: kit.SPACE_12, ..corner } }) { mut v => kit.agent_badge(mut v, "agent", k) }
+        }
+    }
+    let content = place.scroll_height
+    let dragging = s.score.press is .Some(_)
+    let holds_bar = s.score_bar.is_held()
+    v.on_input { move e =>
+        match e.kind {
+            .Wheel { dx, dy, .. } => .Send(.ScrollScore { dx, dy })
+            .Down { button, clicks } => {
+                if button != .Left { return .Pass }
+                if e.x >= size.w - 14.0 && content > size.h { return .Send(.ScoreBar { by: .Grab { y: e.y, content } }) }
+                .Send(.Score { gesture: .Down { x: e.x, y: e.y, clicks, shift: e.mods.shift } })
+            }
+            .Move => if holds_bar { .Send(.ScoreBar { by: .Drag { y: e.y, content } }) } else if dragging { .Send(.Score { gesture: .Move { x: e.x, y: e.y } }) } else { .Pass }
+            .Up { .. } | .Cancel => if holds_bar { .Send(.ScoreBar { by: .Release }) } else if dragging {
+                .Send(.Score { gesture: .Up { x: e.x, y: e.y, cancelled: e.kind is .Cancel } })
+            } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// The paper with its shadow on the desk.
+fn draw_paper(place: ScorePlace, left: f32, top: f32, fill: ui.Color, mut v: ui.View<Msg>) {
+    // Three wider and fainter boxes under the paper: the shadow is as soft as Rune's.
+    for i in 0..SHADOW_STEPS {
+        let grow = i.to_f32() * 1.5 + 0.5
+        let at = ui.Rect.new(left - grow, top - grow + 3.0, place.paper.w + 2.0 * grow, place.paper.h + 2.0 * grow)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: kit.BLACK.with_alpha(0.075), radius: PAGE_RADIUS + grow })
+    }
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left, top, place.paper.w, place.paper.h), fill, radius: PAGE_RADIUS })
+}
+
+const SHADOW_STEPS: u64 = 6
+
+/// The title block and the systems in the viewport. Row 0 of the list is the title block.
+fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+    let p = place.points_per_space
+    let scroll = s.score.scroll.y
+    let systems = s.score.layout.systems.view_of()
+    let above = ((scroll - place.paper.y) / p).to_f64()
+    let first = s.score.system_at(above)
+    let below = above + (place.view.h / p).to_f64()
+    let end = first
+    while end < systems.len && systems[end].y < below { end += 1 }
+    let titled = scroll < place.paper.y + header
+    let from = if titled { 0 } else { first + 1 }
+    let top = if titled { place.paper.y - scroll } else if first < systems.len { place.top_of(systems[first].y) - scroll } else { 0.0 }
+    let pen = SystemPen {
+        p, paper, active: s.score.active_voice(), cursor: if s.score.cursor is .Some(at) { .Some(item_address(at)) } else { .None }
+    }
+    let at = ui.ListAt { first: from, end: end + 1, anchor: from, top, sticky: .None, count: systems.len + 1 }
+    v.list("systems", ui.Box { w: points(place.paper.w), h: .Fill }, at) { mut v =>
+        if titled {
+            let stamp = s.frame_stamp().with(s.score.revision).with(s.open.id().number()).with_f32(p)
+            v.memo("title", stamp.value) { mut v =>
+                v.stack("title-block", ui.Box { w: points(place.paper.w), h: points(header) }) { mut v => draw_title_block(s, p, paper, mut v) }
+            }
+        }
+        for index in first..end {
+            let size = ui.Size { w: place.paper.w, h: systems[index].height.to_f32() * p }
+            v.memo_prefixed("system", index, s.system_stamp(index, p).value) { mut v =>
+                v.stack_at("system", index, ui.Box { w: points(size.w), h: points(size.h) }) { mut v => draw_system(s, pen, index, size, mut v) }
+            }
+        }
+    }
+}
+
+/// A thin line over both staves where the song sounds.
+fn draw_playhead(s: AppState, place: ScorePlace, left: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+    let .Some(at) = s.score.playhead else { return }
+    let .Some(index) = s.score.layout.system_of_bar(at.bar) else { return }
+    let system: view engrave.SystemLayout = s.score.layout.systems[index]
+    let x = provide { std.mem.Arena } { playhead_on(s.song(), s.score.track(), system, at) }
+    let .Some(spaces) = x else { return }
+    let p = place.points_per_space
+    let top = place.top_of(system.y + system.frame.staff_top - PLAYHEAD_OVERHANG) - s.score.scroll.y
+    let height = (system.frame.tab_bottom() - system.frame.staff_top + 2.0 * PLAYHEAD_OVERHANG).to_f32() * p
+    v.stack("playhead", ui.Box.fill()) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left + spaces.to_f32() * p - PLAYHEAD_WIDTH / 2.0, top, PLAYHEAD_WIDTH, height), fill: paper.info.fg })
+    }
+}

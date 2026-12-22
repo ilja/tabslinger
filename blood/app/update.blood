@@ -1,0 +1,71 @@
+/// What every message does to the state.
+namespace app
+
+pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    match move msg {
+        .Tick => s.expire()
+        .Run { action } => { if action < ACTIONS.len() { s.run_action(ACTIONS[action].run, mut tx) } }
+        .Score { gesture } => {
+            let place = s.score_place()
+            if s.score.point(gesture, place) is .Some(asked) { s.point(asked) }
+        }
+        .ScrollScore { dx, dy } => {
+            if !dx.is_finite() || !dy.is_finite() { return }
+            s.scroll_score(ScoreScroll { x: s.score.scroll.x + dx, y: s.score.scroll.y + dy }, true)
+            s.show_score_bar()
+        }
+        .ScoreBar { by } => {
+            s.score_bar.offset = s.score.scroll.y
+            s.score_bar.update(by, s.score_size().h)
+            s.scroll_score(ScoreScroll { y: s.score_bar.offset, ..s.score.scroll }, true)
+            s.show_score_bar()
+        }
+        .ScrollPalette { by } => s.palette_scroll.update(by, s.score_size().h)
+        .Strip { by } => s.drag_strip(by)
+        .PressTrackBlock => if s.popup == .Some(.Tracks) { s.close_popup() } else { s.show_popup(.Tracks) }
+        .Speed { step } => match step { .Down => s.step_speed(false), .Up => s.step_speed(true), .Reset => s.player.speed = 100 }
+        .PlaybackVolume { change } => s.set_volume(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8())
+        .Track { index, ask } => s.ask_track(index, ask, mut tx)
+        // The window has put it into the field already.
+        .NameEdited { .. } => {}
+        .CommitName => s.commit_rename()
+        .CancelName => s.renaming = .None
+        .ShowPopup { popup } => if s.popup == .Some(popup) { s.close_popup() } else { s.show_popup(popup) }
+        .ClosePopup => s.close_popup()
+        .ScrollPopup { by } | .ScrollTracks { by } => s.popup_scroll.update(by, s.popup_view())
+        .GoToWarning { index } => s.go_to_warning(index)
+        .AnswerUnsaved { answer } => s.answer_unsaved(answer, mut tx)
+        .DismissFileError => s.dismiss_file_error()
+        .CloseSettings => s.settings_dialog = SettingsDialogState {}
+        .PickAppearance { index } => {
+            if index < THEME_CHOICES.len() { s.settings.theme = THEME_CHOICES[index] }
+            s.keep_appearance()
+        }
+        .PickTheme { slot, msg: asked } => s.pick_theme(slot, asked, mut tx)
+        .ImportTheme => s.import_theme(mut tx)
+        .ToggleStringKeys => {
+            s.settings.string_keys = !s.settings.string_keys
+            s.keep_settings()
+        }
+        .ToggleTypingSound => {
+            s.settings.sound_typing = !s.settings.sound_typing
+            s.keep_settings()
+        }
+        .Help { msg: asked } => { if s.help.update(move asked) is .Some(due) { tx.ask(.Help { msg: due.clone() }) } }
+        .OpenChosen { file } => s.open_chosen(move file, mut tx)
+        .SaveChosen { file } => s.save_chosen(move file, mut tx)
+        .ThemeChosen { file } => s.theme_chosen(move file)
+        .FilesOpened { files } => s.files_opened(files, mut tx)
+        .CloseRequested => s.close_requested(mut tx)
+        .QuitRequested => s.quit_requested(mut tx)
+        .SessionEnds => s.files.session_ends = true
+        .SystemAppearance { dark } => s.observe_system_dark(dark)
+        .OpenRecent { index } => {
+            let recent = s.files.recent.existing()
+            if index < recent.len() { s.request(.OpenFile(recent[index].clone()), mut tx) }
+        }
+        .ClearRecent => s.clear_recent()
+    }
+}
+
+fn AppState.show_score_bar(mut s: AppState) { s.score_bar_until = .Some(s.now + SCROLL_BAR_SECONDS) }

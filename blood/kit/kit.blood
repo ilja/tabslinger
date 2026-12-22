@@ -29,10 +29,10 @@ const DISABLED_STRENGTH: f32 = 0.5
 const DISABLED_CONTRAST: f32 = 0.4
 
 /// `color` as it shows over the opaque `base`.
-fn Kit.over(_k: Kit, color: ui.Color, base: ui.Color) -> ui.Color { ui.Color.over_srgb(base, color, color.a) }
+pub fn Kit.over(_k: Kit, color: ui.Color, base: ui.Color) -> ui.Color { ui.Color.over_srgb(base, color, color.a) }
 
 /// `color` as it shows on the ground.
-fn Kit.shown(k: Kit, color: ui.Color) -> ui.Color { k.over(color, k.ground) }
+pub fn Kit.shown(k: Kit, color: ui.Color) -> ui.Color { k.over(color, k.ground) }
 
 /// `color` at `strength`, 0 to 1, over the ground.
 fn Kit.dim(k: Kit, color: ui.Color, strength: f32) -> ui.Color {

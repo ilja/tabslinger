@@ -1,0 +1,143 @@
+/// The transport in the top bar: to start, stop, play, loop, the counter with the tempo, the speed,
+/// the metronome, the count-in and the volume.
+namespace app
+
+const TRANSPORT_HEIGHT: f32 = 32.0
+const TRANSPORT_BUTTON_W: f32 = 28.0
+const TRANSPORT_BUTTON_H: f32 = 26.0
+const TRANSPORT_ICON: f32 = 16.0
+const VOLUME_WIDTH: f32 = 70.0
+
+@derive(Copy, Eq)
+enum TransportIcon { SkipBack, Stop, Play, Pause, Repeat, Metronome, CountIn }
+
+fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let ink = k.c.text_base
+    let running = s.player.state.is_running()
+    let compact = s.is_top_bar_compact()
+    let frame = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(chrome.strong_border) })
+    v.row("transport", ui.Box { w: .Hug, h: points(TRANSPORT_HEIGHT), gap: 2.0, align: .Center, style: frame, pad: left_right(5.0, 5.0) }) { mut v =>
+        v.describe(0, "Transport")
+        transport_button(s, mut v, "return-to-start", "Return to Start", "↩", .SkipBack, ink, .None, true, k, chrome)
+        transport_button(s, mut v, "stop", "Stop", "", .Stop, ink, .None, s.player.state != .Stopped, k, chrome)
+        transport_button(s, mut v, "play-pause", if running { "Pause" } else { "Play" }, "Space", if running { .Pause } else { .Play }, ink, .None, true, k, chrome)
+        transport_toggle(s, mut v, "loop", "Loop", .Repeat, s.settings.looping, k, chrome)
+        draw_counter(s, k, chrome, mut v)
+        draw_speed(s, k, chrome, mut v)
+        transport_line(mut v, "line", chrome)
+        transport_toggle(s, mut v, "metronome", "Metronome", .Metronome, s.settings.metronome, k, chrome)
+        if !compact {
+            transport_toggle(s, mut v, "count-in", "Count-In", .CountIn, s.settings.count_in, k, chrome)
+            transport_line(mut v, "line-2", chrome)
+            v.row("volume", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v =>
+                let spec = kit.SliderSpec { width: VOLUME_WIDTH }
+                kit.slider(mut v, "slider", "Volume", s.settings.volume.to_f32(), "${s.settings.volume}%", spec, k) { change => .PlaybackVolume { change } }
+            }
+        }
+    }
+}
+
+fn transport_toggle(s: AppState, mut v: ui.View<Msg>, id: str, label: str, icon: TransportIcon, on: bool, k: kit.Kit, chrome: kit.ChromeColors) {
+    transport_button(s, mut v, id, label, "", icon, if on { chrome.link } else { k.c.text_muted }, .Some(on), true, k, chrome)
+}
+
+/// The button of the action `id`.
+fn transport_button(
+    s: AppState, mut v: ui.View<Msg>, id: str, label: str, keys: str, icon: TransportIcon, ink: ui.Color, on: Option<bool>, enabled: bool,
+    k: kit.Kit, chrome: kit.ChromeColors,
+) {
+    let spec = kit.BarButtonSpec {
+        w: points(TRANSPORT_BUTTON_W), h: TRANSPORT_BUTTON_H, checked: on, disabled: !enabled
+        fill: if on == .Some(true) { chrome.selected_fill } else { ui.Color.clear() }
+    }
+    kit.bar_button(mut v, id, label, spec, k, run_msg(id)) { mut v =>
+        v.canvas_static("icon", ui.Size { w: TRANSPORT_ICON, h: TRANSPORT_ICON }) { mut c => paint_transport_icon(mut c, icon, ink) }
+    }
+    help(s, mut v, id, label, keys)
+}
+
+/// The tooltip of the control `key` that was drawn just before: "Play (Space)".
+fn help(s: AppState, mut v: ui.View<Msg>, key: str, label: str, keys: str) {
+    let shown = if keys.is_empty() { label.clone() } else { "$label (${kit.key_names(keys)})" }
+    kit.with_help(mut v, key, shown, s.help) { move msg => .Help { msg: move msg } }
+}
+
+fn transport_line(mut v: ui.View<Msg>, key: str, chrome: kit.ChromeColors) {
+    v.row(key, ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v => block(mut v, "bar", points(1.0), points(18.0), chrome.strong_border) }
+}
+
+fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let song: view core.Song = s.song()
+    let bar = s.open.session.cursor().bar
+    let (counter, tempo): (str, u16) = s.playhead_counter()
+        ?? (s.readout().counter_text(), if bar < song.bars.len() { song.bars[bar].tempo_bpm } else { 0 })
+    v.row("counter-room", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
+        let well = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 5.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
+        v.row("counter", ui.Box { w: .Hug, h: points(23.0), gap: 10.0, align: .Center, style: well, pad: left_right(10.0, 10.0) }) { mut v =>
+            kit.mono_text(mut v, "place", counter, 13.5, 500, chrome.kbd_text)
+            v.row("tempo", ui.Box { w: .Hug, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
+                kit.mono_text(mut v, "number", "$tempo", 13.5, 400, chrome.kbd_text)
+                kit.frame_text(mut v, "unit", "BPM", 9.5, 400, chrome.faint_text)
+            }
+        }
+    }
+}
+
+/// The speed with a step down and up; a press on the number goes back to full speed.
+fn draw_speed(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let percent = s.player.speed
+    let spec = kit.StepperSpec {
+        can_down: percent > SLOWEST, can_up: percent < FASTEST
+        ink: .Some(if percent == 100 { k.c.text_muted } else { chrome.accent_text })
+    }
+    kit.stepper(mut v, "speed", "Full Speed", "$percent%", spec, k, chrome) { step => .Speed { step } }
+}
+
+fn icon_line(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, ink: ui.Color) {
+    c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+}
+
+fn icon_triangle(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, ink: ui.Color) {
+    c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x2, y2), ink, 0)
+}
+
+/// An upright box without a border.
+fn icon_box(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y), ui.canvas.Pt.new(x + w, y + h), ink, ui.engine.TRI_SHARP_CA)
+    c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y + h), ui.canvas.Pt.new(x, y + h), ink, ui.engine.TRI_SHARP_AB)
+}
+
+fn paint_transport_icon(mut c: ui.canvas.Ctx, icon: TransportIcon, ink: ui.Color) {
+    match icon {
+        .SkipBack => {
+            icon_box(mut c, 2.0, 3.0, 2.0, 10.0, ink)
+            icon_triangle(mut c, 14.0, 3.0, 14.0, 13.0, 5.0, 8.0, ink)
+        }
+        .Stop => icon_box(mut c, 2.0, 2.0, 12.0, 12.0, ink)
+        .Play => icon_triangle(mut c, 3.0, 1.0, 15.0, 8.0, 3.0, 15.0, ink)
+        .Pause => {
+            icon_box(mut c, 3.0, 2.0, 3.5, 12.0, ink)
+            icon_box(mut c, 9.5, 2.0, 3.5, 12.0, ink)
+        }
+        .Repeat => {
+            icon_line(mut c, 2.0, 8.0, 2.0, 4.0, 1.5, ink)
+            icon_line(mut c, 2.0, 4.0, 13.0, 4.0, 1.5, ink)
+            icon_line(mut c, 14.0, 8.0, 14.0, 12.0, 1.5, ink)
+            icon_line(mut c, 14.0, 12.0, 3.0, 12.0, 1.5, ink)
+            icon_triangle(mut c, 11.0, 1.0, 15.0, 4.0, 11.0, 7.0, ink)
+            icon_triangle(mut c, 5.0, 9.0, 1.0, 12.0, 5.0, 15.0, ink)
+        }
+        .Metronome => {
+            icon_line(mut c, 5.5, 2.0, 10.5, 2.0, 1.5, ink)
+            icon_line(mut c, 10.5, 2.0, 13.0, 14.0, 1.5, ink)
+            icon_line(mut c, 13.0, 14.0, 3.0, 14.0, 1.5, ink)
+            icon_line(mut c, 3.0, 14.0, 5.5, 2.0, 1.5, ink)
+            icon_line(mut c, 8.0, 11.0, 13.0, 3.0, 1.5, ink)
+        }
+        // Four beats counted before the start: three strokes and a longer one.
+        .CountIn => {
+            for i in 0..3u64 { icon_line(mut c, 2.0 + 4.0 * i.to_f32(), 7.0, 2.0 + 4.0 * i.to_f32(), 12.0, 1.8, ink) }
+            icon_line(mut c, 14.0, 3.0, 14.0, 12.0, 1.8, ink)
+        }
+    }
+}

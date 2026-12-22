@@ -1,0 +1,16 @@
+/// The TabSlinger window: the score, the frame around it, its dialogs and its files.
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep { name: "core", source: .Path { path: "../core" } }
+        Dep { name: "engrave", source: .Path { path: "../engrave" }, caps: [.Scheduler] }
+        Dep { name: "kit", source: .Path { path: "../kit" }, allow_ffi: true }
+        Dep { name: "mcp", source: .Path { path: "../mcp" }, allow_ffi: true }
+        Dep { name: "pdf", source: .Path { path: "../pdf" } }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+    ]
+}

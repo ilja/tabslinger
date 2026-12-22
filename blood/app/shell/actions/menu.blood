@@ -1,0 +1,179 @@
+/// The menu bar, built from the actions.
+namespace app
+
+/// Actions that start a new group of items in their menu.
+const AFTER_SEPARATOR: [str; 16] = [
+    "swing-straight", "delete", "hear-as-written", "insert-time", "bar-settings", "file-save", "export-audio", "print", "quit", "exit",
+    "previous-track", "loop", "faster", "volume-up", "track-settings", "follow-playhead",
+]
+
+/// The ids of the items: an action's place in `ACTIONS`, or one of these and a number after it.
+const MENU_RECENT: u32 = 1000
+const MENU_CLEAR_RECENT: u32 = 1999
+const MENU_APPEARANCE: u32 = 2000
+/// Items that only show the key a text field takes.
+const MENU_NOTHING: u32 = 9999
+
+/// What the menus show as checked or dimmed.
+@derive(Copy, Eq)
+pub struct MenuState {
+    allow_agent_edits: bool = true
+    theme: kit.ThemeChoice = .System
+    place: SongPlace = SongPlace {}
+    bar: BarCourse = BarCourse {}
+    looping: bool = false
+    metronome: bool = false
+    count_in: bool = false
+    follow_playhead: bool = true
+    listening: Listening = .AsWritten
+    /// Counts the changes of the recent songs.
+    recent: u64 = 0
+}
+
+pub fn AppState.menu_state(s: AppState) -> MenuState {
+    MenuState {
+        allow_agent_edits: s.allow_agent_edits
+        theme: s.settings.theme
+        place: s.song_place()
+        bar: s.bar_course()
+        looping: s.settings.looping
+        metronome: s.settings.metronome
+        count_in: s.settings.count_in
+        follow_playhead: s.settings.follow_playhead
+        listening: s.settings.listening
+        recent: s.files.recent.version
+    }
+}
+
+/// The checkmark of an action.
+fn MenuState.checks(m: MenuState, action: Action) -> bool {
+    match action.run {
+        .Course(mark) => m.bar.holds(mark)
+        .Call(.ToggleAgentEdits) => m.allow_agent_edits
+        .Call(.ToggleVoices) => m.place.voices_enabled
+        .Call(.Loop) => m.looping
+        .Call(.Metronome) => m.metronome
+        .Call(.CountIn) => m.count_in
+        .Call(.FollowPlayhead) => m.follow_playhead
+        .Call(.Hear(listening)) => m.listening == listening
+        _ => false
+    }
+}
+
+/// The menus `platform` shows. `recent` are the files to offer under Open Recent.
+pub fn menu_entries(platform: Platform, m: MenuState, recent: [str]) -> Vec<kit.MenuEntry> {
+    let menus: Vec<kit.MenuEntry> = []
+    if platform == .Mac { menus.push(.Menu { title: "TabSlinger", entries: application_menu(m) }) }
+    for i in 0..MENUS.len() {
+        menus.push(.Menu { title: MENU_TITLES[i], entries: entries_of(platform, MENUS[i], m, recent) })
+        if platform == .Mac && MENUS[i] == .View { menus.push(.Menu { title: "Window", entries: window_menu() }) }
+    }
+    menus
+}
+
+fn system_item(title: str, shortcut: str, role: kit.MenuRole) -> kit.MenuEntry {
+    .Item { item: kit.MenuItem { id: MENU_NOTHING, title: title.clone(), shortcut: shortcut.clone(), role, keys_first: role is .Cut | .Copy | .Paste } }
+}
+
+/// The Mac's application menu has Settings and About. Elsewhere they are in Edit and Help.
+fn application_menu(m: MenuState) -> Vec<kit.MenuEntry> {
+    [
+        menu_item(action_index("about"), m), .Separator, menu_item(action_index("settings"), m), .Separator,
+        system_item("Hide TabSlinger", "⌘H", .Hide), system_item("Hide Others", "⌥⌘H", .HideOthers), system_item("Show All", "", .ShowAll), .Separator,
+        system_item("Quit TabSlinger", "⌘Q", .Quit),
+    ]
+}
+
+fn window_menu() -> Vec<kit.MenuEntry> {
+    [
+        system_item("Minimize", "⌘M", .Minimize), system_item("Zoom", "", .Zoom), system_item("Enter Full Screen", "⌃⌘F", .FullScreen), .Separator,
+        system_item("Close Window", "⌘W", .CloseWindow),
+    ]
+}
+
+fn entries_of(platform: Platform, menu: Menu, m: MenuState, recent: [str]) -> Vec<kit.MenuEntry> {
+    let entries: Vec<kit.MenuEntry> = []
+    if menu == .View { entries.push(appearance_menu(m.theme)) }
+    let open: Option<Group> = .None
+    let inner: Vec<kit.MenuEntry> = []
+    for i in 0..ACTIONS.len() {
+        let action: view Action = ACTIONS[i]
+        let place = action.group.place()
+        let in_app_menu = platform == .Mac && (action.id == "settings" || action.id == "about")
+        if place.menu != menu || in_app_menu || !action.on(platform) { continue }
+        if place.sub != open {
+            close_submenu(mut entries, open, mut inner)
+            open = place.sub
+        }
+        let apart = false
+        for id in AFTER_SEPARATOR { if id == action.id { apart = true } }
+        if open is .Some(_) { inner.push(menu_item(i, m)) } else {
+            if apart && !entries.is_empty() { entries.push(.Separator) }
+            entries.push(menu_item(i, m))
+        }
+        if action.id == "file-open" { entries.push(recent_menu(recent)) }
+        // The text fields of the window and of the system's panels.
+        if action.id == "redo" {
+            entries.push(.Separator)
+            entries.push(system_item("Cut", "⌘X", .Cut))
+            entries.push(system_item("Copy", "⌘C", .Copy))
+            entries.push(system_item("Paste", "⌘V", .Paste))
+        }
+    }
+    close_submenu(mut entries, open, mut inner)
+    entries
+}
+
+fn close_submenu(mut entries: Vec<kit.MenuEntry>, open: Option<Group>, mut inner: Vec<kit.MenuEntry>) {
+    let .Some(group) = open else { return }
+    entries.push(.Menu { title: group.submenu(), entries: std.mem.replace(mut inner, []) })
+}
+
+fn menu_item(index: u64, m: MenuState) -> kit.MenuEntry {
+    let action: view Action = ACTIONS[index]
+    let role: kit.MenuRole = match action.run { .Key(.Undo) => .Undo, .Key(.Redo) => .Redo, .Key(.SelectAll) => .SelectAll, _ => .App }
+    let keys_first = action.run is .Key(_)
+    .Item {
+        item: kit.MenuItem {
+            id: index.to_u32()
+            title: action.label.clone()
+            shortcut: action.shortcut()
+            // Only the rules that do not follow the cursor's note dim an item; the others report
+            // in the status bar, as their keys do.
+            enabled: action.rule.blocked_by_song(m.place).is_empty()
+            checked: m.checks(action)
+            // The window handles editor keys itself, after a text field had its turn.
+            keys_first
+            role
+        }
+    }
+}
+
+fn recent_menu(recent: [str]) -> kit.MenuEntry {
+    let entries: Vec<kit.MenuEntry> = []
+    for i in 0..recent.len {
+        let name: str = std.path.file_name(recent[i]) ?? recent[i].clone()
+        entries.push(.Item { item: kit.MenuItem { id: MENU_RECENT + i.to_u32(), title: name } })
+    }
+    if recent.len > 0 { entries.push(.Separator) }
+    entries.push(.Item { item: kit.MenuItem { id: MENU_CLEAR_RECENT, title: "Clear Menu", enabled: recent.len > 0 } })
+    .Menu { title: "Open Recent", entries: move entries }
+}
+
+fn appearance_menu(current: kit.ThemeChoice) -> kit.MenuEntry {
+    let entries: Vec<kit.MenuEntry> = []
+    for choice in THEME_CHOICES {
+        let id = MENU_APPEARANCE + choice_index(choice).to_u32()
+        entries.push(.Item { item: kit.MenuItem { id, title: theme_label(choice).clone(), checked: choice == current } })
+    }
+    .Menu { title: "Appearance", entries: move entries }
+}
+
+/// What choosing the item `id` does.
+pub fn menu_msg(id: u32) -> Option<Msg> {
+    if id.to_u64() < ACTIONS.len() { return .Some(.Run { action: id.to_u64() }) }
+    if id == MENU_CLEAR_RECENT { return .Some(.ClearRecent) }
+    if id >= MENU_RECENT && id < MENU_CLEAR_RECENT { return .Some(.OpenRecent { index: (id - MENU_RECENT).to_u64() }) }
+    if id >= MENU_APPEARANCE && id < MENU_NOTHING { return .Some(.PickAppearance { index: (id - MENU_APPEARANCE).to_u64() }) }
+    .None
+}

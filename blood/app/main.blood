@@ -1,0 +1,146 @@
+/// The `tabslinger` command in Blood:
+///
+///     tabslinger [FILE]
+///     tabslinger --snap OUT.png --scene NAME [--scale 1|2] [--size WxH]
+///     tabslinger --script FILE [--out PREFIX] [--scene NAME] [--scale 1|2] [--size WxH]
+///     tabslinger --measure [--scene NAME] [--size WxH]
+///     tabslinger --list-scenes
+///     tabslinger --version
+///
+/// With one of the first flags no window shows and no setting of the user is read or written.
+namespace app
+
+struct Options {
+    snap: str = ""
+    script: str = ""
+    out: str = "frame"
+    scene: str = "sample"
+    measure: bool = false
+    list_scenes: bool = false
+    version: bool = false
+    retina: bool = true
+    size: ui.Size = WINDOW_SIZE
+    file: Option<str> = .None
+    fault: str = ""
+}
+
+fn Options.is_offscreen(o: Options) -> bool { o.measure || !o.snap.is_empty() || !o.script.is_empty() }
+
+fn read_options(args: [str]) -> Options {
+    let o = Options {}
+    let at: u64 = 0
+    while at < args.len {
+        let name = args[at].clone()
+        at += 1
+        match name {
+            "--measure" => { o.measure = true }
+            "--list-scenes" => { o.list_scenes = true }
+            "--version" => { o.version = true }
+            "--snap" | "--script" | "--out" | "--scene" | "--scale" | "--size" => {
+                if at >= args.len {
+                    o.fault = "$name needs a value"
+                    return o
+                }
+                o.take(name, args[at])
+                at += 1
+            }
+            // The first argument that is not a flag is the song; Finder adds flags of its own.
+            _ => { if !name.starts_with("-") && o.file is .None { o.file = .Some(name) } }
+        }
+    }
+    o
+}
+
+fn Options.take(mut o: Options, name: str, value: str) {
+    match name {
+        "--snap" => { o.snap = value.clone() }
+        "--script" => { o.script = value.clone() }
+        "--out" => { o.out = value.clone() }
+        "--scene" => { o.scene = value.clone() }
+        "--scale" => { if value == "1" || value == "2" { o.retina = value == "2" } else { o.fault = "--scale is 1 or 2" } }
+        _ => { if parse_size(value) is .Some(size) { o.size = size } else { o.fault = "--size is WxH, such as 1440x900" } }
+    }
+}
+
+fn parse_size(text: str) -> Option<ui.Size> {
+    let parts = text.split("x")
+    if parts.len() != 2 { return .None }
+    let w = std.num.parse_u64(parts[0]) ?? return .None
+    let h = std.num.parse_u64(parts[1]) ?? return .None
+    if w < 100 || h < 100 || w > 8192 || h > 8192 { return .None }
+    .Some(ui.Size { w: w.to_f32(), h: h.to_f32() })
+}
+
+/// Everything the app reaches outside itself.
+bundle AppHost = { kit.Native, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+
+fn run() -> u8 needs { AppHost } {
+    let options = read_options(std.os.args())
+    if !options.fault.is_empty() { return refuse(options.fault) }
+    if options.version { return say("tabslinger $VERSION") }
+    if options.list_scenes { return say(std.text.join([name.clone() for name in SCENES], "\n")) }
+    let .Some(found) = find_resources() else { return refuse("no fonts beside the program") }
+    if options.is_offscreen() { run_offscreen(options, found) } else { run_app(options, found) }
+}
+
+fn say(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$text\n") catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("tabslinger: $reason")
+    2
+}
+
+fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
+    let .Some(state) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
+    if options.measure { return measure(state.clone(), found, options.size) }
+    if !options.script.is_empty() { return play_script(state.clone(), found, options) }
+    if snap(state.clone(), found, options.size, options.retina, options.snap) { 0 } else { refuse("no picture at ${options.snap}") }
+}
+
+/// The app's folder of settings, themes and recovered songs; none without a home folder.
+fn data_dir() -> Option<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? return .None
+    if home.is_empty() { return .None }
+    if std.os.macos() { return .Some(std.path.join(home, "Library/Application Support/$APP_ID")) }
+    let shared = std.sys.Env.var("XDG_DATA_HOME") ?? std.path.join(home, ".local/share")
+    .Some(std.path.join(shared, APP_ID))
+}
+
+fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
+    // Before the first window, or a file the app was started with is lost.
+    kit.start_native()
+    let dir = data_dir()
+    let prefs = if dir is .Some(data) { Prefs.open(std.path.join(data, "prefs.json")) } else { Prefs.memory() }
+    let themes_dir: Option<str> = if dir is .Some(data) { .Some(std.path.join(data, "themes")) } else { .None }
+    let (state, faults) = AppState.launch(move prefs, themes_dir)
+    for fault in faults { std.sys.Stdio.eprintln("tabslinger: $fault") }
+    if dir is .Some(data) { state.files.recovery_dir = .Some(std.path.join(data, "Recovered")) }
+    state.observe_system_dark(kit.system_is_dark())
+    let mode: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: MIN_WINDOW_SIZE.w, min_h_pt: MIN_WINDOW_SIZE.h }
+    let window = ui.Window.open(WINDOW_SIZE.w, WINDOW_SIZE.h, "TabSlinger", state.appearance.window_theme(), mode)
+    if !window.is_open() { return refuse("no window") }
+    defer window.close()
+    let .Some(measures) = load_resources(mut window, found, 2.0) else { return refuse("the fonts cannot be read") }
+    state.measures = measures.clone()
+    state.open_first(launch_file(options.file))
+    let r = Running.of(move state, kit.NativeWindow.attach(window))
+    let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
+    defer scene.close()
+    run_window(mut r, mut window, mut scene)
+    0
+}
+
+/// The song named on the command line, as an absolute path.
+fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = named else { return .None }
+    if path.starts_with("/") { return .Some(path.clone()) }
+    let here = std.sys.Env.var("PWD") ?? return .Some(path.clone())
+    .Some(std.path.normalize(std.path.join(here, path)))
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys } { run() }
+}

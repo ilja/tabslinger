@@ -1,0 +1,14 @@
+/// The app's pick, drawn from `packaging/icon-source/logo.svg` at twice the size it shows at.
+namespace app
+
+/// Shows a picture of the window, or room for it.
+fn draw_logo(mut v: ui.View<Msg>, key: str, picture: Option<ui.ImageId>, side: f32) {
+    if picture is .Some(image) { v.image(key, ui.Size { w: side, h: side }, image) } else { v.spacer(key, points(side), points(side)) }
+}
+
+/// Uploads the PNG at `path`; none when it is missing or broken.
+fn load_picture(mut window: ui.Window, path: str) -> Option<ui.ImageId> needs { std.sys.Fs, ui.WindowHost } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
+    let picture = image.decode(bytes, image.Caps {}) catch { _ => return .None }
+    .Some(window.upload_image(picture.pixels, picture.w.to_u64(), picture.h.to_u64()))
+}

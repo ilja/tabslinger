@@ -1,0 +1,225 @@
+/// Every command of the app, listed once. Menus, the command palette, the key sheet, the technique
+/// palette and the toolbar read their names, keys and groups here.
+namespace app
+
+/// Whose keys and menus are meant. ⌘ and ⌃ are both Ctrl off the Mac.
+@derive(Copy, Eq)
+pub enum Platform { Mac, Linux, Windows }
+
+pub fn Platform.current() -> Platform {
+    match std.os.target() { .MacOs => .Mac, .Windows => .Windows, _ => .Linux }
+}
+
+/// The part of the app an action belongs to: its menu and its heading in the key sheet.
+@derive(Copy, Eq)
+pub enum Group {
+    File
+    /// Undo, redo and select all.
+    History
+    Edit, Song, Track, Bar, Swing, Signs, Length, Rhythm, LeftHand, RightHand
+    /// The guitar's volume knob and the wah pedal.
+    Controls
+    Fingering, Marks, Voice, Play, View, Help
+}
+
+pub fn Group.name(g: Group) -> str {
+    match g {
+        .File => "File"
+        .History | .Edit => "Edit"
+        .Song => "Song"
+        .Track => "Track"
+        .Bar => "Bar"
+        .Swing => "Swing"
+        .Signs => "Signs"
+        .Length => "Note length"
+        .Rhythm => "Rhythm"
+        .LeftHand => "Left hand"
+        .RightHand => "Right hand"
+        .Controls => "Volume and wah"
+        .Fingering => "Fingering"
+        .Marks => "Marks"
+        .Voice => "Voice"
+        .Play => "Play"
+        .View => "View"
+        .Help => "Help"
+    }
+}
+
+/// The native menu and submenu, which is empty for none.
+@derive(Copy, Eq)
+pub struct MenuPlace { menu: Menu, sub: Option<Group> = .None }
+
+/// The menus in the order the menu bar lists them.
+@derive(Copy, Eq)
+pub enum Menu { File, Edit, Song, Track, Bar, Note, Play, View, Help }
+
+const MENUS: [Menu; 9] = [.File, .Edit, .Song, .Track, .Bar, .Note, .Play, .View, .Help]
+const MENU_TITLES: [str; 9] = ["File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help"]
+
+/// The title of the submenu of a group.
+fn Group.submenu(g: Group) -> str {
+    match g {
+        .Length => "Length"
+        .LeftHand => "Left Hand"
+        .RightHand => "Right Hand"
+        .Controls => "Volume and Wah"
+        _ => g.name()
+    }
+}
+
+/// Where the menu bar lists the group.
+pub fn Group.place(g: Group) -> MenuPlace {
+    match g {
+        .File => MenuPlace { menu: .File }
+        .History | .Edit => MenuPlace { menu: .Edit }
+        .Song => MenuPlace { menu: .Song }
+        .Track => MenuPlace { menu: .Track }
+        .Bar => MenuPlace { menu: .Bar }
+        .Swing | .Signs => MenuPlace { menu: .Bar, sub: .Some(g) }
+        .Rhythm => MenuPlace { menu: .Note }
+        .Length | .LeftHand | .RightHand | .Controls | .Fingering | .Marks | .Voice => MenuPlace { menu: .Note, sub: .Some(g) }
+        .Play => MenuPlace { menu: .Play }
+        .View => MenuPlace { menu: .View }
+        .Help => MenuPlace { menu: .Help }
+    }
+}
+
+/// What the app itself does, beside the editor.
+@derive(Copy, Eq)
+pub enum Call {
+    NewSong, OpenSong, Save, SaveAs, ExportAudio, ExportPdf, Print, ToggleAgentEdits, ShowSettings, SongSettings
+    AddTrack, DuplicateTrack, RenameTrack, TrackUp, TrackDown, DeleteTrack, ChooseTrack, TrackSettings, ToggleVoices, BarSettings
+    PlayStop, PlayPause, Stop, ReturnToStart, Loop, LoopSong, Metronome, CountIn, Hear(Listening), Faster, Slower, FullSpeed
+    VolumeUp, VolumeDown, FollowPlayhead, ZoomIn, ZoomOut, ZoomReset, CommandPalette, About, KeySheet, Quit, ConnectAgent
+}
+
+/// What running an action does.
+@derive(Copy, Eq)
+pub enum Run {
+    /// The editor key, as the keyboard presses it.
+    Key(later.EditorKey)
+    Call(Call)
+    /// A mark of the cursor's bar.
+    Course(CourseMark)
+}
+
+/// When an action can run.
+@derive(Copy, Eq)
+pub enum Rule {
+    Always
+    /// The technique fits the note or selection.
+    Technique
+    Halve, Double, OnBeat
+    /// There is a track before the current one.
+    TrackAbove
+    TrackBelow, SeveralTracks, RoomForTrack, VoicesOn
+    /// The song has a bar to spare.
+    SeveralBars
+    CanUndo, CanRedo
+    /// The current voice has a beat.
+    CanSelectAll
+}
+
+/// What the rules about tracks, voices and the whole song look at.
+@derive(Copy, Eq)
+pub struct SongPlace {
+    /// The current track, from 0, and how many there are.
+    track: u64 = 0
+    tracks: u64 = 1
+    bars: u64 = 1
+    voices_enabled: bool = false
+    can_undo: bool = false
+    can_redo: bool = false
+    can_select_all: bool = false
+}
+
+/// How a technique stands to the cursor's note: `lit` while it has it, `blocked` with the reason
+/// it cannot have it.
+@derive(Copy)
+pub struct TechniqueStatus { lit: bool = false, blocked: Option<view str> = .None }
+
+/// Until core has it: every technique can be put on, and none is on the note.
+fn technique_status(_key: later.EditorKey) -> TechniqueStatus { TechniqueStatus {} }
+
+/// What the rules look at.
+pub struct Facts { readout: later.CursorReadout, place: SongPlace }
+
+/// Why the song's tracks or voices rule the action out; empty for the other rules.
+fn Rule.blocked_by_song(r: Rule, place: SongPlace) -> str {
+    let (allowed, reason): (bool, str) = match r {
+        .TrackAbove => (place.track > 0, "This is the first track")
+        .TrackBelow => (place.track + 1 < place.tracks, "This is the last track")
+        .SeveralTracks => (place.tracks > 1, "A song keeps at least one track")
+        .RoomForTrack => (place.tracks < core.MAX_TRACKS, "The song has as many tracks as it can")
+        .VoicesOn => (place.voices_enabled, "Enable Multiple Voices first")
+        .SeveralBars => (place.bars > 1, "A song keeps at least one bar")
+        .CanUndo => (place.can_undo, "Nothing to undo.")
+        .CanRedo => (place.can_redo, "Nothing to redo.")
+        .CanSelectAll => (place.can_select_all, "There is no beat to select")
+        .Always | .Technique | .Halve | .Double | .OnBeat => (true, "")
+    }
+    if allowed { "" } else { reason }
+}
+
+pub struct Action {
+    pub id: str
+    pub label: str
+    pub group: Group
+    /// The key as the frame draws it, such as "⇧T"; empty without one.
+    pub keys: str = ""
+    /// The key works from the menu bar too.
+    pub in_menu: bool = false
+    pub rule: Rule = .Always
+    pub run: Run
+}
+
+/// Why the action cannot run now; empty when it can.
+pub fn Action.blocked(a: Action, facts: Facts) -> str {
+    let (allowed, reason): (bool, str) = match a.rule {
+        .Technique => {
+            let .Key(key) = a.run else { return "" }
+            return if technique_status(key).blocked is .Some(reason) { reason.to_owned() } else { "" }
+        }
+        .Halve => (facts.readout.can_halve(), "No shorter note value")
+        .Double => (facts.readout.can_double(), "No longer note value")
+        .OnBeat => (facts.readout.on_beat, "Put the cursor on a beat")
+        rule => return rule.blocked_by_song(facts.place)
+    }
+    if allowed { "" } else { reason }
+}
+
+/// The key of the menu item, in Mac signs: the key that is pressed, where the cap shows the sign it
+/// writes.
+fn Action.shortcut(a: Action) -> str { if a.in_menu { a.keys.replace("+", "=").replace("−", "-") } else { "" } }
+
+/// Whether `platform` lists the action. The Mac's application menu has Quit already, and Windows
+/// has no socket for agents yet, so it has no setup to offer.
+pub fn Action.on(a: Action, platform: Platform) -> bool {
+    match a.run {
+        .Call(.Quit) => if a.id == "exit" { platform == .Windows } else { platform == .Linux }
+        .Call(.ConnectAgent) => platform != .Windows
+        _ => true
+    }
+}
+
+/// The place in `ACTIONS` of the action with `id`.
+fn action_index(id: str) -> u64 {
+    for i in 0..ACTIONS.len() { if ACTIONS[i].id == id { return i } }
+    0
+}
+
+pub fn AppState.song_place(s: AppState) -> SongPlace {
+    let song: view core.Song = s.song()
+    let d: view core.Document = s.open.document()
+    SongPlace {
+        track: s.open.session.cursor().track
+        tracks: song.tracks.len()
+        bars: song.bars.len()
+        voices_enabled: song.voices_enabled
+        can_undo: d.can_undo()
+        can_redo: d.can_redo()
+        can_select_all: s.open.session.has_beats()
+    }
+}
+
+pub fn AppState.facts(s: AppState) -> Facts { Facts { readout: s.readout(), place: s.song_place() } }

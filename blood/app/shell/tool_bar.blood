@@ -1,0 +1,109 @@
+/// The toolbar: note lengths and the rhythm commands. A click runs the action that the key would.
+namespace app
+
+const TOOL_BAR_HEIGHT: f32 = 52.0
+const LENGTH_W: f32 = 46.0
+const LENGTH_H: f32 = 44.0
+const CHIP_HEIGHT: f32 = 30.0
+
+/// Bravura note glyph of the lengths that `⌃1` to `⌃8` write.
+const LENGTH_GLYPHS: [u32; 8] = [0xE1D2, 0xE1D3, 0xE1D5, 0xE1D7, 0xE1D9, 0xE1DB, 0xE1DD, 0xE1DF]
+const LENGTH_IDS: [str; 8] = ["length-1", "length-2", "length-3", "length-4", "length-5", "length-6", "length-7", "length-8"]
+const CHIP_IDS: [str; 6] = ["dot", "tie", "rest", "tuplet", "halve", "double"]
+
+fn draw_tool_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
+    let chrome = s.appearance.chrome()
+    let k = s.appearance.kit().standing_on(chrome.panel)
+    let compact = s.is_compact()
+    v.col("tool-bar", ui.Box { w: .Fill, h: points(TOOL_BAR_HEIGHT), style: fill_style(mut v, chrome.panel) }) { mut v =>
+        v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(kit.SPACE_16, kit.SPACE_16) }) { mut v =>
+            if !compact {
+                v.col("note-length", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, 10.0) }) { mut v =>
+                    kit.section_label(mut v, "note", "Note", k.c.text_muted)
+                    kit.section_label(mut v, "length", "Length", k.c.text_muted)
+                }
+            }
+            for i in 0..LENGTH_IDS.len() { length_button(s, facts, i, k, chrome, mut v) }
+            v.row("line", ui.Box { w: .Hug, h: .Hug, pad: left_right(14.0, 14.0) }) { mut v => block(mut v, "bar", points(1.0), points(24.0), chrome.strong_border) }
+            if !compact {
+                v.row("rhythm", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, 10.0) }) { mut v => kit.section_label(mut v, "label", "Rhythm", k.c.text_muted) }
+            }
+            for id in CHIP_IDS { chip_button(s, facts, id, compact, k, chrome, mut v) }
+            v.spacer("room", .Fill, points(1.0))
+            draw_voice_switch(s, compact, k, chrome, mut v)
+        }
+        hline(mut v, "line", k.shown(k.c.border_base))
+    }
+}
+
+fn length_button(s: AppState, facts: Facts, index: u64, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let id = LENGTH_IDS[index]
+    let entry: view Action = ACTIONS[action_index(id)]
+    let current = facts.readout.length_key() == .Some(index.to_u8() + 1)
+    let spec = kit.BarButtonSpec {
+        w: points(LENGTH_W), h: LENGTH_H, checked: .Some(current)
+        fill: if current { chrome.selected_fill } else { ui.Color.clear() }
+        border: if current { chrome.selected_ring } else { ui.Color.clear() }
+    }
+    kit.bar_button(mut v, id, entry.label, spec, k, run_msg(id)) { mut v =>
+        v.col("face", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 2.0 } }) { mut v =>
+            glyph_box(s.measures, mut v, "glyph", LENGTH_GLYPHS[index], ui.Size { w: 24.0, h: 30.0 }, 19.0, 26.0, k.c.text_base)
+            kit.mono_text(mut v, "key", kit.key_names(entry.keys), 9.5, 400, if current { k.c.text_base } else { k.c.text_muted })
+        }
+    }
+    help(s, mut v, id, entry.label, entry.keys)
+}
+
+fn is_lit(id: str, r: later.CursorReadout) -> bool {
+    match id { "dot" => r.dotted(), "tie" => r.tied(), "rest" => r.rest, "tuplet" => r.in_tuplet(), _ => false }
+}
+
+/// In a compact window a chip shows its icon and key; its name moves to the tooltip.
+fn chip_button(s: AppState, facts: Facts, id: str, compact: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let entry: view Action = ACTIONS[action_index(id)]
+    let lit = is_lit(id, facts.readout)
+    let spec = kit.BarButtonSpec {
+        h: CHIP_HEIGHT, checked: .Some(lit), disabled: !entry.blocked(facts).is_empty()
+        fill: if lit { chrome.selected_fill } else { chrome.control_fill }
+        border: if lit { chrome.selected_ring } else { chrome.control_border }
+    }
+    kit.bar_button(mut v, id, entry.label, spec, k, run_msg(id)) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, gap: 7.0, align: .Center, pad: left_right(9.0, 7.0) }) { mut v =>
+            draw_chip_icon(s.measures, id, k.c.text_base, chrome.kbd_text, mut v)
+            if !compact { kit.frame_text(mut v, "name", entry.label, 12.5, 500, k.c.text_base) }
+            kit.key_cap(mut v, "cap", entry.keys, kit.KeyCapColors.of(chrome))
+        }
+    }
+    if compact { help(s, mut v, id, entry.label, entry.keys) }
+    v.spacer("after-$id", points(6.0), points(1.0))
+}
+
+fn draw_chip_icon(m: WindowMeasures, id: str, ink: ui.Color, soft: ui.Color, mut v: ui.View<Msg>) {
+    match id {
+        // A notehead with its augmentation dot.
+        "dot" => v.stack("icon", ui.Box.fixed(14.0, 14.0)) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 6.0, 8.0, 6.0), fill: soft, radius: 3.0 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(10.5, 7.5, 3.0, 3.0), fill: ink, radius: 1.5 })
+        }
+        // Two noteheads joined by a tie.
+        "tie" => v.stack("icon", ui.Box.fixed(18.0, 14.0)) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 3.0, 7.0, 5.0), fill: ink, radius: 2.5 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(11.0, 3.0, 7.0, 5.0), fill: ink, radius: 2.5 })
+            v.canvas_static("arc", ui.Size { w: 18.0, h: 14.0 }) { mut c =>
+                c.quad_bezier(ui.canvas.Pt.new(4.0, 9.0), ui.canvas.Pt.new(9.0, 15.0), ui.canvas.Pt.new(14.0, 9.0), ui.canvas.StrokeStyle { width: 1.3, ink, caps: ui.CAP_ROUND })
+            }
+        }
+        "rest" => glyph_box(m, mut v, "icon", 0xE4E5, ui.Size { w: 9.0, h: 18.0 }, 20.0, 9.0, ink)
+        // A bracket around the figure 3.
+        "tuplet" => v.stack("icon", ui.Box.fixed(22.0, 14.0)) { mut v =>
+            for r in [
+                ui.Rect.new(0.4, 6.0, 1.2, 5.0), ui.Rect.new(0.4, 5.4, 5.6, 1.2), ui.Rect.new(16.0, 5.4, 5.6, 1.2), ui.Rect.new(20.4, 6.0, 1.2, 5.0),
+            ] {
+                let _ = v.paint_rect(ui.PaintRect { at: r, fill: soft })
+            }
+            paint_words(m, mut v, engrave.glyph_text(0xE883), 11.0, 11.0, 20.0, FACE_MUSIC, soft, true)
+        }
+        "halve" => kit.mono_text(mut v, "icon", "÷2", 11.0, 400, soft)
+        _ => kit.mono_text(mut v, "icon", "×2", 11.0, 400, soft)
+    }
+}

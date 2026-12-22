@@ -1,0 +1,63 @@
+/// The app without a window: pictures of the scenes, and the times of its frames.
+namespace app
+
+const DEVICE_FRAME: f64 = 1.0 / 60.0
+
+/// A window that is never shown, and what runs in it. Time passes only frame by frame.
+struct Offscreen { running: Running, window: ui.Window, scene: ui.Scene<Msg> }
+
+fn Offscreen.open(move state: AppState, found: Resources, size: ui.Size, retina: bool) -> Option<Offscreen>
+    needs { kit.Native, std.sys.Fs, ui.WindowHost }
+{
+    let theme = state.appearance.window_theme()
+    let window = ui.Window.open(size.w, size.h, "TabSlinger", theme, .Headless { scale: if retina { .Retina2x } else { .Scale1x } })
+    if !window.is_open() { return .None }
+    let .Some(measures) = load_resources(mut window, found, if retina { 2.0 } else { 1.0 }) else {
+        window.close()
+        return .None
+    }
+    let native = kit.NativeWindow.attach(window)
+    let o = Offscreen { running: Running.of(move state, native), window: move window, scene: ui.Scene.open<Msg>(4096, size.w, size.h) }
+    o.running.state.measures = measures.clone()
+    o.running.state.resize(size)
+    .Some(o)
+}
+
+fn Offscreen.close(mut o: Offscreen) needs { ui.WindowHost } {
+    o.scene.close()
+    o.window.close()
+}
+
+/// Makes one frame, as the event loop does, without showing it. Answers whether anything was drawn.
+fn Offscreen.frame(mut o: Offscreen) -> bool needs { ui.WindowHost } {
+    o.running.state.now += DEVICE_FRAME
+    let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
+    let _ = o.window.present_offscreen(mut o.scene, kind, false)
+    !(kind is .Idle)
+}
+
+/// Frames until the texts are measured and nothing moves.
+fn Offscreen.rest(mut o: Offscreen) needs { ui.WindowHost } {
+    for _ in 0..4u64 {
+        o.scene.invalidate()
+        let _ = o.frame()
+    }
+}
+
+fn Offscreen.input(mut o: Offscreen, input: ui.Input) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    o.running.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    o.scene.input_with(mut o.running, input, draw_running) { mut r, move msg, move cmds =>
+        r.take(move msg)
+        move cmds
+    }
+    o.running.settle(mut o.scene)
+}
+
+/// Writes a picture of `state`; false when there is no window, font or file for it.
+fn snap(move state: AppState, found: Resources, size: ui.Size, retina: bool, path: str) -> bool needs { kit.Native, std.sys.Fs, ui.WindowHost } {
+    let .Some(opened) = Offscreen.open(move state, found, size, retina) else { return false }
+    let o = move opened
+    defer o.close()
+    o.rest()
+    o.window.screenshot(path)
+}

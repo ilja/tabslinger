@@ -1,0 +1,236 @@
+/// New, Open, Save and Save As, and what a close or a quit does. `UnsavedGuard` decides when an
+/// action first has to ask about unsaved changes.
+namespace app
+
+pub struct FileState {
+    pub guard: later.UnsavedGuard = .Idle
+    pub recent: RecentSongs = RecentSongs {}
+    /// A failed read or write, shown until dismissed.
+    pub error: Option<FileError> = .None
+    /// Where unsaved songs go when the session ends; none without a home folder.
+    pub recovery_dir: Option<str> = .None
+    /// The song and revision a native panel was asked for, while it is up.
+    priv panel: Option<ShownSong> = .None
+    /// A file the system asked to open while a panel was up.
+    priv waiting_open: Option<str> = .None
+    /// The system logs out or shuts down: the quit that follows does not wait for an answer.
+    priv session_ends: bool = false
+}
+
+@derive(Eq)
+pub struct FileError { title: str, reason: str }
+
+/// A file question or message is on screen, so keys are not for the song.
+pub fn FileState.blocks_keys(f: FileState) -> bool { f.guard.is_asking() || f.error is .Some(_) }
+
+/// Does `action`, asking about unsaved changes first.
+pub fn AppState.request(mut s: AppState, move action: later.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.files.panel is .Some(_) { return }
+    // The question takes the place of an open Settings.
+    let step = s.files.guard.request(move action, s.open.is_dirty())
+    match move step {
+        .Ask => {
+            s.settings_dialog = SettingsDialogState {}
+            s.popup = .None
+            tx.ask(.Focus { id: unsaved_save_id() })
+        }
+        .Run(next) => s.run_pending(move next, mut tx)
+        .Save | .Stay => {}
+    }
+}
+
+pub fn AppState.answer_unsaved(mut s: AppState, answer: later.Answer, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.files.panel is .Some(_) { return }
+    match s.files.guard.answer(answer) {
+        .Save => s.write_current(mut tx)
+        .Run(action) => s.run_pending(move action, mut tx)
+        .Ask | .Stay => {}
+    }
+}
+
+/// File › Save. While the unsaved question is up it answers that question.
+pub fn AppState.save(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.files.guard.is_asking() { s.answer_unsaved(.Save, mut tx) } else if s.files.panel is .None { s.write_current(mut tx) }
+}
+
+pub fn AppState.save_as(mut s: AppState, mut tx: Tx) {
+    if s.files.panel is .Some(_) { return }
+    // Saving under another name answers the question too.
+    if s.files.guard.is_asking() { let _ = s.files.guard.answer(.Save) }
+    s.files.panel = .Some(s.shown_now())
+    tx.ask(.SavePanel { name: s.suggested_file_name() })
+}
+
+fn AppState.shown_now(s: AppState) -> ShownSong { ShownSong { id: s.open.id(), revision: s.open.document().revision(), track: 0 } }
+
+pub fn AppState.clear_recent(mut s: AppState) needs { std.sys.Fs } { s.files.recent.clear(mut s.prefs) }
+
+pub fn AppState.remember_file(mut s: AppState, path: str) needs { std.sys.Fs } { s.files.recent.remember(path, mut s.prefs) }
+
+pub fn AppState.dismiss_file_error(mut s: AppState) { s.files.error = .None }
+
+/// Reads `path` into the window. A failure keeps the open song and says why.
+pub fn AppState.open_path(mut s: AppState, path: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    let song = try { core.decode_song(mcp.read_document(path)?)? } catch {
+        mcp.FileError.Io(error) => return s.show_file_error("open", path, "${mcp.FileError.Io(error)}")
+        mcp.FileError.Refused(reason) => return s.show_file_error("open", path, reason)
+        other => return s.show_file_error("open", path, "$other")
+    }
+    s.replace_song(move song, .Some(path.clone()))
+    s.remember_file(path)
+}
+
+/// Opens the song the app was started with, or else the one that was open last.
+pub fn AppState.open_first(mut s: AppState, launch_file: Option<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+    let found = if launch_file is .Some(_) { launch_file.clone() } else { s.files.recent.newest() }
+    if found is .Some(path) { s.open_path(path) }
+}
+
+fn AppState.run_pending(mut s: AppState, move action: later.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    match move action {
+        .NewSong => s.replace_song(core.new_document_song(), .None)
+        .Browse => {
+            s.files.panel = .Some(s.shown_now())
+            tx.ask(.OpenPanel)
+        }
+        .OpenFile(path) => s.open_path(path)
+        .CloseWindow => tx.ask(.CloseWindow)
+        .Quit => tx.ask(.Quit)
+    }
+}
+
+/// The open panel's answer.
+fn AppState.open_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    let .Some(asked_for) = std.mem.replace(mut s.files.panel, .None) else { return }
+    match move file {
+        // An agent edited behind the panel: those changes are asked about too.
+        .File(path) => if s.shown_now() == asked_for { s.open_path(path) } else { s.request(.OpenFile(move path), mut tx) }
+        .Cancelled => {}
+        .Failed(reason) => s.show_panel_error("open", reason)
+    }
+    s.open_waiting(mut tx)
+}
+
+/// The save panel's answer.
+fn AppState.save_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    let .Some(asked_for) = std.mem.replace(mut s.files.panel, .None) else { return }
+    let saved = s.write_chosen(asked_for.id, move file)
+    s.finish_save(saved, mut tx)
+    s.open_waiting(mut tx)
+}
+
+fn AppState.open_waiting(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.files.panel is .Some(_) { return }
+    if std.mem.replace(mut s.files.waiting_open, .None) is .Some(path) { s.request(.OpenFile(path.clone()), mut tx) }
+}
+
+/// Saves to the song's file, or asks for one.
+fn AppState.write_current(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    let known: Option<str> = if s.open.path() is .Some(path) { .Some(path.to_owned()) } else { .None }
+    let .Some(path) = known else { return s.save_as(mut tx) }
+    let saved = s.write_song(path)
+    s.finish_save(saved, mut tx)
+}
+
+fn AppState.finish_save(mut s: AppState, saved: bool, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.files.guard.saved(saved) is .Some(action) { s.run_pending(action.clone(), mut tx) }
+}
+
+/// True when the current revision of the song `asked_for` reached the chosen file.
+fn AppState.write_chosen(mut s: AppState, asked_for: later.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
+    let chosen = match move file {
+        .File(path) => move path
+        .Cancelled => return false
+        .Failed(reason) => {
+            s.show_panel_error("save", reason)
+            return false
+        }
+    }
+    if s.open.id() != asked_for {
+        s.show_panel_error("save", "Another song was opened while the save panel was up.")
+        return false
+    }
+    let path = with_extension(chosen)
+    // The panel asked about replacing the chosen name, not the one with the extension.
+    if path != chosen && mcp.exists(path) {
+        s.show_file_error("save", path, "A file with that name exists. Choose it in the panel to replace it.")
+        return false
+    }
+    s.write_song(path)
+}
+
+fn AppState.write_song(mut s: AppState, path: str) -> bool needs { std.sys.Fs } {
+    mcp.write_atomic(path, core.encode_song(s.song())) catch {
+        error => {
+            s.show_file_error("save", path, "$error")
+            return false
+        }
+    }
+    let _ = s.open.mark_saved(path.clone())
+    s.remember_file(path)
+    true
+}
+
+fn AppState.show_file_error(mut s: AppState, verb: str, path: str, reason: str) {
+    let name: str = std.path.file_name(path) ?? path.clone()
+    s.files.error = .Some(FileError { title: "Couldn’t $verb “$name”", reason: reason.clone() })
+}
+
+fn AppState.show_panel_error(mut s: AppState, verb: str, reason: str) {
+    s.files.error = .Some(FileError { title: "Couldn’t $verb the song", reason: reason.clone() })
+}
+
+fn AppState.suggested_file_name(s: AppState) -> str {
+    if s.open.path() is .Some(path) { if (try std.path.file_name(path)) is .Ok(name) { return name.clone() } }
+    "${file_stem_for(s.open.name())}$EXTENSION"
+}
+
+/// Keeps a copy of the unsaved song where Open Recent finds it.
+fn AppState.write_recovery_copy(mut s: AppState) -> bool needs { std.sys.Fs } {
+    let .Some(kept_in) = s.files.recovery_dir else { return false }
+    let dir = kept_in.clone()
+    let path = unused_recovery_path(dir, file_stem_for(s.open.name()))
+    std.sys.Fs.make_dir_all(dir) catch {
+        error => {
+            s.show_file_error("save", path, "${mcp.FileError.Io(error)}")
+            return false
+        }
+    }
+    mcp.write_atomic(path, core.encode_song(s.song())) catch {
+        error => {
+            s.show_file_error("save", path, "$error")
+            return false
+        }
+    }
+    s.remember_file(path)
+    true
+}
+
+/// The close button. Behind a panel the window goes only when nothing is lost.
+fn AppState.close_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } { s.leave(.CloseWindow, mut tx) }
+
+/// Quit. A log-out or restart does not wait for an answer: the unsaved song goes to a recovery copy
+/// instead.
+fn AppState.quit_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if std.mem.replace(mut s.files.session_ends, false) && s.open.is_dirty() {
+        if s.write_recovery_copy() { tx.ask(.Quit) }
+        return
+    }
+    s.leave(.Quit, mut tx)
+}
+
+fn AppState.leave(mut s: AppState, move action: later.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.files.panel is .None { return s.request(move action, mut tx) }
+    if !s.open.is_dirty() { s.run_pending(move action, mut tx) }
+}
+
+/// The system or a drop gave files: the window holds one song, so the first opens.
+fn AppState.files_opened(mut s: AppState, files: Vec<str>, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if files.is_empty() { return }
+    if s.files.panel is .Some(_) { s.files.waiting_open = .Some(files[0].clone()) } else { s.request(.OpenFile(files[0].clone()), mut tx) }
+}
+
+/// What the window shows about the song: its name, the edited dot and its file.
+pub fn AppState.window_chrome(s: AppState) -> kit.WindowChrome {
+    kit.WindowChrome { title: s.open.name(), edited: s.open.is_dirty(), file: if s.open.path() is .Some(path) { .Some(path.to_owned()) } else { .None } }
+}

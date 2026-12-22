@@ -14,6 +14,9 @@ pub struct ScrollState { pub offset: f32 = 0.0, priv grab: Option<f32> = .None }
 
 pub fn ScrollState.new() -> ScrollState { ScrollState {} }
 
+/// True while the pointer holds the bar.
+pub fn ScrollState.is_held(s: ScrollState) -> bool { s.grab is .Some(_) }
+
 @derive(Copy, Eq)
 pub enum ScrollMsg {
     /// The wheel, the trackpad or a key moved over content of this height.
@@ -31,7 +34,7 @@ pub fn ScrollState.update(mut s: ScrollState, msg: ScrollMsg, view: f32) {
     match msg {
         .By { points, content } => { if std.f32.is_finite(points) { s.offset = held(s.offset + points, view, content) } }
         .Grab { y, content } => {
-            let (top, height) = thumb_of(s.offset, view, content)
+            let (top, height) = scroll_thumb(s.offset, view, content)
             // A press beside the thumb brings its middle there.
             s.grab = .Some(if y >= top && y <= top + height { y - top } else { height * 0.5 })
             s.follow(y, view, content)
@@ -44,7 +47,7 @@ pub fn ScrollState.update(mut s: ScrollState, msg: ScrollMsg, view: f32) {
 /// Puts the thumb under the pointer at `y`.
 fn ScrollState.follow(mut s: ScrollState, y: f32, view: f32, content: f32) {
     let .Some(grab) = s.grab else { return }
-    let (_, height) = thumb_of(s.offset, view, content)
+    let (_, height) = scroll_thumb(s.offset, view, content)
     let room = view - 2.0 * BAR_INSET - height
     if room > 0.0 { s.offset = held((y - grab - BAR_INSET) / room * (content - view), view, content) }
 }
@@ -56,7 +59,7 @@ pub fn ScrollState.reveal(mut s: ScrollState, top: f32, bottom: f32, view: f32, 
 }
 
 /// The top and the height of the bar's thumb in an area `view` high.
-fn thumb_of(offset: f32, view: f32, content: f32) -> (f32, f32) {
+pub fn scroll_thumb(offset: f32, view: f32, content: f32) -> (f32, f32) {
     let track = ui.nonneg_f32(view - 2.0 * BAR_INSET)
     if !(content > view) { return (BAR_INSET, track) }
     let height = std.f32.min(std.f32.max(track * view / content, BAR_LEAST), track)
@@ -93,7 +96,7 @@ pub fn scroll_area<Msg>(
         v.list("view", ui.Box.fill(), ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - offset, sticky: .None, count: 1 }) { mut v =>
             v.col("content", ui.Box { w: .Fill, h: .Fixed { pt: content } }) { mut v => body(mut v) }
         }
-        if content > size.h { scroll_bar(mut v, thumb_of(offset, size.h, content), k) }
+        if content > size.h { scroll_bar(mut v, scroll_thumb(offset, size.h, content), k) }
     }
 }
 

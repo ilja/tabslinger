@@ -1,0 +1,71 @@
+/// Cuts a filled outline into triangles, which is all `ui` can fill.
+namespace app
+
+/// A triangle, and which of its sides lie inside the outline: 0 to 1, 1 to 2 and 2 to 0.
+@derive(Copy)
+pub struct Triangle { a: engrave.Point, b: engrave.Point, c: engrave.Point, inside: [bool; 3] }
+
+/// Twice the area, positive when `a`, `b`, `c` turn clockwise on a screen.
+fn turn(a: engrave.Point, b: engrave.Point, c: engrave.Point) -> f64 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+fn outline_turn(points: [engrave.Point]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..points.len {
+        let next = points[(i + 1) % points.len]
+        sum += points[i].x * next.y - next.x * points[i].y
+    }
+    sum
+}
+
+/// True when `corner` of the outline can be cut off: it points out and no other point is in it.
+fn is_ear(points: [engrave.Point], left: [u64], corner: u64, way: f64) -> bool {
+    let n = left.len
+    let a = left[(corner + n - 1) % n]
+    let b = left[corner]
+    let c = left[(corner + 1) % n]
+    if turn(points[a], points[b], points[c]) * way <= 0.0 { return false }
+    for i in left {
+        if i == a || i == b || i == c { continue }
+        let p = points[i]
+        if p == points[a] || p == points[b] || p == points[c] { continue }
+        let within = turn(points[a], points[b], p) * way >= 0.0
+            && turn(points[b], points[c], p) * way >= 0.0
+            && turn(points[c], points[a], p) * way >= 0.0
+        if within { return false }
+    }
+    true
+}
+
+/// Two corners are neighbours on the outline of `count` points.
+fn on_outline(a: u64, b: u64, count: u64) -> bool { (a + 1) % count == b || (b + 1) % count == a }
+
+pub fn triangles(points: [engrave.Point]) -> Vec<Triangle> {
+    let count = points.len
+    let cut: Vec<Triangle> = []
+    if count < 3 { return cut }
+    let way: f64 = if outline_turn(points) >= 0.0 { 1.0 } else { -1.0 }
+    let left: Vec<u64> = Vec.with_capacity<u64>(count)
+    for i in 0..count { left.push(i) }
+    while left.len() >= 3 {
+        let n = left.len()
+        // An outline that touches itself may have no ear; a flat corner is dropped instead.
+        let corner: u64 = for i in 0..n {
+            if is_ear(points, left, i, way) { break i }
+        } else { 0 }
+        let a = left[(corner + n - 1) % n]
+        let b = left[corner]
+        let c = left[(corner + 1) % n]
+        if turn(points[a], points[b], points[c]) * way > 0.0 {
+            cut.push(Triangle {
+                a: points[a]
+                b: points[b]
+                c: points[c]
+                inside: [!on_outline(a, b, count), !on_outline(b, c, count), !on_outline(c, a, count)]
+            })
+        }
+        let rest: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0..n { if i != corner { rest.push(left[i]) } }
+        left = move rest
+    }
+    cut
+}

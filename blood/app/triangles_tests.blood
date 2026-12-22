@@ -1,0 +1,28 @@
+namespace app
+
+fn covered(cut: [Triangle]) -> f64 {
+    let sum: f64 = 0.0
+    for t in cut { sum += turn(t.a, t.b, t.c).abs() }
+    sum
+}
+
+test "a square is two triangles that share one inner side" {
+    let square: Vec<engrave.Point> = [engrave.Point { x: 0.0, y: 0.0 }, engrave.Point { x: 2.0, y: 0.0 }, engrave.Point { x: 2.0, y: 2.0 }, engrave.Point { x: 0.0, y: 2.0 }]
+    let cut = triangles(square)
+    assert cut.len() == 2
+    assert covered(cut) == 8.0
+    for t in cut {
+        let inner: u64 = 0
+        for side in t.inside { if side { inner += 1 } }
+        assert inner == 1
+    }
+}
+
+test "a crescent keeps its hollow empty, either way round" {
+    let crescent: Vec<engrave.Point> = [
+        engrave.Point { x: 0.0, y: 4.0 }, engrave.Point { x: 4.0, y: 0.0 }, engrave.Point { x: 8.0, y: 4.0 }, engrave.Point { x: 4.0, y: 2.0 },
+    ]
+    assert covered(triangles(crescent)) == 16.0
+    crescent.reverse()
+    assert covered(triangles(crescent)) == 16.0
+}

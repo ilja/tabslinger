@@ -1,0 +1,175 @@
+/// What the window frame says about the cursor: where it is, the note under it and the note value
+/// in force there. Until core has it, without the names of the marks.
+namespace app.later
+
+/// Ticks of a quarter note in the transport counter.
+const TICKS_PER_QUARTER: i64 = 960
+
+/// The cursor's place and what is there, ready to print. Bar and beat count from 1.
+pub struct CursorReadout {
+    bar: u64
+    /// The beat of the time signature that the cursor is in.
+    beat: i64
+    tick: i64
+    string: u8
+    /// The note on the cursor's string.
+    note: Option<core.Note>
+    /// Sounding pitch of that note, spelled in the song's key, such as "A4".
+    pitch: Option<str>
+    rest: bool
+    /// The value of the beat under the cursor, or of the next new beat at the append point. None
+    /// for a length no note value writes.
+    value: Option<core.NoteValue>
+    /// There is a beat under the cursor, so it is not at the append point.
+    on_beat: bool
+    /// The cursor's voice, from 1; none while the song has one voice.
+    voice: Option<u64>
+}
+
+/// Reads the cursor in `song`. `next_value` is the value a new beat would get.
+pub fn cursor_readout(song: core.Song, cursor: Cursor, next_value: core.NoteValue) -> CursorReadout {
+    let has_bar = cursor.bar < song.bars.len()
+    let meter = if has_bar { song.bars[cursor.bar].meter } else { core.COMMON_TIME }
+    let denominator = meter.denominator.to_u64()
+    let beats_in = cursor.pos.num * denominator.to_i64() / cursor.pos.den.to_i64()
+    let past_beat = cursor.pos.sub(core.Fraction.new(beats_in, denominator))
+    let r = CursorReadout {
+        bar: cursor.bar + 1
+        beat: beats_in + 1
+        tick: past_beat.num * 4 * TICKS_PER_QUARTER / past_beat.den.to_i64()
+        string: cursor.string
+        note: .None
+        pitch: .None
+        rest: false
+        value: .Some(next_value)
+        on_beat: false
+        voice: if song.voices_enabled { .Some(cursor.voice + 1) } else { .None }
+    }
+    let .Some(voice) = voice_of(song, cursor, cursor.bar) else { return r }
+    let .Some(index) = voice.beat_at(cursor.pos) else { return r }
+    let beat: view core.Beat = voice.beats[index]
+    r.on_beat = true
+    r.rest = beat.is_rest()
+    r.value = core.NoteValue.of_duration(beat.duration)
+    r.note = beat.note_on(cursor.string)
+    if r.note is .Some(note) && has_bar {
+        if song.tracks[cursor.track].sounding_tuning().sounding_midi(note) is .Some(midi) {
+            r.pitch = .Some(sounding_name(song.bars[cursor.bar].key.spell(midi)))
+        }
+    }
+    r
+}
+
+/// The counter at `pos` whole notes into bar `bar`, from 0, for a place between written ones.
+pub fn counter_at(bar: u64, pos: f64, meter: core.TimeSignature) -> str {
+    // A hair under a tick is the tick itself.
+    let ticks = (std.f64.max(pos, 0.0) * (4 * TICKS_PER_QUARTER).to_f64() + 0.001).to_i64()
+    let per_beat = 4 * TICKS_PER_QUARTER / meter.denominator.to_i64()
+    counter(bar + 1, ticks / per_beat + 1, ticks % per_beat)
+}
+
+fn counter(bar: u64, beat: i64, tick: i64) -> str {
+    let text: str = ""
+    push_padded(mut text, bar, 3)
+    text.push(".")
+    push_padded(mut text, std.num.max(beat, 0i64).to_u64(), 2)
+    text.push(".")
+    push_padded(mut text, std.num.max(tick, 0i64).to_u64(), 3)
+    text
+}
+
+fn push_padded(mut text: str, number: u64, digits: u64) {
+    let least: u64 = 10
+    for _ in 1..digits {
+        if number < least { text.push("0") }
+        least *= 10
+    }
+    std.text.push_u64(mut text, number)
+}
+
+/// "Drop D tuning", or the open strings from the lowest up.
+pub fn tuning_name(tuning: core.Tuning) -> str {
+    if tuning.preset() is .Some(preset) { return "${preset.label} tuning" }
+    let name: str = ""
+    for i in 0..6u64 {
+        if i > 0 { name.push(" ") }
+        name.push(core.pitch_name(tuning.open_midi[5 - i]))
+    }
+    name
+}
+
+/// "bar 6 · beat 2 · string 2 · fret 10", with " · voice 1" while voices are on.
+pub fn CursorReadout.position_text(r: CursorReadout) -> str {
+    let place = "bar ${r.bar} · beat ${r.beat} · string ${r.string}"
+    if r.note is .Some(note) { place.push(" · fret ${note.fret}") }
+    if r.voice is .Some(voice) { place.push(" · voice $voice") }
+    place
+}
+
+/// The transport counter, "006.02.000": bar, beat and ticks.
+pub fn CursorReadout.counter_text(r: CursorReadout) -> str { counter(r.bar, r.beat, r.tick) }
+
+/// The pitch or kind of thing under the cursor: "A4", "Dead note", "Rest" or "No note".
+pub fn CursorReadout.note_name(r: CursorReadout) -> str {
+    if r.pitch is .Some(pitch) { return pitch.clone() }
+    if r.note is .Some(_) { "Dead note" } else if r.rest { "Rest" } else { "No note" }
+}
+
+/// What follows the name: ", string 2, fret 10".
+pub fn CursorReadout.note_place(r: CursorReadout) -> str {
+    let .Some(note) = r.note else { return " on string ${r.string}" }
+    if note.fret is .Number(fret) { ", string ${r.string}, fret $fret" } else { ", string ${r.string}" }
+}
+
+/// "Half note", "Dotted eighth note", "Eighth note triplet".
+pub fn CursorReadout.detail_text(r: CursorReadout) -> str {
+    let .Some(value) = r.value else { return "Irregular length" }
+    let name = match value.length.den {
+        1u64 => "whole"
+        2u64 => "half"
+        4u64 => "quarter"
+        8u64 => "eighth"
+        16u64 => "16th"
+        32u64 => "32nd"
+        64u64 => "64th"
+        _ => "128th"
+    }
+    let dots = match value.dots { 0u8 => "", 1u8 => "dotted ", 2u8 => "double-dotted ", _ => "triple-dotted " }
+    let text = "$dots$name note"
+    if !value.tuplet.is_empty() {
+        let triplet = value.tuplet.depth() == 1 && value.tuplet.ratio() == core.Fraction.new(2, 3)
+        text.push(if triplet { " triplet" } else { " in ${value.tuplet}" })
+    }
+    "${std.text.upper(text[0..1])}${text[1..text.len()]}"
+}
+
+/// The note-length key in force: 1 (whole) to 8 (128th).
+pub fn CursorReadout.length_key(r: CursorReadout) -> Option<u8> {
+    let .Some(value) = r.value else { return .None }
+    let key: u8 = 1
+    let den = value.length.den
+    while den > 1 {
+        den /= 2
+        key += 1
+    }
+    .Some(key)
+}
+
+pub fn CursorReadout.dotted(r: CursorReadout) -> bool { r.on_beat && r.value is .Some(value) && value.dots > 0 }
+
+pub fn CursorReadout.in_tuplet(r: CursorReadout) -> bool { r.on_beat && r.value is .Some(value) && !value.tuplet.is_empty() }
+
+pub fn CursorReadout.tied(r: CursorReadout) -> bool { r.note is .Some(note) && note.tied }
+
+/// Halving still gives a note value.
+pub fn CursorReadout.can_halve(r: CursorReadout) -> bool { r.length_key() is .Some(key) && key < 8 }
+
+/// Doubling still gives a note value.
+pub fn CursorReadout.can_double(r: CursorReadout) -> bool { r.length_key() is .Some(key) && key > 1 }
+
+/// Guitar notation is written an octave above what sounds; this names what sounds.
+fn sounding_name(written: core.WrittenPitch) -> str {
+    let letter = match written.letter { .C => "C", .D => "D", .E => "E", .F => "F", .G => "G", .A => "A", .B => "B" }
+    let sign = match written.alteration { .DoubleFlat => "𝄫", .Flat => "♭", .Natural => "", .Sharp => "♯", .DoubleSharp => "𝄪" }
+    "$letter$sign${written.octave - 1}"
+}

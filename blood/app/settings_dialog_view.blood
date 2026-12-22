@@ -1,0 +1,57 @@
+/// The Settings dialog: appearance, theme import, typing and the agent switch.
+namespace app
+
+const SETTINGS_WIDTH: f32 = 440.0
+const SETTINGS_LABEL: f32 = 120.0
+const SETTINGS_SELECT: f32 = 240.0
+
+/// A row of the settings: a name and what sets it.
+@inline
+fn setting(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
+    v.row(name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
+        kit.text_line(mut v, "name", name, kit.TYPE_UI, k.c.text_muted, points(SETTINGS_LABEL))
+        control(mut v)
+    }
+}
+
+fn draw_settings(s: AppState, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let d: view SettingsDialogState = s.settings_dialog
+    kit.dialog(mut v, "settings", "Settings", "", kit.DialogSpec { width: SETTINGS_WIDTH, footer: false }, k, .CloseSettings, .None, { mut v =>
+        setting(mut v, "Appearance", on) { mut v =>
+            let spec = kit.SegmentsSpec { width: .Fit }
+            kit.segments(mut v, "theme", "Appearance", THEME_CHOICE_LABELS, .Some(choice_index(s.settings.theme)), spec, on) { index => .PickAppearance { index } }
+        }
+        setting(mut v, "Light theme", on) { mut v => theme_select(s, .Light, on, mut v) }
+        setting(mut v, "Dark theme", on) { mut v => theme_select(s, .Dark, on, mut v) }
+        setting(mut v, "Custom theme", on) { mut v => kit.button(mut v, "import", "Import Theme…", kit.ButtonSpec { variant: .Outline }, on, .ImportTheme) }
+        setting(mut v, "Typing", on) { mut v =>
+            v.col("controls", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
+                kit.switch(mut v, "strings", "String keys (10F)", s.settings.string_keys, kit.ToggleSpec {}, on, .ToggleStringKeys)
+                kit.text_line(mut v, "why", "After a fret, A S D F G H move it to string 1 to 6.", kit.TYPE_SMALL, k.c.text_muted, .Fill)
+            }
+        }
+        setting(mut v, "Sound", on) { mut v => kit.switch(mut v, "notes", "Sound notes while typing", s.settings.sound_typing, kit.ToggleSpec {}, on, .ToggleTypingSound) }
+        setting(mut v, "Agents", on) { mut v =>
+            v.col("controls", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
+                kit.switch(mut v, "allow", "Allow agent edits", s.allow_agent_edits, kit.ToggleSpec {}, on, run_msg("allow-agent-edits"))
+                if Platform.current() != .Windows { kit.button(mut v, "connect", "Connect an Agent…", kit.ButtonSpec { variant: .Outline }, on, run_msg("connect-agent")) }
+            }
+        }
+        if !d.notice.is_empty() { kit.paragraph(mut v, "notice", d.notice, kit.TYPE_UI, s.appearance.chrome().accent_text) }
+        if !d.error.is_empty() { kit.paragraph(mut v, "error", d.error, kit.TYPE_UI, k.c.danger.fg) }
+    }) { mut _v => }
+    // The open list draws above the dialog.
+    if d.popup.menu.open {
+        let slot = d.slot
+        let (entries, selected) = s.theme_entries(slot)
+        kit.popup_list(mut v, "themes", "Theme", d.popup, entries, selected, kit.PopupSpec { width: SETTINGS_SELECT + 20.0 }, k) { move msg => .PickTheme { slot, msg: move msg } }
+    }
+}
+
+/// The select of the light or dark theme, showing the one in use.
+fn theme_select(s: AppState, slot: ThemeSlot, k: kit.Kit, mut v: ui.View<Msg>) {
+    let label = if slot == .Dark { "Dark theme" } else { "Light theme" }
+    kit.select(mut v, "select", label, s.theme_in_use(slot), s.settings_dialog.popup, kit.SelectSpec { w: points(SETTINGS_SELECT) }, k) { move msg => .PickTheme { slot, msg: move msg } }
+}

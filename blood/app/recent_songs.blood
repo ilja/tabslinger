@@ -1,0 +1,48 @@
+/// The songs under File › Open Recent, kept in `prefs.json`.
+namespace app
+
+const RECENT_KEY: str = "recent_files"
+const RECENT_LIMIT: u64 = 10
+
+pub struct RecentSongs {
+    priv paths: Vec<str> = []
+    /// Counts the changes, for the menu.
+    version: u64 = 0
+}
+
+pub fn RecentSongs.load(prefs: Prefs) -> RecentSongs { RecentSongs { paths: prefs.texts(RECENT_KEY) } }
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let kind = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind } catch { std.sys.IoError { .. } => return false }
+    kind == .File
+}
+
+/// The songs whose file is still there, newest first.
+pub fn RecentSongs.existing(r: RecentSongs) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    for path in r.paths { if is_file(path) { found.push(path.clone()) } }
+    found
+}
+
+/// The song that was opened or saved last, if its file is still there.
+pub fn RecentSongs.newest(r: RecentSongs) -> Option<str> needs { std.sys.Fs } {
+    if r.paths.is_empty() || !is_file(r.paths[0]) { .None } else { .Some(r.paths[0].clone()) }
+}
+
+pub fn RecentSongs.remember(mut r: RecentSongs, path: str, mut prefs: Prefs) needs { std.sys.Fs } {
+    let paths: Vec<str> = [path.clone()]
+    for known in r.paths { if known != path && paths.len() < RECENT_LIMIT && is_file(known) { paths.push(known.clone()) } }
+    r.paths = move paths
+    r.store(mut prefs)
+}
+
+pub fn RecentSongs.clear(mut r: RecentSongs, mut prefs: Prefs) needs { std.sys.Fs } {
+    r.paths.clear()
+    r.store(mut prefs)
+}
+
+fn RecentSongs.store(mut r: RecentSongs, mut prefs: Prefs) needs { std.sys.Fs } {
+    r.version += 1
+    prefs.put_texts(RECENT_KEY, r.paths)
+    prefs.save()
+}

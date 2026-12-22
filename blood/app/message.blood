@@ -1,0 +1,67 @@
+/// Everything that can happen to the window.
+namespace app
+
+/// The file a panel gave: none when it was cancelled, or why the panel failed.
+@derive(Eq)
+pub enum Chosen { File(str), Cancelled, Failed(str) }
+
+/// Which theme name a select sets.
+@derive(Copy, Eq)
+pub enum ThemeSlot { Light, Dark }
+
+/// What the pointer does on the section strip. Lengths are in points from the left of its bars.
+@derive(Copy, Eq)
+pub enum StripMsg {
+    Down { x: f32, clicks: u32, width: f32 }
+    Move { x: f32, width: f32 }
+    Up { cancelled: bool }
+}
+
+pub enum Msg {
+    /// The time something waited for is there.
+    Tick
+    /// The action at this place in `ACTIONS`.
+    Run { action: u64 }
+    Score { gesture: ScorePointer }
+    /// The wheel or the trackpad over the score.
+    ScrollScore { dx: f32, dy: f32 }
+    ScoreBar { by: kit.ScrollMsg }
+    ScrollPalette { by: kit.ScrollMsg }
+    Strip { by: StripMsg }
+    PressTrackBlock
+    Speed { step: kit.Step }
+    PlaybackVolume { change: kit.SliderChange }
+    Track { index: u64, ask: TrackAsk }
+    ScrollTracks { by: kit.ScrollMsg }
+    NameEdited { change: ui.FieldChange }
+    CommitName
+    CancelName
+    ShowPopup { popup: Popup }
+    ClosePopup
+    ScrollPopup { by: kit.ScrollMsg }
+    GoToWarning { index: u64 }
+    AnswerUnsaved { answer: later.Answer }
+    DismissFileError
+    CloseSettings
+    PickAppearance { index: u64 }
+    PickTheme { slot: ThemeSlot, msg: kit.PopupMsg }
+    ImportTheme
+    ToggleStringKeys
+    ToggleTypingSound
+    Help { msg: kit.HelpMsg }
+    // What the system tells, and the answers of its panels.
+    OpenChosen { file: Chosen }
+    SaveChosen { file: Chosen }
+    ThemeChosen { file: Chosen }
+    FilesOpened { files: Vec<str> }
+    CloseRequested
+    QuitRequested
+    SessionEnds
+    SystemAppearance { dark: bool }
+    OpenRecent { index: u64 }
+    ClearRecent
+}
+
+/// What the track picker asks of one track.
+@derive(Copy, Eq)
+pub enum TrackAsk { Choose, Rename, Duplicate, MoveUp, MoveDown, Delete, Mute, Solo, Volume(kit.SliderChange) }

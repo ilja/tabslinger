@@ -1,0 +1,153 @@
+/// The score page: what is engraved, and where it stands in its viewport. One paper sheet in a
+/// scroll that builds only the systems that show.
+namespace app
+
+/// Room kept beside the paper for the scroll bar, in points.
+const SCROLL_GUTTER: f32 = 44.0
+/// Largest number of points per staff space at full size.
+const MAX_POINTS_PER_SPACE: f32 = 8.0
+/// Room kept beside the cursor's column when it scrolls into view, in staff spaces.
+const CURSOR_REVEAL_MARGIN: f64 = 4.0
+
+/// How far the score is scrolled, in points.
+@derive(Copy, Eq)
+pub struct ScoreScroll { x: f32 = 0.0, y: f32 = 0.0 }
+
+/// Where the song sounds: the bar, from 0, and the whole notes into it.
+@derive(Copy, Eq)
+pub struct Playhead { bar: u64, pos: f64 }
+
+/// One track of a song, engraved, with what lies over it.
+pub struct ScoreView {
+    pub layout: engrave.ScoreLayout
+    priv engraver: engrave.Engraver
+    /// Paper width in staff spaces: the page width, or more when a system is wider.
+    pub paper_width: f64
+    pub cursor: Option<core.Address> = .None
+    /// The selected beats, in reading order.
+    pub selection: Vec<core.Address> = []
+    /// Bars (zero-based, of the shown track) to highlight.
+    pub flash: Vec<u64> = []
+    pub playhead: Option<Playhead> = .None
+    pub scroll: ScoreScroll = ScoreScroll {}
+    priv press: Option<ScorePress> = .None
+    /// Counts the layouts, for the title block.
+    revision: u64 = 0
+    /// For every system the layout that painted it last: it is drawn again when this changes.
+    painted_in: Vec<u64> = []
+}
+
+/// Engraves track `track` of `song`, on all cores when it is long.
+pub fn ScoreView.open(song: core.Song, track: u64) -> ScoreView needs { std.tasks.Tasks } {
+    let options = engrave.LayoutOptions {}
+    let engraver = engrave.Engraver.new()
+    let layout = engraver.engrave(song, track, options, [])
+    let s = ScoreView { layout: move layout, engraver: move engraver, paper_width: 0.0 }
+    s.note_layout()
+    s
+}
+
+/// Shows an edited song: only what the edit changed is engraved again.
+pub fn ScoreView.engrave(mut s: ScoreView, song: core.Song, track: u64) {
+    let options = s.layout.options
+    let previous = std.mem.replace(mut s.layout.systems, [])
+    s.layout = s.engraver.engrave_here(song, track, options, move previous)
+    s.note_layout()
+}
+
+fn ScoreView.note_layout(mut s: ScoreView) {
+    let widest = s.layout.options.page_width
+    for system in s.layout.systems { widest = std.f64.max(widest, system.width + 2.0 * s.layout.options.margin) }
+    s.paper_width = widest
+    s.revision += 1
+    s.painted_in.truncate(s.layout.systems.len())
+    while s.painted_in.len() < s.layout.systems.len() { s.painted_in.push(s.revision) }
+    for index in s.engraver.painted { if index < s.painted_in.len() { s.painted_in[index] = s.revision } }
+}
+
+/// The track the page shows.
+pub fn ScoreView.track(s: ScoreView) -> u64 { s.layout.track }
+
+/// The voice the cursor works in, which shows in full ink while the others are dimmed.
+fn ScoreView.active_voice(s: ScoreView) -> u64 { if s.cursor is .Some(cursor) { cursor.voice } else { 0 } }
+
+/// The system at height `y` of the page: the first that ends below it, or their count.
+fn ScoreView.system_at(s: ScoreView, y: f64) -> u64 {
+    let low: u64 = 0
+    let high = s.layout.systems.len()
+    while low < high {
+        let middle = (low + high) / 2
+        let system: view engrave.SystemLayout = s.layout.systems[middle]
+        if system.y + system.height > y { high = middle } else { low = middle + 1 }
+    }
+    low
+}
+
+/// Where the page is in a viewport.
+@derive(Copy, Eq)
+pub struct ScorePlace {
+    pub view: ui.Size
+    pub points_per_space: f32
+    /// The paper, with the desk above it.
+    pub paper: ui.Rect
+    /// The height of everything that scrolls.
+    pub scroll_height: f32
+}
+
+/// Points per staff space that fit the paper into a viewport.
+fn points_per_space(viewport_width: f32, paper_width: f64) -> f32 {
+    std.f32.min(std.f32.max(viewport_width - SCROLL_GUTTER, 1.0) / paper_width.to_f32(), MAX_POINTS_PER_SPACE)
+}
+
+pub fn ScoreView.place(s: ScoreView, viewport: ui.Size, zoom: Zoom) -> ScorePlace {
+    let p = points_per_space(viewport.w, s.paper_width) * zoom.factor()
+    let width = s.paper_width.to_f32() * p
+    let content = s.layout.height.to_f32() * p
+    // A short song's paper runs off the bottom; a longer one keeps desk below it.
+    let least = std.f32.max(viewport.h - kit.SPACE_12, 0.0)
+    let height = std.f32.max(content, least)
+    ScorePlace {
+        view: viewport
+        points_per_space: p
+        paper: ui.Rect.new(std.f32.max((viewport.w - width) * 0.5, 0.0), kit.SPACE_12, width, height)
+        scroll_height: kit.SPACE_12 + height + (if content > least { kit.SPACE_12 } else { 0.0 })
+    }
+}
+
+/// `scroll` kept to what there is to scroll.
+pub fn ScorePlace.held(place: ScorePlace, scroll: ScoreScroll) -> ScoreScroll {
+    ScoreScroll {
+        x: std.f32.clamp(scroll.x, 0.0, std.f32.max(place.paper.w - place.view.w, 0.0))
+        y: std.f32.clamp(scroll.y, 0.0, std.f32.max(place.scroll_height - place.view.h, 0.0))
+    }
+}
+
+/// The point of the page under `x`, `y` of the viewport, in staff spaces.
+fn ScorePlace.page_point(place: ScorePlace, x: f32, y: f32, scroll: ScoreScroll) -> engrave.Point {
+    let p = place.points_per_space
+    engrave.Point { x: ((x + scroll.x - place.paper.x) / p).to_f64(), y: ((y + scroll.y - place.paper.y) / p).to_f64() }
+}
+
+/// The top of page height `y` in points from the top of what scrolls.
+fn ScorePlace.top_of(place: ScorePlace, y: f64) -> f32 { place.paper.y + y.to_f32() * place.points_per_space }
+
+/// Scrolls as little as shows the cursor's system and its column with some room beside it.
+pub fn ScoreView.reveal_cursor(mut s: ScoreView, place: ScorePlace) {
+    let .Some(cursor) = s.cursor else { return }
+    let located = s.layout.locate_cursor(cursor)
+    let found: Option<u64> = if located is .Some(geometry) { .Some(geometry.system) } else { s.layout.system_of_bar(cursor.bar) }
+    let .Some(index) = found else { return }
+    let system: view engrave.SystemLayout = s.layout.systems[index]
+    let top = place.top_of(system.y)
+    s.scroll.y = nearest_scroll(s.scroll.y, top, top + system.height.to_f32() * place.points_per_space, place.view.h)
+    if located is .Some(geometry) {
+        let p = place.points_per_space
+        let left = place.paper.x + (geometry.column.at.x - CURSOR_REVEAL_MARGIN).to_f32() * p
+        let right = left + (geometry.column.width + 2.0 * CURSOR_REVEAL_MARGIN).to_f32() * p
+        s.scroll.x = nearest_scroll(s.scroll.x, left, right, place.view.w)
+    }
+    s.scroll = place.held(s.scroll)
+}
+
+/// The scroll nearest to `now` that shows `from` to `to`; the start wins when both do not fit.
+fn nearest_scroll(now: f32, from: f32, to: f32, view: f32) -> f32 { std.f32.min(std.f32.max(now, to - view), from) }

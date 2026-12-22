@@ -1,0 +1,23 @@
+/// The strip's picture of the song, built once per document revision and track.
+namespace app
+
+/// What a picture was made of: a document, its revision and a track.
+@derive(Copy, Eq)
+struct ShownSong { id: later.DocumentId, revision: u64, track: u64 }
+
+pub struct StripData {
+    priv of: Option<ShownSong> = .None
+    pub bars: Vec<core.OverviewBar> = []
+    window: StripWindow = StripWindow {}
+    /// Changes whenever `bars` does.
+    version: u64 = 0
+}
+
+/// Reads the current track again when the document, its revision or the track changed.
+fn StripData.follow(mut d: StripData, open: later.OpenDocument, now: ShownSong) {
+    if d.of == .Some(now) { return }
+    if d.of is .Some(old) { if old.id != now.id { d.window = StripWindow {} } }
+    d.of = .Some(now)
+    d.bars = core.overview(open.document().song(), now.track)
+    d.version += 1
+}

@@ -1,0 +1,33 @@
+/// How large the score page shows, in fixed steps.
+namespace app
+
+/// The steps, in percent.
+const ZOOM_STEPS: [u16; 10] = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200]
+
+/// One of the zoom steps.
+@derive(Copy, Eq)
+pub struct Zoom { priv percent: u16 = 100 }
+
+fn apart(a: u16, b: u16) -> u16 { if a > b { a - b } else { b - a } }
+
+/// The step nearest to `percent`.
+pub fn Zoom.nearest(percent: u16) -> Zoom {
+    let best = ZOOM_STEPS[0]
+    for step in ZOOM_STEPS { if apart(step, percent) < apart(best, percent) { best = step } }
+    Zoom { percent: best }
+}
+
+pub fn Zoom.percent(z: Zoom) -> u16 { z.percent }
+
+pub fn Zoom.factor(z: Zoom) -> f32 { z.percent.to_f32() / 100.0 }
+
+pub fn Zoom.stepped_in(z: Zoom) -> Zoom {
+    for step in ZOOM_STEPS { if step > z.percent { return Zoom { percent: step } } }
+    z
+}
+
+pub fn Zoom.stepped_out(z: Zoom) -> Zoom {
+    let below = z
+    for step in ZOOM_STEPS { if step < z.percent { below = Zoom { percent: step } } }
+    below
+}
