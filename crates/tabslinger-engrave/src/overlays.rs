@@ -51,7 +51,7 @@ pub(crate) fn pills(
             let n = label.chars().count() as f64;
             let width = match tone {
                 PillTone::Full => 3.175 + 0.7875 * n,
-                PillTone::Short => 10.275 + 0.7875 * n,
+                PillTone::Short => 11.3 + 0.7875 * n,
                 PillTone::Long | PillTone::Empty => 2.0 + 0.7875 * n,
             };
             let at = Point { x, y: -0.125 };

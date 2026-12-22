@@ -103,6 +103,26 @@ fn zoom_clicks_step_the_zoom_and_the_score_follows() {
 }
 
 #[test]
+fn a_zoom_moves_the_paper_and_its_notes_in_one_step() {
+    let mut rt = runtime((1440.0, 900.0));
+    click(&mut rt, "zoom-out");
+    let at_once = ["score-page", "score-systems"].map(|key| rect_of(&rt, key));
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    let settled = ["score-page", "score-systems"].map(|key| rect_of(&rt, key));
+    assert_eq!(at_once, settled);
+}
+
+#[test]
+fn metronome_and_count_in_stand_side_by_side() {
+    let rt = runtime((1440.0, 900.0));
+    let [x, _, width, _] = rect_of(&rt, "transport-metronome");
+    let gap = rect_of(&rt, "transport-count-in")[0] - (x + width);
+    assert!((0.0..=tabslinger_ui::SPACE_4).contains(&gap), "{gap}");
+}
+
+#[test]
 fn a_failed_key_shows_its_error_until_the_next_key_or_four_seconds() {
     let mut rt = runtime((1440.0, 900.0));
     press(&mut rt, "3");
@@ -152,7 +172,7 @@ fn settle(rt: &mut Runtime<AppState>) {
 #[test]
 fn a_zoomed_score_follows_the_cursor_sideways() {
     let mut rt = runtime_with((1440.0, 900.0), AppState::default);
-    rt.state.set_zoom(Zoom::nearest(200));
+    rt.update(|state, tx| state.set_zoom(Zoom::nearest(200), tx));
     settle(&mut rt);
 
     for key in [Key::Right, Key::Left] {

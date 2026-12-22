@@ -4,10 +4,13 @@ use std::rc::Rc;
 
 use tabslinger_core::{DocumentId, OpenDocument, OverviewBar, Revision, overview};
 
+use super::window::StripWindow;
+
 #[derive(Debug, Default)]
 pub struct StripData {
     of: Option<(DocumentId, Revision, usize)>,
     pub bars: Rc<[OverviewBar]>,
+    pub(super) window: StripWindow,
 }
 
 impl StripData {
@@ -16,6 +19,9 @@ impl StripData {
         let track = open.session().cursor().track;
         let now = (open.id(), open.document().revision(), track);
         if self.of != Some(now) {
+            if self.of.is_some_and(|(document, ..)| document != open.id()) {
+                self.window = StripWindow::default();
+            }
             self.of = Some(now);
             self.bars = overview(open.document().song(), track).into();
         }

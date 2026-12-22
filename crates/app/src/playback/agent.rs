@@ -1,12 +1,11 @@
 //! What the agent's playback and export tools do in the app. Nothing here opens a dialog.
 
-use tabslinger_core::Fraction;
 use tabslinger_mcp::{
     ExportReport, HostRequest, PlaybackReport, ToolReply, host_error, playback_reply,
 };
-use tabslinger_sound::{BitDepth, PlayState, SongPos};
+use tabslinger_sound::{BitDepth, PlayState};
 
-use super::SEED;
+use super::{SEED, end_of, start_of};
 use crate::app_state::AppState;
 use crate::export::{ExportRequest, Outcome};
 
@@ -94,20 +93,5 @@ impl AppState {
             listening: self.settings.listening.name(),
             export,
         }
-    }
-}
-
-fn start_of(bar: usize) -> SongPos {
-    SongPos {
-        bar,
-        pos: Fraction::ZERO,
-    }
-}
-
-/// Past every beat of the bar, which the times hold to its end.
-fn end_of(bar: usize) -> SongPos {
-    SongPos {
-        bar,
-        pos: Fraction::new(1024, 1),
     }
 }

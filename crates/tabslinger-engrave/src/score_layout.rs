@@ -657,7 +657,7 @@ mod tests {
             if bar == &3 {
                 assert_eq!(*tone, crate::PillTone::Short);
                 assert_eq!(label, "\u{2212}1/8");
-                assert!((width - 13.425).abs() < 1e-3);
+                assert!((width - 14.45).abs() < 1e-3);
             } else {
                 assert_eq!(*tone, crate::PillTone::Full);
                 assert_eq!(label, "4/4");

@@ -138,20 +138,22 @@ impl AppState {
         )
     }
 
-    /// Show the score at `zoom` and remember it.
-    pub fn set_zoom(&mut self, zoom: Zoom) {
+    /// Show the score at `zoom` and remember it. The notes take their new size at once, so the
+    /// paper under them has to as well.
+    pub fn set_zoom(&mut self, zoom: Zoom, tx: &mut Tx) {
+        tx.instant();
         self.change_settings(|settings| settings.zoom = zoom);
     }
 
-    pub fn zoom_in(&mut self) {
-        self.set_zoom(self.settings.zoom.stepped_in());
+    pub fn zoom_in(&mut self, tx: &mut Tx) {
+        self.set_zoom(self.settings.zoom.stepped_in(), tx);
     }
 
-    pub fn zoom_out(&mut self) {
-        self.set_zoom(self.settings.zoom.stepped_out());
+    pub fn zoom_out(&mut self, tx: &mut Tx) {
+        self.set_zoom(self.settings.zoom.stepped_out(), tx);
     }
 
-    pub fn zoom_reset(&mut self) {
-        self.set_zoom(Zoom::default());
+    pub fn zoom_reset(&mut self, tx: &mut Tx) {
+        self.set_zoom(Zoom::default(), tx);
     }
 }

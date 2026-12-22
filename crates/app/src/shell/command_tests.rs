@@ -41,7 +41,7 @@ fn type_text(rt: &mut Runtime<AppState>, text: &str) {
 
 fn command_p(rt: &mut Runtime<AppState>) {
     rt.key(KeyEvent {
-        key: Key::Command('p'),
+        key: Key::Command('k'),
         mods: Mods::CMD,
     });
     settle(rt);
@@ -171,11 +171,12 @@ fn a_theme_from_the_palette_is_shown() {
 }
 
 #[test]
-fn the_top_bar_button_opens_the_palette_in_a_small_window() {
+fn the_palette_fits_a_small_window() {
     let mut rt = runtime(AppState::blank, (960.0, 600.0));
-    let button = element(&rt, "commands").expect("the button").rect;
-    assert!(button[0] + button[2] <= 960.0);
-    rt.click("commands");
+    rt.key(KeyEvent {
+        key: Key::Command('k'),
+        mods: Mods::CMD,
+    });
     settle(&mut rt);
     let list = element(&rt, "command-list").expect("the list").rect;
     assert!(list[1] + list[3] <= 600.0, "{list:?}");

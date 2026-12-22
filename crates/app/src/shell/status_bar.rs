@@ -23,8 +23,8 @@ const HINTS: [(&str, &str); 6] = [
     ("← →", "Beat"),
     ("↑ ↓", "String"),
     ("⌃1–8", "Length"),
-    ("Space", "Pad bar"),
-    ("⇧Space", "Play"),
+    ("Space", "Play"),
+    ("⇧Space", "Pad bar"),
 ];
 
 /// The open lens as the status bar shows it.
@@ -48,11 +48,7 @@ pub struct StatusBar<'a> {
 
 pub fn status_bar(bar: StatusBar, kit: &Kit, chrome: &ChromeColors) -> El {
     let (mode_name, mode_fill, mode_ink) = match &bar.lens {
-        Some(lens) => (
-            format!("{} LENS", lens.name.to_uppercase()),
-            chrome.accent,
-            chrome.accent_ink,
-        ),
+        Some(lens) => (lens.name.to_uppercase(), chrome.accent, chrome.accent_ink),
         None => ("NOTE".to_string(), kit.c.border_base, kit.c.text_base),
     };
     let mode = rune::row()

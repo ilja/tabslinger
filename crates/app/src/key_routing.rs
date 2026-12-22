@@ -42,18 +42,18 @@ pub fn on_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Space alone pads a bar; with Shift it plays.
+/// Space alone plays; with Shift it pads a bar.
 fn is_play_stop(event: &KeyEvent) -> bool {
-    event.mods == Mods::SHIFT && matches!(&event.key, Key::Text(text) if text == " ")
+    event.mods == Mods::NONE && matches!(&event.key, Key::Text(text) if text == " ")
 }
 
-/// The keys of the frame itself: ⌘P and `?` open their popups, Escape closes a popup, and
+/// The keys of the frame itself: ⌘K and `?` open their popups, Escape closes a popup, and
 /// undo and redo reach the song under the track picker, to take a track change back.
 fn frame_takes(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if state.has_modal() {
         return false;
     }
-    if event.is_command('p') && !event.mods.shift {
+    if event.is_command('k') && !event.mods.shift {
         state.toggle_commands();
         return true;
     }
@@ -136,20 +136,20 @@ mod tests {
     }
 
     #[test]
-    fn shift_space_behind_a_dialog_is_taken_so_that_the_menu_does_not_play() {
-        let shift_space = KeyEvent {
+    fn space_behind_a_dialog_is_taken_so_that_the_menu_does_not_play() {
+        let space = KeyEvent {
             key: Key::Text(" ".into()),
-            mods: Mods::SHIFT,
+            mods: Mods::NONE,
         };
         let mut rt =
             App::new(crate::app_spec()).headless_runtime((1440.0, 900.0), Env::new(false, 1.0));
         rt.frame(0.0);
         rt.update(move |state, tx| {
             state.show_export();
-            assert!(on_key(state, &shift_space, tx));
+            assert!(on_key(state, &space, tx));
             state.close_export();
             state.show_popup(Popup::Keys);
-            assert!(on_key(state, &shift_space, tx));
+            assert!(on_key(state, &space, tx));
             assert!(!state.player.is_running());
         });
     }

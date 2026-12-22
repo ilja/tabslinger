@@ -146,7 +146,7 @@ fn a_lens_opens_beside_the_note_and_keeps_the_song_until_applied() {
 #[test]
 fn the_lens_follows_a_zoomed_and_scrolled_score() {
     let mut rt = slide_note();
-    rt.state.set_zoom(crate::zoom::Zoom::nearest(200));
+    rt.update(|state, tx| state.set_zoom(crate::zoom::Zoom::nearest(200), tx));
     rt.invalidate();
     settle(&mut rt);
     typed(&mut rt, "s");

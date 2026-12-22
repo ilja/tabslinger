@@ -1,4 +1,4 @@
-//! The command palette (⌘P): type part of a name, Return runs it.
+//! The command palette (⌘K): type part of a name, Return runs it.
 
 mod entries;
 mod rank;

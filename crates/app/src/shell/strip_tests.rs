@@ -47,33 +47,90 @@ fn cursor_bar(rt: &Runtime<AppState>) -> usize {
     rt.state.open.session().cursor().bar
 }
 
-#[test]
-fn a_click_scrolls_the_score_there_and_leaves_the_cursor() {
-    let mut rt = runtime((1440.0, 900.0));
-    assert!(rt.state.visible_bars().contains(&0));
-    let at = over(&rt, 200);
-    click(&mut rt, at);
-    settle(&mut rt);
-    let visible = rt.state.visible_bars();
-    assert!(visible.contains(&200), "{visible:?}");
-    assert!(visible.len() < 40, "{visible:?}");
-    assert_eq!(cursor_bar(&rt), 0);
-    let [x, _, width, _] = element(&rt, "strip-frame").rect;
-    assert!(x <= at.0 && at.0 <= x + width, "the frame is not at {at:?}");
+fn drag(rt: &mut Runtime<AppState>, from: (f32, f32), to: (f32, f32)) {
+    rt.pointer_down(from.0, from.1);
+    rt.frame(FRAME);
+    for step in 1..=10 {
+        let part = step as f32 / 10.0;
+        rt.pointer_move(from.0 + (to.0 - from.0) * part, from.1);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(to.0, to.1);
+    settle(rt);
+}
+
+/// The strip's point at the boundary before bar `bar`.
+fn edge(rt: &Runtime<AppState>, bar: usize) -> (f32, f32) {
+    let (x, y) = over(rt, bar);
+    (x - element(rt, "strip-map").rect[2] / 600.0, y)
 }
 
 #[test]
-fn dragging_scrolls_along() {
+fn a_click_moves_nothing() {
     let mut rt = runtime((1440.0, 900.0));
-    let (from, to) = (over(&rt, 40), over(&rt, 260));
-    rt.pointer_down(from.0, from.1);
-    settle(&mut rt);
-    assert!(rt.state.visible_bars().contains(&40));
-    rt.pointer_move(to.0, to.1);
-    settle(&mut rt);
-    assert!(rt.state.visible_bars().contains(&260));
-    rt.pointer_up(to.0, to.1);
+    let window = rt.state.window_bars();
+    for bar in [200, window.start + 2] {
+        let at = over(&rt, bar);
+        click(&mut rt, at);
+        settle(&mut rt);
+        rt.frame(1.0);
+        assert_eq!(rt.state.score_scroll, 0.0);
+        assert_eq!(
+            (rt.state.window_bars(), cursor_bar(&rt)),
+            (window.clone(), 0)
+        );
+    }
+}
+
+#[test]
+fn the_window_is_dragged_with_the_score_and_keeps_its_size() {
+    let mut rt = runtime((1440.0, 900.0));
+    let window = rt.state.window_bars();
+    assert_eq!(window, rt.state.visible_bars());
+    let (from, to) = (over(&rt, 2), over(&rt, 202));
+    drag(&mut rt, from, to);
+    let moved = rt.state.window_bars();
+    assert_eq!(moved, window.start + 200..window.end + 200);
+    assert!(rt.state.visible_bars().contains(&moved.start));
     assert_eq!(cursor_bar(&rt), 0);
+    let [x, _, width, _] = element(&rt, "strip-frame").rect;
+    assert!(x <= to.0 && to.0 <= x + width);
+}
+
+#[test]
+fn the_cursor_mark_is_dragged_to_another_bar() {
+    let mut rt = runtime((1440.0, 900.0));
+    let mark = element(&rt, "strip-cursor").rect;
+    let from = (mark[0] + mark[2] / 2.0, mark[1] + 4.0);
+    let to = over(&rt, 150);
+    drag(&mut rt, from, to);
+    assert_eq!(cursor_bar(&rt), 150);
+    assert!(rt.state.visible_bars().contains(&150));
+}
+
+#[test]
+fn an_edge_sizes_the_window_and_scrolling_takes_it_along() {
+    let mut rt = runtime((1440.0, 900.0));
+    let end = rt.state.window_bars().end;
+    let (from, to) = (edge(&rt, end), edge(&rt, 3));
+    drag(&mut rt, from, to);
+    assert_eq!(rt.state.window_bars(), 0..3);
+    rt.update(|state, tx| state.scroll_to_bar(100, tx));
+    settle(&mut rt);
+    let visible = rt.state.visible_bars();
+    assert_eq!(rt.state.window_bars(), visible.start..visible.start + 3);
+}
+
+#[test]
+fn loop_holds_the_window_while_the_score_scrolls() {
+    let mut rt = runtime((1440.0, 900.0));
+    let window = rt.state.window_bars();
+    rt.update(|state, _| state.toggle_loop());
+    rt.update(|state, tx| state.scroll_to_bar(100, tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.window_bars(), window);
+    rt.update(|state, _| state.loop_whole_song());
+    assert_eq!(rt.state.window_bars(), 0..300);
 }
 
 #[test]

@@ -92,7 +92,7 @@ fn every_editor_key_in_the_table_is_what_its_cap_presses() {
         for action in keyed(platform) {
             let expected = match action.run {
                 Run::Key(key) => Some(key),
-                // The window takes Shift+Space before the editor sees a space.
+                // The window takes Space before the editor does.
                 Run::Call(_) if action.id == "play-stop" => continue,
                 Run::Call(_) | Run::Course(_) => None,
             };

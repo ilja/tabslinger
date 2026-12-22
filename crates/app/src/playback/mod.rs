@@ -46,6 +46,8 @@ pub struct Player {
     loaded: Option<(DocumentId, Revision)>,
     /// What repeats and where play ends.
     range: Option<(Anchor, Option<Anchor>)>,
+    /// `range` is what the strip's window holds, not a selection or an agent's choice.
+    loops_window: bool,
     speed: u16,
     /// Whether the play an agent asked for loops; the user's setting stays as it is.
     loop_once: Option<bool>,
@@ -72,6 +74,7 @@ impl Default for Player {
             intent: PlayState::Stopped,
             loaded: None,
             range: None,
+            loops_window: false,
             speed: 100,
             loop_once: None,
             heard_from: 0.0,
@@ -148,8 +151,28 @@ impl Player {
     }
 }
 
+fn start_of(bar: usize) -> SongPos {
+    SongPos {
+        bar,
+        pos: Fraction::ZERO,
+    }
+}
+
+/// Past every beat of the bar, which the times hold to its end.
+fn end_of(bar: usize) -> SongPos {
+    SongPos {
+        bar,
+        pos: Fraction::new(1024, 1),
+    }
+}
+
+/// From the start of the first of `bars` to the end of the last.
+fn range_of(bars: &std::ops::Range<usize>) -> (SongPos, Option<SongPos>) {
+    (start_of(bars.start), bars.end.checked_sub(1).map(end_of))
+}
+
 impl AppState {
-    /// Shift+Space: stop a running song, else play from the cursor or the selection.
+    /// Space: stop a running song, else play from the cursor or the selection.
     pub fn toggle_play(&mut self) {
         if self.player.is_running() {
             self.stop_playback();
@@ -176,10 +199,19 @@ impl AppState {
             bar: place.bar,
             pos: place.pos,
         };
-        let range = start.to.map(|to| (pos(start.from), Some(pos(to))));
-        let from = pos(start.from);
-        if let Err(reason) = self.start_playback(from, range, self.settings.count_in) {
-            self.report_until_a_key(format!("Can’t play: {reason}"));
+        let mut from = pos(start.from);
+        let mut range = start.to.map(|to| (from, Some(pos(to))));
+        let loops_window = range.is_none() && self.looping();
+        if loops_window {
+            let bars = self.hold_window();
+            if !bars.contains(&from.bar) {
+                from = start_of(bars.start);
+            }
+            range = Some(range_of(&bars));
+        }
+        match self.start_playback(from, range, self.settings.count_in) {
+            Ok(()) => self.player.loops_window = loops_window,
+            Err(reason) => self.report_until_a_key(format!("Can’t play: {reason}")),
         }
     }
 
@@ -192,14 +224,11 @@ impl AppState {
         count_in: bool,
     ) -> Result<(), String> {
         self.open_line()?;
-        let anchor = |place: SongPos| {
-            let bar = self.open.document().bar_id(place.bar)?;
-            Some(Anchor {
-                bar,
-                pos: place.pos,
-            })
-        };
-        self.player.range = range.and_then(|(from, to)| Some((anchor(from)?, to.and_then(anchor))));
+        self.player.range = range.and_then(|(from, to)| {
+            let to = to.and_then(|to| self.anchor(to));
+            Some((self.anchor(from)?, to))
+        });
+        self.player.loops_window = false;
         let Some(seconds) = self.load_song().map(|timeline| timeline.seconds_of(from)) else {
             return Ok(());
         };
@@ -237,19 +266,48 @@ impl AppState {
         self.player.ask(PlayState::Playing, Command::Resume);
     }
 
-    /// Moves play to the start of the song; while it stands, moves the cursor to bar 1.
+    /// Moves play to the start of the song, or of the bars that loop; while it stands, moves
+    /// the cursor to bar 1.
     pub fn return_to_start(&mut self, tx: &mut Tx) {
         if self.player.state() == PlayState::Stopped {
             self.go_to_bar(0, tx);
             return;
         }
-        self.player.heard_from = 0.0;
-        self.player.send(Command::Seek(0.0));
+        let start = if self.player.loops_window {
+            start_of(self.window_bars().start)
+        } else {
+            SongPos::default()
+        };
+        self.jump_to(start);
+    }
+
+    /// Moves the playing or paused song to the start of `bar`, or of the nearest bar that loops.
+    pub(crate) fn play_from_bar(&mut self, bar: usize) {
+        let bar = if self.player.loops_window {
+            let bars = self.window_bars();
+            bar.clamp(bars.start, bars.end - 1)
+        } else {
+            bar
+        };
+        if self.player.playhead.is_some_and(|now| now.bar != bar) {
+            self.jump_to(start_of(bar));
+        }
+    }
+
+    /// Moves the playing or paused song to `place`.
+    fn jump_to(&mut self, place: SongPos) {
+        let line = self.player.line.as_ref();
+        let newest = line.and_then(|line| line.remote().newest());
+        let Some(seconds) = newest.map(|timeline| timeline.seconds_of(place)) else {
+            return;
+        };
+        self.player.heard_from = seconds;
+        self.player.send(Command::Seek(seconds));
         self.player.follow.resume();
         self.place_playhead();
     }
 
-    /// Whether the song repeats.
+    /// Whether the window's bars, or what else plays, repeat.
     pub fn looping(&self) -> bool {
         self.player.loop_once.unwrap_or(self.settings.looping)
     }
@@ -258,6 +316,55 @@ impl AppState {
         let looping = !self.looping();
         self.player.loop_once = None;
         self.change_settings(|settings| settings.looping = looping);
+        if looping {
+            self.hold_window();
+        }
+        self.loop_over_window();
+    }
+
+    /// Puts the window on the whole song and loops it.
+    pub fn loop_whole_song(&mut self) {
+        self.player.loop_once = None;
+        self.change_settings(|settings| settings.looping = true);
+        self.hold_whole_song();
+        self.loop_over_window();
+    }
+
+    /// Gives the running or paused song the window's bars to repeat, or the whole song when
+    /// Loop is off. A selection, or what an agent plays, keeps its own range.
+    pub(crate) fn loop_over_window(&mut self) {
+        let own_range = self.player.range.is_some() && !self.player.loops_window;
+        let looping = self.looping();
+        if self.player.state() == PlayState::Stopped
+            || own_range
+            || looping == self.player.loops_window && !looping
+        {
+            return;
+        }
+        self.player.loops_window = looping;
+        if !looping {
+            self.player.range = None;
+            self.load_song();
+            return;
+        }
+        let bars = self.hold_window();
+        let (from, to) = range_of(&bars);
+        self.player.range = self
+            .anchor(from)
+            .map(|from| (from, to.and_then(|to| self.anchor(to))));
+        let playhead = self.player.playhead;
+        self.load_song();
+        if playhead.is_none_or(|playhead| !bars.contains(&playhead.bar)) {
+            self.jump_to(from);
+        }
+    }
+
+    fn anchor(&self, place: SongPos) -> Option<Anchor> {
+        let bar = self.open.document().bar_id(place.bar)?;
+        Some(Anchor {
+            bar,
+            pos: place.pos,
+        })
     }
 
     /// Loops, or does not, until this play ends.

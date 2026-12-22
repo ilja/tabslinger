@@ -87,7 +87,7 @@ fn text_key(text: &str, shift: bool) -> Option<EditorKey> {
         "[" => Some(EditorKey::Halve),
         "]" => Some(EditorKey::Double),
         "." => Some(EditorKey::Dot),
-        " " => Some(EditorKey::Pad),
+        " " => shift.then_some(EditorKey::Pad),
         "/" => Some(EditorKey::Lens(LensKind::Tuplet)),
         ">" => Some(EditorKey::Toggle(Toggle::Accent)),
         "<" => Some(EditorKey::Toggle(Toggle::Hairpin)),
@@ -359,7 +359,10 @@ mod tests {
         );
         assert_eq!(editor_key(&text("r")), Some(EditorKey::Rest));
         assert_eq!(editor_key(&text("R")), Some(EditorKey::Rest));
-        assert_eq!(editor_key(&text(" ")), Some(EditorKey::Pad));
+        assert_eq!(editor_key(&text(" ")), None, "the window plays");
+        let mut shifted = text(" ");
+        shifted.mods = rune::Mods::SHIFT;
+        assert_eq!(editor_key(&shifted), Some(EditorKey::Pad));
         assert_eq!(editor_key(&text("q")), None);
         assert_eq!(editor_key(&text("12")), None);
         assert_eq!(editor_key(&Key::Enter.into()), None);

@@ -1,5 +1,5 @@
 //! The transport in the top bar: to start, stop, play, loop, the counter with the tempo, the
-//! speed, the metronome, the sound switch, the count-in and the volume.
+//! speed, the metronome, the count-in and the volume.
 
 use rune::{Color, El, LineCap, Shape, Tx};
 use rune_kit::{Kit, Slider};
@@ -8,7 +8,6 @@ use tabslinger_ui::{
     ChromeColors, SPACE_4, SPACE_8, bar_button, disabled_unless, frame_text, key_names, mono_text,
 };
 
-use crate::app_settings::Listening;
 use crate::app_state::AppState;
 use crate::playback::{FASTEST, SLOWEST};
 
@@ -23,7 +22,6 @@ const COUNTER_GAP: f32 = 10.0;
 const SPEED_WIDTH: f32 = 40.0;
 const STEP_SIZE: (f32, f32) = (18.0, 22.0);
 const VOLUME_WIDTH: f32 = 70.0;
-const SOUND_STEP_WIDTH: f32 = 52.0;
 const SEPARATOR: (f32, f32) = (1.0, 18.0);
 
 /// What the transport shows.
@@ -31,7 +29,6 @@ pub struct Transport {
     pub state: PlayState,
     pub looping: bool,
     pub metronome: bool,
-    pub listening: Listening,
     pub count_in: bool,
     pub volume: u8,
     pub speed: u16,
@@ -49,7 +46,6 @@ impl Transport {
             state: state.player.state(),
             looping: state.looping(),
             metronome: state.settings.metronome,
-            listening: state.settings.listening,
             count_in: state.settings.count_in,
             volume: state.settings.volume,
             speed: state.player.speed(),
@@ -59,15 +55,8 @@ impl Transport {
     }
 }
 
-/// A compact transport leaves out the volume and the count-in, which the Play menu has. With
-/// `steps_sounds` the sound switch is one button that steps through its choices.
-pub fn transport(
-    view: &Transport,
-    compact: bool,
-    steps_sounds: bool,
-    kit: &Kit,
-    chrome: &ChromeColors,
-) -> El {
+/// A compact transport leaves out the volume and the count-in, which the Play menu has.
+pub fn transport(view: &Transport, compact: bool, kit: &Kit, chrome: &ChromeColors) -> El {
     let ink = kit.c.text_base;
     let running = view.state.is_running();
     let (play_name, play_icon) = if running {
@@ -102,7 +91,7 @@ pub fn transport(
             !stopped,
         ))
         .child(
-            icon_button("transport-play", play_name, "⇧Space", play_icon, kit)
+            icon_button("transport-play", play_name, "Space", play_icon, kit)
                 .on_press(|s: &mut AppState| s.play_or_pause()),
         )
         .child(
@@ -124,8 +113,7 @@ pub fn transport(
             .on_press(|s: &mut AppState| {
                 s.change_settings(|settings| settings.metronome = !settings.metronome);
             }),
-        )
-        .child(sound_switch(view.listening, steps_sounds, kit, chrome));
+        );
     if !compact {
         row = row
             .child(
@@ -145,75 +133,6 @@ pub fn transport(
             .child(volume(view.volume, kit));
     }
     row
-}
-
-/// The sound every track is heard in. A choice other than as written is filled with the
-/// accent, so that nobody wonders why a song sounds different.
-fn sound_switch(listening: Listening, step: bool, kit: &Kit, chrome: &ChromeColors) -> El {
-    let segment = |key: &str, choice: Listening, words: &str, width: f32| {
-        let chosen = choice == listening;
-        let heard = chosen && choice != Listening::AsWritten;
-        let (fill, ink) = if heard {
-            (Some(chrome.accent), chrome.accent_ink)
-        } else if chosen && !step {
-            (Some(chrome.selected_fill), kit.c.text_base)
-        } else {
-            (None, kit.c.text_muted)
-        };
-        let button = bar_button(key, listening_name(choice), kit)
-            .w(width)
-            .h(STEP_SIZE.1)
-            .center()
-            .checked(chosen)
-            .child(frame_text(words.to_string(), 11.0, 600.0, ink));
-        match fill {
-            Some(fill) => button.fill(fill),
-            None => button,
-        }
-    };
-    let row = rune::row()
-        .key("transport-sound")
-        .label("Sound heard")
-        .shrink_by(0.0)
-        .items_center()
-        .mx(SPACE_4)
-        .radius(COUNTER_RADIUS)
-        .border(1.0, chrome.strong_border);
-    if step {
-        let at = Listening::ALL.iter().position(|&c| c == listening);
-        let next = Listening::ALL[(at.unwrap_or(0) + 1) % Listening::ALL.len()];
-        let words = match listening {
-            Listening::AsWritten => "Written",
-            Listening::Clean => "Clean",
-            Listening::Distorted => "Dist.",
-        };
-        let button = segment("transport-sound-step", listening, words, SOUND_STEP_WIDTH)
-            .help(format!(
-                "{}; press for {}",
-                listening_name(listening),
-                listening_name(next)
-            ))
-            .on_press(move |s: &mut AppState| s.set_listening(next));
-        return row.child(button);
-    }
-    row.children(Listening::ALL.map(|choice| {
-        let (key, words, width) = match choice {
-            Listening::AsWritten => ("transport-sound-written", "As written", 68.0),
-            Listening::Clean => ("transport-sound-clean", "Clean", 42.0),
-            Listening::Distorted => ("transport-sound-distorted", "Dist.", 36.0),
-        };
-        segment(key, choice, words, width)
-            .help(listening_name(choice).to_string())
-            .on_press(move |s: &mut AppState| s.set_listening(choice))
-    }))
-}
-
-fn listening_name(listening: Listening) -> &'static str {
-    match listening {
-        Listening::AsWritten => "Sounds as written",
-        Listening::Clean => "All tracks heard clean",
-        Listening::Distorted => "All tracks heard distorted",
-    }
 }
 
 fn icon_button(key: &str, name: &str, keys: &str, icon: Shape, kit: &Kit) -> El {

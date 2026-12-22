@@ -1,19 +1,19 @@
 //! The section strip under the top bar: the current track, and the whole song seen from far
-//! away. Clicking or dragging on the song scrolls the score there; a double click moves the
-//! cursor there.
+//! away with a window on it. Dragging the window scrolls the score; the marks of the
+//! cursor and the playhead are dragged too, and a double click moves the cursor to a bar.
 
 mod data;
 mod geometry;
+mod window;
 
 use std::hash::{Hash, Hasher};
 
-use rune::{Drag, El, LineCap, Phase, Shape, Tx};
+use rune::{Drag, El, LineCap, Shape, Tx};
 use rune_kit::Kit;
 use tabslinger_core::{Cursor, Fraction};
 use tabslinger_ui::{ChromeColors, SPACE_4, SPACE_8, SPACE_12, bar_button, frame_text};
 
 use crate::app_state::AppState;
-use crate::playback::Playhead;
 use crate::shell::Popup;
 
 pub use data::StripData;
@@ -40,6 +40,8 @@ const TINT: f32 = 0.14;
 const CURSOR_WIDTH: f32 = 1.5;
 const CURSOR_HEAD: f32 = 5.0;
 const FRAME_RADIUS: f32 = 3.0;
+/// Width and height of the grips that size the window.
+const GRIP: (f32, f32) = (6.0, 20.0);
 const PLAYHEAD_WIDTH: f32 = 2.0;
 
 pub struct Strip<'a> {
@@ -127,8 +129,8 @@ fn track_block(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -
         .child(text)
 }
 
-/// The whole song: section headers, notes and barlines, with the bars in the score viewport
-/// framed and the cursor marked.
+/// The whole song: section headers, notes and barlines, the bars in the score viewport in
+/// darker ink, the window and the cursor.
 fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
     let bars = StripBars::new(state.strip.bars.len(), width);
     let visible = state.visible_bars();
@@ -141,15 +143,7 @@ fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
         .size(width, height)
         .shrink_by(0.0)
         .on_drag(move |s: &mut AppState, drag: &mut Drag, tx: &mut Tx| {
-            if drag.cancelled() {
-                return;
-            }
-            let bar = bars.bar_at(drag.x);
-            match drag.phase {
-                Phase::Down if drag.clicks >= 2 => s.go_to_bar(bar, tx),
-                Phase::Down | Phase::Move => s.scroll_to_bar(bar, tx),
-                Phase::Up => {}
-            }
+            s.drag_strip(bars, drag, tx);
         })
         .child(
             song_picture(state, bars, width, kit, chrome)
@@ -157,21 +151,56 @@ fn map(state: &AppState, width: f32, kit: &Kit, chrome: &ChromeColors) -> El {
                 .size(width, height),
         )
         .child(layer(ticks(state, bars, visible.clone(), chrome.link)));
-    if !visible.is_empty() {
-        map = map.child(
-            rune::el()
-                .key("strip-frame")
-                .absolute(bars.x(visible.start), 2.0)
-                .size(bars.x(visible.end) - bars.x(visible.start), height - 4.0)
-                .radius(FRAME_RADIUS)
-                .border(2.0, chrome.link),
-        );
+    let window = state.window_bars();
+    if !window.is_empty() {
+        map = map.children(window_frame(
+            bars,
+            &window,
+            height,
+            state.settings.looping,
+            chrome,
+        ));
     }
     map = map.child(cursor_mark(state, bars, chrome));
-    if let Some(playhead) = state.player.playhead() {
-        map = map.child(playhead_mark(state, bars, playhead, kit));
+    if let Some(x) = state.playhead_x(bars) {
+        map = map.child(playhead_mark(x, kit));
     }
     map
+}
+
+/// The window's frame, filled while its bars loop, with a grip on each edge.
+fn window_frame(
+    bars: StripBars,
+    window: &std::ops::Range<usize>,
+    height: f32,
+    loops: bool,
+    chrome: &ChromeColors,
+) -> [El; 3] {
+    let (start, end) = (bars.x(window.start), bars.x(window.end));
+    let mut frame = rune::el()
+        .key("strip-frame")
+        .absolute(start, 2.0)
+        .size(end - start, height - 4.0)
+        .radius(FRAME_RADIUS)
+        .border(2.0, chrome.link)
+        .cursor(rune::Cursor::Grab);
+    if loops {
+        frame = frame.fill(chrome.link.alpha(TINT));
+    }
+    let grip = |key: &str, x: f32| {
+        rune::el()
+            .key(key.to_string())
+            .absolute(x - GRIP.0 / 2.0, (height - GRIP.1) / 2.0)
+            .size(GRIP.0, GRIP.1)
+            .radius(FRAME_RADIUS)
+            .fill(chrome.link)
+            .cursor(rune::Cursor::ResizeEw)
+    };
+    [
+        frame,
+        grip("strip-grip-start", start + 1.0),
+        grip("strip-grip-end", end - 1.0),
+    ]
 }
 
 /// The parts that only change with the song, the width or the theme.
@@ -279,10 +308,7 @@ fn ticks(
 }
 
 fn cursor_mark(state: &AppState, bars: StripBars, chrome: &ChromeColors) -> El {
-    let cursor = state.open.session().cursor();
-    let meter = state.open.document().song().bars[cursor.bar].meter.length();
-    let part = (cursor.pos.as_f64() / meter.as_f64()).min(1.0) as f32;
-    let x = bars.x(cursor.bar) + part * bars.bar_width;
+    let x = state.cursor_x(bars);
     let height = STRIP_HEIGHT - 1.0;
     let head = Shape::new().fill(
         [
@@ -305,23 +331,36 @@ fn cursor_mark(state: &AppState, bars: StripBars, chrome: &ChromeColors) -> El {
         .key("strip-cursor")
         .absolute(x - CURSOR_HEAD, 0.0)
         .size(CURSOR_HEAD * 2.0, height)
+        .cursor(rune::Cursor::Grab)
 }
 
 /// A thin line where the song sounds.
-fn playhead_mark(state: &AppState, bars: StripBars, playhead: Playhead, kit: &Kit) -> El {
-    let meter = state.open.document().song().bars[playhead.bar]
-        .meter
-        .length();
-    let part = (playhead.pos / meter.as_f64()).min(1.0) as f32;
-    let x = bars.x(playhead.bar) + part * bars.bar_width;
+fn playhead_mark(x: f32, kit: &Kit) -> El {
     rune::el()
         .key("strip-playhead")
         .absolute(x - PLAYHEAD_WIDTH / 2.0, 0.0)
         .size(PLAYHEAD_WIDTH, STRIP_HEIGHT - 1.0)
         .fill(kit.c.text_base)
+        .cursor(rune::Cursor::Grab)
 }
 
 impl AppState {
+    fn cursor_x(&self, bars: StripBars) -> f32 {
+        let cursor = self.open.session().cursor();
+        self.strip_x(bars, cursor.bar, cursor.pos.as_f64())
+    }
+
+    fn playhead_x(&self, bars: StripBars) -> Option<f32> {
+        let playhead = self.player.playhead()?;
+        Some(self.strip_x(bars, playhead.bar, playhead.pos))
+    }
+
+    /// Where `pos` whole notes into `bar` is on the strip.
+    fn strip_x(&self, bars: StripBars, bar: usize, pos: f64) -> f32 {
+        let meter = self.open.document().song().bars[bar].meter.length();
+        bars.x(bar) + (pos / meter.as_f64()).min(1.0) as f32 * bars.bar_width
+    }
+
     /// The bars that the score viewport shows.
     pub fn visible_bars(&self) -> std::ops::Range<usize> {
         self.score_place.get().map_or(0..0, |place| {

@@ -66,7 +66,7 @@ fn click(rt: &mut Runtime<AppState>, label: &str) {
 
 /// Open the palette, type a part of the entry and press Return.
 fn open_from_palette(rt: &mut Runtime<AppState>) {
-    command(rt, 'p');
+    command(rt, 'k');
     for character in "connect an".chars() {
         rt.key(KeyEvent::from(Key::Text(character.to_string())));
         rt.frame(FRAME);

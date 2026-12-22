@@ -13,8 +13,7 @@ use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
     LensStatus, Palette, ScorePlace, StatusBar, Strip, ToolBar, TopBar, Transport, VoiceSwitch,
     about_box, command_palette, is_compact, is_top_bar_compact, key_sheet, menu_bar, palette_width,
-    playability_list, status_bar, steps_sounds, strip, technique_palette, tool_bar, top_bar,
-    track_picker,
+    playability_list, status_bar, strip, technique_palette, tool_bar, top_bar, track_picker,
 };
 use crate::song_settings_dialog::song_dialog_view;
 use crate::unsaved_prompt::file_dialogs_view;
@@ -47,7 +46,6 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         zoom: state.settings.zoom,
         insets: cx.chrome_insets(),
         compact: is_top_bar_compact(width),
-        steps_sounds: steps_sounds(width),
     };
     let tools = ToolBar {
         facts: &facts,
@@ -131,6 +129,7 @@ fn score_area(state: &AppState, cx: &mut Cx<AppState>, width: f32) -> El {
                 tx.live_only();
             }
             s.score_scroll = at.offset[1];
+            s.window_follows_score();
         });
     let mut area = rune::el().w(0.0).grow(1.0).h_full().min_h(0.0).child(score);
     if state.badge_until.is_some() {

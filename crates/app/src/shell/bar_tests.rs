@@ -76,7 +76,7 @@ fn command_return_and_command_delete_add_clear_and_remove_bars() {
 #[test]
 fn the_palette_inserts_a_bar() {
     let mut rt = blank();
-    press(&mut rt, Key::Command('p'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     type_text(&mut rt, "insert bar after");
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(bars(&rt), 5);
@@ -86,7 +86,7 @@ fn the_palette_inserts_a_bar() {
 fn the_palette_toggles_a_sign_and_refuses_a_second_one_at_the_same_end() {
     let mut rt = blank();
     let choose = |rt: &mut Runtime<AppState>, name: &str| {
-        press(rt, Key::Command('p'), Mods::CMD);
+        press(rt, Key::Command('k'), Mods::CMD);
         type_text(rt, name);
         press(rt, Key::Enter, Mods::NONE);
     };

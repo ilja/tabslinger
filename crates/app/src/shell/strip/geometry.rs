@@ -8,6 +8,8 @@ use tabslinger_core::{OverviewBar, OverviewTick};
 const MIN_BARLINE_WIDTH: f32 = 6.0;
 /// A bar shows one tick for each of these points of its width.
 const POINTS_PER_TICK: f32 = 2.0;
+/// How far beside an edge of the window a press still takes that edge.
+pub const GRIP_REACH: f32 = 6.0;
 /// The part of a system that has to show for its bars to count as visible.
 const VISIBLE_PART: f32 = 0.25;
 
@@ -58,6 +60,49 @@ impl StripBars {
                 ..tick
             }
         })
+    }
+}
+
+/// What a press on the window takes hold of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grip {
+    Start,
+    End,
+    Body,
+}
+
+impl StripBars {
+    /// The part of the `window` under `x`; None beside it.
+    pub fn grip_at(self, window: &Range<usize>, x: f32) -> Option<Grip> {
+        let (start, end) = (self.x(window.start), self.x(window.end));
+        // A narrow window keeps a third of its width to move it by.
+        let inside = GRIP_REACH.min((end - start) / 3.0);
+        if window.is_empty() || x < start - GRIP_REACH || x > end + GRIP_REACH {
+            None
+        } else if x <= start + inside {
+            Some(Grip::Start)
+        } else if x >= end - inside {
+            Some(Grip::End)
+        } else {
+            Some(Grip::Body)
+        }
+    }
+
+    /// The `window` after a drag of its `grip` over `dx`. It stays in the song, and moving it
+    /// keeps its size.
+    pub fn dragged(self, window: &Range<usize>, grip: Grip, dx: f32) -> Range<usize> {
+        let by = (dx / self.bar_width).round() as isize;
+        let moved = |bar: usize, least: usize, most: usize| {
+            bar.saturating_add_signed(by).clamp(least, most)
+        };
+        match grip {
+            Grip::Start => moved(window.start, 0, window.end - 1)..window.end,
+            Grip::End => window.start..moved(window.end, window.start + 1, self.count),
+            Grip::Body => {
+                let start = moved(window.start, 0, self.count - window.len());
+                start..start + window.len()
+            }
+        }
     }
 }
 
@@ -184,6 +229,37 @@ mod tests {
             narrow,
             [(0.0, 0.25), (0.25, 0.25), (0.5, 0.25), (0.75, 0.25)]
         );
+    }
+
+    #[test]
+    fn a_press_takes_the_near_edge_or_the_middle_of_the_window() {
+        let bars = StripBars::new(100, 1000.0);
+        let grip = |x| bars.grip_at(&(20..30), x);
+        assert_eq!((grip(190.0), grip(310.0)), (None, None));
+        assert_eq!(
+            (grip(195.0), grip(204.0)),
+            (Some(Grip::Start), Some(Grip::Start))
+        );
+        assert_eq!(
+            (grip(296.0), grip(305.0)),
+            (Some(Grip::End), Some(Grip::End))
+        );
+        assert_eq!(grip(250.0), Some(Grip::Body));
+        assert_eq!(bars.grip_at(&(20..21), 205.0), Some(Grip::Body));
+        assert_eq!(bars.grip_at(&(0..0), 0.0), None);
+    }
+
+    #[test]
+    fn a_dragged_window_keeps_its_size_and_a_dragged_edge_leaves_a_bar() {
+        let bars = StripBars::new(100, 1000.0);
+        let drag = |grip, dx| bars.dragged(&(20..30), grip, dx);
+        assert_eq!(drag(Grip::Body, 54.0), 25..35);
+        assert_eq!(drag(Grip::Body, -900.0), 0..10);
+        assert_eq!(drag(Grip::Body, 900.0), 90..100);
+        assert_eq!(drag(Grip::Start, 500.0), 29..30);
+        assert_eq!(drag(Grip::Start, -50.0), 15..30);
+        assert_eq!(drag(Grip::End, -500.0), 20..21);
+        assert_eq!(drag(Grip::End, 900.0), 20..100);
     }
 
     #[test]

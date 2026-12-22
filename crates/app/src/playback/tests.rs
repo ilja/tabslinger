@@ -33,8 +33,8 @@ fn key(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
     rt.frame(FRAME);
 }
 
-fn shift_space(rt: &mut Runtime<AppState>) {
-    key(rt, Key::Text(" ".into()), Mods::SHIFT);
+fn space(rt: &mut Runtime<AppState>) {
+    key(rt, Key::Text(" ".into()), Mods::NONE);
 }
 
 fn text(rt: &mut Runtime<AppState>, value: &str) {
@@ -71,10 +71,10 @@ fn state(rt: &Runtime<AppState>) -> PlayState {
 }
 
 #[test]
-fn shift_space_plays_from_the_cursor_and_stops_and_the_window_rests_again() {
+fn space_plays_from_the_cursor_and_stops_and_the_window_rests_again() {
     let mut rt = runtime();
     key(&mut rt, Key::Right, Mods::NONE);
-    shift_space(&mut rt);
+    space(&mut rt);
     assert_eq!(state(&rt), PlayState::Playing);
     wait(&mut rt, BAR);
     let now = playhead(&rt);
@@ -83,7 +83,7 @@ fn shift_space_plays_from_the_cursor_and_stops_and_the_window_rests_again() {
     assert_eq!(rt.state.score.playhead, Some((now.bar, now.pos)));
     assert!(rt.find("strip-playhead").is_some());
 
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, 0.5);
     assert_eq!(state(&rt), PlayState::Stopped);
     assert_eq!(rt.state.player.playhead(), None);
@@ -106,7 +106,7 @@ fn the_output_rests_once_quiet_and_wakes_for_the_next_sound() {
     text(&mut rt, "5");
     assert!(!output_rests(&rt));
     wait(&mut rt, IDLE);
-    shift_space(&mut rt);
+    space(&mut rt);
     assert!(!output_rests(&rt));
     wait(&mut rt, IDLE);
     assert!(!output_rests(&rt), "a playing song keeps the output");
@@ -174,24 +174,105 @@ fn a_selection_plays_to_its_end_and_loops_when_loop_is_on() {
     for _ in 0..3 {
         key(&mut rt, Key::Right, Mods::SHIFT);
     }
-    shift_space(&mut rt);
+    space(&mut rt);
     // Four eighths are a quarter of a second each and a bit.
     wait(&mut rt, BAR);
     assert_eq!(state(&rt), PlayState::Stopped);
 
     click(&mut rt, "transport-loop");
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, 2.0 * BAR);
     assert_eq!(state(&rt), PlayState::Playing);
     let now = playhead(&rt);
     assert!(now.bar == 0 && now.pos <= 0.5, "{now:?}");
 }
 
+fn strip_map(rt: &Runtime<AppState>) -> [f32; 4] {
+    let elements = rt.elements().into_iter();
+    let mut found = elements.filter(|element| element.key.as_deref() == Some("strip-map"));
+    found.next().expect("the strip").rect
+}
+
+/// Drags the edges of the strip's window until it frames `bars`.
+fn loop_bars(rt: &mut Runtime<AppState>, bars: std::ops::Range<usize>) {
+    let map = strip_map(rt);
+    let all = rt.state.open.document().song().bars.len();
+    let x = |bar: usize| (map[0] + map[2] * bar as f32 / all as f32).min(map[0] + map[2] - 1.0);
+    let y = map[1] + map[3] / 2.0;
+    let now = rt.state.window_bars();
+    for (from, to) in [(now.end, bars.end), (now.start, bars.start)] {
+        rt.pointer_down(x(from), y);
+        rt.pointer_move(x(to), y);
+        rt.pointer_up(x(to), y);
+        rt.frame(FRAME);
+    }
+    assert_eq!(rt.state.window_bars(), bars);
+}
+
+#[test]
+fn loop_repeats_only_the_bars_in_the_window() {
+    let mut rt = runtime();
+    loop_bars(&mut rt, 2..4);
+    click(&mut rt, "transport-loop");
+    space(&mut rt);
+    assert_eq!(playhead(&rt).bar, 2, "the cursor in bar 1 is outside");
+    for _ in 0..8 {
+        wait(&mut rt, 0.7 * BAR);
+        assert!((2..4).contains(&playhead(&rt).bar));
+    }
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(playhead(&rt).bar, 2);
+
+    click(&mut rt, "transport-loop");
+    wait(&mut rt, 2.5 * BAR);
+    assert_eq!(playhead(&rt).bar, 4, "without Loop the song goes on");
+    click(&mut rt, "transport-loop");
+}
+
+#[test]
+fn the_playhead_is_dragged_to_another_bar_and_plays_on() {
+    let mut rt = runtime();
+    space(&mut rt);
+    wait(&mut rt, 1.5 * BAR);
+    let [left, top, width, height] = strip_map(&rt);
+    let bar = width / rt.state.open.document().song().bars.len() as f32;
+    let now = playhead(&rt);
+    let (x, y) = (
+        left + (now.bar as f32 + now.pos as f32) * bar,
+        top + height / 2.0,
+    );
+    let to = x + 4.0 * bar;
+    rt.pointer_down(x, y);
+    rt.frame(FRAME);
+    rt.pointer_move(to, y);
+    rt.pointer_up(to, y);
+    wait(&mut rt, 0.2);
+    assert_eq!((state(&rt), playhead(&rt).bar), (PlayState::Playing, 5));
+    assert_eq!(rt.state.open.session().cursor().bar, 0);
+}
+
+#[test]
+fn a_window_moved_while_it_loops_takes_play_along() {
+    let mut rt = runtime();
+    loop_bars(&mut rt, 0..2);
+    click(&mut rt, "transport-loop");
+    space(&mut rt);
+    wait(&mut rt, 0.5 * BAR);
+    loop_bars(&mut rt, 0..6);
+    assert_eq!(playhead(&rt).bar, 0, "still inside");
+    loop_bars(&mut rt, 4..6);
+    wait(&mut rt, 0.2);
+    for _ in 0..5 {
+        assert!((4..6).contains(&playhead(&rt).bar));
+        wait(&mut rt, 0.7 * BAR);
+    }
+}
+
 #[test]
 fn half_speed_takes_twice_as_long_and_changes_while_playing() {
     let mut rt = runtime();
     rt.state.set_speed(50);
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, BAR);
     assert_eq!(playhead(&rt).bar, 0);
     assert!((playhead(&rt).pos - 0.5).abs() < 0.02);
@@ -207,7 +288,7 @@ fn half_speed_takes_twice_as_long_and_changes_while_playing() {
 #[test]
 fn edits_go_over_while_playing_and_another_song_stops_play() {
     let mut rt = runtime();
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, BAR);
     text(&mut rt, "3");
     wait(&mut rt, 0.5);
@@ -225,7 +306,7 @@ fn edits_go_over_while_playing_and_another_song_stops_play() {
 #[test]
 fn opening_another_song_stops_play() {
     let mut rt = runtime();
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, 1.0);
     agent(&mut rt, "new_document", json!({}));
     wait(&mut rt, 0.5);
@@ -281,7 +362,7 @@ fn the_picker_mutes_and_solos_a_track_as_one_undo_step() {
 #[test]
 fn the_score_follows_the_playhead_until_the_user_scrolls() {
     let mut rt = runtime_with(|| AppState::with_song(long_sample_song(28)));
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, 12.0 * BAR);
     let followed = rt.state.score_scroll;
     assert!(followed > 100.0, "{followed}");
@@ -291,8 +372,8 @@ fn the_score_follows_the_playhead_until_the_user_scrolls() {
     wait(&mut rt, 6.0 * BAR);
     assert_eq!(rt.state.score_scroll, followed);
 
-    shift_space(&mut rt);
-    shift_space(&mut rt);
+    space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, 0.5);
     assert!(rt.state.score_scroll < followed, "back at the cursor's bar");
 }
@@ -315,7 +396,7 @@ fn the_play_menu_turns_the_volume_up_and_down_within_its_range() {
 fn the_playhead_trails_the_engine_by_the_output_latency() {
     let mut rt = runtime();
     rt.state.player.latency = 0.5;
-    shift_space(&mut rt);
+    space(&mut rt);
     wait(&mut rt, 0.3);
     assert_eq!(playhead(&rt), Playhead { bar: 0, pos: 0.0 });
     wait(&mut rt, BAR - 0.3);

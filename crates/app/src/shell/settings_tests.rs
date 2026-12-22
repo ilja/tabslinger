@@ -91,3 +91,19 @@ fn a_stretch_is_counted_and_its_note_takes_the_cursor_there() {
     keys(&mut rt, &[Key::Delete]);
     assert!(rt.find("status-playability").is_none());
 }
+
+#[test]
+fn space_presses_the_focused_switch_of_a_dialog_and_does_not_play() {
+    let mut rt = runtime();
+    rt.update(|state, _| state.settings_dialog.show());
+    settle(&mut rt);
+    let before = rt.state.settings.clone();
+    for _ in 0..12 {
+        keys(&mut rt, &[Key::Tab, text(" ")]);
+        assert!(!rt.state.player.is_running());
+        if rt.state.settings != before {
+            return;
+        }
+    }
+    panic!("no switch took the key");
+}

@@ -1,22 +1,15 @@
-//! Sound marks by key, button and palette, and the listening switch, with real events.
+//! Sound marks by key, button and palette, and the listening choice of the Play menu, with real events.
 
-use rune::{App, Env, Key, Mods, Runtime};
+use rune::{Key, Mods, Runtime};
 use tabslinger_core::{Fraction, LensKind, TrackSound};
 
 use super::tests::{click, click_tile, press, runtime_at, send, typed};
 use crate::app_settings::Listening;
-use crate::app_spec;
 use crate::app_state::AppState;
 
 /// The half note of bar 6, on string 2.
 fn half_note() -> Runtime<AppState> {
     runtime_at(5, Fraction::new(1, 4), 2)
-}
-
-fn runtime_sized(size: (f32, f32)) -> Runtime<AppState> {
-    let mut rt = App::new(app_spec()).headless_runtime(size, Env::new(false, 1.0));
-    rt.frame(0.0);
-    rt
 }
 
 fn sound(rt: &Runtime<AppState>, beat: usize) -> Option<TrackSound> {
@@ -81,26 +74,18 @@ fn the_palette_button_opens_the_same_choice() {
 }
 
 #[test]
-fn the_switch_changes_what_is_heard_and_nothing_in_the_song() {
+fn the_play_menu_changes_what_is_heard_and_nothing_in_the_song() {
     let mut rt = half_note();
-    let heard = |rt: &Runtime<AppState>| rt.state.settings.listening;
-
-    click(&mut rt, "transport-sound-clean");
-    assert_eq!(heard(&rt), Listening::Clean);
-    click(&mut rt, "transport-sound-distorted");
-    assert_eq!(heard(&rt), Listening::Distorted);
-    click(&mut rt, "transport-sound-written");
-    assert_eq!(heard(&rt), Listening::AsWritten);
+    for (id, expected) in [
+        ("hear-clean", Listening::Clean),
+        ("hear-distorted", Listening::Distorted),
+        ("hear-as-written", Listening::AsWritten),
+    ] {
+        let run = crate::shell::action(id).run.clone();
+        rt.update(|state, tx| state.run_action(&run, tx));
+        assert_eq!(rt.state.settings.listening, expected);
+        assert!(rt.state.menu_state().listening == expected);
+    }
     assert_eq!(revision(&rt), 0);
     assert!(!rt.state.open.is_dirty());
-    assert!(rt.state.menu_state().listening == Listening::AsWritten);
-}
-
-#[test]
-fn a_narrow_window_steps_through_the_sounds_with_one_button() {
-    let mut rt = runtime_sized((960.0, 600.0));
-    for expected in [Listening::Clean, Listening::Distorted, Listening::AsWritten] {
-        click(&mut rt, "transport-sound-step");
-        assert_eq!(rt.state.settings.listening, expected);
-    }
 }

@@ -186,7 +186,7 @@ pub const ACTIONS: &[Action] = &[
         "pad",
         "Pad bar with rests",
         Group::Edit,
-        "Space",
+        "⇧Space",
         EditorKey::Pad,
     ),
     call(
@@ -545,14 +545,10 @@ pub const ACTIONS: &[Action] = &[
     voice("voice-3", "Voice 3", "⌃⌥3", "ctrl+alt+3", 3),
     voice("voice-4", "Voice 4", "⌃⌥4", "ctrl+alt+4", 4),
     in_window(shortcut(
-        call(
-            "play-stop",
-            "Play / Stop",
-            Group::Play,
-            "⇧Space",
-            |s, _| s.toggle_play(),
-        ),
-        "shift+space",
+        call("play-stop", "Play / Stop", Group::Play, "Space", |s, _| {
+            s.toggle_play()
+        }),
+        "space",
     )),
     call("play-pause", "Play / Pause", Group::Play, "", |s, _| {
         s.play_or_pause();
@@ -567,6 +563,9 @@ pub const ACTIONS: &[Action] = &[
     ),
     call("loop", "Loop", Group::Play, "", |s, _| {
         s.toggle_loop();
+    }),
+    call("loop-song", "Loop Whole Song", Group::Play, "", |s, _| {
+        s.loop_whole_song()
     }),
     call("metronome", "Metronome", Group::Play, "", |s, _| {
         s.change_settings(|settings| settings.metronome = !settings.metronome);
@@ -618,20 +617,20 @@ pub const ACTIONS: &[Action] = &[
         },
     ),
     shortcut(
-        call("zoom-in", "Zoom In", Group::View, "⌘+", |s, _| {
-            s.zoom_in()
+        call("zoom-in", "Zoom In", Group::View, "⌘+", |s, tx| {
+            s.zoom_in(tx)
         }),
         "mod+=",
     ),
     shortcut(
-        call("zoom-out", "Zoom Out", Group::View, "⌘−", |s, _| {
-            s.zoom_out()
+        call("zoom-out", "Zoom Out", Group::View, "⌘−", |s, tx| {
+            s.zoom_out(tx)
         }),
         "mod+-",
     ),
     shortcut(
-        call("zoom-reset", "Actual Size", Group::View, "⌘0", |s, _| {
-            s.zoom_reset()
+        call("zoom-reset", "Actual Size", Group::View, "⌘0", |s, tx| {
+            s.zoom_reset(tx)
         }),
         "mod+0",
     ),
@@ -640,12 +639,12 @@ pub const ACTIONS: &[Action] = &[
             "command-palette",
             "Command Palette…",
             Group::View,
-            "⌘P",
+            "⌘K",
             |s, _| {
                 s.toggle_commands();
             },
         ),
-        "mod+p",
+        "mod+k",
     ),
     call("about", "About TabSlinger", Group::Help, "", |s, _| {
         s.show_popup(Popup::About);

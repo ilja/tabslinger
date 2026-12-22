@@ -219,14 +219,6 @@ fn tooltip(action: &Action) -> String {
 
 fn legend(kit: &Kit, chrome: &ChromeColors) -> El {
     let faint = chrome.faint_text;
-    let strong = kit.c.text_base;
-    let line = |lead: El, text: &str| {
-        rune::row()
-            .items_center()
-            .gap(SPACE_4)
-            .child(lead)
-            .child(frame_text(text, 10.8, 400.0, faint))
-    };
     let swatch = rune::el()
         .size(SWATCH, SWATCH)
         .radius(SWATCH_RADIUS)
@@ -238,10 +230,23 @@ fn legend(kit: &Kit, chrome: &ChromeColors) -> El {
         .py(SPACE_8)
         .gap(SPACE_4)
         .border_sides([1.0, 0.0, 0.0, 0.0], kit.c.border_base)
-        .child(line(swatch, "Orange is on the cursor note."))
-        .child(line(
-            frame_text("…", 10.8, 600.0, strong),
-            "opens a lens next to the note.",
+        .child(
+            rune::row()
+                .items_center()
+                .gap(SPACE_4)
+                .child(swatch)
+                .child(frame_text(
+                    "Orange is on the cursor note.",
+                    10.8,
+                    400.0,
+                    faint,
+                )),
+        )
+        .child(frame_text(
+            "A name ending in … opens a small panel.",
+            10.8,
+            400.0,
+            faint,
         ))
 }
 

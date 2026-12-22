@@ -54,7 +54,7 @@ pub enum EditorKey {
     Rest,
     /// Delete or Backspace.
     Delete,
-    /// Space: pad the bar with rests.
+    /// Shift+Space: pad the bar with rests.
     Pad,
     /// Shift+Left and Shift+Right: grow or shrink the selection by one beat.
     ExtendLeft,

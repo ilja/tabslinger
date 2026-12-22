@@ -114,7 +114,7 @@ pub(crate) fn check_points(at: Point, label_len: usize, p: f32) -> [[f32; 2]; 3]
     local.map(|(dx, dy)| [(ax + dx) as f32 * p, (ay + dy) as f32 * p])
 }
 
-const PAD_WORDS: &str = "Space: pad";
+const PAD_WORDS: &str = "⇧Space: pad";
 /// From the pill's divider to its words, and the least room after them, in staff spaces.
 const PAD_WORDS_INSET: f64 = 0.875;
 const PAD_WORDS_END: f64 = 0.5;
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn a_short_pill_grows_for_a_wide_face_only() {
-        let engraved = 10.275 + 0.7875 * 4.0;
+        let engraved = 11.3 + 0.7875 * 4.0;
         let width = |family| short_pill_width(engraved, 4, family, 8.0);
         assert_eq!(width(Family::Named("Inter")), engraved);
 
