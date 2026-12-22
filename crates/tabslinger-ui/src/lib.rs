@@ -21,12 +21,12 @@ pub use app_themes::{
     parse_rune_theme_json,
 };
 pub use chrome_colors::ChromeColors;
-pub use editor_keys::editor_key;
+pub use editor_keys::{editor_key, editor_key_on};
 pub use frame_widgets::{
     KeyCapColors, bar_button, disabled_unless, frame_text, glyph_box, key_cap, mono_text,
     section_label,
 };
-pub use key_names::key_names;
+pub use key_names::{key_names, key_names_on};
 pub use score_pointer::ScoreGesture;
 pub use score_view::{ScoreFrame, ScoreView, score_view};
 pub use system_row::LENS_ANCHOR_KEY;

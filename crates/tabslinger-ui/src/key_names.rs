@@ -2,12 +2,18 @@
 
 use std::borrow::Cow;
 
+use rune::KeyPlatform;
+
 /// `keys` such as "⇧⌘S", in words off the Mac.
 pub fn key_names(keys: &str) -> Cow<'_, str> {
-    if cfg!(target_os = "macos") {
-        Cow::Borrowed(keys)
-    } else {
-        Cow::Owned(in_words(keys))
+    key_names_on(KeyPlatform::current(), keys)
+}
+
+/// `keys` as `platform` writes them.
+pub fn key_names_on(platform: KeyPlatform, keys: &str) -> Cow<'_, str> {
+    match platform {
+        KeyPlatform::Mac => Cow::Borrowed(keys),
+        KeyPlatform::Linux | KeyPlatform::Windows => Cow::Owned(in_words(keys)),
     }
 }
 

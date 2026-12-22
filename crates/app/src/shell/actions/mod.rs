@@ -8,13 +8,13 @@ mod tests;
 
 use std::borrow::Cow;
 
-use rune::Tx;
+use rune::{KeyPlatform, Tx};
 use tabslinger_core::{CursorReadout, EditorKey, LensTargets, MAX_TRACKS, technique_status};
 
 use crate::app_state::AppState;
 
 pub use menu::{MenuState, menu_items};
-pub use table::ACTIONS;
+use table::{ACTIONS, own_actions};
 
 /// The part of the app an action belongs to: its menu and its heading in the key sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,17 +183,26 @@ impl Action {
     }
 }
 
-/// The action with `id` in the table.
+/// The actions of `platform`: those every platform has, then its own.
+pub fn actions_on(platform: KeyPlatform) -> impl Iterator<Item = &'static Action> {
+    ACTIONS.iter().chain(own_actions(platform))
+}
+
+/// The actions of the platform the app runs on.
+pub fn actions() -> impl Iterator<Item = &'static Action> {
+    actions_on(KeyPlatform::current())
+}
+
+/// The action with `id`.
 pub fn action(id: &str) -> &'static Action {
-    ACTIONS
-        .iter()
+    actions()
         .find(|action| action.id == id)
         .unwrap_or_else(|| panic!("no action {id}"))
 }
 
 /// The actions of one group, in table order.
 pub fn in_group(group: Group) -> impl Iterator<Item = &'static Action> {
-    ACTIONS.iter().filter(move |action| action.group == group)
+    actions().filter(move |action| action.group == group)
 }
 
 impl AppState {

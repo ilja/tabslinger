@@ -199,6 +199,24 @@ fn quit_asks_once_and_a_session_end_keeps_a_recovery_copy_instead() {
 }
 
 #[test]
+fn the_quit_command_goes_through_the_quit_hook() {
+    use crate::shell::actions_on;
+    use rune::KeyPlatform;
+
+    for platform in [KeyPlatform::Linux, KeyPlatform::Windows] {
+        let quit = actions_on(platform)
+            .find(|action| action.id == "quit")
+            .expect("a quit command");
+        let mut window = Window::new();
+        window.edit();
+        window.run(|state, tx| state.run_action(&quit.run, tx));
+        // A plain quit would end the app here without the question.
+        assert_eq!(window.rt.take_shell_request(), None);
+        assert!(window.rt.core_mut().take_quit_consent().is_some());
+    }
+}
+
+#[test]
 fn a_finder_open_asks_first_and_a_bad_file_keeps_the_song() {
     let dir = TestDir::new();
     let broken = dir.path().join("broken.tabslinger");

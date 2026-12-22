@@ -1,30 +1,47 @@
 use std::collections::BTreeSet;
 
-use rune::{Key, KeyEvent, MenuItem, Mods, Shortcut};
+use rune::{Key, KeyEvent, KeyPlatform, MenuItem, Mods, Shortcut};
+use tabslinger_ui::{editor_key_on, key_names_on};
 
 use super::*;
 use crate::app_settings::Listening;
 use crate::app_settings::ThemeChoice;
 
-/// The key event of a cap such as "⌃⌥1", "⇧T", "[" or "Space".
-fn pressed(cap: &str) -> KeyEvent {
-    let mut mods = Mods::NONE;
-    let mut name = cap;
-    for (sign, held) in [
-        ('⌃', Mods::CTRL),
+const PLATFORMS: [KeyPlatform; 3] = [KeyPlatform::Mac, KeyPlatform::Linux, KeyPlatform::Windows];
+
+/// The modifiers of a cap such as "⌃⌥1" as `platform` reports them, and the rest of the cap.
+/// Off the Mac, ⌘ and ⌃ are the one Ctrl key, which reports as both.
+fn held(platform: KeyPlatform, cap: &str) -> (Mods, &str) {
+    let ctrl = Mods::CMD.union(Mods::CTRL);
+    let (command, control) = match platform {
+        KeyPlatform::Mac => (Mods::CMD.union(Mods::LOGO), Mods::CTRL),
+        KeyPlatform::Linux | KeyPlatform::Windows => (ctrl, ctrl),
+    };
+    let signs = [
+        ('⌃', control),
         ('⌥', Mods::ALT),
         ('⇧', Mods::SHIFT),
-        ('⌘', Mods::CMD),
-    ] {
+        ('⌘', command),
+    ];
+    let mut mods = Mods::NONE;
+    let mut name = cap;
+    for (sign, held) in signs {
         if let Some(rest) = name.strip_prefix(sign) {
             (mods, name) = (mods.union(held), rest);
         }
     }
+    (mods, name)
+}
+
+/// The key event of a cap such as "⌃⌥1", "⇧T", "[" or "Space" on `platform`.
+fn pressed(platform: KeyPlatform, cap: &str) -> KeyEvent {
+    let (mods, name) = held(platform, cap);
     let key = match name {
         "⌫" => Key::Backspace,
         "↩" => Key::Enter,
         "↑" => Key::Up,
         "↓" => Key::Down,
+        "F4" => Key::Function(4),
         "Space" => Key::Text(" ".into()),
         letter if mods.cmd => Key::Command(
             letter
@@ -39,31 +56,104 @@ fn pressed(cap: &str) -> KeyEvent {
     KeyEvent { key, mods }
 }
 
+/// The accelerator a cap names on `platform`.
+fn chord(platform: KeyPlatform, cap: &str) -> Shortcut {
+    let (mods, name) = held(platform, cap);
+    let key = match name {
+        "⌫" => "backspace",
+        "↩" => "enter",
+        "↑" => "up",
+        "↓" => "down",
+        "+" => "=",
+        "−" => "-",
+        name => name,
+    };
+    let words = [
+        (mods.logo, "super+"),
+        (mods.ctrl, "ctrl+"),
+        (mods.alt, "alt+"),
+        (mods.shift, "shift+"),
+    ];
+    let held: String = words
+        .into_iter()
+        .filter_map(|(on, word)| on.then_some(word))
+        .collect();
+    Shortcut::parse_on(&format!("{held}{key}"), platform).expect(cap)
+}
+
+/// The listed actions of `platform` that have a key.
+fn keyed(platform: KeyPlatform) -> impl Iterator<Item = &'static Action> {
+    actions_on(platform).filter(|action| !action.keys.is_empty())
+}
+
 #[test]
 fn every_editor_key_in_the_table_is_what_its_cap_presses() {
-    for action in ACTIONS {
-        let Run::Key(key) = action.run else {
-            continue;
-        };
-        if action.keys.is_empty() {
-            continue;
+    for platform in PLATFORMS {
+        for action in keyed(platform) {
+            let expected = match action.run {
+                Run::Key(key) => Some(key),
+                // The window takes Shift+Space before the editor sees a space.
+                Run::Call(_) if action.id == "play-stop" => continue,
+                Run::Call(_) => None,
+            };
+            assert_eq!(
+                editor_key_on(platform, &pressed(platform, action.keys)),
+                expected,
+                "{} on {platform:?}",
+                action.id
+            );
         }
-        assert_eq!(
-            tabslinger_ui::editor_key(&pressed(action.keys)),
-            Some(key),
-            "{}",
-            action.id
-        );
     }
 }
 
 #[test]
-fn ids_are_unique_and_every_accelerator_parses() {
-    let mut ids = BTreeSet::new();
-    for action in ACTIONS {
-        assert!(ids.insert(&action.id), "{} is listed twice", action.id);
-        if let Some(accelerator) = action.accelerator {
-            accelerator.parse::<Shortcut>().expect(accelerator);
+fn no_two_actions_share_a_key_on_any_platform() {
+    for platform in PLATFORMS {
+        let mut taken: Vec<(KeyEvent, &str)> = Vec::new();
+        for action in keyed(platform) {
+            let event = pressed(platform, action.keys);
+            let other = taken.iter().find(|(key, _)| *key == event);
+            assert_eq!(other, None, "{} on {platform:?}", action.id);
+            taken.push((event, &action.id));
+        }
+    }
+}
+
+#[test]
+fn every_accelerator_is_the_key_its_cap_shows() {
+    for platform in PLATFORMS {
+        for action in actions_on(platform) {
+            let Some(accelerator) = action.accelerator else {
+                continue;
+            };
+            assert_eq!(
+                Shortcut::parse_on(accelerator, platform).expect(accelerator),
+                chord(platform, action.keys),
+                "{} on {platform:?}",
+                action.id
+            );
+        }
+    }
+}
+
+#[test]
+fn only_the_mac_leaves_quit_to_the_system() {
+    let quit = |platform| {
+        actions_on(platform)
+            .find(|action| action.id == "quit")
+            .map(|action| (&*action.label, key_names_on(platform, action.keys)))
+    };
+    assert_eq!(quit(KeyPlatform::Mac), None);
+    assert_eq!(quit(KeyPlatform::Linux), Some(("Quit", "Ctrl+Q".into())));
+    assert_eq!(quit(KeyPlatform::Windows), Some(("Exit", "Alt+F4".into())));
+}
+
+#[test]
+fn ids_are_unique() {
+    for platform in PLATFORMS {
+        let mut ids = BTreeSet::new();
+        for action in actions_on(platform) {
+            assert!(ids.insert(&action.id), "{} is listed twice", action.id);
         }
     }
 }
@@ -104,10 +194,7 @@ fn the_menus_list_every_action_of_their_groups_once() {
         .filter(|item| !item.is_separator())
         .map(MenuItem::item_id)
         .collect();
-    for action in ACTIONS
-        .iter()
-        .filter(|action| action.group.menu().is_some())
-    {
+    for action in actions().filter(|action| action.group.menu().is_some()) {
         let count = listed.iter().filter(|&&id| id == action.id).count();
         assert_eq!(count, 1, "{}", action.id);
     }

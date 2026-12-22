@@ -157,7 +157,7 @@ fn block_view(block: &Block, kit: &Kit, chrome: &ChromeColors) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::actions::ACTIONS;
+    use crate::shell::actions::actions;
 
     #[test]
     fn every_key_of_an_action_is_on_the_sheet() {
@@ -166,7 +166,7 @@ mod tests {
             .flatten()
             .flat_map(|block| block.rows)
             .collect();
-        for action in ACTIONS.iter().filter(|action| !action.keys.is_empty()) {
+        for action in actions().filter(|action| !action.keys.is_empty()) {
             let summed = matches!(action.group, Group::Length | Group::Voice);
             let listed = shown.iter().any(|(keys, _)| keys == action.keys);
             assert!(summed || listed, "{}", action.id);

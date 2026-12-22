@@ -1,10 +1,15 @@
 //! Mapping platform key events to the editor's keys.
 
-use rune::Key;
+use rune::{Key, KeyPlatform};
 use tabslinger_core::{Attack, EditorKey, LensKind, Toggle};
 
 /// The editor key for a Rune key event, or None to let Rune handle it.
 pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
+    editor_key_on(KeyPlatform::current(), event)
+}
+
+/// The editor key for an event that `platform` reports.
+pub fn editor_key_on(platform: KeyPlatform, event: &rune::KeyEvent) -> Option<EditorKey> {
     if event.is_command('z') {
         return Some(if event.mods.shift {
             EditorKey::Redo
@@ -36,7 +41,9 @@ pub fn editor_key(event: &rune::KeyEvent) -> Option<EditorKey> {
             _ => {}
         }
     }
-    if event.mods.cmd && !event.mods.ctrl && !event.mods.alt {
+    // Off the Mac the one Ctrl key sets both `cmd` and `ctrl`.
+    let control_too = platform == KeyPlatform::Mac && event.mods.ctrl;
+    if event.mods.cmd && !control_too && !event.mods.alt {
         let shift = event.mods.shift;
         match event.key {
             Key::Enter if shift => return Some(EditorKey::InsertBarBefore),

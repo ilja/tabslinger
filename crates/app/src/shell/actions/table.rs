@@ -1,8 +1,9 @@
-//! The actions that are always listed, one line each.
+//! The actions that are always listed, one line each. The keymap is one for every platform:
+//! ⌘ and ⌃ are both Ctrl off the Mac. What a platform has of its own is in `own_actions`.
 
 use std::borrow::Cow;
 
-use rune::Tx;
+use rune::{KeyPlatform, Tx};
 use tabslinger_core::{Attack, EditorKey, LensKind, Pending, Toggle};
 
 use super::{Action, Group, Rule, Run};
@@ -543,3 +544,22 @@ pub const ACTIONS: &[Action] = &[
         },
     ),
 ];
+
+const fn quit(label: &'static str, keys: &'static str, accelerator: &'static str) -> Action {
+    shortcut(
+        call("quit", label, Group::File, keys, |_, tx| tx.request_quit()),
+        accelerator,
+    )
+}
+
+const LINUX_ACTIONS: &[Action] = &[quit("Quit", "⌃Q", "ctrl+q")];
+const WINDOWS_ACTIONS: &[Action] = &[quit("Exit", "⌥F4", "alt+f4")];
+
+/// What `platform` has beside the shared actions. The Mac's application menu has Quit already.
+pub fn own_actions(platform: KeyPlatform) -> &'static [Action] {
+    match platform {
+        KeyPlatform::Mac => &[],
+        KeyPlatform::Linux => LINUX_ACTIONS,
+        KeyPlatform::Windows => WINDOWS_ACTIONS,
+    }
+}

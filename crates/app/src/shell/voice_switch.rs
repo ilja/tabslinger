@@ -3,7 +3,8 @@
 use rune::{El, Tx};
 use rune_kit::Kit;
 use tabslinger_ui::{
-    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, bar_button, key_cap, mono_text, section_label,
+    ChromeColors, KeyCapColors, SPACE_4, SPACE_8, bar_button, key_cap, key_names, mono_text,
+    section_label,
 };
 
 use crate::app_state::AppState;
@@ -88,7 +89,11 @@ fn button(voice: usize, voices: VoiceSwitch, kit: &Kit, chrome: &ChromeColors) -
         .center()
         .radius(BUTTON_RADIUS)
         .checked(current)
-        .help(format!("{} ({}), {held}", entry.label, entry.keys))
+        .help(format!(
+            "{} ({}), {held}",
+            entry.label,
+            key_names(entry.keys)
+        ))
         .on_press(move |s: &mut AppState, tx: &mut Tx| s.run_action(&entry.run, tx))
         .child(mono_text(number.to_string(), 12.0, 700.0, ink));
     if current {

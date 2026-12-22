@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::app_settings::ThemeChoice;
 use crate::app_state::AppState;
-use crate::shell::actions::{ACTIONS, Run};
+use crate::shell::actions::{Run, actions};
 use crate::shell::strip::section_spans;
 
 /// What choosing an entry does.
@@ -51,8 +51,7 @@ const PALETTE_ID: &str = "command-palette";
 
 pub fn entries(state: &AppState) -> Vec<Entry> {
     let facts = state.facts();
-    let actions = ACTIONS
-        .iter()
+    let listed = actions()
         .filter(|action| action.id != PALETTE_ID)
         .map(|action| Entry {
             id: action.id.to_string(),
@@ -61,7 +60,7 @@ pub fn entries(state: &AppState) -> Vec<Entry> {
             blocked: action.blocked(&facts),
             choice: Choice::Run(action.run.clone()),
         });
-    actions
+    listed
         .chain(sections(state))
         .chain(tracks(state))
         .chain(themes(state))

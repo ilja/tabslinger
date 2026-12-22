@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use rune::{MenuItem, Shortcut};
 use tabslinger_core::Pending;
 
-use super::{ACTIONS, Action, Run, SongPlace};
-use crate::app_settings::Listening;
-use crate::app_settings::ThemeChoice;
+use super::{Action, Run, SongPlace, actions};
+use crate::app_settings::{Listening, ThemeChoice};
 use crate::app_state::AppState;
 use crate::shell::Popup;
 
@@ -17,12 +16,13 @@ const MENUS: [&str; 9] = [
     "File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help",
 ];
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [&str; 11] = [
+const AFTER_SEPARATOR: [&str; 12] = [
     "hear-as-written",
     "insert-time",
     "bar-settings",
     "file-save",
     "export-audio",
+    "quit",
     "previous-track",
     "track-settings",
     "loop",
@@ -87,7 +87,7 @@ fn menu_of(menu: &'static str, state: MenuState, recent: &[PathBuf]) -> Vec<Menu
     if menu == "View" {
         items.push(appearance_menu(state.theme).menu(menu));
     }
-    let listed = ACTIONS.iter().filter_map(|action| {
+    let listed = actions().filter_map(|action| {
         let (top, sub) = action.group.menu()?;
         let in_app_menu = cfg!(target_os = "macos") && action.id == "settings";
         (top == menu && !in_app_menu).then_some((sub, action))
