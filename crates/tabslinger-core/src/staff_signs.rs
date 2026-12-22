@@ -1,10 +1,10 @@
-//! The signs that hold for the whole staff, whichever voice carries them: barre and octave.
+//! The signs that hold for the whole staff, whichever voice carries them: barre, octave sign, swell and wah.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::bounded_u8;
-use crate::{Bar, Beat, BeatContent, Fraction, Fret};
+use crate::{Bar, Beat, BeatContent, Fraction, Fret, Swell, Wah};
 
 bounded_u8!(
     /// The fret a barre lies on, 1 to 24.
@@ -115,6 +115,19 @@ impl Bar {
     /// The octave sign over `pos`, from the first voice that has one there.
     pub fn octave_at(&self, pos: Fraction) -> Option<Ottava> {
         self.sounding_at(pos).find_map(|beat| beat.marks.octave)
+    }
+
+    /// The volume swell over `pos`, from the first voice that has one there.
+    pub fn swell_at(&self, pos: Fraction) -> Option<Swell> {
+        self.sounding_at(pos).find_map(|beat| beat.marks.swell)
+    }
+
+    /// The wah mark written at `pos`, from the first voice that has one there.
+    pub fn wah_at(&self, pos: Fraction) -> Option<Wah> {
+        self.voices.iter().find_map(|voice| {
+            let beat = &voice.beats[voice.beat_at(pos)?];
+            beat.marks.wah
+        })
     }
 
     /// The beat of each voice whose time holds `pos`.

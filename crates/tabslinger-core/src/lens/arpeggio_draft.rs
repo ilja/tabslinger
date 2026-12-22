@@ -88,11 +88,9 @@ impl LensDraft for ArpeggioDraft {
     }
 
     fn commands(&self) -> Vec<Command> {
-        let written = self
-            .targets
-            .beat()
-            .and_then(|target| target.beat.marks.arpeggio);
-        if !self.picked && written.is_some() {
+        // Unpicked, beats that all roll already keep what they have.
+        let mut playing = self.targets.beats.iter().filter(|target| target.plays());
+        if !self.picked && playing.all(|target| target.beat.marks.arpeggio.is_some()) {
             return Vec::new();
         }
         let chosen = Some((self.direction, self.speed));
@@ -137,5 +135,25 @@ impl LensDraft for ArpeggioDraft {
 
     fn retarget(&mut self, targets: LensTargets) {
         self.targets = targets;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Fraction;
+    use crate::lens::test_song::session_after;
+    use serde_json::json;
+
+    #[test]
+    fn an_arpeggio_on_the_cursor_beat_extends_over_the_selection() {
+        let marked = json!({"tool": "set_technique", "bar": 1, "pos": "0",
+                            "technique": {"type": "arpeggio", "direction": "up",
+                                          "speed": "1/16"}});
+        let mut session = session_after(&[marked], 0, Fraction::ZERO);
+        let focus = session.cursor();
+        session.select_range(session.cursor_at(0, 1, None), focus);
+        let draft = ArpeggioDraft::open(LensTargets::of(&session)).expect("a beat");
+        assert!(!draft.commands().is_empty());
     }
 }

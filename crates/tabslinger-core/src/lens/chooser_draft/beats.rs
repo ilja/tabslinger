@@ -61,9 +61,13 @@ impl ChooserDraft {
     /// A swell runs over the selection, or the one beat.
     pub(super) fn set_swell(&self, shape: Option<Swell>) -> Vec<Command> {
         let beats = &self.targets.beats;
+        // None takes what the staff shows, whichever voice holds it.
         let joined = |(index, target): (usize, &TargetBeat)| {
             let marks = &target.beat.marks;
-            marks.swell == shape && (index == 0 || shape.is_none() || marks.swell_joined)
+            match shape {
+                Some(_) => marks.swell == shape && (index == 0 || marks.swell_joined),
+                None => target.staff_swell.is_none(),
+            }
         };
         if beats.iter().enumerate().all(joined) {
             return Vec::new();
@@ -91,7 +95,10 @@ impl ChooserDraft {
         self.targets
             .beats
             .iter()
-            .filter(|target| target.beat.marks.wah != pedal)
+            .filter(|target| match pedal {
+                Some(_) => target.beat.marks.wah != pedal,
+                None => target.staff_wah.is_some(),
+            })
             .map(|target| match pedal {
                 Some(pedal) => Command::SetMark(SetMark {
                     at: target.at,

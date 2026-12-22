@@ -244,6 +244,14 @@ impl ChooserDraft {
         })
     }
 
+    /// Without a pick nothing changes where the lens shows a written value. A swell or wah
+    /// still extends from the cursor beat over selected beats that have none.
+    fn keeps_what_is_written(&self) -> bool {
+        let extends = matches!(self.kind, ChooserKind::Swell | ChooserKind::Wah);
+        let bare = |target: &TargetBeat| self.kind.of_beat(target).is_none();
+        self.initial.is_some() && !(extends && self.targets.beats.iter().any(bare))
+    }
+
     fn set_on_notes(&self) -> Vec<Command> {
         let choice = Some(self.choice);
         self.targets
@@ -344,7 +352,7 @@ impl LensDraft for ChooserDraft {
     }
 
     fn commands(&self) -> Vec<Command> {
-        if !self.picked && self.initial.is_some() {
+        if !self.picked && self.keeps_what_is_written() {
             Vec::new()
         } else if self.kind == ChooserKind::Scrape {
             self.set_scrape()
@@ -371,16 +379,9 @@ impl LensDraft for ChooserDraft {
         };
         match self.kind.technique_kind() {
             Some(_) if self.kind == ChooserKind::Scrape => self.remove_scrape(),
-            None if self.kind == ChooserKind::Swell => {
-                if beats.count() > 0 {
-                    self.set_swell(None)
-                } else {
-                    Vec::new()
-                }
-            }
-            None if self.kind == ChooserKind::Wah => beats
-                .map(|target| clear_mark(target, MarkKind::Wah))
-                .collect(),
+            // These write nothing where the staff shows no mark.
+            None if self.kind == ChooserKind::Swell => self.set_swell(None),
+            None if self.kind == ChooserKind::Wah => self.set_wah(None),
             // set_octave writes nothing where the staff shows no sign.
             None if self.kind == ChooserKind::Octave => self.set_octave(None),
             None if self.kind == ChooserKind::Sound && self.targets.selection => {
@@ -480,6 +481,43 @@ mod tests {
             Some(Rasgueado::PmpTriplet)
         );
         assert!(rasgueado.removal().is_empty());
+    }
+
+    #[test]
+    fn none_and_remove_take_the_swell_and_the_wah_of_the_other_voice() {
+        for (kind, mark) in [
+            (ChooserKind::Swell, json!({"type": "swell", "shape": "in"})),
+            (ChooserKind::Wah, json!({"type": "wah", "pedal": "open"})),
+        ] {
+            let commands = second_voice_mark(mark);
+            let session = session_after(&commands, 0, Fraction::ZERO);
+            let mut draft = ChooserDraft::open(LensTargets::of(&session), kind).expect("a beat");
+            let removal = draft.removal();
+            let none = kind.options().len() - 1;
+            draft.pick(none);
+            for commands in [removal, draft.commands()] {
+                let mut song = session.document().song().clone();
+                assert_eq!(commands.len(), 1, "{kind:?}");
+                crate::execute(&mut song, &commands[0]).expect("a lens writes valid commands");
+                let marks = &song.tracks[0].bars[0].voices[1].beats[0].marks;
+                assert_eq!((marks.swell, marks.wah), (None, None));
+            }
+        }
+    }
+
+    #[test]
+    fn a_swell_or_wah_on_the_cursor_beat_extends_over_the_selection() {
+        for (kind, mark) in [
+            (ChooserKind::Swell, json!({"type": "swell", "shape": "in"})),
+            (ChooserKind::Wah, json!({"type": "wah", "pedal": "open"})),
+        ] {
+            let marked = json!({"tool": "set_mark", "bar": 1, "pos": "0", "mark": mark});
+            let mut session = session_after(&[marked], 0, Fraction::ZERO);
+            let focus = session.cursor();
+            session.select_range(session.cursor_at(0, 1, None), focus);
+            let draft = ChooserDraft::open(LensTargets::of(&session), kind).expect("a beat");
+            assert!(!draft.commands().is_empty(), "{kind:?}");
+        }
     }
 
     #[test]

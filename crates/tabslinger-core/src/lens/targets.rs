@@ -3,8 +3,8 @@
 
 use crate::{
     Address, Bar, BarId, Barre, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
-    Fraction, Fret, Note, Ottava, RangeEnd, Song, Sounds, Track, TrackId, TrackSound, next_note,
-    tuplet_groups,
+    Fraction, Fret, Note, Ottava, RangeEnd, Song, Sounds, Swell, Track, TrackId, TrackSound, Wah,
+    next_note, tuplet_groups,
 };
 
 /// The track and bar of a target, by id: numbers name other music after an edit.
@@ -62,9 +62,11 @@ pub struct TargetBeat {
     pub sound_mark: Option<TrackSound>,
     /// What the track sounds like here.
     pub sound: TrackSound,
-    /// The barre and the octave sign on the staff at this instant, from any voice.
+    /// The barre, octave sign, swell and wah mark on the staff at this instant, from any voice.
     pub staff_barre: Option<Barre>,
     pub staff_octave: Option<Ottava>,
+    pub staff_swell: Option<Swell>,
+    pub staff_wah: Option<Wah>,
     home: Home,
 }
 
@@ -281,6 +283,8 @@ fn target_beat(
         sound: sounds.at(address.bar, at.pos),
         staff_barre: track.bars[address.bar].barre_at(at.pos),
         staff_octave: track.bars[address.bar].octave_at(at.pos),
+        staff_swell: track.bars[address.bar].swell_at(at.pos),
+        staff_wah: track.bars[address.bar].wah_at(at.pos),
         home,
     }
 }
