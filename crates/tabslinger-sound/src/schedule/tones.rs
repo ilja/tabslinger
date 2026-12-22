@@ -1,14 +1,14 @@
 //! The tones on the strings: each starts with a pick, and hammer-ons, slides, ties and bends
 //! carry it on.
 
-use tabslinger_core::{Fret, Note, Track};
+use tabslinger_core::{Fret, Note, Strum, Track};
 
 use super::attack::{mute_depth, picked, strength};
 use super::offset::Line;
 use super::strikes::{Lead, Strike};
 use super::strokes::{Stroke, strokes};
 use super::tone::Tone;
-use crate::feel::{HAMMER_SCALE, SLIDE_GLIDE_S, STACCATO_SHARE};
+use crate::feel::{HAMMER_SCALE, SLIDE_GLIDE_S, STACCATO_SHARE, UP_STROKE_SCALE};
 use crate::time_map::SAME_TIME_S;
 use crate::{EventKind, STRINGS};
 
@@ -113,7 +113,11 @@ impl Player<'_> {
         let strike = &self.voices[voice][index];
         let string = usize::from(note.string - 1);
         let at = stroke.start + delay;
-        let velocity = strength(strike.velocity, note).clamp(0.05, 1.0);
+        let pick = match strike.marks.pick_stroke {
+            Some(Strum::Up) if place.first => UP_STROKE_SCALE,
+            _ => 1.0,
+        };
+        let velocity = (strength(strike.velocity, note) * pick).clamp(0.05, 1.0);
         let end = if note.marks.let_ring {
             ring_until.max(stroke.end)
         } else if note.marks.staccato {

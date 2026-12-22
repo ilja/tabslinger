@@ -33,6 +33,8 @@ pub const HEAVY_ACCENT_BOOST: f64 = 0.22;
 pub const GHOST_SCALE: f64 = 0.55;
 /// Velocity of a hammered or pulled note, as a part of a picked one.
 pub const HAMMER_SCALE: f64 = 0.9;
+/// Velocity of an up stroke, as a part of a down stroke or an unmarked pick.
+pub const UP_STROKE_SCALE: f64 = 0.92;
 /// Velocity of the hammers of a trill, as a part of the picked note.
 pub const TRILL_SCALE: f64 = 0.85;
 /// Velocity of a grace note, as a part of its beat.
