@@ -3,13 +3,17 @@
 
 use crate::{
     ClearMark, ClearTechnique, Command, Dynamic, LeftFinger, LensDraft, LensKey, LensTargets, Mark,
-    MarkKind, Ottava, Rasgueado, RightFinger, SetMark, SetTechnique, TargetBeat, TargetNote,
-    Technique, TechniqueKind, TrackSound,
+    MarkKind, Ottava, Rasgueado, RightFinger, SetMark, SetTechnique, Strum, Swell, TargetBeat,
+    TargetNote, Technique, TechniqueKind, TrackSound, Wah,
 };
 
 mod options;
 
-use options::{DYNAMIC, LEFT, OCTAVE, RASGUEADO, RIGHT, SOUND, SOUND_OF_SELECTION};
+use options::{
+    DYNAMIC, LEFT, OCTAVE, RASGUEADO, RIGHT, SCRAPE, SOUND, SOUND_OF_SELECTION, SWELL, WAH,
+};
+
+mod scrape;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChooserKind {
@@ -19,6 +23,9 @@ pub enum ChooserKind {
     Dynamic,
     Sound,
     Octave,
+    Scrape,
+    Swell,
+    Wah,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,6 +38,12 @@ pub enum ChooserValue {
     Sound(Option<TrackSound>),
     /// None takes the sign away.
     Octave(Option<Ottava>),
+    /// None takes the scrape off and leaves the muted note.
+    Scrape(Option<Strum>),
+    /// None takes the mark away.
+    Swell(Option<Swell>),
+    /// None takes the mark away.
+    Wah(Option<Wah>),
 }
 
 /// One thing to choose.
@@ -52,6 +65,9 @@ impl ChooserKind {
             Self::Dynamic => DYNAMIC,
             Self::Sound => SOUND,
             Self::Octave => OCTAVE,
+            Self::Scrape => SCRAPE,
+            Self::Swell => SWELL,
+            Self::Wah => WAH,
         }
     }
 
@@ -72,7 +88,7 @@ impl ChooserKind {
             Self::Dynamic => 4,
             // Depends on what holds at the beat: see `opening`.
             Self::Sound => 0,
-            Self::Octave => 0,
+            Self::Octave | Self::Scrape | Self::Swell | Self::Wah => 0,
         }
     }
 
@@ -88,7 +104,15 @@ impl ChooserKind {
         self.index(match self {
             Self::LeftFinger => marks.left_finger.map(ChooserValue::LeftFinger),
             Self::RightFinger => marks.right_finger.map(ChooserValue::RightFinger),
-            Self::Rasgueado | Self::Dynamic | Self::Sound | Self::Octave => None,
+            Self::Scrape => marks
+                .pick_scrape
+                .map(|direction| ChooserValue::Scrape(Some(direction))),
+            Self::Rasgueado
+            | Self::Dynamic
+            | Self::Sound
+            | Self::Octave
+            | Self::Swell
+            | Self::Wah => None,
         })
     }
 
@@ -101,7 +125,9 @@ impl ChooserKind {
                 .sound_mark
                 .map(|sound| ChooserValue::Sound(Some(sound))),
             Self::Octave => marks.octave.map(|sign| ChooserValue::Octave(Some(sign))),
-            Self::LeftFinger | Self::RightFinger => None,
+            Self::Swell => marks.swell.map(|shape| ChooserValue::Swell(Some(shape))),
+            Self::Wah => marks.wah.map(|pedal| ChooserValue::Wah(Some(pedal))),
+            Self::LeftFinger | Self::RightFinger | Self::Scrape => None,
         })
     }
 
@@ -114,7 +140,8 @@ impl ChooserKind {
             Self::LeftFinger => Some(TechniqueKind::LeftFinger),
             Self::RightFinger => Some(TechniqueKind::RightFinger),
             Self::Rasgueado => Some(TechniqueKind::Rasgueado),
-            Self::Dynamic | Self::Sound | Self::Octave => None,
+            Self::Scrape => Some(TechniqueKind::PickScrape),
+            Self::Dynamic | Self::Sound | Self::Octave | Self::Swell | Self::Wah => None,
         }
     }
 
@@ -146,7 +173,9 @@ impl ChooserDraft {
         if kind == ChooserKind::Rasgueado && !targets.beats.iter().any(TargetBeat::plays) {
             return None;
         }
-        let initial = if kind.on_notes() {
+        let initial = if kind == ChooserKind::Scrape {
+            scrape::written(&targets).and_then(|target| kind.of_note(target))
+        } else if kind.on_notes() {
             kind.of_note(targets.note()?)
         } else {
             kind.of_beat(targets.beat()?)
@@ -201,7 +230,14 @@ impl ChooserDraft {
             ChooserValue::LeftFinger(finger) => Technique::LeftFinger { finger },
             ChooserValue::RightFinger(finger) => Technique::RightFinger { finger },
             ChooserValue::Rasgueado(pattern) => Technique::Rasgueado { pattern },
-            ChooserValue::Dynamic(_) | ChooserValue::Sound(_) | ChooserValue::Octave(_) => {
+            ChooserValue::Scrape(direction) => Technique::PickScrape {
+                direction: direction?,
+            },
+            ChooserValue::Dynamic(_)
+            | ChooserValue::Sound(_)
+            | ChooserValue::Octave(_)
+            | ChooserValue::Swell(_)
+            | ChooserValue::Wah(_) => {
                 return None;
             }
         })
@@ -276,10 +312,53 @@ impl ChooserDraft {
         }]
     }
 
+    /// A swell runs over the selection, or the one beat.
+    fn set_swell(&self, shape: Option<Swell>) -> Vec<Command> {
+        let beats = &self.targets.beats;
+        if beats.iter().all(|target| target.beat.marks.swell == shape) {
+            return Vec::new();
+        }
+        let Some(first) = beats.first() else {
+            return Vec::new();
+        };
+        let to = self.targets.selection_end();
+        vec![match shape {
+            Some(shape) => Command::SetMark(SetMark {
+                at: first.at,
+                to,
+                mark: Mark::Swell { shape },
+            }),
+            None => Command::ClearMark(ClearMark {
+                at: first.at,
+                to,
+                kind: MarkKind::Swell,
+            }),
+        }]
+    }
+
+    /// The pedal mark goes on every target beat.
+    fn set_wah(&self, pedal: Option<Wah>) -> Vec<Command> {
+        self.targets
+            .beats
+            .iter()
+            .filter(|target| target.beat.marks.wah != pedal)
+            .map(|target| match pedal {
+                Some(pedal) => Command::SetMark(SetMark {
+                    at: target.at,
+                    to: None,
+                    mark: Mark::Wah { pedal },
+                }),
+                None => clear_mark(target, MarkKind::Wah),
+            })
+            .collect()
+    }
+
     fn set_on_beats(&self) -> Vec<Command> {
         match self.chosen().value {
             ChooserValue::Sound(sound) => return self.set_sound(sound),
             ChooserValue::Octave(sign) => return self.set_octave(sign),
+            ChooserValue::Swell(shape) => return self.set_swell(shape),
+            ChooserValue::Wah(pedal) => return self.set_wah(pedal),
             _ => {}
         }
         let choice = Some(self.choice);
@@ -330,6 +409,9 @@ impl LensDraft for ChooserDraft {
             ChooserKind::Dynamic => "Dynamic",
             ChooserKind::Sound => "Sound",
             ChooserKind::Octave => "Octave sign",
+            ChooserKind::Scrape => "Pick scrape",
+            ChooserKind::Swell => "Volume swell",
+            ChooserKind::Wah => "Wah",
         }
     }
 
@@ -356,6 +438,8 @@ impl LensDraft for ChooserDraft {
     fn commands(&self) -> Vec<Command> {
         if !self.picked && self.initial.is_some() {
             Vec::new()
+        } else if self.kind == ChooserKind::Scrape {
+            self.set_scrape()
         } else if self.kind.on_notes() {
             self.set_on_notes()
         } else {
@@ -378,6 +462,17 @@ impl LensDraft for ChooserDraft {
             })
         };
         match self.kind.technique_kind() {
+            Some(_) if self.kind == ChooserKind::Scrape => self.remove_scrape(),
+            None if self.kind == ChooserKind::Swell => {
+                if beats.count() > 0 {
+                    self.set_swell(None)
+                } else {
+                    Vec::new()
+                }
+            }
+            None if self.kind == ChooserKind::Wah => beats
+                .map(|target| clear_mark(target, MarkKind::Wah))
+                .collect(),
             // set_octave writes nothing where the staff shows no sign.
             None if self.kind == ChooserKind::Octave => self.set_octave(None),
             None if self.kind == ChooserKind::Sound && self.targets.selection => {
@@ -430,6 +525,18 @@ mod tests {
 
     fn marks(commands: &[Command]) -> crate::Beat {
         song_after(commands).tracks[0].bars[5].voices[0].beats[1].clone()
+    }
+
+    #[test]
+    fn a_scrape_writes_its_muted_note_on_the_cursor_s_wound_string() {
+        let targets = LensTargets::of(&session_at(5, Fraction::new(1, 4), 5));
+        let mut scrape = ChooserDraft::open(targets, ChooserKind::Scrape).expect("a beat");
+        scrape.press(LensKey::Char('u'));
+        let beat = marks(&scrape.commands());
+        let note = beat.content.notes().find(|note| note.string == 5);
+        let note = note.expect("the written note");
+        assert_eq!(note.fret, crate::Fret::Muted);
+        assert_eq!(note.marks.pick_scrape, Some(Strum::Up));
     }
 
     #[test]

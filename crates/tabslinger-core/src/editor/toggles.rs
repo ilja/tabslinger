@@ -60,6 +60,14 @@ pub enum LensKind {
     Harmonic,
     Rasgueado,
     Rake,
+    /// The chord rolled string by string.
+    Arpeggio,
+    /// The pick dragged along a wound string.
+    Scrape,
+    /// The volume knob: fade in, out or both.
+    Swell,
+    /// Open, closed or off from this beat on.
+    Wah,
     LeftFinger,
     RightFinger,
     Dynamic,
@@ -112,6 +120,9 @@ impl EditorSession {
                     lens,
                     LensKind::Dynamic
                         | LensKind::Sound
+                        | LensKind::Scrape
+                        | LensKind::Swell
+                        | LensKind::Wah
                         | LensKind::Barre
                         | LensKind::Octave
                         | LensKind::Tuplet

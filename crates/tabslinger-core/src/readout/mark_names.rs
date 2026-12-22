@@ -2,7 +2,7 @@
 
 use crate::{
     Accent, Attack, Beat, BendCurve, Dynamic, Fret, Hairpin, Harmonic, LeftFinger, Note,
-    RightFinger, SlideIn, SlideOut, Strum, TrackSound, Vibrato,
+    RightFinger, SlideIn, SlideOut, Strum, Swell, TrackSound, Vibrato, Wah,
 };
 
 /// Names of the note's techniques, then the beat's. `next_fret` is the fret of the next note
@@ -60,6 +60,12 @@ fn note_names(note: Note, next_fret: Option<Fret>, names: &mut Vec<String>) {
     }
     if let Some(trill) = marks.trill {
         add(&format!("trill to {}", trill.fret));
+    }
+    if let Some(direction) = marks.pick_scrape {
+        add(match direction {
+            Strum::Down => "pick scrape down",
+            Strum::Up => "pick scrape up",
+        });
     }
     let flags = [
         (marks.palm_mute, "palm mute"),
@@ -153,6 +159,12 @@ fn beat_names(beat: &Beat, names: &mut Vec<String>) {
             Strum::Up => "rake up",
         });
     }
+    if let Some(arpeggio) = marks.arpeggio {
+        add(match arpeggio.direction {
+            Strum::Down => "arpeggio down",
+            Strum::Up => "arpeggio up",
+        });
+    }
     if let Some(level) = marks.dynamic {
         add(match level {
             Dynamic::Ppp => "ppp",
@@ -179,6 +191,20 @@ fn beat_names(beat: &Beat, names: &mut Vec<String>) {
     }
     if let Some(sign) = marks.octave {
         add(sign.name());
+    }
+    if let Some(swell) = marks.swell {
+        add(match swell {
+            Swell::In => "volume swell in",
+            Swell::Out => "volume swell out",
+            Swell::Both => "volume swell in and out",
+        });
+    }
+    if let Some(wah) = marks.wah {
+        add(match wah {
+            Wah::Open => "wah open",
+            Wah::Closed => "wah closed",
+            Wah::Off => "wah off",
+        });
     }
     if let Some(sound) = marks.sound {
         add(match sound {

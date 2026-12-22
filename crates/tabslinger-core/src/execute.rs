@@ -3,6 +3,8 @@
 mod bars;
 mod beats;
 mod course;
+#[cfg(test)]
+mod gesture_tests;
 mod mark;
 #[cfg(test)]
 mod mark_tests;

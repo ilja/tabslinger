@@ -164,6 +164,10 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
         marks
             .rake
             .map(|rake| format!("rake {} {}", serde_name(&rake.direction), rake.strings)),
+        marks.arpeggio.map(|arpeggio| {
+            let direction = serde_name(&arpeggio.direction);
+            format!("arpeggio {direction} {}", serde_name(&arpeggio.speed))
+        }),
         marks.dynamic.map(|level| serde_name(&level)),
         marks.hairpin.map(|hairpin| match hairpin {
             Hairpin::Crescendo => "cresc".to_string(),
@@ -175,6 +179,10 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
             format!("{half}barre {}", barre.fret.get())
         }),
         marks.octave.map(|sign| sign.name().to_string()),
+        marks
+            .swell
+            .map(|shape| format!("swell {}", serde_name(&shape))),
+        marks.wah.map(|pedal| format!("wah {}", serde_name(&pedal))),
         marks
             .sound
             .map(|sound| format!("sound {}", serde_name(&sound))),
@@ -253,6 +261,9 @@ fn note_marks(marks: NoteMarks) -> Vec<String> {
     let flag = |set: bool, name: &str| set.then(|| name.to_string());
     [
         flag(marks.legato, "legato"),
+        marks
+            .pick_scrape
+            .map(|direction| format!("scrape {}", serde_name(&direction))),
         marks.slide_out.map(|slide| {
             let kind = match slide {
                 SlideOut::Shift => "shift",

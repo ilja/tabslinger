@@ -27,6 +27,8 @@ pub(super) fn execute_set_mark(
             Mark::Text { text } => marks.text = Some(text),
             Mark::Barre { fret, half } => marks.barre = Some(Barre { fret, half }),
             Mark::Octave { shift } => marks.octave = Some(shift),
+            Mark::Swell { shape } => marks.swell = Some(shape),
+            Mark::Wah { pedal } => marks.wah = Some(pedal),
             Mark::Sound { sound } => marks.sound = Some(sound),
         },
     )
@@ -66,6 +68,8 @@ pub(super) fn execute_clear_mark(
             MarkKind::Text => marks.text = None,
             MarkKind::Barre => marks.barre = None,
             MarkKind::Octave => marks.octave = None,
+            MarkKind::Swell => marks.swell = None,
+            MarkKind::Wah => marks.wah = None,
             MarkKind::Sound => marks.sound = None,
         },
     )
@@ -80,16 +84,23 @@ fn change_marks(
     change: impl Fn(&mut BeatMarks),
 ) -> Result<Applied, CommandError> {
     let target = target(song, at)?;
-    let ranged = matches!(kind, MarkKind::Hairpin | MarkKind::Barre | MarkKind::Octave);
+    let ranged = matches!(
+        kind,
+        MarkKind::Hairpin | MarkKind::Barre | MarkKind::Octave | MarkKind::Swell
+    );
     if to.is_some() && !ranged {
         return Err(CommandError::RangeNotAllowed);
     }
     for (bar, beat) in range_beats(song, &target, to)? {
         change(&mut song.tracks[target.track].bars[bar].voices[target.voice].beats[beat].marks);
-        if kind == MarkKind::Sound {
-            settle_sound(&mut song.tracks[target.track].bars[bar], target.voice, beat);
+        if matches!(kind, MarkKind::Sound | MarkKind::Wah) {
+            settle_held(
+                &mut song.tracks[target.track].bars[bar],
+                (target.voice, beat),
+                kind,
+            );
         }
-        if matches!(kind, MarkKind::Barre | MarkKind::Octave) {
+        if matches!(kind, MarkKind::Barre | MarkKind::Octave | MarkKind::Swell) {
             settle_staff_sign(
                 &mut song.tracks[target.track].bars[bar],
                 (target.voice, beat),
@@ -100,24 +111,30 @@ fn change_marks(
     Ok(Applied::default())
 }
 
-/// The other voices give up a sound mark at the same instant that no longer says what the
-/// beat says, so that two never disagree. A cleared mark takes them all.
-fn settle_sound(bar: &mut Bar, voice: usize, beat: usize) {
+/// The other voices give up a sound or wah mark at the same instant that no longer says what
+/// the beat says, so that two never disagree. A cleared mark takes them all.
+fn settle_held(bar: &mut Bar, (voice, beat): (usize, usize), kind: MarkKind) {
     let pos = bar.voices[voice].starts()[beat];
-    let kept = bar.voices[voice].beats[beat].marks.sound;
+    let kept = bar.voices[voice].beats[beat].marks.clone();
     for (other, data) in bar.voices.iter_mut().enumerate() {
         if other == voice {
             continue;
         }
         if let Some(beat) = data.beat_at(pos) {
             let marks = &mut data.beats[beat].marks;
-            marks.sound = marks.sound.filter(|&sound| Some(sound) == kept);
+            match kind {
+                MarkKind::Sound => {
+                    marks.sound = marks.sound.filter(|&sound| Some(sound) == kept.sound);
+                }
+                MarkKind::Wah => marks.wah = marks.wah.filter(|&wah| Some(wah) == kept.wah),
+                _ => {}
+            }
         }
     }
 }
 
-/// The other voices give up a barre or octave sign over the same time that no longer says
-/// what the beat says, as one staff has one. A cleared sign takes them all.
+/// The other voices give up a barre, octave sign or swell over the same time that no longer
+/// says what the beat says, as one guitar has one. A cleared one takes them all.
 fn settle_staff_sign(bar: &mut Bar, (voice, beat): (usize, usize), kind: MarkKind) {
     let start = bar.voices[voice].starts()[beat];
     let end = start + bar.voices[voice].beats[beat].duration.length();
@@ -133,6 +150,9 @@ fn settle_staff_sign(bar: &mut Bar, (voice, beat): (usize, usize), kind: MarkKin
                 match kind {
                     MarkKind::Barre => {
                         marks.barre = marks.barre.filter(|&barre| Some(barre) == kept.barre);
+                    }
+                    MarkKind::Swell => {
+                        marks.swell = marks.swell.filter(|&swell| Some(swell) == kept.swell);
                     }
                     MarkKind::Octave => {
                         marks.octave = marks.octave.filter(|&sign| Some(sign) == kept.octave);

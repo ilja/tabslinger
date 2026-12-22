@@ -7,6 +7,8 @@ use crate::{
 const NO_NOTE: &str = "No note on this string";
 const NO_BEAT: &str = "No beat here";
 const SILENT: &str = "A rest plays nothing";
+const NO_CHORD: &str = "An arpeggio needs a chord";
+const NOT_WOUND: &str = "A pick scrape is on strings 4, 5 or 6";
 const NO_RAKE_ROOM: &str = "No string beside the note to rake";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -95,6 +97,10 @@ fn lens_status(lens: LensKind, targets: &LensTargets) -> TechniqueStatus {
         LensKind::Grace => playing(targets, |beat| !beat.beat.marks.grace.is_empty()),
         LensKind::Rasgueado => playing(targets, |beat| beat.beat.marks.rasgueado.is_some()),
         LensKind::Rake => rake_status(targets),
+        LensKind::Arpeggio => arpeggio_status(targets),
+        LensKind::Scrape => scrape_status(targets),
+        LensKind::Swell => beats(targets, |beat| beat.beat.marks.swell.is_some()),
+        LensKind::Wah => beats(targets, |beat| beat.beat.marks.wah.is_some()),
         LensKind::Dynamic => beats(targets, |beat| beat.beat.marks.dynamic.is_some()),
         LensKind::Sound => beats(targets, |beat| beat.sound_mark.is_some()),
         LensKind::Barre => beats(targets, |beat| beat.beat.marks.barre.is_some()),
@@ -114,6 +120,34 @@ fn rake_status(targets: &LensTargets) -> TechniqueStatus {
     });
     let no_room = (!room).then_some(NO_RAKE_ROOM);
     unless_lit(status.lit, status.blocked.or(no_room))
+}
+
+fn arpeggio_status(targets: &LensTargets) -> TechniqueStatus {
+    let status = playing(targets, |beat| beat.beat.marks.arpeggio.is_some());
+    let chord = targets
+        .beats
+        .iter()
+        .any(|target| target.beat.content.notes().nth(1).is_some());
+    let single = (!chord).then_some(NO_CHORD);
+    unless_lit(status.lit, status.blocked.or(single))
+}
+
+fn scrape_status(targets: &LensTargets) -> TechniqueStatus {
+    let wound = |string: u8| string >= NoteMarks::FIRST_WOUND_STRING;
+    // Without a selection the scrape writes its note on the cursor's string.
+    let possible = if targets.selection {
+        targets.notes.iter().any(|target| wound(target.note.string))
+    } else {
+        wound(targets.cursor_string())
+    };
+    let notes: Vec<&TargetNote> = targets
+        .notes
+        .iter()
+        .filter(|target| !targets.selection || wound(target.note.string))
+        .collect();
+    let lit = all(&notes, |target| target.note.marks.pick_scrape.is_some());
+    let missing = targets.beats.is_empty().then_some(NO_BEAT);
+    unless_lit(lit, missing.or((!possible).then_some(NOT_WOUND)))
 }
 
 fn all<T>(targets: &[T], has: impl Fn(&T) -> bool) -> bool {

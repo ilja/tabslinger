@@ -106,11 +106,7 @@ pub(super) fn execute_delete_note(
 
 /// `note` with a new fret: untied, with the marks the new fret can carry.
 fn refretted(note: Note, fret: Fret) -> Note {
-    let marks = if note.marks.fits(fret) {
-        note.marks
-    } else {
-        note.marks.without_pitch_marks()
-    };
+    let marks = note.marks.fitting(fret);
     Note {
         marks,
         ..Note::new(note.string, fret)

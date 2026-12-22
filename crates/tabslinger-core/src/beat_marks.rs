@@ -4,7 +4,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::bounded_u8;
-use crate::{Barre, Dynamic, Fret, Hairpin, MarkText, Ottava, Rake, TrackSound, WhammyCurve};
+use crate::{
+    Arpeggio, Barre, Dynamic, Fret, Hairpin, MarkText, Ottava, Rake, Swell, TrackSound, Wah,
+    WhammyCurve,
+};
 
 bounded_u8!(
     /// A string: 1 (highest) to 6.
@@ -114,6 +117,9 @@ pub struct BeatMarks {
     /// The pick dragged across muted strings onto the beat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rake: Option<Rake>,
+    /// The chord rolled string by string.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arpeggio: Option<Arpeggio>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamic: Option<Dynamic>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -130,6 +136,12 @@ pub struct BeatMarks {
     /// The staff is written an octave or two away over this beat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub octave: Option<Ottava>,
+    /// The volume knob turned over this beat; neighbouring beats with the same one are one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swell: Option<Swell>,
+    /// Where the wah pedal stands from this beat on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wah: Option<Wah>,
     /// The track's sound from this beat on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound: Option<TrackSound>,
@@ -140,6 +152,7 @@ impl BeatMarks {
     pub(crate) fn sustained(&self) -> Self {
         Self {
             hairpin: self.hairpin,
+            swell: self.swell,
             barre: self.barre,
             octave: self.octave,
             ..Self::default()
@@ -169,6 +182,8 @@ impl BeatMarks {
             fermata: self.fermata,
             chord_name: self.chord_name,
             text: self.text,
+            swell: self.swell,
+            wah: self.wah,
             sound: self.sound,
             barre: self.barre,
             octave: self.octave,

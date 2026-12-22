@@ -15,6 +15,7 @@ mod execute;
 mod file_format;
 mod fill;
 mod fraction;
+mod gestures;
 mod history;
 mod key;
 mod lens;
@@ -22,6 +23,7 @@ mod marks;
 mod mix;
 mod open_document;
 mod overview;
+mod pedals;
 mod pitch;
 mod playability;
 mod position;
@@ -72,14 +74,15 @@ pub use file_format::{
 pub(crate) use fill::gap_durations;
 pub use fill::{BarFill, FillWarning, fill_durations, fill_warnings, tie_source};
 pub use fraction::{Duration, Fraction, ParseFractionError};
+pub use gestures::{Arpeggio, ArpeggioSpeed, Swell, Wah};
 pub use history::{
     Author, BarRef, Revision, StepInfo, StepKind, Touched, TrackBars, diff_touched, touched_bars,
 };
 pub use key::{Key, Mode, ParseKeyError};
 pub use lens::{
-    BarreDraft, ChooserDraft, ChooserKind, ChooserOption, ChooserValue, CurveDraft, CurveLensDraft,
-    CurvePreset, CurveSegment, CurveTab, GraceDraft, GraceSlot, HarmonicDraft, HarmonicKind,
-    LensDraft, LensKey, LensTargets, RakeDraft, SegmentKind, SlideChoice, SlideDraft,
+    ArpeggioDraft, BarreDraft, ChooserDraft, ChooserKind, ChooserOption, ChooserValue, CurveDraft,
+    CurveLensDraft, CurvePreset, CurveSegment, CurveTab, GraceDraft, GraceSlot, HarmonicDraft,
+    HarmonicKind, LensDraft, LensKey, LensTargets, RakeDraft, SegmentKind, SlideChoice, SlideDraft,
     TUPLET_PRESETS, TargetBeat, TargetNote, TechniqueStatus, TextDraft, TextKind, TimeAxis,
     TupletDraft, beat_place, curve_path, draft_song, note_place, pitch_label, shown_beat_place,
     technique_status,
@@ -88,6 +91,7 @@ pub use marks::{Dynamic, Endings, Hairpin, MarkText, PlayCount};
 pub use mix::{Mix, MixChange, TrackSound, Volume};
 pub use open_document::{DocumentId, OpenDocument};
 pub use overview::{OverviewBar, OverviewSection, OverviewTick, overview};
+pub use pedals::{PedalLine, PedalSegment};
 pub use pitch::{
     Accidental, BeatNotation, Letter, NotatedNote, WrittenPitch, notate_voice, notate_voices,
 };

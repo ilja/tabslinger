@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::position::one;
 use crate::{
     BarreFret, BeatPosition, Dynamic, Endings, Hairpin, MarkText, Ottava, PlayCount, RangeEnd,
-    TrackSound,
+    Swell, TrackSound, Wah,
 };
 
 /// One score mark and its value.
@@ -37,6 +37,17 @@ pub enum Mark {
     Octave {
         shift: Ottava,
     },
+    /// The guitar's volume knob over the beat: "in" (no pick attack), "out" or "both".
+    /// Neighbouring beats with the same shape are one swell. It holds for every voice.
+    Swell {
+        shape: Swell,
+    },
+    /// Where the wah pedal stands from this beat on, until the next such mark: "open" (o),
+    /// "closed" (+) or "off". The pedal glides to the next mark over at most a quarter note
+    /// before it. One pedal per track, before the amp; it holds for every voice.
+    Wah {
+        pedal: Wah,
+    },
     /// The track's amp from this beat on, "clean" or "distorted", until the next such mark.
     /// It holds for every voice.
     Sound {
@@ -55,6 +66,8 @@ pub enum MarkKind {
     Text,
     Barre,
     Octave,
+    Swell,
+    Wah,
     Sound,
 }
 
@@ -68,6 +81,8 @@ impl Mark {
             Mark::Text { .. } => MarkKind::Text,
             Mark::Barre { .. } => MarkKind::Barre,
             Mark::Octave { .. } => MarkKind::Octave,
+            Mark::Swell { .. } => MarkKind::Swell,
+            Mark::Wah { .. } => MarkKind::Wah,
             Mark::Sound { .. } => MarkKind::Sound,
         }
     }
@@ -78,7 +93,7 @@ impl Mark {
 pub struct SetMark {
     #[serde(flatten)]
     pub at: BeatPosition,
-    /// Every beat up to this one; only for a hairpin, barre, octave or sound.
+    /// Every beat up to this one; only for a hairpin, barre, octave, swell or sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<RangeEnd>,
     pub mark: Mark,

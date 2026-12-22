@@ -4,6 +4,7 @@
 //! it into the song. The shell draws those commands on a copy of the song while the lens is
 //! open, and applies them as one history step when it closes.
 
+mod arpeggio_draft;
 mod availability;
 mod barre_draft;
 mod chooser_draft;
@@ -20,6 +21,7 @@ mod text;
 mod text_draft;
 mod tuplet_draft;
 
+pub use arpeggio_draft::ArpeggioDraft;
 pub use availability::{TechniqueStatus, technique_status};
 pub use barre_draft::BarreDraft;
 pub use chooser_draft::{ChooserDraft, ChooserKind, ChooserOption, ChooserValue};

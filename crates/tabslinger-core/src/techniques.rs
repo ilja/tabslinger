@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Strum;
 use crate::bounded::bounded_u8;
 use crate::{Bar, BendCurve, Fret};
 
@@ -166,6 +167,10 @@ pub struct NoteMarks {
     pub harmonic: Option<Harmonic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bend: Option<BendCurve>,
+    /// The pick's edge dragged along the winding, falling (down) or rising (up). Only on a
+    /// muted note of a wound string.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pick_scrape: Option<Strum>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left_finger: Option<LeftFinger>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -191,6 +196,7 @@ impl NoteMarks {
         trill: None,
         harmonic: None,
         bend: None,
+        pick_scrape: None,
         left_finger: None,
         right_finger: None,
     };
@@ -205,9 +211,26 @@ impl NoteMarks {
         }
     }
 
+    /// The lowest-sounding strings, 4 to 6, have a winding to scrape.
+    pub const FIRST_WOUND_STRING: u8 = 4;
+
     /// True when `fret` can carry these marks: a muted string has no pitch to work with.
     pub(crate) fn fits(self, fret: Fret) -> bool {
-        fret != Fret::Muted || self == self.without_pitch_marks()
+        match fret {
+            Fret::Muted => self == self.without_pitch_marks(),
+            Fret::Number(_) => self.pick_scrape.is_none(),
+        }
+    }
+
+    /// The marks a note on `fret` can keep.
+    pub(crate) fn fitting(self, fret: Fret) -> Self {
+        match fret {
+            Fret::Muted => self.without_pitch_marks(),
+            Fret::Number(_) => Self {
+                pick_scrape: None,
+                ..self
+            },
+        }
     }
 
     pub(crate) fn without_pitch_marks(self) -> Self {

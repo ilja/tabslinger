@@ -1,7 +1,7 @@
 //! What each chooser offers, with the key that picks it.
 
 use super::{ChooserOption, ChooserValue};
-use crate::{Dynamic, LeftFinger, Ottava, Rasgueado, RightFinger, TrackSound};
+use crate::{Dynamic, LeftFinger, Ottava, Rasgueado, RightFinger, Strum, Swell, TrackSound, Wah};
 
 const fn option(
     value: ChooserValue,
@@ -102,4 +102,41 @@ pub(super) const SOUND_OF_SELECTION: &[ChooserOption] = &[
     sound(TrackSound::Clean, '1', "Clean", "in the selection"),
     sound(TrackSound::Distorted, '2', "Distorted", "in the selection"),
     option(ChooserValue::Sound(None), '3', "None", "no marks in it"),
+];
+
+const fn scrape(
+    direction: Strum,
+    key: char,
+    label: &'static str,
+    name: &'static str,
+) -> ChooserOption {
+    option(ChooserValue::Scrape(Some(direction)), key, label, name)
+}
+
+pub(super) const SCRAPE: &[ChooserOption] = &[
+    scrape(Strum::Down, 'd', "Down", "pitch falls"),
+    scrape(Strum::Up, 'u', "Up", "pitch rises"),
+    option(ChooserValue::Scrape(None), 'n', "None", "plain x"),
+];
+
+const fn swell(shape: Swell, key: char, label: &'static str, name: &'static str) -> ChooserOption {
+    option(ChooserValue::Swell(Some(shape)), key, label, name)
+}
+
+pub(super) const SWELL: &[ChooserOption] = &[
+    swell(Swell::In, '1', "Fade in", "no attack"),
+    swell(Swell::Out, '2', "Fade out", "to silence"),
+    swell(Swell::Both, '3', "Both", "in, then out"),
+    option(ChooserValue::Swell(None), '4', "None", "full volume"),
+];
+
+const fn wah(pedal: Wah, key: char, label: &'static str, name: &'static str) -> ChooserOption {
+    option(ChooserValue::Wah(Some(pedal)), key, label, name)
+}
+
+pub(super) const WAH: &[ChooserOption] = &[
+    wah(Wah::Open, 'o', "o", "open"),
+    wah(Wah::Closed, 'c', "+", "closed"),
+    wah(Wah::Off, 'x', "Off", "wah off"),
+    option(ChooserValue::Wah(None), 'n', "None", "no mark here"),
 ];

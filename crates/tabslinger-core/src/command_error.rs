@@ -63,6 +63,12 @@ pub enum CommandError {
         "The note on string {string} at bar {bar} pos {pos} is muted; it has no pitch for this."
     )]
     MutedNote { bar: u32, pos: Fraction, string: u8 },
+    #[error("A pick scrape is on a wound string, 4, 5 or 6, not {string}.")]
+    ScrapeString { string: u8 },
+    #[error(
+        "The note on string {string} at bar {bar} pos {pos} is fretted; a pick scrape takes a muted note (fret \"x\")."
+    )]
+    ScrapeNeedsDeadNote { bar: u32, pos: Fraction, string: u8 },
     #[error("The beat after bar {bar} pos {pos} has no note on string {string} in this voice.")]
     NoNextNote { bar: u32, pos: Fraction, string: u8 },
     #[error("This technique goes on one note; give its string.")]
@@ -149,6 +155,8 @@ impl CommandError {
             CommandError::InvalidTuplet { .. } => "invalid_tuplet",
             CommandError::NoTuplet { .. } => "no_tuplet",
             CommandError::MutedNote { .. } => "muted_note",
+            CommandError::ScrapeString { .. } => "scrape_string",
+            CommandError::ScrapeNeedsDeadNote { .. } => "scrape_needs_dead_note",
             CommandError::NoNextNote { .. } => "no_next_note",
             CommandError::StringRequired => "string_required",
             CommandError::StringNotAllowed => "string_not_allowed",

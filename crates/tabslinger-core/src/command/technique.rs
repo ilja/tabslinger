@@ -4,9 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Accent, Attack, BeatPosition, BendCurve, Fraction, FretNumber, GraceNote, Harmonic, LeftFinger,
-    RakeStrings, Rasgueado, RightFinger, SlideIn, SlideOut, Strum, Tremolo, TrillSpeed, Vibrato,
-    WhammyCurve,
+    Accent, ArpeggioSpeed, Attack, BeatPosition, BendCurve, Fraction, FretNumber, GraceNote,
+    Harmonic, LeftFinger, RakeStrings, Rasgueado, RightFinger, SlideIn, SlideOut, Strum, Tremolo,
+    TrillSpeed, Vibrato, WhammyCurve,
 };
 
 /// One technique and its settings.
@@ -81,6 +81,24 @@ pub enum Technique {
         #[serde(default)]
         strings: RakeStrings,
     },
+    /// The whole beat: the chord rolled one string after the other, slower than a strum, the
+    /// last string still within the beat. No string. It takes the place of strum,
+    /// tremolo_picking, rasgueado, pick_stroke and rake.
+    Arpeggio {
+        /// down starts at the lowest-sounding string.
+        direction: Strum,
+        /// The time between the strings. Default 1/32.
+        #[serde(default)]
+        speed: ArpeggioSpeed,
+    },
+    /// The pick's edge dragged along the winding for the length of the beat. The note must be
+    /// muted ("x") on string 4, 5 or 6. It takes the place of slides, palm mute and attack on
+    /// the note, and of strum, tremolo_picking, rasgueado, pick_stroke, rake and arpeggio on
+    /// the beat.
+    PickScrape {
+        /// down falls in pitch, up rises.
+        direction: Strum,
+    },
     LeftFinger {
         finger: LeftFinger,
     },
@@ -113,6 +131,8 @@ pub enum TechniqueKind {
     Rasgueado,
     PickStroke,
     Rake,
+    Arpeggio,
+    PickScrape,
     LeftFinger,
     RightFinger,
 }
@@ -129,6 +149,7 @@ impl TechniqueKind {
                 | TechniqueKind::Rasgueado
                 | TechniqueKind::PickStroke
                 | TechniqueKind::Rake
+                | TechniqueKind::Arpeggio
         )
     }
 
@@ -146,6 +167,7 @@ impl TechniqueKind {
                 | TechniqueKind::TremoloPicking
                 | TechniqueKind::PickStroke
                 | TechniqueKind::Rake
+                | TechniqueKind::Arpeggio
         )
     }
 }
@@ -173,6 +195,8 @@ impl Technique {
             Technique::Rasgueado { .. } => TechniqueKind::Rasgueado,
             Technique::PickStroke { .. } => TechniqueKind::PickStroke,
             Technique::Rake { .. } => TechniqueKind::Rake,
+            Technique::Arpeggio { .. } => TechniqueKind::Arpeggio,
+            Technique::PickScrape { .. } => TechniqueKind::PickScrape,
             Technique::LeftFinger { .. } => TechniqueKind::LeftFinger,
             Technique::RightFinger { .. } => TechniqueKind::RightFinger,
         }
@@ -196,7 +220,7 @@ pub struct SetTechnique {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 6))]
     pub string: Option<u8>,
-    /// For palm_mute, let_ring, vibrato, staccato, accent, ghost, strum, tremolo_picking and pick_stroke:
+    /// For palm_mute, let_ring, vibrato, staccato, accent, ghost, strum, tremolo_picking, pick_stroke, rake and arpeggio:
     /// apply to every beat up to this one. For legato and slide_out: the second note of the
     /// pair, which must be the next note on the string.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -94,7 +94,7 @@ fn check_marks(path: &str, fret: Fret, marks: NoteMarks) -> Result<(), SongFileE
     if !marks.fits(fret) {
         return Err(invalid(
             path,
-            "a muted string takes no mark that needs a pitch",
+            "a muted string takes no mark that needs a pitch, and only it takes a pick scrape",
         ));
     }
     if marks.legato && marks.slide_out.is_some_and(SlideOut::needs_next_note) {
@@ -172,6 +172,13 @@ fn check_beats(file: &SongFile) -> Result<(), SongFileError> {
                         }
                         seen[usize::from(note.string)] = true;
                         check_marks(&note_path, note.fret, note.marks)?;
+                        let plain = note.string < NoteMarks::FIRST_WOUND_STRING;
+                        if note.marks.pick_scrape.is_some() && plain {
+                            return Err(invalid(
+                                format!("{note_path}.marks"),
+                                "a pick scrape is on string 4, 5 or 6",
+                            ));
+                        }
                         check_fret(&note_path, note.fret)?;
                     }
                 }
