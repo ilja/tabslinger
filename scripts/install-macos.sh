@@ -6,6 +6,18 @@ applications=${TABSLINGER_APPLICATIONS_DIR:-/Applications}
 destination="$applications/TabSlinger.app"
 bundle="$repository_root/target/package/TabSlinger.app"
 
+# The app with a song open. The `mcp` connections of agents have the same name; they hold no
+# song and run on from the previous app.
+app_is_running() {
+  for pid in $(pgrep -x TabSlinger); do
+    case "$(ps -o args= -p "$pid")" in
+      *" mcp" | "") ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 if [ ! -d "$applications" ] || [ ! -w "$applications" ]; then
   echo "Applications directory is not writable: $applications" >&2
   exit 1
@@ -14,7 +26,7 @@ if [ -L "$destination" ]; then
   echo "Refusing to replace a symlink: $destination" >&2
   exit 1
 fi
-if pgrep -x TabSlinger >/dev/null 2>&1; then
+if app_is_running; then
   echo "Save your work and quit TabSlinger before installing." >&2
   exit 1
 fi
@@ -47,7 +59,7 @@ if [ ! -x "$stage/TabSlinger.app/Contents/MacOS/TabSlinger" ]; then
   echo "Packaged application has no executable." >&2
   exit 1
 fi
-if pgrep -x TabSlinger >/dev/null 2>&1; then
+if app_is_running; then
   echo "Save your work and quit TabSlinger before installing." >&2
   exit 1
 fi

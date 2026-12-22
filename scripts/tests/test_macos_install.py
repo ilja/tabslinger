@@ -25,7 +25,8 @@ class MacOSInstallTests(unittest.TestCase):
         self.bin.mkdir()
         for name, body in (
             ("codesign", "case \"$*\" in *'/Applications/TabSlinger.app') exit \"${FAIL_POST_SIGN:-0}\" ;; esac\nexit \"${FAIL_CODESIGN:-0}\""),
-            ("pgrep", "exit \"${APP_RUNNING:-1}\""),
+            ("pgrep", "[ -n \"${RUNNING_AS:-}\" ] && echo 42"),
+            ("ps", "echo \"$RUNNING_AS\""),
             ("ditto", "if [ \"${FAIL_COPY:-0}\" = 1 ]; then exit 1; fi\ncp -R \"$1\" \"$2\""),
         ):
             executable = self.bin / name
@@ -64,10 +65,15 @@ class MacOSInstallTests(unittest.TestCase):
         self.assertEqual(self.installed_executable().read_text(), "prior build")
 
     def test_running_app_is_not_replaced(self):
-        result = self.install(APP_RUNNING="0")
+        result = self.install(RUNNING_AS="/Applications/TabSlinger.app/Contents/MacOS/TabSlinger")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("quit TabSlinger", result.stderr)
         self.assertFalse(self.installed_executable().exists())
+
+    def test_agent_connections_do_not_hold_up_an_install(self):
+        result = self.install(RUNNING_AS="/Applications/TabSlinger.app/Contents/MacOS/TabSlinger mcp")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.installed_executable().read_text(), "new build")
 
     def test_failed_post_install_verification_restores_previous_app(self):
         self.install()
