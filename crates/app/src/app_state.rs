@@ -68,6 +68,8 @@ pub struct AppState {
     pub strip: StripData,
     pub player: Player,
     pub export: ExportState,
+    /// The Export PDF dialog is up.
+    pub pdf_dialog: bool,
     /// The track volume being dragged in the picker.
     pub volume_drag: Option<(usize, u8)>,
     pub playability: Playability,
@@ -105,6 +107,7 @@ impl AppState {
             strip,
             player: Player::default(),
             export: ExportState::default(),
+            pdf_dialog: false,
             volume_drag: None,
             score_scroll: 0.0,
             score_place: Cell::new(None),
@@ -186,6 +189,7 @@ impl AppState {
             || self.song_dialogs.is_open()
             || self.files.blocks_keys()
             || self.export.open
+            || self.pdf_dialog
     }
 
     /// Place the cursor or select beats as the pointer asked.

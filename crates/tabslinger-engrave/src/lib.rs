@@ -15,6 +15,7 @@ mod frame;
 mod fret_text;
 mod glyph_boxes;
 mod grace;
+mod header;
 mod hit;
 mod ink;
 mod layout_dump;
@@ -44,6 +45,7 @@ mod tuplet_marks;
 pub use draw_item::{Bounds, DrawItem, LineRole, PillTone, Point, Segment, TextRole};
 pub use engraver::Engraver;
 pub use frame::SystemFrame;
+pub use header::{HeaderItem, HeaderRole, header_items};
 pub use hit::{
     SystemHit, bar_spans, clamp_to_system, hit_test_system, playhead_x, selection_bounds, voice_at,
 };

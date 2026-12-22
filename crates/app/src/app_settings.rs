@@ -1,6 +1,7 @@
 //! The appearance settings kept in `prefs.json`: the theme choice and the theme names.
 
 use rune::prefs::{Prefs, PrefsError};
+use tabslinger_pdf::Paper;
 use tabslinger_sound::AmpSound;
 use tabslinger_ui::{DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
@@ -17,6 +18,7 @@ const METRONOME_KEY: &str = "metronome";
 const COUNT_IN_KEY: &str = "count_in";
 const VOLUME_KEY: &str = "playback_volume";
 const FOLLOW_KEY: &str = "follow_playhead";
+const PAPER_KEY: &str = "paper";
 
 /// Which sound is heard, over what the song says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -96,6 +98,8 @@ pub struct AppSettings {
     pub volume: u8,
     /// The score scrolls with the playhead.
     pub follow_playhead: bool,
+    /// What a PDF and a print are made for.
+    pub paper: Paper,
     /// Never stored: a forgotten switch would make songs sound wrong for no visible reason.
     pub listening: Listening,
 }
@@ -114,6 +118,7 @@ impl Default for AppSettings {
             count_in: false,
             volume: 80,
             follow_playhead: true,
+            paper: Paper::default(),
             listening: Listening::AsWritten,
         }
     }
@@ -138,6 +143,10 @@ impl AppSettings {
             count_in: prefs.get(COUNT_IN_KEY).unwrap_or(defaults.count_in),
             volume: prefs.get(VOLUME_KEY).unwrap_or(defaults.volume).min(100),
             follow_playhead: prefs.get(FOLLOW_KEY).unwrap_or(defaults.follow_playhead),
+            paper: prefs
+                .get::<String>(PAPER_KEY)
+                .and_then(|name| Paper::ALL.into_iter().find(|paper| paper.label() == name))
+                .unwrap_or(defaults.paper),
             listening: defaults.listening,
         }
     }
@@ -155,6 +164,7 @@ impl AppSettings {
         let _: Result<(), PrefsError> = prefs.set(COUNT_IN_KEY, &self.count_in);
         let _: Result<(), PrefsError> = prefs.set(VOLUME_KEY, &self.volume);
         let _: Result<(), PrefsError> = prefs.set(FOLLOW_KEY, &self.follow_playhead);
+        let _: Result<(), PrefsError> = prefs.set(PAPER_KEY, self.paper.label());
     }
 }
 
@@ -179,6 +189,7 @@ mod tests {
             count_in: true,
             volume: 35,
             follow_playhead: false,
+            paper: Paper::Letter,
             listening: Listening::AsWritten,
         };
         settings.save(&mut prefs);

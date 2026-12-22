@@ -1,7 +1,9 @@
-//! Audio export: File > Export Audio… and the agent's export_audio, one at a time.
+//! Exports: audio, by File > Export Audio… and the agent's export_audio, one at a time, and the
+//! score as a PDF.
 
 mod dialog;
 mod job;
+mod pdf;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +20,7 @@ use crate::playback::SEED;
 
 pub use dialog::export_dialog_view;
 pub use job::{ExportJob, ExportRequest, Outcome};
+pub use pdf::pdf_dialog_view;
 
 /// How often the progress is looked at.
 const PROGRESS_STEP: Duration = Duration::from_millis(100);
@@ -111,7 +114,7 @@ impl AppState {
         if self.open.id() != asked_for || !self.export.open {
             return;
         }
-        let path = with_wav_extension(&chosen);
+        let path = with_extension(&chosen, EXTENSION);
         // The panel asked about replacing the chosen name, not the one with the extension.
         if path != chosen && path.exists() {
             let reason = "A file with that name exists. Choose it in the panel to replace it.";
@@ -173,15 +176,16 @@ impl AppState {
     }
 }
 
-fn with_wav_extension(path: &Path) -> PathBuf {
-    let is_wav = path
+/// `path`, ending in `wanted`.
+fn with_extension(path: &Path, wanted: &str) -> PathBuf {
+    let has_it = path
         .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
-    if is_wav {
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted));
+    if has_it {
         return path.to_path_buf();
     }
     let mut name = path.as_os_str().to_owned();
     name.push(".");
-    name.push(EXTENSION);
+    name.push(wanted);
     name.into()
 }

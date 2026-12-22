@@ -147,6 +147,15 @@ pub const ACTIONS: &[Action] = &[
         "",
         |s, _| s.show_export(),
     ),
+    call("export-pdf", "Export PDF…", Group::File, "", |s, _| {
+        s.show_pdf_export()
+    }),
+    shortcut(
+        call("print", "Print…", Group::File, "⌘P", |s, tx| {
+            s.print_score(tx)
+        }),
+        "mod+p",
+    ),
     when(
         shortcut(
             key("undo", "Undo", Group::History, "⌘Z", EditorKey::Undo),

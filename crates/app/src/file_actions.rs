@@ -268,7 +268,7 @@ impl AppState {
     }
 
     fn write_song(&mut self, path: PathBuf) -> bool {
-        match write_atomic(&path, &encode_song(self.open.document().song())) {
+        match write_atomic(&path, encode_song(self.open.document().song())) {
             Ok(()) => {
                 self.open.mark_saved(path.clone());
                 self.remember_file(&path);
@@ -287,7 +287,7 @@ impl AppState {
         self.refresh_score();
     }
 
-    fn show_file_error(&mut self, verb: &str, path: &Path, reason: String) {
+    pub(crate) fn show_file_error(&mut self, verb: &str, path: &Path, reason: String) {
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -319,7 +319,7 @@ impl AppState {
         };
         let path = unused_recovery_path(&dir, &file_stem_for(&self.open.name()));
         let written = std::fs::create_dir_all(&dir)
-            .and_then(|()| write_atomic(&path, &encode_song(self.open.document().song())));
+            .and_then(|()| write_atomic(&path, encode_song(self.open.document().song())));
         match written {
             Ok(()) => {
                 self.remember_file(&path);

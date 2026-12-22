@@ -32,4 +32,7 @@ pub use score_view::{ScoreFrame, ScoreView, score_view};
 pub use system_row::LENS_ANCHOR_KEY;
 pub use tabslinger_engrave::{DrawItem, SystemHit};
 pub use tabslinger_spacing::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24};
-pub use tabslinger_theme::{MUSIC_FONT, UI_FONT_FAMILIES, paper_kit, register_bundled_fonts};
+pub use tabslinger_theme::{
+    BRAVURA, INTER, INTER_SEMIBOLD, MUSIC_FONT, PLEX_MONO, UI_FONT_FAMILIES, paper_kit,
+    register_bundled_fonts,
+};

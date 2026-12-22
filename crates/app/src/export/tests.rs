@@ -9,7 +9,7 @@ use tabslinger_core::{long_sample_song, sample_song};
 use tabslinger_mcp::{Request, Response, WIRE_VERSION};
 use tabslinger_sound::PlayState;
 
-use super::{Choice, Outcome, with_wav_extension};
+use super::{Choice, Outcome, with_extension};
 use crate::agent_link::finished;
 use crate::app_settings::Listening;
 use crate::app_spec;
@@ -161,7 +161,7 @@ fn an_export_takes_the_written_sounds_while_the_switch_plays_others() {
 
 #[test]
 fn a_chosen_name_gets_the_wav_extension() {
-    let named = |name: &str| with_wav_extension(Path::new(name));
+    let named = |name: &str| with_extension(Path::new(name), "wav");
     assert_eq!(named("/x/song"), Path::new("/x/song.wav"));
     assert_eq!(named("/x/v1.2"), Path::new("/x/v1.2.wav"));
     assert_eq!(named("/x/Song.WAV"), Path::new("/x/Song.WAV"));

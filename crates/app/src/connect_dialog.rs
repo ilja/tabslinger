@@ -61,7 +61,11 @@ fn shown_path(mut path: String) -> String {
 impl AppState {
     /// Open the dialog, in place of the settings or a popup. Other dialogs keep the window.
     pub fn show_connect_agent(&mut self) {
-        if self.song_dialogs.is_open() || self.files.blocks_keys() || self.export.open {
+        if self.song_dialogs.is_open()
+            || self.files.blocks_keys()
+            || self.export.open
+            || self.pdf_dialog
+        {
             return;
         }
         self.apply_lens_or_report();

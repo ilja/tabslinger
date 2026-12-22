@@ -6,7 +6,7 @@ use tabslinger_ui::ScoreFrame;
 
 use crate::app_state::AppState;
 use crate::connect_dialog::connect_dialog_view;
-use crate::export::export_dialog_view;
+use crate::export::{export_dialog_view, pdf_dialog_view};
 use crate::lens::lens_overlay;
 use crate::settings_dialog::settings_dialog_view;
 use crate::shell::{
@@ -97,6 +97,7 @@ pub fn app_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     connect_dialog_view(state, &mut layer);
     song_dialog_view(state, &mut layer);
     export_dialog_view(state, &mut layer);
+    pdf_dialog_view(state, &mut layer);
     file_dialogs_view(state, &mut layer);
     track_picker(state, &mut layer);
     command_palette(state, &mut layer);

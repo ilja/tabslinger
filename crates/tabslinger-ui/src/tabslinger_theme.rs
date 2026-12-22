@@ -24,16 +24,17 @@ const BUNDLED_MONO: &str = "IBM Plex Mono";
 /// Serif face for the paper's words. No serif is bundled, so the list ends in the sans.
 pub(crate) const HEADER_FONT: Family = Family::Named("Iowan Old Style, Palatino, Georgia, Inter");
 
-/// Rune has IBM Plex Mono too, but only for the web. The licenses are in `fonts/`.
-const BUNDLED_FONTS: [&[u8]; 2] = [
-    include_bytes!("../fonts/Bravura.otf"),
-    include_bytes!("../fonts/IBMPlexMono-Regular.ttf"),
-];
+/// The font files of the app; their licenses are in `fonts/`. A PDF carries them too. Rune shows
+/// its own Inter, and has IBM Plex Mono only for the web.
+pub static BRAVURA: &[u8] = include_bytes!("../fonts/Bravura.otf");
+pub static PLEX_MONO: &[u8] = include_bytes!("../fonts/IBMPlexMono-Regular.ttf");
+pub static INTER: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
+pub static INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
 
 /// Register the fonts that ship inside the app and return their family names. Call once at
 /// startup, before the first frame; a repeat call registers nothing new.
 pub fn register_bundled_fonts() -> Vec<String> {
-    BUNDLED_FONTS
+    [BRAVURA, PLEX_MONO]
         .into_iter()
         .flat_map(rune::text::add_static_font)
         .collect()
@@ -93,7 +94,7 @@ mod tests {
     fn a_machine_without_the_mac_fonts_shows_the_bundled_ones() {
         let config = FontConfig::new()
             .bundled_fonts(true)
-            .fonts(&BUNDLED_FONTS)
+            .fonts(&[BRAVURA, PLEX_MONO])
             .families(SANS, BUNDLED_MONO)
             .system_fonts(false);
         let text = TextSystem::with_config(config);

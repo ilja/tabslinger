@@ -54,6 +54,10 @@ pub const SCENES: &[Scene] = &[
         dark_sample(s);
         s.show_export();
     }),
+    ("export-pdf", |s| {
+        dark_sample(s);
+        s.show_pdf_export();
+    }),
     ("settings", |s| {
         dark_sample(s);
         s.settings_dialog.open = true;

@@ -62,7 +62,7 @@ pub fn exists(path: &Path) -> bool {
 }
 
 /// Write `<dir>/.<name>.tmp-<pid>`, sync_all, rename over `path`. The temp file is removed on error.
-pub fn write_atomic(path: &Path, contents: &str) -> io::Result<()> {
+pub fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "path has no directory"))?;
@@ -76,7 +76,7 @@ pub fn write_atomic(path: &Path, contents: &str) -> io::Result<()> {
 
     let result = (|| {
         let mut file = File::create(&temp)?;
-        file.write_all(contents.as_bytes())?;
+        file.write_all(contents.as_ref())?;
         file.sync_all()?;
         drop(file);
         fs::rename(&temp, path)
