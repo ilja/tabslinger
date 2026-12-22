@@ -177,3 +177,47 @@ fn a_barring_finger_counts_once() {
     );
     assert!(fingers(&song), "a barre elsewhere is one more finger");
 }
+
+/// Bars 1 and 2 under one barre.
+fn barred() -> Song {
+    let mut song = plain_sample_song();
+    let end = *song.tracks[0].bars[1].voices[0]
+        .starts()
+        .last()
+        .expect("a beat");
+    ok(
+        &mut song,
+        json!({"tool": "set_mark", "bar": 1, "pos": "0", "to": {"bar": 2, "pos": end},
+               "mark": {"type": "barre", "fret": 7}}),
+    );
+    song
+}
+
+#[test]
+fn a_tuplet_made_or_removed_inside_a_barre_leaves_no_hole() {
+    let mut song = barred();
+    ok(
+        &mut song,
+        json!({"tool": "make_tuplet", "bar": 1, "pos": "0", "to_pos": "1/4",
+               "tuplet": "3:2"}),
+    );
+    let marked = holds(&song, 0, "barre 7");
+    assert!(marked.iter().all(|&on| on), "{:?}", texts(&song, 0));
+    ok(
+        &mut song,
+        json!({"tool": "remove_tuplet", "bar": 1, "pos": "0"}),
+    );
+    let marked = holds(&song, 0, "barre 7");
+    assert!(marked.iter().all(|&on| on), "{:?}", texts(&song, 0));
+}
+
+#[test]
+fn time_put_at_the_start_of_a_bar_inside_a_barre_belongs_to_it() {
+    let mut song = barred();
+    ok(
+        &mut song,
+        json!({"tool": "insert_time", "bar": 2, "pos": "0", "length": "1/8"}),
+    );
+    let first = &song.tracks[0].bars[1].voices[0].beats[0];
+    assert!(first.marks.barre.is_some(), "{}", crate::beat_text(first));
+}

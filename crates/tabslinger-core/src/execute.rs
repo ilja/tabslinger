@@ -7,6 +7,7 @@ mod mark;
 #[cfg(test)]
 mod mark_tests;
 mod notes;
+mod passage;
 mod place;
 mod range;
 mod refinger;

@@ -2,6 +2,7 @@
 
 use std::ops::RangeInclusive;
 
+use super::passage::{join_staff_signs, marks_after, marks_before};
 use super::place::{PieceLocation, Placement, plan_pieces, position, split_beat};
 use super::range::{Target, target};
 use super::{Applied, Replaced, validate_pos};
@@ -185,7 +186,28 @@ fn relay(
         voice.beats[consumed].duration
     };
     let freed = consumed_end.max(old_end) - new_end;
-    here.extend(rests(new_end, freed, Some(inside), beside));
+    let mut left = rests(new_end, freed, Some(inside), beside);
+    let bars = &song.tracks[target.track].bars;
+    let before = here
+        .last()
+        .or_else(|| voice.beats[..target.beat].last())
+        .map(|beat| beat.marks.clone())
+        .or_else(|| marks_before(bars, target.bar, target.voice));
+    if new_end > old_end {
+        // What is left of the last beat taken stays under its signs.
+        for rest in &mut left {
+            rest.marks.take_staff_signs(&voice.beats[consumed].marks);
+        }
+    } else if let Some(over) = starts.iter().rposition(|&start| start <= new_end) {
+        join_staff_signs(&mut left, before.as_ref(), Some(&voice.beats[over].marks));
+    }
+    let after = voice
+        .beats
+        .get(consumed + 1)
+        .map(|beat| beat.marks.clone())
+        .or_else(|| marks_after(bars, target.bar, target.voice));
+    join_staff_signs(&mut left, before.as_ref(), after.as_ref());
+    here.extend(left);
     target
         .voice_mut(song)
         .beats
@@ -234,14 +256,14 @@ pub(super) fn execute_insert_time(
     let mut beats = voice.beats[..target.beat].to_vec();
     let mut inserted = rests(start, room, None, None);
     // Time put inside a marked passage belongs to it.
-    if let (Some(before), Some(after)) = (target.beat.checked_sub(1), voice.beats.get(target.beat))
-    {
-        let (before, after) = (&voice.beats[before].marks, &after.marks);
-        for rest in &mut inserted {
-            rest.marks.barre = before.barre.filter(|_| before.barre == after.barre);
-            rest.marks.octave = before.octave.filter(|_| before.octave == after.octave);
-        }
-    }
+    let bars = &song.tracks[target.track].bars;
+    let before = beats
+        .last()
+        .map(|beat| beat.marks.clone())
+        .or_else(|| marks_before(bars, target.bar, target.voice));
+    let after = voice.beats.get(target.beat).map(|beat| &beat.marks);
+    join_staff_signs(&mut inserted, before.as_ref(), after);
+    let inserted_count = inserted.len();
     beats.extend(inserted);
 
     let mut applied = Applied::default();
@@ -260,7 +282,13 @@ pub(super) fn execute_insert_time(
     }
     // A full bar stays full after dropping what no longer fits.
     let filled = (old_length + command.length).min(meter);
-    beats.extend(rests(end, filled - end, None, None));
+    let mut tail = rests(end, filled - end, None, None);
+    let before = beats.last().map(|beat| beat.marks.clone());
+    let dropped = voice.beats[beats.len() - inserted_count..].first();
+    join_staff_signs(&mut tail, before.as_ref(), dropped.map(|beat| &beat.marks));
+    let after = marks_after(bars, target.bar, target.voice);
+    join_staff_signs(&mut tail, before.as_ref(), after.as_ref());
+    beats.extend(tail);
     target.voice_mut(song).beats = beats;
     Ok(applied)
 }

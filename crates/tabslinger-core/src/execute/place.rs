@@ -1,5 +1,6 @@
 //! Placing beats on the timeline: overlaps, gap rests and barline splits.
 
+use super::passage::{join_staff_signs, marks_after, marks_before};
 use super::{Applied, Replaced};
 use crate::{
     Bar, Beat, BeatContent, BeatPosition, CommandError, Duration, Fraction, MasterBar, Note, Song,
@@ -186,6 +187,25 @@ impl<'a> Placement<'a> {
         } else {
             voice.beats.extend(beats);
         }
+        self.join_past(bar_index, total);
+    }
+
+    /// The beats from `end`, where the voice stopped before, belong to a passage that runs on
+    /// from the beat before them into the next bar.
+    fn join_past(&mut self, bar_index: usize, end: Fraction) {
+        let bars = &self.song.tracks[self.track].bars;
+        let voice = &bars[bar_index].voices[self.voice];
+        let starts = voice.starts();
+        let Some(from) = starts.iter().position(|&start| start >= end) else {
+            return;
+        };
+        let before = match from.checked_sub(1) {
+            Some(index) => Some(voice.beats[index].marks.clone()),
+            None => marks_before(bars, bar_index, self.voice),
+        };
+        let after = marks_after(bars, bar_index, self.voice);
+        let voice = &mut self.song.tracks[self.track].bars[bar_index].voices[self.voice];
+        join_staff_signs(&mut voice.beats[from..], before.as_ref(), after.as_ref());
     }
 
     /// Write pieces that follow each other, bar by bar.
