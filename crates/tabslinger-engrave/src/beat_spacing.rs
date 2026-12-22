@@ -27,6 +27,8 @@ pub(crate) struct Column {
     pub(crate) left: f64,
     /// Ink reaching right of the column centre, from prepared notation.
     pub(crate) right: f64,
+    /// Room of the grace notes or rake left of the column centre.
+    pub(crate) lead: f64,
     pub(crate) step: f64,
 }
 
@@ -108,6 +110,7 @@ pub(crate) fn space_bar(
             mask: prepared.masks[index],
             left: 0.0,
             right: 0.0,
+            lead: 0.0,
             step: 0.0,
         })
         .collect();
@@ -134,6 +137,7 @@ pub(crate) fn space_bar(
                 .max(prepared_beat.left)
                 .max(past(before, other_before))
                 .max(prepared_beat.lead_left);
+            column.lead = column.lead.max(prepared_beat.lead_left);
             column.right = column
                 .right
                 .max(prepared_beat.right)
@@ -190,8 +194,18 @@ fn space_columns(columns: &mut [Column]) {
         let neighbour_mask = next.map_or(0.0, |column| column.mask);
         let mask_floor = (columns[index].mask + neighbour_mask) / 2.0 + 0.6;
         let ink_floor = columns[index].right + next.map_or(0.0, |column| column.left) + 0.4;
+        // Numbers of two voices on one string reach further than the heads above them.
+        let numbers = (columns[index].mask - MASK_PADDING) / 2.0;
+        let lead_floor = next.map_or(0.0, |column| match column.lead {
+            0.0 => 0.0,
+            lead => numbers + lead,
+        });
         let rhythmic = 4.0 + 1.6 * (8.0 * columns[index].duration.as_f64()).log2();
-        columns[index].step = MIN_STEP.max(mask_floor).max(ink_floor).max(rhythmic);
+        columns[index].step = MIN_STEP
+            .max(mask_floor)
+            .max(ink_floor)
+            .max(lead_floor)
+            .max(rhythmic);
     }
 }
 

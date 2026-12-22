@@ -2,7 +2,7 @@
 
 use tabslinger_core::{
     Bar, Beat, BeatContent, Duration, Fret, GraceLength, GraceNote, GraceTransition, Note,
-    StringNumber, Voice, new_document_song,
+    StringNumber, Strum, Voice, new_document_song,
 };
 use tabslinger_engrave::{
     Bounds, DrawItem, LayoutOptions, MarkClass, ScoreLayout, TextRole, layout_score,
@@ -125,4 +125,44 @@ fn grace_notes_of_two_voices_at_one_instant_do_not_cross() {
             );
         }
     }
+}
+
+#[test]
+fn grace_notes_stay_clear_of_numbers_that_stand_side_by_side() {
+    let half = |string, fret| {
+        beat(fret, |beat, note| {
+            beat.duration = Duration::plain(2);
+            note.string = string;
+        })
+    };
+    let mut graced = half(1, 0);
+    graced.marks.strum = Some(Strum::Down);
+    graced.marks.grace = [(6, 7), (1, 0)]
+        .map(|(string, fret)| GraceNote {
+            string: StringNumber::new(string).expect("a string"),
+            fret: Fret::Number(fret),
+            length: GraceLength::Sixteenth,
+            transition: None,
+        })
+        .to_vec();
+    let layout = layout([vec![half(6, 10)], vec![half(6, 10), graced]]);
+    let numbers = layout.systems[0]
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            DrawItem::Text {
+                role: TextRole::Fret,
+                value,
+                at,
+                size,
+                ..
+            } => Some((value.as_str(), at.x, 0.3 * size * value.len() as f64)),
+            _ => None,
+        });
+    let numbers: Vec<_> = numbers.collect();
+    let right = numbers.iter().filter(|(value, ..)| *value == "10");
+    let right = right.map(|(_, x, half)| x + half).fold(0.0, f64::max);
+    let grace = numbers.iter().find(|(value, ..)| *value == "7");
+    let &(_, x, half) = grace.expect("the first grace note");
+    assert!(right < x - half, "{right} runs into {}", x - half);
 }
