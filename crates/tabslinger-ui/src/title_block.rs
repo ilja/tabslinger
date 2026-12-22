@@ -123,6 +123,7 @@ impl Columns {
 pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, scale: f32) -> El {
     let unit = points_per_space / DESIGN_POINTS_PER_SPACE;
     let song = &doc.song;
+    let under_title = under_title(song);
     let ink = kit.c.black;
     let secondary = kit.c.text_muted;
     let rule_color = kit.c.border_strong;
@@ -159,8 +160,8 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
     });
     let wanted = |text: &str, style| rune::text::advance(text, style) / unit + FIT_SLACK;
     let mut wants = [0.0; 5];
-    wants[0] = wanted(&song.title, title_style)
-        .max(wanted(&song.subtitle, subtitle_style) + SUBTITLE_INSET);
+    wants[0] =
+        wanted(&song.title, title_style).max(wanted(&under_title, subtitle_style) + SUBTITLE_INSET);
     for (want, (label, value)) in wants[1..].iter_mut().zip(values.iter().flatten()) {
         let glyph = if *label == "TEMPO" { NOTE_ADVANCE } else { 0.0 };
         *want = wanted(value, value_style) + glyph;
@@ -175,11 +176,11 @@ pub(crate) fn title_block(doc: &ScoreView, kit: &Kit, points_per_space: f32, sca
             title.width * unit,
         ));
     }
-    if !song.subtitle.is_empty() {
+    if !under_title.is_empty() {
         let x = (title.x + SUBTITLE_INSET) * unit;
         let y = SUBTITLE_BASELINE * unit;
         root = root.child(cut_text(
-            placed_text(&song.subtitle, x, y, subtitle_style, scale, secondary),
+            placed_text(&under_title, x, y, subtitle_style, scale, secondary),
             (title.width - SUBTITLE_INSET) * unit,
         ));
     }
@@ -259,6 +260,15 @@ fn key_value(song: &Song) -> String {
             bar.meter.denominator
         )
     })
+}
+
+/// The line under the title: the subtitle and the artist, as far as the song has them.
+fn under_title(song: &Song) -> String {
+    [&*song.subtitle, &*song.artist]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The tuning's name and strings, and the capo when there is one.
@@ -344,6 +354,17 @@ mod tests {
         assert_apart(&columns);
         let tuning = columns.0[4];
         assert!(tuning.width >= 300.0 && tuning.x + tuning.width <= 1140.0 - 32.0);
+    }
+
+    #[test]
+    fn the_artist_stands_under_the_title_after_a_subtitle() {
+        let mut song = sample_song();
+        (song.subtitle, song.artist) = (String::new(), "The Lively Ones".into());
+        assert_eq!(under_title(&song), "The Lively Ones");
+        song.subtitle = "Surf classic".into();
+        assert_eq!(under_title(&song), "Surf classic · The Lively Ones");
+        song.artist.clear();
+        assert_eq!(under_title(&song), "Surf classic");
     }
 
     #[test]
