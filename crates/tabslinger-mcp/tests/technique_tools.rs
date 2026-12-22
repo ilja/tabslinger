@@ -398,3 +398,51 @@ fn swing_and_sign_tools_show_in_bars_outline_and_validate() {
     assert_eq!(outline["signs"], json!([{"bar": 2, "sign": "segno"}]));
     assert_eq!(outline["swing_changes"], Value::Null);
 }
+
+#[test]
+fn pick_strokes_barres_and_octave_signs_are_set_read_and_cleared() {
+    let mut agent = Agent::new();
+    agent.edit(
+        "set_technique",
+        json!({"bar": 1, "pos": "0", "technique": {"type": "pick_stroke", "direction": "up"}}),
+    );
+    let to = json!({"bar": 1, "pos": "1/8"});
+    for mark in [
+        json!({"type": "barre", "fret": 7, "half": true}),
+        json!({"type": "octave", "shift": "15mb"}),
+    ] {
+        agent.edit(
+            "set_mark",
+            json!({"bar": 1, "pos": "0", "to": to, "mark": mark}),
+        );
+    }
+    let reply = agent.read("get_bars", json!({"first_bar": 1, "last_bar": 1}));
+    let text = reply["text"].as_str().expect("text");
+    assert!(text.contains("pick up"), "{text}");
+    assert!(text.contains("half barre 7; 15mb"), "{text}");
+    let reply = agent.read(
+        "get_bars",
+        json!({"first_bar": 1, "last_bar": 1, "format": "json"}),
+    );
+    let marks = &reply["bars"][0]["voices"][0]["beats"][0];
+    assert_eq!(marks["pick_stroke"], "up");
+    assert_eq!(marks["barre"], json!({"fret": 7, "half": true}));
+    assert_eq!(marks["octave"], "15mb");
+
+    agent.edit(
+        "clear_technique",
+        json!({"bar": 1, "pos": "0", "type": "pick_stroke"}),
+    );
+    for kind in ["barre", "octave"] {
+        agent.edit(
+            "clear_mark",
+            json!({"bar": 1, "pos": "0", "to": to, "type": kind}),
+        );
+    }
+    let reply = agent.read("get_bars", json!({"first_bar": 1, "last_bar": 1}));
+    let text = reply["text"].as_str().expect("text");
+    assert!(
+        !text.contains("pick") && !text.contains("barre") && !text.contains("15mb"),
+        "{text}"
+    );
+}
