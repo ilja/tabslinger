@@ -1,6 +1,7 @@
 //! `tabslinger mcp`: serve MCP over stdin/stdout and forward tool calls to the app socket.
 
 use std::process::ExitCode;
+use std::sync::Once;
 use std::time::Duration;
 
 use rmcp::model::{
@@ -25,6 +26,20 @@ returns. Positions are exact fractions of a whole note as text; copy them from g
 
 struct Bridge {
     tools: Vec<rmcp::model::Tool>,
+    announced: Once,
+}
+
+impl Bridge {
+    /// Tell the app once who is connected. Clients since protocol 2026-07-28 do no handshake
+    /// and name themselves in each request.
+    fn meet(&self, client: Option<Implementation>) {
+        self.announced.call_once(|| {
+            if let Ok(path) = socket_path() {
+                let name = client.map(|client| client.title.unwrap_or(client.name));
+                announce(path, name.unwrap_or_default());
+            }
+        });
+    }
 }
 
 impl ServerHandler for Bridge {
@@ -35,28 +50,29 @@ impl ServerHandler for Bridge {
     }
 
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
-        let client = context.peer.peer_info().map(|info| {
-            let client = &info.client_info;
-            client.title.clone().unwrap_or_else(|| client.name.clone())
-        });
-        if let Ok(path) = socket_path() {
-            announce(path, client.unwrap_or_default());
-        }
+        self.meet(
+            context
+                .peer
+                .peer_info()
+                .map(|info| info.client_info.clone()),
+        );
     }
 
     async fn list_tools(
         &self,
         _: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        self.meet(context.client_info());
         Ok(ListToolsResult::with_all_items(self.tools.clone()))
     }
 
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        self.meet(context.client_info());
         let name = request.name.to_string();
         if tool(&name).is_none() {
             return Err(ErrorData::invalid_params(
@@ -128,7 +144,10 @@ pub fn run_bridge() -> ExitCode {
         }
     };
     let outcome = runtime.block_on(async {
-        let bridge = Bridge { tools: mcp_tools() };
+        let bridge = Bridge {
+            tools: mcp_tools(),
+            announced: Once::new(),
+        };
         match bridge.serve(rmcp::transport::stdio()).await {
             Ok(service) => service
                 .waiting()

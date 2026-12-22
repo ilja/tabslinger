@@ -108,3 +108,37 @@ fn the_app_hears_which_client_connected_and_that_it_left() {
     bridge.close();
     assert_eq!(next(), Vec::<String>::new());
 }
+
+/// Protocol 2026-07-28 has no handshake: a client names itself in every request.
+#[test]
+fn a_client_without_a_handshake_is_heard_once() {
+    let path = socket_path();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = Mutex::new(tx);
+    let _server = serve_watching(
+        &path,
+        fake_handler(),
+        Arc::new(move |clients| tx.lock().unwrap().send(clients).unwrap()),
+    )
+    .expect("serve fake app");
+    let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a change");
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "agent", "title": "An Agent", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+
+    let mut bridge = Bridge::spawn(&path);
+    bridge.request(1, "server/discover", json!({"_meta": meta}));
+    bridge.request(2, "tools/list", json!({"_meta": meta}));
+    assert_eq!(next(), ["An Agent"]);
+    let outline = bridge.request(
+        3,
+        "tools/call",
+        json!({"name": "get_outline", "arguments": {}, "_meta": meta}),
+    );
+    assert_eq!(outline["result"]["structuredContent"]["document"], "d1");
+
+    bridge.close();
+    assert_eq!(next(), Vec::<String>::new());
+}
