@@ -1,0 +1,184 @@
+/// The derivers of `JsonSchema` and `Limits`.
+namespace schema
+
+/// How the names of a type are written: as in the code, or as `rename_all` says.
+fn wire_name(name: str, attrs: Vec<std.meta.AttrArg>, header: Vec<std.meta.AttrArg>) -> str fails { std.meta.Refused } {
+    let own = std.meta.attr_str(attrs, "rename", "")?
+    if own != "" { return own }
+    match std.meta.attr_str(header, "rename_all", "")? {
+        "" => name.clone()
+        "snake_case" => std.text.camel_case(name, '_')
+        "lowercase" => std.text.ascii_lower_str(name)
+        other => fail std.meta.Refused { field: name.clone(), reason: "the schema knows no rename_all: ${other}" }
+    }
+}
+
+/// A struct or variant of `s` whose fields without a default hold an example.
+fn example_of(mut b: std.meta.Builder, s: std.meta.Schema, variant: str, fields: Vec<std.meta.Field>) -> std.meta.Expr {
+    let inits: Vec<std.meta.FieldInit> = []
+    for field in fields {
+        if field.default is .Required {
+            inits.push(std.meta.FieldInit { name: field.name.clone(), value: quote { $(s.trait_def).example() } })
+        }
+    }
+    let target = s.target
+    if variant == "" { return quote { $target { ..$inits } } }
+    if fields.len() == 0 { return std.meta.enum_unit(mut b, target, variant) }
+    if std.meta.is_positional(fields.view_of()) { return std.meta.positional_variant(mut b, target, variant, inits) }
+    quote { $target.$variant { ..$inits } }
+}
+
+/// The statement that adds `field`, of which `sample` is a value.
+fn field_step(
+    mut b: std.meta.Builder, s: std.meta.Schema, field: std.meta.Field, header: Vec<std.meta.AttrArg>, limit_name: str,
+    sample: std.meta.Expr,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let definitions = std.meta.param(mut b, 0)
+    let shape = std.meta.param(mut b, 1)
+    if std.meta.attr_bool(field.attrs, "flatten")? {
+        let flatten = std.meta.declared_use(s, "schema.flatten_field")?
+        return quote { $flatten(mut $definitions, mut $shape, $sample) }
+    }
+    let name = wire_name(field.name, field.attrs, header)?
+    let limits = std.meta.declared_use(s, "schema.Limits")?
+    // An empty list is left out of the JSON, and with it the default out of the schema.
+    let shown = !(field.default is .Required) && !std.meta.attr_bool(field.attrs, "omit_empty")?
+    let add = std.meta.declared_use(s, if shown { "schema.add_field_with_default" } else { "schema.add_field" })?
+    let required = field.default is .Required
+    let doc = field.doc
+    quote { $add(mut $definitions, mut $shape, $sample, $name, $doc, $required, $limits.limits<Self>($limit_name)) }
+}
+
+fn write_struct(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<std.meta.Field>) -> std.meta.Expr fails { std.meta.Refused } {
+    let header = std.meta.def_attrs(s, s.target)
+    let example = std.meta.local(mut b, "example")
+    let steps: Vec<std.meta.Expr> = []
+    for field in fields {
+        let sample = std.meta.field_expr(mut b, example, field.name)
+        steps.push(field_step(mut b, s, field, header, field.name, sample)?)
+    }
+    if steps.len() == 0 { return quote { () } }
+    let body = std.meta.block_stmts(mut b, steps)
+    let self_type = std.meta.push_ty(mut b, .SelfType)
+    std.meta.let_expr(mut b, "example", self_type, quote { $(s.trait_def).example() }, body)
+}
+
+fn write_enum(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.meta.Expr fails { std.meta.Refused } {
+    let header = std.meta.def_attrs(s, s.target)
+    let tag = std.meta.attr_str(header, "tag", "")?
+    let definitions = std.meta.param(mut b, 0)
+    let shape = std.meta.param(mut b, 1)
+    let steps: Vec<std.meta.Expr> = []
+    for variant in variants {
+        let name = wire_name(variant.name, variant.attrs, header)?
+        let doc = variant.doc
+        if tag == "" {
+            if variant.fields.len() > 0 {
+                fail std.meta.Refused { field: variant.name.clone(), reason: "a variant with fields needs @std.Json(tag: ..) on the enum" }
+            }
+            let add = std.meta.declared_use(s, "schema.add_name")?
+            steps.push(quote { $add(mut $shape, $name, $doc) })
+            continue
+        }
+        let add = std.meta.declared_use(s, "schema.add_variant")?
+        steps.push(quote { $add(mut $shape, $tag, $name, $doc) })
+        if variant.fields.len() == 0 { continue }
+        let inner: Vec<std.meta.Expr> = []
+        if std.meta.is_positional(variant.fields.view_of()) {
+            if variant.fields.len() != 1 {
+                fail std.meta.Refused { field: variant.name.clone(), reason: "a tagged variant holds named fields or one struct" }
+            }
+            let join = std.meta.declared_use(s, "schema.add_fields_of")?
+            let sample = std.meta.local(mut b, "v_0")
+            inner.push(quote { $join(mut $definitions, mut $shape, $sample) })
+        } else {
+            for field in variant.fields {
+                let sample = std.meta.local(mut b, "v_".concat(field.name))
+                let empty: Vec<std.meta.AttrArg> = []
+                inner.push(field_step(mut b, s, field, empty, "${variant.name}.${field.name}", sample)?)
+            }
+        }
+        let pattern = std.meta.variant_bind_pat(mut b, s.target, variant.name, "v_", variant.fields)
+        let arms: Vec<std.meta.MatchArm> = [std.meta.arm(mut b, pattern, std.meta.block_stmts(mut b, inner))]
+        if variants.len() > 1 {
+            let rest = std.meta.wild_pat(mut b)
+            arms.push(std.meta.arm(mut b, rest, quote { () }))
+        }
+        let value = example_of(mut b, s, variant.name, variant.fields)
+        steps.push(quote {
+            let held: Self = $value;
+            match held { ..$arms }
+        })
+    }
+    std.meta.block_stmts(mut b, steps)
+}
+
+@budget(max_steps: 8000000)
+pub fn derive_json_schema(s: std.meta.Schema) -> std.meta.DerivePlan {
+    let info = std.meta.def_info(s, s.target)
+    try {
+        let b = std.meta.builder(s)
+        let shape = std.meta.param(mut b, 1)
+        let (written, example) = match info.shape {
+            .Struct { linear: false, fields } => (write_struct(mut b, s, fields)?, example_of(mut b, s, "", fields))
+            .Enum { linear: false, variants } => {
+                if variants.len() == 0 { fail std.meta.Refused { field: "", reason: "the enum has no variant" } }
+                (write_enum(mut b, s, variants)?, example_of(mut b, s, variants[0].name, variants[0].fields))
+            }
+            _ => fail std.meta.Refused { field: "", reason: "JsonSchema expects a struct or an enum" }
+        }
+        let doc = info.doc
+        let object = info.shape is .Struct { .. }
+        let describe = std.meta.declared_use(s, "schema.describe")?
+        std.meta.emit(b, [
+            std.meta.ImplFn { name: "schema_name", overflow: .Default, body: std.meta.str_lit(mut b, info.name) }
+            std.meta.ImplFn { name: "write_schema", overflow: .Default, body: quote { $describe(mut $shape, $doc, $object); $written } }
+            std.meta.ImplFn { name: "example", overflow: .Default, body: example }
+        ])
+    } catch {
+        std.meta.Refused { field, reason } => .Refuse { field, reason }
+    }
+}
+
+/// One arm of the match on a field's name.
+fn limit_arm(mut b: std.meta.Builder, s: std.meta.Schema, name: str, attrs: Vec<std.meta.AttrArg>) -> Option<std.meta.MatchArm> fails { std.meta.Refused } {
+    if attrs.len() == 0 { return .None }
+    let limit = std.meta.declared_use(s, "schema.Limit")?
+    let option = std.meta.declared_use(s, "std.Option")?
+    let inits: Vec<std.meta.FieldInit> = []
+    for key in ["min", "max"] {
+        if std.meta.has_attr(attrs, key)? {
+            let value = std.meta.push_expr(mut b, .LitI64 { value: std.meta.attr_int(attrs, key, 0)? })
+            inits.push(std.meta.FieldInit { name: key.clone(), value: quote { $option.Some { value: $value } } })
+        }
+    }
+    let hide = std.meta.bool_lit(mut b, std.meta.attr_bool(attrs, "hide_default")?)
+    inits.push(std.meta.FieldInit { name: "hide_default", value: hide })
+    let pattern = std.meta.str_pat(mut b, name)
+    .Some(std.meta.arm(mut b, pattern, quote { $limit { ..$inits } }))
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_limits(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let b = std.meta.builder(s)
+        let arms: Vec<std.meta.MatchArm> = []
+        for field in s.fields() {
+            if limit_arm(mut b, s, field.name, field.attrs)? is .Some(arm) { arms.push(arm) }
+        }
+        for variant in s.variants() {
+            for field in variant.fields {
+                if limit_arm(mut b, s, "${variant.name}.${field.name}", field.attrs)? is .Some(arm) { arms.push(arm) }
+            }
+        }
+        let limit = std.meta.declared_use(s, "schema.Limit")?
+        let none = quote { $limit {} }
+        if arms.len() == 0 { return std.meta.emit_one(b, "limits", .Default, none) }
+        let rest = std.meta.wild_pat(mut b)
+        arms.push(std.meta.arm(mut b, rest, none))
+        let field = std.meta.param(mut b, 0)
+        std.meta.emit_one(b, "limits", .Default, quote { match $field { ..$arms } })
+    } catch {
+        std.meta.Refused { field, reason } => .Refuse { field, reason }
+    }
+}

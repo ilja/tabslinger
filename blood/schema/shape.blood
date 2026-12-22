@@ -1,0 +1,228 @@
+/// The parts of a schema, and its text: keys in alphabetical order, as serde_json writes them.
+namespace schema
+
+pub struct Member { key: str, json: str }
+
+/// A schema that is being written. An object schema is closed: it takes the keys it names and no
+/// others.
+pub struct Shape {
+    /// Everything but the parts below.
+    priv members: Vec<Member> = []
+    priv properties: Vec<Member> = []
+    priv required: Vec<str> = []
+    /// The names of an enum without docs of their own.
+    priv names: Vec<str> = []
+    /// `oneOf`.
+    priv alternatives: Vec<Shape> = []
+    priv is_object: bool = false
+    /// Takes null, so that a field of this type may be left out.
+    priv nullable: bool = false
+}
+
+/// The named schemas that others refer to.
+pub struct Definitions { priv list: Vec<Member> = [] }
+
+fn put(mut members: Vec<Member>, key: str, move json: str) {
+    for member in mut members {
+        if member.key == key {
+            member.json = move json
+            return
+        }
+    }
+    members.push(Member { key: key.clone(), json: move json })
+}
+
+/// Sets `key` to `json`, which is the text of a JSON value.
+pub fn Shape.set(mut s: Shape, key: str, move json: str) { put(mut s.members, key, move json) }
+
+/// Sets `key` to a string.
+pub fn Shape.set_text(mut s: Shape, key: str, value: str) { put(mut s.members, key, std.json.encode(value)) }
+
+/// Starts the schema of a type with the doc comment `doc`.
+pub fn describe(mut s: Shape, doc: str, is_object: bool) {
+    if doc != "" { s.set_text("description", doc) }
+    s.is_object = is_object
+    if is_object { s.set_text("type", "object") }
+}
+
+fn Shape.get(s: Shape, key: str) -> Option<view str> {
+    for i in 0..s.members.len() { if s.members[i].key == key { return .Some(s.members[i].json) } }
+    .None
+}
+
+/// `{"a":1,"b":2}` with the keys in order.
+fn object_text(move members: Vec<Member>) -> str {
+    members.sort_by { (a: Member, b: Member) -> Ordering => a.key.cmp(b.key) }
+    let out = "{"
+    for i in 0..members.len() {
+        if i > 0 { out.push(",") }
+        out.push(std.json.encode(members[i].key))
+        out.push(":")
+        out.push(members[i].json)
+    }
+    out.push("}")
+    out
+}
+
+/// The schema as JSON.
+pub fn Shape.text(move s: Shape) -> str {
+    let Shape { members, properties, required, names, alternatives, is_object, .. } = move s
+    let choices: Vec<str> = []
+    if names.len() > 0 {
+        let list = std.json.encode(names)
+        if alternatives.len() == 0 {
+            put(mut members, "type", "\"string\"")
+            put(mut members, "enum", move list)
+        } else {
+            choices.push("{\"enum\":${list},\"type\":\"string\"}")
+        }
+    }
+    for alternative in move alternatives { choices.push(alternative.text()) }
+    if choices.len() > 0 { put(mut members, "oneOf", "[${std.text.join(choices, ",")}]") }
+    if is_object && properties.len() > 0 {
+        put(mut members, "properties", object_text(move properties))
+        put(mut members, "additionalProperties", "false")
+    }
+    if required.len() > 0 { put(mut members, "required", std.json.encode(required)) }
+    object_text(move members)
+}
+
+/// The schema of `T`, or a reference to it when it has a name.
+pub fn reference<T: JsonSchema>(mut definitions: Definitions, _sample: T) -> Shape {
+    let shape = Shape {}
+    let name = JsonSchema.schema_name<T>()
+    if name == "" {
+        JsonSchema.write_schema<T>(mut definitions, mut shape)
+        return shape
+    }
+    let known = false
+    for definition in definitions.list { if definition.key == name { known = true } }
+    if !known {
+        // Listed before it is written, so that a type may hold itself.
+        definitions.list.push(Member { key: name.clone(), json: "" })
+        let defined = Shape {}
+        JsonSchema.write_schema<T>(mut definitions, mut defined)
+        put(mut definitions.list, name, defined.text())
+    }
+    shape.set_text("$$ref", "#/$$defs/${name}")
+    shape
+}
+
+/// Where a field goes: into the last variant of a tagged enum, or into the struct.
+fn add_property(mut shape: Shape, name: str, move json: str, required: bool) {
+    let last = shape.alternatives.len()
+    if last > 0 {
+        add_own_property(mut shape.alternatives[last - 1], name, move json, required)
+    } else {
+        add_own_property(mut shape, name, move json, required)
+    }
+}
+
+fn add_own_property(mut shape: Shape, name: str, move json: str, required: bool) {
+    put(mut shape.properties, name, move json)
+    if required { shape.required.push(name.clone()) }
+}
+
+fn field_schema<T: JsonSchema>(mut definitions: Definitions, sample: T, doc: str, limit: Limit) -> Shape {
+    let field = reference(mut definitions, sample)
+    if doc != "" { field.set_text("description", doc) }
+    if limit.min is .Some(min) { field.set("minimum", "${min}") }
+    if limit.max is .Some(max) { field.set("maximum", "${max}") }
+    field
+}
+
+/// Adds a field without a default, or one whose default is not shown. `sample` tells its type.
+pub fn add_field<T: JsonSchema>(
+    mut definitions: Definitions, mut shape: Shape, sample: T, name: str, doc: str, required: bool, limit: Limit,
+) {
+    let field = field_schema(mut definitions, sample, doc, limit)
+    let needed = required && !field.nullable
+    add_property(mut shape, name, field.text(), needed)
+}
+
+/// Adds a field whose default is `sample`.
+pub fn add_field_with_default<T: JsonSchema + std.Json>(
+    mut definitions: Definitions, mut shape: Shape, sample: T, name: str, doc: str, _required: bool, limit: Limit,
+) {
+    let field = field_schema(mut definitions, sample, doc, limit)
+    if !limit.hide_default { field.set("default", std.json.encode(sample)) }
+    add_property(mut shape, name, field.text(), false)
+}
+
+/// Adds the fields of `T` as if they were written in the struct itself.
+pub fn flatten_field<T: JsonSchema>(mut definitions: Definitions, mut shape: Shape, _sample: T) {
+    let inner = Shape {}
+    JsonSchema.write_schema<T>(mut definitions, mut inner)
+    let Shape { properties, required, .. } = move inner
+    for property in move properties {
+        let is_required = required.contains(property.key)
+        add_property(mut shape, property.key, property.json.clone(), is_required)
+    }
+}
+
+/// Adds a name of an enum without fields. Those without a doc comment are listed together, before
+/// the others.
+pub fn add_name(mut shape: Shape, name: str, doc: str) {
+    if doc == "" {
+        shape.names.push(name.clone())
+        return
+    }
+    let choice = Shape {}
+    describe(mut choice, doc, false)
+    choice.set_text("const", name)
+    choice.set_text("type", "string")
+    shape.alternatives.push(move choice)
+}
+
+/// Starts the variant that `tag` names `name`; its fields are added next.
+pub fn add_variant(mut shape: Shape, tag: str, name: str, doc: str) {
+    let variant = Shape {}
+    describe(mut variant, doc, true)
+    add_own_property(mut variant, tag, "{\"const\":${std.json.encode(name)},\"type\":\"string\"}", true)
+    shape.alternatives.push(move variant)
+}
+
+/// Gives the last variant the fields of `T`, which it holds as its only value.
+pub fn add_fields_of<T: JsonSchema>(mut definitions: Definitions, mut shape: Shape, sample: T) {
+    // The type stays listed, also when only this variant uses it.
+    let _ = reference(mut definitions, sample)
+    let inner = Shape {}
+    JsonSchema.write_schema<T>(mut definitions, mut inner)
+    let last = shape.alternatives.len()
+    if last == 0 { return }
+    let own = std.mem.replace(mut shape.alternatives[last - 1], Shape {})
+    shape.alternatives[last - 1] = joined(own, move inner)
+}
+
+/// `own` and `inner` as one object, which can be closed; two parts each would refuse the keys of
+/// the other. Every alternative of `inner` gets the keys of `own`.
+fn joined(own: Shape, move inner: Shape) -> Shape {
+    let Shape { members, properties, required, alternatives, .. } = move inner
+    if alternatives.len() > 0 {
+        let out = Shape {}
+        if own.get("description") is .Some(doc) { out.set("description", doc.to_owned()) }
+        for alternative in move alternatives { out.alternatives.push(joined(own, move alternative)) }
+        return out
+    }
+    let out = Shape { members, properties, required, is_object: true }
+    for member in own.members { out.set(member.key, member.json.clone()) }
+    for property in own.properties { put(mut out.properties, property.key, property.json.clone()) }
+    for name in own.required { out.required.push(name.clone()) }
+    out
+}
+
+/// The input schema of a tool that takes `T`, as JSON. Bind it to a `const`: it is made once, by
+/// the compiler.
+pub fn input_schema<T: JsonSchema>() -> str {
+    let definitions = Definitions {}
+    let shape = Shape {}
+    JsonSchema.write_schema<T>(mut definitions, mut shape)
+    let Shape { members, properties, required, alternatives, is_object, .. } = move shape
+    let root = Shape { properties, required, alternatives, is_object }
+    // The tool has a description of its own.
+    for member in move members { if member.key != "description" { root.members.push(move member) } }
+    root.set_text("$$schema", "https://json-schema.org/draft/2020-12/schema")
+    let Definitions { list } = move definitions
+    if list.len() > 0 { root.set("$$defs", object_text(move list)) }
+    root.text()
+}
