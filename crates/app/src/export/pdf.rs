@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rune::{El, FileDialogOptions, FileDialogResult, PaperSize, PrintJob, Tx};
+use rune::{El, FileDialogOptions, FileDialogResult, PaperSize, PrintJob, PrintOutcome, Tx};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, SegmentedControl};
 use tabslinger_core::DocumentId;
 use tabslinger_mcp::write_atomic;
@@ -106,6 +106,10 @@ impl AppState {
                 .paper_size(paper);
             job.print().map_err(|error| error.to_string())
         });
+        self.print_done(printed, tx);
+    }
+
+    fn print_done(&mut self, printed: Result<PrintOutcome, String>, tx: &mut Tx) {
         let problem = match printed {
             Ok(outcome) if outcome.is_unsupported() => {
                 Some("Printing is not available here.".into())
@@ -113,7 +117,10 @@ impl AppState {
             Ok(_) => None,
             Err(reason) => Some(reason),
         };
-        self.report(problem, tx);
+        // Without a problem, an error of the lens that was left stays to be read.
+        if problem.is_some() {
+            self.report(problem, tx);
+        }
     }
 }
 
@@ -212,6 +219,19 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF-"));
         let page = b"/MediaBox[0 0 612 792]";
         assert!(pdf.windows(page.len()).any(|part| part == page));
+    }
+
+    #[test]
+    fn a_print_without_a_problem_keeps_the_error_that_shows() {
+        let mut state = AppState::default();
+        state.report_until_a_key("The lens could not be applied".into());
+        let mut rt = runtime();
+        rt.state = state;
+        rt.update(|state, tx| state.print_done(Ok(PrintOutcome::Cancelled), tx));
+        assert!(rt.state.status_error.is_some());
+        rt.update(|state, tx| state.print_done(Ok(PrintOutcome::Unsupported), tx));
+        let message = &rt.state.status_error.as_ref().expect("an error").message;
+        assert_eq!(message, "Printing is not available here.");
     }
 
     #[test]

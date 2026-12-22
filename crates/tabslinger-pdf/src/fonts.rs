@@ -6,8 +6,9 @@ use std::ops::Range;
 
 use krilla::Data;
 use krilla::text::{Font, GlyphId, KrillaGlyph};
-use rustybuzz::UnicodeBuffer;
+use rustybuzz::{Direction, UnicodeBuffer};
 use tabslinger_engrave::{HeaderRole, TextRole};
+use unicode_bidi::BidiInfo;
 
 /// The page's serif on a Mac: its faces in this file are roman, bold, italic and bold italic.
 /// Its licence bits allow a PDF to carry it.
@@ -81,11 +82,12 @@ impl Face {
         self.shaper().glyph_index(character).is_some()
     }
 
-    fn shape(&self, text: &str) -> Vec<KrillaGlyph> {
+    fn shape(&self, text: &str, direction: Direction) -> Vec<KrillaGlyph> {
         let shaper = self.shaper();
         let em = shaper.units_per_em() as f32;
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
+        buffer.set_direction(direction);
         let shaped = rustybuzz::shape(&shaper, &[], buffer);
         let (infos, places) = (shaped.glyph_infos(), shaped.glyph_positions());
         // A glyph stands for the text up to the next cluster, whichever way the text runs.
@@ -195,8 +197,24 @@ impl Fonts {
         last.unwrap_or(own)
     }
 
-    /// `text` in the faces that have its characters.
+    /// `text` as one line in the faces that have its characters: its runs from left to right,
+    /// also where it is read from right to left.
     pub fn shape(&self, style: Style, text: &str) -> Vec<Run> {
+        let text = text.replace(char::is_control, " ");
+        let bidi = BidiInfo::new(&text, None);
+        let Some(line) = bidi.paragraphs.first() else {
+            return Vec::new();
+        };
+        let (levels, parts) = bidi.visual_runs(line, line.range.clone());
+        let shaped = parts.into_iter().flat_map(|part| {
+            let backwards = levels[part.start].is_rtl();
+            self.shape_part(style, &text[part], backwards)
+        });
+        shaped.collect()
+    }
+
+    /// The runs of a text that is read in one direction, from left to right.
+    fn shape_part(&self, style: Style, text: &str, backwards: bool) -> Vec<Run> {
         let mut pieces: Vec<(&Face, Range<usize>)> = Vec::new();
         for (at, character) in text.char_indices() {
             let end = at + character.len_utf8();
@@ -206,9 +224,15 @@ impl Fonts {
                 _ => pieces.push((face, at..end)),
             }
         }
+        let direction = if backwards {
+            pieces.reverse();
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        };
         let run = |(face, range): (&Face, Range<usize>)| Run {
             font: face.font.clone(),
-            glyphs: face.shape(&text[range.clone()]),
+            glyphs: face.shape(&text[range.clone()], direction),
             text: text[range].to_owned(),
         };
         pieces.into_iter().map(run).collect()
@@ -263,6 +287,26 @@ mod tests {
         assert!(advance(&cut) <= room);
         assert!(words(&cut).starts_with("Night Signal") && words(&cut).ends_with('…'));
         assert!(fonts.shape_within(Style::Sans, title, 0.0).is_empty());
+    }
+
+    #[test]
+    fn words_read_from_the_right_start_on_the_right() {
+        let fonts = fonts();
+        let order = |text: &str| {
+            let runs = fonts.shape(Style::Sans, text);
+            let words = runs.iter().map(|run| run.text.trim().to_owned());
+            words
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let hebrew = order("אבג 123");
+        assert!(
+            hebrew.starts_with("123") && hebrew.ends_with("אבג"),
+            "{hebrew}"
+        );
+        assert_eq!(order("Riff 123"), "Riff 123");
+        assert_eq!(order("Lead\tone\n"), "Lead one");
     }
 
     #[test]
