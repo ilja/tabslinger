@@ -1,0 +1,372 @@
+/// The open song with revisions and undo/redo history.
+namespace core
+
+/// The open song, its revision and its history. Pure: no clock, no I/O.
+pub struct Document {
+    priv song: Song
+    priv revision: u64 = 0
+    priv steps: Vec<Step> = []
+    priv applied: u64 = 0
+    /// How many of the oldest steps are past the limit. They count no more and go in batches, as
+    /// taking one off the front moves all the others.
+    priv forgotten: u64 = 0
+    /// One entry per revision bump, oldest first; the last HISTORY_LIMIT count.
+    priv changes: Vec<LoggedChange> = []
+    /// Follow tracks and bars when others are added, removed or reordered.
+    priv track_ids: PartIds
+    priv bar_ids: PartIds
+}
+
+struct LoggedChange { revision: u64, touched: Touched }
+
+/// Most steps a document can take back.
+pub const HISTORY_LIMIT: u64 = 500
+
+/// How many entries past the limit wait to go together.
+const FORGOTTEN_BATCH: u64 = 250
+
+/// Commands that ran on a document and are not a step of its history yet. The song of the
+/// document is the working song: `commit_plan` keeps it, `drop_plan` takes everything back. One
+/// of the two has to follow, and nothing else may edit the document before.
+pub linear struct Plan {
+    priv base: u64
+    priv patch: Patch
+    priv created: Vec<BeatPosition>
+    priv replaced: Vec<Replaced>
+    priv unfit: Vec<NotePosition>
+    priv tracks: Vec<u32>
+}
+
+/// Beats and notes the commands so far wrote over.
+pub fn Plan.replaced(p: Plan) -> [Replaced] from { p } { p.replaced }
+
+@derive(Eq)
+pub struct Outcome {
+    /// Revision after the call; unchanged when `changed` is false.
+    revision: u64
+    /// False when the song came out equal: no step, no revision bump.
+    changed: bool = false
+    /// `Bars([])` when unchanged.
+    touched: Touched = .Bars([])
+    created: Vec<BeatPosition> = []
+    replaced: Vec<Replaced> = []
+    /// Notes a retune could not keep at their pitch.
+    unfit: Vec<NotePosition> = []
+    /// The numbers added or moved tracks got, in command order.
+    tracks: Vec<u32> = []
+    /// Fill warnings for the bars whose content or meter changed, on the new song.
+    warnings: Vec<FillWarning> = []
+}
+
+/// A batch step failed; nothing was applied.
+@derive(Eq)
+pub struct StepError { index: u64, tool: str, error: CommandError }
+
+impl std.Show for StepError {
+    fn show(e: Self, mut s: str) { s.push("step ${e.index} (${e.tool}): ${e.error}") }
+}
+
+@derive(Copy, Eq)
+pub enum HistoryError { NothingToUndo, NothingToRedo }
+
+impl std.Show for HistoryError {
+    fn show(e: Self, mut s: str) { s.push(match e { .NothingToUndo => "Nothing to undo.", .NothingToRedo => "Nothing to redo." }) }
+}
+
+/// Revision 0, empty history.
+pub fn Document.new(move song: Song) -> Document {
+    Document { track_ids: PartIds.new(song.tracks.len()), bar_ids: PartIds.new(song.bars.len()), song }
+}
+
+pub fn Document.song(d: Document) -> view Song { d.song }
+
+pub fn Document.revision(d: Document) -> u64 { d.revision }
+
+fn Document.follow_parts(mut d: Document, origins: BarOrigins) {
+    if !origins.moved { return }
+    d.track_ids.follow(origins.tracks)
+    d.bar_ids.follow(origins.bars)
+}
+
+/// Oldest first, including undone steps.
+pub fn Document.history(d: Document) -> Vec<StepInfo> { [d.step_info(i) for i in d.forgotten..d.steps.len()] }
+
+fn Document.step_info(d: Document, index: u64) -> StepInfo {
+    let step = d.steps[index]
+    let applied = index < d.applied
+    StepInfo {
+        revision: step.revision
+        author: step.author
+        label: step.label.clone()
+        touched: step.touched.clone()
+        applied
+        kind: step.kind
+        undone: applied && step.author == .Agent && step.kind == .Edit && d.is_undone(step.revision)
+    }
+}
+
+/// True when the newest applied agent undo or redo of the edit `revision` is an undo.
+fn Document.is_undone(d: Document, revision: u64) -> bool {
+    let index = d.applied
+    while index > d.forgotten {
+        index -= 1
+        if d.steps[index].kind is .Undo(of) { if of == revision { return true } }
+        if d.steps[index].kind is .Redo(of) { if of == revision { return false } }
+    }
+    false
+}
+
+pub fn Document.can_undo(d: Document) -> bool { d.applied > d.forgotten }
+
+pub fn Document.can_redo(d: Document) -> bool { d.applied < d.steps.len() }
+
+/// One command as one step. On error nothing changes.
+pub fn Document.apply(mut d: Document, author: Author, label: str, command: Command) -> Outcome fails { CommandError } {
+    let plan = d.plan()
+    let done = d.run(move plan, command)?
+    d.commit_plan(author, label, move done)
+}
+
+/// Commands in order (each sees the earlier ones), committed as one step; the first error takes
+/// all of them back. This is the base of `batch` and `dry_run`.
+pub fn Document.apply_all(mut d: Document, author: Author, label: str, commands: [Command]) -> Outcome fails { StepError } {
+    let patch = Patch {}
+    let applied = Applied {}
+    let tracks: Vec<u32> = []
+    for index in 0..commands.len {
+        let one = try { execute_onto(mut d.song, mut patch, commands[index])? } catch { error => {
+            patch.swap(mut d.song)
+            fail StepError { index, tool: commands[index].tool(), error }
+        } }
+        gather(mut applied, mut tracks, move one)
+    }
+    let Applied { created, replaced, unfit, .. } = move applied
+    d.commit_plan(author, label, Plan { base: d.revision, patch, created, replaced, unfit, tracks })
+}
+
+/// Adds what one more command did.
+fn gather(mut all: Applied, mut tracks: Vec<u32>, move one: Applied) {
+    let Applied { created, replaced, unfit, track } = move one
+    all.created.append_move(move created)
+    all.replaced.append_move(move replaced)
+    all.unfit.append_move(move unfit)
+    if track is .Some(number) { tracks.push(number) }
+}
+
+/// No commands yet, at the current revision.
+pub fn Document.plan(d: Document) -> Plan {
+    Plan { base: d.revision, patch: Patch {}, created: [], replaced: [], unfit: [], tracks: [] }
+}
+
+/// A plan holds for the revision it was made at. A `requires` cannot say so on a function that
+/// takes the linear plan.
+fn Document.expect_revision(d: Document, base: u64) requires base == d.revision {}
+
+/// Run one more command of a plan. On error the whole plan is taken back.
+pub fn Document.run(mut d: Document, move plan: Plan, command: Command) -> Plan fails { CommandError } {
+    d.expect_revision(plan.base)
+    let Plan { base, patch, created, replaced, unfit, tracks } = move plan
+    let one = try { execute_onto(mut d.song, mut patch, command)? } catch { error => {
+        patch.swap(mut d.song)
+        fail error
+    } }
+    let all = Applied { created, replaced, unfit }
+    gather(mut all, mut tracks, move one)
+    let Applied { created: made, replaced: over, unfit: lost, .. } = move all
+    Plan { base, patch, created: made, replaced: over, unfit: lost, tracks }
+}
+
+/// Take back what the commands of the plan did.
+pub fn Document.drop_plan(mut d: Document, move plan: Plan) {
+    d.expect_revision(plan.base)
+    let Plan { patch, base: _base, created: _created, replaced: _replaced, unfit: _unfit, tracks: _tracks } = move plan
+    patch.swap(mut d.song)
+}
+
+/// What `commit_plan` would return, without a step: `revision` is the current one, `changed`
+/// tells whether the song differs, warnings are fill warnings of the changed bars. Used for
+/// `dry_run` and `require_complete`.
+pub fn Document.preview(d: Document, mut plan: Plan) -> Outcome requires plan.base == d.revision {
+    plan.patch.settle(d.song)
+    let outcome = Outcome {
+        revision: d.revision, created: plan.created.clone(), replaced: plan.replaced.clone(), unfit: plan.unfit.clone()
+        tracks: plan.tracks.clone()
+    }
+    if plan.patch.touched(d.song) is .Some(touched) {
+        outcome.changed = true
+        outcome.touched = touched.clone()
+        outcome.warnings = fill_warnings(d.song, .Bars(plan.patch.changed(d.song)))
+    }
+    outcome
+}
+
+/// The bars whose content or meter the plan changed so far, for warnings about them.
+pub fn Document.changed_bars(d: Document, mut plan: Plan) -> Vec<BarRef> requires plan.base == d.revision {
+    plan.patch.settle(d.song)
+    if plan.patch.touched(d.song).is_none() { [] } else { plan.patch.changed(d.song) }
+}
+
+/// Commit the plan as one step of kind `Edit` (no step and no bump when unchanged).
+pub fn Document.commit_plan(mut d: Document, author: Author, label: str, move plan: Plan) -> Outcome {
+    d.expect_revision(plan.base)
+    let Plan { patch, created, replaced, unfit, tracks, base: _base } = move plan
+    let outcome = d.commit(author, label, move patch, .Edit)
+    outcome.created = move created
+    outcome.replaced = move replaced
+    outcome.unfit = move unfit
+    outcome.tracks = move tracks
+    outcome
+}
+
+fn Document.record_change(mut d: Document, touched: Touched) {
+    d.changes.push(LoggedChange { revision: d.revision, touched: touched.clone() })
+    if d.changes.len() >= HISTORY_LIMIT + FORGOTTEN_BATCH { d.changes.drop_front(d.changes.len() - HISTORY_LIMIT) }
+}
+
+/// Makes the edit that `patch` leads back over a step of its own.
+fn Document.commit(mut d: Document, author: Author, label: str, move patch: Patch, kind: StepKind) -> Outcome {
+    patch.settle(d.song)
+    let .Some(touched) = patch.touched(d.song) else { return Outcome { revision: d.revision } }
+    let warnings = fill_warnings(d.song, .Bars(patch.changed(d.song)))
+    d.follow_parts(patch.origins)
+    if patch.moves { if touched is .Bars(bars) { patch.stay_in_place(d.song, bars) } }
+    d.revision += 1
+    d.record_change(touched)
+    d.steps.truncate(d.applied)
+    d.steps.push(Step { revision: d.revision, author, label: label.clone(), touched: touched.clone(), patch, kind })
+    if d.steps.len() - d.forgotten > HISTORY_LIMIT {
+        d.steps[d.forgotten].patch = Patch {}
+        d.forgotten += 1
+        if d.forgotten == FORGOTTEN_BATCH {
+            d.steps.drop_front(d.forgotten)
+            d.forgotten = 0
+        }
+    }
+    d.applied = d.steps.len()
+    Outcome { revision: d.revision, changed: true, touched: move touched, warnings }
+}
+
+/// Like `apply`, but when the newest step is applied and by `author`, fold the change into
+/// it (one undo removes both) with `label`; otherwise exactly `apply`. Used for the second
+/// digit of a two-digit fret. A command that moves bars or tracks is always a step of its own.
+pub fn Document.amend_last(mut d: Document, author: Author, label: str, command: Command) -> Outcome fails { CommandError } {
+    let last = d.applied
+    if last == d.forgotten || last != d.steps.len() || d.steps[last - 1].author != author || command.moves_parts() {
+        return d.apply(author, label, command)?
+    }
+    let patch = Patch {}
+    let applied = try { execute_onto(mut d.song, mut patch, command)? } catch { error => {
+        patch.swap(mut d.song)
+        fail error
+    } }
+    let Applied { created, replaced, unfit, track } = move applied
+    let outcome = Outcome { revision: d.revision, created, replaced, unfit, tracks: if track is .Some(number) { [number] } else { [] } }
+    patch.settle(d.song)
+    if patch.touched(d.song).is_none() { return outcome }
+    outcome.changed = true
+    outcome.warnings = fill_warnings(d.song, .Bars(patch.changed(d.song)))
+    let both = std.mem.replace(mut d.steps[last - 1].patch, Patch {})
+    both.fold(move patch)
+    both.settle(d.song)
+    d.revision += 1
+    outcome.revision = d.revision
+    if both.touched(d.song) is .Some(touched) {
+        outcome.touched = touched.clone()
+        let kind = d.steps[last - 1].kind
+        d.steps[last - 1] = Step { revision: d.revision, author, label: label.clone(), touched: touched.clone(), patch: both, kind }
+    } else {
+        // The two took each other back.
+        outcome.touched = d.steps[last - 1].touched.clone()
+        d.steps.truncate(last - 1)
+        d.applied = last - 1
+    }
+    d.record_change(outcome.touched)
+    outcome
+}
+
+fn Command.moves_parts(c: Command) -> bool {
+    c is .InsertBars(_) | .DeleteBars(_) | .AddTrack(_) | .DeleteTrack(_) | .DuplicateTrack(_) | .MoveTrack(_)
+}
+
+/// Swaps the song with the other state of step `index`. The origins of its patch then say where
+/// each part of the song was before the swap.
+fn Document.swap_step(mut d: Document, index: u64) {
+    let patch = std.mem.replace(mut d.steps[index].patch, Patch {})
+    patch.swap(mut d.song)
+    d.steps[index].patch = move patch
+}
+
+/// Take back the newest `count` applied steps and, as one step, run the command that
+/// `command_for` picks for the song before them. On error nothing changes.
+pub fn Document.replace_newest(mut d: Document, count: u64, author: Author, label: str, command_for: Song -> Command) -> Outcome fails { CommandError } requires count <= d.applied - d.forgotten {
+    let kept = d.applied - count
+    let touched = Touched.Bars([])
+    for index in kept..d.applied { touched = touched.union(d.steps[index].touched) }
+    for index in kept..d.applied { d.swap_step(d.applied - 1 - (index - kept)) }
+    let command = command_for(d.song)
+    let patch = Patch {}
+    let applied = try { execute_onto(mut d.song, mut patch, command)? } catch { error => {
+        patch.swap(mut d.song)
+        for index in kept..d.applied { d.swap_step(index) }
+        fail error
+    } }
+    if count > 0 {
+        for index in kept..d.applied {
+            let origins = d.steps[d.applied - 1 - (index - kept)].patch.origins.clone()
+            d.follow_parts(origins)
+        }
+        d.steps.truncate(kept)
+        d.applied = kept
+        d.revision += 1
+        d.record_change(touched)
+    }
+    let Applied { created, replaced, unfit, track } = move applied
+    let tracks: Vec<u32> = if track is .Some(number) { [number] } else { [] }
+    let outcome = d.commit_plan(author, label, Plan { base: d.revision, patch, created, replaced, unfit, tracks })
+    if count > 0 {
+        outcome.changed = true
+        outcome.touched = outcome.touched.union(touched)
+    }
+    outcome
+}
+
+/// Goes over step `index`, back or forward, and lets `applied` steps be applied from then on.
+fn Document.step_over(mut d: Document, index: u64, applied: u64) -> Outcome {
+    d.swap_step(index)
+    let origins = d.steps[index].patch.origins.clone()
+    d.follow_parts(origins)
+    d.applied = applied
+    d.revision += 1
+    let touched = d.steps[index].touched.clone()
+    d.record_change(touched)
+    Outcome { revision: d.revision, changed: true, touched, warnings: fill_warnings(d.song, .Bars(d.steps[index].patch.changed(d.song))) }
+}
+
+/// Step back over the newest applied step, whoever made it. Revision + 1.
+pub fn Document.undo(mut d: Document) -> Outcome fails { HistoryError } {
+    if !d.can_undo() { fail .NothingToUndo }
+    d.step_over(d.applied - 1, d.applied - 1)
+}
+
+/// Re-apply the newest undone step. Revision + 1.
+pub fn Document.redo(mut d: Document) -> Outcome fails { HistoryError } {
+    if !d.can_redo() { fail .NothingToRedo }
+    d.step_over(d.applied, d.applied + 1)
+}
+
+/// Bars changed after `revision` up to now. `Bars([])` when `revision` is current; `AllBars`
+/// when `revision` is ahead of the document or older than the log.
+pub fn Document.changed_since(d: Document, revision: u64) -> Touched {
+    if revision == d.revision { return .Bars([]) }
+    let oldest = d.changes.len().saturating_sub(HISTORY_LIMIT)
+    if revision > d.revision || d.changes.is_empty() || d.changes[oldest].revision > revision + 1 { return .AllBars }
+    let bars: Vec<BarRef> = []
+    for index in oldest..d.changes.len() {
+        if d.changes[index].revision <= revision { continue }
+        let .Bars(more) = d.changes[index].touched else { return .AllBars }
+        bars.append_copy(more)
+    }
+    bars.sort()
+    bars.dedup()
+    .Bars(bars)
+}

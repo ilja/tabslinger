@@ -1,0 +1,329 @@
+/// The document: revisions, undo and redo, plans, and the agent's history.
+namespace core
+
+fn note_json(bar: u64, fret: u64) -> str {
+    "{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":${fret}}]}"
+}
+
+/// Applies `json` as one step; a refusal fails the test.
+fn step(mut doc: Document, author: Author, json: str) -> Outcome needs { std.test.Asserts } {
+    try { doc.apply(author, "step", command_of(json))? } catch { e => {
+        std.test.fail_msg("${json}: ${e}")
+        Outcome { revision: 0 }
+    } }
+}
+
+/// "" or the code of the refusal.
+fn refused_step(mut doc: Document, json: str) -> str needs { std.test.Asserts } {
+    try { let _ = doc.apply(.User, "step", command_of(json))?; "" } catch { e => e.code() }
+}
+
+fn undone(mut doc: Document) -> str { try { let _ = doc.undo()?; "" } catch { e => "${e}" } }
+
+fn redone(mut doc: Document) -> str { try { let _ = doc.redo()?; "" } catch { e => "${e}" } }
+
+fn revisions(doc: Document) -> Vec<u64> { [info.revision for info in doc.history()] }
+
+test "history, revisions, undo, redo and what a new edit cuts off" {
+    let doc = Document.new(sample_song())
+    assert doc.revision() == 0 && doc.history().is_empty() && !doc.can_undo() && !doc.can_redo()
+    assert undone(mut doc) == "Nothing to undo." && redone(mut doc) == "Nothing to redo."
+    let set = r#"{"tool":"set_note","bar":1,"pos":"0","string":5,"fret":12}"#
+    let outcome = doc.apply(.User, "Set fret 12", command_of(set))?
+    assert outcome.revision == 1 && outcome.changed && outcome.touched == refs([(0, 0)])
+    let info = StepInfo { revision: 1, author: .User, label: "Set fret 12", touched: refs([(0, 0)]), applied: true, kind: .Edit, undone: false }
+    assert doc.history() == [info]
+    let edited = doc.song().to_owned()
+
+    let back = doc.undo()?
+    assert back == Outcome { revision: 2, changed: true, touched: refs([(0, 0)]) }
+    assert doc.song() == sample_song() && !doc.can_undo() && doc.can_redo() && !doc.history()[0].applied
+    assert doc.redo()?.revision == 3
+    assert doc.song() == edited && doc.can_undo() && !doc.can_redo()
+
+    assert undone(mut doc) == ""
+    assert step(mut doc, .User, r#"{"tool":"set_note","bar":1,"pos":"0","string":5,"fret":7}"#).revision == 5
+    assert revisions(doc) == [5] && !doc.can_redo()
+}
+
+test "a command that changes nothing makes no step" {
+    let doc = Document.new(sample_song())
+    for json in [
+        r#"{"tool":"set_tie","bar":1,"pos":"0","string":5,"tied":false}"#, r#"{"tool":"set_tempo","bpm":96}"#
+        r#"{"tool":"set_song_info","title":"Night Signal"}"#, r#"{"tool":"set_track","capo":0}"#
+    ] { assert step(mut doc, .User, json) == Outcome { revision: 0 } }
+    assert doc.history().is_empty()
+    // Moving a track over one that is equal comes out equal too, but the reply has its number.
+    let _ = step(mut doc, .User, r#"{"tool":"duplicate_track","track":1}"#)
+    let _ = step(mut doc, .User, r#"{"tool":"set_track","track":2,"name":"Lead guitar · clean electric"}"#)
+    assert step(mut doc, .User, r#"{"tool":"move_track","track":1,"to":2}"#) == Outcome { revision: 2, tracks: [2] }
+}
+
+test "apply_all is one step or none" {
+    let doc = Document.new(sample_song())
+    let commands = [command_of(note_json(1, 0)), command_of(note_json(2, 1)), command_of(note_json(9, 0))]
+    let refused = try { let _ = doc.apply_all(.User, "Batch", commands)?; "" } catch { StepError { .. } => "all three" }
+    assert refused == "all three"
+    let words = try { let _ = doc.apply_all(.User, "Batch", commands)?; "" } catch { e => "${e}" }
+    assert words == "step 2 (write_beat): There is no bar 9; the song has 8 bars."
+    assert doc.song() == sample_song() && doc.revision() == 0 && doc.history().is_empty()
+    let outcome = doc.apply_all(.User, "Batch", commands[0..2])?
+    assert outcome.revision == 1 && outcome.created == [BeatPosition { bar: 1, pos: ZERO }, BeatPosition { bar: 2, pos: ZERO }]
+    assert doc.history().len() == 1 && doc.history()[0].label == "Batch"
+}
+
+fn agent(mut doc: Document, redo: bool, target: Option<u64>) -> str {
+    let done = try { if redo { doc.agent_redo(target)? } else { doc.agent_undo(target)? } } catch { e => return "${e.code()}: ${e}" }
+    "${done.outcome.revision} ${done.label} of ${done.target}"
+}
+
+fn first_fret(doc: Document, bar: u64) -> str {
+    let beats = doc.song().tracks[0].bars[bar - 1].voices[0].beats.clone()
+    if beats.is_empty() { "-" } else { "${beats[0].notes[0].fret}" }
+}
+
+test "the agent takes back its own edits, unless a later step changed the same bars" {
+    let doc = Document.new(new_document_song())
+    let _ = doc.apply(.Agent, "a1", command_of(note_json(1, 1)))?
+    let _ = doc.apply(.User, "u1", command_of(note_json(2, 2)))?
+    assert agent(mut doc, false, .None) == "3 Undo a1 of 1"
+    assert first_fret(doc, 1) == "-" && first_fret(doc, 2) == "2"
+    assert doc.history()[2].kind == .Undo { of: 1 } && doc.history()[2].author == .Agent && doc.history()[0].undone
+    assert agent(mut doc, false, .None) == "nothing_to_undo: There is no agent edit to undo."
+    assert agent(mut doc, false, .Some(2)) == "nothing_to_undo: Revision 2 is a user step; the agent can only undo and redo its own edits."
+    assert agent(mut doc, false, .Some(3)) == "nothing_to_undo: Revision 3 is an undo or redo entry; pass the revision of the edit itself."
+    assert agent(mut doc, false, .Some(1)) == "nothing_to_undo: Revision 1 is already undone; use redo."
+    assert agent(mut doc, false, .Some(9)) == "nothing_to_undo: Revision 9 is not an applied step in the history."
+    assert agent(mut doc, true, .None) == "4 Redo a1 of 1"
+    assert first_fret(doc, 1) == "1" && !doc.history()[0].undone
+    assert agent(mut doc, true, .Some(1)) == "nothing_to_redo: Revision 1 is not undone; there is nothing to redo."
+    assert agent(mut doc, true, .None) == "nothing_to_redo: There is no undone agent edit to redo."
+
+    let _ = doc.apply(.User, "u2", command_of(r#"{"tool":"set_note","bar":1,"pos":"0","string":1,"fret":5}"#))?
+    let before = doc.song().to_owned()
+    assert agent(mut doc, false, .Some(1)) == "conflict: Revision 5 (user: u2) changed the same bars after revision 1. Nothing changed."
+    assert doc.song() == before && doc.revision() == 5
+    assert undone(mut doc) == ""
+    assert agent(mut doc, false, .Some(1)) == "7 Undo a1 of 1"
+    assert revisions(doc) == [1, 2, 3, 4, 7] && doc.history()[0].undone
+
+    assert doc.changed_since(7) == refs([]) && doc.changed_since(5) == refs([(0, 0)])
+    assert doc.changed_since(1) == refs([(0, 0), (0, 1)])
+    assert doc.changed_since(99) == .AllBars
+}
+
+test "a plan is previewed, dropped or committed" {
+    let doc = Document.new(new_document_song())
+    let expected = Outcome {
+        revision: 0, changed: true, touched: refs([(0, 0)]), created: [BeatPosition { bar: 1, pos: ZERO }]
+        warnings: [FillWarning { track: 1, bar: 1, voice: 1, delta: Fraction.new(-3, 4) }]
+    }
+    let dropped = doc.run(doc.plan(), command_of(note_json(1, 3)))?
+    assert doc.preview(mut dropped) == expected
+    assert doc.changed_bars(mut dropped) == [BarRef { track: 0, bar: 0 }]
+    doc.drop_plan(move dropped)
+    assert doc.song() == new_document_song() && doc.revision() == 0
+
+    let plan = doc.run(doc.plan(), command_of(note_json(1, 3)))?
+    assert doc.commit_plan(.Agent, "write_beat", move plan) == Outcome { revision: 1, ..expected }
+    assert doc.history().len() == 1
+
+    let same = doc.run(doc.plan(), command_of(note_json(1, 3)))?
+    assert !doc.preview(mut same).changed
+    let after = doc.commit_plan(.Agent, "again", move same)
+    assert !after.changed && after.revision == 1 && doc.history().len() == 1
+}
+
+test "a refused command takes the whole plan back" {
+    let doc = Document.new(new_document_song())
+    let plan = doc.run(doc.plan(), command_of(note_json(1, 3)))?
+    let code = try {
+        let next = doc.run(move plan, command_of(note_json(9, 0)))?
+        doc.drop_plan(move next)
+        ""
+    } catch { e => e.code() }
+    assert code == "no_bar" && doc.song() == new_document_song()
+}
+
+test "amend_last folds the second digit of a fret into the first" {
+    let doc = Document.new(new_document_song())
+    let _ = doc.apply(.User, "Write fret 1", command_of(note_json(1, 1)))?
+    let ten = command_of(r#"{"tool":"set_note","bar":1,"pos":"0","string":1,"fret":10}"#)
+    let outcome = doc.amend_last(.User, "Write fret 10", ten)?
+    assert outcome.revision == 2 && outcome.changed && outcome.replaced.len() == 1
+    assert revisions(doc) == [2] && doc.history()[0].label == "Write fret 10" && first_fret(doc, 1) == "10"
+    // By someone else it is a step of its own.
+    assert doc.amend_last(.Agent, "Write", command_of(note_json(2, 1)))?.revision == 3
+    assert undone(mut doc) == "" && undone(mut doc) == ""
+    assert doc.song() == new_document_song()
+    assert redone(mut doc) == "" && first_fret(doc, 1) == "10"
+}
+
+test "amend_last removes a step that it takes back" {
+    let doc = Document.new(new_document_song())
+    let _ = doc.apply(.User, "Write fret 1", command_of(note_json(1, 1)))?
+    let outcome = doc.amend_last(.User, "Clear", command_of(r#"{"tool":"clear_range","first_bar":1,"last_bar":1}"#))?
+    assert outcome.revision == 2 && outcome.changed && outcome.touched == refs([(0, 0)])
+    assert doc.song() == new_document_song() && doc.history().is_empty() && !doc.can_undo()
+}
+
+test "amend_last folds into a step that moved bars" {
+    let doc = Document.new(sample_song())
+    let _ = step(mut doc, .User, r#"{"tool":"insert_bars","bar":2,"count":1}"#)
+    let _ = doc.amend_last(.User, "Write", command_of(note_json(3, 4)))?
+    let _ = doc.amend_last(.User, "Write", command_of(note_json(2, 4)))?
+    let edited = doc.song().to_owned()
+    assert doc.history().len() == 1
+    assert undone(mut doc) == "" && doc.song() == sample_song()
+    assert redone(mut doc) == "" && doc.song() == edited
+}
+
+test "replace_newest takes steps back and runs a command picked for the song before them" {
+    let doc = Document.new(new_document_song())
+    for bar in 1..=3u64 { let _ = step(mut doc, .User, note_json(bar, bar)) }
+    let write = command_of(note_json(2, 9))
+    let outcome = doc.replace_newest(2, .User, "Again", { song => if song.tracks[0].bars[1] == Bar.empty() { write.clone() } else { Command.SetVoicesEnabled(SetVoicesEnabled { enabled: true }) } })?
+    assert outcome.changed && outcome.touched == refs([(0, 1), (0, 2)]) && outcome.revision == 5
+    assert [first_fret(doc, bar) for bar in 1..=3u64] == ["1", "9", "-"]
+    let before = doc.song().to_owned()
+    let bad = command_of(note_json(9, 9))
+    let code = try { let _ = doc.replace_newest(1, .User, "Bad", { _ => bad.clone() })?; "" } catch { e => e.code() }
+    assert code == "no_bar" && doc.song() == before && revisions(doc) == [1, 5]
+    assert undone(mut doc) == "" && first_fret(doc, 2) == "-"
+}
+
+fn warned(outcome: Outcome) -> Vec<u32> { [warning.bar for warning in outcome.warnings] }
+
+test "warnings cover only bars whose content or meter changed" {
+    let doc = Document.new(new_document_song())
+    assert warned(step(mut doc, .Agent, r#"{"tool":"set_tempo","bpm":90}"#)).is_empty()
+    assert warned(step(mut doc, .Agent, r#"{"tool":"set_song_info","title":"Night"}"#)).is_empty()
+    assert warned(step(mut doc, .Agent, r#"{"tool":"insert_bars","bar":2,"count":1}"#)) == [2]
+    assert warned(step(mut doc, .Agent, r#"{"tool":"delete_bars","bar":2,"count":1}"#)).is_empty()
+    assert warned(doc.agent_undo(.None)?.outcome) == [2]
+    assert warned(doc.undo()?).is_empty()
+    assert warned(step(mut doc, .Agent, r#"{"tool":"set_time_signature","bar":4,"sig":"3/4"}"#)) == [4]
+}
+
+test "a batch that inserts bars still warns for an edited bar after them" {
+    let doc = Document.new(new_document_song())
+    let outcome = doc.apply_all(.Agent, "Batch", [command_of(note_json(3, 5)), command_of(r#"{"tool":"insert_bars","bar":1,"count":1}"#)])?
+    assert warned(outcome) == [1, 4]
+}
+
+test "a batch that moves bars and changes only two in place is taken back in place" {
+    let doc = Document.new(new_document_song())
+    // Bars 1, 2 and 3 are alike, so that the new bar and the one that went make no other difference.
+    let batch = [command_of(note_json(2, 5)), command_of(r#"{"tool":"insert_bars","bar":1,"count":1}"#), command_of(r#"{"tool":"delete_bars","bar":5,"count":1}"#)]
+    let outcome = doc.apply_all(.Agent, "Batch", batch)?
+    assert outcome.touched == refs([(0, 2)])
+    let _ = step(mut doc, .User, note_json(4, 7))
+    assert agent(mut doc, false, .None) == "3 Undo Batch of 1"
+    assert [first_fret(doc, bar) for bar in 1..=4u64] == ["-", "-", "-", "7"]
+    assert agent(mut doc, true, .None) == "4 Redo Batch of 1"
+    assert [first_fret(doc, bar) for bar in 1..=4u64] == ["-", "-", "5", "7"]
+}
+
+test "history keeps 500 steps" {
+    let doc = Document.new(new_document_song())
+    // Past the limit the oldest steps go, some at once and some in batches.
+    for (edits, oldest) in [(510u64, 11u64), (800, 811)] {
+        for i in 0..edits { let _ = step(mut doc, .User, note_json(1, i % 20)) }
+        let last = doc.revision()
+        assert doc.history().len() == HISTORY_LIMIT && doc.history()[0].revision == oldest
+        assert doc.changed_since(last - HISTORY_LIMIT - 1) == .AllBars && doc.changed_since(last - HISTORY_LIMIT) == refs([(0, 0)])
+    }
+    for _ in 0..HISTORY_LIMIT { assert undone(mut doc) == "" }
+    assert undone(mut doc) == "Nothing to undo." && !doc.can_undo()
+    // Editing now cuts off what was undone, and brings no forgotten step back.
+    let _ = step(mut doc, .User, note_json(2, 1))
+    assert doc.history().len() == 1 && undone(mut doc) == "" && undone(mut doc) == "Nothing to undo."
+}
+
+test "ids stay with their tracks and bars" {
+    let doc = Document.new(new_document_song())
+    let ids = [doc.bar_id(i) for i in 0..4u64]
+    let guitar = doc.track_id(0) ?? TrackId { id: 99 }
+    let _ = step(mut doc, .User, r#"{"tool":"insert_bars","bar":2,"count":2}"#)
+    let _ = step(mut doc, .User, r#"{"tool":"add_track","name":"Bass","at":1}"#)
+    assert doc.bar_id(1) != ids[1] && doc.bar_id(3) == ids[1] && doc.track_index(guitar) == .Some(1)
+    assert undone(mut doc) == "" && undone(mut doc) == ""
+    assert [doc.bar_id(i) for i in 0..5u64] == [ids[0], ids[1], ids[2], ids[3], .None]
+    let _ = step(mut doc, .User, r#"{"tool":"delete_bars","bar":1,"count":1}"#)
+    assert doc.bar_index(ids[0] ?? BarId { id: 1 }).is_none() && doc.track_index(guitar) == .Some(0)
+}
+
+fn track_names(doc: Document) -> str { std.text.join([track.name.clone() for track in doc.song().tracks], "|") }
+
+test "tracks are added, moved and deleted with the song's bars" {
+    let doc = Document.new(sample_song())
+    let added = step(mut doc, .User, r#"{"tool":"add_track","name":"Bass","at":1}"#)
+    assert added.tracks == [1] && added.touched == .AllBars && added.warnings.is_empty()
+    assert doc.song().tracks[0].bars.len() == doc.song().bars.len()
+    let shifted = step(mut doc, .User, r#"{"tool":"move_track","track":1,"to":2}"#)
+    assert shifted.tracks == [2] && shifted.warnings.is_empty() && track_names(doc) == "Lead guitar · clean electric|Bass"
+    let _ = step(mut doc, .User, r#"{"tool":"delete_track","track":1}"#)
+    assert track_names(doc) == "Bass" && refused_step(mut doc, r#"{"tool":"delete_track","track":1}"#) == "cannot_delete_last_track"
+    for _ in 0..3u64 { assert undone(mut doc) == "" }
+    assert doc.song() == sample_song()
+    for _ in 0..3u64 { assert redone(mut doc) == "" }
+    assert track_names(doc) == "Bass"
+}
+
+test "a song takes no more than the track limit" {
+    let doc = Document.new(new_document_song())
+    assert refused_step(mut doc, r#"{"tool":"add_track","name":"T","at":3}"#) == "no_track"
+    for _ in 1..MAX_TRACKS { let _ = step(mut doc, .User, r#"{"tool":"add_track","name":"T"}"#) }
+    assert refused_step(mut doc, r#"{"tool":"add_track","name":"T"}"#) == "too_many_tracks"
+    assert refused_step(mut doc, r#"{"tool":"duplicate_track","track":1}"#) == "too_many_tracks"
+}
+
+test "swapping tracks conflicts with earlier agent edits, and an agent's move can be undone" {
+    let doc = Document.new(new_document_song())
+    let _ = step(mut doc, .User, r#"{"tool":"add_track","name":"Guitar"}"#)
+    let edit = step(mut doc, .Agent, note_json(1, 3)).revision
+    assert step(mut doc, .User, r#"{"tool":"move_track","track":1,"to":2}"#).touched == .AllBars
+    assert agent(mut doc, false, .Some(edit)).starts_with("conflict")
+    let _ = step(mut doc, .User, r#"{"tool":"set_track","track":1,"name":"Bass"}"#)
+    let _ = step(mut doc, .Agent, r#"{"tool":"move_track","track":2,"to":1}"#)
+    assert track_names(doc) == "Guitar|Bass"
+    assert doc.agent_undo(.None)?.outcome.touched == .AllBars
+    assert track_names(doc) == "Bass|Guitar"
+}
+
+test "voices 2 to 4 need the song's flag, and go when they are empty" {
+    let doc = Document.new(new_document_song())
+    let write = r#"{"tool":"write_beat","bar":1,"voice":3,"pos":"0","length":"1/4","notes":[{"string":1,"fret":3}]}"#
+    assert refused_step(mut doc, write) == "voices_disabled"
+    let _ = step(mut doc, .User, r#"{"tool":"set_voices_enabled","enabled":true}"#)
+    assert [warning.voice for warning in step(mut doc, .User, write).warnings] == [1, 3]
+    assert refused_step(mut doc, r#"{"tool":"set_voices_enabled","enabled":false}"#) == "voices_in_use"
+    let _ = step(mut doc, .User, r#"{"tool":"delete_time","bar":1,"voice":3,"pos":"0","length":"1/4"}"#)
+    assert doc.song().tracks[0].bars[0].voices.len() == 1
+    let _ = step(mut doc, .User, write)
+    let _ = step(mut doc, .User, r#"{"tool":"delete_beat","bar":1,"voice":3,"pos":"0"}"#)
+    let _ = step(mut doc, .User, r#"{"tool":"set_voices_enabled","enabled":false}"#)
+    assert doc.song() == new_document_song()
+    assert undone(mut doc) == "" && doc.song().tracks[0].bars[0].voices.len() == 3
+}
+
+test "a duplicated track follows the original with its notes" {
+    let doc = Document.new(sample_song())
+    let _ = step(mut doc, .User, r#"{"tool":"add_track","name":"Last"}"#)
+    assert step(mut doc, .User, r#"{"tool":"duplicate_track","track":1}"#).tracks == [2]
+    assert track_names(doc) == "Lead guitar · clean electric|Lead guitar · clean electric copy|Last"
+    assert doc.song().tracks[1].bars == doc.song().tracks[0].bars
+    let long = std.text.repeat("é", MAX_TEXT_CHARS)
+    let _ = step(mut doc, .User, "{\"tool\":\"set_track\",\"track\":3,\"name\":\"${long}\"}")
+    let _ = step(mut doc, .User, r#"{"tool":"duplicate_track","track":3}"#)
+    assert char_count(doc.song().tracks[3].name) == MAX_TEXT_CHARS && doc.song().tracks[3].name.ends_with("é copy")
+}
+
+test "set_track changes only the given playback settings and undo restores them" {
+    let doc = Document.new(sample_song())
+    let _ = step(mut doc, .User, r#"{"tool":"set_track","sound":"distorted","double_take":true,"volume":55,"muted":true}"#)
+    let _ = step(mut doc, .User, r#"{"tool":"set_track","solo":true}"#)
+    assert std.json.encode(doc.song().tracks[0].mix) == r#"{"sound":"distorted","double_take":true,"volume":55,"muted":true,"solo":true}"#
+    assert undone(mut doc) == "" && undone(mut doc) == ""
+    assert doc.song().tracks[0].mix == Mix {}
+}
