@@ -1,0 +1,490 @@
+/// One MCP session, line by line: what the client sent, what to answer and what to do. It touches
+/// no stream and no socket. It answers as the Rust crate `rmcp` does.
+///
+/// `jsonrpc` of Blood is not used. It answers a broken line where MCP keeps silent, writes
+/// `"id":null` where MCP leaves the id out, and refuses `"params":null`.
+namespace mcp
+
+/// Oldest first.
+const PROTOCOL_VERSIONS: [str; 5] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", MODERN]
+const VERSION_LIST: str = "[\"${std.text.join([version.clone() for version in PROTOCOL_VERSIONS], "\",\"")}\"]"
+/// From this version on there is no handshake: each request says who asks, in `_meta`.
+const MODERN: str = "2026-07-28"
+/// The newest version with a handshake.
+const NEWEST_HANDSHAKE: str = "2025-11-25"
+
+const VERSION_KEY: str = "io.modelcontextprotocol/protocolVersion"
+const CAPABILITIES_KEY: str = "io.modelcontextprotocol/clientCapabilities"
+const CLIENT_KEY: str = "io.modelcontextprotocol/clientInfo"
+
+const INVALID_REQUEST: i32 = -32600
+const METHOD_NOT_FOUND: i32 = -32601
+const INVALID_PARAMS: i32 = -32602
+const UNSUPPORTED_VERSION: i32 = -32022
+
+const MAX_ARGUMENT_BYTES: u64 = 1_048_576
+
+/// Who serves.
+pub struct ServerInfo {
+    name: str
+    version: str
+    instructions: str
+    /// Whether the client is told that the list of tools may change.
+    tools_change: bool = false
+}
+
+/// What a line asks for.
+@derive(Eq)
+enum Step {
+    Nothing
+    /// Send this line.
+    Reply(str)
+    /// Make the call, then send its result with `call_reply`.
+    Call { id: str, request: Request, modern: bool }
+    /// Forget the call with this id and its result.
+    Cancel(str)
+    /// The session cannot go on.
+    Quit(str)
+}
+
+@derive(Copy, Eq)
+enum Phase {
+    /// Before the first request that starts a session.
+    Starting
+    /// After `initialize`.
+    Handshake
+    /// Started by a request that says who asks.
+    Inline
+}
+
+struct Session {
+    server: ServerInfo
+    /// The tools as the JSON list that tools/list answers with.
+    tools: str
+    names: Vec<str>
+    phase: Phase = .Starting
+    /// The version the client asked for, or the one agreed on.
+    version: str = ""
+    /// The client of the handshake.
+    client: str = ""
+    /// The client whom the app has not been told about, once it is known.
+    newcomer: Option<str> = .None
+    met: bool = false
+}
+
+fn Session.new(move server: ServerInfo, tools: Vec<ToolDef>) -> Session {
+    Session { server, tools: tool_list(tools), names: [tool.name.clone() for tool in tools] }
+}
+
+/// The tools as tools/list shows them.
+fn tool_list(tools: Vec<ToolDef>) -> str {
+    let out = "["
+    for i in 0..tools.len() {
+        let tool = tools[i]
+        let reads = tool.kind == .Read
+        if i > 0 { out.push(",") }
+        out.push("{\"name\":${std.json.encode(tool.name)},\"description\":${std.json.encode(tool.description)},\"inputSchema\":")
+        out.push(tool.schema)
+        out.push(",\"annotations\":{\"readOnlyHint\":${reads},\"destructiveHint\":${!reads},\"idempotentHint\":${reads},\"openWorldHint\":false}}")
+    }
+    out.push("]")
+    out
+}
+
+/// The client to announce, once.
+fn Session.take_newcomer(mut s: Session) -> Option<str> { std.mem.replace(mut s.newcomer, .None) }
+
+/// Offers other tools from now on. Returns the line that tells the client, if it may be told: one
+/// without a handshake has to ask for such news, and this server has no subscriptions.
+fn Session.change_tools(mut s: Session, tools: Vec<ToolDef>) -> Option<str> {
+    s.tools = tool_list(tools)
+    s.names = [tool.name.clone() for tool in tools]
+    if s.phase == .Handshake && s.server.tools_change {
+        .Some("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}")
+    } else { .None }
+}
+
+fn result_line(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":${id},\"result\":${result}}" }
+
+fn error_line(id: str, code: i32, message: str, data: str) -> str {
+    let more = if data == "" { "" } else { ",\"data\":${data}" }
+    "{\"jsonrpc\":\"2.0\",\"id\":${id},\"error\":{\"code\":${code},\"message\":${std.json.encode(message)}${more}}}"
+}
+
+const INVALID_LINE: str = "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":${INVALID_REQUEST},\"message\":\"Invalid request\"}}"
+
+/// The line that answers the call `id` with what the app said.
+fn call_reply(id: str, response: Response, modern: bool) -> str {
+    let value = try { parse_value(response.result)? } catch { std.json.Bad { .. } => .Null }
+    let result = value_text(value)
+    let content = "{\"type\":\"text\",\"text\":${std.json.encode(result)}}"
+    // Clients that show only the content get the readable form too.
+    if value.get_view("text") is .Some(text) {
+        if text.is_str() { content.push(",{\"type\":\"text\",\"text\":${std.json.encode(text)}}") }
+    }
+    let kind = if modern { "\"resultType\":\"complete\"," } else { "" }
+    // Clients of the older versions take only an object here.
+    let structured = if modern || value.is_object() { ",\"structuredContent\":${result}" } else { "" }
+    result_line(id, "{${kind}\"content\":[${content}]${structured},\"isError\":${response.is_error}}")
+}
+
+/// A message as JSON-RPC sees it. `params` is an object or null.
+enum Message {
+    Request { id: str, method: str, params: std.json.Value }
+    Notification { method: str, params: std.json.Value }
+    /// A reply, although this server asks nothing.
+    Answer
+    Invalid
+}
+
+/// Reads one line, without its newline.
+fn Session.read(mut s: Session, line: [u8]) -> Step {
+    let end = if line.len > 0 && line[line.len - 1] == '\r' { line.len - 1 } else { line.len }
+    let start: u64 = if end >= 3 && line[0] == 0xef && line[1] == 0xbb && line[2] == 0xbf { 3 } else { 0 }
+    // What is no JSON has no id to answer to, and an answer could go back and forth for ever.
+    let value = try { parse_value(line[start..end])? } catch { std.json.Bad { .. } => return .Nothing }
+    match classify(value) {
+        .Request { id, method, params } => s.request(id, method, params)
+        .Notification { method, params } => s.notification(method, params)
+        .Answer => if s.phase == .Starting { .Quit("expect initialized request, but received a response") } else { .Nothing }
+        .Invalid => if is_foreign(value) { .Nothing } else { .Reply(INVALID_LINE) }
+    }
+}
+
+/// The value of `key`, none when it is absent, or a failure when it is there twice.
+fn sole(value: std.json.Value, key: str) -> Option<view std.json.Value> from { value } fails { std.json.Bad } {
+    let .Object { keys, values } = value else { return .None }
+    let found: Option<u64> = .None
+    for i in 0..keys.len() {
+        if keys.get(i) != key { continue }
+        if found is .Some(_) { fail not_json(0) }
+        found = .Some(i)
+    }
+    if found is .Some(i) { .Some(values.get(i)) } else { .None }
+}
+
+fn classify(value: std.json.Value) -> Message {
+    try { read_message(value)? } catch { std.json.Bad { .. } => .Invalid }
+}
+
+fn read_message(value: std.json.Value) -> Message fails { std.json.Bad } {
+    let .Some(version) = sole(value, "jsonrpc")? else { return .Invalid }
+    if version.as_str_view() != .Some("2.0") { return .Invalid }
+    let id = sole(value, "id")?
+    let result = sole(value, "result")?
+    let error = sole(value, "error")?
+    let .Some(method) = sole(value, "method")? else {
+        return match (result, error) {
+            (.Some(_), .None) => if id is .Some(given) { if id_text(given) is .Some(_) { .Answer } else { .Invalid } } else { .Invalid }
+            (.None, .Some(object)) => if is_error_object(object) && is_optional_id(id) { .Answer } else { .Invalid }
+            _ => .Invalid
+        }
+    }
+    let .Str(name) = method else { return .Invalid }
+    if result is .Some(_) || error is .Some(_) { return .Invalid }
+    let params = if sole(value, "params")? is .Some(given) { given.to_owned() } else { std.json.Value.Null }
+    if !params.is_null() && !params.is_object() { return .Invalid }
+    if sole(params, "_meta")? is .Some(meta) { if !meta.is_null() && !meta.is_object() { return .Invalid } }
+    let .Some(given) = id else { return .Notification { method: name.clone(), params } }
+    if id_text(given) is .Some(text) { .Request { id: text, method: name.clone(), params } } else { .Invalid }
+}
+
+fn is_optional_id(id: Option<view std.json.Value>) -> bool {
+    if id is .Some(given) { given.is_null() || id_text(given) is .Some(_) } else { true }
+}
+
+fn is_error_object(value: std.json.Value) -> bool {
+    let code: Option<i64> = if value.get_view("code") is .Some(number) { number.as_i64() } else { .None }
+    let .Some(number) = code else { return false }
+    let .Some(message) = value.get_view("message") else { return false }
+    message.is_str() && number >= -2_147_483_648 && number <= 2_147_483_647
+}
+
+/// Floats below this stand for one whole number each.
+const EXACT_FLOATS: f64 = 9007199254740992.0
+
+/// The id as it goes back to the client: text, or a whole number of 64 bits.
+fn id_text(value: std.json.Value) -> Option<str> {
+    if value.is_str() { return .Some(value_text(value)) }
+    if value.as_i64() is .Some(number) { return .Some("${number}") }
+    if value.as_u64() is .Some(_) { return .None }
+    let .Some(float) = value.as_f64() else { return .None }
+    if float.floor() != float || float.abs() >= EXACT_FLOATS { return .None }
+    .Some("${float.to_i64()}")
+}
+
+/// True for what another protocol on the same stream would send: ignored rather than refused.
+fn is_foreign(value: std.json.Value) -> bool {
+    let .Some(method) = value.get_view("method") else { return false }
+    let .Str(name) = method else { return false }
+    let known = is_standard_notification(name)
+    (value.get_view("id") is .None && !known && !is_standard_request(name)) || (name.starts_with("notifications/") && !known)
+}
+
+fn is_standard_request(method: str) -> bool {
+    match method {
+        "initialize" | "ping" | "server/discover" | "prompts/get" | "prompts/list" | "resources/list" | "resources/read" => true
+        "resources/subscribe" | "resources/unsubscribe" | "resources/templates/list" | "subscriptions/listen" => true
+        "tools/call" | "tools/list" | "completion/complete" | "elicitation/create" | "logging/setLevel" => true
+        "roots/list" | "sampling/createMessage" => true
+        _ => false
+    }
+}
+
+fn is_standard_notification(method: str) -> bool {
+    match method {
+        "notifications/cancelled" | "notifications/initialized" | "notifications/message" | "notifications/progress" => true
+        "notifications/prompts/list_changed" | "notifications/resources/list_changed" | "notifications/resources/updated" => true
+        "notifications/roots/list_changed" | "notifications/subscriptions/acknowledged" | "notifications/tools/list_changed" => true
+        _ => false
+    }
+}
+
+fn Session.notification(mut s: Session, method: str, params: std.json.Value) -> Step {
+    if s.phase == .Starting { return .Nothing }
+    if method == "notifications/initialized" { s.meet(s.client.clone()) }
+    if method == "notifications/cancelled" {
+        if params.get_view("requestId") is .Some(id) { if id_text(id) is .Some(text) { return .Cancel(text) } }
+    }
+    .Nothing
+}
+
+/// Remembers the first client, for the app.
+fn Session.meet(mut s: Session, move client: str) {
+    if s.met { return }
+    s.met = true
+    s.newcomer = .Some(client)
+}
+
+/// What `_meta` says of the request.
+struct Meta { version: Option<str> = .None, has_capabilities: bool = false, client: Option<str> = .None }
+
+fn read_meta(params: std.json.Value) -> Meta {
+    let .Some(meta) = params.get_view("_meta") else { return Meta {} }
+    Meta {
+        version: if meta.get_view(VERSION_KEY) is .Some(version) { version.as_str() } else { .None }
+        has_capabilities: if meta.get_view(CAPABILITIES_KEY) is .Some(given) { is_shaped<ClientCapabilities>(given) } else { false }
+        client: if meta.get_view(CLIENT_KEY) is .Some(client) { client_name(client) } else { .None }
+    }
+}
+
+fn Meta.missing(meta: Meta) -> Vec<str> {
+    let missing: Vec<str> = []
+    if meta.version is .None { missing.push(VERSION_KEY.clone()) }
+    if !meta.has_capabilities { missing.push(CAPABILITIES_KEY.clone()) }
+    missing
+}
+
+fn missing_meta_line(id: str, missing: Vec<str>) -> str {
+    error_line(id, INVALID_PARAMS, "request _meta is missing or has malformed required fields: ${std.text.join(missing, ", ")}", "")
+}
+
+fn unsupported_line(id: str, version: str) -> str {
+    let data = "{\"requested\":${std.json.encode(version)},\"supported\":${VERSION_LIST}}"
+    error_line(id, UNSUPPORTED_VERSION, "Unsupported protocol version", data)
+}
+
+fn is_supported(version: str) -> bool {
+    for known in PROTOCOL_VERSIONS { if known == version { return true } }
+    false
+}
+
+/// Versions are dates, so they compare as text.
+fn is_modern(version: str) -> bool { version >= MODERN }
+
+fn Session.request(mut s: Session, id: str, method: str, params: std.json.Value) -> Step {
+    let handshake: Option<Handshake> = if method == "initialize" { read_handshake(params) } else { .None }
+    if s.phase == .Starting {
+        if method == "ping" { return .Reply(result_line(id, "{}")) }
+        if handshake is .Some(asked) { return .Reply(result_line(id, s.shake_hands(asked, true))) }
+        let meta = read_meta(params)
+        let missing = meta.missing()
+        if missing.len() > 0 { return .Reply(missing_meta_line(id, missing)) }
+        let version = meta.version ?? ""
+        if !is_supported(version) { return .Reply(unsupported_line(id, version)) }
+        // A client may look around before it starts a session of either kind.
+        if method == "server/discover" { return .Reply(result_line(id, s.discovery())) }
+        s.phase = .Inline
+    }
+    if method == "tools/call" {
+        if wrong_call(params) is .Some(detail) {
+            let data = if detail == "" { "" } else { "{\"detail\":${std.json.encode(detail)}}" }
+            return .Reply(error_line(id, INVALID_PARAMS, "invalid parameters for tools/call", data))
+        }
+    }
+    if handshake is .Some(asked) { return .Reply(result_line(id, s.shake_hands(asked, false))) }
+
+    let meta = read_meta(params)
+    if meta.version is .Some(version) { if !is_supported(version) { return .Reply(unsupported_line(id, version)) } }
+    let discovers = method == "server/discover" && params.is_object()
+    let says_all = discovers || s.phase == .Inline || (if meta.version is .Some(version) { is_modern(version) } else { false })
+    if says_all {
+        let missing = meta.missing()
+        if missing.len() > 0 { return .Reply(missing_meta_line(id, missing)) }
+    }
+    let modern = is_modern(meta.version ?? s.version)
+    if discovers { return .Reply(result_line(id, s.discovery())) }
+    match method {
+        "ping" if !says_all && !modern => .Reply(result_line(id, "{}"))
+        "tools/list" => {
+            s.meet(s.asking_client(meta))
+            let hints = if modern { "\"resultType\":\"complete\",\"ttlMs\":0,\"cacheScope\":\"private\"," } else { "" }
+            .Reply(result_line(id, "{${hints}\"tools\":${s.tools}}"))
+        }
+        "tools/call" => {
+            s.meet(s.asking_client(meta))
+            s.call(id, params, modern)
+        }
+        _ => .Reply(error_line(id, METHOD_NOT_FOUND, method, ""))
+    }
+}
+
+/// The client that a request names, or else that of the handshake.
+fn Session.asking_client(s: Session, meta: Meta) -> str {
+    if meta.client is .Some(name) { return name.clone() }
+    if s.phase == .Inline { "" } else { s.client.clone() }
+}
+
+fn Session.call(s: Session, id: str, params: std.json.Value, modern: bool) -> Step {
+    let tool = if params.get_view("name") is .Some(name) { name.as_str() ?? "" } else { "" }
+    if !s.names.contains(tool) { return .Reply(error_line(id, INVALID_PARAMS, "There is no tool ${tool}.", "")) }
+    let arguments = if params.get_view("arguments") is .Some(given) { value_text(given) } else { "{}" }
+    if arguments.len() > MAX_ARGUMENT_BYTES {
+        return .Reply(call_reply(id, Response.failure("request_too_large", "The arguments exceed 1 MiB."), modern))
+    }
+    .Call { id: id.clone(), request: Request { tool, arguments }, modern }
+}
+
+fn Session.info(s: Session) -> str { "{\"name\":${std.json.encode(s.server.name)},\"version\":${std.json.encode(s.server.version)}}" }
+
+fn Session.capabilities(s: Session) -> str { if s.server.tools_change { "{\"tools\":{\"listChanged\":true}}" } else { "{\"tools\":{}}" } }
+
+fn Session.discovery(s: Session) -> str {
+    "{\"resultType\":\"complete\",\"supportedVersions\":${VERSION_LIST},\"capabilities\":${s.capabilities()},\"instructions\":${std.json.encode(s.server.instructions)},\"ttlMs\":0,\"cacheScope\":\"private\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":${s.info()}}}"
+}
+
+/// What `initialize` asks for.
+struct Handshake { version: str, client: str }
+
+fn read_handshake(params: std.json.Value) -> Option<Handshake> {
+    try {
+        let .Some(version) = sole(params, "protocolVersion")? else { return .None }
+        let .Some(capabilities) = sole(params, "capabilities")? else { return .None }
+        let .Some(client) = sole(params, "clientInfo")? else { return .None }
+        let .Str(asked) = version else { return .None }
+        if !is_shaped<ClientCapabilities>(capabilities) { return .None }
+        if client_name(client) is .Some(name) { .Some(Handshake { version: asked.clone(), client: name }) } else { .None }
+    } catch { std.json.Bad { .. } => .None }
+}
+
+/// Agrees on a version and returns the result of `initialize`. A second handshake inside a session
+/// counts with the version it asked for.
+fn Session.shake_hands(mut s: Session, asked: Handshake, starts: bool) -> str {
+    let agreed = if is_supported(asked.version) && !is_modern(asked.version) { asked.version.clone() } else { NEWEST_HANDSHAKE }
+    if starts { s.phase = .Handshake }
+    s.version = if starts { agreed.clone() } else { asked.version.clone() }
+    s.client = asked.client.clone()
+    "{\"protocolVersion\":\"${agreed}\",\"capabilities\":${s.capabilities()},\"serverInfo\":${s.info()},\"instructions\":${std.json.encode(s.server.instructions)}}"
+}
+
+@derive(std.Json) @std.Json(rename_all: "camelCase")
+struct Icon { src: str, mime_type: Option<str> = .None, sizes: Option<Vec<str>> = .None, theme: Option<IconTheme> = .None }
+
+@derive(Copy, std.Json) @std.Json(rename_all: "lowercase")
+enum IconTheme { Light, Dark }
+
+@derive(std.Json) @std.Json(rename_all: "camelCase")
+struct ClientInfo {
+    name: str
+    title: Option<str> = .None
+    version: str
+    description: Option<str> = .None
+    icons: Option<Vec<Icon>> = .None
+    website_url: Option<str> = .None
+}
+
+@derive(Copy, std.Json) @std.Json(rename_all: "camelCase")
+struct Changing { list_changed: Option<bool> = .None }
+
+@derive(std.Json)
+struct Sampling { tools: Option<std.Map<str, std.json.Value>> = .None, context: Option<std.Map<str, std.json.Value>> = .None }
+
+@derive(Copy, std.Json) @std.Json(rename_all: "camelCase")
+struct FormElicitation { schema_validation: Option<bool> = .None }
+
+@derive(std.Json)
+struct Elicitation { form: Option<FormElicitation> = .None, url: Option<std.Map<str, std.json.Value>> = .None }
+
+/// What the client can do; only its shape counts here.
+@derive(std.Json)
+struct ClientCapabilities {
+    experimental: Option<std.Map<str, std.Map<str, std.json.Value>>> = .None
+    extensions: Option<std.Map<str, std.Map<str, std.json.Value>>> = .None
+    roots: Option<Changing> = .None
+    sampling: Option<Sampling> = .None
+    elicitation: Option<Elicitation> = .None
+}
+
+fn is_shaped<T: std.Json>(value: std.json.Value) -> bool { (try std.json.decode<T>(std.json.encode(value))) is .Ok(_) }
+
+/// The title of the client, or else its name; none when `value` does not describe one.
+fn client_name(value: std.json.Value) -> Option<str> {
+    let info = try { std.json.decode<ClientInfo>(std.json.encode(value))? } catch { std.json.Bad { .. } => return .None }
+    .Some(info.title ?? info.name)
+}
+
+/// What is wrong with the parameters of tools/call: "" when a key is there twice, none when they
+/// are fine.
+fn wrong_call(params: std.json.Value) -> Option<str> {
+    if !params.is_object() { return .Some("missing params object for tools/call") }
+    for key in ["arguments", "inputResponses", "requestState"] {
+        if params.get_view(key) is .Some(value) { if value.is_null() { return .Some("null value not allowed for field `${key}`") } }
+    }
+    let objects: Vec<str> = ["arguments", "inputResponses"]
+    for key in objects { if params.get_view(key) is .Some(value) { if !value.is_object() { return .Some(wrong_type(value, "a map")) } } }
+    // In the order of the keys, as they are read; a missing one shows at the end.
+    for key in ["name", "requestState"] { if params.get_view(key) is .Some(value) { if !value.is_str() { return .Some(wrong_type(value, "a string")) } } }
+    if params.get_view("name") is .None { return .Some("missing field `name`") }
+    for key in ["name", "arguments", "inputResponses", "requestState"] { if (try sole(params, key)) is .Err(_) { return .Some("") } }
+    .None
+}
+
+fn wrong_type(value: std.json.Value, expected: str) -> str {
+    let found = match value {
+        .Null => "null"
+        .Bool(on) => "boolean `${on}`"
+        .Number(number) => if is_integer(number.text) { "integer `${number.text}`" } else { "floating point `${value_text(value)}`" }
+        .Str(text) => "string ${quoted(text)}"
+        .List(_) => "sequence"
+        .Object { .. } => "map"
+    }
+    "invalid type: ${found}, expected ${expected}"
+}
+
+/// `text` as Rust shows a string.
+fn quoted(text: str) -> str {
+    let out = "\""
+    for c in text.chars() {
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            0 => out.push("\\0")
+            _ => if is_control(c) { out.push("\\u{${std.text.fmt_hex_u64(c.to_u64(), 0)}}") } else { std.text.push_char(mut out, c) }
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// Reads a line as it came from the stream.
+fn Session.take_line(mut s: Session, line: Line) -> Step {
+    match line {
+        .Whole(bytes) => s.read(bytes.view_of())
+        .TooLong(prefix) => if request_id_in(prefix.view_of()) is .Some(id) {
+            .Reply(error_line(id, INVALID_REQUEST, "Invalid request", ""))
+        } else { .Nothing }
+    }
+}

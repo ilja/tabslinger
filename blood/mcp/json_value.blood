@@ -1,0 +1,97 @@
+/// JSON as serde_json writes a parsed value: compact, the keys of an object in order, a repeated
+/// key once with its last value, and a number that is no 64-bit integer as a float.
+namespace mcp
+
+/// Reads `bytes` as one JSON value, as strictly as serde_json does.
+fn parse_value(bytes: [u8]) -> std.json.Value fails { std.json.Bad } {
+    // The reader of `Value` repairs half a surrogate pair and bad UTF-8; serde_json refuses both.
+    let pull = std.json.Pull.with_surrogates(bytes, .Reject)
+    pull.skip_value()?
+    if !pull.at_end() { fail not_json(pull.offset()) }
+    try { std.bytes.validate_utf8(bytes)? } catch { std.Malformed { at } => fail not_json(at) }
+    let value = std.json.decode_value_bytes(bytes, MAX_NESTING)?
+    if !in_range(value) { fail not_json(0) }
+    value
+}
+
+/// How many lists and objects serde_json reads inside each other.
+const MAX_NESTING: u64 = 127
+
+fn not_json(at: u64) -> std.json.Bad { std.json.Bad { at, expected: "a JSON value", found: .Other } }
+
+/// False when a number is too large for a float.
+fn in_range(value: std.json.Value) -> bool {
+    match value {
+        .Number(number) => is_integer(number.text) || (std.num.parse_f64(number.text) ?? std.f64.INFINITY).is_finite()
+        .List(items) => {
+            for i in 0..items.len() { if !in_range(items.get(i)) { return false } }
+            true
+        }
+        .Object { values, .. } => {
+            for i in 0..values.len() { if !in_range(values.get(i)) { return false } }
+            true
+        }
+        _ => true
+    }
+}
+
+/// True for a number that serde_json keeps as it is.
+fn is_integer(text: str) -> bool {
+    if text == "-0" { return false }
+    let signed: Option<i64> = try std.num.parse_i64(text)
+    let unsigned: Option<u64> = try std.num.parse_u64(text)
+    signed is .Some(_) || unsigned is .Some(_)
+}
+
+fn write_value(value: std.json.Value, mut out: std.bytes.Bytes) {
+    match value {
+        .Null => out.push_str("null")
+        .Bool(on) => out.push_str(if on { "true" } else { "false" })
+        .Number(number) => if is_integer(number.text) { out.push_str(number.text) } else {
+            write_float(std.num.parse_f64(number.text) ?? 0.0, mut out)
+        }
+        .Str(text) => std.json.push_str(mut out, text)
+        .List(items) => {
+            out.push_byte('[')
+            for i in 0..items.len() {
+                if i > 0 { out.push_byte(',') }
+                write_value(items.get(i), mut out)
+            }
+            out.push_byte(']')
+        }
+        .Object { keys, values } => {
+            out.push_byte('{')
+            let order: Vec<u64> = [i for i in 0..keys.len()]
+            // The later of two equal keys comes last, and only the last is written.
+            order.sort_by { (a: u64, b: u64) -> Ordering => {
+                let by_key = keys.get(a).cmp(keys.get(b))
+                if by_key is .Equal { a.cmp(b) } else { by_key }
+            } }
+            let first = true
+            for n in 0..order.len() {
+                let i = order[n]
+                if n + 1 < order.len() && keys.get(order[n + 1]) == keys.get(i) { continue }
+                if !first { out.push_byte(',') }
+                first = false
+                std.json.push_str(mut out, keys.get(i))
+                out.push_byte(':')
+                write_value(values.get(i), mut out)
+            }
+            out.push_byte('}')
+        }
+    }
+}
+
+fn write_float(value: f64, mut out: std.bytes.Bytes) {
+    let digits: [u8; 32] = [0; 32]
+    let at: u64 = 0
+    std.json.put_f64(mut digits, mut at, value)
+    out.push_bytes(digits[0..at])
+}
+
+/// `value` as text.
+fn value_text(value: std.json.Value) -> str {
+    let out = std.bytes.Bytes.new()
+    write_value(value, mut out)
+    out.into_str_lossy()
+}

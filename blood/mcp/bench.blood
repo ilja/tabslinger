@@ -1,0 +1,36 @@
+/// How long the bridge takes for a call, without the sockets. `mcp-check load` measures those.
+namespace mcp
+
+const BENCH_TOOLS: [str; 2] = ["get_outline", "write_beat"]
+
+fn bench_session() -> Session {
+    let tools: Vec<ToolDef> = [ToolDef { name: name.clone(), description: "", kind: .Write, schema: "{}" } for name in BENCH_TOOLS]
+    let session = Session.new(server_info(), tools)
+    let _ = session.read(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
+    session
+}
+
+/// Reads a call as it comes from the client.
+pub fn bench_read_call(mut b: std.perf.Bencher) -> u64 {
+    let session = bench_session()
+    let line = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"write_beat","arguments":{"document":"d1","expected_revision":12,"bar":2,"pos":"3/4","length":"1/2","notes":[{"string":2,"fret":8}]}}}"#
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(if session.read(line) is .Call { request, .. } { request.arguments.len() } else { 0u64 }) }
+    bytes
+}
+
+/// Writes the reply to an edit.
+pub fn bench_call_reply(mut b: std.perf.Bencher) -> u64 {
+    let response = Response { is_error: false, result: r#"{"ok":true,"document":"d1","revision":13,"label":"write_beat","touched":[{"track":1,"bars":[2,3]}],"created":[{"track":1,"bar":2,"voice":1,"pos":"3/4"}],"replaced":[],"warnings":[]}"# }
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(call_reply("7", response, false).len()) }
+    bytes
+}
+
+/// Reads a request on the side of the app.
+pub fn bench_read_request(mut b: std.perf.Bencher) -> u64 {
+    let line = std.json.encode(Request { tool: "write_beat", arguments: r#"{"bar":2,"document":"d1","expected_revision":12,"length":"1/2","notes":[{"fret":8,"string":2}],"pos":"3/4"}"# })
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(if (try read_request(line)) is .Ok(request) { request.arguments.len() } else { 0u64 }) }
+    bytes
+}

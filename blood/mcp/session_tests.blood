@@ -1,0 +1,120 @@
+/// The session against what the Rust bridge answered to the same lines.
+namespace mcp
+
+fn no_tools() -> Vec<ToolDef> { [ToolDef { name: "get_outline", description: "Read it.", kind: .Read, schema: "{\"type\":\"object\"}" }] }
+
+/// Feeds `script` to a new session while no app runs: the replies, then "ok" or "failed".
+fn play(script: str) -> str {
+    let session = Session.new(server_info(), no_tools())
+    let out = ""
+    for line in script.split("\n") {
+        match session.read(line) {
+            .Nothing | .Cancel(_) => {}
+            .Reply(reply) => out.push("${reply}\n")
+            .Call { id, modern, .. } => out.push("${call_reply(id, CallError.NotRunning.reply(), modern)}\n")
+            .Quit(_) => return "${out}failed"
+        }
+    }
+    // A client that leaves before a session has started had no use of the server.
+    out.push(if session.phase == .Starting { "failed" } else { "ok" })
+    out
+}
+
+test "every session gets the replies of the Rust bridge" {
+    assert std.json.encode(INSTRUCTIONS) == GOLDEN_INSTRUCTIONS[0]
+    for i in 0..GOLDEN_SESSIONS.len {
+        std.test.assert_eq(GOLDEN_SESSIONS[i], play(GOLDEN_SESSIONS[i]).replace(GOLDEN_INSTRUCTIONS[0], "0"), GOLDEN_REPLIES[i])
+    }
+}
+
+fn started() -> Session {
+    let session = Session.new(server_info(), no_tools())
+    let _ = session.read(HELLO)
+    session
+}
+
+fn call_line(arguments: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/call\",\"params\":{\"name\":\"get_outline\",\"arguments\":${arguments}}}"
+}
+
+test "a call goes to the app with its arguments in order, and once" {
+    let request = Request { tool: "get_outline", arguments: "{\"a\":[1,null],\"b\":2}" }
+    let session = started()
+    assert session.read(call_line("{\"b\":1,\"a\":[1, null],\"b\":2}")) == .Call { id: "\"a\"", request, modern: false }
+    let long = ""
+    while long.len() < MAX_ARGUMENT_BYTES { long.push("0123456789abcdef") }
+    let .Reply(reply) = session.read(call_line("{\"x\":\"${long}\"}")) else { return std.test.fail_msg("too large") }
+    assert reply.contains("\"code\":\"request_too_large\",\"message\":\"The arguments exceed 1 MiB.\"") && reply.contains("\"isError\":true")
+}
+
+test "the tools are listed with their hints" {
+    let tools = no_tools()
+    tools.push(ToolDef { name: "save", description: "Say \"save\".", kind: .Write, schema: "{}" })
+    let read = r#"{"name":"get_outline","description":"Read it.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}"#
+    let write = r#"{"name":"save","description":"Say \"save\".","inputSchema":{},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}}"#
+    assert tool_list(tools) == "[${read},${write}]"
+    let session = started()
+    assert session.read("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}") == .Reply("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":${tool_list(no_tools())}}}")
+    // This server does not say that its tools change, so the client is not told.
+    assert session.change_tools(tools) is .None
+    assert session.read("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}") == .Reply("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":${tool_list(tools)}}}")
+}
+
+test "a client is told of new tools when the server said that they change" {
+    let info = server_info()
+    info.tools_change = true
+    let session = Session.new(info, no_tools())
+    assert session.change_tools(no_tools()) is .None
+    let .Reply(reply) = session.read(HELLO) else { return std.test.fail_msg("no reply") }
+    assert reply.contains("\"capabilities\":{\"tools\":{\"listChanged\":true}}")
+    assert session.change_tools(no_tools()) == .Some("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}")
+}
+
+/// The clients the app hears of after `lines`.
+fn newcomers(lines: Vec<str>) -> str {
+    let session = Session.new(server_info(), no_tools())
+    let names: Vec<str> = []
+    for line in lines {
+        let _ = session.read(line)
+        if session.take_newcomer() is .Some(name) { names.push("<${name}>") }
+    }
+    std.text.join(names, "")
+}
+
+test "the app hears once who the client is" {
+    let list = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"
+    assert newcomers([HELLO.clone()]) == ""
+    assert newcomers([HELLO.clone(), READY.clone(), list.clone(), READY.clone()]) == "<An Agent>"
+    assert newcomers([HELLO.replace("\"title\":\"An Agent\",", ""), list.clone()]) == "<t>"
+    let meta = "\"_meta\":{\"${VERSION_KEY}\":\"2026-07-28\",\"${CAPABILITIES_KEY}\":{}"
+    let inline = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{${meta},\"${CLIENT_KEY}\":{\"name\":\"new\",\"version\":\"1\"}}}}"
+    assert newcomers([inline.clone(), inline.clone()]) == "<new>"
+    assert newcomers(["{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{${meta}}}}"]) == "<>"
+}
+
+test "a reply shows its text apart, and older clients get no structure that is no object" {
+    let text = Response { is_error: false, result: "{\"text\":\"t\",\"b\":1}" }
+    let list = Response { is_error: true, result: "[1,2]" }
+    let shown = r#""content":[{"type":"text","text":"{\"b\":1,\"text\":\"t\"}"},{"type":"text","text":"t"}],"structuredContent":{"b":1,"text":"t"},"isError":false}}"#
+    assert call_reply("1", text, false) == "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{${shown}"
+    assert call_reply("1", text, true) == "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"complete\",${shown}"
+    assert call_reply("1", list, false) == r#"{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"[1,2]"}],"isError":true}}"#
+    assert call_reply("1", list, true).contains("\"structuredContent\":[1,2]")
+}
+
+test "hostile lines never stop the session" {
+    verify.property(seed: 11, trials: 300) { mut t =>
+        let session = if t.draw<bool>() { started() } else { Session.new(server_info(), no_tools()) }
+        let script = GOLDEN_SESSIONS[t.pick(GOLDEN_SESSIONS.len)]
+        let line = std.bytes.of_str(script)
+        for _ in 0..t.uint_span(0, 6) {
+            let at = t.pick(line.len())
+            line[at] = t.draw<u8>()
+        }
+        let cut = t.uint_span(0, line.len())
+        for piece in (std.bytes.to_str(line.view_of()[0..cut]) ?? "").split("\n") { let _ = session.read(piece) }
+        let _ = session.read(line.view_of()[cut..line.len()])
+        // It still answers what is right.
+        !(session.read(HELLO) is .Quit(_))
+    }
+}

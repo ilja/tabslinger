@@ -1,0 +1,131 @@
+/// `tabslinger mcp`: serve MCP over stdin/stdout and forward tool calls to the app socket.
+namespace mcp
+
+const BRIDGE_REPLY_TIMEOUT: std.time.Duration = std.time.seconds(30)
+/// How long calls may still run once the client has gone.
+const DRAIN_TIMEOUT: std.time.Duration = std.time.seconds(5)
+
+/// What an agent reads about the server as a whole.
+pub const INSTRUCTIONS: str = "Edits the song open in the TabSlinger app while the user watches. Call get_outline first for the document id and revision; pass both as document and expected_revision to every call that changes something, and use the revision each reply returns. Positions are exact fractions of a whole note as text; copy them from get_bars."
+
+/// The version of the app, as in its `Cargo.toml`.
+const APP_VERSION: str = "0.1.0"
+
+fn server_info() -> ServerInfo { ServerInfo { name: "tabslinger", version: APP_VERSION, instructions: INSTRUCTIONS } }
+
+/// A call that a task makes for the client.
+struct Work { id: str, request: Request, modern: bool }
+
+/// Sends one line to the client.
+fn write_line(output: std.sync.Mutex<()>, line: str) needs { std.sys.Stdio } {
+    let bytes = std.bytes.Bytes.with_capacity(line.len() + 1)
+    bytes.push_str(line)
+    bytes.push_byte('\n')
+    // A client that stopped reading has gone; its input ends next.
+    output.with({ mut _lock => if (try std.sys.Stdio.write_out(bytes.view_of())) is .Err(_) {} })
+}
+
+/// Makes one call and answers it, unless the client has cancelled it meanwhile.
+fn make_call(work: std.sync.Channel<Work>, waiting: std.sync.Mutex<Vec<str>>, output: std.sync.Mutex<()>, path: Result<str, CallError>)
+    needs { Link, std.sys.Stdio } {
+    let Work { id, request, modern } = work.recv() ?? { return }
+    let response = match path {
+        .Err(error) => error.reply()
+        .Ok(socket) => match (try call(socket, request, BRIDGE_REPLY_TIMEOUT)) {
+            .Ok(answer) => answer
+            .Err(error) => error.reply()
+        }
+    }
+    if waiting.with({ mut ids => forget(mut ids, id) }) { write_line(output, call_reply(id, response, modern)) }
+}
+
+/// Removes `id`; false when it is not there any more.
+fn forget(mut ids: Vec<str>, id: str) -> bool {
+    let before = ids.len()
+    ids.retain { waiting => waiting != id }
+    ids.len() < before
+}
+
+/// `tabslinger mcp`: serve MCP over stdin/stdout until stdin closes. Returns the exit code. The
+/// program ignores SIGPIPE before it calls this.
+pub fn run_bridge() -> u8 needs { ToolTable, Link, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks } {
+    let path: Result<str, CallError> = try { .Ok(socket_path()?) } catch {
+        SocketError.Unavailable => .Err(.Unavailable)
+        _ => .Err(.NotRunning)
+    }
+    let session = Session.new(server_info(), ToolTable.tools())
+    let output = std.sync.Mutex.new(())
+    let waiting = std.sync.Mutex.new<Vec<str>>([])
+    let work = std.sync.Channel.unbounded<Work>()
+    let clients = std.sync.Channel.unbounded<str>()
+    let ended = std.sync.Channel.unbounded<u64>()
+    let failure = scope {
+        let token = std.tasks.scope_token()
+        let calls: Vec<Running> = Vec.new_linear<Running>()
+        let announcing: Vec<Running> = Vec.new_linear<Running>()
+        let next: u64 = 0
+        let lines = Lines.new()
+        let chunk = std.bytes.Bytes.new()
+        let failure: str = loop {
+            chunk.clear()
+            if (std.sys.Stdio.read_in(mut chunk) ?? 0) == 0 {
+                break if session.phase == .Starting { "connection closed: initialize request" } else { "" }
+            }
+            let at: u64 = 0
+            let quit: Option<str> = .None
+            while lines.next(chunk.view_of(), mut at) is .Some(line) {
+                match session.take_line(line) {
+                    .Nothing => {}
+                    .Reply(reply) => write_line(output, reply)
+                    .Cancel(id) => { let _ = waiting.with({ mut ids => forget(mut ids, id) }) }
+                    .Quit(reason) => {
+                        quit = .Some(reason)
+                        break
+                    }
+                    .Call { id, request, modern } => {
+                        while ended.try_recv() is .Ok(number) { join_running(mut calls, number) }
+                        waiting.with({ mut ids => if !ids.contains(id) { ids.push(id.clone()) } })
+                        let _ = work.try_send(Work { id, request, modern })
+                        let number = next
+                        next += 1
+                        let task: std.tasks.Task<(), std.tasks.NoError> = fork {
+                            make_call(work, waiting, output, path)
+                            let _ = ended.try_send(number)
+                        }
+                        calls.push_linear(Running { number, task })
+                    }
+                }
+                if session.take_newcomer() is .Some(name) {
+                    let _ = clients.try_send(name)
+                    let task: std.tasks.Task<(), std.tasks.NoError> = fork {
+                        if path is .Ok(socket) { announce(socket, clients.recv() ?? "") }
+                    }
+                    announcing.push_linear(Running { number: 0, task })
+                }
+            }
+            if quit is .Some(reason) { break reason }
+        }
+        // Calls that were made still get their reply.
+        let deadline = std.sys.Clock.now() + DRAIN_TIMEOUT.ns.to_u64()
+        while calls.len() > 0 {
+            match ended.recv_timeout(std.u64.saturating_sub(deadline, std.sys.Clock.now())) {
+                .Ok(number) => join_running(mut calls, number)
+                .Err(_) => break
+            }
+        }
+        // The client has gone, and with it the calls that did not end.
+        waiting.with({ mut ids => ids.clear() })
+        token.cancel()
+        for running in move calls { running.join() }
+        for running in move announcing { running.join() }
+        failure
+    }
+    std.sync.Channel.release(move ended)
+    std.sync.Channel.release(move clients)
+    std.sync.Channel.release(move work)
+    let _ = std.sync.Mutex.into_inner(move waiting)
+    std.sync.Mutex.into_inner(move output)
+    if failure == "" { return 0 }
+    std.sys.Stdio.eprintln("tabslinger mcp: ${failure}")
+    1
+}

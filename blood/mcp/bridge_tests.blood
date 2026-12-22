@@ -1,0 +1,173 @@
+/// The whole bridge with a client, an app and sockets in memory.
+namespace mcp
+
+struct Talk { input: Vec<u8> = [], ended: bool = false, output: Vec<u8> = [], errors: str = "" }
+
+/// The other end of stdin and stdout.
+shareable service Client {
+    /// Sends a line.
+    fn say(line: str)
+    /// Closes the input of the bridge.
+    fn leave()
+    fn heard() -> str
+    fn errors() -> str
+}
+
+layer Client.Memory: std.sys.Stdio, Client {
+    let talk: std.sync.Shared<std.sync.Mutex<Talk>> = std.sync.Shared.new_mutex<Talk>(Talk {})
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        loop {
+            let (count, ended) = std.sync.Shared.with_mutex(talk, { mut t =>
+                let bytes = std.mem.take(mut t.input)
+                into.push_bytes(bytes.view_of())
+                (bytes.len(), t.ended)
+            })
+            if count > 0 || ended { return count }
+            std.tasks.fiber_sleep(STEP_NS)
+        }
+    }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } { std.sync.Shared.with_mutex(talk, { mut t => t.output.push_bytes(bytes) }) }
+    fn write_err_bytes(_bytes: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) { std.sync.Shared.with_mutex(talk, { mut t => t.errors.push(s) }) }
+    fn is_tty(_fd: i32) -> bool { false }
+    fn say(line: str) {
+        std.sync.Shared.with_mutex(talk, { mut t =>
+            t.input.push_bytes(line)
+            t.input.push('\n')
+        })
+    }
+    fn leave() { std.sync.Shared.with_mutex(talk, { mut t => t.ended = true }) }
+    fn heard() -> str { std.sync.Shared.with_mutex(talk, { mut t => std.bytes.to_str(t.output.view_of()) ?? "" }) }
+    fn errors() -> str { std.sync.Shared.with_mutex(talk, { mut t => t.errors.clone() }) }
+}
+
+layer TwoTools: ToolTable {
+    fn tools() -> Vec<ToolDef> { [ToolDef { name: name.clone(), description: "", kind: .Read, schema: "{}" } for name in ["get_outline", "hold", "bars"]] }
+}
+
+layer Socket.Set: std.sys.Env {
+    fn var(name: str) -> Option<str> { if name == SOCKET_ENV { .Some(PATH) } else { .None } }
+    fn var_bytes(_name: str) -> Option<std.bytes.Bytes> { .None }
+    fn vars_bytes() -> Vec<std.sys.EnvEntryBytes> { [] }
+    fn arg(_i: u64) -> Option<str> { .None }
+    fn arg_bytes(_i: u64) -> Option<std.bytes.Bytes> { .None }
+    fn hostname() -> str fails { std.sys.IoError } { "" }
+}
+
+const HELLO: str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","title":"An Agent","version":"1"}}}"#
+const READY: str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+
+fn say_call(id: u64, tool: str) needs { Client } {
+    Client.say("{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"tools/call\",\"params\":{\"name\":\"${tool}\"}}")
+}
+
+fn pause(ms: u64) { std.tasks.fiber_sleep(ms * 1_000_000) }
+
+/// The ids of the replies in the order they came.
+fn reply_ids() -> str needs { Client } {
+    let ids: Vec<str> = []
+    for line in Client.heard().split("\n") {
+        if line == "" { continue }
+        let reply = std.json.Value.parse(line) ?? std.json.Value.Null
+        ids.push(if reply.get_view("id") is .Some(id) { value_text(id) } else { "none" })
+    }
+    std.text.join(ids, " ")
+}
+
+/// Returns the clients that the app heard of meanwhile.
+fn cancel_a_call() -> str needs { Client, HostControl, LinkControl } {
+    Client.say(HELLO)
+    Client.say(READY)
+    say_call(1, "hold")
+    pause(50)
+    Client.say("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}")
+    Client.say("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}")
+    say_call(3, "bars")
+    pause(50)
+    HostControl.release()
+    pause(50)
+    say_call(1, "get_outline")
+    pause(50)
+    let clients = HostControl.clients()
+    Client.leave()
+    end_presence()
+    clients
+}
+
+/// The connection that names the client ends when its task is cancelled; sockets in memory do not
+/// notice that.
+fn end_presence() needs { LinkControl } {
+    pause(100)
+    LinkControl.shut_down()
+}
+
+fn leave_during_a_call() needs { Client, HostControl, LinkControl } {
+    Client.say(HELLO)
+    say_call(1, "hold")
+    say_call(2, "hold")
+    pause(50)
+    Client.leave()
+    pause(100)
+    HostControl.release()
+    end_presence()
+}
+
+fn call_without_an_app() needs { Client } {
+    Client.say(HELLO)
+    say_call(1, "get_outline")
+    pause(50)
+    Client.leave()
+}
+
+test "a cancelled call gets no reply, and others do not wait for a slow one" {
+    provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock, Link.Memory, AgentHost.Echo, Client.Memory, TwoTools, Socket.Set } {
+        let listener = Listener { fd: std.os.into_raw(Link.listen(PATH)?) }
+        scope {
+            let serving = fork { listener.run() }
+            let client = fork { cancel_a_call() }
+            assert run_bridge() == 0
+            assert reply_ids() == "0 2 3 1"
+            assert HostControl.calls().len() == 3
+            assert Client.heard().contains("{\"type\":\"text\",\"text\":\"track 1\"}")
+            assert std.tasks.Task.join_ok(move client) == "An Agent"
+            assert HostControl.clients() == ""
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move serving)
+        }
+    }
+}
+
+test "calls still get their reply when the client has closed its end" {
+    provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock, Link.Memory, AgentHost.Echo, Client.Memory, TwoTools, Socket.Set } {
+        let listener = Listener { fd: std.os.into_raw(Link.listen(PATH)?) }
+        scope {
+            let serving = fork { listener.run() }
+            let client = fork { leave_during_a_call() }
+            assert run_bridge() == 0
+            assert reply_ids() == "0 1 2" || reply_ids() == "0 2 1"
+            std.tasks.Task.join_ok(move client)
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move serving)
+        }
+    }
+}
+
+test "without an app a call says so" {
+    provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock, Link.Memory, Client.Memory, TwoTools, Socket.Set } {
+        scope {
+            let client = fork { call_without_an_app() }
+            assert run_bridge() == 0
+            assert reply_ids() == "0 1" && Client.heard().contains("Ask the user to open it.")
+            std.tasks.Task.join_ok(move client)
+        }
+    }
+}
+
+test "a client that leaves before a session has started is a failure" {
+    provide { std.tasks.Tasks.Deterministic, std.tasks.SimClock, Link.Memory, Client.Memory, TwoTools, Socket.Set } {
+        Client.leave()
+        assert run_bridge() == 1
+        assert Client.errors() == "tabslinger mcp: connection closed: initialize request"
+        assert Client.heard() == ""
+    }
+}
