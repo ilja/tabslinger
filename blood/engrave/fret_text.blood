@@ -1,0 +1,31 @@
+/// The fret numbers of one beat and the paper masks behind them.
+namespace engrave
+
+/// Paper masks and fret text for one beat, from the highest string down, centred on `x` and moved
+/// aside for other voices.
+fn emit_numbers(beat: core.Beat, prepared: PreparedBeat, address: ItemAddress, x: f64, mut layers: Layers) {
+    let last: u8 = 0
+    for _ in 0..beat.notes.len() {
+        // A chord has few notes: the next string is found faster than the notes are sorted.
+        let next: Option<core.Note> = .None
+        for note in beat.notes {
+            if note.string <= last { continue }
+            if next is .Some(other) { if other.string <= note.string { continue } }
+            next = .Some(note)
+        }
+        let .Some(note) = next else { return }
+        last = note.string
+        emit_number(note, prepared.tab_x(x, note.string), address.on(note.string), mut layers)
+    }
+}
+
+fn emit_number(note: core.Note, x: f64, address: ItemAddress, mut layers: Layers) {
+    let y = string_y(note.string)
+    let width = mask_width(note.fret)
+    layers.ink.masks.push(.Rect {
+        at: Point { x: x - width / 2.0, y: y - MASK_HEIGHT / 2.0 }, width, height: MASK_HEIGHT, address: .Some(address)
+    })
+    layers.frets.push(.Text {
+        at: Point { x, y: y + BASELINE_DELTA }, role: .Fret, value: fret_token(note.fret), size: FRET_SIZE, address: .Some(address)
+    })
+}

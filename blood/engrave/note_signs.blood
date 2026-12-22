@@ -1,0 +1,320 @@
+/// The signs that stand by a note on the staff: staccato and accents, ghost parentheses, the
+/// left hand's finger and the strokes of tremolo picking.
+namespace engrave
+
+/// A sign over the notes, and its twin under them.
+@derive(Copy)
+struct SignPair { above: u32, below: u32 }
+
+const STACCATO: SignPair = SignPair { above: 0xE4A2, below: 0xE4A3 }
+const ACCENT: SignPair = SignPair { above: 0xE4A0, below: 0xE4A1 }
+const HEAVY_ACCENT: SignPair = SignPair { above: 0xE4AC, below: 0xE4AD }
+const PAREN_LEFT: u32 = 0xE0F5
+const PAREN_RIGHT: u32 = 0xE0F6
+/// The glyph of one stroke; those of two and three follow it.
+const TREMOLO_ONE: u32 = 0xE220
+/// Room a parenthesis takes beside its head.
+const PAREN_ROOM: f64 = 0.45
+/// From a head to the right parenthesis, and the width of its ink.
+const PAREN_AFTER: f64 = 0.17
+const PAREN_WIDTH: f64 = 0.436
+/// How far the right parenthesis reaches past its room.
+const PAREN_OVERHANG: f64 = PAREN_AFTER + PAREN_WIDTH - PAREN_ROOM
+/// From a head to the middle of its staccato dot.
+const STACCATO_DISTANCE: f64 = 1.0
+const STACCATO_HEIGHT: f64 = 0.34
+/// How far a staccato or accent reaches from the middle of its head.
+const ARTICULATION_REACH: f64 = 0.68
+/// Room between a sign and what is nearer the head, and between a sign and the staff.
+const SIGN_GAP: f64 = 0.25
+const FINGER_GAP: f64 = 0.25
+/// Height of a finger digit and the room between two in a column.
+const FINGER_HEIGHT: f64 = 1.0
+/// Room a tremolo keeps from the head, and past it to the flag or beams.
+const STROKE_CLEAR: f64 = 1.0
+/// Room between the strokes and the flag or beams.
+const STROKE_GAP: f64 = 0.4
+/// How far strokes reach from the column: the stem and half a stroke.
+const STROKE_REACH: f64 = 1.2
+/// Height of one, two and three strokes.
+const STROKE_HEIGHTS: [f64; 3] = [0.75, 1.5, 2.23]
+
+/// One glyph by a beat's notes, `dx` from the column.
+@derive(Copy, Eq)
+struct NoteSign {
+    class: MarkClass
+    codepoint: u32
+    dx: f64
+    y: f64
+    /// The string of the note it belongs to.
+    string: u8
+}
+
+fn NoteSign.item(s: NoteSign, column: f64, address: ItemAddress) -> DrawItem {
+    .Glyph { origin: Point { x: column + s.dx, y: s.y }, codepoint: s.codepoint, em: EM, address: .Some(address.on(s.string)) }
+}
+
+/// Whether it stands left of the column's centre.
+fn NoteSign.is_left(s: NoteSign) -> bool { s.dx < 0.0 }
+
+/// How many strokes a tremolo has: one for eighths, three for thirty-seconds.
+fn tremolo_strokes(beat: core.Beat) -> u64 {
+    match beat.marks.tremolo { .None => 0, .Some(.Eighth) => 1, .Some(.Sixteenth) => 2, .Some(.ThirtySecond) => 3 }
+}
+
+/// How much longer than usual a stem is to hold its tremolo strokes. `flagged` is the depth
+/// that flags or beams take from the stem's end.
+fn extra_stem(strokes: u64, flagged: f64) -> f64 {
+    if strokes == 0 || strokes > 3 { return 0.0 }
+    std.f64.max(STROKE_CLEAR + STROKE_HEIGHTS[strokes - 1] + flagged + STROKE_GAP - 3.5, 0.0)
+}
+
+/// The depth a flag takes from the end of a stem.
+fn flag_depth(count: u64) -> f64 { if count == 0 { 0.0 } else { 1.5 + 0.75 * (count - 1).to_f64() } }
+
+/// The depth a stack of beams takes.
+fn beam_depth(count: u64) -> f64 { if count == 0 { 0.0 } else { BEAM_THICKNESS + 0.75 * (count - 1).to_f64() } }
+
+/// Add the signs of `beat` to its notation.
+fn add_note_signs(mut prepared: PreparedBeat, beat: core.Beat) {
+    if prepared.heads.is_empty() { return }
+    let side = -prepared.stem_direction.q()
+    add_parentheses(mut prepared, beat.notes)
+    add_fingers(mut prepared, beat.notes)
+    let articulated = beat.notes.any({ note => note.marks.staccato || note.marks.accent.is_some() })
+    if articulated {
+        if outer_head(prepared, side) is .Some(head) {
+            // A voice alone has them opposite the stem, next to the head. Else they go past the
+            // stem, whose end the beams decide: only their width is reserved.
+            if prepared.side.is_none() { push_articulations(beat.notes, side, head, mut prepared.signs) }
+            prepared.left = std.f64.max(prepared.left, ARTICULATION_REACH - head.x)
+            prepared.right = std.f64.max(prepared.right, head.x + ARTICULATION_REACH)
+        }
+    }
+    if prepared.strokes > 0 {
+        if outer_head(prepared, side) is .Some(head) {
+            // Strokes reach out from the stem on either side of the head, which may stand aside.
+            // The tab numbers keep their room at the column.
+            prepared.left = std.f64.max(prepared.left, STROKE_REACH - std.f64.min(head.x, 0.0))
+            prepared.right = std.f64.max(prepared.right, STROKE_REACH + std.f64.max(head.x, 0.0))
+        }
+    }
+}
+
+/// The sides and height of a ghost head, and its string.
+@derive(Copy)
+struct GhostHead { string: u8, left: f64, right: f64, y: f64 }
+
+fn is_ghost(notes: [core.Note], string: u8) -> bool {
+    for note in notes { if note.string == string { return note.marks.ghost } }
+    false
+}
+
+fn has_ghosts(notes: [core.Note]) -> bool { notes.any({ note => note.marks.ghost }) }
+
+fn add_parentheses(mut prepared: PreparedBeat, notes: [core.Note]) {
+    if !has_ghosts(notes) { return }
+    let ghosts = ghost_heads(prepared.heads, notes)
+    if ghosts.is_empty() { return }
+    for ghost in ghosts {
+        let sign = NoteSign { class: .Parentheses, codepoint: PAREN_LEFT, dx: ghost.left - PAREN_ROOM, y: ghost.y, string: ghost.string }
+        prepared.signs.push(sign)
+        prepared.signs.push(NoteSign { codepoint: PAREN_RIGHT, dx: ghost.right + PAREN_AFTER, ..sign })
+        prepared.left = std.f64.max(prepared.left, PAREN_ROOM - ghost.left)
+        prepared.right = std.f64.max(prepared.right, ghost.right + PAREN_ROOM)
+    }
+    if prepared.heads.any({ head => head.accidental.is_some() }) { prepared.left += PAREN_ROOM }
+    if prepared.heads.any({ head => head.dots.count > 0 }) { prepared.right += PAREN_ROOM }
+}
+
+/// Heads on one spot share one pair, around the widest of them.
+fn ghost_heads(heads: [HeadLayout], notes: [core.Note]) -> Vec<GhostHead> {
+    let ghosts: Vec<GhostHead> = []
+    for head in heads {
+        if !is_ghost(notes, head.string) { continue }
+        let (left, right) = (head.pen_x, head.right())
+        let shared = ghosts.find_index({ other => other.y == head.y && left < other.right && other.left < right })
+        if shared is .Some(i) {
+            ghosts[i].left = std.f64.min(ghosts[i].left, left)
+            ghosts[i].right = std.f64.max(ghosts[i].right, right)
+        } else {
+            ghosts.push(GhostHead { string: head.string, left, right, y: head.y })
+        }
+    }
+    ghosts
+}
+
+/// Step the accidentals and dots of a beat out past the parentheses of its column.
+fn make_way_for_parentheses(mut prepared: PreparedBeat) {
+    for head in mut prepared.heads {
+        if head.accidental is .Some(sign) { head.accidental = .Some(AccidentalLayout { pen_x: sign.pen_x - PAREN_ROOM, ..sign }) }
+        for i in 0..3u64 { head.dots.pen_x[i] += PAREN_ROOM }
+    }
+}
+
+/// A finger's digit at the height of its head.
+@derive(Copy)
+struct WantedFinger { y: f64, string: u8, digit: Glyph }
+
+/// The digits left of the chord, each level with its head, in as few columns as they fit.
+fn add_fingers(mut prepared: PreparedBeat, notes: [core.Note]) {
+    if !notes.any({ note => note.marks.left_finger.is_some() }) { return }
+    let wanted: Vec<WantedFinger> = []
+    for head in prepared.heads {
+        for note in notes {
+            if note.string != head.string { continue }
+            if note.marks.left_finger is .Some(finger) { wanted.push(WantedFinger { y: head.y, string: head.string, digit: finger_glyph(finger) }) }
+        }
+    }
+    if wanted.is_empty() { return }
+    wanted.sort_by_key({ finger => finger.y })
+    let right = -prepared.left - FINGER_GAP
+    while !wanted.is_empty() {
+        let lowest = std.f64.NEG_INFINITY
+        let widest: f64 = 0.0
+        let rest: Vec<WantedFinger> = []
+        for finger in wanted {
+            if finger.y - lowest < FINGER_HEIGHT {
+                rest.push(finger)
+                continue
+            }
+            lowest = finger.y
+            widest = std.f64.max(widest, finger.digit.ink_width)
+            prepared.signs.push(NoteSign {
+                class: .LeftFinger
+                codepoint: finger.digit.codepoint
+                // The ink starts a little right of the pen.
+                dx: right - finger.digit.ink_width - 0.08
+                y: finger.y + FINGER_HEIGHT / 2.0
+                string: finger.string
+            })
+        }
+        right -= widest + FINGER_GAP
+        wanted = move rest
+    }
+    prepared.left = -right - FINGER_GAP
+}
+
+/// A finger's digit and the width of its ink.
+fn finger_glyph(finger: core.LeftFinger) -> Glyph {
+    match finger {
+        .Thumb => Glyph { codepoint: 0xED16, ink_width: 0.82 }
+        .Index => Glyph { codepoint: 0xED11, ink_width: 0.47 }
+        .Middle => Glyph { codepoint: 0xED12, ink_width: 0.81 }
+        .Ring => Glyph { codepoint: 0xED13, ink_width: 0.74 }
+        .Little => Glyph { codepoint: 0xED14, ink_width: 0.78 }
+    }
+}
+
+/// The middle of a head and its string.
+@derive(Copy)
+struct HeadCentre { x: f64, y: f64, string: u8 }
+
+/// The head nearest side `side`: +1 the lowest, -1 the highest.
+fn outer_head(prepared: PreparedBeat, side: f64) -> Option<HeadCentre> {
+    let found: Option<HeadCentre> = .None
+    let furthest = std.f64.NEG_INFINITY
+    for head in prepared.heads {
+        if side * head.y < furthest { continue }
+        furthest = side * head.y
+        found = .Some(HeadCentre { x: head.pen_x + head.glyph.width() / 2.0, y: head.y, string: head.string })
+    }
+    found
+}
+
+/// The staccato and accent of a voice that shares its bar: on its side, past the end of the
+/// stem at `tip`, or past the outer head of a whole note, and past the heads and rests of
+/// every voice in the column, which reach to `column`.
+fn signs_at_stem(prepared: PreparedBeat, beat: core.Beat, tip: Option<f64>, column: [f64]) -> Vec<NoteSign> {
+    let signs: Vec<NoteSign> = []
+    let .Some(own) = prepared.side else { return signs }
+    let side = own.q()
+    let .Some(head) = outer_head(prepared, side) else { return signs }
+    // The tip counts as half a head past the stem's end.
+    let from = if tip is .Some(tip) { tip - side * 0.4 } else { head.y }
+    for other in column { if side * other > side * from { from = other } }
+    push_articulations(beat.notes, side, HeadCentre { y: from, ..head }, mut signs)
+    signs
+}
+
+/// Staccato next to `head` on side `side` (+1 under, -1 over), the accent beyond it and outside
+/// the staff.
+fn push_articulations(notes: [core.Note], side: f64, head: HeadCentre, mut signs: Vec<NoteSign>) {
+    let edge = head.y + side * 0.5
+    if notes.any({ note => note.marks.staccato }) {
+        let middle = head.y + side * STACCATO_DISTANCE
+        let on_line = middle >= T - 0.1 && middle <= STAFF_BOTTOM + 0.1 && (middle - T - (middle - T).round()).abs() < 0.1
+        if on_line { middle += side * 0.5 }
+        signs.push(articulation(STACCATO, side, head, middle))
+        edge = middle + side * STACCATO_HEIGHT / 2.0
+    }
+    if !notes.any({ note => note.marks.accent.is_some() }) { return }
+    let heavy = notes.any({ note => note.marks.accent == .Some(core.Accent.Heavy) })
+    let near = edge + side * SIGN_GAP
+    let outside = if side < 0.0 { std.f64.min(near, T - SIGN_GAP) } else { std.f64.max(near, STAFF_BOTTOM + SIGN_GAP) }
+    signs.push(articulation(if heavy { HEAVY_ACCENT } else { ACCENT }, side, head, outside + side * 0.5))
+}
+
+fn articulation(pair: SignPair, side: f64, head: HeadCentre, middle: f64) -> NoteSign {
+    let codepoint = if side < 0.0 { pair.above } else { pair.below }
+    let ink = sign_box(codepoint)
+    NoteSign {
+        class: .Articulation
+        codepoint
+        dx: head.x - ink.width / 2.0 - ink.at.x
+        y: middle - ink.at.y - ink.height / 2.0
+        string: head.string
+    }
+}
+
+/// How far the staccato and accents of a beat reach on the side `side` (+1 under the heads),
+/// or none without any there.
+fn articulation_reach(prepared: PreparedBeat, side: f64) -> Option<f64> {
+    let furthest: Option<f64> = .None
+    for sign in prepared.signs {
+        if sign.class != .Articulation { continue }
+        let .Some(ink) = glyph_bounds(Point { x: 0.0, y: sign.y }, sign.codepoint, EM) else { continue }
+        let edge = if side < 0.0 { ink.at.y } else { ink.bottom() }
+        if !prepared.heads.all({ head => side * (edge - head.y) > 0.0 }) { continue }
+        if furthest is .Some(other) { if side * other > side * edge { continue } }
+        furthest = .Some(edge)
+    }
+    furthest
+}
+
+/// The top and height of the strokes by a whole note whose outer head is at `head_y`, on the
+/// side its stem would point. None without strokes.
+fn whole_strokes(head_y: f64, direction: Direction, strokes: u64) -> Option<(f64, f64)> {
+    if strokes == 0 || strokes > 3 { return .None }
+    let height = STROKE_HEIGHTS[strokes - 1]
+    .Some((if direction == .Up { head_y - STROKE_CLEAR - height } else { head_y + STROKE_CLEAR }, height))
+}
+
+/// The strokes of a tremolo, through the stem that ends at `stem` or by a whole note.
+fn tremolo(prepared: PreparedBeat, stem: Option<Point>, column: f64, address: ItemAddress) -> Option<DrawItem> {
+    let strokes = prepared.strokes
+    if strokes == 0 || strokes > 3 { return .None }
+    let at = if stem is .Some(end) { Point { x: end.x, y: strokes_middle(prepared, end.y) } } else {
+        // A whole note: by the head its stem would point away from.
+        let direction = prepared.stem_direction
+        let .Some(head) = outer_head(prepared, direction.q()) else { return .None }
+        let .Some((top, height)) = whole_strokes(head.y, direction, strokes) else { return .None }
+        Point { x: column + head.x, y: top + height / 2.0 }
+    }
+    .Some(.Glyph { origin: at, codepoint: TREMOLO_ONE + (strokes - 1).to_u32(), em: EM, address: .Some(address) })
+}
+
+/// Between the head nearest the stem's `end` and the flag or beams.
+fn strokes_middle(prepared: PreparedBeat, end: f64) -> f64 {
+    let top = std.f64.INFINITY
+    let bottom = std.f64.NEG_INFINITY
+    for head in prepared.heads {
+        top = std.f64.min(top, head.y)
+        bottom = std.f64.max(bottom, head.y)
+    }
+    let upward = end < top
+    let near = if upward { top } else { bottom }
+    let q = if upward { -1.0 } else { 1.0 }
+    let taken = if prepared.flag.is_some() { flag_depth(prepared.beam_count) } else { beam_depth(prepared.beam_count) }
+    (near + q * STROKE_CLEAR + (end - q * (taken + STROKE_GAP))) / 2.0
+}

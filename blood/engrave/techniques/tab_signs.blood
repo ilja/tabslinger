@@ -1,0 +1,115 @@
+/// What stands beside the fret numbers: ghost parentheses, harmonic brackets, trill and touched
+/// frets, and strum arrows.
+namespace engrave
+
+/// Width of one angle bracket or parenthesis with its gap.
+const AROUND_SIGN: f64 = 0.55
+/// Size of a second fret number.
+const SECOND_FRET_SIZE: f64 = 1.3
+/// Room before a second fret number.
+const SECOND_FRET_GAP: f64 = 0.3
+/// Room between the arrow and the numbers it strums.
+const STRUM_GAP: f64 = 0.75
+
+fn draw_tab_signs(beat: PlacedBeat, mut ink: TechniqueInk) {
+    let order = beat.order()
+    for i in 0..order.count { draw_around_number(beat, beat.note(order, i), mut ink) }
+    if beat.data.marks.strum is .Some(strum) { draw_strum(beat, strum, mut ink) }
+}
+
+/// True when a note's number stands in angle brackets.
+fn is_bracketed(note: core.Note) -> bool {
+    if note.marks.harmonic is .Some(harmonic) { harmonic is .Natural | .Pinch | .Semi | .Feedback } else { false }
+}
+
+/// The width of the brackets and parentheses on one side of a note's number.
+fn around_width(note: core.Note) -> f64 {
+    let signs: u64 = (if is_bracketed(note) { 1u64 } else { 0u64 }) + (if note.marks.ghost { 1u64 } else { 0u64 })
+    AROUND_SIGN * signs.to_f64()
+}
+
+/// How far a note's signs reach left and right of its number.
+fn sign_room(note: core.Note) -> Room {
+    let around = around_width(note)
+    let second = if second_fret(note) is .Some(value) { SECOND_FRET_GAP + second_fret_width(value) } else { 0.0 }
+    Room { before: around, after: around + second }
+}
+
+fn second_fret_width(value: str) -> f64 { text_width(.Label, value, SECOND_FRET_SIZE) }
+
+/// The fret a trill alternates with, or the one a harmonic is touched at.
+fn second_fret(note: core.Note) -> Option<str> {
+    if note.marks.trill is .Some(trill) { return .Some("(${trill.fret})") }
+    let .Some(harmonic) = note.marks.harmonic else { return .None }
+    match harmonic {
+        .Artificial { touch } => {
+            let .Number(fret) = note.fret else { return .None }
+            .Some("<${fret.to_u64() + touch.value().to_u64()}>")
+        }
+        .Tapped { fret } => .Some("<${fret}>")
+        .Natural | .Pinch | .Semi | .Feedback => .None
+    }
+}
+
+fn draw_around_number(beat: PlacedBeat, note: core.Note, mut ink: TechniqueInk) {
+    let y = string_y(note.string)
+    let address = beat.note_address(note.string)
+    let half = mask_width(note.fret) / 2.0
+    let x = beat.number_x(note.string)
+    let left = x - half
+    let right = x + half
+    if is_bracketed(note) {
+        ink.tab.push(angle_bracket(left - 0.05, y, -1.0, address))
+        ink.tab.push(angle_bracket(right + 0.05, y, 1.0, address))
+        left -= AROUND_SIGN
+        right += AROUND_SIGN
+    }
+    if note.marks.ghost {
+        ink.tab.push(tab_parenthesis(left, y, -1.0, address))
+        ink.tab.push(tab_parenthesis(right, y, 1.0, address))
+        left -= AROUND_SIGN
+        right += AROUND_SIGN
+    }
+    if around_width(note) > 0.0 { ink.masks.push(sign_paper(left, y, right - left)) }
+    if second_fret(note) is .Some(value) {
+        let width = second_fret_width(value)
+        ink.masks.push(sign_paper(right + 0.2, y, width + 0.2))
+        ink.tab.push(centred_text(right + SECOND_FRET_GAP + width / 2.0, y + 0.47, .Label, value.clone(), SECOND_FRET_SIZE, address))
+    }
+}
+
+fn sign_paper(left: f64, y: f64, width: f64) -> DrawItem {
+    .Rect { at: Point { x: left, y: y - MASK_HEIGHT / 2.0 }, width, height: MASK_HEIGHT, address: .None }
+}
+
+/// One angle bracket beside `x`; `side` is -1 left of the number, 1 right of it.
+fn angle_bracket(x: f64, y: f64, side: f64, address: Option<ItemAddress>) -> DrawItem {
+    .Stroke {
+        start: Point { x, y: y - 0.65 }
+        segments: [.Line(Point { x: x + side * 0.48, y }), .Line(Point { x, y: y + 0.65 })]
+        thickness: 0.14
+        address
+    }
+}
+
+fn tab_parenthesis(x: f64, y: f64, side: f64, address: Option<ItemAddress>) -> DrawItem {
+    let start = x + side * 0.05
+    // A positive bulge on a line that runs down goes right.
+    .Polygon { points: tapered(Point { x: start, y: y - 0.75 }, Point { x: start, y: y + 0.75 }, side * 0.38, 0.06, 0.18), address }
+}
+
+/// The arrow left of the numbers across the struck strings. A down stroke runs from the low
+/// strings to the high ones, so its arrow points up the tab.
+fn draw_strum(beat: PlacedBeat, strum: core.Strum, mut ink: TechniqueInk) {
+    let order = beat.order()
+    if order.count == 0 { return }
+    let top = string_y(beat.note(order, 0).string) - 0.75
+    let bottom = string_y(beat.note(order, order.count - 1).string) + 0.75
+    let x = beat.x - beat.half_mask() - STRUM_GAP
+    let upward = strum == .Down
+    let (tip, tail) = if upward { (top, bottom) } else { (bottom, top) }
+    let neck = tip + (if upward { 0.7 } else { -0.7 })
+    let address: Option<ItemAddress> = .Some(beat.address())
+    ink.tab.push(line(Point { x, y: tail }, Point { x, y: neck }, 0.18, .Solid, address))
+    ink.tab.push(arrow_head(Point { x, y: tip }, upward, address))
+}

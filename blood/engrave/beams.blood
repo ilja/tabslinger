@@ -1,0 +1,229 @@
+/// Beam groups, stem directions, stems, flags and beams.
+namespace engrave
+
+/// The direction a stem points.
+@derive(Copy, Eq)
+enum Direction { Up, Down }
+
+/// The vertical sign toward the stem tip.
+fn Direction.q(d: Direction) -> f64 { if d == .Up { -1.0 } else { 1.0 } }
+
+/// One beat's beam grouping data.
+@derive(Copy, Eq)
+struct BeatBeam {
+    direction: Option<Direction> = .None
+    beam_count: u64 = 0
+    beamed: bool = false
+    /// Tremolo strokes on the stem.
+    strokes: u64 = 0
+}
+
+/// The beam plan of one bar.
+struct BarBeamPlan { beats: Vec<BeatBeam>, groups: Vec<BeamGroupPlan>, tuplets: Vec<TupletPlan> }
+
+/// One tuplet group and how its sign stands.
+@derive(Copy, Eq)
+struct TupletPlan {
+    group: core.TupletGroup
+    /// The stem side, where the number goes.
+    direction: Direction
+    /// One beam covers exactly the group, so the number needs no bracket.
+    beamed: bool
+}
+
+/// What holds a run of beamed beats together.
+@derive(Copy, Eq)
+enum BeamKey {
+    /// The innermost tuplet group, by index.
+    Tuplet(u64)
+    /// A unit of the meter.
+    Unit(u64)
+}
+
+/// Beats `first` up to but not including `end`.
+@derive(Copy, Eq)
+struct BeatRange { first: u64, end: u64 }
+
+fn BeatRange.contains(r: BeatRange, beat: u64) -> bool { beat >= r.first && beat < r.end }
+
+/// A beamed group of consecutive beats in one bar.
+@derive(Copy, Eq)
+struct BeamGroupPlan { direction: Direction, beats: BeatRange, max_beam_count: u64 }
+
+/// A single stem line, with x relative to its column.
+@derive(Copy, Eq)
+struct StemLayout { x: f64, from_y: f64, to_y: f64 }
+
+/// An isolated flagged note's flag glyph.
+@derive(Copy, Eq)
+struct FlagLayout { codepoint: u32, pen_x: f64, pen_y: f64, ink_width: f64 }
+
+/// The parts of a beamed beat that beam geometry needs.
+@derive(Copy, Eq)
+struct StemAnchor { centre_x: f64, start_y: f64, near_y: f64 }
+
+/// A single beat's stem and optional flag.
+@derive(Copy)
+struct SingleStem { stem: StemLayout, flag: Option<FlagLayout> }
+
+/// The staff positions a beat's heads reach, the smallest number on top; the default has none.
+@derive(Copy)
+struct StepReach { top: i64 = std.i64.MAX, bottom: i64 = std.i64.MIN }
+
+fn StepReach.is_empty(r: StepReach) -> bool { r.top > r.bottom }
+
+fn StepReach.include(mut r: StepReach, other: StepReach) {
+    r.top = std.num.min(r.top, other.top)
+    r.bottom = std.num.max(r.bottom, other.bottom)
+}
+
+/// Group the beats of one voice of a bar into beam groups and choose each stem's direction.
+/// `starts` holds the start of every beat and the end of the last one, `reach` what the heads
+/// of each beat reach. `side` sets every direction, for a voice that shares its bar.
+fn plan_bar(
+    voice: core.Voice, starts: [core.Fraction], meter: core.TimeSignature, reach: [StepReach], side: Option<Direction>,
+) -> BarBeamPlan {
+    let count = voice.beats.len()
+    let tuplets = core.tuplet_groups(voice)
+    let unit = grouping_unit(meter)
+    let plans: Vec<BeatBeam> = Vec.with_capacity(count)
+    let keys: Vec<Option<BeamKey>> = Vec.with_capacity(count)
+    for i in 0..count {
+        let beat = voice.beats[i]
+        let beams = if beat.is_rest() { 0u64 } else { beam_count(beat) }
+        plans.push(BeatBeam { beam_count: beams, strokes: tremolo_strokes(beat) })
+        keys.push(if beams == 0 { .None } else { beam_key(starts[i], starts[i + 1], unit, tuplets, i) })
+    }
+    let groups: Vec<BeamGroupPlan> = []
+    let index: u64 = 0
+    while index < count {
+        if voice.beats[index].is_rest() {
+            index += 1
+            continue
+        }
+        let end = index + 1
+        if keys[index].is_some() { while end < count && keys[end] == keys[index] { end += 1 } }
+        // All beats of a tuplet share their stem direction, so its sign has one side.
+        let spanned = outermost(tuplets, index) ?? BeatRange { first: index, end }
+        let direction = side ?? group_direction(reach, spanned)
+        let most: u64 = 0
+        for i in index..end {
+            plans[i].direction = .Some(direction)
+            plans[i].beamed = end - index >= 2
+            most = std.num.max(most, plans[i].beam_count)
+        }
+        if end - index >= 2 { groups.push(BeamGroupPlan { direction, beats: BeatRange { first: index, end }, max_beam_count: most }) }
+        index = end
+    }
+    let signs = [plan_tuplet(group, tuplets, reach, groups, side) for group in tuplets]
+    BarBeamPlan { beats: move plans, groups: move groups, tuplets: move signs }
+}
+
+/// What the beam of a beat from `start` to `end` may share with its neighbours.
+fn beam_key(start: core.Fraction, end: core.Fraction, unit: core.Fraction, tuplets: [core.TupletGroup], beat: u64) -> Option<BeamKey> {
+    if innermost(tuplets, beat) is .Some(group) { return .Some(.Tuplet(group)) }
+    let index = unit_at(start, unit)
+    let unit_end = core.Fraction.new((index + 1) * unit.num, unit.den)
+    if end <= unit_end { .Some(.Unit(index.to_u64())) } else { .None }
+}
+
+/// Prepare a stem and, for an isolated flagged beat, its flag.
+fn single_stem(heads: [HeadLayout], direction: Direction, beam_count: u64, strokes: u64) -> Option<SingleStem> {
+    let .Some(base) = stem_anchor(heads, direction) else { return .None }
+    let longer = extra_stem(strokes, flag_depth(beam_count))
+    let tip = normal_tip(base.near_y, direction) + direction.q() * longer
+    if beam_count == 0 || beam_count > 5 {
+        return .Some(SingleStem { stem: StemLayout { x: base.centre_x, from_y: base.start_y, to_y: tip }, flag: .None })
+    }
+    let flag = if direction == .Up { FLAGS_UP[beam_count - 1] } else { FLAGS_DOWN[beam_count - 1] }
+    .Some(SingleStem {
+        stem: StemLayout { x: base.centre_x, from_y: base.start_y, to_y: tip - flag.stem_y }
+        flag: .Some(FlagLayout {
+            codepoint: flag.codepoint, pen_x: base.centre_x - STEM_THICKNESS / 2.0, pen_y: tip, ink_width: flag.ink_width
+        })
+    })
+}
+
+/// The stem centre and start of a beat. Whole notes and rests have none.
+fn stem_anchor(heads: [HeadLayout], direction: Direction) -> Option<StemAnchor> {
+    let top = std.f64.INFINITY
+    let bottom = std.f64.NEG_INFINITY
+    for head in heads {
+        top = std.f64.min(top, head.y)
+        bottom = std.f64.max(bottom, head.y)
+    }
+    let (near_y, far_y) = if direction == .Up { (top, bottom) } else { (bottom, top) }
+    for head in heads {
+        if head.displaced || (head.y - far_y).abs() >= 1e-9 { continue }
+        let metrics = head.glyph.metrics()
+        let .Some(anchor) = (if direction == .Up { metrics.stem_up_se } else { metrics.stem_down_nw }) else { return .None }
+        return .Some(StemAnchor {
+            near_y, centre_x: head.pen_x + anchor.x + direction.q() * STEM_THICKNESS / 2.0, start_y: far_y - anchor.y
+        })
+    }
+    .None
+}
+
+fn normal_tip(near_y: f64, direction: Direction) -> f64 {
+    let tip = near_y + direction.q() * 3.5
+    if direction == .Up { std.f64.min(tip, M) } else { std.f64.max(tip, M) }
+}
+
+fn beam_count(beat: core.Beat) -> u64 { graphics_index(beat.duration.base).saturating_sub(2) }
+
+/// The unit that beamed beats group into: three of the meter's denominator for compound
+/// signatures, otherwise one of the denominator.
+fn grouping_unit(meter: core.TimeSignature) -> core.Fraction {
+    let threes = meter.numerator >= 6 && meter.numerator % 3 == 0 && meter.denominator >= 8
+    core.Fraction { num: if threes { 3 } else { 1 }, den: std.num.max(meter.denominator, 1u8).to_u64() }
+}
+
+/// How many whole units lie before `start`, which is not negative.
+fn unit_at(start: core.Fraction, unit: core.Fraction) -> i64 {
+    let den = start.den.to_i64()
+    // The denominators stay on the time grid and a unit's is at most 64, so the part fits.
+    let part = ((start.num % den).to_u64() * unit.den / start.den).to_i64()
+    ((start.num / den).saturating_mul(unit.den.to_i64()).saturating_add(part)) / unit.num
+}
+
+/// The index of the deepest tuplet group that holds beat `beat`.
+fn innermost(tuplets: [core.TupletGroup], beat: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    let level: u64 = 0
+    for i in 0..tuplets.len {
+        if !beats_of(tuplets[i]).contains(beat) || tuplets[i].level < level { continue }
+        found = .Some(i)
+        level = tuplets[i].level
+    }
+    found
+}
+
+/// The beats of the outermost tuplet group that holds beat `beat`.
+fn outermost(tuplets: [core.TupletGroup], beat: u64) -> Option<BeatRange> {
+    for group in tuplets { if group.level == 0 && beats_of(group).contains(beat) { return .Some(beats_of(group)) } }
+    .None
+}
+
+fn beats_of(group: core.TupletGroup) -> BeatRange { BeatRange { first: group.first_beat, end: group.last_beat + 1 } }
+
+fn plan_tuplet(
+    group: core.TupletGroup, tuplets: [core.TupletGroup], reach: [StepReach], beams: [BeamGroupPlan], side: Option<Direction>,
+) -> TupletPlan {
+    let own = beats_of(group)
+    let spanned = outermost(tuplets, group.first_beat) ?? own
+    // A group of rests alone has its number above.
+    let direction = side ?? (if reach_of(reach, spanned).is_empty() { .Up } else { group_direction(reach, spanned) })
+    TupletPlan { group, direction, beamed: beams.any({ beam => beam.beats == own }) }
+}
+
+fn reach_of(reach: [StepReach], beats: BeatRange) -> StepReach {
+    let all = StepReach {}
+    for i in beats.first..std.num.min(beats.end, reach.len) { all.include(reach[i]) }
+    all
+}
+
+/// Up when the heads reach further below the middle line than above it.
+fn group_direction(reach: [StepReach], beats: BeatRange) -> Direction {
+    let all = reach_of(reach, beats)
+    if !all.is_empty() && all.bottom - 4 > 4 - all.top { .Up } else { .Down }
+}

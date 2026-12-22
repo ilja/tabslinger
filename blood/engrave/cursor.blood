@@ -1,0 +1,46 @@
+/// Cursor overlay geometry and system lookup for bars.
+namespace engrave
+
+/// The system holding bar `bar`.
+pub fn ScoreLayout.system_of_bar(l: ScoreLayout, bar: u64) -> Option<u64> { l.systems.find_index({ system => system.bars.contains(bar) }) }
+
+/// The box over both staves of the beat column at `x`.
+fn column_bounds(x: f64, frame: SystemFrame) -> Bounds {
+    let top = frame.staff_top - 2.75
+    Bounds { at: Point { x: x - 1.875, y: top }, width: 3.75, height: frame.tab_bottom() + 1.0 - top }
+}
+
+/// The overlay for a cursor address on the shown track with a string; none otherwise or when the
+/// beat or append column does not exist.
+pub fn ScoreLayout.locate_cursor(l: ScoreLayout, cursor: core.Address) -> Option<CursorGeometry> {
+    if cursor.track != l.track { return .None }
+    let .Some(string) = cursor.string else { return .None }
+    let .Some(index) = l.system_of_bar(cursor.bar) else { return .None }
+    let system: view SystemLayout = l.systems[index]
+    let found = system.columns.find_index({ column => column.bar == cursor.bar && column.voice == cursor.voice && column.beat == cursor.beat })
+    let .Some(place) = found else { return .None }
+    let column = system.columns[place]
+    let y = system.frame.tab_top + (string.to_f64() - 1.0) * TAB_STEP
+    // Beside the number of another voice on the string, the box follows this one.
+    let x = column.x
+    let fret: Option<str> = .None
+    let own = beat_address(cursor.voice, cursor.bar, cursor.beat).on(string)
+    for item in system.items {
+        if item is .Text { at, role, value, address, .. } {
+            if role == .Fret && address == .Some(own) {
+                fret = .Some(value.clone())
+                x = at.x
+                break
+            }
+        }
+    }
+    let chars: u64 = if fret is .Some(value) { std.num.max(value.len(), 1u64) } else { 1 }
+    let width = 1.675 + 0.9 * chars.to_f64()
+    .Some(CursorGeometry {
+        system: index
+        column: column_bounds(column.x, system.frame)
+        fret_box: Bounds { at: Point { x: x - width / 2.0, y: y - 1.1875 }, width, height: 2.375 }
+        fret: move fret
+        fret_baseline: Point { x, y: y + 0.575 }
+    })
+}

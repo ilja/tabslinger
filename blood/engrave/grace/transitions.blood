@@ -1,0 +1,87 @@
+/// The arc, slide line or bend that leads from a grace note to the next note.
+namespace engrave
+
+/// Where a transition goes: the next note on the staff and on the tab.
+@derive(Copy)
+struct GraceTarget {
+    head: Point
+    /// The left of the head with its accidental.
+    head_left: f64
+    /// Where a slur ends under it.
+    slur_y: f64
+    number: Point
+    number_left: f64
+}
+
+/// The same target at its heights, cut off at `x` on both staves.
+fn GraceTarget.stopped_at(t: GraceTarget, x: f64) -> GraceTarget {
+    GraceTarget { head: Point { x, y: t.head.y }, head_left: x + 0.15, number: Point { x, y: t.number.y }, number_left: x, ..t }
+}
+
+fn grace_target(next: GraceHead, centre: Point) -> GraceTarget {
+    GraceTarget {
+        head: centre
+        head_left: centre.x - GRACE_HALF_HEAD - grace_sign_room(next.accidental)
+        slur_y: centre.y + 0.75
+        number: Point { x: centre.x, y: string_y(next.note.string.value()) }
+        number_left: centre.x - mask_width(next.note.fret) * TAB_SCALE / 2.0
+    }
+}
+
+/// The beat's note on `string`, or its nearest one.
+fn main_target(main: [MainNote], string: u8, x: f64) -> Option<GraceTarget> {
+    if main.len == 0 { return .None }
+    let note = main[0]
+    for other in main { if string_distance(other.string, string) < string_distance(note.string, string) { note = other } }
+    .Some(GraceTarget {
+        head: note.head
+        head_left: note.head_left
+        slur_y: note.slur_y
+        number: Point { x, y: string_y(note.string) }
+        number_left: x - mask_width(note.fret) / 2.0
+    })
+}
+
+fn string_distance(a: u8, b: u8) -> u8 { if a > b { a - b } else { b - a } }
+
+fn draw_transition(
+    head: GraceHead, centre: Point, kind: core.GraceTransition, target: GraceTarget, address: Option<ItemAddress>, mut ink: GraceInk,
+) {
+    let y = string_y(head.note.string.value())
+    let start = centre.x + mask_width(head.note.fret) * TAB_SCALE / 2.0
+    match kind {
+        .Slide => {
+            let rises = target.number.y < y || target.head.y < centre.y
+            let climb = if rises { 0.3 } else { -0.3 }
+            ink.tab.push(line(
+                Point { x: start + 0.1, y: y + climb }, Point { x: target.number_left - 0.1, y: target.number.y - climb },
+                GRACE_LINE_THICKNESS, .Solid, address,
+            ))
+            ink.staff.push(line(
+                Point { x: centre.x + GRACE_HALF_HEAD + 0.15, y: centre.y }, Point { x: target.head_left - 0.15, y: target.head.y },
+                GRACE_LINE_THICKNESS, .Solid, address,
+            ))
+            return
+        }
+        .Legato => {
+            // Over the numbers, so that the arc keeps its width between close ones.
+            let from = Point { x: centre.x + 0.2, y: y - 0.75 }
+            let to = Point { x: target.number.x - 0.3, y: target.number.y - 0.85 }
+            ink.tab.push(.Polygon { points: tapered(from, to, 0.4, 0.08, 0.18), address })
+        }
+        .Bend => {
+            let tip = Point { x: target.number_left - 0.3, y: y - 1.6 }
+            ink.tab.push(.Stroke {
+                start: Point { x: start + 0.05, y }
+                segments: [.Quad { control: Point { x: tip.x, y }, end: Point { x: tip.x, y: tip.y + 0.5 } }]
+                thickness: GRACE_LINE_THICKNESS
+                address
+            })
+            ink.tab.push(arrow_head(tip, true, address))
+        }
+    }
+    // Stems are up, so the slur runs under the heads.
+    let from = Point { x: centre.x, y: centre.y + 0.6 }
+    let to = Point { x: target.head.x, y: target.slur_y }
+    ink.staff.push(.Polygon { points: tapered(from, to, -0.5, 0.08, 0.18), address })
+}

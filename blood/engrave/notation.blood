@@ -1,0 +1,223 @@
+/// Prepared notation for one bar: heads, ledgers, accidentals, dots and rests of every
+/// voice, on the columns that the voices share.
+namespace engrave
+
+/// The prepared notation of one bar: its voices on shared time columns.
+@derive(Eq)
+struct PreparedBar {
+    /// The voices that have beats, in their order.
+    voices: Vec<PreparedVoice>
+    /// The time of every column: where beats start and where short voices end.
+    times: Vec<core.Fraction>
+    /// The width of the tab numbers of every column.
+    masks: Vec<f64>
+}
+
+/// The place in `voices` of voice `voice`; none for one without beats.
+fn PreparedBar.voice_at(b: PreparedBar, voice: u64) -> Option<u64> { b.voices.find_index({ prepared => prepared.voice == voice }) }
+
+/// The column at `time`, or the last one before it.
+fn PreparedBar.column_at(b: PreparedBar, time: core.Fraction) -> u64 {
+    let at = b.times.len().saturating_sub(1)
+    while at > 0 && b.times[at] > time { at -= 1 }
+    at
+}
+
+/// The prepared notation of one voice of a bar, one entry per beat.
+@derive(Eq)
+struct PreparedVoice {
+    voice: u64
+    beats: Vec<PreparedBeat>
+    /// The time column of each beat.
+    columns: Vec<u64>
+    /// Where each beat starts, and where the last one ends.
+    starts: Vec<core.Fraction>
+    beam_groups: Vec<BeamGroupPlan>
+    tuplets: Vec<TupletPlan>
+}
+
+/// Where the voice ends.
+fn PreparedVoice.length(v: PreparedVoice) -> core.Fraction { v.starts[v.beats.len()] }
+
+/// One beat's notation, with x offsets relative to its column centre.
+@derive(Eq)
+struct PreparedBeat {
+    voice: u64
+    /// The side of the voice when voices share the bar: where its stems, ties, slurs and
+    /// tuplets go. None for a voice alone.
+    side: Option<Direction>
+    /// Where its stem points, or would point on a whole note.
+    stem_direction: Direction
+    rest: Option<RestLayout> = .None
+    heads: Vec<HeadLayout> = []
+    ledgers: Vec<LedgerLayout> = []
+    left: f64 = 0.0
+    right: f64 = 0.0
+    beam_count: u64 = 0
+    /// Tremolo strokes on the stem.
+    strokes: u64 = 0
+    stem: Option<StemLayout> = .None
+    flag: Option<FlagLayout> = .None
+    stem_anchor: Option<StemAnchor> = .None
+    grace: Vec<GraceHead> = []
+    rake: Vec<RakeHead> = []
+    /// The room the grace notes or the rake take left of the column, or zero without either.
+    lead_left: f64 = 0.0
+    /// Staccato, accents, parentheses and fingers.
+    signs: Vec<NoteSign> = []
+    /// Where the number of each string stands from the column.
+    tab_dx: [f64; 6] = [0.0; 6]
+}
+
+fn PreparedBeat.tab_x(b: PreparedBeat, column: f64, string: u8) -> f64 { column + b.tab_dx[string_index(string)] }
+
+/// The x of its stem, from the column; none on a whole note.
+fn PreparedBeat.stem_x(b: PreparedBeat) -> Option<f64> {
+    if b.stem is .Some(stem) { return .Some(stem.x) }
+    if b.stem_anchor is .Some(anchor) { return .Some(anchor.centre_x) }
+    .None
+}
+
+/// The head of the note on `string`.
+fn PreparedBeat.head(b: PreparedBeat, string: u8) -> Option<HeadLayout> {
+    for head in b.heads { if head.string == string { return .Some(head) } }
+    .None
+}
+
+/// The place of a string among six.
+fn string_index(string: u8) -> u64 { if string == 0 { 0 } else { std.num.min(string - 1, 5u8).to_u64() } }
+
+@derive(Copy, Eq)
+struct RestLayout { glyph: Rest, pen_x: f64, y: f64, dots: Dots }
+
+/// Paint this beat's ledger lines, before the tab masks.
+fn PreparedBeat.push_ledgers(b: PreparedBeat, bar: u64, beat: u64, x: f64, mut out: Vec<DrawItem>) {
+    for ledger in b.ledgers {
+        out.push(.Line {
+            from: Point { x: x + ledger.left, y: ledger.y }
+            to: Point { x: x + ledger.right, y: ledger.y }
+            role: .Ledger
+            thickness: LEGER_LINE_THICKNESS
+            address: .Some(beat_address(b.voice, bar, beat))
+        })
+    }
+}
+
+/// Paint this beat's glyphs: heads with their signs and dots, or a rest with dots.
+fn PreparedBeat.push_glyphs(b: PreparedBeat, bar: u64, beat: u64, x: f64, mut out: Vec<DrawItem>) {
+    let address = beat_address(b.voice, bar, beat)
+    if b.rest is .Some(rest) {
+        out.push(notation_glyph(x + rest.pen_x, rest.y, rest.glyph.codepoint, address))
+        push_dots(rest.dots, x, address, mut out)
+        return
+    }
+    for head in b.heads {
+        let own = address.on(head.string)
+        out.push(notation_glyph(x + head.pen_x, head.y, head.glyph.codepoint(), own))
+        if head.accidental is .Some(sign) { out.push(notation_glyph(x + sign.pen_x, sign.y, sign.glyph.codepoint, own)) }
+        push_dots(head.dots, x, own, mut out)
+    }
+    if b.flag is .Some(flag) { out.push(notation_glyph(x + flag.pen_x, flag.pen_y, flag.codepoint, address)) }
+}
+
+fn push_dots(dots: Dots, x: f64, address: ItemAddress, mut out: Vec<DrawItem>) {
+    for i in 0..dots.count.to_u64() { out.push(notation_glyph(x + dots.pen_x[i], dots.y, AUGMENTATION_DOT.codepoint, address)) }
+}
+
+fn notation_glyph(x: f64, y: f64, codepoint: u32, address: ItemAddress) -> DrawItem {
+    .Glyph { origin: Point { x, y }, codepoint, em: EM, address: .Some(address) }
+}
+
+/// The graphics index 0 to 7 (whole through 128th) for a note's base value. Unsupported
+/// positive values round up to the smallest supported value, saturating at both ends.
+fn graphics_index(base: core.Fraction) -> u64 {
+    let chosen: u64 = 0
+    for index in 1..=7u64 { if (core.Fraction { num: 1, den: 1u64 << index }) >= base { chosen = index } }
+    chosen
+}
+
+/// The side a voice writes to when voices share a bar: 1 and 3 up, 2 and 4 down.
+fn voice_side(voice: u64) -> Direction { if voice % 2 == 0 { .Up } else { .Down } }
+
+/// Prepare one bar's notation from every voice that has beats.
+fn prepare_bar(bar: core.Bar, meter: core.TimeSignature, tuning: core.Tuning, key: core.Key) -> PreparedBar {
+    let active: Vec<u64> = [i for i in 0..std.num.min(bar.voices.len(), core.MAX_VOICES) if !bar.voices[i].beats.is_empty()]
+    let starts = [voice_starts(bar.voices[voice]) for voice in active]
+    let times = column_times(starts, meter)
+    let notated = core.notate_voices(bar, tuning, key)
+    let voices: Vec<PreparedVoice> = Vec.with_capacity(active.len())
+    let raws: Vec<RawVoice> = Vec.with_capacity(active.len())
+    for voice in active {
+        let side: Option<Direction> = if active.len() > 1 { .Some(voice_side(voice)) } else { .None }
+        let raw = raw_voice(bar.voices[voice], notated[voice])
+        let begins = move starts[voices.len()].clone()
+        let plan = plan_bar(bar.voices[voice], begins, meter, raw.reach, side)
+        raws.push(RawVoice { side, plans: move plan.beats, ..move raw })
+        voices.push(PreparedVoice {
+            voice
+            beats: Vec.with_capacity(begins.len())
+            columns: Vec.with_capacity(begins.len())
+            starts: move begins
+            beam_groups: move plan.groups
+            tuplets: move plan.tuplets
+        })
+    }
+    let masks: Vec<f64> = Vec.with_capacity(times.len())
+    for column in 0..times.len() {
+        let members: Vec<Member> = Vec.with_capacity(active.len())
+        for slot in 0..active.len() {
+            // Every beat lasts some time, so a voice starts at most one in a column.
+            let beat = voices[slot].columns.len()
+            if beat >= raws[slot].beats.len() || voices[slot].starts[beat] != times[column] { continue }
+            voices[slot].columns.push(column)
+            let voice = active[slot]
+            members.push(Member {
+                slot
+                voice
+                side: raws[slot].side
+                data: beat_in(bar, voice, beat)
+                raw: raws[slot].beats[beat]
+                heads: raws[slot].heads[raws[slot].beats[beat].first_head..raws[slot].beats[beat].end_head]
+                plan: raws[slot].plans[beat]
+                grace: notated[voice][beat].grace
+            })
+        }
+        masks.push(lay_out_column(members, mut voices))
+    }
+    PreparedBar { voices: move voices, times: move times, masks: move masks }
+}
+
+fn beat_in(bar: core.Bar, voice: u64, beat: u64) -> view core.Beat {
+    let beats: [core.Beat] = bar.voices[voice].beats
+    beats[beat]
+}
+
+/// The start of every beat, then the end of the last one.
+fn voice_starts(voice: core.Voice) -> Vec<core.Fraction> {
+    let starts: Vec<core.Fraction> = Vec.with_capacity(voice.beats.len() + 1)
+    let at = core.ZERO
+    starts.push(at)
+    for beat in voice.beats {
+        at = at.add(beat.duration.length())
+        starts.push(at)
+    }
+    starts
+}
+
+/// Where the columns stand: every beat's start and the end of every short voice. A bar
+/// without beats has one column.
+fn column_times(starts: [Vec<core.Fraction>], meter: core.TimeSignature) -> Vec<core.Fraction> {
+    let full = meter.length()
+    let times: Vec<core.Fraction> = []
+    for voice in starts {
+        times.append_copy(voice)
+        // The last entry is the end of the voice.
+        if voice[voice.len() - 1] >= full { times.truncate(times.len() - 1) }
+    }
+    if starts.len > 1 {
+        times.sort()
+        times.dedup()
+    }
+    if times.is_empty() { times.push(core.ZERO) }
+    times
+}

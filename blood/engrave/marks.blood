@@ -1,0 +1,93 @@
+/// The marks on the bar number line: section starts and tempo changes.
+namespace engrave
+
+/// Side of the box around a section letter.
+const SECTION_BOX_SIZE: f64 = 2.25
+/// Top of the line; the bar pill and the section box have the same top.
+const NUMBER_LINE_TOP: f64 = -0.125
+const SECTION_LETTER_SIZE: f64 = 1.4375
+const SECTION_NAME_SIZE: f64 = 1.625
+/// Room between the box and the name.
+const NAME_GAP: f64 = 0.75
+/// Estimated width of one character of a name, in staff spaces.
+const NAME_CHAR_WIDTH: f64 = 0.8
+/// Room between the name and the bar number.
+const SECTION_NUMBER_GAP: f64 = 1.25
+/// A longer name is cut to this many characters.
+const NAME_CHARS: u64 = 24
+/// Size of the metronome note, and the room up to the text after it.
+const TEMPO_NOTE_EM: f64 = 2.5
+const TEMPO_NOTE_ADVANCE: f64 = 1.25
+
+/// One section start as it is drawn.
+@derive(Eq)
+struct SectionMark { letter: str, name: str }
+
+/// The width it takes in front of the bar number.
+fn SectionMark.width(s: SectionMark) -> f64 {
+    let counted = NAME_CHAR_WIDTH * core.char_count(s.name).to_f64()
+    let wide = text_width(.SectionName, s.name, SECTION_NAME_SIZE)
+    SECTION_BOX_SIZE + NAME_GAP + std.f64.max(counted, wide) + SECTION_NUMBER_GAP
+}
+
+/// The boxed letter and the name, with the box's left edge at `x`.
+fn SectionMark.push(s: SectionMark, bar: u64, x: f64, mut out: Vec<DrawItem>) {
+    out.push(.SectionBox { at: Point { x, y: NUMBER_LINE_TOP }, width: SECTION_BOX_SIZE, height: SECTION_BOX_SIZE, bar })
+    out.push(.Text {
+        at: Point { x: x + SECTION_BOX_SIZE / 2.0, y: BAR_NUMBER_Y }
+        role: .SectionLetter, value: s.letter.clone(), size: SECTION_LETTER_SIZE, address: .None
+    })
+    out.push(.Text {
+        at: Point { x: x + SECTION_BOX_SIZE + NAME_GAP, y: BAR_NUMBER_Y }
+        role: .SectionName, value: s.name.clone(), size: SECTION_NAME_SIZE, address: .None
+    })
+}
+
+/// Every bar's section mark: the sections are lettered A, B, C ... in order.
+fn section_marks(bars: [core.MasterBar]) -> Vec<Option<SectionMark>> {
+    let marks: Vec<Option<SectionMark>> = Vec.with_capacity(bars.len)
+    let count: u64 = 0
+    for bar in bars {
+        if bar.section is .Some(name) {
+            marks.push(.Some(SectionMark { letter: section_letter(count), name: shortened(name) }))
+            count += 1
+        } else {
+            marks.push(.None)
+        }
+    }
+    marks
+}
+
+const SECTION_LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// "A" to "Z", then "AA", "AB" and so on.
+fn section_letter(index: u64) -> str {
+    let last = SECTION_LETTERS[index % 26..index % 26 + 1]
+    if index < 26 { last } else { "${section_letter(index / 26 - 1)}${last}" }
+}
+
+fn shortened(name: str) -> str {
+    if core.char_count(name) <= NAME_CHARS { return name.clone() }
+    let kept = ""
+    let count: u64 = 1
+    for c in name.chars() {
+        if count == NAME_CHARS { break }
+        kept.push_scalar(c)
+        count += 1
+    }
+    kept.push("\u{2026}")
+    kept
+}
+
+/// The tempo of bar `bar` when it differs from the bar before. Bar 1's is in the title block.
+fn tempo_change(bars: [core.MasterBar], bar: u64) -> Option<u16> {
+    if bar == 0 || bars[bar - 1].tempo_bpm == bars[bar].tempo_bpm { .None } else { .Some(bars[bar].tempo_bpm) }
+}
+
+/// A quarter note and "= bpm", with the note's left edge at `x`.
+fn push_tempo(x: f64, bpm: u16, mut out: Vec<DrawItem>) {
+    out.push(.Glyph { origin: Point { x, y: BAR_NUMBER_Y }, codepoint: METRONOME_QUARTER, em: TEMPO_NOTE_EM, address: .None })
+    out.push(.Text {
+        at: Point { x: x + TEMPO_NOTE_ADVANCE, y: BAR_NUMBER_Y }, role: .Tempo, value: "= ${bpm}", size: NUMBER_SIZE, address: .None
+    })
+}

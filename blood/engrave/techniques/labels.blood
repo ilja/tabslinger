@@ -1,0 +1,193 @@
+/// The words and signs of one beat: harmonic and attack letters, trills, rasgueado, dynamics
+/// and picking fingers.
+namespace engrave
+
+const WORD_SIZE: f64 = 1.2
+const ATTACK_SIZE: f64 = 1.25
+const FINGER_SIZE: f64 = 1.35
+/// Height of the box of a line of words, and its baseline above the box's bottom.
+const WORD_BOX: f64 = 1.2
+const WORD_DESCENT: f64 = 0.25
+/// Height of a dynamic's box, and its baseline below the box's top.
+const DYNAMIC_BOX: f64 = 2.4
+const DYNAMIC_BASELINE: f64 = 1.78
+const TRILL_SIGN: u32 = 0xE566
+const TRILL_WAVE: u32 = 0xEAA4
+/// Advance of one piece of the trill's wavy line.
+const TRILL_ADVANCE: f64 = 0.948
+/// Room a word keeps free after its end.
+const WORD_GAP: f64 = 0.5
+
+fn draw_labels(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    let order = beat.order()
+    let harmonics = ""
+    let attacks = ""
+    // The labels of a beat's notes, each once, from the highest string down.
+    let last_harmonic = ""
+    let last_attack = ""
+    for i in 0..order.count {
+        let note = beat.note(order, i)
+        if note.marks.harmonic is .Some(harmonic) { join_label(mut harmonics, mut last_harmonic, harmonic_label(harmonic)) }
+        if note.marks.attack is .Some(attack) { join_label(mut attacks, mut last_attack, attack_label(attack)) }
+    }
+    if !harmonics.is_empty() { ink.marks.push(words_mark(system, beat, .Harmonic, move harmonics, .Italic, WORD_SIZE)) }
+    if !attacks.is_empty() { ink.marks.push(words_mark(system, beat, .Attack, move attacks, .Label, ATTACK_SIZE)) }
+    draw_trill(system, beat, order, mut ink)
+    if beat.data.marks.rasgueado is .Some(pattern) {
+        ink.marks.push(words_mark(system, beat, .Rasgueado, "rasg. ${pattern_name(pattern)}", .Italic, WORD_SIZE))
+    }
+    if beat.data.marks.dynamic is .Some(dynamic) { ink.marks.push(dynamic_mark(system, beat, dynamic)) }
+    draw_fingers(system, beat, order, mut ink)
+    draw_sound(system, beat, mut ink)
+}
+
+/// Adds `label` to `words` unless it is the one before.
+fn join_label(mut words: str, mut last: str, label: str) {
+    if last == label { return }
+    if !words.is_empty() { words.push(" ") }
+    words.push(label)
+    last = label.clone()
+}
+
+fn harmonic_label(harmonic: core.Harmonic) -> str {
+    match harmonic {
+        .Natural => "N.H."
+        .Artificial { .. } => "A.H."
+        .Pinch => "P.H."
+        .Tapped { .. } => "T.H."
+        .Semi => "S.H."
+        .Feedback => "Fdbk."
+    }
+}
+
+fn attack_label(attack: core.Attack) -> str { match attack { .Tap => "T", .Slap => "S", .Pop => "P" } }
+
+/// "clean" or "dist." over the tab, once for an instant: of two voices the lower one's.
+fn draw_sound(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    let .Some(sound) = beat.data.marks.sound else { return }
+    if system.said_below(beat, { marks => marks.sound.is_some() }) { return }
+    let words = if sound == .Clean { "clean" } else { "dist." }
+    let width = text_width(.BoldItalic, words, WORD_SIZE)
+    // Where "P.M." starts too, at the left of the fret number.
+    let left = system.fit(beat.x - 1.0, width + WORD_GAP)
+    let address: Option<ItemAddress> = .Some(beat.address())
+    ink.marks.push(beat.mark(.Sound, left, left + width + WORD_GAP, WORD_BOX, .Words(PlacedWords {
+        x: left, lift: WORD_DESCENT, role: .BoldItalic, value: words.clone(), size: WORD_SIZE, address
+    })))
+}
+
+/// A mark that starts at this beat.
+fn PlacedBeat.mark(b: PlacedBeat, class: MarkClass, left: f64, right: f64, height: f64, move ink: MarkInk) -> Mark {
+    Mark { class, left, right, height, bar: b.bar, beat: b.beat, ink: move ink }
+}
+
+/// One line of words centred on the beat.
+fn words_mark(system: System, beat: PlacedBeat, class: MarkClass, move words: str, role: TextRole, size: f64) -> Mark {
+    let width = text_width(role, words, size)
+    let left = system.fit(beat.x - width / 2.0, width)
+    beat.mark(class, left, left + width, WORD_BOX, .Words(PlacedWords {
+        x: centred_x(left + width / 2.0, role, words, size), lift: WORD_DESCENT, role, value: move words, size, address: beat.first_address()
+    }))
+}
+
+/// "tr" over the staff with a wavy line to the end of the note.
+fn draw_trill(system: System, beat: PlacedBeat, order: NoteOrder, mut ink: TechniqueInk) {
+    let string: u8 = 0
+    for n in 0..order.count { if string == 0 && beat.note(order, n).marks.trill.is_some() { string = beat.note(order, n).string } }
+    if string == 0 { return }
+    let sign = sign_box(TRILL_SIGN)
+    let waves = std.f64.max(((beat.end - 0.5 - beat.x - 1.2) / TRILL_ADVANCE).floor(), 2.0)
+    let width = sign.width + 0.2 + waves * TRILL_ADVANCE
+    let left = system.fit(beat.x - 0.8, width)
+    ink.marks.push(beat.mark(.Trill, left, left + width, sign.height, .Trill(TrillLine {
+        left, waves: waves.to_u64(), address: beat.note_address(string)
+    })))
+}
+
+@derive(Copy)
+struct TrillLine { left: f64, waves: u64, address: Option<ItemAddress> }
+
+fn TrillLine.paint(l: TrillLine, bottom: f64, mut out: Vec<DrawItem>) {
+    let y = bottom - 0.04
+    out.push(.Glyph { origin: Point { x: l.left, y }, codepoint: TRILL_SIGN, em: EM, address: l.address })
+    let start = l.left + sign_box(TRILL_SIGN).width + 0.3
+    for i in 0..l.waves {
+        out.push(.Glyph { origin: Point { x: start + i.to_f64() * TRILL_ADVANCE, y }, codepoint: TRILL_WAVE, em: EM, address: l.address })
+    }
+}
+
+fn pattern_name(pattern: core.Rasgueado) -> str {
+    match pattern {
+        .Ii => "ii"
+        .Mi => "mi"
+        .MiiTriplet => "mii\u{B3}"
+        .MiiAnapaest => "mii"
+        .PmpTriplet => "pmp\u{B3}"
+        .PmpAnapaest => "pmp"
+        .PeiTriplet => "pei\u{B3}"
+        .PeiAnapaest => "pei"
+        .PaiTriplet => "pai\u{B3}"
+        .PaiAnapaest => "pai"
+        .AmiTriplet => "ami\u{B3}"
+        .AmiAnapaest => "ami"
+        .Ppp => "ppp"
+        .Amii => "amii"
+        .Amip => "amip"
+        .Eami => "eami"
+        .Eamii => "eamii"
+        .Peami => "peami"
+    }
+}
+
+fn dynamic_glyph(dynamic: core.Dynamic) -> u32 {
+    match dynamic {
+        .Ppp => 0xE52A
+        .Pp => 0xE52B
+        .P => 0xE520
+        .Mp => 0xE52C
+        .Mf => 0xE52D
+        .F => 0xE522
+        .Ff => 0xE52F
+        .Fff => 0xE530
+    }
+}
+
+/// The ink width of a dynamic.
+fn dynamic_width(dynamic: core.Dynamic) -> f64 { sign_box(dynamic_glyph(dynamic)).width }
+
+fn dynamic_mark(system: System, beat: PlacedBeat, dynamic: core.Dynamic) -> Mark {
+    let ink = sign_box(dynamic_glyph(dynamic))
+    let left = system.fit(beat.x - ink.width / 2.0, ink.width)
+    beat.mark(.Dynamic, left, left + ink.width, DYNAMIC_BOX, .Glyph(PlacedGlyph {
+        x: left - ink.at.x, above: -DYNAMIC_BASELINE, codepoint: dynamic_glyph(dynamic), address: .Some(beat.address())
+    }))
+}
+
+/// The picking fingers of a beat in a column below the tab, the highest string on top.
+fn draw_fingers(system: System, beat: PlacedBeat, order: NoteOrder, mut ink: TechniqueInk) {
+    let column = FingerColumn { x: 0.0, address: beat.address() }
+    for i in 0..order.count {
+        let note = beat.note(order, i)
+        let .Some(finger) = note.marks.right_finger else { continue }
+        column.fingers[column.count] = finger
+        column.strings[column.count] = note.string
+        column.count += 1
+    }
+    if column.count == 0 { return }
+    let width: f64 = 1.0
+    let left = system.fit(beat.x - width / 2.0, width)
+    column.x = left + width / 2.0
+    ink.marks.push(beat.mark(.Finger, left, left + width, WORD_BOX * column.count.to_f64(), .Fingers(column)))
+}
+
+/// The letters of the picking fingers around `x`, the first `count` of six.
+@derive(Copy)
+struct FingerColumn { x: f64, address: ItemAddress, count: u64 = 0, fingers: [core.RightFinger; 6] = [.P; 6], strings: [u8; 6] = [0; 6] }
+
+fn FingerColumn.paint(c: FingerColumn, top: f64, mut out: Vec<DrawItem>) {
+    for i in 0..c.count {
+        let baseline = top + WORD_BOX * (i + 1).to_f64() - WORD_DESCENT - 0.05
+        let letter = match c.fingers[i] { .P => "p", .I => "i", .M => "m", .A => "a", .C => "c" }
+        out.push(centred_text(c.x, baseline, .Italic, letter.clone(), FINGER_SIZE, .Some(c.address.on(c.strings[i]))))
+    }
+}

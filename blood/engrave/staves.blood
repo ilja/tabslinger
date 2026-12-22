@@ -1,0 +1,59 @@
+/// The fixed ink of a system: staff and string lines, barlines and clefs.
+namespace engrave
+
+/// Number of staff lines above the tab.
+const STAFF_LINES: u8 = 5
+/// Distance from the system's left edge to the tab clef pen x.
+const CLEF_LEFT_PAD: f64 = 2.5
+/// Ink centre of the tab clef from its pen position.
+const CLEF_INK_CENTER: f64 = 0.810
+/// Distance from the system's left edge to the guitar clef pen x.
+const GUITAR_CLEF_LEFT_PAD: f64 = 1.125
+/// Baseline of the guitar clef, three spaces below the staff top.
+const GUITAR_CLEF_BASELINE: f64 = T + 3.0
+
+/// The five lines of the notation staff and the six strings of the tab, in their frame.
+fn push_rules(left: f64, right: f64, frame: SystemFrame, mut out: Vec<DrawItem>) {
+    for i in 0..STAFF_LINES {
+        out.push(rule(left, right, T + i.to_f64() + frame.staff_shift(), .Staff, STAFF_LINE_THICKNESS))
+    }
+    for string in 1..=core.STRING_COUNT {
+        out.push(rule(left, right, string_y(string) + frame.tab_shift(), .String, STRING_THICKNESS))
+    }
+}
+
+/// Moves the ends of a barline to the frame's staves.
+fn DrawItem.stretch(mut barline: DrawItem, frame: SystemFrame) {
+    if barline is .Line { from, to, role, thickness, address } {
+        barline = .Line { from: stretched(from, frame), to: stretched(to, frame), role, thickness, address }
+    }
+}
+
+fn stretched(end: Point, frame: SystemFrame) -> Point {
+    lowered(end, if end.y < TOP { frame.staff_shift() } else { frame.tab_shift() })
+}
+
+/// The one barline that joins the two staves at the left edge.
+fn opening_barline(x: f64, address: Option<ItemAddress>) -> DrawItem { barline(x, T, BOTTOM, address) }
+
+/// The barline that closes a bar: one segment on each staff.
+fn push_closing_barline(x: f64, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
+    out.push(barline(x, T, STAFF_BOTTOM, address))
+    out.push(barline(x, TOP, BOTTOM, address))
+}
+
+fn guitar_clef(left: f64) -> DrawItem {
+    .Glyph { origin: Point { x: left + GUITAR_CLEF_LEFT_PAD, y: GUITAR_CLEF_BASELINE }, codepoint: G_CLEF_8VB, em: EM, address: .None }
+}
+
+fn tab_clef(left: f64) -> DrawItem {
+    .Glyph { origin: Point { x: left + CLEF_LEFT_PAD - CLEF_INK_CENTER, y: (TOP + BOTTOM) / 2.0 }, codepoint: TAB_CLEF, em: EM, address: .None }
+}
+
+fn rule(left: f64, right: f64, y: f64, role: LineRole, thickness: f64) -> DrawItem {
+    .Line { from: Point { x: left, y }, to: Point { x: right, y }, role, thickness, address: .None }
+}
+
+fn barline(x: f64, from_y: f64, to_y: f64, address: Option<ItemAddress>) -> DrawItem {
+    .Line { from: Point { x, y: from_y }, to: Point { x, y: to_y }, role: .Barline, thickness: BAR_THICKNESS, address }
+}

@@ -1,0 +1,120 @@
+/// The number of each tuplet group, with a bracket when no beam covers exactly the group.
+namespace engrave
+
+/// Height of the digits, and of the box of a sign.
+const TUPLET_HEIGHT: f64 = 1.5
+const TUPLET_ADVANCES: [f64; 10] = [1.276, 0.984, 1.276, 1.184, 1.212, 1.268, 1.216, 1.212, 1.252, 1.216]
+const TUPLET_ZERO: u32 = 0xE880
+const TUPLET_COLON: Glyph = Glyph { codepoint: 0xE88A, ink_width: 0.444 }
+/// The tuplets that print as their number alone.
+const USUAL_TUPLETS: [core.Tuplet; 9] = [
+    core.Tuplet { n: 3, m: 2 }, core.Tuplet { n: 5, m: 4 }, core.Tuplet { n: 6, m: 4 }, core.Tuplet { n: 7, m: 4 },
+    core.Tuplet { n: 9, m: 8 }, core.Tuplet { n: 10, m: 8 }, core.Tuplet { n: 11, m: 8 }, core.Tuplet { n: 12, m: 8 },
+    core.Tuplet { n: 13, m: 8 },
+]
+const TUPLET_LINE: f64 = 0.16
+/// Room between the number and each half of the bracket.
+const TUPLET_GAP: f64 = 0.35
+/// How far the bracket reaches past the outer noteheads.
+const TUPLET_OVERHANG: f64 = 0.15
+/// Shortest half of a bracket.
+const SHORTEST_ARM: f64 = 0.5
+
+/// Adds the signs of the tuplets of one voice, inner groups first. `beat_x` holds its beats,
+/// and no bracket passes `bar_end`.
+fn push_tuplets(bar: u64, prepared: PreparedVoice, beat_x: [f64], bar_end: f64, mut marks: Vec<Mark>) {
+    for n in 0..core.MAX_TUPLET_DEPTH {
+        let level = core.MAX_TUPLET_DEPTH - 1 - n
+        for plan in prepared.tuplets { if plan.group.level == level { marks.push(tuplet_mark(bar, plan, prepared, beat_x, bar_end)) } }
+    }
+}
+
+/// The number of a tuplet, "n" or "n:m", around the middle of `left .. right`.
+struct TupletSign { digits: str, digits_width: f64, left: f64, right: f64, upward: bool, bracketed: bool, address: Option<ItemAddress> }
+
+fn tuplet_mark(bar: u64, plan: TupletPlan, prepared: PreparedVoice, beat_x: [f64], bar_end: f64) -> Mark {
+    let first = plan.group.first_beat
+    let last = plan.group.last_beat
+    let digits = tuplet_digits(core.Tuplet { n: plan.group.n, m: plan.group.m })
+    let digits_width: f64 = 0.0
+    for i in 0..digits.len() { digits_width += tuplet_glyph(digits.byte(i)).ink_width }
+    let left = beat_x[first]
+    let right = beat_x[last]
+    if plan.beamed {
+        // Over the middle of the beam, as narrow as the number.
+        if prepared.beats[first].stem_anchor is .Some(anchor) { left += anchor.centre_x }
+        if prepared.beats[last].stem_anchor is .Some(anchor) { right += anchor.centre_x }
+        let centre = (left + right) / 2.0
+        left = centre - digits_width / 2.0
+        right = centre + digits_width / 2.0
+    } else {
+        left = left + beat_edges(prepared.beats[first]).from - TUPLET_OVERHANG
+        right = right + beat_edges(prepared.beats[last]).to + TUPLET_OVERHANG
+        let shortest = digits_width + 2.0 * (TUPLET_GAP + SHORTEST_ARM)
+        let widened = std.f64.max(shortest - (right - left), 0.0) / 2.0
+        // A short group widened at the end of its bar moves back inside it.
+        let past = std.f64.max(right + widened - bar_end, 0.0)
+        left = left - widened - past
+        right = right + widened - past
+    }
+    let upward = plan.direction == .Up
+    Mark {
+        class: if upward { .TupletAbove } else { .TupletBelow }
+        left
+        right
+        height: TUPLET_HEIGHT
+        bar
+        beat: first
+        ink: .Tuplet(TupletSign {
+            digits: move digits, digits_width, left, right, upward, bracketed: !plan.beamed, address: .Some(beat_address(prepared.voice, bar, first))
+        })
+    }
+}
+
+fn TupletSign.paint(s: TupletSign, edge: f64, mut out: Vec<DrawItem>) {
+    let top = if s.upward { edge - TUPLET_HEIGHT } else { edge }
+    let centre = (s.left + s.right) / 2.0
+    let x = centre - s.digits_width / 2.0
+    for i in 0..s.digits.len() {
+        let glyph = tuplet_glyph(s.digits.byte(i))
+        out.push(.Glyph { origin: Point { x, y: top + TUPLET_HEIGHT }, codepoint: glyph.codepoint, em: EM, address: s.address })
+        x += glyph.ink_width
+    }
+    if !s.bracketed { return }
+    // The hooks point at the notes.
+    let hook = if s.upward { top + TUPLET_HEIGHT } else { top }
+    s.arm(s.left, centre - s.digits_width / 2.0 - TUPLET_GAP, top + TUPLET_HEIGHT / 2.0, hook, mut out)
+    s.arm(s.right, centre + s.digits_width / 2.0 + TUPLET_GAP, top + TUPLET_HEIGHT / 2.0, hook, mut out)
+}
+
+/// Half of the bracket, from its corner at `end` to `inner`, with its hook.
+fn TupletSign.arm(s: TupletSign, end: f64, inner: f64, middle: f64, hook: f64, mut out: Vec<DrawItem>) {
+    let corner = Point { x: end, y: middle }
+    out.push(line(corner, Point { x: inner, y: middle }, TUPLET_LINE, .Solid, s.address))
+    out.push(line(corner, Point { x: end, y: hook }, TUPLET_LINE, .Solid, s.address))
+}
+
+/// The left and right of a beat's noteheads or rest, from its column.
+fn beat_edges(beat: PreparedBeat) -> LineSpan {
+    if beat.rest.is_some() { return LineSpan { from: -beat.left, to: beat.right } }
+    if beat.heads.is_empty() { return LineSpan { from: 0.0, to: 0.0 } }
+    let edges = LineSpan { from: std.f64.INFINITY, to: std.f64.NEG_INFINITY }
+    for head in beat.heads {
+        edges.from = std.f64.min(edges.from, head.pen_x)
+        edges.to = std.f64.max(edges.to, head.right())
+    }
+    edges
+}
+
+/// "n", or "n:m" when m is not the usual one.
+fn tuplet_digits(tuplet: core.Tuplet) -> str {
+    for i in 0..9 { if USUAL_TUPLETS[i] == tuplet { return "${tuplet.n}" } }
+    "${tuplet}"
+}
+
+/// The glyph of a digit or colon with its advance.
+fn tuplet_glyph(c: u8) -> Glyph {
+    if c == ':' { return TUPLET_COLON }
+    let digit = c - '0'
+    Glyph { codepoint: TUPLET_ZERO + digit.to_u32(), ink_width: TUPLET_ADVANCES[digit.to_u64()] }
+}

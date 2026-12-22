@@ -1,0 +1,66 @@
+/// Which notes lead into which: hammer-ons, pull-offs and slides to a next note.
+namespace engrave
+
+/// A note of one voice.
+@derive(Copy, Eq)
+struct NoteAt { bar: u64, beat: u64, string: u8, fret: core.Fret }
+
+@derive(Copy, Eq)
+enum LinkKind { Hammer, Pull, ShiftSlide, LegatoSlide }
+
+/// The notes are not picked again, so the staff joins them with a slur.
+fn LinkKind.is_slurred(k: LinkKind) -> bool { k != .ShiftSlide }
+
+fn LinkKind.is_slide(k: LinkKind) -> bool { k is .ShiftSlide | .LegatoSlide }
+
+/// From a note to the next note on its string.
+@derive(Copy, Eq)
+struct Link { voice: u64, from: NoteAt, to: NoteAt, kind: LinkKind }
+
+/// Every link of one track, voice by voice in the order of the source notes. A mark whose
+/// next note core does not find gives none.
+fn note_links(bars: [core.Bar]) -> Vec<Link> {
+    let links: Vec<Link> = []
+    let voices: u64 = 0
+    for bar in bars { voices = std.num.max(voices, bar.voices.len()) }
+    for voice in 0..std.num.min(voices, core.MAX_VOICES) {
+        for bar in 0..bars.len {
+            if voice >= bars[bar].voices.len() { continue }
+            let beats: [core.Beat] = bars[bar].voices[voice].beats
+            for beat in 0..beats.len {
+                for note in beats[beat].notes {
+                    if !note.marks.legato && note.marks.slide_out.is_none() { continue }
+                    if link_from(bars, voice, bar, beat, note) is .Some(link) { links.push(link) }
+                }
+            }
+        }
+    }
+    links
+}
+
+fn link_from(bars: [core.Bar], voice: u64, bar: u64, beat: u64, note: core.Note) -> Option<Link> {
+    let .Some(place) = core.next_note(bars, bar, voice, beat, note.string) else { return .None }
+    let .Some(to) = bars[place.bar].voices[voice].beats[place.beat].note_on(note.string) else { return .None }
+    let .Some(kind) = link_kind(note, to) else { return .None }
+    .Some(Link {
+        voice
+        from: NoteAt { bar, beat, string: note.string, fret: note.fret }
+        to: NoteAt { bar: place.bar, beat: place.beat, string: to.string, fret: to.fret }
+        kind
+    })
+}
+
+/// How `from` leads into `to`, if it does.
+fn link_kind(from: core.Note, to: core.Note) -> Option<LinkKind> {
+    if from.marks.slide_out is .Some(.Shift) { return .Some(.ShiftSlide) }
+    if from.marks.slide_out is .Some(.Legato) { return .Some(.LegatoSlide) }
+    if !from.marks.legato { return .None }
+    .Some(if falls(from.fret, to.fret) { .Pull } else { .Hammer })
+}
+
+/// True when `to` is a lower fret than `from`; a muted string is no fret.
+fn falls(from: core.Fret, to: core.Fret) -> bool {
+    let .Number(before) = from else { return false }
+    let .Number(after) = to else { return false }
+    after < before
+}

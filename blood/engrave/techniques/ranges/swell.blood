@@ -1,0 +1,78 @@
+/// The wedge of a volume swell.
+namespace engrave
+
+/// Half the height of the wedge, its box and its lines.
+const SWELL_OPENING: f64 = 0.6
+const SWELL_BOX: f64 = 1.3
+const SWELL_THICKNESS: f64 = 0.16
+
+fn draw_swells(system: System, shape: core.Swell, mut ink: TechniqueInk) {
+    for run in swell_runs(system, shape) {
+        if !system.said_below(system.beats[run.first], { marks => marks.swell.is_some() }) { ink.marks.push(swell_mark(system, run, shape)) }
+    }
+}
+
+/// The runs of `shape`, cut where a beat starts a swell of its own.
+fn swell_runs(system: System, shape: core.Swell) -> Vec<Run> {
+    let swells: Vec<Run> = []
+    for run in runs(system, { beat => beat.marks.swell == .Some(shape) }) {
+        let own = Run { first: run.first, last: run.last, from_before: run.from_before && system.beats[run.first].data.marks.swell_joined }
+        for next in run.first + 1..=run.last {
+            if system.beats[next].data.marks.swell_joined { continue }
+            swells.push(Run { last: next - 1, ..own })
+            own = Run { first: next, last: run.last }
+        }
+        if run.goes_on {
+            if system.beat_after() is .Some(after) { own.goes_on = after.marks.swell_joined }
+        }
+        swells.push(own)
+    }
+    swells
+}
+
+/// The closed wedge of the volume knob, given by up to three places and the half heights there:
+/// its ends, and its middle when it opens and closes.
+@derive(Copy)
+struct SwellWedge { left: f64, right: f64, middle: Option<f64>, from: f64, to: f64, address: Option<ItemAddress> }
+
+/// The wedge over the tab: thin where the volume is silent.
+fn swell_mark(system: System, run: Run, shape: core.Swell) -> Mark {
+    let first = system.beats[run.first]
+    let last = system.beats[run.last]
+    let start = first.x - 0.45
+    let reach = if run.goes_on { system.right - BREAK_GAP } else { last.end - 0.9 }
+    let width = std.f64.max(reach - start, 2.0)
+    let left = system.fit(start, width)
+    let right = left + width
+    let opened = if run.from_before { SWELL_OPENING / 2.0 } else { 0.0 }
+    let closed = if run.goes_on { SWELL_OPENING / 2.0 } else { 0.0 }
+    let wedge = SwellWedge { left, right, middle: .None, from: SWELL_OPENING, to: SWELL_OPENING, address: .Some(first.address()) }
+    match shape {
+        .In => wedge.from = opened
+        .Out => wedge.to = closed
+        // Across a system break it closes on the far side of the break.
+        .Both => {
+            if run.from_before && !run.goes_on { wedge.to = 0.0 }
+            else if run.goes_on && !run.from_before { wedge.from = 0.0 }
+            else {
+                wedge.middle = .Some(left + width / 2.0)
+                wedge.from = opened
+                wedge.to = closed
+            }
+        }
+    }
+    first.mark(.Swell, left, right, SWELL_BOX, .Swell(wedge))
+}
+
+fn SwellWedge.paint(w: SwellWedge, bottom: f64, mut out: Vec<DrawItem>) {
+    let y = bottom - SWELL_BOX / 2.0
+    let start = Point { x: w.left, y: y - w.from }
+    let segments: Vec<Segment> = Vec.with_capacity(6)
+    if w.middle is .Some(x) { segments.push(.Line(Point { x, y: y - SWELL_OPENING })) }
+    segments.push(.Line(Point { x: w.right, y: y - w.to }))
+    segments.push(.Line(Point { x: w.right, y: y + w.to }))
+    if w.middle is .Some(x) { segments.push(.Line(Point { x, y: y + SWELL_OPENING })) }
+    segments.push(.Line(Point { x: w.left, y: y + w.from }))
+    segments.push(.Line(start))
+    out.push(.Stroke { start, segments: move segments, thickness: SWELL_THICKNESS, address: w.address })
+}

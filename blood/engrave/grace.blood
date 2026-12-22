@@ -1,0 +1,187 @@
+/// Grace notes: small notes before their beat, with stems up on the staff, small numbers on
+/// the tab, and the arc, slide or bend that leads on from each.
+namespace engrave
+
+/// The size of grace notes beside full ones.
+const GRACE_SCALE: f64 = 0.66
+const GRACE_EM: f64 = EM * GRACE_SCALE
+const GRACE_HALF_HEAD: f64 = 1.18 * GRACE_SCALE / 2.0
+const GRACE_STEM_THICKNESS: f64 = 0.1
+/// Room between the last grace note and the beat.
+const BEFORE_MAIN: f64 = 0.7
+/// Room between two grace notes.
+const BETWEEN_GRACE: f64 = 0.55
+/// Extra room for a slide line or a bend arrow.
+const LINE_ROOM: f64 = 0.9
+/// Room for a line that stops short of another voice's grace notes, and its gap to them.
+const STOPPED_ROOM: f64 = 0.9
+const STOPPED_GAP: f64 = 0.15
+/// How far a lone flag reaches past its head.
+const FLAG_OVERHANG: f64 = 0.45
+const GRACE_ACCIDENTAL_GAP: f64 = 0.15
+const GRACE_LINE_THICKNESS: f64 = 0.13
+const TAB_SCALE: f64 = 0.72
+
+/// One grace note as it is drawn, `dx` from its beat's column to the centre of its head.
+@derive(Copy, Eq)
+struct GraceHead {
+    note: core.GraceNote
+    step: i64
+    accidental: Option<Glyph>
+    dx: f64
+    /// Where the line to the main note ends early, short of another voice's grace notes.
+    stop: Option<f64>
+}
+
+/// Give `prepared` the grace notes of `beat`, spelled as `notated`. `inner` is the room of
+/// another voice's grace notes, which stand between these and the column.
+fn add_grace(mut prepared: PreparedBeat, beat: core.Beat, notated: [core.NotatedNote], inner: Option<f64>) {
+    if beat.marks.grace.is_empty() { return }
+    let before = std.f64.max(prepared.left, widest_mask(beat.notes) / 2.0 + extra_room(beat).before)
+    let (heads, room) = place_grace(beat.marks.grace, notated, before, inner)
+    prepared.grace = move heads
+    prepared.lead_left = room
+}
+
+/// Place the grace notes of a beat whose own ink reaches `main_before` left of its column.
+/// Returns them with the room the whole beat then needs on its left.
+fn place_grace(notes: [core.GraceNote], notated: [core.NotatedNote], main_before: f64, inner: Option<f64>) -> (Vec<GraceHead>, f64) {
+    let count = std.num.min(notes.len, notated.len)
+    let heads: Vec<GraceHead> = Vec.with_capacity(count)
+    if count == 0 { return (move heads, 0.0) }
+    let right = -(main_before + BEFORE_MAIN)
+    // Only the note nearest the column leads on to the main note.
+    let stop: Option<f64> = .None
+    if notes[count - 1].transition.is_some() {
+        if inner is .Some(room) {
+            stop = .Some(-room - STOPPED_GAP)
+            right -= STOPPED_ROOM
+        }
+    }
+    for n in 0..count {
+        let i = count - 1 - n
+        let accidental: Option<Glyph> = if notated[i].accidental is .Some(sign) { .Some(accidental_glyph(sign)) } else { .None }
+        if notes[i].transition is .Some(.Slide) | .Some(.Bend) { right -= LINE_ROOM }
+        if count == 1 { right -= FLAG_OVERHANG }
+        let half = std.f64.max(GRACE_HALF_HEAD, mask_width(notes[i].fret) * TAB_SCALE / 2.0)
+        let dx = right - half
+        let step = if notated[i].pitch is .Some(pitch) { pitch.staff_step() } else { MUTED_STEP }
+        right = dx - half - grace_sign_room(accidental) - BETWEEN_GRACE
+        heads.push(GraceHead { note: notes[i], step, accidental, dx, stop })
+        stop = .None
+    }
+    heads.reverse()
+    // Ledger lines reach a little past the heads.
+    (move heads, LEGER_LINE_EXTENSION * GRACE_SCALE - (right + BETWEEN_GRACE))
+}
+
+/// The room of a small accidental with its gap.
+fn grace_sign_room(accidental: Option<Glyph>) -> f64 {
+    if accidental is .Some(glyph) { glyph.ink_width * GRACE_SCALE + GRACE_ACCIDENTAL_GAP } else { 0.0 }
+}
+
+/// What the grace notes of one beat paint, in the plain positions of the staves.
+struct GraceInk {
+    ledgers: Vec<DrawItem> = []
+    glyphs: Vec<DrawItem> = []
+    stems: Vec<DrawItem> = []
+    beams: Vec<DrawItem> = []
+    /// The slash through a stem.
+    slash: Vec<DrawItem> = []
+    /// Slurs and slide lines on the staff, which reach on to the next note.
+    staff: Vec<DrawItem> = []
+    masks: Vec<DrawItem> = []
+    frets: Vec<DrawItem> = []
+    tab: Vec<DrawItem> = []
+}
+
+fn GraceInk.staff_boxes(ink: GraceInk) -> Vec<Bounds> {
+    let boxes: Vec<Bounds> = []
+    push_all_ink(ink.ledgers, mut boxes)
+    push_all_ink(ink.glyphs, mut boxes)
+    push_all_ink(ink.stems, mut boxes)
+    push_all_ink(ink.beams, mut boxes)
+    push_all_ink(ink.slash, mut boxes)
+    boxes
+}
+
+fn GraceInk.tab_boxes(ink: GraceInk) -> Vec<Bounds> {
+    let boxes: Vec<Bounds> = []
+    push_all_ink(ink.masks, mut boxes)
+    push_all_ink(ink.tab, mut boxes)
+    boxes
+}
+
+/// The note of the beat that the last grace note leads to.
+@derive(Copy)
+struct MainNote {
+    string: u8
+    head: Point
+    head_left: f64
+    /// Where a slur ends under it, past what stands below the head.
+    slur_y: f64
+    fret: core.Fret
+}
+
+/// Draw the grace notes of a beat whose column is at `x` and whose notes are `main`. Before the
+/// beat they are slashed, on it they are not.
+fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], beat: ItemAddress) -> GraceInk {
+    let ink = GraceInk {}
+    let address: Option<ItemAddress> = .Some(beat)
+    let centres = [Point { x: x + head.dx, y: step_y(head.step) } for head in heads]
+    for i in 0..heads.len {
+        grace_staff_head(heads[i], centres[i], address, mut ink)
+        grace_tab_number(heads[i], centres[i].x, address, mut ink)
+    }
+    let tips = grace_stems(heads, centres, address, mut ink)
+    if !on_beat && !tips.is_empty() {
+        let stem = grace_stem_x(centres[0].x)
+        ink.slash.push(line(
+            Point { x: stem - 0.55, y: tips[0] + 1.55 }, Point { x: stem + 0.75, y: tips[0] + 0.45 },
+            GRACE_LINE_THICKNESS, .Solid, address,
+        ))
+    }
+    for i in 0..heads.len {
+        let .Some(kind) = heads[i].note.transition else { continue }
+        let target: Option<GraceTarget> = if i + 1 < heads.len { .Some(grace_target(heads[i + 1], centres[i + 1])) } else {
+            main_target(main, heads[i].note.string.value(), x)
+        }
+        let .Some(goal) = target else { continue }
+        if i + 1 == heads.len { if heads[i].stop is .Some(stop) { goal = goal.stopped_at(x + stop) } }
+        draw_transition(heads[i], centres[i], kind, goal, address, mut ink)
+    }
+    ink
+}
+
+fn grace_stem_x(centre: f64) -> f64 { centre + GRACE_HALF_HEAD - GRACE_STEM_THICKNESS / 2.0 }
+
+fn grace_staff_head(head: GraceHead, centre: Point, address: Option<ItemAddress>, mut ink: GraceInk) {
+    let levels = ledger_levels(head.step)
+    let reach = GRACE_HALF_HEAD + LEGER_LINE_EXTENSION * GRACE_SCALE
+    // From the staff outward.
+    let above = levels.top < 0
+    for i in 0..(if levels.is_empty() { 0 } else { (levels.bottom - levels.top) / 2 + 1 }) {
+        let level = if above { levels.bottom - 2 * i } else { levels.top + 2 * i }
+        ink.ledgers.push(.Line {
+            from: Point { x: centre.x - reach, y: step_y(level) }
+            to: Point { x: centre.x + reach, y: step_y(level) }
+            role: .Ledger
+            thickness: LEGER_LINE_THICKNESS
+            address
+        })
+    }
+    let glyph: Notehead = if head.note.fret is .Muted { .Cross } else { .Black }
+    ink.glyphs.push(.Glyph { origin: Point { x: centre.x - GRACE_HALF_HEAD, y: centre.y }, codepoint: glyph.codepoint(), em: GRACE_EM, address })
+    if head.accidental is .Some(sign) {
+        let left = centre.x - GRACE_HALF_HEAD - GRACE_ACCIDENTAL_GAP - sign.ink_width * GRACE_SCALE
+        ink.glyphs.push(.Glyph { origin: Point { x: left, y: centre.y }, codepoint: sign.codepoint, em: GRACE_EM, address })
+    }
+}
+
+fn grace_tab_number(head: GraceHead, x: f64, address: Option<ItemAddress>, mut ink: GraceInk) {
+    let y = string_y(head.note.string.value())
+    let width = mask_width(head.note.fret) * TAB_SCALE
+    let height = MASK_HEIGHT * TAB_SCALE
+    ink.masks.push(.Rect { at: Point { x: x - width / 2.0, y: y - height / 2.0 }, width, height, address })
+    ink.frets.push(.Text { at: Point { x, y: y + 0.42 }, role: .Fret, value: fret_token(head.note.fret), size: FRET_SIZE * TAB_SCALE, address })
+}

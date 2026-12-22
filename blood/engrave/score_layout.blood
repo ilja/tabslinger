@@ -1,0 +1,89 @@
+/// The page: a song's bars wrapped into systems, top to bottom.
+namespace engrave
+
+/// Page measures, in staff spaces.
+@derive(Copy, Eq)
+pub struct LayoutOptions {
+    page_width: f64 = 142.5
+    /// Left and right page margin.
+    margin: f64 = 4.0
+    /// Room above the first system for the title block, which the window draws.
+    header_height: f64 = 10.0
+    /// Room between two systems.
+    system_gap: f64 = 1.0
+    bottom_margin: f64 = 4.0
+}
+
+/// True for finite measures without a negative one that leave room for music.
+pub fn LayoutOptions.is_valid(o: LayoutOptions) -> bool {
+    let finite = o.page_width.is_finite() && o.margin.is_finite() && o.header_height.is_finite()
+        && o.system_gap.is_finite() && o.bottom_margin.is_finite()
+    let spaced = o.margin >= 0.0 && o.header_height >= 0.0 && o.system_gap >= 0.0 && o.bottom_margin >= 0.0
+    finite && spaced && o.content_width() > 0.0
+}
+
+fn LayoutOptions.content_width(o: LayoutOptions) -> f64 { o.page_width - 2.0 * o.margin }
+
+/// A laid-out score: one continuous page.
+@derive(Eq)
+pub struct ScoreLayout {
+    options: LayoutOptions
+    /// The track the page shows.
+    track: u64
+    /// Page height: header, systems and bottom margin.
+    height: f64
+    systems: Vec<SystemLayout>
+}
+
+/// Where a beat, or the append point of a short bar (`beat` = beat count), sits.
+@derive(Copy, Eq)
+pub struct BeatColumn { bar: u64, voice: u64, beat: u64, x: f64 }
+
+/// One system: a row of bars and its drawing list.
+@derive(Eq)
+pub struct SystemLayout {
+    /// The bars on this system, as indices into the track.
+    bars: BarRange
+    /// Top of the row, from the top of the page.
+    y: f64
+    /// Row height, including the gap below it; the last system has no gap.
+    height: f64
+    /// Staff width, from the left margin to the last barline.
+    width: f64
+    /// True when a single bar is wider than the page allows.
+    overfull: bool
+    /// Where the staves sit in the row.
+    frame: SystemFrame
+    items: Vec<DrawItem>
+    /// Every beat and append point, in bar, voice and beat order.
+    columns: Vec<BeatColumn>
+    /// The room of the bar number line and of every mark.
+    marks: Vec<MarkBox>
+}
+
+/// Cursor overlay geometry, row-local, for the system it is on.
+@derive(Eq)
+pub struct CursorGeometry {
+    system: u64
+    /// Rounded column over both staves; radius `CURSOR_COLUMN_RADIUS`.
+    column: Bounds
+    /// Box on the cursor string; radius `CURSOR_FRET_RADIUS`.
+    fret_box: Bounds
+    /// The fret on the cursor string ("10", "x"), or none for an empty string.
+    fret: Option<str>
+    /// Centre of the fret text baseline.
+    fret_baseline: Point
+}
+
+pub const PILL_HEIGHT: f64 = 2.25
+pub const CURSOR_COLUMN_RADIUS: f64 = 0.625
+pub const CURSOR_FRET_RADIUS: f64 = 0.5625
+pub const GHOST_RADIUS: f64 = 0.5
+
+/// Lay out the first track. A song without bars gives a page with only the header and the
+/// bottom margin. `Engraver` lays out any track, and again after an edit. Traps unless
+/// `options.is_valid()`.
+pub fn layout_score(song: core.Song, options: LayoutOptions) -> ScoreLayout needs { std.tasks.Tasks } {
+    let engraver = Engraver.new()
+    engraver.engrave(song, 0, options, [])
+}

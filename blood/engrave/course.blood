@@ -1,0 +1,184 @@
+/// The signs that steer the song, in a row over the bar number lines: Segno, Coda and the swing
+/// sign at the start of a bar, To Coda, Fine, D.C. and D.S. right-aligned at its end.
+namespace engrave
+
+/// Room a sign keeps from the barline it stands at, and between two signs of one bar.
+const COURSE_INSET: f64 = 0.3
+const COURSE_GAP: f64 = 1.0
+const COURSE_WORD_SIZE: f64 = 1.5
+
+/// A target sign: its glyph and size, and its ink at that size as width, and height above and
+/// below the pen.
+@derive(Copy)
+struct TargetSign { codepoint: u32, em: f64, width: f64, above: f64, below: f64 }
+
+const SEGNO_SIGN: TargetSign = TargetSign { codepoint: 0xE047, em: 3.2, width: 1.76, above: 2.43, below: 0.09 }
+const CODA_SIGN: TargetSign = TargetSign { codepoint: 0xE048, em: 2.8, width: 2.68, above: 2.51, below: 0.44 }
+
+/// Size of the little notes of the swing sign.
+const SWING_NOTE_EM: f64 = 2.2
+/// The notes' stem tops above their baseline and their heads below it.
+const SWING_STEM_TOP: f64 = 1.51
+const SWING_HEAD_BELOW: f64 = 0.31
+const SWING_BEAM: f64 = 0.28
+const SWING_BEAM_STEP: f64 = 0.45
+const SWING_BRACKET_LINE: f64 = 0.12
+const EQUALS_SIZE: f64 = 1.4
+const THREE_SIZE: f64 = 1.1
+/// From the baseline up to the top of the "3".
+const SWING_TOP: f64 = SWING_STEM_TOP + 1.3
+/// Width of the whole swing sign, and where its parts stand.
+const SWING_WIDTH: f64 = 6.4
+const SECOND_NOTE: f64 = 1.35
+const EQUALS_AT: f64 = 2.45
+const LONG_AT: f64 = 3.75
+const SHORT_AT: f64 = 5.1
+
+/// What stands at the start of a bar, left to right.
+@derive(Copy)
+enum OpeningSign { Target(core.StartSign), Swing(core.Swing) }
+
+fn target_sign(sign: core.StartSign) -> TargetSign { if sign == .Segno { SEGNO_SIGN } else { CODA_SIGN } }
+
+fn course_word_width(text: str) -> f64 { text_width(.BoldItalic, text, COURSE_WORD_SIZE) }
+
+fn OpeningSign.width(s: OpeningSign) -> f64 {
+    match s {
+        .Target(sign) => target_sign(sign).width
+        .Swing(.Straight) => course_word_width("Straight")
+        .Swing(_) => SWING_WIDTH
+    }
+}
+
+fn OpeningSign.height(s: OpeningSign) -> f64 {
+    match s {
+        .Target(sign) => target_sign(sign).above + target_sign(sign).below
+        .Swing(.Straight) => COURSE_WORD_SIZE
+        .Swing(_) => SWING_TOP + SWING_HEAD_BELOW
+    }
+}
+
+/// Its items with the left edge at `x`, standing on `bottom`.
+fn OpeningSign.paint(s: OpeningSign, x: f64, bottom: f64, mut out: Vec<DrawItem>) {
+    match s {
+        .Target(sign) => {
+            let target = target_sign(sign)
+            out.push(.Glyph { origin: Point { x, y: bottom - target.below }, codepoint: target.codepoint, em: target.em, address: .None })
+        }
+        .Swing(.Straight) => out.push(course_words("Straight", x).item(bottom))
+        .Swing(swing) => paint_swing(swing, x, bottom - SWING_HEAD_BELOW, mut out)
+    }
+}
+
+/// The signs at the start of a bar: at most a target and the swing where the feel changes.
+@derive(Copy)
+struct OpeningSigns { left: f64 = 0.0, target: Option<OpeningSign> = .None, swing: Option<OpeningSign> = .None }
+
+fn opening_signs(masters: [core.MasterBar], bar: u64) -> OpeningSigns {
+    let signs = OpeningSigns {}
+    if masters[bar].start_sign is .Some(sign) { signs.target = .Some(.Target(sign)) }
+    let before = if bar == 0 { core.Swing.Straight } else { masters[bar - 1].swing }
+    if masters[bar].swing != before { signs.swing = .Some(.Swing(masters[bar].swing)) }
+    signs
+}
+
+fn OpeningSigns.is_empty(s: OpeningSigns) -> bool { s.target.is_none() && s.swing.is_none() }
+
+fn OpeningSigns.width(s: OpeningSigns) -> f64 {
+    let width: f64 = 0.0
+    if s.target is .Some(sign) { width += sign.width() }
+    if s.swing is .Some(sign) { width += sign.width() }
+    if s.target.is_some() && s.swing.is_some() { width += COURSE_GAP }
+    width
+}
+
+fn OpeningSigns.height(s: OpeningSigns) -> f64 {
+    let height: f64 = 0.0
+    if s.target is .Some(sign) { height = std.f64.max(height, sign.height()) }
+    if s.swing is .Some(sign) { height = std.f64.max(height, sign.height()) }
+    height
+}
+
+fn OpeningSigns.paint(s: OpeningSigns, bottom: f64, mut out: Vec<DrawItem>) {
+    let x = s.left
+    if s.target is .Some(sign) {
+        sign.paint(x, bottom, mut out)
+        x += sign.width() + COURSE_GAP
+    }
+    if s.swing is .Some(sign) { sign.paint(x, bottom, mut out) }
+}
+
+/// The narrowest bar that keeps the signs of its two ends apart.
+fn course_room(masters: [core.MasterBar], bar: u64) -> f64 {
+    let opening = opening_signs(masters, bar)
+    let start = if opening.is_empty() { 0.0 } else { opening.width() + 2.0 * COURSE_INSET }
+    let end = if masters[bar].end_sign is .Some(sign) { course_word_width("${sign.sign()}") + 2.0 * COURSE_INSET } else { 0.0 }
+    start + end
+}
+
+/// Adds the marks of the signs of the bars of one system.
+fn push_course(masters: [core.MasterBar], spans: [BarSpan], mut marks: Vec<Mark>) {
+    for span in spans {
+        let opening = opening_signs(masters, span.bar)
+        if !opening.is_empty() {
+            opening.left = span.left + COURSE_INSET
+            marks.push(Mark {
+                class: .Course
+                left: opening.left
+                right: opening.left + opening.width()
+                height: opening.height()
+                bar: span.bar
+                ink: .Opening(opening)
+            })
+        }
+        if masters[span.bar].end_sign is .Some(sign) {
+            let text = "${sign.sign()}"
+            let right = span.right - COURSE_INSET
+            let left = right - course_word_width(text)
+            marks.push(Mark { class: .Course, left, right, height: COURSE_WORD_SIZE, bar: span.bar, ink: .Words(course_words(text, left)) })
+        }
+    }
+}
+
+/// Words whose box ends at the edge.
+fn course_words(text: str, x: f64) -> PlacedWords {
+    PlacedWords { x, lift: 0.22 * COURSE_WORD_SIZE, role: .BoldItalic, value: text.clone(), size: COURSE_WORD_SIZE, address: .None }
+}
+
+/// Two equal notes on a beam, "=", and a long and a short note under a "3": eighths as quarter
+/// and eighth, sixteenths as eighth and sixteenth.
+fn paint_swing(swing: core.Swing, x: f64, baseline: f64, mut out: Vec<DrawItem>) {
+    let sixteenths = swing == .Sixteenths
+    let top = baseline - SWING_STEM_TOP
+    out.push(swing_note(0xECA5, x + 0.0, baseline))
+    out.push(swing_note(0xECA5, x + SECOND_NOTE, baseline))
+    out.push(swing_beam(x, top))
+    if sixteenths { out.push(swing_beam(x, top + SWING_BEAM_STEP)) }
+    out.push(swing_text("=", Point { x: x + EQUALS_AT, y: baseline - 0.25 }, EQUALS_SIZE))
+    out.push(swing_note(if sixteenths { 0xECA7u32 } else { 0xECA5u32 }, x + LONG_AT, baseline))
+    out.push(swing_note(if sixteenths { 0xECA9u32 } else { 0xECA7u32 }, x + SHORT_AT, baseline))
+    // The bracket of the triplet, open around its "3".
+    let bracket = top - 0.45
+    let from = x + LONG_AT
+    let to = x + SWING_WIDTH - SWING_BRACKET_LINE
+    let middle = (from + to) / 2.0
+    out.push(swing_line(Point { x: from, y: bracket + 0.3 }, Point { x: from, y: bracket }))
+    out.push(swing_line(Point { x: from, y: bracket }, Point { x: middle - 0.55, y: bracket }))
+    out.push(swing_line(Point { x: middle + 0.55, y: bracket }, Point { x: to, y: bracket }))
+    out.push(swing_line(Point { x: to, y: bracket }, Point { x: to, y: bracket + 0.3 }))
+    out.push(swing_text("3", Point { x: x + (middle - x - 0.3), y: bracket + 0.4 }, THREE_SIZE))
+}
+
+fn swing_note(codepoint: u32, x: f64, y: f64) -> DrawItem { .Glyph { origin: Point { x, y }, codepoint, em: SWING_NOTE_EM, address: .None } }
+
+fn swing_text(value: str, at: Point, size: f64) -> DrawItem { .Text { at, role: .Tempo, value: value.clone(), size, address: .None } }
+
+fn swing_line(from: Point, to: Point) -> DrawItem { line(from, to, SWING_BRACKET_LINE, .Solid, .None) }
+
+fn swing_beam(x: f64, y: f64) -> DrawItem {
+    let (from, to) = (x + 0.67, x + SECOND_NOTE + 0.73)
+    .Polygon {
+        points: [Point { x: from, y }, Point { x: to, y }, Point { x: to, y: y + SWING_BEAM }, Point { x: from, y: y + SWING_BEAM }]
+        address: .None
+    }
+}

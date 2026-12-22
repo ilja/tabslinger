@@ -1,0 +1,60 @@
+/// The ghost rest of a short voice: the first rest that padding it would write.
+namespace engrave
+
+/// Room the dashed box keeps around its rest.
+const GHOST_PAD: f64 = 0.4
+
+/// The whole-bar rest of voice `voice`, which has no beats, centred on `middle`.
+fn bar_rest(bar: u64, voice: u64, middle: f64) -> DrawItem {
+    let rest = RESTS[0]
+    .BarRest { origin: Point { x: middle - rest.ink_centre, y: WHOLE_REST_Y }, codepoint: rest.codepoint, em: EM, bar, voice }
+}
+
+/// The ghost rest of the voice in place `slot` of `prepared`, in its last column at x `fill_x`, or
+/// none when the voice is not short. A voice that shares its bar rests on its own side, on the
+/// staff only.
+fn ghost_rest(bar: u64, prepared: PreparedBar, slot: u64, meter: core.TimeSignature, fill_x: f64) -> Option<DrawItem> {
+    let voice = prepared.voices[slot].voice
+    let length = prepared.voices[slot].length()
+    if length >= meter.length() { return .None }
+    let missing = core.fill_durations(length, meter.length().sub(length))
+    if missing.is_empty() { return .None }
+    let graphics = graphics_index(missing[0].base)
+    let rest = RESTS[graphics]
+    let y = usual_rest_y(graphics)
+    let staff = Bounds { at: Point { x: fill_x - 1.25, y: T - 0.5 }, width: 2.5, height: 5.0 }
+    let tab: Option<Bounds> = .None
+    if prepared.voices.len() > 1 {
+        // The dashed box stays clear of the others too, not only the rest in it.
+        let place = clear_rest(rest, y, voice_side(voice), ghost_obstacles(prepared, prepared.column_at(length)))
+        y = place.y
+        staff.height = std.f64.max(place.ink.height + 2.0 * GHOST_PAD, 3.0)
+        staff.at.y = place.ink.at.y + place.ink.height / 2.0 - staff.height / 2.0
+    } else {
+        tab = .Some(Bounds { at: Point { x: fill_x - 1.0, y: TOP - 0.625 }, width: 2.0, height: 8.125 })
+    }
+    .Some(.GhostRest(Box.new(GhostRest {
+        origin: Point { x: fill_x - rest.ink_centre, y }, codepoint: rest.codepoint, em: EM, staff, tab, bar, voice
+    })))
+}
+
+/// The noteheads and rests of the column, from its x, with the padding of the ghost's box.
+fn ghost_obstacles(prepared: PreparedBar, column: u64) -> Vec<Bounds> {
+    let boxes: Vec<Bounds> = []
+    for voice in prepared.voices {
+        for i in 0..voice.beats.len() {
+            if voice.columns[i] != column { continue }
+            for head in voice.beats[i].heads {
+                boxes.push(padded(Bounds { at: Point { x: head.pen_x, y: head.y - 0.5 }, width: head.glyph.width(), height: 1.0 }))
+            }
+            if voice.beats[i].rest is .Some(rest) {
+                boxes.push(padded(Bounds { at: Point { x: rest.pen_x, y: rest.y - 1.5 }, width: 2.0 * rest.glyph.ink_centre, height: 3.0 }))
+            }
+        }
+    }
+    boxes
+}
+
+fn padded(b: Bounds) -> Bounds {
+    Bounds { at: Point { x: b.at.x, y: b.at.y - GHOST_PAD }, height: b.height + 2.0 * GHOST_PAD, ..b }
+}

@@ -1,0 +1,93 @@
+/// What the marks are and where each kind stacks.
+namespace engrave
+
+/// Where a mark stacks: on one side of one staff.
+@derive(Copy, Eq)
+enum Zone { AboveStaff, BelowStaff, AboveTab, BelowTab }
+
+/// What a mark is. Within a zone, marks stack outward from their staff in this order.
+@derive(Copy, Eq, Ord)
+pub enum MarkClass {
+    // Above the staff, nearest first.
+    Fermata
+    TupletAbove
+    Trill
+    OttavaAbove
+    Text
+    ChordName
+    Rasgueado
+    PlayCount
+    Ending
+    /// Bar numbers, pills, section and tempo marks.
+    BarLine
+    /// Segno, Coda, swing and the jump words, over the bar number line.
+    Course
+    // Under the staff, nearest first.
+    TupletBelow
+    OttavaBelow
+    Dynamic
+    // Above the tab, nearest first.
+    PickStroke
+    Attack
+    Harmonic
+    Bend
+    Whammy
+    /// The wedge of a volume swell.
+    Swell
+    /// "o", "+" and "wah off".
+    Wah
+    Vibrato
+    LetRing
+    PalmMute
+    /// "C VII" with its line.
+    Barre
+    /// "rake" over the muted strings, up to the note.
+    Rake
+    /// "clean" or "dist.", from where the amp changes.
+    Sound
+    // Below the tab.
+    Finger
+    // By their notes, never stacked.
+    Grace
+    GraceTab
+    Articulation
+    Parentheses
+    LeftFinger
+    Tremolo
+}
+
+fn MarkClass.zone(c: MarkClass) -> Zone {
+    match c {
+        .Fermata | .TupletAbove | .Trill | .OttavaAbove | .Text | .ChordName | .BarLine | .Course | .Rasgueado
+            | .PlayCount | .Ending | .Grace | .Articulation | .Parentheses | .LeftFinger | .Tremolo => .AboveStaff
+        .TupletBelow | .OttavaBelow | .Dynamic => .BelowStaff
+        .PickStroke | .Attack | .Harmonic | .Bend | .Whammy | .Swell | .Wah | .Vibrato | .LetRing | .PalmMute
+            | .Barre | .Rake | .Sound | .GraceTab => .AboveTab
+        .Finger => .BelowTab
+    }
+}
+
+fn Zone.is_upward(z: Zone) -> bool { z is .AboveStaff | .AboveTab }
+
+fn Zone.is_on_staff(z: Zone) -> bool { z is .AboveStaff | .BelowStaff }
+
+/// Where the nearest mark of a zone starts when nothing is in its way.
+fn Zone.rest(z: Zone) -> f64 {
+    match z { .AboveStaff => T - 0.5, .BelowStaff => STAFF_BOTTOM + 0.5, .AboveTab => TOP - 0.5, .BelowTab => BOTTOM + 0.75 }
+}
+
+/// The one of two levels that is farther from the staff.
+fn Zone.outward(z: Zone, a: f64, b: f64) -> f64 { if z.is_upward() { std.f64.min(a, b) } else { std.f64.max(a, b) } }
+
+/// Its marks of one system share a line; the others stand each next to their own notes.
+fn MarkClass.is_aligned(c: MarkClass) -> bool { !(c is .Fermata | .TupletAbove | .TupletBelow) }
+
+/// The room one mark of a system takes.
+@derive(Copy, Eq)
+pub struct MarkBox {
+    class: MarkClass
+    /// The bar and beat the mark starts on.
+    bar: u64
+    beat: u64
+    bounds: Bounds
+}

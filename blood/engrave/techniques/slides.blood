@@ -1,0 +1,110 @@
+/// Slide lines on both staves: between two notes, and into or out of one.
+namespace engrave
+
+const SLIDE_THICKNESS: f64 = 0.16
+/// Half the height a tab slide line climbs.
+const TAB_RISE: f64 = 0.45
+/// Gap between a slide line and a fret number or notehead.
+const SLIDE_GAP: f64 = 0.25
+/// Length of a slide into or out of a note, and the height it climbs.
+const STUB_RUN: f64 = 1.2
+const STUB_RISE: f64 = 0.9
+/// How far a line runs when its other note is on another system.
+const HALF_LINE: f64 = 2.0
+
+/// `marked` are the places of the beats with techniques.
+fn draw_slides(system: System, links: [Link], marked: [u64], mut ink: TechniqueInk) {
+    for link in links {
+        if link.voice != system.voice || !link.kind.is_slide() { continue }
+        draw_tab_slide(system, link, mut ink)
+        draw_staff_slide(system, link, mut ink)
+    }
+    for i in marked {
+        let beat = system.beats[i]
+        let order = beat.order()
+        for n in 0..order.count { draw_slide_stubs(beat, beat.note(order, n), mut ink) }
+    }
+}
+
+/// -1 for a line that climbs the page to a higher fret, 1 for one that falls.
+fn slide_slope(link: Link) -> f64 { if falls(link.from.fret, link.to.fret) { 1.0 } else { -1.0 } }
+
+/// The address of the note a link starts from; none when it is on another system.
+fn System.source_address(s: System, from: NoteAt) -> Option<ItemAddress> {
+    if s.find(from.bar, from.beat) is .Some(i) { s.beats[i].note_address(from.string) } else { .None }
+}
+
+fn draw_tab_slide(system: System, link: Link, mut ink: TechniqueInk) {
+    let start: Option<f64> = .None
+    let stop: Option<f64> = .None
+    if system.find(link.from.bar, link.from.beat) is .Some(i) { start = .Some(system.beats[i].right_edge() + SLIDE_GAP) }
+    if system.find(link.to.bar, link.to.beat) is .Some(i) { stop = .Some(system.beats[i].left_edge() - SLIDE_GAP) }
+    if start.is_none() && stop.is_none() { return }
+    let from = start ?? ((stop ?? 0.0) - HALF_LINE)
+    let to = stop ?? std.f64.min(from + HALF_LINE, system.right)
+    let y = string_y(link.from.string)
+    let rise = slide_slope(link) * TAB_RISE
+    ink.tab.push(line(Point { x: from, y: y - rise }, Point { x: to, y: y + rise }, SLIDE_THICKNESS, .Solid, system.source_address(link.from)))
+}
+
+/// The left and right edges of a notehead with its accidental, and its height.
+@derive(Copy)
+struct HeadEdges { left: f64, right: f64, y: f64 }
+
+fn PlacedBeat.head_edges(b: PlacedBeat, string: u8) -> Option<HeadEdges> {
+    let .Some(head) = b.prepared.head(string) else { return .None }
+    .Some(HeadEdges { left: b.x + head.left(), right: b.x + head.right(), y: head.y })
+}
+
+fn System.edges_of(s: System, note: NoteAt) -> Option<HeadEdges> {
+    if s.find(note.bar, note.beat) is .Some(i) { s.beats[i].head_edges(note.string) } else { .None }
+}
+
+fn draw_staff_slide(system: System, link: Link, mut ink: TechniqueInk) {
+    let start = system.edges_of(link.from)
+    let stop = system.edges_of(link.to)
+    let rise = slide_slope(link) * TAB_RISE
+    let from = Point { x: 0.0, y: 0.0 }
+    let to = from
+    if start is .Some(source) {
+        from = Point { x: source.right + SLIDE_GAP, y: source.y }
+        if stop is .Some(goal) {
+            // Level heads still get a line that tilts the way the fret goes.
+            let tilt = if (source.y - goal.y).abs() < 0.25 { slide_slope(link) * 0.25 } else { 0.0 }
+            from.y = source.y - tilt
+            to = Point { x: goal.left - SLIDE_GAP, y: goal.y + tilt }
+        } else {
+            to = Point { x: std.f64.min(from.x + HALF_LINE, system.right), y: source.y + rise }
+        }
+    } else {
+        let .Some(goal) = stop else { return }
+        to = Point { x: goal.left - SLIDE_GAP, y: goal.y }
+        from = Point { x: to.x - HALF_LINE, y: goal.y - rise }
+    }
+    ink.staff.push(line(from, to, SLIDE_THICKNESS, .Solid, system.source_address(link.from)))
+}
+
+/// The short lines of a slide into or out of one note, on both staves.
+fn draw_slide_stubs(beat: PlacedBeat, note: core.Note, mut ink: TechniqueInk) {
+    let address = beat.note_address(note.string)
+    let y = string_y(note.string)
+    // Rise is negative up the page.
+    if note.marks.slide_in is .Some(slide) {
+        let rise = if slide == .Below { -STUB_RISE } else { STUB_RISE }
+        ink.tab.push(slide_into(beat.left_edge() - SLIDE_GAP, y, rise, address))
+        if beat.head_edges(note.string) is .Some(head) { ink.staff.push(slide_into(head.left - SLIDE_GAP, head.y, rise, address)) }
+    }
+    if note.marks.slide_out is .Some(.Up) | .Some(.Down) {
+        let rise = if note.marks.slide_out == .Some(core.SlideOut.Up) { -STUB_RISE } else { STUB_RISE }
+        ink.tab.push(slide_out_of(beat.right_edge() + SLIDE_GAP, y, rise, address))
+        if beat.head_edges(note.string) is .Some(head) { ink.staff.push(slide_out_of(head.right + SLIDE_GAP, head.y, rise, address)) }
+    }
+}
+
+fn slide_into(end: f64, y: f64, rise: f64, address: Option<ItemAddress>) -> DrawItem {
+    line(Point { x: end - STUB_RUN, y: y - rise / 2.0 }, Point { x: end, y: y + rise / 2.0 }, SLIDE_THICKNESS, .Solid, address)
+}
+
+fn slide_out_of(start: f64, y: f64, rise: f64, address: Option<ItemAddress>) -> DrawItem {
+    line(Point { x: start, y: y - rise / 2.0 }, Point { x: start + STUB_RUN, y: y + rise / 2.0 }, SLIDE_THICKNESS, .Solid, address)
+}

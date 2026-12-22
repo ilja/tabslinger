@@ -1,0 +1,58 @@
+/// The bar number line of one bar: section mark, number, length pill and tempo mark.
+namespace engrave
+
+/// Room for a bar number that no pill follows.
+const NUMBER_ROOM: f64 = 3.0
+/// Room between a pill and the mark after it.
+const MARK_GAP: f64 = 1.25
+/// Least room between the lines of two bars.
+const HEADER_GAP: f64 = 0.75
+
+/// The bar number line of one bar, split by paint layer.
+struct BarHeader {
+    /// The section mark and the bar number.
+    numbers: Vec<DrawItem> = []
+    pills: Vec<DrawItem> = []
+    tempo: Vec<DrawItem> = []
+}
+
+/// The room the line takes, one box over all of its items.
+fn BarHeader.bounds(h: BarHeader) -> Bounds {
+    let boxes: Vec<Bounds> = Vec.with_capacity(4)
+    push_all_ink(h.numbers, mut boxes)
+    push_all_ink(h.pills, mut boxes)
+    push_all_ink(h.tempo, mut boxes)
+    let left = std.f64.INFINITY
+    let right = std.f64.NEG_INFINITY
+    for bounds in boxes {
+        left = std.f64.min(left, bounds.at.x)
+        right = std.f64.max(right, bounds.right())
+    }
+    Bounds { at: Point { x: left, y: NUMBER_LINE_TOP }, width: right - left, height: PILL_HEIGHT }
+}
+
+/// The narrowest a bar can be so that its line stays clear of the next one.
+fn header_room(bar: u64, prepared: PreparedBar, masters: [core.MasterBar], section: Option<SectionMark>) -> f64 {
+    bar_header(bar, 0.0, prepared, masters, section, .None).bounds().right() + HEADER_GAP
+}
+
+/// Lay out the line of bar `bar`, starting at the bar's left edge `x`. `first_beat` is the
+/// address the bar number stands for.
+fn bar_header(
+    bar: u64, x: f64, prepared: PreparedBar, masters: [core.MasterBar], section: Option<SectionMark>, first_beat: Option<ItemAddress>,
+) -> BarHeader {
+    let header = BarHeader {}
+    let number_x = x + BAR_OFFSET
+    if section is .Some(mark) {
+        mark.push(bar, number_x, mut header.numbers)
+        number_x += mark.width()
+    }
+    header.numbers.push(.Text {
+        at: Point { x: number_x, y: BAR_NUMBER_Y }, role: .BarNumber, value: "${bar + 1}", size: NUMBER_SIZE, address: first_beat
+    })
+    let pills_end = push_pills(bar, number_x, prepared, masters[bar].meter, mut header.pills)
+    if tempo_change(masters, bar) is .Some(bpm) {
+        push_tempo(if pills_end is .Some(end) { end + MARK_GAP } else { number_x + NUMBER_ROOM }, bpm, mut header.tempo)
+    }
+    header
+}

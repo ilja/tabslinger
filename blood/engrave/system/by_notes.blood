@@ -1,0 +1,168 @@
+/// What stands by the notes of a beat: signs, grace notes and tremolo strokes. Each reports
+/// the room it takes, for the stacked marks to keep clear of.
+namespace engrave
+
+/// How far a sign steps to get clear.
+const CLEAR_STEP: f64 = 0.25
+
+/// Keeps the room of a mark that stands by its notes, if it paints anything.
+fn Layers.fix(mut l: Layers, class: MarkClass, bar: u64, beat: u64, boxes: [Bounds]) {
+    if union(boxes) is .Some(bounds) { l.fixed.push(MarkBox { class, bar, beat, bounds }) }
+}
+
+fn emit_grace(beat: core.Beat, prepared: PreparedBeat, x: f64, bar: u64, index: u64, mut layers: Layers) {
+    if prepared.grace.is_empty() { return }
+    let main: Vec<MainNote> = Vec.with_capacity(beat.notes.len())
+    let reach = articulation_reach(prepared, 1.0)
+    for note in beat.notes {
+        let .Some(head) = prepared.head(note.string) else { continue }
+        main.push(MainNote {
+            string: note.string
+            head: Point { x: x + head.pen_x + head.glyph.width() / 2.0, y: head.y }
+            head_left: x + head.left()
+            slur_y: if reach is .Some(edge) { std.f64.max(edge + 0.2, head.y + 0.75) } else { head.y + 0.75 }
+            fret: note.fret
+        })
+    }
+    let ink = draw_grace(prepared.grace, beat.marks.grace_on_beat, x, main, beat_address(prepared.voice, bar, index))
+    layers.fix(.Grace, bar, index, ink.staff_boxes())
+    layers.fix(.GraceTab, bar, index, ink.tab_boxes())
+    for stem in ink.stems { if stem is .Line { to, .. } { layers.stem_ends.push(StemEnd { voice: prepared.voice, bar, beat: index, at: to }) } }
+    let GraceInk { ledgers, glyphs, stems, beams, slash, staff, masks, frets, tab } = move ink
+    layers.ledgers.append_move(move ledgers)
+    layers.beat_glyphs.append_move(move glyphs)
+    layers.stems.append_move(move stems)
+    layers.primary_beams.append_move(move beams)
+    layers.ink.staff.append_move(move slash)
+    layers.ink.staff.append_move(move staff)
+    layers.ink.masks.append_move(move masks)
+    layers.frets.append_move(move frets)
+    layers.ink.tab.append_move(move tab)
+}
+
+fn emit_rake(prepared: PreparedBeat, x: f64, bar: u64, index: u64, mut layers: Layers) {
+    if prepared.rake.is_empty() { return }
+    let ink = draw_rake(prepared.rake, x, beat_address(prepared.voice, bar, index))
+    let boxes = ink_of(ink.masks)
+    push_all_ink(ink.frets, mut boxes)
+    layers.fix(.GraceTab, bar, index, boxes)
+    let RakeInk { masks, frets } = move ink
+    layers.ink.masks.append_move(move masks)
+    layers.frets.append_move(move frets)
+}
+
+/// The x heads of the rakes of one bar, once its stems, beams and the heads of every voice
+/// stand. A head that would meet one of those is left out; the tab always shows the rake.
+fn emit_rake_heads(bar: u64, all: PreparedBar, xs: [f64], mut layers: Layers) {
+    if !all.voices.any({ voice => voice.beats.any({ beat => !beat.rake.is_empty() }) }) { return }
+    let taken = ink_of(layers.stems)
+    push_all_ink(layers.primary_beams, mut taken)
+    push_all_ink(layers.secondary_beams, mut taken)
+    push_all_ink(layers.beat_glyphs, mut taken)
+    for voice in all.voices {
+        for i in 0..voice.beats.len() {
+            let boxes: Vec<Bounds> = []
+            for head in voice.beats[i].rake {
+                let item = head.on_staff(xs[voice.columns[i]], beat_address(voice.voice, bar, i))
+                let own: Vec<Bounds> = []
+                push_ink(item, mut own)
+                if own.any({ ink => taken.any({ other => meet(ink, other) }) }) { continue }
+                boxes.append_copy(own)
+                layers.beat_glyphs.push(move item)
+            }
+            layers.fix(.Grace, bar, i, boxes)
+        }
+    }
+}
+
+/// The tremolo strokes of one voice of a bar, on the stems that its beams settled.
+fn emit_tremolos(bar: u64, prepared: PreparedVoice, beat_x: [f64], stems: [Option<StemLayout>], mut layers: Layers) {
+    for i in 0..prepared.beats.len() {
+        if prepared.beats[i].strokes == 0 { continue }
+        let end: Option<Point> = if stems[i] is .Some(stem) { .Some(Point { x: stem.x, y: stem.to_y }) } else { .None }
+        let drawn = tremolo(prepared.beats[i], end, beat_x[i], beat_address(prepared.voice, bar, i))
+        if drawn is .Some(strokes) {
+            let boxes: Vec<Bounds> = []
+            push_ink(strokes, mut boxes)
+            layers.fix(.Tremolo, bar, i, boxes)
+            layers.ink.staff.push(move strokes)
+        }
+    }
+}
+
+/// The accents and staccato of a voice that shares its bar, past the ends of its stems, once every
+/// stem and tremolo of the bar stands.
+fn emit_stem_signs(input: SystemInput, bar: u64, voice: PreparedVoice, xs: [f64], mut layers: Layers) {
+    for i in 0..voice.beats.len() {
+        let beat = input.bars[bar].voices[voice.voice].beats[i]
+        if !beat.notes.any({ note => note.marks.staccato || note.marks.accent.is_some() }) { continue }
+        let tip: Option<f64> = .None
+        for stem in layers.stem_ends {
+            if stem.bar == bar && stem.voice == voice.voice && stem.beat == i {
+                tip = .Some(stem.at.y)
+                break
+            }
+        }
+        let column = voice.columns[i]
+        let signs = signs_at_stem(voice.beats[i], beat, tip, column_reach(input.prepared[bar], column))
+        let address = beat_address(voice.voice, bar, i)
+        let items = [sign.item(xs[column], address) for sign in signs]
+        if voice.beats[i].side is .Some(side) { move_clear(mut items, side.q(), layers.fixed) }
+        layers.fix(.Articulation, bar, i, ink_of(items))
+        layers.ink.staff.append_move(move items)
+    }
+}
+
+/// Move `items` outward while they meet a mark that stands by another voice's notes.
+fn move_clear(mut items: Vec<DrawItem>, side: f64, marks: [MarkBox]) {
+    // Ends, since every step takes it further from a finite set of marks.
+    loop {
+        let .Some(own) = union(ink_of(items)) else { return }
+        if !marks.any({ mark => meet(own, mark.bounds) }) { return }
+        for item in mut items { item.lower(side * CLEAR_STEP) }
+    }
+}
+
+/// The heights of the heads and rests of every voice in the column, with what reaches above
+/// and below them.
+fn column_reach(bar: PreparedBar, column: u64) -> Vec<f64> {
+    let reach: Vec<f64> = []
+    for voice in bar.voices {
+        for i in 0..voice.beats.len() {
+            if voice.columns[i] != column { continue }
+            // Ghost parentheses stand a little taller than their head.
+            for head in voice.beats[i].heads {
+                reach.push(head.y - 0.25)
+                reach.push(head.y + 0.25)
+            }
+            if voice.beats[i].rest is .Some(rest) {
+                reach.push(rest.y - 1.0)
+                reach.push(rest.y + 1.0)
+            }
+        }
+    }
+    reach
+}
+
+const SIGN_CLASSES: [MarkClass; 3] = [.Articulation, .Parentheses, .LeftFinger]
+
+/// The signs by a beat's noteheads.
+fn emit_note_signs(prepared: PreparedBeat, x: f64, bar: u64, beat: u64, mut layers: Layers) {
+    if prepared.signs.is_empty() { return }
+    for class in SIGN_CLASSES {
+        push_side_signs(prepared, class, true, x, bar, beat, mut layers)
+        push_side_signs(prepared, class, false, x, bar, beat, mut layers)
+    }
+}
+
+/// Those left and right of the head have a box each.
+fn push_side_signs(prepared: PreparedBeat, class: MarkClass, left: bool, x: f64, bar: u64, beat: u64, mut layers: Layers) {
+    let boxes: Vec<Bounds> = []
+    for sign in prepared.signs {
+        if sign.class != class || sign.is_left() != left { continue }
+        let item = sign.item(x, beat_address(prepared.voice, bar, beat))
+        push_ink(item, mut boxes)
+        layers.ink.staff.push(move item)
+    }
+    layers.fix(class, bar, beat, boxes)
+}

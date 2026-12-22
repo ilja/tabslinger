@@ -1,0 +1,142 @@
+/// Beam and stem geometry for one bar, placed at known column x positions.
+namespace engrave
+
+/// The beams and stems of one bar, in paint layers.
+struct BarBeams {
+    primary: Vec<DrawItem> = []
+    secondary: Vec<DrawItem> = []
+    stems: Vec<DrawItem> = []
+    /// Where each beat's stem stands, by beat.
+    lines: Vec<Option<StemLayout>> = []
+}
+
+/// Build the beams and stems of one voice of a bar from the x of each of its beats.
+fn draw_beams(bar_index: u64, voice: PreparedVoice, beat_x: [f64]) -> BarBeams {
+    let count = voice.beats.len()
+    let drawn = BarBeams { stems: Vec.with_capacity(count), lines: Vec.with_capacity(count) }
+    for i in 0..count {
+        let line: Option<StemLayout> = .None
+        if voice.beats[i].stem is .Some(stem) { line = .Some(StemLayout { x: beat_x[i] + stem.x, ..stem }) }
+        drawn.lines.push(line)
+    }
+    for group in voice.beam_groups { draw_beam_group(bar_index, voice, beat_x, group, mut drawn) }
+    for i in 0..count {
+        let .Some(line) = drawn.lines[i] else { continue }
+        drawn.stems.push(.Line {
+            from: Point { x: line.x, y: line.from_y }
+            to: Point { x: line.x, y: line.to_y }
+            role: .Stem
+            thickness: STEM_THICKNESS
+            address: .Some(beat_address(voice.voice, bar_index, i))
+        })
+    }
+    drawn
+}
+
+@derive(Copy)
+struct BeamMember {
+    beat: u64
+    x: f64
+    near_y: f64
+    start_y: f64
+    beam_count: u64
+    /// How much further the stem reaches to hold tremolo strokes.
+    longer: f64
+}
+
+/// The outer edge of a group's first beam: height `level` at `x0`, rising with `slope`.
+@derive(Copy)
+struct BeamLine { level: f64, slope: f64, x0: f64, direction: Direction }
+
+fn draw_beam_group(bar_index: u64, voice: PreparedVoice, beat_x: [f64], group: BeamGroupPlan, mut drawn: BarBeams) {
+    let members: Vec<BeamMember> = Vec.with_capacity(group.beats.end - group.beats.first)
+    for i in group.beats.first..group.beats.end {
+        let .Some(anchor) = voice.beats[i].stem_anchor else { continue }
+        members.push(BeamMember {
+            beat: i
+            x: beat_x[i] + anchor.centre_x
+            near_y: anchor.near_y
+            start_y: anchor.start_y
+            beam_count: voice.beats[i].beam_count
+            longer: extra_stem(voice.beats[i].strokes, beam_depth(voice.beats[i].beam_count))
+        })
+    }
+    let count = members.len()
+    if count < 2 { return }
+    let line = beam_line(group, members)
+    for member in members {
+        let tip = line.level + line.slope * (member.x - line.x0)
+        drawn.lines[member.beat] = .Some(StemLayout { x: member.x, from_y: member.start_y, to_y: tip })
+    }
+    let half_stem = STEM_THICKNESS / 2.0
+    let address = beat_address(voice.voice, bar_index, 0)
+    drawn.primary.push(beam_item(
+        line, members[0].x - half_stem, members[count - 1].x + half_stem, 0, ItemAddress { beat: members[0].beat.to_u32(), ..address },
+    ))
+    for level in 1..group.max_beam_count {
+        let at: u64 = 0
+        while at < count {
+            if members[at].beam_count <= level {
+                at += 1
+                continue
+            }
+            let end = at
+            while end + 1 < count && members[end + 1].beam_count > level { end += 1 }
+            let (left, right) = if end > at { (members[at].x - half_stem, members[end].x + half_stem) } else { beam_stub(members, at) }
+            drawn.secondary.push(beam_item(line, left, right, level, ItemAddress { beat: members[at].beat.to_u32(), ..address }))
+            at = end + 1
+        }
+    }
+}
+
+/// The first beam of a group, clear of every member's head by a normal stem.
+fn beam_line(group: BeamGroupPlan, members: [BeamMember]) -> BeamLine requires members.len >= 2 {
+    let first = members[0]
+    let last = members[members.len - 1]
+    let q = group.direction.q()
+    let span = last.x - first.x
+    let near_rise = 0.5 * (last.near_y - first.near_y)
+    let slope = if span.abs() < 1e-12 { 0.0 } else { std.f64.clamp(near_rise, -1.0, 1.0) / span }
+    let extra = q * 0.75 * group.max_beam_count.saturating_sub(2).to_f64()
+    let level = if group.direction == .Up { std.f64.INFINITY } else { std.f64.NEG_INFINITY }
+    for member in members {
+        let tip = normal_tip(member.near_y, group.direction) + extra + q * member.longer - slope * (member.x - first.x)
+        level = if group.direction == .Up { std.f64.min(level, tip) } else { std.f64.max(level, tip) }
+    }
+    BeamLine { level, slope, x0: first.x, direction: group.direction }
+}
+
+/// The short beam of a member whose neighbours have fewer, toward the one before it.
+fn beam_stub(members: [BeamMember], at: u64) -> (f64, f64) requires members.len >= 2 && at < members.len {
+    let half_stem = STEM_THICKNESS / 2.0
+    let x = members[at].x
+    let neighbour = if at > 0 { members[at - 1].x } else { members[at + 1].x }
+    let length = std.f64.min(0.5 * (neighbour - x).abs(), 1.0)
+    if at > 0 {
+        let outer = x + half_stem
+        (outer - length, outer)
+    } else {
+        let outer = x - half_stem
+        (outer, outer + length)
+    }
+}
+
+fn beam_item(line: BeamLine, left: f64, right: f64, level: u64, address: ItemAddress) -> DrawItem {
+    let q = line.direction.q()
+    let depth = q * (BEAM_THICKNESS + BEAM_SPACING) * level.to_f64()
+    let outer_left = line.level + line.slope * (left - line.x0) - depth
+    let outer_right = line.level + line.slope * (right - line.x0) - depth
+    let inner_left = outer_left - q * BEAM_THICKNESS
+    let inner_right = outer_right - q * BEAM_THICKNESS
+    .Beam {
+        beam: Beam {
+            left
+            right
+            heights: [
+                std.f64.min(outer_left, inner_left), std.f64.min(outer_right, inner_right),
+                std.f64.max(outer_right, inner_right), std.f64.max(outer_left, inner_left),
+            ]
+        }
+        address: .Some(address)
+    }
+}

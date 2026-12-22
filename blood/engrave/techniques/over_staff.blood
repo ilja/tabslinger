@@ -1,0 +1,48 @@
+/// What a beat carries above the staff: its fermata, chord name and text.
+namespace engrave
+
+const FERMATA: u32 = 0xE4C0
+const CHORD_NAME_SIZE: f64 = 1.6
+const BEAT_TEXT_SIZE: f64 = 1.35
+/// The room under a line's baseline, as a share of its size.
+const LINE_DESCENT: f64 = 0.22
+/// How far left of the column words start, at the left of the notehead.
+const WORDS_START: f64 = 0.6
+
+fn draw_over_staff(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    if beat.data.marks.fermata { ink.marks.push(fermata_mark(system, beat)) }
+    if beat.data.marks.text is .Some(text) { ink.marks.push(line_of_words(system, beat, .Text, text.as_str(), .Italic, BEAT_TEXT_SIZE)) }
+    if beat.data.marks.chord_name is .Some(name) {
+        ink.marks.push(line_of_words(system, beat, .ChordName, name.as_str(), .Chord, CHORD_NAME_SIZE))
+    }
+}
+
+/// `value`, cut short with an ellipsis when the system has no room for all of it.
+fn fitted_words(system: System, value: str, role: TextRole, size: f64) -> str {
+    let room = system.right - system.left - 2.0 * MARK_INSET - WORD_GAP
+    if text_width(role, value, size) <= room { return value.clone() }
+    let end = value.len()
+    let cut = "${value}\u{2026}"
+    while end > 0 && text_width(role, cut, size) > room {
+        end = value.floor_char_boundary(end - 1)
+        cut = "${value[0..end]}\u{2026}"
+    }
+    cut
+}
+
+fn line_of_words(system: System, beat: PlacedBeat, class: MarkClass, value: str, role: TextRole, size: f64) -> Mark {
+    let words = fitted_words(system, value, role, size)
+    let width = text_width(role, words, size) + WORD_GAP
+    let left = system.fit(beat.x - WORDS_START, width)
+    beat.mark(class, left, left + width, size, .Words(PlacedWords {
+        x: left, lift: LINE_DESCENT * size, role, value: move words, size, address: .Some(beat.address())
+    }))
+}
+
+fn fermata_mark(system: System, beat: PlacedBeat) -> Mark {
+    let sign = sign_box(FERMATA)
+    let left = system.fit(beat.x - sign.width / 2.0, sign.width)
+    beat.mark(.Fermata, left, left + sign.width, sign.height, .Glyph(PlacedGlyph {
+        x: left - sign.at.x, above: sign.at.y, more: sign.height, codepoint: FERMATA, address: .Some(beat.address())
+    }))
+}

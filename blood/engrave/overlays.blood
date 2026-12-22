@@ -1,0 +1,27 @@
+/// Bar length pills: how each voice fills its bar.
+namespace engrave
+
+/// Room between two pills.
+const PILL_GAP: f64 = 0.75
+
+/// Adds the pills of one bar, one per voice with beats that does not fill it exactly, after its
+/// number at `number_x`, and returns where the last one ends. A voice without beats rests for the
+/// whole bar and needs none. A voice is named when the bar does not show the first voice alone.
+fn push_pills(bar: u64, number_x: f64, prepared: PreparedBar, meter: core.TimeSignature, mut out: Vec<DrawItem>) -> Option<f64> {
+    let named = prepared.voices.len() != 1 || prepared.voices[0].voice != 0
+    let full = meter.length()
+    let x = number_x + 2.0 + 0.875 * ("${bar + 1}".len().to_f64() - 1.0)
+    let end: Option<f64> = .None
+    for voice in prepared.voices {
+        let length = voice.length()
+        if length == full { continue }
+        let tone: PillTone = if length < full { .Short } else { .Long }
+        let label = if tone == .Short { "\u{2212}${full.sub(length)}" } else { "+${length.sub(full)}" }
+        if named { label = "V${voice.voice + 1} ${label}" }
+        let width = (if tone == .Short { 11.3 } else { 2.0 }) + 0.7875 * core.char_count(label).to_f64()
+        out.push(.BarPill { at: Point { x, y: NUMBER_LINE_TOP }, width, tone, label: move label, bar: bar.to_u32(), voice: voice.voice.to_u8() })
+        end = .Some(x + width)
+        x += width + PILL_GAP
+    }
+    end
+}

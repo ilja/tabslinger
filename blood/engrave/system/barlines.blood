@@ -1,0 +1,27 @@
+/// The barline that closes each bar, plain or with repeat signs.
+namespace engrave
+
+/// Whether the repeat start of bar `bar` shares the barline before it.
+fn joins_barline(input: SystemInput, range: BarRange, bar: u64) -> bool {
+    if bar == range.start || !input.masters[bar].repeat_start { return false }
+    input.spacings[bar].prefix == 0.0 && key_before(input.masters, bar).fifths() == input.masters[bar].key.fifths()
+}
+
+/// The barline that closes a bar, with the repeat signs that meet there. The bar's notes start at
+/// `span_left`.
+fn emit_closing(
+    input: SystemInput, range: BarRange, bar: u64, span_left: f64, last_beat: Option<ItemAddress>, mut place: Placement, mut layers: Layers,
+) {
+    let last = bar + 1 == range.end
+    let end_x = if last { place.right } else { place.cursor }
+    let plays = input.masters[bar].repeat_end
+    let starts = !last && joins_barline(input, range, bar + 1)
+    if plays.is_some() || starts {
+        // The thick line reaches no further right than a thin barline would.
+        layers.add_repeat(repeat_barline(end_x - THICK_SHIFT, plays.is_some(), starts, last_beat))
+    } else {
+        push_closing_barline(end_x, last_beat, mut layers.barlines)
+    }
+    if plays is .Some(count) { if count.value() > 2 { layers.ink.marks.push(play_count(bar, end_x, count.value())) } }
+    place.spans.push(BarSpan { bar, left: span_left, right: end_x })
+}

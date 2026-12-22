@@ -1,0 +1,161 @@
+/// Bend arrows on the tab: up, held, released and pre-bent, with the size at each peak.
+namespace engrave
+
+const BEND_THICKNESS: f64 = 0.17
+const BEND_LABEL_SIZE: f64 = 1.2
+/// Height of the box above the tab, and the arrow tips above its bottom.
+const BEND_BOX: f64 = 2.2
+const BEND_TIP_LIFT: f64 = 0.85
+/// Label baseline above its arrow tip.
+const BEND_LABEL_LIFT: f64 = 0.3
+/// How much lower the smallest bend of a curve peaks than the largest.
+const PEAK_STEP: f64 = 1.0
+/// Where a stroke stops under its arrow head.
+const HEAD_OVERLAP: f64 = 0.6
+/// Least width of a bend.
+const MIN_BEND: f64 = 3.0
+/// Room before the next column.
+const BEND_END_GAP: f64 = 1.4
+/// How much higher the arrows of another curve of a chord peak, and how much further left.
+const BEND_TIER_LIFT: f64 = 2.0
+const BEND_TIER_SHIFT: f64 = 2.3
+
+/// The strings of a chord that bend the same way, the first `count` of `strings`, from the highest
+/// one down. Their arrows meet and share the sizes.
+@derive(Copy)
+struct BendTier {
+    curve: core.BendCurve
+    highest: i8
+    count: u64 = 0
+    strings: [u8; 6] = [0; 6]
+    end: f64 = 0.0
+}
+
+/// The arrows of a beat: each further curve of a chord peaks a tier lower and further right, so
+/// that its sizes stay apart from those above it.
+struct BendTiers { start: f64, tiers: Vec<BendTier>, address: ItemAddress }
+
+/// The bent notes of a beat, by curve, the group with the highest string first.
+fn bend_tiers(beat: PlacedBeat) -> Vec<BendTier> {
+    let tiers: Vec<BendTier> = []
+    let order = beat.order()
+    for i in 0..order.count {
+        let note = beat.note(order, i)
+        let .Some(curve) = note.marks.bend else { continue }
+        let highest = highest_of(curve)
+        if highest <= 0 { continue }
+        let at = tiers.find_index({ tier => tier.curve == curve }) ?? tiers.len()
+        if at == tiers.len() { tiers.push(BendTier { curve, highest }) }
+        tiers[at].strings[tiers[at].count] = note.string
+        tiers[at].count += 1
+    }
+    tiers
+}
+
+/// The share of the run at which a curve reaches its highest pitch, after the start.
+fn peak_share(tier: BendTier) -> f64 {
+    for point in tier.curve.points() { if point.quarter_tones == tier.highest { return std.num.max(point.time, 3u8).to_f64() / 12.0 } }
+    1.0
+}
+
+fn highest_of(curve: core.BendCurve) -> i8 {
+    let highest: i8 = 0
+    for point in curve.points() { highest = std.num.max(highest, point.quarter_tones) }
+    highest
+}
+
+fn draw_bends(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    if !beat.data.notes.any({ note => note.marks.bend.is_some() }) { return }
+    let tiers = bend_tiers(beat)
+    if tiers.is_empty() { return }
+    let start = beat.right_edge() + 0.15
+    let last = (tiers.len() - 1).to_f64()
+    let reach = std.f64.max(beat.end - BEND_END_GAP - last * BEND_TIER_SHIFT, start + MIN_BEND)
+    let right = start
+    for i in 0..tiers.len() {
+        let aside = i.to_f64() * BEND_TIER_SHIFT / peak_share(tiers[i])
+        tiers[i].end = std.f64.min(reach + aside, system.right - 1.2)
+        right = std.f64.max(right, tiers[i].end)
+    }
+    right += text_width(.BoldItalic, "full", BEND_LABEL_SIZE) / 2.0
+    ink.marks.push(beat.mark(
+        .Bend, start - 0.8, std.f64.min(right, system.right), BEND_BOX + last * BEND_TIER_LIFT,
+        .Bends(BendTiers { start, tiers: move tiers, address: beat.address() }),
+    ))
+}
+
+fn BendTiers.paint(b: BendTiers, bottom: f64, mut out: Vec<DrawItem>) {
+    for i in 0..b.tiers.len() {
+        let tip = bottom - BEND_TIP_LIFT - (b.tiers.len() - 1 - i).to_f64() * BEND_TIER_LIFT
+        for n in 0..b.tiers[i].count {
+            let string = b.tiers[i].strings[n]
+            let arrow = BendArrow { start: b.start, string: string_y(string), tip, tier: b.tiers[i], address: .Some(b.address.on(string)) }
+            // The sizes are written once.
+            arrow.paint(n == 0, mut out)
+        }
+    }
+}
+
+/// The bend of one string whose highest pitch peaks at `tip`.
+@derive(Copy)
+struct BendArrow { start: f64, string: f64, tip: f64, tier: BendTier, address: Option<ItemAddress> }
+
+fn BendArrow.x(b: BendArrow, point: core.CurvePoint) -> f64 { b.start + (b.tier.end - b.start) * point.time.to_f64() / 12.0 }
+
+/// The y of a pitch.
+fn BendArrow.level(b: BendArrow, quarter_tones: i8) -> f64 {
+    if quarter_tones == 0 { return b.string }
+    b.tip + (b.tier.highest - quarter_tones).to_f64() / b.tier.highest.to_f64() * PEAK_STEP
+}
+
+fn BendArrow.paint(b: BendArrow, with_sizes: bool, mut out: Vec<DrawItem>) {
+    let points = b.tier.curve.points()
+    let first = points[0].quarter_tones
+    if first > 0 {
+        // Bent before it is picked: straight up beside the number.
+        let x = b.start + 0.4
+        let top = b.level(first)
+        out.push(line(Point { x, y: b.string - 0.3 }, Point { x, y: top + HEAD_OVERLAP }, BEND_THICKNESS, .Solid, b.address))
+        out.push(arrow_head(Point { x, y: top }, top + HEAD_OVERLAP > top, b.address))
+        if with_sizes { out.push(b.size(x, top, first)) }
+    }
+    for i in 1..points.len {
+        let before = points[i - 1]
+        let after = points[i]
+        let start = Point {
+            x: std.f64.max(b.x(before), b.start + (if first > 0 { 0.4 } else { 0.0 })), y: b.level(before.quarter_tones)
+        }
+        let end = Point { x: b.x(after), y: b.level(after.quarter_tones) }
+        if before.quarter_tones == after.quarter_tones {
+            if before.quarter_tones > 0 && moves_after(points, i) { out.push(line(start, end, BEND_THICKNESS, .Fine, b.address)) }
+            continue
+        }
+        let shaft = Point { x: end.x, y: end.y + (if end.y < start.y { HEAD_OVERLAP } else { -HEAD_OVERLAP }) }
+        out.push(.Stroke {
+            start, segments: [.Quad { control: Point { x: end.x, y: start.y }, end: shaft }], thickness: BEND_THICKNESS, address: b.address
+        })
+        out.push(arrow_head(end, shaft.y > end.y, b.address))
+        if with_sizes && after.quarter_tones > 0 { out.push(b.size(end.x, end.y, after.quarter_tones)) }
+    }
+}
+
+/// True when the pitch changes after point `index`.
+fn moves_after(points: [core.CurvePoint], index: u64) -> bool {
+    points[index..points.len].any({ point => point.quarter_tones != points[index].quarter_tones })
+}
+
+fn BendArrow.size(b: BendArrow, x: f64, tip: f64, quarter_tones: i8) -> DrawItem {
+    let words = if quarter_tones == 4 { "full" } else { tones(quarter_tones) }
+    centred_text(x, tip - BEND_LABEL_LIFT, .BoldItalic, move words, BEND_LABEL_SIZE, b.address)
+}
+
+const TONE_PARTS: [str; 4] = ["", "\u{BC}", "\u{BD}", "\u{BE}"]
+
+/// Quarter tones as whole tones: "½", "1¼", "-2".
+fn tones(quarter_tones: i8) -> str {
+    let size = quarter_tones.to_i64().abs().to_u64()
+    let sign = if quarter_tones < 0 { "-" } else { "" }
+    if size == 0 { return "0" }
+    let part = TONE_PARTS[size % 4]
+    if size < 4 { "${sign}${part}" } else { "${sign}${size / 4}${part}" }
+}

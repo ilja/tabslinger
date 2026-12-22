@@ -1,0 +1,60 @@
+/// Filled shapes for slurs, parentheses and arrow heads.
+namespace engrave
+
+/// Samples along each side of a tapered curve.
+const CURVE_SAMPLES: u64 = 12
+
+/// How far along the curve each sample is, and what the points of the spine count for there.
+const SAMPLE_TIMES: [f64; 13] = sample_times()
+const SAMPLE_WEIGHTS: [[f64; 4]; 13] = sample_weights()
+
+fn sample_weights() -> [[f64; 4]; 13] {
+    let weights: [[f64; 4]; 13] = [[0.0; 4]; 13]
+    for i in 0..=CURVE_SAMPLES { weights[i] = cubic_weights(i.to_f64() / CURVE_SAMPLES.to_f64()) }
+    weights
+}
+
+fn sample_times() -> [f64; 13] {
+    let times: [f64; 13] = [0.0; 13]
+    for i in 0..=CURVE_SAMPLES { times[i] = i.to_f64() / CURVE_SAMPLES.to_f64() }
+    times
+}
+
+/// A curve from `from` to `to` that is thin at its ends and `middle` thick halfway. It bulges
+/// `bulge` away from the straight line: up for a positive bulge on a line that runs right,
+/// right for a positive bulge on a line that runs down.
+fn tapered(from: Point, to: Point, bulge: f64, ends: f64, middle: f64) -> Vec<Point> {
+    let length = std.f64.max(std.f64.hypot(to.x - from.x, to.y - from.y), std.f64.EPSILON)
+    let normal = Point { x: (to.y - from.y) / length, y: (from.x - to.x) / length }
+    // A cubic with both controls `height` away reaches three quarters of that.
+    let height = bulge / 0.75
+    let spine: [Point; 4] = [from, lifted(from, to, 0.25, normal, height), lifted(from, to, 0.75, normal, height), to]
+    let outline: Vec<Point> = Vec.with_capacity(2 * (CURVE_SAMPLES + 1))
+    for i in 0..=CURVE_SAMPLES { outline.push(beside_spine(spine, i, normal, 1.0, ends, middle)) }
+    for i in 0..=CURVE_SAMPLES { outline.push(beside_spine(spine, CURVE_SAMPLES - i, normal, -1.0, ends, middle)) }
+    outline
+}
+
+fn lifted(from: Point, to: Point, share: f64, normal: Point, height: f64) -> Point {
+    Point { x: from.x + (to.x - from.x) * share + normal.x * height, y: from.y + (to.y - from.y) * share + normal.y * height }
+}
+
+/// The outline on side `sign` of the spine at sample `i`.
+fn beside_spine(spine: [Point; 4], i: u64, normal: Point, sign: f64, ends: f64, middle: f64) -> Point {
+    let t = SAMPLE_TIMES[i]
+    let half = (ends + (middle - ends) * 4.0 * t * (1.0 - t)) / 2.0
+    let point = cubic(spine, SAMPLE_WEIGHTS[i])
+    Point { x: point.x + normal.x * sign * half, y: point.y + normal.y * sign * half }
+}
+
+const ARROW_LENGTH: f64 = 0.8
+const ARROW_HALF_WIDTH: f64 = 0.36
+
+/// An arrow head with its tip at `tip`, pointing up or down.
+fn arrow_head(tip: Point, upward: bool, address: Option<ItemAddress>) -> DrawItem {
+    let back = if upward { ARROW_LENGTH } else { -ARROW_LENGTH }
+    .Polygon {
+        points: [tip, Point { x: tip.x + ARROW_HALF_WIDTH, y: tip.y + back }, Point { x: tip.x - ARROW_HALF_WIDTH, y: tip.y + back }]
+        address
+    }
+}

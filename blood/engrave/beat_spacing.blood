@@ -1,0 +1,169 @@
+/// Turning a bar's beats into spaced columns.
+namespace engrave
+
+/// Smallest horizontal gap between two neighbouring note centres.
+const MIN_STEP: f64 = 3.25
+/// Smallest width of one bar, from its leading gap to its closing barline.
+const MIN_BAR: f64 = 10.0
+/// Fixed gap before each bar's first column.
+const LEAD: f64 = 2.5
+/// Base width of a fret mask.
+const MASK_PADDING: f64 = 0.8
+/// Extra mask width per digit or letter.
+const MASK_PER_CHAR: f64 = 0.9
+
+/// Room left and right of something.
+@derive(Copy, Eq)
+struct Room { before: f64 = 0.0, after: f64 = 0.0 }
+
+fn Room.widen(mut r: Room, other: Room) {
+    r.before = std.f64.max(r.before, other.before)
+    r.after = std.f64.max(r.after, other.after)
+}
+
+/// One time column of a bar: the beats that start together, or silent fill.
+@derive(Copy, Eq)
+struct Column {
+    /// The beat of each voice that starts here.
+    beats: [Option<u32>; 4] = [.None; 4]
+    duration: core.Fraction
+    mask: f64
+    /// Ink reaching left of the column centre, from prepared notation.
+    left: f64 = 0.0
+    /// Ink reaching right of the column centre, from prepared notation.
+    right: f64 = 0.0
+    /// Room of the grace notes or rake left of the column centre.
+    lead: f64 = 0.0
+    step: f64 = 0.0
+}
+
+/// The spaced columns of one bar, after its optional meter prefix.
+@derive(Eq)
+struct BarSpacing {
+    /// Width of the printed meter, or zero when it is suppressed.
+    prefix: f64 = 0.0
+    /// Room of a repeat sign before the columns.
+    repeat_start: f64 = 0.0
+    columns: Vec<Column> = []
+    /// Room of a repeat sign after them.
+    repeat_end: f64 = 0.0
+}
+
+/// Width of the bar at an unstretched rhythm step.
+fn BarSpacing.natural(s: BarSpacing) -> f64 { s.fixed() + s.step_sum() }
+
+/// Widen the last step until the bar is at least `width` wide.
+fn BarSpacing.widen_to(mut s: BarSpacing, width: f64) { s.widen_last(width - s.natural()) }
+
+fn BarSpacing.widen_last(mut s: BarSpacing, short: f64) {
+    let count = s.columns.len()
+    if count > 0 { s.columns[count - 1].step += std.f64.max(short, 0.0) }
+}
+
+/// Sum of the column steps, without the fixed prefix and leading gap.
+fn BarSpacing.step_sum(s: BarSpacing) -> f64 {
+    let sum: f64 = 0.0
+    for column in s.columns { sum += column.step }
+    sum
+}
+
+/// The width that does not stretch: the meter prefix, repeat signs and the leading gap.
+fn BarSpacing.fixed(s: BarSpacing) -> f64 { s.prefix + s.repeat_start + s.lead() + s.repeat_end }
+
+/// Gap before the first column, wide enough for its left ink.
+fn BarSpacing.lead(s: BarSpacing) -> f64 {
+    if s.columns.is_empty() { LEAD } else { std.f64.max(LEAD, s.columns[0].left + 0.4) }
+}
+
+/// The drawn form of a fret: decimal without leading zeros, or `x` for a mute.
+fn fret_token(fret: core.Fret) -> str { "${fret}" }
+
+/// Width of the paper mask behind one fret token.
+fn mask_width(fret: core.Fret) -> f64 {
+    let chars: f64 = if fret is .Number(number) { if number < 10 { 1.0 } else if number < 100 { 2.0 } else { 3.0 } } else { 1.0 }
+    MASK_PADDING + MASK_PER_CHAR * chars
+}
+
+/// The widest mask of `notes`; zero without any.
+fn widest_mask(notes: [core.Note]) -> f64 {
+    let widest: f64 = 0.0
+    for note in notes { widest = std.f64.max(widest, mask_width(note.fret)) }
+    widest
+}
+
+/// Space the time columns of one bar.
+fn space_bar(bar: core.Bar, meter: core.TimeSignature, prefix: f64, prepared: PreparedBar) -> BarSpacing {
+    let full = meter.length()
+    let count = prepared.times.len()
+    let columns: Vec<Column> = Vec.with_capacity(count)
+    for i in 0..count {
+        let end = if i + 1 < count { prepared.times[i + 1] } else { full }
+        columns.push(Column { duration: end.sub(prepared.times[i]), mask: prepared.masks[i] })
+    }
+    let signs = shared_signs(bar, prepared)
+    for voice in prepared.voices {
+        let beats: [core.Beat] = bar.voices[voice.voice].beats
+        for i in 0..voice.beats.len() {
+            let at = voice.columns[i]
+            columns[at].beats[voice.voice] = .Some(i.to_u32())
+            widen_column(mut columns[at], voice.beats[i], extra_room(beats[i]), if signs.is_empty() { Room {} } else { signs[at] })
+        }
+    }
+    // The last column lasts as long as its beats, also in an overfull bar.
+    if count > 0 {
+        let longest: Option<core.Fraction> = .None
+        for voice in prepared.voices {
+            let last = voice.beats.len() - 1
+            if voice.columns[last] != count - 1 { continue }
+            let length = bar.voices[voice.voice].beats[last].duration.length()
+            longest = .Some(if longest is .Some(other) { other.max(length) } else { length })
+        }
+        columns[count - 1].duration = longest ?? columns[count - 1].duration
+    }
+    space_columns(mut columns)
+    let spacing = BarSpacing { prefix, columns: move columns }
+    spacing.widen_last(MIN_BAR - spacing.lead() - spacing.step_sum())
+    spacing
+}
+
+/// Techniques stand beside the fret numbers and need their `room` past them. Another voice's
+/// sign may stand between the numbers and this room.
+fn widen_column(mut column: Column, beat: PreparedBeat, room: Room, sign: Room) {
+    let past = Room {
+        before: if room.before > 0.0 { column.mask / 2.0 + room.before + sign.before } else { 0.0 }
+        after: if room.after > 0.0 { column.mask / 2.0 + room.after + sign.after } else { 0.0 }
+    }
+    column.left = std.f64.max(std.f64.max(std.f64.max(column.left, beat.left), past.before), beat.lead_left)
+    column.lead = std.f64.max(column.lead, beat.lead_left)
+    column.right = std.f64.max(std.f64.max(column.right, beat.right), past.after)
+}
+
+/// The widest signs beside the numbers of each column that voices share; nothing for a voice
+/// alone.
+fn shared_signs(bar: core.Bar, prepared: PreparedBar) -> Vec<Room> {
+    if prepared.voices.len() < 2 { return [] }
+    let signs: Vec<Room> = Vec.filled(prepared.times.len(), Room {})
+    for voice in prepared.voices {
+        for i in 0..voice.beats.len() {
+            for note in bar.voices[voice.voice].beats[i].notes { signs[voice.columns[i]].widen(sign_room(note)) }
+        }
+    }
+    signs
+}
+
+/// Give every column its rhythm step.
+fn space_columns(mut columns: [Column]) {
+    let none = Column { duration: core.ZERO, mask: 0.0 }
+    for i in 0..columns.len {
+        let column = columns[i]
+        let next = if i + 1 < columns.len { columns[i + 1] } else { none }
+        let mask_floor = (column.mask + next.mask) / 2.0 + 0.6
+        let ink_floor = column.right + next.left + 0.4
+        // Numbers of two voices on one string reach further than the heads above them.
+        let numbers = (column.mask - MASK_PADDING) / 2.0
+        let lead_floor = if next.lead == 0.0 { 0.0 } else { numbers + next.lead }
+        let rhythmic = 4.0 + 1.6 * (8.0 * column.duration.to_f64()).log2()
+        let floor = std.f64.max(std.f64.max(std.f64.max(MIN_STEP, mask_floor), ink_floor), lead_floor)
+        columns[i].step = std.f64.max(floor, rhythmic)
+    }
+}
