@@ -1,0 +1,29 @@
+/// How fast a long song is opened, and an edit of it laid out, on one thread. With all of them,
+/// `blood run engrave_dump.main -- --time` measures it.
+namespace engrave
+
+const BENCH_BARS: u64 = 300
+
+pub fn bench_open_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = core.long_sample_song(BENCH_BARS)
+    let systems: u64 = 0
+    while b.step() {
+        let engraver = Engraver.new()
+        systems = systems.wrapping_add(engraver.engrave_here(song, 0, LayoutOptions {}, []).systems.len())
+    }
+    systems
+}
+
+/// One fret of a bar in the middle, back and forth.
+pub fn bench_edit_one_note_of_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = core.long_sample_song(BENCH_BARS)
+    let engraver = Engraver.new()
+    let layout = engraver.engrave_here(song, 0, LayoutOptions {}, [])
+    let edits: u64 = 0
+    while b.step() {
+        song.tracks[0].bars[150].voices[0].beats[0].notes[0].fret = .Number((5 + edits % 2).to_u8())
+        layout = engraver.engrave_here(song, 0, LayoutOptions {}, std.mem.take(mut layout.systems))
+        edits = edits.wrapping_add(1)
+    }
+    edits.wrapping_add(layout.systems.len())
+}

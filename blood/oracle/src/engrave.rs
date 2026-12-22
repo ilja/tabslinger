@@ -1,10 +1,13 @@
 //! Layout dumps of the sample songs and of seeded random ones.
 
+use std::hint::black_box;
 use std::path::Path;
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use tabslinger_core::{
-    Song, decode_song, encode_song, long_sample_song, sample_song, technique_song,
+    BeatContent, Fret, Song, decode_song, encode_song, long_sample_song, sample_song,
+    technique_song,
 };
 use tabslinger_engrave::{Engraver, LayoutOptions, dump_layout};
 
@@ -130,4 +133,39 @@ pub fn write_dumps(directory: &Path, count: u64) -> io::Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// The middle of the times in microseconds.
+fn median(mut times: Vec<Duration>) -> f64 {
+    times.sort_unstable();
+    times[times.len() / 2].as_secs_f64() * 1e6
+}
+
+/// Times opening a song and changing one fret in its middle.
+pub fn measure() {
+    const BARS: usize = 300;
+    const ROUNDS: u8 = 200;
+    let mut song = long_sample_song(BARS);
+    let options = LayoutOptions::default();
+    let mut opened = Vec::new();
+    for _ in 0..ROUNDS {
+        let start = Instant::now();
+        let layout = Engraver::default().engrave(&song, 0, options, Vec::new());
+        opened.push(start.elapsed());
+        black_box(layout);
+    }
+    let mut engraver = Engraver::default();
+    let mut layout = engraver.engrave(&song, 0, options, Vec::new());
+    let mut edited = Vec::new();
+    for round in 0..ROUNDS {
+        let beat = &mut song.tracks[0].bars[BARS / 2].voices[0].beats[0];
+        if let BeatContent::Notes { first, .. } = &mut beat.content {
+            first.fret = Fret::Number(5 + round % 2);
+        }
+        let start = Instant::now();
+        layout = engraver.engrave(&song, 0, options, layout.systems);
+        edited.push(start.elapsed());
+    }
+    println!("open {BARS} bars: {:.1} us", median(opened));
+    println!("edit one note of them: {:.1} us", median(edited));
 }

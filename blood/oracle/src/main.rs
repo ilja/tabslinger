@@ -3,6 +3,7 @@
 //!
 //!     cargo run --release                          # in blood/oracle
 //!     cargo run --release -- layouts DIR COUNT     # layout dumps of COUNT random songs
+//!     cargo run --release -- time                  # how fast the Rust engraver is
 //!
 //! One module writes the goldens of one Blood package part.
 
@@ -19,6 +20,10 @@ fn main() -> std::io::Result<()> {
     {
         let count = count.parse().expect("how many random songs");
         return engrave::write_dumps(directory.as_ref(), count);
+    }
+    if args == ["time"] {
+        engrave::measure();
+        return Ok(());
     }
     files::write()?;
     model::write()?;

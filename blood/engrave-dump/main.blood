@@ -5,6 +5,8 @@
 ///     blood run engrave_dump.main -- DIR/random-7 | diff - DIR/random-7.dump
 ///
 /// The page of NAME.json is as wide as the one in NAME.dump, else as the window's.
+///
+/// With `--time` it measures what `cargo run --release -- time` in blood/oracle does.
 namespace engrave_dump
 
 /// The dump of the last track of the song `path`.json.
@@ -51,11 +53,56 @@ fn check_directory(directory: str) -> u64
     different
 }
 
+const TIMED_BARS: u64 = 300
+const ROUNDS: u64 = 400
+
+/// The middle of the times in microseconds, in tenths.
+fn median(times: Vec<u64>) -> str {
+    let ns = times.clone()
+    ns.sort()
+    let tenths = ns[ns.len() / 2] / 100
+    "${tenths / 10}.${tenths % 10} us"
+}
+
+/// Times opening a song and changing one fret in its middle.
+fn measure() needs { std.sys.Stdio, std.tasks.Tasks } {
+    let song = core.long_sample_song(TIMED_BARS)
+    let options = engrave.LayoutOptions {}
+    let alone: Vec<u64> = []
+    let together: Vec<u64> = []
+    let edits: Vec<u64> = []
+    for _ in 0..ROUNDS {
+        let start = std.perf.now_ns()
+        let engraver = engrave.Engraver.new()
+        let one = engraver.engrave_here(song, 0, options, [])
+        alone.push(std.perf.now_ns() - start)
+        start = std.perf.now_ns()
+        let all = engrave.layout_score(song, options)
+        together.push(std.perf.now_ns() - start)
+        let _ = (one.height + all.height).black_box()
+    }
+    let engraver = engrave.Engraver.new()
+    let layout = engraver.engrave(song, 0, options, [])
+    for i in 0..ROUNDS {
+        song.tracks[0].bars[TIMED_BARS / 2].voices[0].beats[0].notes[0].fret = .Number((5 + i % 2).to_u8())
+        let systems = std.mem.take(mut layout.systems)
+        let start = std.perf.now_ns()
+        layout = engraver.engrave(song, 0, options, move systems)
+        edits.push(std.perf.now_ns() - start)
+    }
+    std.sys.Stdio.eprintln("open ${TIMED_BARS} bars: ${median(alone)} on one thread, ${median(together)} on ${std.tasks.Tasks.width()}")
+    std.sys.Stdio.eprintln("edit one note of them: ${median(edits)}")
+}
+
 fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
     let args = std.os.args()
     if args.is_empty() {
-        std.sys.Stdio.eprintln("usage: SONG... | --check DIR")
+        std.sys.Stdio.eprintln("usage: SONG... | --check DIR | --time")
         return 2
+    }
+    if args[0] == "--time" {
+        measure()
+        return 0
     }
     if args[0] == "--check" && args.len() == 2 { return if check_directory(args[1])? == 0 { 0 } else { 1 } }
     for path in args { std.sys.Stdio.write_out(dump_file(path)?)? }
