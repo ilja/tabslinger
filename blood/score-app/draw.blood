@@ -1,6 +1,6 @@
 /// Paints a system: rules, masks and boxes as rectangles, then text and music glyphs, then beams
 /// and ties as triangles, then stroked paths.
-namespace score_probe
+namespace score_app
 
 pub const MUSIC: u8 = 16
 pub const SANS_BOLD: u8 = 17
@@ -13,7 +13,7 @@ pub const SERIF_BOLD_ITALIC: u8 = 22
 pub const FACES: u64 = 23
 
 /// The paper colours of `tabslinger_theme.rs`.
-const PAPER: u32 = 0xfbf8f0
+pub const PAPER: u32 = 0xfbf8f0
 const BLACK: u32 = 0x1b1a18
 const MUTED: u32 = 0x5d5a53
 const WEAK: u32 = 0x6f6b62
@@ -28,8 +28,8 @@ const LINE_BOX: f32 = 2.15
 const PILL_HEIGHT: f32 = 2.25
 const PAD_WORDS: str = "⇧Space: pad"
 
-pub struct Page {
-    system: System
+/// How staff spaces become points, and what the faces need to stand on a baseline.
+pub struct Look {
     points_per_space: f32
     /// Device pixels per point.
     scale: f32
@@ -40,14 +40,14 @@ pub struct Page {
 fn colour(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
 /// A box around a line, its short side in whole device pixels.
-fn line_area(page: Page, from: Point, to: Point, thickness: f32) -> ui.Rect {
-    let p = page.points_per_space
-    let short = std.f32.max((thickness * p * page.scale).round(), 1.0) / page.scale
+fn line_area(look: Look, from: Point, to: Point, thickness: f32) -> ui.Rect {
+    let p = look.points_per_space
+    let short = std.f32.max((thickness * p * look.scale).round(), 1.0) / look.scale
     if (to.y - from.y).abs() <= (to.x - from.x).abs() {
-        let top = ((from.y * p - short * 0.5) * page.scale).round() / page.scale
+        let top = ((from.y * p - short * 0.5) * look.scale).round() / look.scale
         ui.Rect.new(std.f32.min(from.x, to.x) * p, top, (to.x - from.x).abs() * p, short)
     } else {
-        let left = ((from.x * p - short * 0.5) * page.scale).round() / page.scale
+        let left = ((from.x * p - short * 0.5) * look.scale).round() / look.scale
         ui.Rect.new(left, std.f32.min(from.y, to.y) * p, short, (to.y - from.y).abs() * p)
     }
 }
@@ -59,13 +59,13 @@ fn outlined(area: ui.Rect, width: f32) -> ui.Rect {
     ui.Rect.new(area.x - width * 0.5, area.y - width * 0.5, area.w + width, area.h + width)
 }
 
-fn paint_boxes(page: Page, mut v: ui.View<()>) {
-    let p = page.points_per_space
-    for item in page.system.items {
+fn paint_boxes(look: Look, system: System, mut v: ui.View<Msg>) {
+    let p = look.points_per_space
+    for item in system.items {
         match item {
             .Line { role, from, to, thickness } => {
                 let fill = colour(if role == .Rule { RULE } else { BLACK })
-                let _ = v.paint_rect(ui.PaintRect { at: line_area(page, from, to, thickness), fill })
+                let _ = v.paint_rect(ui.PaintRect { at: line_area(look, from, to, thickness), fill })
             }
             .Mask { area } => { let _ = v.paint_rect(ui.PaintRect { at: scaled(area, p), fill: colour(PAPER) }) }
             .Section { area } => {
@@ -94,15 +94,16 @@ fn paint_boxes(page: Page, mut v: ui.View<()>) {
 }
 
 /// Text with its baseline at `at.y`, from `at.x` on or centred on it.
-fn paint_words(page: Page, mut v: ui.View<()>, value: str, at: Point, size: f32, face: u8, ink: ui.Color, centred: bool) {
-    let p = page.points_per_space
+fn paint_words(look: Look, mut v: ui.View<Msg>, value: str, at: Point, size: f32, face: u8, ink: ui.Color, centred: bool) {
+    let p = look.points_per_space
     let points = size * p
-    let font = ui.Font.sized(points, face)
-    let width = v.measure_text(value, font)
+    // Room for the widest letters: the shell centres the text by its own width.
+    let width = (value.len().to_f32() + 1.0) * points
     let x = at.x * p - (if centred { width * 0.5 } else { 0.0 })
     let height = points * LINE_BOX
-    let y = at.y * p - page.middles[face.to_u64()] * points - height * 0.5
-    let _ = v.paint_text(value, ui.PaintText { at: ui.Rect.new(x, y, width + 1.0, height), color: ink, font })
+    let y = at.y * p - look.middles[face.to_u64()] * points - height * 0.5
+    let font = ui.Font.aligned(points, face, if centred { .Center } else { .Left })
+    let _ = v.paint_text(value, ui.PaintText { at: ui.Rect.new(x, y, width, height), color: ink, font })
 }
 
 fn text_face(role: TextRole) -> u8 {
@@ -116,8 +117,8 @@ fn text_face(role: TextRole) -> u8 {
     }
 }
 
-fn paint_text(page: Page, mut v: ui.View<()>) {
-    for item in page.system.items {
+fn paint_text(look: Look, system: System, mut v: ui.View<Msg>) {
+    for item in system.items {
         match item {
             .Glyph { value, at, em, ink } => {
                 let color = match ink {
@@ -125,18 +126,18 @@ fn paint_text(page: Page, mut v: ui.View<()>) {
                     .Muted => colour(MUTED)
                     .Warning => ui.Color.from_rgb(WARNING, 0.5)
                 }
-                paint_words(page, mut v, value, at, em, MUSIC, color, false)
+                paint_words(look, mut v, value, at, em, MUSIC, color, false)
             }
             .Text { role, at, size, value } => {
                 let ink = colour(if role == .BarNumber { WEAK } else { BLACK })
-                paint_words(page, mut v, value, at, size, text_face(role), ink, role is .Fret | .SectionLetter | .Label)
+                paint_words(look, mut v, value, at, size, text_face(role), ink, role is .Fret | .SectionLetter | .Label)
             }
             .Pill { at, label, is_short, .. } => {
                 let ink = colour(WARNING)
-                paint_words(page, mut v, label, Point { x: at.x + 1.0, y: at.y + 1.6 }, 1.3125, MONO, ink, false)
+                paint_words(look, mut v, label, Point { x: at.x + 1.0, y: at.y + 1.6 }, 1.3125, MONO, ink, false)
                 if is_short {
                     let words_at = at.x + 1.0 + 0.7875 * 4.0 + 0.776 + 0.875
-                    paint_words(page, mut v, PAD_WORDS, Point { x: words_at, y: at.y + 1.575 }, 1.25, SANS_BOLD, ink, false)
+                    paint_words(look, mut v, PAD_WORDS, Point { x: words_at, y: at.y + 1.575 }, 1.25, SANS_BOLD, ink, false)
                 }
             }
             .Line { .. } | .Mask { .. } | .Filled { .. } | .Stroke { .. } | .Ghost { .. } | .Section { .. } => {}
@@ -144,9 +145,9 @@ fn paint_text(page: Page, mut v: ui.View<()>) {
     }
 }
 
-fn paint_filled(page: Page, mut v: ui.View<()>) {
-    let p = page.points_per_space
-    for item in page.system.items {
+fn paint_filled(look: Look, system: System, mut v: ui.View<Msg>) {
+    let p = look.points_per_space
+    for item in system.items {
         if item is .Filled { points } {
             for t in triangles(points) {
                 let flags = (if t.inside[0] { ui.engine.TRI_SHARP_AB } else { 0 })
@@ -167,9 +168,9 @@ fn stroke_style(width: f32, ink: ui.Color, dash: Option<Dash>, p: f32) -> ui.can
     ui.canvas.StrokeStyle { dash_period: (d.on + d.off) * p, dash_duty: d.on / (d.on + d.off), caps: ui.CAP_DASH, ..plain }
 }
 
-fn paint_paths(page: Page, mut c: ui.canvas.Ctx) {
-    let p = page.points_per_space
-    for item in page.system.items {
+fn paint_paths(look: Look, system: System, mut c: ui.canvas.Ctx) {
+    let p = look.points_per_space
+    for item in system.items {
         match item {
             .Stroke { thickness, dash, pieces } => {
                 let style = stroke_style(thickness * p, colour(BLACK), dash, p)
@@ -206,13 +207,12 @@ fn paint_paths(page: Page, mut c: ui.canvas.Ctx) {
     }
 }
 
-pub fn draw_page(page: Page, mut v: ui.View<()>) {
-    let size = ui.Size { w: v.width(), h: v.height() }
-    let paper = v.style(ui.Style { bg: .Some(colour(PAPER)), pad: ui.Insets.zero() })
-    v.stack("system", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: paper }) { mut v =>
-        paint_boxes(page, mut v)
-        paint_text(page, mut v)
-        paint_filled(page, mut v)
-        v.canvas_static("paths", size) { mut c => paint_paths(page, mut c) }
+/// One system, `size` large, on the paper behind it.
+pub fn draw_system(look: Look, system: System, key: str, size: ui.Size, mut v: ui.View<Msg>) {
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+        paint_boxes(look, system, mut v)
+        paint_text(look, system, mut v)
+        paint_filled(look, system, mut v)
+        v.canvas_static("paths", size) { mut c => paint_paths(look, system, mut c) }
     }
 }

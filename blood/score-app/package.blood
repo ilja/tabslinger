@@ -1,0 +1,16 @@
+/// The score in a window made with Blood's `ui`, with the editor and the engraver of
+/// `blood/score-core` behind it. Build that first, there:
+///
+///     cargo build --release --target-dir ../score-app/target
+Package {
+    name: "score_app"
+    entry: "score_app.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["score_*"]
+        macos: Link { lib_dirs: ["target/release"], libs: ["score_core"] }
+    }
+}

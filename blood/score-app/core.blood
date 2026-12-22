@@ -1,0 +1,27 @@
+/// The song, its editor and its engraver, which are Rust.
+namespace score_app
+
+/// `score` is what `open` returned, until `close`.
+pub extern service Core {
+    fn open(bars: u64) -> u64 = "score_open"
+    fn close(score: u64) = "score_close"
+    /// 1 when the score changed and not only the cursor.
+    fn press(score: u64, key: u32) -> u32 = "score_press"
+    fn click(score: u64, system: u64, x: f32, y: f32) = "score_click"
+    /// How many systems there are, whatever fits `out`.
+    fn heights(score: u64, mut out: [f32]) -> u64 = "score_heights"
+    /// The length of the system's text; nothing is written when `out` is shorter.
+    fn system(score: u64, index: u64, mut out: [u8]) -> u64 = "score_system"
+    /// The cursor's system; `out` takes its column and its box, as x, y, width and height.
+    fn cursor(score: u64, mut out: [f32]) -> u64 = "score_cursor"
+}
+
+/// Key codes of the core; 0 to 9 are the digits.
+pub const KEY_LEFT: u32 = 10
+pub const KEY_RIGHT: u32 = 11
+pub const KEY_UP: u32 = 12
+pub const KEY_DOWN: u32 = 13
+pub const KEY_UNDO: u32 = 14
+pub const KEY_REDO: u32 = 15
+pub const KEY_DELETE: u32 = 16
+pub const KEY_INSERT_BAR: u32 = 17
