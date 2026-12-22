@@ -1,0 +1,70 @@
+/// Feedback: the amp and the speaker drive one partial of a held string until it sings.
+namespace instrument
+
+const SILENT_FEEDBACK: f64 = 1e-4
+
+@derive(Copy)
+struct Feedback {
+    level: f64 = 0.0
+    phase: f64 = 0.0
+    swell: f64
+    fade: f64
+    advance: f64 = 0.0
+    /// Peak level at the pickup, and what it moves to when the amp changes.
+    peak: f64
+    peak_to_be: f64
+    glide: f64
+    rate: f64
+}
+
+fn Feedback.new(peak: f64, rate: Rate) -> Feedback {
+    Feedback {
+        swell: 1.0 - rate.fall(FEEDBACK_SWELL)
+        fade: rate.fall(FEEDBACK_FADE)
+        peak
+        peak_to_be: peak
+        glide: rate.smoothing(FEEDBACK_PEAK_GLIDE)
+        rate: rate.internal
+    }
+}
+
+fn Feedback.follow(mut f: Feedback, frequency: f64) {
+    let partial = (frequency * FEEDBACK_PARTIAL).min(f.rate / 4.0)
+    f.advance = 2.0 * std.f64.PI * partial / f.rate
+}
+
+/// The amp changed: a note that sings moves to `peak`, a silent one takes it at once.
+fn Feedback.set_peak(mut f: Feedback, peak: f64) {
+    f.peak_to_be = peak
+    if !f.sounding() { f.peak = peak }
+}
+
+fn Feedback.sounding(f: Feedback) -> bool { f.level > 0.0 }
+
+/// True when `step` can only return silence.
+fn Feedback.idle(f: Feedback, singing: bool) -> bool { !singing && f.level <= 0.0 }
+
+/// `singing` is true while the string's note asks for feedback; `since` its age in seconds.
+@inline
+fn Feedback.step(mut f: Feedback, singing: bool, since: f64) -> f64 {
+    if singing && since > FEEDBACK_DELAY {
+        f.level += (1.0 - f.level) * f.swell
+    } else if f.level > 0.0 {
+        f.level *= f.fade
+        if f.level < SILENT_FEEDBACK {
+            f.level = 0.0
+            f.phase = 0.0
+        }
+    }
+    if f.level <= 0.0 { return 0.0 }
+    f.peak += (f.peak_to_be - f.peak) * f.glide
+    f.phase += f.advance
+    if f.phase > std.f64.TAU { f.phase -= std.f64.TAU }
+    f.peak * f.level * f.phase.sin()
+}
+
+fn Feedback.clear(mut f: Feedback) {
+    f.level = 0.0
+    f.phase = 0.0
+    f.peak = f.peak_to_be
+}

@@ -1,0 +1,251 @@
+/// The instrument for C callers. Songs come in as rows of numbers, so no layout is shared:
+///
+/// - event: `at, string, kind, a, b, c, d, e, f, g`. `kind` counts from 0 in the order of
+///   `EventKind`. A pick has `pitch, velocity, mute, style, dead, harmonic, node`, where
+///   `harmonic` is 0 for none and else counts from 1 in the order of `Harmonic`; a scrape has
+///   `up, over, velocity, pitch`; the others have their fields in order.
+/// - sound change: `at, sound`, with 0 for clean and 1 for distorted.
+/// - control point: `at, 1, value`, or `at, 0, 0` where the control is off.
+/// - track: `sound, double_take, volume, mute, solo, end`, then how many events, sound changes,
+///   volume points and wah points it has. The rows of all tracks follow each other.
+namespace instrument
+
+const EVENT_ROW: u64 = 10
+const SOUND_ROW: u64 = 2
+const CONTROL_ROW: u64 = 3
+const TRACK_ROW: u64 = 10
+
+/// A handle keeps its value in one heap cell, so that using it moves a pointer only.
+struct MixerCell { mixer: Vec<Mixer> }
+struct GuitarCell { guitar: Vec<Guitar> }
+
+fn sound_of(code: f64) -> AmpSound { if code == 1.0 { .Distorted } else { .Clean } }
+
+fn listening_of(code: i32) -> Option<AmpSound> {
+    if code < 0 { .None } else { .Some(sound_of(code.to_f64())) }
+}
+
+fn style_of(code: f64) -> PickStyle {
+    if code == 1.0 { .Tap } else if code == 2.0 { .Slap } else if code == 3.0 { .Pop } else { .Pick }
+}
+
+fn harmonic_of(code: f64, node: f64) -> Option<Harmonic> {
+    if code == 1.0 { return .Some(.Touched { node }) }
+    if code == 2.0 { return .Some(.Pinch) }
+    if code == 3.0 { return .Some(.Semi) }
+    if code == 4.0 { return .Some(.Feedback) }
+    .None
+}
+
+/// The kind and values of an event row, from its third number on.
+fn kind_of(row: [f64]) -> EventKind requires row.len == 8 {
+    match row[0].to_u64() {
+        0 => .Pick(Pick {
+            pitch: row[1]
+            velocity: row[2]
+            mute: row[3]
+            style: style_of(row[4])
+            dead: row[5] != 0.0
+            harmonic: harmonic_of(row[6], row[7])
+        })
+        1 => .Hammer { pitch: row[1], velocity: row[2] }
+        2 => .Slide { pitch: row[1], over: row[2] }
+        3 => .Bend { semitones: row[1], over: row[2] }
+        4 => .Mute { depth: row[1] }
+        5 => .Release
+        6 => .Damp
+        _ => .Scrape { up: row[1] != 0.0, over: row[2], velocity: row[3], pitch: row[4] }
+    }
+}
+
+fn events_of(rows: [f64]) -> Vec<Event> {
+    let events: Vec<Event> = Vec.with_capacity<Event>(rows.len / EVENT_ROW)
+    for i in 0..rows.len / EVENT_ROW {
+        let row = rows[i * EVENT_ROW..(i + 1) * EVENT_ROW]
+        events.push(Event { at: row[0], string: row[1].to_u64(), kind: kind_of(row[2..10]) })
+    }
+    events
+}
+
+fn sounds_of(rows: [f64]) -> Vec<SoundChange> {
+    let sounds: Vec<SoundChange> = Vec.with_capacity<SoundChange>(rows.len / SOUND_ROW)
+    for i in 0..rows.len / SOUND_ROW {
+        sounds.push(SoundChange { at: rows[i * SOUND_ROW], sound: sound_of(rows[i * SOUND_ROW + 1]) })
+    }
+    sounds
+}
+
+fn controls_of(rows: [f64]) -> Vec<ControlPoint> {
+    let points: Vec<ControlPoint> = Vec.with_capacity<ControlPoint>(rows.len / CONTROL_ROW)
+    for i in 0..rows.len / CONTROL_ROW {
+        let row = rows[i * CONTROL_ROW..(i + 1) * CONTROL_ROW]
+        points.push(ControlPoint { at: row[0], value: if row[1] == 0.0 { .None } else { .Some(row[2]) } })
+    }
+    points
+}
+
+/// 0 when no more handles are left.
+@export("ts_mixer_new")
+pub fn ts_mixer_new(
+    tracks: [f64],
+    events: [f64],
+    sounds: [f64],
+    volume: [f64],
+    wah: [f64],
+    seed: u64,
+    sample_rate: u32,
+) -> u64 {
+    let mix: Vec<MixTrack> = []
+    let (e, s, v, w): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for i in 0..tracks.len / TRACK_ROW {
+        let row = tracks[i * TRACK_ROW..(i + 1) * TRACK_ROW]
+        let e_end = e + row[6].to_u64() * EVENT_ROW
+        let s_end = s + row[7].to_u64() * SOUND_ROW
+        let v_end = v + row[8].to_u64() * CONTROL_ROW
+        let w_end = w + row[9].to_u64() * CONTROL_ROW
+        mix.push(MixTrack {
+            events: TrackEvents {
+                events: events_of(events[e..e_end])
+                end: row[5]
+                sounds: sounds_of(sounds[s..s_end])
+                volume: controls_of(volume[v..v_end])
+                wah: controls_of(wah[w..w_end])
+            }
+            sound: sound_of(row[0])
+            double_take: row[1] != 0.0
+            volume: row[2].to_u64()
+            mute: row[3] != 0.0
+            solo: row[4] != 0.0
+        })
+        e = e_end
+        s = s_end
+        v = v_end
+        w = w_end
+    }
+    let cell: Vec<Mixer> = Vec.with_capacity<Mixer>(1)
+    cell.push(Mixer.new(mix, seed, sample_rate))
+    match std.hot.try_box_new_shared(MixerCell { mixer: move cell }) { .Ok(raw) => raw, .Err(_) => 0 }
+}
+
+@export("ts_mixer_free")
+pub fn ts_mixer_free(h: u64) -> bool { std.hot.try_box_drop<MixerCell>(h) }
+
+@export("ts_mixer_render")
+pub fn ts_mixer_render(h: u64, mut out: [f32]) {
+    let cell = std.hot.box_take<MixerCell>(h)
+    cell.mixer[0].render(mut out)
+    std.hot.box_put<MixerCell>(h, move cell)
+}
+
+@export("ts_mixer_set_volume")
+pub fn ts_mixer_set_volume(h: u64, track: u64, volume: u32) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c => c.mixer[0].set_volume(track, volume.to_u64()) }
+}
+
+@export("ts_mixer_set_mute")
+pub fn ts_mixer_set_mute(h: u64, track: u64, mute: bool) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c => c.mixer[0].set_mute(track, mute) }
+}
+
+@export("ts_mixer_set_solo")
+pub fn ts_mixer_set_solo(h: u64, track: u64, solo: bool) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c => c.mixer[0].set_solo(track, solo) }
+}
+
+/// `sound` is -1 to play as written.
+@export("ts_mixer_set_listening")
+pub fn ts_mixer_set_listening(h: u64, sound: i32) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c => c.mixer[0].set_listening(listening_of(sound)) }
+}
+
+/// `event` is an event row; its time is not used.
+@export("ts_mixer_play")
+pub fn ts_mixer_play(h: u64, track: u64, event: [f64]) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c =>
+        c.mixer[0].play(track, event[1].to_u64(), kind_of(event[2..10]))
+    }
+}
+
+@export("ts_mixer_seek")
+pub fn ts_mixer_seek(h: u64, seconds: f64) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c => c.mixer[0].seek(seconds) }
+}
+
+@export("ts_mixer_restart")
+pub fn ts_mixer_restart(h: u64, seconds: f64) {
+    std.hot.with_box_mut<MixerCell, ()>(h) { mut c => c.mixer[0].restart(seconds) }
+}
+
+@export("ts_mixer_frame")
+pub fn ts_mixer_frame(h: u64) -> u64 { std.hot.with_box<MixerCell, u64>(h) { c => c.mixer[0].frame() } }
+
+@export("ts_mixer_is_finished")
+pub fn ts_mixer_is_finished(h: u64) -> bool {
+    std.hot.with_box<MixerCell, bool>(h) { c => c.mixer[0].is_finished() }
+}
+
+@export("ts_mixer_is_seamless_after")
+pub fn ts_mixer_is_seamless_after(h: u64, old: u64, carried: [i32]) -> bool {
+    std.hot.with_box<MixerCell, bool>(h) { c =>
+        std.hot.with_box<MixerCell, bool>(old) { o => c.mixer[0].is_seamless_after(o.mixer[0], carried) }
+    }
+}
+
+@export("ts_mixer_take_over")
+pub fn ts_mixer_take_over(h: u64, old: u64, carried: [i32], seconds: f64) {
+    let cell = std.hot.box_take<MixerCell>(h)
+    let before = std.hot.box_take<MixerCell>(old)
+    cell.mixer[0].take_over(mut before.mixer[0], carried, seconds)
+    std.hot.box_put<MixerCell>(old, move before)
+    std.hot.box_put<MixerCell>(h, move cell)
+}
+
+/// `take` is 0 for the only take, 1 for the first and 2 for the second of two.
+@export("ts_guitar_new")
+pub fn ts_guitar_new(sound: i32, seed: u64, take: u32, timing_spread: f64, sample_rate: u32) -> u64 {
+    let which: Take = if take == 1 { .FirstOfTwo } else if take == 2 { .SecondOfTwo } else { .Only }
+    let cell: Vec<Guitar> = Vec.with_capacity<Guitar>(1)
+    cell.push(Guitar.new(sound_of(sound.to_f64()), GuitarOptions { seed, take: which, timing_spread }, sample_rate))
+    match std.hot.try_box_new_shared(GuitarCell { guitar: move cell }) { .Ok(raw) => raw, .Err(_) => 0 }
+}
+
+@export("ts_guitar_free")
+pub fn ts_guitar_free(h: u64) -> bool { std.hot.try_box_drop<GuitarCell>(h) }
+
+@export("ts_guitar_load")
+pub fn ts_guitar_load(h: u64, events: [f64], sounds: [f64], volume: [f64], wah: [f64], end: f64) {
+    let track = TrackEvents {
+        events: events_of(events)
+        end
+        sounds: sounds_of(sounds)
+        volume: controls_of(volume)
+        wah: controls_of(wah)
+    }
+    std.hot.with_box_mut<GuitarCell, ()>(h) { mut c => c.guitar[0].load(track) }
+}
+
+@export("ts_guitar_play")
+pub fn ts_guitar_play(h: u64, event: [f64]) {
+    std.hot.with_box_mut<GuitarCell, ()>(h) { mut c => c.guitar[0].play(event[1].to_u64(), kind_of(event[2..10])) }
+}
+
+@export("ts_guitar_listen")
+pub fn ts_guitar_listen(h: u64, sound: i32) {
+    std.hot.with_box_mut<GuitarCell, ()>(h) { mut c => c.guitar[0].listen(listening_of(sound)) }
+}
+
+@export("ts_guitar_seek")
+pub fn ts_guitar_seek(h: u64, seconds: f64) {
+    std.hot.with_box_mut<GuitarCell, ()>(h) { mut c => c.guitar[0].seek(seconds) }
+}
+
+@export("ts_guitar_render")
+pub fn ts_guitar_render(h: u64, mut out: [f32]) {
+    let cell = std.hot.box_take<GuitarCell>(h)
+    cell.guitar[0].render(mut out)
+    std.hot.box_put<GuitarCell>(h, move cell)
+}
+
+/// Heap allocations this thread has made in the instrument.
+@export("ts_heap_allocs")
+pub fn ts_heap_allocs() -> u64 { std.perf.heap_allocs() }

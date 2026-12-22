@@ -1,0 +1,47 @@
+/// A `tanh` the compiler can run on many samples at once, and the limiter.
+namespace instrument
+
+/// `tanh(x)` within 1e-12.
+@inline(always)
+fn fast_tanh(x: f64) -> f64 {
+    // Beyond 20 the result is 1 to the last bit.
+    let e = fast_exp(2.0 * std.f64.max(std.f64.min(x, 20.0), -20.0))
+    (e - 1.0) / (e + 1.0)
+}
+
+const LOG2_E: f64 = 1.4426950408889634
+const LN_2: f64 = 0.6931471805599453
+/// Adding it rounds to a whole number, which then sits in the low bits.
+const ROUND: f64 = 6_755_399_441_055_744.0
+
+/// `e^y` for `|y| <= 40`: a power of two times a series on the rest. No calls and no branches.
+@inline(always)
+@overflow(wrap)
+fn fast_exp(y: f64) -> f64 {
+    let shifted = y * LOG2_E + ROUND
+    let whole = shifted - ROUND
+    let r = y - whole * LN_2
+    let s = 1.0 / 3_628_800.0
+    s = s * r + 1.0 / 362_880.0
+    s = s * r + 1.0 / 40_320.0
+    s = s * r + 1.0 / 5_040.0
+    s = s * r + 1.0 / 720.0
+    s = s * r + 1.0 / 120.0
+    s = s * r + 1.0 / 24.0
+    s = s * r + 1.0 / 6.0
+    s = s * r + 0.5
+    s = s * r + 1.0
+    s = s * r + 1.0
+    s * std.f64.from_bits((shifted.to_bits() + 1023u64) << 52)
+}
+
+/// The last stage: peaks bend under a ceiling and nothing that is not a number gets out.
+@inline
+pub fn limited(x: f64) -> f32 {
+    if !x.is_finite() { return 0.0 }
+    let level = x.abs()
+    if level <= LIMITER_KNEE { return x.to_f32() }
+    let room = LIMITER_CEILING - LIMITER_KNEE
+    let bent = LIMITER_KNEE + room * ((level - LIMITER_KNEE) / room).tanh()
+    bent.copysign(x).to_f32()
+}

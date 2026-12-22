@@ -1,0 +1,272 @@
+/// Up to 32 guitars in one room, with volume, mute and solo, into a soft limiter.
+namespace instrument
+
+pub const MAX_TRACKS: u64 = 32
+/// Most takes that play: one per track, and second takes for as many double takes as still leave
+/// the audio thread room to spare.
+const MAX_TAKES: u64 = 48
+
+pub struct MixTrack {
+    events: TrackEvents
+    sound: AmpSound
+    /// Play the part twice, left and right.
+    double_take: bool
+    /// 0 to 100.
+    volume: u64
+    mute: bool
+    solo: bool
+}
+
+struct TakeInMix {
+    voice: Voice
+    /// Share of the take in the left and right output.
+    left: f64
+    right: f64
+}
+
+struct Channel {
+    takes: Vec<TakeInMix>
+    /// A doubled part sends this much into the room, whatever its sound.
+    doubled_send: Option<f64>
+    volume: u64
+    mute: bool
+    solo: bool
+    gain: Ramp
+}
+
+pub struct Mixer {
+    channels: Vec<Channel>
+    room: Room
+    transport: Transport
+    rate: Rate
+    end: f64
+}
+
+/// Which of the first `count` tracks play twice: those that ask for it, the loudest first while
+/// takes are left.
+fn doubled_tracks(tracks: [MixTrack], count: u64) -> [bool; 32] {
+    let asking: Vec<u64> = []
+    for i in 0..count {
+        if tracks[i].double_take { asking.push(i) }
+    }
+    asking.sort_by_key({ i => 1000 - tracks[i].volume })
+    let doubled: [bool; 32] = [false; 32]
+    for i in 0..std.num.min(asking.len(), MAX_TAKES.saturating_sub(count)) { doubled[asking[i]] = true }
+    doubled
+}
+
+@overflow(wrap)
+fn take_seed(seed: u64, index: u64) -> u64 { seed + index }
+
+fn TakeInMix.new(track: MixTrack, take: Take, seed: u64, left: f64, right: f64, rate: Rate) -> TakeInMix {
+    let voice = Voice.new(track.sound, GuitarOptions { seed, take, timing_spread: TIMING_SPREAD }, rate)
+    voice.load(track.events)
+    TakeInMix { voice, left, right }
+}
+
+/// Allocates everything `render` needs. Tracks after the first `MAX_TRACKS` are left out.
+pub fn Mixer.new(tracks: [MixTrack], seed: u64, sample_rate: u32) -> Mixer {
+    let rate = Rate.new(sample_rate)
+    let count = std.num.min(tracks.len, MAX_TRACKS)
+    let ramp = rate.output_samples(GAIN_RAMP)
+    let doubled = doubled_tracks(tracks, count)
+    let end: f64 = 0.0
+    let channels: Vec<Channel> = Vec.with_capacity<Channel>(count)
+    for i in 0..count {
+        let takes: Vec<TakeInMix> = Vec.with_capacity<TakeInMix>(2)
+        let first = take_seed(seed, i * 2)
+        if doubled[i] {
+            takes.push(TakeInMix.new(tracks[i], .FirstOfTwo, first, 1.0, TAKE_BLEED, rate))
+            takes.push(TakeInMix.new(tracks[i], .SecondOfTwo, take_seed(first, 1), TAKE_BLEED, 1.0, rate))
+        } else {
+            takes.push(TakeInMix.new(tracks[i], .Only, first, 1.0, 1.0, rate))
+        }
+        end = end.max(tracks[i].events.end)
+        channels.push(Channel {
+            takes
+            doubled_send: if doubled[i] { .Some(DOUBLED_ROOM) } else { .None }
+            volume: tracks[i].volume
+            mute: tracks[i].mute
+            solo: tracks[i].solo
+            gain: Ramp.new(0.0, ramp)
+        })
+    }
+    let mixer = Mixer { channels, room: Room.new(rate), transport: Transport.new(rate), rate, end }
+    mixer.aim_gains()
+    for channel in mut mixer.channels { channel.gain = Ramp.new(channel.gain.target, ramp) }
+    mixer
+}
+
+fn Mixer.aim_gains(mut m: Mixer) {
+    let any_solo = false
+    for channel in m.channels { any_solo = any_solo || channel.solo }
+    for channel in mut m.channels {
+        let heard = !channel.mute && (!any_solo || channel.solo)
+        let volume = std.num.min(channel.volume, 100).to_f64() / UNITY_VOLUME
+        channel.gain.head_for(if heard { volume * volume } else { 0.0 })
+    }
+}
+
+pub fn Mixer.set_volume(mut m: Mixer, track: u64, volume: u64) {
+    if track >= m.channels.len() { return }
+    m.channels[track].volume = volume
+    m.aim_gains()
+}
+
+pub fn Mixer.set_mute(mut m: Mixer, track: u64, mute: bool) {
+    if track >= m.channels.len() { return }
+    m.channels[track].mute = mute
+    m.aim_gains()
+}
+
+pub fn Mixer.set_solo(mut m: Mixer, track: u64, solo: bool) {
+    if track >= m.channels.len() { return }
+    m.channels[track].solo = solo
+    m.aim_gains()
+}
+
+/// Every track plays in `sound` whatever is written, or as written with None.
+pub fn Mixer.set_listening(mut m: Mixer, sound: Option<AmpSound>) {
+    for channel in mut m.channels {
+        for take in mut channel.takes { take.voice.listening = sound }
+    }
+}
+
+/// Plays an event on a track now, as when a typed note is heard.
+pub fn Mixer.play(mut m: Mixer, track: u64, string: u64, kind: EventKind) {
+    if track >= m.channels.len() || m.channels[track].gain.is_silent() { return }
+    for take in mut m.channels[track].takes { take.voice.trigger(string, kind) }
+}
+
+/// The next sample, counted from the start of the song.
+pub fn Mixer.frame(m: Mixer) -> u64 { m.transport.frame() }
+
+/// Seconds of the next sample.
+pub fn Mixer.position(m: Mixer) -> f64 { m.frame().to_f64() / m.rate.output }
+
+/// The samples of fade out left before a jump. Until then `frame` names where the jump goes.
+pub fn Mixer.fading_out(m: Mixer) -> u64 { m.transport.fading_out() }
+
+/// Continues at `seconds` at once, with all sound cleared. For a mix that is not heard.
+pub fn Mixer.restart(mut m: Mixer, seconds: f64) {
+    let frame = m.rate.output_samples(seconds)
+    m.transport.restart(frame)
+    m.jump(frame)
+}
+
+/// Continues at `seconds` after a short fade.
+pub fn Mixer.seek(mut m: Mixer, seconds: f64) {
+    if m.transport.seek(m.rate.output_samples(seconds)) is .Some(frame) { m.jump(frame) }
+}
+
+fn Mixer.jump(mut m: Mixer, frame: u64) {
+    for channel in mut m.channels {
+        for take in mut channel.takes { take.voice.jump(frame) }
+    }
+    m.room.clear()
+}
+
+/// True once the last note is let go and the strings have stopped.
+pub fn Mixer.is_finished(m: Mixer) -> bool {
+    if m.position() < m.end { return false }
+    for channel in m.channels {
+        for take in channel.takes {
+            if !take.voice.is_silent() { return false }
+        }
+    }
+    true
+}
+
+/// Writes the next samples, left and right in turn. Never allocates or locks.
+pub fn Mixer.render(mut m: Mixer, mut out: [f32]) {
+    let count = out.len / 2
+    let done: u64 = 0
+    while done < count {
+        let span = m.transport.span(std.num.min(count - done, BLOCK))
+        if span.jump is .Some(frame) { m.jump(frame) }
+        m.render_span(mut out[2 * done..2 * (done + span.len)])
+        done += span.len
+    }
+}
+
+fn Mixer.render_span(mut m: Mixer, mut out: [f32]) {
+    let left: [f64; 256] = [0.0; 256]
+    let right: [f64; 256] = [0.0; 256]
+    let sent: [f64; 256] = [0.0; 256]
+    let dry: [f64; 256] = [0.0; 256]
+    let gains: [f64; 256] = [0.0; 256]
+    let room: [f64; 256] = [0.0; 256]
+    let len = out.len / 2
+    for channel in mut m.channels {
+        if channel.gain.is_silent() {
+            for take in mut channel.takes { take.voice.skip(len) }
+            continue
+        }
+        for i in 0..len { gains[i] = channel.gain.next() }
+        for take in mut channel.takes {
+            take.voice.render(mut dry[0..len], mut room[0..len])
+            for i in 0..len {
+                let y = dry[i] * gains[i]
+                left[i] += y * take.left
+                right[i] += y * take.right
+                sent[i] += y * (channel.doubled_send ?? room[i])
+            }
+        }
+    }
+    for i in 0..len {
+        let (reflected_left, reflected_right) = m.room.process(sent[i])
+        let gain = m.transport.advance()
+        out[2 * i] = limited((left[i] + reflected_left) * gain)
+        out[2 * i + 1] = limited((right[i] + reflected_right) * gain)
+    }
+}
+
+/// True when this mix can take over from `old` without a fade: every channel of `old` that is
+/// heard goes on with the same takes. `carried` names for each channel here the one of `old` that
+/// plays the same track, or a negative number. A change of takes moves a take from one side to
+/// both or back, which would click.
+pub fn Mixer.is_seamless_after(m: Mixer, old: Mixer, carried: [i32]) -> bool {
+    for before in 0..old.channels.len() {
+        if old.channels[before].gain.is_silent() { continue }
+        let goes_on = false
+        for i in 0..std.num.min(m.channels.len(), carried.len) {
+            let same = carried[i].to_i64() == before.to_i64()
+            if same && m.channels[i].takes.len() == old.channels[before].takes.len() { goes_on = true }
+        }
+        if !goes_on { return false }
+    }
+    true
+}
+
+/// Takes over the sound of `old`, which was at `old`'s position, and plays this mix's events from
+/// `seconds` on: the strings, amps and room ring on, and only the events change. `old` is left to
+/// be dropped. Never allocates.
+pub fn Mixer.take_over(mut m: Mixer, mut old: Mixer, carried: [i32], seconds: f64) {
+    let frame = m.rate.output_samples(seconds)
+    std.mem.swap(mut m.room, mut old.room)
+    std.mem.swap(mut m.transport, mut old.transport)
+    m.transport.set_frame(frame)
+    for i in 0..std.num.min(m.channels.len(), carried.len) {
+        if carried[i] >= 0 && carried[i].to_u64() < old.channels.len() {
+            m.channels[i].take_over(mut old.channels[carried[i].to_u64()], frame)
+        } else {
+            // It comes in from silence.
+            m.channels[i].gain.set(0.0)
+        }
+    }
+    for channel in mut m.channels {
+        for take in mut channel.takes {
+            if take.voice.position() != frame { take.voice.jump(frame) }
+        }
+    }
+    m.aim_gains()
+}
+
+/// Goes on from `old`'s sound. A take that only one of the two has starts or ends.
+fn Channel.take_over(mut c: Channel, mut old: Channel, frame: u64) {
+    c.gain.set(old.gain.now)
+    for i in 0..std.num.min(c.takes.len(), old.takes.len()) {
+        std.mem.swap(mut c.takes[i].voice, mut old.takes[i].voice)
+        c.takes[i].voice.take_events(mut old.takes[i].voice, frame)
+    }
+}

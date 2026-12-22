@@ -1,0 +1,57 @@
+/// One guitar in its room, playing one track.
+namespace instrument
+
+/// Samples rendered at a time.
+const BLOCK: u64 = 256
+
+pub struct Guitar {
+    voice: Voice
+    room: Room
+    transport: Transport
+    rate: Rate
+}
+
+/// Allocates everything `render` needs. Sample rates from 22.05 to 192 kHz.
+pub fn Guitar.new(sound: AmpSound, options: GuitarOptions, sample_rate: u32) -> Guitar {
+    let rate = Rate.new(sample_rate)
+    Guitar { voice: Voice.new(sound, options, rate), room: Room.new(rate), transport: Transport.new(rate), rate }
+}
+
+/// Plays in `sound` whatever is written, or as written with None.
+pub fn Guitar.listen(mut g: Guitar, sound: Option<AmpSound>) { g.voice.listening = sound }
+
+/// Takes the events to play; their times count from the start of the track. Allocates.
+pub fn Guitar.load(mut g: Guitar, events: TrackEvents) { g.voice.load(events) }
+
+/// Plays an event at the next sample, outside the loaded events.
+pub fn Guitar.play(mut g: Guitar, string: u64, kind: EventKind) { g.voice.trigger(string, kind) }
+
+fn Guitar.jump(mut g: Guitar, frame: u64) {
+    g.voice.jump(frame)
+    g.room.clear()
+}
+
+/// Continues at `seconds` after a short fade.
+pub fn Guitar.seek(mut g: Guitar, seconds: f64) {
+    if g.transport.seek(g.rate.output_samples(seconds)) is .Some(frame) { g.jump(frame) }
+}
+
+/// Writes the next samples, left and right in turn. Never allocates or locks.
+pub fn Guitar.render(mut g: Guitar, mut out: [f32]) {
+    let dry: [f64; 256] = [0.0; 256]
+    let sends: [f64; 256] = [0.0; 256]
+    let count = out.len / 2
+    let done: u64 = 0
+    while done < count {
+        let span = g.transport.span(std.num.min(count - done, BLOCK))
+        if span.jump is .Some(frame) { g.jump(frame) }
+        g.voice.render(mut dry[0..span.len], mut sends[0..span.len])
+        for i in 0..span.len {
+            let (left, right) = g.room.process(dry[i])
+            let gain = g.transport.advance()
+            out[2 * (done + i)] = limited((dry[i] + sends[i] * left) * gain)
+            out[2 * (done + i) + 1] = limited((dry[i] + sends[i] * right) * gain)
+        }
+        done += span.len
+    }
+}

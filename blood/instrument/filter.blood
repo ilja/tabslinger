@@ -1,0 +1,149 @@
+/// Second order filters.
+namespace instrument
+
+/// Filter memory below this is silence; clearing it keeps denormals away.
+const FILTER_SILENCE: f64 = 1e-20
+
+@derive(Copy)
+struct Biquad {
+    b0: f64
+    b1: f64
+    b2: f64
+    a1: f64
+    a2: f64
+    z0: f64 = 0.0
+    z1: f64 = 0.0
+}
+
+fn Biquad.normalised(b: [f64; 3], a: [f64; 3]) -> Biquad {
+    Biquad { b0: b[0] / a[0], b1: b[1] / a[0], b2: b[2] / a[0], a1: a[1] / a[0], a2: a[2] / a[0] }
+}
+
+fn Biquad.lowpass(at: (f64, f64), rate: f64) -> Biquad {
+    let (sin, cos) = (2.0 * std.f64.PI * at.0 / rate).sin_cos()
+    let alpha = sin / 2.0 / at.1
+    Biquad.normalised([(1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+}
+
+fn Biquad.highpass(at: (f64, f64), rate: f64) -> Biquad {
+    let (sin, cos) = (2.0 * std.f64.PI * at.0 / rate).sin_cos()
+    let alpha = sin / 2.0 / at.1
+    Biquad.normalised([(1.0 + cos) / 2.0, -1.0 - cos, (1.0 + cos) / 2.0], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+}
+
+fn Biquad.peak(frequency: f64, q: f64, decibels: f64, rate: f64) -> Biquad {
+    let (sin, cos) = (2.0 * std.f64.PI * frequency / rate).sin_cos()
+    let gain = std.f64.pow(10.0, decibels / 40.0)
+    let alpha = sin / 2.0 / q
+    Biquad.normalised(
+        [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
+        [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
+    )
+}
+
+@inline(always)
+fn Biquad.process(mut f: Biquad, x: f64) -> f64 {
+    let y = f.b0 * x + f.z0
+    f.z0 = f.b1 * x - f.a1 * y + f.z1
+    f.z1 = f.b2 * x - f.a2 * y
+    y
+}
+
+fn Biquad.flush(mut f: Biquad) {
+    if f.z0.abs() < FILTER_SILENCE && f.z1.abs() < FILTER_SILENCE { f.clear() }
+}
+
+fn Biquad.clear(mut f: Biquad) {
+    f.z0 = 0.0
+    f.z1 = 0.0
+}
+
+fn flush_all(mut filters: [Biquad]) {
+    for f in mut filters { f.flush() }
+}
+
+fn clear_all(mut filters: [Biquad]) {
+    for f in mut filters { f.clear() }
+}
+
+/// The cascades run a few filters at a time over a whole block, in place. The filters are copied
+/// so their memory stays in registers.
+fn cascade1(mut f: Biquad, mut block: [f64]) {
+    let a = f
+    for x in mut block { x = a.process(x) }
+    f = a
+}
+
+fn cascade2(mut fs: [Biquad], mut block: [f64]) requires fs.len == 2 {
+    let a = fs[0]
+    let b = fs[1]
+    for x in mut block { x = b.process(a.process(x)) }
+    fs[0] = a
+    fs[1] = b
+}
+
+fn cascade3(mut fs: [Biquad], mut block: [f64]) requires fs.len == 3 {
+    let a = fs[0]
+    let b = fs[1]
+    let c = fs[2]
+    for x in mut block { x = c.process(b.process(a.process(x))) }
+    fs[0] = a
+    fs[1] = b
+    fs[2] = c
+}
+
+fn cascade4(mut fs: [Biquad], mut block: [f64]) requires fs.len == 4 {
+    let a = fs[0]
+    let b = fs[1]
+    let c = fs[2]
+    let d = fs[3]
+    for x in mut block { x = d.process(c.process(b.process(a.process(x)))) }
+    fs[0] = a
+    fs[1] = b
+    fs[2] = c
+    fs[3] = d
+}
+
+/// A second order band pass that stays stable while its frequency moves (Simper's state
+/// variable filter).
+@derive(Copy)
+struct Svf {
+    a0: f64 = 0.0
+    a1: f64 = 0.0
+    a2: f64 = 0.0
+    k: f64 = 0.0
+    z0: f64 = 0.0
+    z1: f64 = 0.0
+}
+
+fn Svf.tune(mut s: Svf, frequency: f64, q: f64, rate: f64) {
+    let g = (std.f64.PI * (frequency / rate).clamp(1e-5, 0.45)).tan()
+    s.k = 1.0 / q
+    s.a0 = 1.0 / (1.0 + g * (g + s.k))
+    s.a1 = g * s.a0
+    s.a2 = g * g * s.a0
+}
+
+/// The band output, which rings with the filter's Q.
+@inline
+fn Svf.band(mut s: Svf, x: f64) -> f64 {
+    let v3 = x - s.z1
+    let v1 = s.a0 * s.z0 + s.a1 * v3
+    let v2 = s.z1 + s.a1 * s.z0 + s.a2 * v3
+    s.z0 = 2.0 * v1 - s.z0
+    s.z1 = 2.0 * v2 - s.z1
+    v1
+}
+
+/// The band output with a gain of 1 at the peak.
+@inline
+fn Svf.peak(mut s: Svf, x: f64) -> f64 { s.band(x) * s.k }
+
+fn Svf.flush(mut s: Svf) {
+    if s.z0.abs() < FILTER_SILENCE && s.z1.abs() < FILTER_SILENCE { s.clear() }
+}
+
+fn Svf.clear(mut s: Svf) {
+    s.z0 = 0.0
+    s.z1 = 0.0
+}

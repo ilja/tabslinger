@@ -1,0 +1,274 @@
+/// Every tuning value of the sound. Times are seconds, pitches semitones, frequencies hertz,
+/// levels linear. Per-sample coefficients are given at `REFERENCE_RATE` and converted to the
+/// rate in use.
+namespace instrument
+
+/// The oversampled rate the coefficients were tuned at.
+const REFERENCE_RATE: f64 = 176_400.0
+/// The output rate the room coefficient was tuned at.
+const REFERENCE_OUTPUT_RATE: f64 = 44_100.0
+/// Internal samples between two updates of pitch and string losses.
+const CONTROL_PERIOD: u64 = 32
+/// Shares of the way the pitch moves to its target per control period.
+const FINGER_GLIDE: f64 = 0.03
+const BEND_GLIDE: f64 = 0.05
+
+/// Strings from this index on (string 4 to 6) are wound.
+const FIRST_WOUND_STRING: u64 = 3
+/// Stiffness allpass stages of a wound and a plain string.
+const WOUND_STIFFNESS_STAGES: u64 = 4
+const PLAIN_STIFFNESS_STAGES: u64 = 1
+/// Coefficient of one stiffness allpass at the reference rate.
+const STIFFNESS: f64 = -0.8
+/// The second polarisation is this much longer and loses energy this much sooner.
+const SECOND_DETUNE: f64 = 0.00035
+const SECOND_DECAY: f64 = 0.45
+/// Share of the excitation and of the pick noise that each polarisation gets.
+const POLARISATION_DRIVE: [f64; 2] = [0.8, 0.45]
+const POLARISATION_NOISE: [f64; 2] = [1.0, 0.5]
+/// Weight of the second polarisation in the pickup.
+const SECOND_PICKUP: f64 = 0.55
+
+/// Seconds to fall 60 dB, at the note and at 3 kHz.
+@derive(Copy, Eq)
+struct Decay {
+    note: f64,
+    high: f64,
+}
+/// The frequency of `Decay.high`.
+const HIGH_FREQUENCY: f64 = 3000.0
+/// While the pick rests on the string.
+const CONTACT_DECAY: Decay = Decay {
+    note: 0.02,
+    high: 0.008,
+}
+/// After the finger lets go.
+const RELEASED_DECAY: Decay = Decay {
+    note: 0.11,
+    high: 0.05,
+}
+/// A dead note.
+const DEAD_DECAY: Decay = Decay {
+    note: 0.03,
+    high: 0.012,
+}
+/// Palm mute: the decay goes exponentially from depth 0 to depth 1.
+const LIGHT_MUTE_DECAY: Decay = Decay {
+    note: 1.7,
+    high: 0.70,
+}
+const TIGHT_MUTE_DECAY: Decay = Decay {
+    note: 0.40,
+    high: 0.055,
+}
+const DEEPEST_MUTE: f64 = 1.3
+/// An open string rings `OPEN_RING - OPEN_RING_PER_SEMITONE * (pitch - 40)` seconds.
+const OPEN_RING: f64 = 7.5
+const OPEN_RING_PER_SEMITONE: f64 = 0.055
+const SHORTEST_OPEN_RING: f64 = 2.5
+const WOUND_HIGH_RING: f64 = 1.5
+const PLAIN_HIGH_RING: f64 = 2.1
+
+/// A hard pick pulls the string sharp: `(base + per_mute * mute) * velocity` semitones,
+/// dying away with this time constant.
+const PICK_SHARP: f64 = 0.05
+const PICK_SHARP_PER_MUTE: f64 = 0.10
+const PICK_SHARP_TIME: f64 = 0.05
+
+/// Random spread per note, as a share of the value (`TIMING` in seconds).
+const TIMING_SPREAD: f64 = 0.003
+const VELOCITY_SPREAD: f64 = 0.05
+const MUTE_SPREAD: f64 = 0.10
+const POSITION_SPREAD: f64 = 0.15
+const SOFTNESS_SPREAD: f64 = 0.2
+
+/// How the picking hand starts a note. Levels are at velocity 1.
+@derive(Copy)
+struct AttackShape {
+    /// The pick damps the string this long before it lets go.
+    contact: f64,
+    /// Where the string is picked, as a share of its length from the bridge.
+    position: f64,
+    /// Smoothing of the pick edge at full velocity, and what a soft hit adds.
+    softness: f64,
+    softness_when_soft: f64,
+    amplitude: f64,
+    noise: f64,
+    thump: f64,
+    /// How far the hit pulls the pitch sharp, against a plain pick.
+    bite: f64,
+    /// A second click as the string hits the frets: delay after the release, and level.
+    rattle: Option<(f64, f64)>,
+}
+const PICK: AttackShape = AttackShape {
+    contact: 0.004,
+    position: 0.15,
+    softness: 0.00005,
+    softness_when_soft: 0.00016,
+    amplitude: 0.9,
+    noise: 0.10,
+    thump: 0.0,
+    bite: 1.0,
+    rattle: .None,
+}
+const TAP: AttackShape = AttackShape {
+    contact: 0.002,
+    position: 0.30,
+    softness: 0.0002,
+    softness_when_soft: 0.0001,
+    amplitude: 0.55,
+    noise: 0.07,
+    thump: 0.07,
+    bite: 1.0,
+    rattle: .None,
+}
+const SLAP: AttackShape = AttackShape {
+    contact: 0.003,
+    position: 0.28,
+    softness: 0.000025,
+    softness_when_soft: 0.00006,
+    amplitude: 0.95,
+    noise: 0.30,
+    thump: 0.14,
+    bite: 2.5,
+    rattle: .Some((0.006, 0.20)),
+}
+const POP: AttackShape = AttackShape {
+    contact: 0.007,
+    position: 0.08,
+    softness: 0.000015,
+    softness_when_soft: 0.00003,
+    amplitude: 1.0,
+    noise: 0.14,
+    thump: 0.0,
+    bite: 3.0,
+    rattle: .Some((0.011, 0.35)),
+}
+/// Pick position and level change under the palm.
+const MUTED_POSITION: f64 = 0.10
+const MUTED_AMPLITUDE: f64 = 1.25
+/// The palm thumps with this level per velocity and mute depth.
+const PALM_THUMP: f64 = 0.10
+const THUMP_FREQUENCY: f64 = 95.0
+const THUMP_TIME: f64 = 0.028
+/// Wound strings: softer edge, more level and more noise, as `1 + share`.
+const WOUND_SOFTNESS: f64 = 0.6
+const WOUND_AMPLITUDE: f64 = 0.35
+const WOUND_NOISE: f64 = 1.0
+/// Level follows velocity to this power.
+const VELOCITY_CURVE: f64 = 1.3
+const NOISE_TIME: f64 = 0.0035
+const NOISE_HIGHPASS: (f64, f64) = (1800.0, 0.7)
+const NOISE_LOWPASS: (f64, f64) = (6500.0, 0.7)
+/// A dead note clicks louder than it rings.
+const DEAD_NOISE: f64 = 2.0
+/// Hammer-ons, pull-offs and trills: position, smoothing, level and noise.
+const HAMMER_POSITION: f64 = 0.3
+const HAMMER_SOFTNESS: f64 = 0.0004
+const HAMMER_AMPLITUDE: f64 = 0.30
+const HAMMER_NOISE: f64 = 0.03
+
+/// Harmonics. A node this close to a simple fraction is that fraction.
+const NODE_TOLERANCE: f64 = 0.012
+const HIGHEST_NODE_PARTIAL: u64 = 16
+/// Level of the attack of a harmonic, which keeps only a part of the string's energy.
+const TOUCHED_LEVEL: f64 = 1.1
+const PINCH_LEVEL: f64 = 1.3
+const SEMI_LEVEL: f64 = 1.1
+/// The thumb of a pinch harmonic touches here, this long after the pick lets go.
+const PINCH_NODE: f64 = 0.25
+const PINCH_DELAY: f64 = 0.004
+/// A semi harmonic is a lighter touch that lifts after a few periods.
+const SEMI_TOUCH: f64 = 0.5
+const SEMI_PERIODS: f64 = 3.0
+
+/// Feedback: the sustained partial, when it starts, how fast it swells and dies, and its level
+/// at the pickup.
+const FEEDBACK_PARTIAL: f64 = 3.0
+const FEEDBACK_DELAY: f64 = 0.25
+const FEEDBACK_SWELL: f64 = 0.6
+const FEEDBACK_FADE: f64 = 0.05
+/// Share per sample by which a singing note follows a change of amp.
+const FEEDBACK_PEAK_GLIDE: f64 = 0.0006
+const CLEAN_FEEDBACK: f64 = 0.16
+const DISTORTED_FEEDBACK: f64 = 0.4
+
+/// Pickup position as a share of the string from the bridge, and its resonance.
+const CLEAN_PICKUP: f64 = 0.22
+const DISTORTED_PICKUP: f64 = 0.13
+/// The first take of a doubled part uses a pickup nearer the bridge.
+const FIRST_TAKE_PICKUP_SHIFT: f64 = -0.03
+const CLEAN_PICKUP_LOWPASS: (f64, f64) = (3900.0, 1.6)
+const DISTORTED_PICKUP_LOWPASS: (f64, f64) = (4300.0, 1.3)
+const PICKUP_HIGHPASS: (f64, f64) = (45.0, 0.7)
+const PICKUP_CURVE: f64 = 0.06
+const AMP_INPUT: f64 = 0.55
+
+/// Output level of each amp, so clean and distorted tracks are about as loud.
+const CLEAN_LEVEL: f64 = 1.0
+const DISTORTED_LEVEL: f64 = 0.27
+/// When a track changes its sound, the amp that comes in runs unheard this long, so that it
+/// has settled, and then the two cross over this long.
+const SOUND_WARM: f64 = 0.025
+const SOUND_FADE: f64 = 0.008
+/// How much of each amp's output goes into the room.
+const CLEAN_ROOM: f64 = 0.55
+const DISTORTED_ROOM: f64 = 0.45
+const DOUBLED_ROOM: f64 = 0.18
+/// How much of a take also reaches the other side.
+const TAKE_BLEED: f64 = 0.17
+
+const DECIMATOR_CUTOFF: f64 = 17_000.0
+/// The four sections of an 8th order Butterworth lowpass.
+const DECIMATOR_Q: [f64; 4] = [0.51, 0.6, 0.9, 2.56]
+
+/// Delay line lengths of the room in samples at 44.1 kHz.
+const ROOM_LINES: [u64; 8] = [1423, 1777, 2137, 2503, 2903, 3319, 3733, 4129]
+const ROOM_FEEDBACK: f64 = 0.86
+const ROOM_DAMPING: f64 = 0.35
+const ROOM_HIGHPASS: (f64, f64) = (42.5, 0.7)
+const ROOM_INPUT: f64 = 0.25
+
+/// Mixer: volume 80 is unity gain, gain follows the square of the volume.
+const UNITY_VOLUME: f64 = 80.0
+/// Time of a gain ramp, and of the fade around a jump in time.
+const GAIN_RAMP: f64 = 0.01
+const JUMP_FADE: f64 = 0.005
+/// The limiter is linear below the knee and never exceeds the ceiling.
+const LIMITER_KNEE: f64 = 0.85
+const LIMITER_CEILING: f64 = 0.98
+
+/// Pick scrape: ridges of the winding per second at the fast and the slow end of a sweep, and
+/// how much faster they come on strings 4, 5 and 6.
+const SCRAPE_FAST: f64 = 1300.0
+const SCRAPE_SLOW: f64 = 140.0
+const SCRAPE_STRING_RATE: [f64; 3] = [1.2, 1.0, 0.83]
+/// How unevenly the ridges are spaced, and how unevenly hard each is hit, as shares.
+const SCRAPE_UNEVEN: f64 = 0.07
+const SCRAPE_ROUGH: f64 = 0.3
+/// The pick's edge resonates this many times above the ridge rate, within these limits.
+const SCRAPE_BODY: f64 = 3.0
+const SCRAPE_BODY_LOWEST: f64 = 450.0
+const SCRAPE_BODY_HIGHEST: f64 = 4200.0
+const SCRAPE_Q: f64 = 3.0
+const SCRAPE_LEVEL: f64 = 4.0
+/// Seconds the pick takes to bite, and to leave the string.
+const SCRAPE_RISE: f64 = 0.006
+const SCRAPE_FADE: f64 = 0.025
+/// Share of the scrape that shakes the string; the rest reaches the pickup at once.
+const SCRAPE_DRIVE: f64 = 0.35
+
+/// Seconds the volume knob takes from full to silent when a mark jumps.
+const KNOB_TRAVEL: f64 = 0.005
+/// Seconds the wah pedal takes from heel to toe when a mark jumps, and the pedal to switch.
+const PEDAL_TRAVEL: f64 = 0.03
+const WAH_SWITCH: f64 = 0.01
+/// The wah's peak with the heel down and with the toe down, its sharpness, its gain at the
+/// peak and the share of the plain signal left in.
+const WAH_HEEL: f64 = 400.0
+const WAH_TOE: f64 = 2000.0
+const WAH_Q: f64 = 4.5
+const WAH_GAIN: f64 = 2.6
+const WAH_DRY: f64 = 0.04
+/// Above this many times its peak the pedal also takes the highs.
+const WAH_TOP: f64 = 1.5

@@ -1,0 +1,115 @@
+/// The play position with the short fade around a jump so it does not click, and gain ramps.
+namespace instrument
+
+/// What to do with the next samples.
+@derive(Copy)
+struct Span {
+    /// Continue from this frame first, with all sound cleared.
+    jump: Option<u64>
+    /// How many samples run from here without another jump.
+    len: u64
+}
+
+/// The frame a jump goes to, and the samples of fade left before it.
+@derive(Copy)
+struct Leaving { target: u64, left: u64 }
+
+@derive(Copy)
+struct Transport {
+    position: u64 = 0
+    fade_length: u64
+    leaving: Option<Leaving> = .None
+    /// Samples of fade in left.
+    arriving: u64 = 0
+    started: bool = false
+}
+
+fn Transport.new(rate: Rate) -> Transport {
+    Transport { fade_length: std.num.max(rate.output_samples(JUMP_FADE), 1) }
+}
+
+fn Transport.frame(t: Transport) -> u64 { if t.leaving is .Some(l) { l.target } else { t.position } }
+
+/// The samples of fade out left before a jump; 0 when none waits.
+fn Transport.fading_out(t: Transport) -> u64 { if t.leaving is .Some(l) { l.left } else { 0 } }
+
+/// Renames the next sample, for events that moved in time while they sound.
+fn Transport.set_frame(mut t: Transport, frame: u64) {
+    if t.leaving is .Some(l) {
+        t.leaving = .Some(Leaving { target: frame, left: l.left })
+    } else {
+        t.position = frame
+    }
+}
+
+/// Goes to `frame` without a fade.
+fn Transport.restart(mut t: Transport, frame: u64) { t = Transport { position: frame, fade_length: t.fade_length } }
+
+/// Asks for a jump, and returns where to go at once. Before the first sample it needs no fade.
+fn Transport.seek(mut t: Transport, frame: u64) -> Option<u64> {
+    if !t.started {
+        t.position = frame
+        return .Some(frame)
+    }
+    let left = if t.leaving is .Some(l) { l.left } else { t.fade_length - t.arriving }
+    t.leaving = .Some(Leaving { target: frame, left })
+    t.arriving = 0
+    .None
+}
+
+/// The next stretch of at most `most` samples.
+fn Transport.span(mut t: Transport, most: u64) -> Span {
+    t.started = true
+    let .Some(leaving) = t.leaving else { return Span { jump: .None, len: most } }
+    if leaving.left > 0 { return Span { jump: .None, len: std.num.min(most, leaving.left) } }
+    t.position = leaving.target
+    t.leaving = .None
+    t.arriving = t.fade_length
+    Span { jump: .Some(leaving.target), len: most }
+}
+
+/// The gain of the next sample; moves the position on by one.
+@inline
+fn Transport.advance(mut t: Transport) -> f64 {
+    t.position += 1
+    if t.leaving is .Some(l) {
+        t.leaving = .Some(Leaving { target: l.target, left: l.left.saturating_sub(1) })
+        return l.left.to_f64() / t.fade_length.to_f64()
+    }
+    if t.arriving == 0 { return 1.0 }
+    let gain = 1.0 - t.arriving.to_f64() / t.fade_length.to_f64()
+    t.arriving -= 1
+    gain
+}
+
+/// A gain that moves to its target in a straight line.
+@derive(Copy)
+struct Ramp { now: f64, target: f64, stride: f64 = 0.0, length: f64 }
+
+fn Ramp.new(gain: f64, length: u64) -> Ramp {
+    Ramp { now: gain, target: gain, length: std.num.max(length, 1).to_f64() }
+}
+
+fn Ramp.head_for(mut r: Ramp, target: f64) {
+    r.target = target
+    r.stride = (target - r.now) / r.length
+}
+
+/// True when it stays at no gain.
+fn Ramp.is_silent(r: Ramp) -> bool { r.now == 0.0 && r.target == 0.0 }
+
+/// Goes to `gain` at once.
+fn Ramp.set(mut r: Ramp, gain: f64) {
+    r.now = gain
+    r.target = gain
+}
+
+@inline
+fn Ramp.next(mut r: Ramp) -> f64 {
+    if r.now != r.target {
+        let next = r.now + r.stride
+        let passed = (r.stride >= 0.0) == (next >= r.target)
+        r.now = if passed { r.target } else { next }
+    }
+    r.now
+}

@@ -1,0 +1,219 @@
+/// How one pick, tap, slap or pop sets a string going, and the running excitation: the pick on
+/// the string, the released pulse, the click of the pick and the thump of the palm.
+namespace instrument
+
+const INAUDIBLE: f64 = 1e-5
+/// Samples the noise filter rings after the noise has died.
+const NOISE_TAIL: u64 = 2048
+/// The pulse is over after this many periods.
+const PULSE_PERIODS: f64 = 1.6
+
+/// The excitation of one note on one string.
+@derive(Copy)
+struct Attack {
+    contact: f64 = 0.0
+    position: f64 = 0.0
+    softness: f64 = 0.0
+    amplitude: f64 = 0.0
+    noise: f64 = 0.0
+    thump: f64 = 0.0
+    bite: f64 = 0.0
+    rattle: Option<(f64, f64)> = .None
+}
+
+fn attack_shape(style: PickStyle) -> AttackShape {
+    match style { .Pick => PICK, .Tap => TAP, .Slap => SLAP, .Pop => POP }
+}
+
+fn harmonic_level(harmonic: Option<Harmonic>) -> f64 {
+    let .Some(h) = harmonic else { return 1.0 }
+    match h {
+        .Touched { .. } => TOUCHED_LEVEL
+        .Pinch => PINCH_LEVEL
+        .Semi => SEMI_LEVEL
+        .Feedback => 1.0
+    }
+}
+
+/// `velocity` and `mute` already carry this note's variation.
+fn Attack.picked(pick: Pick, velocity: f64, mute: f64, is_wound: bool, variation: Variation) -> Attack {
+    let shape = attack_shape(pick.style)
+    let wound = if is_wound { 1.0 } else { 0.0 }
+    let muted = mute > 0.0
+    let position = if muted && pick.style == .Pick { MUTED_POSITION } else { shape.position }
+    let palm_level = if muted { MUTED_AMPLITUDE } else { 1.0 }
+    let dead = if pick.dead { DEAD_NOISE } else { 1.0 }
+    let rattle: Option<(f64, f64)> = if shape.rattle is .Some(r) { .Some((r.0, r.1 * velocity)) } else { .None }
+    Attack {
+        contact: shape.contact
+        position: position * (1.0 + POSITION_SPREAD * variation.position)
+        softness: (shape.softness + shape.softness_when_soft * (1.0 - pick.velocity))
+            * (1.0 + SOFTNESS_SPREAD * variation.softness)
+            * (1.0 + WOUND_SOFTNESS * wound)
+        amplitude: shape.amplitude * velocity.pow(VELOCITY_CURVE) * palm_level
+            * (1.0 + WOUND_AMPLITUDE * wound)
+            * harmonic_level(pick.harmonic)
+        noise: shape.noise * velocity * (1.0 + WOUND_NOISE * wound) * dead
+        thump: velocity * (shape.thump + PALM_THUMP * mute)
+        bite: shape.bite
+        rattle
+    }
+}
+
+/// A hammer-on or pull-off: the fretting finger alone sounds the string.
+fn Attack.hammered(velocity: f64) -> Attack {
+    Attack {
+        position: HAMMER_POSITION
+        softness: HAMMER_SOFTNESS
+        amplitude: HAMMER_AMPLITUDE * velocity
+        noise: HAMMER_NOISE * velocity
+        bite: 1.0
+    }
+}
+
+@derive(Copy)
+struct Exciter {
+    attack: Attack = Attack {}
+    /// Seconds left of the pick resting on the string.
+    contact: f64 = 0.0
+    /// Seconds since the string was let go.
+    since: f64 = 9.0
+    pulsing: bool = false
+    edge: f64 = 0.0
+    edge_share: f64 = 1.0
+    noise: f64 = 0.0
+    noise_tail: u64 = 0
+    noise_highpass: Biquad
+    noise_lowpass: Biquad
+    noise_fall: f64
+    noise_scale: f64
+    thump: f64 = 0.0
+    thump_time: f64 = 0.0
+    thump_fall: f64
+    rattle: Option<(f64, f64)> = .None
+    rate: f64
+}
+
+fn Exciter.new(rate: Rate) -> Exciter {
+    Exciter {
+        noise_highpass: Biquad.highpass(NOISE_HIGHPASS, rate.internal)
+        noise_lowpass: Biquad.lowpass(NOISE_LOWPASS, rate.internal)
+        noise_fall: rate.fall(NOISE_TIME)
+        // White noise spreads over a wider band at a higher rate.
+        noise_scale: (rate.internal / REFERENCE_RATE).sqrt()
+        thump_fall: rate.fall(THUMP_TIME)
+        rate: rate.internal
+    }
+}
+
+fn Exciter.start(mut e: Exciter, attack: Attack) {
+    e.attack = attack
+    e.contact = attack.contact
+    e.edge_share = 1.0 - (-1.0 / (attack.softness * e.rate)).exp()
+    e.noise = attack.noise
+    e.thump = attack.thump
+    e.thump_time = 0.0
+    e.rattle = attack.rattle
+    if attack.contact <= 0.0 { e.let_go() }
+}
+
+fn Exciter.let_go(mut e: Exciter) {
+    e.since = 0.0
+    e.pulsing = true
+}
+
+fn Exciter.resting(e: Exciter) -> bool { e.contact > 0.0 }
+
+fn Exciter.active(e: Exciter) -> bool {
+    e.contact > 0.0 || e.pulsing || e.noise > 0.0 || e.noise_tail > 0 || e.thump > 0.0 || e.rattle.is_some()
+}
+
+/// Time passes for a string that nothing excites.
+fn Exciter.idle(mut e: Exciter, samples: u64) {
+    let dt = 1.0 / e.rate
+    for _ in 0..samples { e.since += dt }
+}
+
+/// The next sample: what drives the string, the click, and the thump at the pickup. `period` is
+/// the length of the string's loop in samples.
+@inline
+fn Exciter.step(mut e: Exciter, period: f64, mut rng: Rng) -> (f64, f64, f64) {
+    let dt = 1.0 / e.rate
+    e.since += dt
+    if e.contact > 0.0 {
+        e.contact -= dt
+        if e.contact <= 0.0 { e.let_go() }
+    }
+    let pulse = e.pulse(period)
+    let click = e.click(mut rng)
+    (pulse, click, e.thud(dt))
+}
+
+/// A released string is a triangle, so its velocity wave is a pulse as wide as the pick position.
+@inline
+fn Exciter.pulse(mut e: Exciter, period: f64) -> f64 {
+    if !e.pulsing { return 0.0 }
+    let periods = e.since * e.rate / period
+    let position = e.attack.position
+    let target = if periods < position { 1.0 - position } else if periods < 1.0 { -position } else { 0.0 }
+    e.edge += (target - e.edge) * e.edge_share
+    let out = e.edge * e.attack.amplitude
+    if periods > PULSE_PERIODS {
+        e.pulsing = false
+        e.edge = 0.0
+    }
+    out
+}
+
+@inline
+fn Exciter.filtered(mut e: Exciter, x: f64) -> f64 { e.noise_lowpass.process(e.noise_highpass.process(x)) }
+
+fn Exciter.clear_noise(mut e: Exciter) {
+    e.noise_highpass.clear()
+    e.noise_lowpass.clear()
+}
+
+@inline
+fn Exciter.click(mut e: Exciter, mut rng: Rng) -> f64 {
+    if e.rattle is .Some(r) {
+        if e.contact <= 0.0 && e.since >= r.0 {
+            e.noise += r.1
+            e.rattle = .None
+        }
+    }
+    if e.noise > 0.0 {
+        e.noise *= e.noise_fall
+        if e.noise < INAUDIBLE { e.noise = 0.0 }
+        e.noise_tail = NOISE_TAIL
+        let white = rng.next_signed() * e.noise * e.noise_scale
+        return e.filtered(white)
+    }
+    if e.noise_tail == 0 { return 0.0 }
+    e.noise_tail -= 1
+    if e.noise_tail == 0 {
+        e.clear_noise()
+        return 0.0
+    }
+    e.filtered(0.0)
+}
+
+@inline
+fn Exciter.thud(mut e: Exciter, dt: f64) -> f64 {
+    if e.thump <= 0.0 { return 0.0 }
+    e.thump *= e.thump_fall
+    if e.thump < INAUDIBLE { e.thump = 0.0 }
+    e.thump_time += dt
+    e.thump * (2.0 * std.f64.PI * THUMP_FREQUENCY * e.thump_time).sin()
+}
+
+fn Exciter.clear(mut e: Exciter) {
+    e.contact = 0.0
+    e.since = 9.0
+    e.pulsing = false
+    e.edge = 0.0
+    e.noise = 0.0
+    e.noise_tail = 0
+    e.clear_noise()
+    e.thump = 0.0
+    e.rattle = .None
+}

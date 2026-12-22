@@ -1,0 +1,78 @@
+/// What the hands do to the strings of one guitar, in seconds from the start of play.
+namespace instrument
+
+/// Strings of the guitar. String index 0 is the highest string, string 1 in the tab.
+pub const STRINGS: u64 = 6
+
+/// The sound of a track: which amp the guitar plays through.
+@derive(Copy, Eq)
+pub enum AmpSound { Clean, Distorted }
+
+@derive(Copy, Eq)
+pub enum PickStyle { Pick, Tap, Slap, Pop }
+
+@derive(Copy, Eq)
+pub enum Harmonic {
+    /// A finger touches the string at `node`, a share of its sounding length from the bridge.
+    Touched { node: f64 },
+    /// The thumb brushes the string just after the pick; the high partials sing.
+    Pinch,
+    /// A pinch that leaves half of the plain note.
+    Semi,
+    /// The amp makes the note swell into a sustained overtone.
+    Feedback,
+}
+
+@derive(Copy)
+pub struct Pick {
+    pitch: f64
+    /// 0 to 1. A plain note at mezzo-forte is 0.75.
+    velocity: f64
+    /// Palm mute depth: 0 is open, 0.75 a usual palm mute, 1 the tightest.
+    mute: f64
+    style: PickStyle
+    dead: bool
+    harmonic: Option<Harmonic>
+}
+
+/// Pitches are MIDI note numbers with fractions: 69.0 is A4, 440 Hz.
+@derive(Copy)
+pub enum EventKind {
+    /// A new attack. It stops what the string did before, and ends any bend.
+    Pick { pick: Pick },
+    /// A hammer-on, pull-off or trill note.
+    Hammer { pitch: f64, velocity: f64 },
+    /// The fretting finger moves along the sounding string to `pitch`, taking `over` seconds.
+    Slide { pitch: f64, over: f64 },
+    /// The string is pulled to `semitones` away from its fretted pitch over `over` seconds.
+    Bend { semitones: f64, over: f64 },
+    /// How hard the palm presses from now on, 0 to 1.
+    Mute { depth: f64 },
+    /// The finger lets go: the note stops in about a tenth of a second.
+    Release,
+    /// The hand lies on the string: it is silent at once.
+    Damp,
+    /// The edge of the pick is dragged along the winding, falling in pitch, or rising with `up`.
+    Scrape { up: bool, over: f64, velocity: f64, pitch: f64 },
+}
+
+@derive(Copy)
+pub struct Event { at: f64, string: u64, kind: EventKind }
+
+@derive(Copy)
+pub struct SoundChange { at: f64, sound: AmpSound }
+
+/// Where a control stands at one time. Between two points that have a value it moves in a
+/// straight line, else it holds the value of the first.
+@derive(Copy)
+pub struct ControlPoint { at: f64, value: Option<f64> }
+
+/// The events of one track in time order. Events at the same time keep their order.
+pub struct TrackEvents {
+    events: Vec<Event> = []
+    /// When the last note is let go. The strings and the room ring on after it.
+    end: f64 = 0.0
+    sounds: Vec<SoundChange> = []
+    volume: Vec<ControlPoint> = []
+    wah: Vec<ControlPoint> = []
+}

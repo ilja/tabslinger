@@ -1,0 +1,25 @@
+/// A small seeded random number generator.
+namespace instrument
+
+@derive(Copy)
+struct Rng { state: u64 }
+
+/// The stream for one `seed` and one `salt`; different pairs give unrelated streams.
+@overflow(wrap)
+fn Rng.new(seed: u64, salt: u64) -> Rng {
+    let mixed = ((seed + 0x9E37_79B9_7F4A_7C15u64) * 0xBF58_476D_1CE4_E5B9u64) ^ (salt + 0x9E37_79B9_7F4A_7C15u64)
+    mixed = (mixed ^ (mixed >> 30)) * 0xBF58_476D_1CE4_E5B9u64
+    mixed = (mixed ^ (mixed >> 27)) * 0x94D0_49BB_1331_11EBu64
+    let state = mixed ^ (mixed >> 31)
+    Rng { state: if state == 0 { 1u64 } else { state } }
+}
+
+/// From -1 to 1.
+@inline
+@overflow(wrap)
+fn Rng.next_signed(mut r: Rng) -> f64 {
+    r.state = r.state ^ (r.state << 13)
+    r.state = r.state ^ (r.state >> 7)
+    r.state = r.state ^ (r.state << 17)
+    (r.state >> 11).to_f64() / 9_007_199_254_740_992.0 * 2.0 - 1.0
+}

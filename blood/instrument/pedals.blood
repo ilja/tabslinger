@@ -1,0 +1,163 @@
+/// What sits between the pickup of the guitar and the amp: the volume knob and the wah pedal,
+/// moved by the track's points.
+namespace instrument
+
+/// A control's point on the internal sample grid.
+@derive(Copy)
+struct GridPoint { at: u64, value: Option<f64> }
+
+fn grid_points(points: [ControlPoint], rate: f64) -> Vec<GridPoint> {
+    let placed: Vec<GridPoint> = Vec.with_capacity<GridPoint>(points.len)
+    for point in points {
+        let at: u64 = if point.at.is_finite() { (point.at.clamp(0.0, 1e7) * rate).round().to_u64() } else { 0 }
+        let value: Option<f64> = .None
+        if point.value is .Some(v) {
+            if v.is_finite() { value = .Some(v.clamp(0.0, 1.0)) }
+        }
+        placed.push(GridPoint { at, value })
+    }
+    placed.sort_by_key({ p => p.at })
+    placed
+}
+
+/// The value at `clock`: a straight line between two points that have one. None before the first.
+fn value_at(points: [GridPoint], clock: u64) -> Option<f64> {
+    let low: u64 = 0
+    let high = points.len
+    while low < high {
+        let middle = low + (high - low) / 2
+        if points[middle].at <= clock { low = middle + 1 } else { high = middle }
+    }
+    if low == 0 { return .None }
+    let from = points[low - 1]
+    let .Some(value) = from.value else { return .None }
+    if low == points.len { return .Some(value) }
+    let to = points[low]
+    let .Some(target) = to.value else { return .Some(value) }
+    let share = (clock - from.at).to_f64() / (to.at - from.at).to_f64()
+    .Some(value + (target - value) * share)
+}
+
+/// Where a control stands at the start and at the end of a control period.
+@derive(Copy)
+struct Travel { from: f64, to: f64 }
+
+fn Travel.resting(at: f64) -> Travel { Travel { from: at, to: at } }
+
+fn Travel.head_for(mut t: Travel, target: f64, most: f64) {
+    t.from = t.to
+    t.to += (target - t.to).clamp(-most, most)
+}
+
+@inline
+fn Travel.at(t: Travel, share: f64) -> f64 { t.from + (t.to - t.from) * share }
+
+struct Pedals {
+    volume: Vec<GridPoint> = []
+    wah: Vec<GridPoint> = []
+    /// Where the knob and the pedal stand, and how much of the wah is heard.
+    knob: Travel = Travel { from: 1.0, to: 1.0 }
+    pedal: Travel = Travel { from: 0.0, to: 0.0 }
+    mix: Travel = Travel { from: 0.0, to: 0.0 }
+    band: Svf = Svf {}
+    /// The highs the pedal takes above its peak: the state and the share per sample.
+    top: f64 = 0.0
+    top_share: f64 = 1.0
+    /// The most each moves in one control period.
+    knob_step: f64
+    pedal_step: f64
+    mix_step: f64
+    rate: f64
+}
+
+fn Pedals.new(rate: Rate) -> Pedals {
+    let period = CONTROL_PERIOD.to_f64()
+    Pedals {
+        knob_step: period / (KNOB_TRAVEL * rate.internal)
+        pedal_step: period / (PEDAL_TRAVEL * rate.internal)
+        mix_step: period / (WAH_SWITCH * rate.internal)
+        rate: rate.internal
+    }
+}
+
+/// Takes the points of a track. Allocates.
+fn Pedals.load(mut p: Pedals, events: TrackEvents) {
+    p.volume = grid_points(events.volume, p.rate)
+    p.wah = grid_points(events.wah, p.rate)
+}
+
+/// Exchanges the points with `other`; the knob and the pedal stay where they are and move on
+/// from there. Never allocates.
+fn Pedals.swap_points(mut p: Pedals, mut other: Pedals) {
+    std.mem.swap(mut p.volume, mut other.volume)
+    std.mem.swap(mut p.wah, mut other.wah)
+}
+
+/// Stands as written at `clock` at once, for a guitar that is not heard.
+fn Pedals.set(mut p: Pedals, clock: u64) {
+    p.knob = Travel.resting(value_at(p.volume, clock) ?? 1.0)
+    let pedal = value_at(p.wah, clock)
+    p.pedal = Travel.resting(pedal ?? p.pedal.to)
+    p.mix = Travel.resting(if pedal.is_some() { 1.0 } else { 0.0 })
+    p.band.clear()
+    p.top = 0.0
+    if pedal.is_some() { p.tune() }
+}
+
+/// Moves on for the control period that starts at `clock`.
+fn Pedals.advance(mut p: Pedals, clock: u64) {
+    if p.unused() { return }
+    let end = clock + CONTROL_PERIOD
+    let knob = value_at(p.volume, end) ?? 1.0
+    p.knob.head_for(knob, p.knob_step)
+    let written = value_at(p.wah, end)
+    if written is .Some(pedal) {
+        if p.mix.to == 0.0 {
+            // It starts where it is written, not where it was left.
+            p.pedal = Travel.resting(pedal)
+            p.band.clear()
+            p.top = 0.0
+        } else {
+            p.pedal.head_for(pedal, p.pedal_step)
+        }
+    }
+    p.mix.head_for(if written.is_some() { 1.0 } else { 0.0 }, p.mix_step)
+    if p.wah_heard() {
+        p.tune()
+        p.band.flush()
+    }
+}
+
+/// True when nothing is marked and the knob and the pedal are back where they rest.
+fn Pedals.unused(p: Pedals) -> bool {
+    p.volume.is_empty() && p.wah.is_empty() && p.knob.from == 1.0 && p.knob.to == 1.0 && !p.wah_heard()
+}
+
+fn Pedals.wah_heard(p: Pedals) -> bool { p.mix.from > 0.0 || p.mix.to > 0.0 }
+
+fn Pedals.tune(mut p: Pedals) {
+    let frequency = WAH_HEEL * (WAH_TOE / WAH_HEEL).pow(p.pedal.to)
+    p.band.tune(frequency, WAH_Q, p.rate)
+    let cutoff = std.f64.TAU * frequency * WAH_TOP
+    p.top_share = 1.0 - (-cutoff / p.rate).exp()
+}
+
+/// Changes the strings' signal in place; `clock` is that of its first sample.
+fn Pedals.process(mut p: Pedals, mut samples: [f64], clock: u64) {
+    if p.unused() { return }
+    let wah = p.wah_heard()
+    let first = clock % CONTROL_PERIOD
+    for i in 0..samples.len {
+        let share = (first + i + 1).to_f64() / CONTROL_PERIOD.to_f64()
+        // The knob has an audio taper.
+        let turned = p.knob.at(share)
+        let x = samples[i] * turned * turned
+        if wah {
+            let peak = p.band.peak(x) * WAH_GAIN + x * WAH_DRY
+            p.top += (peak - p.top) * p.top_share
+            samples[i] = x + (p.top - x) * p.mix.at(share)
+        } else {
+            samples[i] = x
+        }
+    }
+}

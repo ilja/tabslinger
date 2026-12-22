@@ -1,0 +1,92 @@
+/// A delay line that reads between samples, a chunk at a time.
+namespace instrument
+
+/// Samples a line keeps; the longest delay is a little less. A power of two.
+const CAPACITY: u64 = 8192
+const DELAY_MASK: u64 = 8191
+/// Samples rendered at a time: nothing about a string changes between two control periods.
+const CHUNK: u64 = 32
+/// The first samples are kept a second time past the end, so every window is in one piece.
+const MIRROR: u64 = 35
+const SHORTEST_DELAY: f64 = 4.0
+const LONGEST_DELAY: f64 = 8188.0
+
+/// A read position: whole samples back and the weights of third order Lagrange interpolation.
+@derive(Copy)
+struct Tap {
+    /// Also the most samples a read with `behind` 0 can run ahead of the pushes.
+    back: u64
+    w0: f64
+    w1: f64
+    w2: f64
+    w3: f64
+}
+
+/// The tap `delay` samples behind the newest sample.
+fn Tap.new(delay: f64) -> Tap {
+    let held = delay.clamp(SHORTEST_DELAY, LONGEST_DELAY)
+    let back = held.floor()
+    let f = held - back
+    Tap {
+        back: back.to_u64()
+        w0: -f * (1.0 - f) * (2.0 - f) / 6.0
+        w1: (1.0 - f * f) * (1.0 - f / 2.0)
+        w2: f * (1.0 + f) * (1.0 - f / 2.0)
+        w3: -f * (1.0 - f * f) / 6.0
+    }
+}
+
+struct DelayLine {
+    samples: Vec<f64>
+    newest: u64 = 0
+    /// Samples written since the last clear; older ones read as silence.
+    written: u64 = 0
+}
+
+fn DelayLine.new() -> DelayLine { DelayLine { samples: Vec.filled(CAPACITY + MIRROR, 0.0) } }
+
+/// Adds samples.
+@inline
+fn DelayLine.push(mut d: DelayLine, xs: [f64]) {
+    d.written = std.num.min(d.written + xs.len, CAPACITY)
+    let first = d.newest + 1
+    if first >= MIRROR && first + xs.len <= CAPACITY {
+        let _ = std.slice.copy_from<f64>(mut d.samples[first..first + xs.len], xs)
+        d.newest += xs.len
+        return
+    }
+    let at = d.newest
+    for x in xs {
+        at = (at + 1) & DELAY_MASK
+        d.samples[at] = x
+        if at < MIRROR { d.samples[CAPACITY + at] = x }
+    }
+    d.newest = at
+}
+
+@inline(always)
+fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len == out.len + 3 {
+    for i in 0..out.len {
+        out[i] = window[i + 3] * tap.w0 + window[i + 2] * tap.w1 + window[i + 1] * tap.w2 + window[i] * tap.w3
+    }
+}
+
+/// What `tap` reads while the newest sample goes from `newest - behind` on, one later for each
+/// of `out`. Every sample read has to be in the line already.
+@inline
+@overflow(wrap)
+fn DelayLine.read(d: DelayLine, tap: Tap, behind: u64, mut out: [f64]) {
+    // The samples around the taps, oldest first, ages before the newest sample.
+    let count = out.len + 3
+    let oldest = behind + tap.back + 2
+    let start = (d.newest - oldest) & DELAY_MASK
+    if oldest < d.written {
+        interpolate(tap, d.samples[start..start + count], mut out)
+        return
+    }
+    let hushed: [f64; 35] = [0.0; 35]
+    for i in std.num.min(oldest + 1 - d.written, count)..count { hushed[i] = d.samples[start + i] }
+    interpolate(tap, hushed[0..count], mut out)
+}
+
+fn DelayLine.clear(mut d: DelayLine) { d.written = 0 }

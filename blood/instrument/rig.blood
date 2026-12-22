@@ -1,0 +1,172 @@
+/// Everything between the strings and the output that is clean or distorted, once for each
+/// sound, and the change from one to the other while the strings ring on. The amp that comes in
+/// first runs unheard until its filters and followers have settled, then the two cross over.
+/// Both are built at once, so a change never allocates.
+namespace instrument
+
+fn AmpSound.pickup(sound: AmpSound) -> f64 { match sound { .Clean => CLEAN_PICKUP, .Distorted => DISTORTED_PICKUP } }
+fn AmpSound.feedback(sound: AmpSound) -> f64 { match sound { .Clean => CLEAN_FEEDBACK, .Distorted => DISTORTED_FEEDBACK } }
+fn AmpSound.room(sound: AmpSound) -> f64 { match sound { .Clean => CLEAN_ROOM, .Distorted => DISTORTED_ROOM } }
+fn AmpSound.other(sound: AmpSound) -> AmpSound { match sound { .Clean => .Distorted, .Distorted => .Clean } }
+
+/// The pickup's resonance and slight curve before an amp, and the lowpass after it, before the
+/// oversampled signal is thinned to the output rate.
+@derive(Copy)
+struct Stage { pickup: [Biquad; 2], decimator: [Biquad; 4] }
+
+fn Stage.new(pickup_lowpass: (f64, f64), rate: f64) -> Stage {
+    Stage {
+        pickup: [Biquad.lowpass(pickup_lowpass, rate), Biquad.highpass(PICKUP_HIGHPASS, rate)]
+        decimator: [
+            Biquad.lowpass((DECIMATOR_CUTOFF, DECIMATOR_Q[0]), rate),
+            Biquad.lowpass((DECIMATOR_CUTOFF, DECIMATOR_Q[1]), rate),
+            Biquad.lowpass((DECIMATOR_CUTOFF, DECIMATOR_Q[2]), rate),
+            Biquad.lowpass((DECIMATOR_CUTOFF, DECIMATOR_Q[3]), rate),
+        ]
+    }
+}
+
+@inline
+fn Stage.enter(mut s: Stage, mut block: [f64]) {
+    cascade2(mut s.pickup, mut block)
+    for y in mut block { y = (y + PICKUP_CURVE * y * y.abs().min(2.0)) * AMP_INPUT }
+}
+
+@inline
+fn Stage.leave(mut s: Stage, mut block: [f64], level: f64) {
+    cascade4(mut s.decimator, mut block)
+    scale_all(mut block, level)
+}
+
+fn Stage.flush(mut s: Stage) {
+    flush_all(mut s.pickup)
+    flush_all(mut s.decimator)
+}
+
+fn Stage.clear(mut s: Stage) {
+    clear_all(mut s.pickup)
+    clear_all(mut s.decimator)
+}
+
+struct Rig {
+    clean: CleanAmp
+    clean_stage: Stage
+    distorted: DistortedAmp
+    distorted_stage: Stage
+    heard: AmpSound
+    /// Internal samples into the change to the other sound.
+    turning: Option<u64> = .None
+    warm: u64
+    fade: u64
+}
+
+fn Rig.new(sound: AmpSound, rate: Rate) -> Rig {
+    Rig {
+        clean: CleanAmp.new(rate)
+        clean_stage: Stage.new(CLEAN_PICKUP_LOWPASS, rate.internal)
+        distorted: DistortedAmp.new(rate)
+        distorted_stage: Stage.new(DISTORTED_PICKUP_LOWPASS, rate.internal)
+        heard: sound
+        warm: rate.internal_samples(SOUND_WARM)
+        fade: std.num.max(rate.internal_samples(SOUND_FADE), 1)
+    }
+}
+
+fn Rig.amplify(mut r: Rig, sound: AmpSound, mut block: [f64]) {
+    match sound {
+        .Clean => {
+            r.clean_stage.enter(mut block)
+            r.clean.process(mut block)
+            r.clean_stage.leave(mut block, CLEAN_LEVEL)
+        }
+        .Distorted => {
+            r.distorted_stage.enter(mut block)
+            r.distorted.process(mut block)
+            r.distorted_stage.leave(mut block, DISTORTED_LEVEL)
+        }
+    }
+}
+
+fn Rig.clear_chain(mut r: Rig, sound: AmpSound) {
+    match sound {
+        .Clean => {
+            r.clean_stage.clear()
+            r.clean.clear()
+        }
+        .Distorted => {
+            r.distorted_stage.clear()
+            r.distorted.clear()
+        }
+    }
+}
+
+/// The sound it plays, or is changing to.
+fn Rig.sound(r: Rig) -> AmpSound { if r.turning.is_some() { r.heard.other() } else { r.heard } }
+
+/// Changes to `sound` at once, for a rig that is not heard.
+fn Rig.set(mut r: Rig, sound: AmpSound) {
+    r.turning = .None
+    if sound != r.heard {
+        r.heard = sound
+        r.clear_chain(sound)
+    }
+}
+
+/// Changes to `sound` without a click.
+fn Rig.turn_to(mut r: Rig, sound: AmpSound) {
+    if sound == r.sound() { return }
+    let .Some(done) = r.turning else {
+        r.clear_chain(sound)
+        r.turning = .Some(0)
+        return
+    }
+    if done <= r.warm {
+        // Not heard yet.
+        r.turning = .None
+    } else {
+        // Back from where the two stand.
+        r.heard = r.heard.other()
+        r.turning = .Some(2 * r.warm + r.fade - done)
+    }
+}
+
+/// Amplifies at most `CHUNK` samples in place, and writes how much of each goes into the room.
+fn Rig.process(mut r: Rig, mut samples: [f64], mut room: [f64]) requires room.len == samples.len {
+    let from = r.heard
+    let .Some(done) = r.turning else {
+        r.amplify(from, mut samples)
+        room.fill(from.room())
+        return
+    }
+    let to = from.other()
+    let len = samples.len
+    let incoming: [f64; 32] = [0.0; 32]
+    let _ = incoming.copy_from(samples)
+    r.amplify(from, mut samples)
+    r.amplify(to, mut incoming[0..len])
+    for i in 0..len {
+        let into = (done + i).saturating_sub(r.warm)
+        let share = (into.to_f64() / r.fade.to_f64()).min(1.0)
+        samples[i] += (incoming[i] - samples[i]) * share
+        room[i] = from.room() + (to.room() - from.room()) * share
+    }
+    if done + len >= r.warm + r.fade {
+        r.heard = to
+        r.turning = .None
+    } else {
+        r.turning = .Some(done + len)
+    }
+}
+
+fn Rig.flush(mut r: Rig) {
+    r.clean_stage.flush()
+    r.clean.flush()
+    r.distorted_stage.flush()
+    r.distorted.flush()
+}
+
+fn Rig.clear(mut r: Rig) {
+    r.turning = .None
+    r.clear_chain(.Clean)
+    r.clear_chain(.Distorted)
+}

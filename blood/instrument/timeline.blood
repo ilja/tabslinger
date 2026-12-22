@@ -1,0 +1,189 @@
+/// A track's events placed on the internal sample grid, each with its note's random variation.
+namespace instrument
+
+/// How one note differs from its written values, each from -1 to 1.
+@derive(Copy)
+struct Variation {
+    timing: f64 = 0.0
+    velocity: f64 = 0.0
+    mute: f64 = 0.0
+    position: f64 = 0.0
+    softness: f64 = 0.0
+}
+
+fn Variation.new(seed: u64, note: u64) -> Variation {
+    let rng = Rng.new(seed, note)
+    let timing = rng.next_signed()
+    let velocity = rng.next_signed()
+    let mute = rng.next_signed()
+    let position = rng.next_signed()
+    let softness = rng.next_signed()
+    Variation { timing, velocity, mute, position, softness }
+}
+
+@derive(Copy)
+struct Cue {
+    /// Internal sample at which the event takes effect.
+    at: u64
+    /// The internal sample it is written at; a pick may take effect a little before or after.
+    written: u64
+    string: u64
+    kind: EventKind
+    variation: Variation
+    /// How deep the palm lies on each string after this cue.
+    mutes: [f64; 6] = [0.0; 6]
+    /// For each string, how many cues lead up to its last one that plays it.
+    played: [u64; 6] = [0; 6]
+}
+
+/// Where the guitar changes its amp, on the internal sample grid.
+@derive(Copy)
+struct Turn { at: u64, sound: AmpSound }
+
+fn held_within(value: f64, low: f64, high: f64) -> f64 {
+    if value.is_finite() { value.clamp(low, high) } else { low.max(0.0) }
+}
+
+fn playable_pitch(pitch: f64) -> f64 { held_within(pitch, 0.0, 127.0) }
+fn playable_share(share: f64) -> f64 { held_within(share, 0.0, 1.0) }
+fn playable_seconds(seconds: f64) -> f64 { held_within(seconds, 0.0, 600.0) }
+fn playable_mute(depth: f64) -> f64 { held_within(depth, 0.0, DEEPEST_MUTE) }
+
+/// The event with every value in the range the strings can play.
+fn EventKind.playable(kind: EventKind) -> EventKind {
+    match kind {
+        .Pick { pick } => {
+            let harmonic: Option<Harmonic> = if pick.harmonic is .Some(.Touched { node }) {
+                .Some(.Touched { node: held_within(node, 0.01, 0.99) })
+            } else {
+                pick.harmonic
+            }
+            .Pick(Pick {
+                pitch: playable_pitch(pick.pitch)
+                velocity: playable_share(pick.velocity)
+                mute: playable_mute(pick.mute)
+                harmonic
+                ..pick
+            })
+        }
+        .Hammer { pitch, velocity } => .Hammer { pitch: playable_pitch(pitch), velocity: playable_share(velocity) }
+        .Slide { pitch, over } => .Slide { pitch: playable_pitch(pitch), over: playable_seconds(over) }
+        .Bend { semitones, over } => .Bend { semitones: held_within(semitones, -48.0, 48.0), over: playable_seconds(over) }
+        .Mute { depth } => .Mute { depth: playable_mute(depth) }
+        .Release => .Release
+        .Damp => .Damp
+        .Scrape { up, over, velocity, pitch } => .Scrape {
+            up
+            over: playable_seconds(over)
+            velocity: playable_share(velocity)
+            pitch: playable_pitch(pitch)
+        }
+    }
+}
+
+fn grid_sample(seconds: f64, rate: f64) -> u64 { (seconds * rate - 1e-6).ceil().max(0.0).to_u64() }
+
+/// The amp changes on the internal sample grid, in time order.
+fn turns_of(events: TrackEvents, rate: f64) -> Vec<Turn> {
+    let turns: Vec<Turn> = Vec.with_capacity<Turn>(events.sounds.len())
+    for change in events.sounds {
+        turns.push(Turn { at: grid_sample(held_within(change.at, 0.0, 1e7), rate), sound: change.sound })
+    }
+    turns.sort_by_key({ t => t.at })
+    turns
+}
+
+/// The events in playing order. A pick is early or late by up to `timing_spread` seconds, but
+/// never passes another event of its string.
+fn cues_of(events: TrackEvents, seed: u64, timing_spread: f64, rate: f64) -> Vec<Cue> {
+    let playable: Vec<Event> = Vec.with_capacity<Event>(events.events.len())
+    for e in events.events {
+        if e.string < STRINGS {
+            playable.push(Event { at: held_within(e.at, 0.0, 1e7), string: e.string, kind: e.kind.playable() })
+        }
+    }
+
+    let count = playable.len()
+    let next_on_string: [f64; 6] = [std.f64.INFINITY; 6]
+    let next: Vec<f64> = Vec.filled(count, std.f64.INFINITY)
+    for back in 0..count {
+        let i = count - 1 - back
+        let string = playable[i].string
+        next[i] = next_on_string[string]
+        next_on_string[string] = playable[i].at
+    }
+
+    let last_on_string: [f64; 6] = [0.0; 6]
+    let cues: Vec<Cue> = Vec.with_capacity<Cue>(count)
+    for i in 0..count {
+        let e = playable[i]
+        let variation = Variation.new(seed, i)
+        let wanted = if e.kind is .Pick { .. } { e.at + timing_spread * variation.timing } else { e.at }
+        let played = wanted.min(next[i]).max(last_on_string[e.string])
+        last_on_string[e.string] = played
+        cues.push(Cue {
+            at: grid_sample(played, rate)
+            written: grid_sample(e.at, rate)
+            string: e.string
+            kind: e.kind
+            variation
+        })
+    }
+    cues.sort_by_key({ c => c.at })
+
+    let mutes: [f64; 6] = [0.0; 6]
+    let last_played: [u64; 6] = [0; 6]
+    for i in 0..count {
+        let string = cues[i].string
+        match cues[i].kind {
+            .Pick { pick } => { mutes[string] = pick.mute }
+            .Scrape { .. } => { mutes[string] = 0.0 }
+            .Mute { depth } => { mutes[string] = depth }
+            .Hammer { .. } | .Slide { .. } | .Bend { .. } | .Release | .Damp => {}
+        }
+        if !(cues[i].kind is .Mute { .. }) { last_played[string] = i + 1 }
+        cues[i].mutes = mutes
+        cues[i].played = last_played
+    }
+    cues
+}
+
+/// How many of `cues` take effect before internal sample `clock`.
+fn cues_before(cues: [Cue], clock: u64) -> u64 {
+    let low: u64 = 0
+    let high = cues.len
+    while low < high {
+        let middle = low + (high - low) / 2
+        if cues[middle].at < clock { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// What a string holds: the pitch the hand has moved its note to, and how the note was struck.
+@derive(Copy, Eq)
+struct HeldNote { pitch: f64, harmonic: Option<Harmonic>, dead: bool }
+
+/// The note a string holds after the first `count` of `cues`.
+fn held_note(cues: [Cue], count: u64, string: u64) -> Option<HeldNote> {
+    if count == 0 { return .None }
+    // Back from the last cue that played the string, not through the whole song.
+    let i = cues[count - 1].played[string]
+    let moved: Option<f64> = .None
+    while i > 0 {
+        i -= 1
+        if cues[i].string != string { continue }
+        match cues[i].kind {
+            .Pick { pick } => {
+                return .Some(HeldNote { pitch: moved ?? pick.pitch, harmonic: pick.harmonic, dead: pick.dead })
+            }
+            .Hammer { pitch, .. } | .Slide { pitch, .. } => { if moved.is_none() { moved = .Some(pitch) } }
+            .Release | .Damp => { return .None }
+            // No pitch: the two ways differ from each other and from every note.
+            .Scrape { up, .. } => {
+                return .Some(HeldNote { pitch: if up { -2.0 } else { -1.0 }, harmonic: .None, dead: true })
+            }
+            .Bend { .. } | .Mute { .. } => {}
+        }
+    }
+    .None
+}

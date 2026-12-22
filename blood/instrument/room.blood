@@ -1,0 +1,58 @@
+/// A small room: eight delay lines that feed each other.
+namespace instrument
+
+const ROOM_SILENCE: f64 = 1e-20
+
+struct RoomLine { samples: Vec<f64>, at: u64 = 0, damped: f64 = 0.0 }
+
+struct Room {
+    lines: Vec<RoomLine>
+    highpass: Biquad
+    damping: f64
+}
+
+fn Room.new(rate: Rate) -> Room {
+    let scale = rate.output / REFERENCE_OUTPUT_RATE
+    let lines: Vec<RoomLine> = Vec.with_capacity<RoomLine>(8)
+    for i in 0..8 {
+        lines.push(RoomLine { samples: Vec.filled((ROOM_LINES[i].to_f64() * scale).round().to_u64(), 0.0) })
+    }
+    Room {
+        lines
+        highpass: Biquad.highpass(ROOM_HIGHPASS, rate.output)
+        damping: rate.output_smoothing(ROOM_DAMPING)
+    }
+}
+
+/// The left and right reflections of `x`.
+@inline
+fn Room.process(mut r: Room, x: f64) -> (f64, f64) {
+    let input = r.highpass.process(x * ROOM_INPUT)
+    let out: [f64; 8] = [0.0; 8]
+    let sum = 0.0
+    for i in 0..8 {
+        let damped = r.lines[i].damped
+        damped += (r.lines[i].samples[r.lines[i].at] - damped) * r.damping
+        if damped.abs() < ROOM_SILENCE { damped = 0.0 }
+        r.lines[i].damped = damped
+        out[i] = damped
+        sum += damped
+    }
+    let shared = sum * 0.25
+    for i in 0..8 {
+        let at = r.lines[i].at
+        r.lines[i].samples[at] = input + (out[i] - shared) * ROOM_FEEDBACK
+        r.lines[i].at = if at + 1 == r.lines[i].samples.len() { 0 } else { at + 1 }
+    }
+    r.highpass.flush()
+    (out[0] - out[2] + out[4] - out[6], out[1] - out[3] + out[5] - out[7])
+}
+
+fn Room.clear(mut r: Room) {
+    for i in 0..8 {
+        for x in mut r.lines[i].samples { x = 0.0 }
+        r.lines[i].damped = 0.0
+        r.lines[i].at = 0
+    }
+    r.highpass.clear()
+}

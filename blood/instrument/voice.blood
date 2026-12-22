@@ -1,0 +1,343 @@
+/// The dry guitar: six strings through one pickup and amp, playing its track's events.
+namespace instrument
+
+/// The amp chain keeps running this long after the strings stop, so it settles.
+const SETTLE_SECONDS: f64 = 2.0
+const NOISE_SALT: u64 = 0xFFFF_FFFF_FFFF_FFFF
+/// Salts of notes played outside the track, far from the track's own note numbers.
+const LIVE_SALT: u64 = 0x1_0000_0000_0000
+
+/// Which take of a part this is. A doubled part is played twice, a little differently.
+@derive(Copy, Eq)
+pub enum Take { Only, FirstOfTwo, SecondOfTwo }
+
+/// The first take of a doubled part has its pickup nearer the bridge.
+fn Take.pickup_shift(take: Take) -> f64 { if take == .FirstOfTwo { FIRST_TAKE_PICKUP_SHIFT } else { 0.0 } }
+
+@derive(Copy)
+pub struct GuitarOptions {
+    /// The same seed gives the same samples.
+    seed: u64
+    take: Take
+    /// Picks land early or late by up to this many seconds.
+    timing_spread: f64
+}
+
+struct Voice {
+    rate: Rate
+    options: GuitarOptions
+    strings: Vec<GuitarString>
+    rig: Rig
+    pedals: Pedals
+    /// The sound the track starts with, and where its marks change it.
+    written: AmpSound
+    turns: Vec<Turn> = []
+    /// The sound the user listens in, over what is written.
+    listening: Option<AmpSound> = .None
+    noise: Rng
+    cues: Vec<Cue> = []
+    next_cue: u64 = 0
+    /// The internal sample play last jumped to. Cues written before it are not played.
+    from: u64 = 0
+    /// Internal samples played since the start of the track.
+    clock: u64 = 0
+    /// Internal samples since a string last moved.
+    still: u64
+    settle: u64
+    live_notes: u64 = 0
+    /// The first cue not played, while time passes without rendering.
+    skipped_from: Option<u64> = .None
+}
+
+fn Voice.new(sound: AmpSound, options: GuitarOptions, rate: Rate) -> Voice {
+    let pickup = sound.pickup() + options.take.pickup_shift()
+    let settle = rate.internal_samples(SETTLE_SECONDS)
+    let strings: Vec<GuitarString> = Vec.with_capacity<GuitarString>(STRINGS)
+    for i in 0..STRINGS { strings.push(GuitarString.new(i, pickup, sound.feedback(), rate)) }
+    Voice {
+        rate
+        options
+        strings
+        rig: Rig.new(sound, rate)
+        pedals: Pedals.new(rate)
+        written: sound
+        noise: Rng.new(options.seed, NOISE_SALT)
+        still: settle
+        settle
+    }
+}
+
+/// Takes the events to play. Allocates.
+fn Voice.load(mut v: Voice, events: TrackEvents) {
+    v.cues = cues_of(events, v.options.seed, v.options.timing_spread, v.rate.internal)
+    v.turns = turns_of(events, v.rate.internal)
+    v.pedals.load(events)
+    v.jump(v.clock / v.rate.oversample)
+}
+
+/// Stops all sound and continues at output sample `frame`. The palm stays as deep as the track
+/// had it there.
+fn Voice.jump(mut v: Voice, frame: u64) {
+    v.clock = frame * v.rate.oversample
+    // An output frame is rounded from its time, so a place written there may lie just before the
+    // clock. A pick written there may also come early by the timing spread.
+    v.from = v.clock.saturating_sub(v.rate.oversample - 1)
+    let early = (v.options.timing_spread * v.rate.internal).ceil().to_u64()
+    v.next_cue = cues_before(v.cues, v.from.saturating_sub(early))
+    for s in mut v.strings { s.clear() }
+    v.still = v.settle
+    v.rig.clear()
+    v.pedals.set(v.clock)
+    v.follow_sound(v.sound_at(v.clock + v.rate.oversample - 1))
+    v.noise = Rng.new(v.options.seed, NOISE_SALT)
+    v.live_notes = 0
+    v.skipped_from = .None
+    v.press_palm()
+}
+
+/// Lays the palm as deep as the track has it before the next cue.
+fn Voice.press_palm(mut v: Voice) {
+    if v.next_cue == 0 { return }
+    let mutes = v.cues[v.next_cue - 1].mutes
+    for i in 0..STRINGS { v.strings[i].hands.mute = mutes[i] }
+}
+
+/// Lets `samples` of output pass without rendering them, at no cost. The cues passed are not
+/// played.
+fn Voice.skip(mut v: Voice, samples: u64) {
+    if v.skipped_from.is_none() { v.skipped_from = .Some(v.next_cue) }
+    v.clock += samples * v.rate.oversample
+    v.still = v.settle
+}
+
+/// After a skip, a string still rings when the track left it alone meanwhile. The others and the
+/// amp start from silence.
+fn Voice.resume(mut v: Voice) {
+    let .Some(from) = v.skipped_from else { return }
+    v.skipped_from = .None
+    v.next_cue = cues_before(v.cues, v.clock)
+    if v.next_cue > 0 {
+        let played = v.cues[v.next_cue - 1].played
+        for i in 0..STRINGS {
+            if played[i] > from { v.strings[i].clear() }
+        }
+    }
+    v.rig.clear()
+    v.pedals.set(v.clock)
+    // The amp was just cleared, so it takes the sound at once, ringing strings or not.
+    v.set_amp(v.sound_at(v.clock))
+    v.press_palm()
+}
+
+/// Keeps the sounding strings and amp, and plays the events of `fresh` from output sample
+/// `frame` on, as the take `fresh` is; `fresh` gets the old events. A string whose note the new
+/// events do not hold there stops. Never allocates.
+fn Voice.take_events(mut v: Voice, mut fresh: Voice, frame: u64) {
+    let clock = frame * v.rate.oversample
+    let next = cues_before(fresh.cues, clock)
+    if v.skipped_from is .Some(from) {
+        v.silence_changed(fresh.cues[0..next], from)
+        v.skipped_from = .Some(next)
+    } else {
+        v.release_changed(fresh.cues[0..next])
+    }
+    std.mem.swap(mut v.cues, mut fresh.cues)
+    std.mem.swap(mut v.turns, mut fresh.turns)
+    v.pedals.swap_points(mut fresh.pedals)
+    v.written = fresh.written
+    v.next_cue = next
+    v.from = 0
+    v.clock = clock
+    v.options = fresh.options
+}
+
+/// Lets go of the strings whose note is not in `new`, which leads up to now.
+fn Voice.release_changed(mut v: Voice, new: [Cue]) {
+    for i in 0..STRINGS {
+        let held = held_note(v.cues, v.next_cue, i)
+        if held.is_some() && held != held_note(new, new.len, i) { v.strings[i].apply(.Release, Variation {}) }
+    }
+}
+
+/// While skipped the strings stand as they were before cue `from`. Those the track has played
+/// since, or holds another note in `new`, are no longer right; nothing hears them stop.
+fn Voice.silence_changed(mut v: Voice, new: [Cue], from: u64) {
+    let passed = cues_before(v.cues, v.clock)
+    for i in 0..STRINGS {
+        let played = passed > 0 && v.cues[passed - 1].played[i] > from
+        if played || held_note(v.cues, from, i) != held_note(new, new.len, i) { v.strings[i].clear() }
+    }
+}
+
+/// Plays an event now, outside the track.
+fn Voice.trigger(mut v: Voice, string: u64, kind: EventKind) {
+    if string >= STRINGS { return }
+    let played = kind.playable()
+    // Feedback sings until it is let go, which a note played on its own may never be.
+    if played is .Pick { pick } {
+        if pick.harmonic is .Some(.Feedback) { played = .Pick(Pick { harmonic: .None, ..pick }) }
+    }
+    v.resume()
+    v.live_notes += 1
+    let variation = Variation.new(v.options.seed, LIVE_SALT + v.live_notes)
+    v.follow_sound(v.sound_at(v.clock))
+    v.place_pickup(string, v.clock)
+    v.strings[string].apply(played, variation)
+}
+
+/// The next output sample, counted from the start of the track.
+fn Voice.position(v: Voice) -> u64 { v.clock / v.rate.oversample }
+
+/// True once the strings and the amp have stopped.
+fn Voice.is_silent(v: Voice) -> bool { v.still >= v.settle }
+
+/// The sound to play at internal sample `clock`: what the track has written there, or what the
+/// user listens in.
+fn Voice.sound_at(v: Voice, clock: u64) -> AmpSound {
+    if v.listening is .Some(sound) { return sound }
+    let sound = v.written
+    for turn in v.turns {
+        if turn.at > clock { break }
+        sound = turn.sound
+    }
+    sound
+}
+
+/// How long before its written time a change starts, so that it is over when the earliest pick
+/// there lands.
+fn Voice.lead(v: Voice) -> u64 {
+    ((SOUND_WARM + SOUND_FADE + v.options.timing_spread) * v.rate.internal).ceil().to_u64()
+}
+
+/// A note still to be struck by `ahead` is written where another sound than `sound` holds, as
+/// after a jump to just before a mark. The amp waits for it, then crosses over.
+fn Voice.note_due_in_another_sound(v: Voice, sound: AmpSound, ahead: u64) -> bool {
+    for i in v.next_cue..v.cues.len() {
+        if v.cues[i].at > ahead { return false }
+        let struck = v.cues[i].kind is .Pick { .. } | .Scrape { .. }
+        if struck && v.cues[i].written >= v.from && v.sound_at(v.cues[i].written) != sound { return true }
+    }
+    false
+}
+
+fn Voice.any_awake(v: Voice) -> bool {
+    for s in v.strings {
+        if s.awake { return true }
+    }
+    false
+}
+
+/// Takes on `sound`: at once while nothing is heard, else by crossing over.
+fn Voice.follow_sound(mut v: Voice, sound: AmpSound) {
+    if sound == v.rig.sound() { return }
+    // A note struck since a jump is heard before `still` says so.
+    if v.is_silent() && !v.any_awake() {
+        v.set_amp(sound)
+    } else {
+        v.rig.turn_to(sound)
+        v.set_feedback(sound)
+    }
+}
+
+/// Takes on `sound` at once, which clicks if the amp is sounding.
+fn Voice.set_amp(mut v: Voice, sound: AmpSound) {
+    v.rig.set(sound)
+    v.set_feedback(sound)
+}
+
+fn Voice.set_feedback(mut v: Voice, sound: AmpSound) {
+    for s in mut v.strings { s.feedback.set_peak(sound.feedback()) }
+}
+
+/// The pickup stands where the sound of the pick written at `clock` has it.
+fn Voice.place_pickup(mut v: Voice, string: u64, clock: u64) {
+    v.strings[string].pickup_to_be = v.sound_at(clock).pickup() + v.options.take.pickup_shift()
+}
+
+/// Writes the next samples of the amp into `out`, and into `room` the share of each that the
+/// sound sends to the room.
+fn Voice.render(mut v: Voice, mut out: [f64], mut room: [f64]) requires room.len == out.len {
+    v.resume()
+    let oversample = v.rate.oversample
+    let left = out.len * oversample
+    let written: u64 = 0
+    while left > 0 {
+        let len = v.begin_chunk(left)
+        let internal: [f64; 32] = [0.0; 32]
+        let shares: [f64; 32] = [0.0; 32]
+        let first = v.clock
+        v.play_chunk(mut internal[0..len], mut shares[0..len])
+        let i = (oversample - first % oversample) % oversample
+        while i < len {
+            out[written] = internal[i]
+            room[written] = shares[i]
+            written += 1
+            i += oversample
+        }
+        left -= len
+    }
+}
+
+/// Plays the cues due now and returns how many samples, at most `most`, run until the next cue
+/// or control period.
+fn Voice.begin_chunk(mut v: Voice, most: u64) -> u64 {
+    while v.next_cue < v.cues.len() && v.cues[v.next_cue].at <= v.clock {
+        let cue = v.cues[v.next_cue]
+        if cue.written >= v.from {
+            if cue.kind is .Pick { .. } | .Scrape { .. } { v.place_pickup(cue.string, cue.written) }
+            v.strings[cue.string].apply(cue.kind, cue.variation)
+        }
+        v.next_cue += 1
+    }
+    if v.clock % CONTROL_PERIOD == 0 { v.control() }
+    let until = std.num.min(most, CONTROL_PERIOD - v.clock % CONTROL_PERIOD)
+    if v.next_cue < v.cues.len() { until = std.num.min(until, v.cues[v.next_cue].at - v.clock) }
+    until
+}
+
+fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
+    let len = out.len
+    let start = v.clock
+    v.clock += len
+    if !v.any_awake() {
+        // The amp settles on silence for a while, then it rests too.
+        let settling = std.num.min(v.settle.saturating_sub(v.still + 1), len)
+        v.still += len
+        // Nothing is heard of the knob and the pedal, so they need not travel.
+        v.pedals.set(v.clock)
+        v.rig.process(mut out[0..settling], mut room[0..settling])
+        return
+    }
+    v.still = 0
+
+    let excitations: [Excitation; 6] = [Excitation {}; 6]
+    let awake: [bool; 6] = [false; 6]
+    let excited: [bool; 6] = [false; 6]
+    let any_excited = false
+    for i in 0..STRINGS {
+        awake[i] = v.strings[i].awake
+        excited[i] = awake[i] && v.strings[i].excited(len)
+        any_excited = any_excited || excited[i]
+    }
+    if any_excited {
+        for sample in 0..len {
+            for i in 0..STRINGS {
+                if excited[i] { v.strings[i].excite(sample, mut v.noise, mut excitations[i]) }
+            }
+        }
+    }
+    for i in 0..STRINGS {
+        if awake[i] { v.strings[i].sound(excitations[i], mut out) }
+    }
+    v.pedals.process(mut out, start)
+    v.rig.process(mut out, mut room)
+}
+
+fn Voice.control(mut v: Voice) {
+    let ahead = v.clock + v.lead()
+    let coming = v.sound_at(ahead)
+    if !(v.is_silent() && v.note_due_in_another_sound(coming, ahead)) { v.follow_sound(coming) }
+    for s in mut v.strings { s.control() }
+    v.pedals.advance(v.clock)
+    v.rig.flush()
+}

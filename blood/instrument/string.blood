@@ -1,0 +1,295 @@
+/// One string under both hands, as the pickup hears it.
+namespace instrument
+
+/// A loop quieter than this over its whole memory has stopped.
+const QUIET: f64 = 1e-7
+/// A smaller pitch move than this share keeps the loop shapes.
+const PITCH_STEP: f64 = 1e-6
+
+/// What the hands add to one string over a chunk.
+@derive(Copy)
+struct Excitation {
+    /// Into the two polarisations.
+    drive: Pair = Pair {}
+    /// Past the string, straight into the pickup.
+    direct: [f64; 32] = [0.0; 32]
+}
+
+/// What the loops were last shaped for.
+@derive(Copy)
+struct Shaped { frequency: f64, decay: Decay, node: f64, touch: f64 }
+
+/// True when shaping the loops again would not be heard.
+fn Shaped.holds_for(s: Shaped, next: Shaped) -> bool {
+    (next.frequency - s.frequency).abs() <= s.frequency * PITCH_STEP
+        && s.decay == next.decay && s.node == next.node && s.touch == next.touch
+}
+
+/// What the fretting hand and the palm do to the note.
+@derive(Copy)
+struct Hands {
+    held: bool = false
+    dead: bool = false
+    velocity: f64 = 0.0
+    mute: f64 = 0.0
+    harmonic: Option<Harmonic> = .None
+}
+
+fn Hands.decay(h: Hands, pitch: f64, wound: bool, resting: bool) -> Decay {
+    if resting { return CONTACT_DECAY }
+    if !h.held { return RELEASED_DECAY }
+    if h.dead { return DEAD_DECAY }
+    if h.mute > 0.0 { muted_decay(h.mute) } else { open_decay(pitch, wound) }
+}
+
+/// A palm on the bridge takes the highs first, then the body of the note.
+fn muted_decay(mute: f64) -> Decay {
+    Decay {
+        note: LIGHT_MUTE_DECAY.note * (TIGHT_MUTE_DECAY.note / LIGHT_MUTE_DECAY.note).pow(mute)
+        high: LIGHT_MUTE_DECAY.high * (TIGHT_MUTE_DECAY.high / LIGHT_MUTE_DECAY.high).pow(mute)
+    }
+}
+
+/// Open strings ring longest.
+fn open_decay(pitch: f64, wound: bool) -> Decay {
+    Decay {
+        note: (OPEN_RING - OPEN_RING_PER_SEMITONE * (pitch - 40.0)).max(SHORTEST_OPEN_RING)
+        high: if wound { WOUND_HIGH_RING } else { PLAIN_HIGH_RING }
+    }
+}
+
+fn pitch_frequency(pitch: f64) -> f64 { 440.0 * std.f64.pow(2.0, (pitch - 69.0) / 12.0) }
+
+struct GuitarString {
+    loops: [Waveguide; 2]
+    pickup_tap: Tap
+    finger: Finger
+    hands: Hands = Hands {}
+    exciter: Exciter
+    scrape: Scrape
+    /// 0 to 5.
+    index: u64
+    feedback: Feedback
+    wound: bool
+    /// Length of the loop in samples.
+    period: f64 = 400.0
+    /// Where the pickup sits, as a share of the string.
+    pickup: f64
+    /// Where it sits from the next pick on: a change of amp or take moves it then, so that a
+    /// ringing note does not click.
+    pickup_to_be: f64
+    shaped: Option<Shaped> = .None
+    /// Samples in a row the loops have been quiet.
+    quiet: u64 = 0
+    awake: bool = false
+    rate: Rate
+    finger_glide: f64
+    bend_glide: f64
+}
+
+fn GuitarString.new(index: u64, pickup: f64, feedback: f64, rate: Rate) -> GuitarString {
+    let wound = index >= FIRST_WOUND_STRING
+    let stages = if wound { WOUND_STIFFNESS_STAGES } else { PLAIN_STIFFNESS_STAGES }
+    GuitarString {
+        loops: [Waveguide.new(stages, rate.internal), Waveguide.new(stages, rate.internal)]
+        pickup_tap: Tap.new(100.0)
+        finger: Finger.at(60.0)
+        exciter: Exciter.new(rate)
+        scrape: Scrape.new(rate)
+        index
+        feedback: Feedback.new(feedback, rate)
+        wound
+        pickup
+        pickup_to_be: pickup
+        rate
+        finger_glide: rate.smoothing(FINGER_GLIDE)
+        bend_glide: rate.smoothing(BEND_GLIDE)
+    }
+}
+
+fn GuitarString.apply(mut s: GuitarString, kind: EventKind, variation: Variation) {
+    match kind {
+        .Pick { pick } => s.pick(pick, variation)
+        .Hammer { pitch, velocity } => s.hammer(pitch, velocity)
+        .Slide { pitch, over } => {
+            let periods = s.periods(over)
+            s.finger.slide(pitch, periods)
+        }
+        .Bend { semitones, over } => {
+            let periods = s.periods(over)
+            s.finger.bend_to(semitones, periods)
+        }
+        .Mute { depth } => { s.hands.mute = depth }
+        .Release => {
+            s.hands.held = false
+            s.scrape.release()
+        }
+        .Damp => {
+            s.clear()
+            return
+        }
+        .Scrape { up, over, velocity, pitch } => s.scrape_along(up, over, velocity, pitch)
+    }
+    s.shape()
+}
+
+fn GuitarString.periods(s: GuitarString, seconds: f64) -> u64 {
+    (seconds * s.rate.internal / CONTROL_PERIOD.to_f64()).round().to_u64()
+}
+
+fn GuitarString.pick(mut s: GuitarString, pick: Pick, variation: Variation) {
+    let velocity = pick.velocity * (1.0 + VELOCITY_SPREAD * variation.velocity)
+    let mute = (pick.mute * (1.0 + MUTE_SPREAD * variation.mute)).min(DEEPEST_MUTE)
+    let harmonic: Option<Harmonic> = if pick.harmonic is .Some(.Touched { node }) {
+        .Some(.Touched { node: snapped_node(node) })
+    } else {
+        pick.harmonic
+    }
+    s.pickup = s.pickup_to_be
+    s.finger = Finger.at(pick.pitch)
+    s.hands = Hands { held: true, dead: pick.dead, velocity, mute, harmonic }
+    s.scrape.release()
+    s.exciter.start(Attack.picked(pick, velocity, mute, s.wound, variation))
+    s.wake()
+}
+
+/// The fretting hand lies across the strings while the pick runs along this one.
+fn GuitarString.scrape_along(mut s: GuitarString, up: bool, over: f64, velocity: f64, pitch: f64) {
+    s.finger = Finger.at(pitch)
+    s.hands = Hands { held: true, dead: true }
+    s.pickup = s.pickup_to_be
+    s.scrape.start(s.index, up, over, velocity)
+    s.wake()
+}
+
+fn GuitarString.hammer(mut s: GuitarString, pitch: f64, velocity: f64) {
+    s.finger.move_to(pitch)
+    s.hands.velocity = velocity
+    s.hands.held = true
+    s.hands.dead = false
+    s.hands.harmonic = .None
+    s.exciter.start(Attack.hammered(velocity))
+    s.wake()
+}
+
+fn GuitarString.wake(mut s: GuitarString) {
+    s.awake = true
+    s.quiet = 0
+    s.shaped = .None
+}
+
+/// Runs every control period: the pitch moves and the loops follow it.
+fn GuitarString.control(mut s: GuitarString) {
+    s.finger.advance(s.finger_glide, s.bend_glide)
+    if s.awake { s.shape() }
+}
+
+fn GuitarString.shape(mut s: GuitarString) {
+    let since = s.exciter.since
+    let resting = s.exciter.resting()
+    let sharp = (PICK_SHARP + PICK_SHARP_PER_MUTE * s.hands.mute)
+        * s.exciter.attack.bite
+        * s.hands.velocity
+        * (-since / PICK_SHARP_TIME).exp()
+    let frequency = pitch_frequency(s.finger.pitch() + sharp)
+    let decay = s.hands.decay(s.finger.reached_fret, s.wound, resting)
+    let (node, touch) = harmonic_touch(s.hands.harmonic, if resting { 0.0 } else { since }, frequency)
+    let next = Shaped { frequency, decay, node, touch }
+    if s.shaped is .Some(shaped) {
+        if shaped.holds_for(next) { return }
+    }
+    s.shaped = .Some(next)
+    s.period = s.rate.internal / frequency
+    let first = LoopShape { frequency, decay, period: s.period, node, touch }
+    let second = LoopShape {
+        decay: Decay { note: decay.note * SECOND_DECAY, high: decay.high * SECOND_DECAY }
+        period: s.period * (1.0 + SECOND_DETUNE)
+        ..first
+    }
+    shape_loops(mut s.loops, first, second, s.rate.internal)
+    s.pickup_tap = Tap.new(s.period * s.pickup)
+    s.feedback.follow(frequency)
+}
+
+/// Writes what the hands do to the string at one sample. The strings share `rng`, so they are
+/// excited sample by sample, one string after the other.
+@inline
+fn GuitarString.excite(mut s: GuitarString, sample: u64, mut rng: Rng, mut into: Excitation) {
+    let singing = s.singing()
+    let (pulse, click, thump) = s.exciter.step(s.period, mut rng)
+    let scraped = s.scrape.step(mut rng)
+    let drive = pulse + scraped * SCRAPE_DRIVE
+    into.drive.first[sample] = drive * POLARISATION_DRIVE[0] + click * POLARISATION_NOISE[0]
+    into.drive.second[sample] = drive * POLARISATION_DRIVE[1] + click * POLARISATION_NOISE[1]
+    into.direct[sample] = thump + scraped * (1.0 - SCRAPE_DRIVE) + s.feedback.step(singing, s.exciter.since)
+}
+
+/// True when the next chunk of `len` samples needs `excite`. Otherwise its time passes here.
+fn GuitarString.excited(mut s: GuitarString, len: u64) -> bool {
+    if s.exciter.active() || s.scrape.active() || !s.feedback.idle(s.singing()) { return true }
+    s.exciter.idle(len)
+    false
+}
+
+fn GuitarString.singing(s: GuitarString) -> bool { s.hands.held && s.hands.harmonic is .Some(.Feedback) }
+
+/// Adds what passes the pickup, less what comes back from the bridge, and what reaches it past the
+/// string.
+@inline
+fn at_pickup(first: [f64], second: [f64], back_first: [f64], back_second: [f64], direct: [f64], mut heard: [f64])
+    requires first.len == heard.len && second.len == heard.len && back_first.len == heard.len
+        && back_second.len == heard.len && direct.len == heard.len
+{
+    for i in 0..heard.len {
+        heard[i] += first[i] + second[i] - back_first[i] - SECOND_PICKUP * back_second[i] + direct[i]
+    }
+}
+
+fn any_loud(xs: [f64]) -> bool {
+    for x in xs {
+        if x.abs() >= QUIET { return true }
+    }
+    false
+}
+
+/// Adds the samples at the pickup to `heard`, at most `CHUNK` of them.
+fn GuitarString.sound(mut s: GuitarString, excitation: Excitation, mut heard: [f64]) {
+    let len = heard.len
+    let passing = Pair {}
+    run_loops(mut s.loops, excitation.drive, mut passing, len)
+    // The pickup sits part way along the string and hears its movement there.
+    let reflected = Pair {}
+    s.loops[0].heard(s.pickup_tap, mut reflected.first[0..len])
+    s.loops[1].heard(s.pickup_tap, mut reflected.second[0..len])
+    at_pickup(
+        passing.first[0..len],
+        passing.second[0..len],
+        reflected.first[0..len],
+        reflected.second[0..len],
+        excitation.direct[0..len],
+        mut heard,
+    )
+    let loud = any_loud(passing.first[0..len]) || any_loud(passing.second[0..len])
+    s.quiet = if loud { 0 } else { s.quiet + len }
+    if s.quiet > CAPACITY
+        && !s.exciter.active()
+        && !s.scrape.active()
+        && !s.feedback.sounding()
+        && !s.singing()
+    {
+        s.awake = false
+    }
+}
+
+fn GuitarString.clear(mut s: GuitarString) {
+    s.loops[0].clear()
+    s.loops[1].clear()
+    s.finger = Finger.at(60.0)
+    s.hands = Hands {}
+    s.exciter.clear()
+    s.scrape.clear()
+    s.feedback.clear()
+    s.shaped = .None
+    s.quiet = 0
+    s.awake = false
+}

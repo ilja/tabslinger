@@ -1,0 +1,43 @@
+/// The sample rates of the instrument and the conversion of tuned coefficients to them.
+namespace instrument
+
+/// Keeps sample counts far from overflowing.
+const LONGEST_SECONDS: f64 = 1e7
+
+@derive(Copy)
+struct Rate {
+    /// Samples per second of the output.
+    output: f64
+    /// Internal samples per output sample.
+    oversample: u64
+    /// Samples per second of the strings and the amp.
+    internal: f64
+}
+
+fn Rate.new(sample_rate: u32) -> Rate {
+    let rate = std.num.clamp(sample_rate.to_u64(), 22_050, 192_000)
+    let oversample: u64 = if rate <= 50_000 { 4 } else if rate <= 100_000 { 2 } else { 1 }
+    Rate { output: rate.to_f64(), oversample, internal: (rate * oversample).to_f64() }
+}
+
+/// A smoothing share per internal sample (or per control period), given at the reference rate.
+fn Rate.smoothing(r: Rate, share: f64) -> f64 {
+    1.0 - (1.0 - share).pow(REFERENCE_RATE / r.internal)
+}
+
+/// A smoothing share per output sample, given at 44.1 kHz.
+fn Rate.output_smoothing(r: Rate, share: f64) -> f64 {
+    1.0 - (1.0 - share).pow(REFERENCE_OUTPUT_RATE / r.output)
+}
+
+/// The factor per internal sample of an exponential fall with this time constant.
+fn Rate.fall(r: Rate, time: f64) -> f64 { (-1.0 / (time * r.internal)).exp() }
+
+/// Output samples in `seconds`; a negative or unknown time is the start.
+fn Rate.output_samples(r: Rate, seconds: f64) -> u64 {
+    if seconds.is_nan() { return 0 }
+    (seconds.clamp(0.0, LONGEST_SECONDS) * r.output).round().to_u64()
+}
+
+/// The internal samples in `seconds`, cut to a whole number.
+fn Rate.internal_samples(r: Rate, seconds: f64) -> u64 { (seconds * r.internal).to_u64() }

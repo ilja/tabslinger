@@ -1,0 +1,178 @@
+/// The amplifiers and their speakers.
+namespace instrument
+
+const CLEAN_INPUT_HIGHPASS: (f64, f64) = (70.0, 0.7)
+const COMPRESSOR_RISE: f64 = 0.0006
+const COMPRESSOR_FALL: f64 = 0.00002
+const COMPRESSION: f64 = 2.2
+const CLEAN_DRIVE: f64 = 1.5
+const CLEAN_BIAS: f64 = 0.08
+const CLEAN_OUTPUT: f64 = 0.9
+
+const ENVELOPE_RISE: f64 = 0.002
+const ENVELOPE_FALL: f64 = 0.00006
+/// The gate closes below this input level, with the third power of what is left of it.
+const GATE_THRESHOLD: f64 = 0.012
+const GATE_SPEED: f64 = 0.0008
+/// Gain and bias of the three stages of the distorted amp.
+const FIRST_GAIN: f64 = 7.0
+const FIRST_BIAS: f64 = 0.2
+const SECOND_GAIN: f64 = 3.2
+const SECOND_BIAS: f64 = -0.25
+const THIRD_GAIN: f64 = 1.6
+const DISTORTED_OUTPUT: f64 = 0.6
+
+/// How fast a level follower rises and falls, as shares per sample.
+@derive(Copy)
+struct Follower { level: f64 = 0.0, rise: f64, fall: f64 }
+
+fn Follower.new(rise: f64, fall: f64, rate: Rate) -> Follower {
+    Follower { rise: rate.smoothing(rise), fall: rate.smoothing(fall) }
+}
+
+@inline(always)
+fn Follower.follow(mut f: Follower, level: f64) -> f64 {
+    let share = if level > f.level { f.rise } else { f.fall }
+    f.level += (level - f.level) * share
+    f.level
+}
+
+@inline(always)
+fn scale_all(mut block: [f64], gain: f64) {
+    for y in mut block { y = y * gain }
+}
+
+/// A clean amp: a gentle compressor, a slightly uneven valve and an open speaker.
+@derive(Copy)
+struct CleanAmp {
+    input: Biquad
+    compressor: Follower
+    cabinet: [Biquad; 6]
+    /// The valve's output at rest, taken away so silence stays silent.
+    rest: f64
+}
+
+fn CleanAmp.new(rate: Rate) -> CleanAmp {
+    let at = rate.internal
+    CleanAmp {
+        input: Biquad.highpass(CLEAN_INPUT_HIGHPASS, at)
+        compressor: Follower.new(COMPRESSOR_RISE, COMPRESSOR_FALL, rate)
+        cabinet: [
+            Biquad.highpass((75.0, 0.7), at),
+            Biquad.peak(130.0, 0.9, 2.0, at),
+            Biquad.peak(420.0, 0.8, -3.5, at),
+            Biquad.peak(2600.0, 0.7, 7.0, at),
+            Biquad.lowpass((5600.0, 0.8), at),
+            Biquad.lowpass((8000.0, 0.6), at),
+        ]
+        rest: CLEAN_BIAS.tanh()
+    }
+}
+
+fn CleanAmp.process(mut a: CleanAmp, mut block: [f64]) requires block.len <= CHUNK {
+    let gains: [f64; 32] = [0.0; 32]
+    let compressor = a.compressor
+    for i in 0..block.len { gains[i] = 1.0 / (1.0 + COMPRESSION * compressor.follow(block[i].abs())) }
+    a.compressor = compressor
+    cascade1(mut a.input, mut block)
+    let rest = a.rest
+    for i in 0..block.len { block[i] = fast_tanh(block[i] * gains[i] * CLEAN_DRIVE + CLEAN_BIAS) - rest }
+    cascade3(mut a.cabinet[0..3], mut block)
+    cascade3(mut a.cabinet[3..6], mut block)
+    scale_all(mut block, CLEAN_OUTPUT)
+}
+
+fn CleanAmp.flush(mut a: CleanAmp) {
+    a.input.flush()
+    flush_all(mut a.cabinet)
+}
+
+fn CleanAmp.clear(mut a: CleanAmp) {
+    a.input.clear()
+    a.compressor.level = 0.0
+    clear_all(mut a.cabinet)
+}
+
+/// A high gain amp: noise gate, three clipping stages and a closed speaker cabinet.
+@derive(Copy)
+struct DistortedAmp {
+    input: [Biquad; 3]
+    between: [Biquad; 3]
+    cabinet: [Biquad; 8]
+    envelope: Follower
+    gate: f64 = 0.0
+    gate_speed: f64
+    first_rest: f64
+    second_rest: f64
+}
+
+fn DistortedAmp.new(rate: Rate) -> DistortedAmp {
+    let at = rate.internal
+    DistortedAmp {
+        input: [
+            Biquad.highpass((125.0, 0.7), at),
+            Biquad.peak(850.0, 0.6, 7.0, at),
+            Biquad.lowpass((7500.0, 0.7), at),
+        ]
+        between: [
+            Biquad.highpass((60.0, 0.7), at),
+            Biquad.highpass((80.0, 0.7), at),
+            Biquad.lowpass((8500.0, 0.7), at),
+        ]
+        cabinet: [
+            Biquad.highpass((78.0, 0.8), at),
+            Biquad.peak(115.0, 1.1, 4.5, at),
+            Biquad.peak(420.0, 0.8, -5.0, at),
+            Biquad.peak(1450.0, 1.4, -2.0, at),
+            Biquad.peak(2700.0, 1.1, 5.0, at),
+            Biquad.peak(3900.0, 3.0, -4.0, at),
+            Biquad.lowpass((4900.0, 0.9), at),
+            Biquad.lowpass((5600.0, 0.6), at),
+        ]
+        envelope: Follower.new(ENVELOPE_RISE, ENVELOPE_FALL, rate)
+        gate_speed: rate.smoothing(GATE_SPEED)
+        first_rest: FIRST_BIAS.tanh()
+        second_rest: SECOND_BIAS.tanh()
+    }
+}
+
+fn DistortedAmp.process(mut a: DistortedAmp, mut block: [f64]) requires block.len <= CHUNK {
+    let gates: [f64; 32] = [0.0; 32]
+    let envelope = a.envelope
+    let gate = a.gate
+    for i in 0..block.len {
+        let level = envelope.follow(block[i].abs())
+        let share = level / GATE_THRESHOLD
+        let open = if level > GATE_THRESHOLD { 1.0 } else { share * share * share }
+        gate += (open - gate) * a.gate_speed
+        gates[i] = gate
+    }
+    a.envelope = envelope
+    a.gate = gate
+    cascade3(mut a.input, mut block)
+    let first_rest = a.first_rest
+    for i in 0..block.len { block[i] = fast_tanh(block[i] * gates[i] * FIRST_GAIN + FIRST_BIAS) - first_rest }
+    cascade1(mut a.between[0], mut block)
+    let second_rest = a.second_rest
+    for y in mut block { y = fast_tanh(y * SECOND_GAIN + SECOND_BIAS) - second_rest }
+    cascade2(mut a.between[1..3], mut block)
+    for y in mut block { y = fast_tanh(y * THIRD_GAIN) }
+    cascade4(mut a.cabinet[0..4], mut block)
+    cascade4(mut a.cabinet[4..8], mut block)
+    scale_all(mut block, DISTORTED_OUTPUT)
+}
+
+fn DistortedAmp.flush(mut a: DistortedAmp) {
+    flush_all(mut a.input)
+    flush_all(mut a.between)
+    flush_all(mut a.cabinet)
+    if a.gate < 1e-20 { a.gate = 0.0 }
+}
+
+fn DistortedAmp.clear(mut a: DistortedAmp) {
+    clear_all(mut a.input)
+    clear_all(mut a.between)
+    clear_all(mut a.cabinet)
+    a.envelope.level = 0.0
+    a.gate = 0.0
+}

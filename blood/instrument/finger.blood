@@ -1,0 +1,76 @@
+/// The fretting hand: the pitch of a string over time with slides and bends, and where a finger
+/// or thumb touches it for a harmonic.
+namespace instrument
+
+/// A straight line from one value to another over a number of control periods.
+@derive(Copy)
+struct Glide { from: f64 = 0.0, to: f64 = 0.0, done: u64 = 0, length: u64 = 0 }
+
+fn Glide.value(g: Glide) -> f64 {
+    if g.done >= g.length { return g.to }
+    g.from + (g.to - g.from) * g.done.to_f64() / g.length.to_f64()
+}
+
+fn Glide.towards(g: Glide, to: f64, length: u64) -> Glide { Glide { from: g.value(), to, length } }
+
+fn Glide.advance(mut g: Glide) {
+    if g.done < g.length { g.done += 1 }
+}
+
+@derive(Copy)
+struct Finger {
+    fret: Glide
+    bend: Glide = Glide {}
+    /// The pitch and bend the string has reached; they trail the lines a little.
+    reached_fret: f64
+    reached_bend: f64 = 0.0
+}
+
+fn Finger.at(pitch: f64) -> Finger { Finger { fret: Glide { to: pitch }, reached_fret: pitch } }
+
+/// A finger hammers or lifts to another fret; a bend stays.
+fn Finger.move_to(mut f: Finger, pitch: f64) { f.fret = Glide { to: pitch } }
+
+fn Finger.slide(mut f: Finger, pitch: f64, periods: u64) { f.fret = f.fret.towards(pitch, periods) }
+
+fn Finger.bend_to(mut f: Finger, semitones: f64, periods: u64) { f.bend = f.bend.towards(semitones, periods) }
+
+/// One control period passes; the glides are the shares of the way the pitch moves towards its
+/// target.
+fn Finger.advance(mut f: Finger, fret_glide: f64, bend_glide: f64) {
+    f.fret.advance()
+    f.bend.advance()
+    f.reached_fret += (f.fret.value() - f.reached_fret) * fret_glide
+    f.reached_bend += (f.bend.value() - f.reached_bend) * bend_glide
+}
+
+fn Finger.pitch(f: Finger) -> f64 { f.reached_fret + f.reached_bend }
+
+/// The node a touching finger settles on: the simplest fraction close to `node`.
+fn snapped_node(node: f64) -> f64 {
+    for partial in 2..=HIGHEST_NODE_PARTIAL {
+        let fraction = (node * partial.to_f64()).round() / partial.to_f64()
+        if fraction > 0.0 && fraction < 1.0 && (fraction - node).abs() <= NODE_TOLERANCE { return fraction }
+    }
+    node
+}
+
+/// The node and firmness of the touch, `since` seconds after the string was let go, on a string
+/// of `frequency` hertz.
+fn harmonic_touch(harmonic: Option<Harmonic>, since: f64, frequency: f64) -> (f64, f64) {
+    let .Some(h) = harmonic else { return (0.5, 0.0) }
+    match h {
+        .Touched { node } => (node, 1.0)
+        .Pinch if since >= PINCH_DELAY => (PINCH_NODE, 1.0)
+        .Semi if since >= PINCH_DELAY && since < PINCH_DELAY + SEMI_PERIODS / frequency => (PINCH_NODE, SEMI_TOUCH)
+        .Pinch | .Semi | .Feedback => (0.5, 0.0)
+    }
+}
+
+test "a node near a fret snaps to the partial it sounds" {
+    // Frets 12, 7, 5 and 4 as shares of the string from the bridge.
+    assert snapped_node(std.f64.pow(2.0, -12.0 / 12.0)) == 0.5
+    assert snapped_node(std.f64.pow(2.0, -7.0 / 12.0)) == 2.0 / 3.0
+    assert snapped_node(std.f64.pow(2.0, -5.0 / 12.0)) == 0.75
+    assert snapped_node(std.f64.pow(2.0, -4.0 / 12.0)) == 0.8
+}
