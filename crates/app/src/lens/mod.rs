@@ -17,6 +17,7 @@
 //! `AppState::lens_field` and takes the typing; it has to hand Enter and Escape to
 //! [`on_key`] itself.
 
+mod arpeggio;
 mod barre;
 mod chooser;
 mod curve;
@@ -111,6 +112,10 @@ fn opener(kind: LensKind) -> Opener {
         LensKind::Harmonic => harmonic::open,
         LensKind::Rasgueado => chooser::open_rasgueado,
         LensKind::Rake => rake::open,
+        LensKind::Arpeggio => arpeggio::open,
+        LensKind::Scrape => chooser::open_scrape,
+        LensKind::Swell => chooser::open_swell,
+        LensKind::Wah => chooser::open_wah,
         LensKind::LeftFinger => chooser::open_left_finger,
         LensKind::RightFinger => chooser::open_right_finger,
         LensKind::Dynamic => chooser::open_dynamic,

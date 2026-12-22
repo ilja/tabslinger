@@ -15,6 +15,8 @@ use crate::app_settings::{Listening, ThemeChoice};
 use crate::lens::{CurveLens, Lens};
 use crate::shell::Popup;
 
+mod gestures;
+
 /// A named scene: a changed score installed on the app state.
 pub type Scene = (&'static str, fn(&mut AppState));
 
@@ -155,6 +157,34 @@ pub const SCENES: &[Scene] = &[
     ("beat-signs", |s| beat_signs_sample(s, ThemeChoice::Dark)),
     ("beat-signs-light", |s| {
         beat_signs_sample(s, ThemeChoice::Light)
+    }),
+    ("gestures", |s| gestures::sample(s, ThemeChoice::Dark)),
+    ("gestures-light", |s| {
+        gestures::sample(s, ThemeChoice::Light)
+    }),
+    ("lens-arpeggio", |s| {
+        gestures::lens(s, ThemeChoice::Dark, 0, 6, LensKind::Arpeggio)
+    }),
+    ("arpeggio-lens-light", |s| {
+        gestures::lens(s, ThemeChoice::Light, 0, 6, LensKind::Arpeggio)
+    }),
+    ("lens-scrape", |s| {
+        gestures::lens(s, ThemeChoice::Dark, 1, 6, LensKind::Scrape)
+    }),
+    ("scrape-lens-light", |s| {
+        gestures::lens(s, ThemeChoice::Light, 1, 6, LensKind::Scrape)
+    }),
+    ("lens-swell", |s| {
+        gestures::lens(s, ThemeChoice::Dark, 2, 3, LensKind::Swell)
+    }),
+    ("swell-lens-light", |s| {
+        gestures::lens(s, ThemeChoice::Light, 2, 3, LensKind::Swell)
+    }),
+    ("lens-wah", |s| {
+        gestures::lens(s, ThemeChoice::Dark, 3, 3, LensKind::Wah)
+    }),
+    ("wah-lens-light", |s| {
+        gestures::lens(s, ThemeChoice::Light, 3, 3, LensKind::Wah)
     }),
     ("lens-barre", |s| {
         lens_sample(s, 5, Fraction::new(1, 4), 2, LensKind::Barre);

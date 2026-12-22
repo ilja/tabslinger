@@ -503,8 +503,10 @@ pub const ACTIONS: &[Action] = &[
     toggle("Slap", Group::RightHand, "K", Toggle::Attack(Attack::Slap)),
     toggle("Pop", Group::RightHand, "⇧K", Toggle::Attack(Attack::Pop)),
     toggle("Strum", Group::RightHand, "U", Toggle::Strum),
+    lens("Arpeggio…", Group::RightHand, "E", LensKind::Arpeggio),
     lens("Rasgueado", Group::RightHand, "⇧U", LensKind::Rasgueado),
     lens("Rake…", Group::RightHand, "⇧X", LensKind::Rake),
+    lens("Pick scrape…", Group::RightHand, "⇧P", LensKind::Scrape),
     toggle("Pick stroke", Group::RightHand, "I", Toggle::PickStroke),
     toggle(
         "Alt. picking",
@@ -521,6 +523,8 @@ pub const ACTIONS: &[Action] = &[
         Toggle::TremoloPicking,
     ),
     lens("Whammy…", Group::RightHand, "W", LensKind::Whammy),
+    lens("Swell…", Group::Controls, "⇧V", LensKind::Swell),
+    lens("Wah…", Group::Controls, "⇧W", LensKind::Wah),
     lens("Left 1 2 3 4", Group::Fingering, "F", LensKind::LeftFinger),
     lens(
         "Right p i m a",

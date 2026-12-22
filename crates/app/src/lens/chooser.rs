@@ -51,6 +51,18 @@ pub fn open_sound(targets: LensTargets) -> Option<Box<dyn Lens>> {
     open(targets, ChooserKind::Sound)
 }
 
+pub fn open_scrape(targets: LensTargets) -> Option<Box<dyn Lens>> {
+    open(targets, ChooserKind::Scrape)
+}
+
+pub fn open_swell(targets: LensTargets) -> Option<Box<dyn Lens>> {
+    open(targets, ChooserKind::Swell)
+}
+
+pub fn open_wah(targets: LensTargets) -> Option<Box<dyn Lens>> {
+    open(targets, ChooserKind::Wah)
+}
+
 impl Lens for ChooserLens {
     fn kind(&self) -> LensKind {
         match self.draft.kind() {
@@ -60,6 +72,9 @@ impl Lens for ChooserLens {
             ChooserKind::Dynamic => LensKind::Dynamic,
             ChooserKind::Sound => LensKind::Sound,
             ChooserKind::Octave => LensKind::Octave,
+            ChooserKind::Scrape => LensKind::Scrape,
+            ChooserKind::Swell => LensKind::Swell,
+            ChooserKind::Wah => LensKind::Wah,
         }
     }
 
@@ -80,6 +95,9 @@ impl Lens for ChooserLens {
             ChooserKind::Sound if self.draft.targets().selection => "Sound of the selection",
             ChooserKind::Sound => "Sound from here",
             ChooserKind::Octave => "Octave sign",
+            ChooserKind::Scrape => "Pick scrape",
+            ChooserKind::Swell => "Volume swell",
+            ChooserKind::Wah => "Wah from here",
         }
     }
 
@@ -91,6 +109,9 @@ impl Lens for ChooserLens {
             ChooserKind::Dynamic => "D",
             ChooserKind::Sound => "C",
             ChooserKind::Octave => "⇧O",
+            ChooserKind::Scrape => "⇧P",
+            ChooserKind::Swell => "⇧V",
+            ChooserKind::Wah => "⇧W",
         }
     }
 
@@ -108,6 +129,9 @@ impl Lens for ChooserLens {
             ChooserKind::Dynamic => (beat_place(targets, song), chosen.label.to_string()),
             ChooserKind::Sound => (beat_place(targets, song), chosen.label.to_lowercase()),
             ChooserKind::Octave => (beat_place(targets, song), chosen.label.to_string()),
+            ChooserKind::Scrape => (beat_place(targets, song), chosen.label.to_lowercase()),
+            ChooserKind::Swell => (beat_place(targets, song), chosen.label.to_lowercase()),
+            ChooserKind::Wah => (beat_place(targets, song), chosen.name.to_string()),
         }
     }
 
@@ -131,6 +155,9 @@ impl Lens for ChooserLens {
             ChooserKind::Dynamic => 500.0,
             ChooserKind::Sound => 360.0,
             ChooserKind::Octave => 420.0,
+            ChooserKind::Scrape => 400.0,
+            ChooserKind::Swell => 420.0,
+            ChooserKind::Wah => 450.0,
         }
     }
 
@@ -142,6 +169,9 @@ impl Lens for ChooserLens {
             ChooserKind::Dynamic => &[("1–8", "Loudness"), ("← →", "Choose")],
             ChooserKind::Sound => &[("1–3", "Sound"), ("← →", "Choose")],
             ChooserKind::Octave => &[("1–5", "Sign"), ("← →", "Choose")],
+            ChooserKind::Scrape => &[("D U N", "Way"), ("← →", "Choose")],
+            ChooserKind::Swell => &[("1–4", "Swell"), ("← →", "Choose")],
+            ChooserKind::Wah => &[("O C X N", "Pedal"), ("← →", "Choose")],
         }
     }
 }

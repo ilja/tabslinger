@@ -89,7 +89,10 @@ fn columns() -> [Vec<Block>; 4] {
             Block::of("Fingering", &[Group::Fingering]),
             Block::of("Marks", &[Group::Marks]),
         ],
-        vec![Block::of("Right hand", &[Group::RightHand])],
+        vec![
+            Block::of("Right hand", &[Group::RightHand]),
+            Block::of("Volume and wah", &[Group::Controls]),
+        ],
     ]
 }
 

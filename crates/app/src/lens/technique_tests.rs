@@ -3,7 +3,7 @@
 use rune::{Key, Mods, Runtime};
 use tabslinger_core::{
     Beat, Dynamic, Fraction, Fret, GraceTransition, Hairpin, LeftFinger, LensKind, MarkText,
-    Ottava, Rasgueado, RightFinger, Strum,
+    Ottava, Rasgueado, RightFinger, Strum, Swell, Wah,
 };
 
 use super::tests::{click, element, note, press, runtime_at, send, typed};
@@ -197,16 +197,26 @@ fn a_dynamic_goes_on_every_selected_beat() {
     assert_eq!(beat(&rt, 5, 2).marks.dynamic, Some(Dynamic::P));
 }
 
+/// The marks stand at the foot of the palette, which scrolls.
+fn click_tile(rt: &mut Runtime<AppState>, key: &str) {
+    let [x, y, width, height] = element(rt, "technique-list").expect("the palette").rect;
+    rt.wheel_xy(x + width / 2.0, y + height / 2.0, 0.0, -2000.0);
+    for frame in 0..60 {
+        rt.frame(10.0 + f64::from(frame) / 60.0);
+    }
+    click(rt, key);
+}
+
 #[test]
 fn a_chord_name_is_typed_into_the_field_and_a_click_elsewhere_applies() {
     let mut rt = half_note();
-    click(&mut rt, "technique-Chord name…");
+    click_tile(&mut rt, "technique-Chord name…");
     assert_eq!(rt.state.lens_kind(), Some(LensKind::ChordName));
     keys(&mut rt, "Am7");
     assert_eq!(rt.state.lens_field.text, "Am7");
     assert_cancels(&mut rt);
 
-    click(&mut rt, "technique-Chord name…");
+    click_tile(&mut rt, "technique-Chord name…");
     keys(&mut rt, "Em");
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.lens_kind(), None);
@@ -214,7 +224,7 @@ fn a_chord_name_is_typed_into_the_field_and_a_click_elsewhere_applies() {
     assert_eq!(revision(&rt), 1);
 
     // The field starts with the name selected, so typing replaces it.
-    click(&mut rt, "technique-Chord name…");
+    click_tile(&mut rt, "technique-Chord name…");
     keys(&mut rt, "G");
     let page = element(&rt, "score-scroll").expect("the score").rect;
     super::tests::click_at(&mut rt, page[0] + 10.0, page[1] + page[3] - 20.0);
@@ -224,12 +234,12 @@ fn a_chord_name_is_typed_into_the_field_and_a_click_elsewhere_applies() {
 #[test]
 fn text_is_typed_and_emptied_again() {
     let mut rt = half_note();
-    click(&mut rt, "technique-Text…");
+    click_tile(&mut rt, "technique-Text…");
     assert_eq!(rt.state.lens_kind(), Some(LensKind::Text));
     keys(&mut rt, "solo");
     press(&mut rt, Key::Enter);
     assert_eq!(beat(&rt, 5, 1).marks.text, MarkText::new("solo"));
-    click(&mut rt, "technique-Text…");
+    click_tile(&mut rt, "technique-Text…");
     press(&mut rt, Key::Backspace);
     press(&mut rt, Key::Enter);
     assert_eq!(beat(&rt, 5, 1).marks.text, None);
@@ -270,4 +280,19 @@ fn an_octave_sign_is_chosen_by_number() {
     typed(&mut rt, "2");
     press(&mut rt, Key::Enter);
     assert_eq!(beat(&rt, 5, 1).marks.octave, Some(Ottava::Down8));
+}
+
+#[test]
+fn the_swell_and_wah_keys_open_their_choosers_and_apply_the_pick() {
+    let mut rt = half_note();
+    send(&mut rt, Key::Text("V".into()), Mods::SHIFT);
+    assert_eq!(rt.state.lens_kind(), Some(LensKind::Swell));
+    typed(&mut rt, "2");
+    press(&mut rt, Key::Enter);
+    assert_eq!(beat(&rt, 5, 1).marks.swell, Some(Swell::Out));
+    send(&mut rt, Key::Text("W".into()), Mods::SHIFT);
+    typed(&mut rt, "c");
+    press(&mut rt, Key::Enter);
+    assert_eq!(beat(&rt, 5, 1).marks.wah, Some(Wah::Closed));
+    assert_eq!(revision(&rt), 2);
 }

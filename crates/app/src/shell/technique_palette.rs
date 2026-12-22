@@ -27,13 +27,15 @@ const TILE_RADIUS: f32 = 5.0;
 const TILE_TEXT: f32 = 11.8;
 /// Least room between a tile's name and its key.
 const TILE_KEY_GAP: f32 = SPACE_8;
+const FADE: f32 = 28.0;
 const SWATCH: f32 = 9.0;
 const SWATCH_RADIUS: f32 = 2.0;
 
 /// The groups of the palette, in order; their tiles are the actions of the group.
-const GROUPS: [Group; 4] = [
+const GROUPS: [Group; 5] = [
     Group::LeftHand,
     Group::RightHand,
+    Group::Controls,
     Group::Fingering,
     Group::Marks,
 ];
@@ -77,6 +79,8 @@ pub fn technique_palette(shown: &Palette, kit: &Kit, chrome: &ChromeColors) -> E
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
+        // A row that fades out says there is more below.
+        .scroll_edge_fade(FADE)
         .pt(TOP_PADDING)
         .px(SPACE_12)
         .child(header(kit, chrome))
