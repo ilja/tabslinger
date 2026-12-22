@@ -5,6 +5,8 @@ const TOOL_BAR_HEIGHT: f32 = 52.0
 const LENGTH_W: f32 = 46.0
 const LENGTH_H: f32 = 44.0
 const CHIP_HEIGHT: f32 = 30.0
+/// Ten points and the room Rust's label has after its last letter.
+const AFTER_LABEL: f32 = 11.3
 
 /// Bravura note glyph of the lengths that `⌃1` to `⌃8` write.
 const LENGTH_GLYPHS: [u32; 8] = [0xE1D2, 0xE1D3, 0xE1D5, 0xE1D7, 0xE1D9, 0xE1DB, 0xE1DD, 0xE1DF]
@@ -18,15 +20,15 @@ fn draw_tool_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
     v.col("tool-bar", ui.Box { w: .Fill, h: points(TOOL_BAR_HEIGHT), style: fill_style(mut v, chrome.panel) }) { mut v =>
         v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(kit.SPACE_16, kit.SPACE_16) }) { mut v =>
             if !compact {
-                v.col("note-length", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, 10.0) }) { mut v =>
-                    kit.section_label(mut v, "note", "Note", k.c.text_muted)
-                    kit.section_label(mut v, "length", "Length", k.c.text_muted)
+                v.col("note-length", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, AFTER_LABEL) }) { mut v =>
+                    tight_label(mut v, "note", "Note", k)
+                    tight_label(mut v, "length", "Length", k)
                 }
             }
             for i in 0..LENGTH_IDS.len() { length_button(s, facts, i, k, chrome, mut v) }
             v.row("line", ui.Box { w: .Hug, h: .Hug, pad: left_right(14.0, 14.0) }) { mut v => block(mut v, "bar", points(1.0), points(24.0), chrome.strong_border) }
             if !compact {
-                v.row("rhythm", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, 10.0) }) { mut v => kit.section_label(mut v, "label", "Rhythm", k.c.text_muted) }
+                v.row("rhythm", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, AFTER_LABEL) }) { mut v => kit.section_label(mut v, "label", "Rhythm", k.c.text_muted) }
             }
             for id in CHIP_IDS { chip_button(s, facts, id, compact, k, chrome, mut v) }
             v.spacer("room", .Fill, points(1.0))
@@ -34,6 +36,11 @@ fn draw_tool_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
         }
         hline(mut v, "line", k.shown(k.c.border_base))
     }
+}
+
+/// A label on a line as high as Rust's.
+fn tight_label(mut v: ui.View<Msg>, key: str, text: str, k: kit.Kit) {
+    v.row(key, ui.Box { w: .Hug, h: points(12.0), align: .Center }) { mut v => kit.section_label(mut v, "label", text, k.c.text_muted) }
 }
 
 fn length_button(s: AppState, facts: Facts, index: u64, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {

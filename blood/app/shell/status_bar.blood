@@ -11,7 +11,8 @@ fn draw_status_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
     v.col("status-bar", ui.Box { w: .Fill, h: points(STATUS_HEIGHT), style: fill_style(mut v, chrome.status_bar) }) { mut v =>
         hline(mut v, "line", line)
         v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-            let side = left_right(STATUS_PADDING, STATUS_PADDING)
+            // The texts are in the middle of the bar with its line.
+            let side = ui.Insets { left: STATUS_PADDING, top: 0.0, right: STATUS_PADDING, bottom: 1.0 }
             v.row("mode", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: side, style: fill_style(mut v, line) }) { mut v =>
                 kit.mono_text(mut v, "name", "NOTE", 11.0, 700, k.c.text_base)
             }
@@ -42,7 +43,7 @@ fn draw_playability_button(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mu
     let name = "$count playability ${if count == 1 { "note" } else { "notes" }}"
     let shown = if s.is_compact() { "⚠ $count" } else { name.clone() }
     kit.bar_button(mut v, "status-playability", name, kit.BarButtonSpec { h: STATUS_HEIGHT - 1.0, radius: 0.0 }, k, .ShowPopup { popup: .Warnings }) { mut v =>
-        v.row("face", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: left_right(STATUS_PADDING, STATUS_PADDING) }) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: ui.Insets { left: STATUS_PADDING, top: 0.0, right: STATUS_PADDING, bottom: 1.0 } }) { mut v =>
             kit.frame_text(mut v, "name", shown, 11.5, 600, chrome.accent_text)
         }
     }

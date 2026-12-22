@@ -43,7 +43,7 @@ fn draw_warnings(s: AppState, mut v: ui.View<Msg>) {
     let row = kit.SPACE_4 * 3.0 + 16.0 + lines * WARNING_LINE
     let content = count.to_f32() * row + count.saturating_sub(1).to_f32() * kit.SPACE_4
     let shown = std.f32.min(content, WARNINGS_HEIGHT)
-    let spec = kit.PopoverSpec { width: WARNINGS_WIDTH, height: shown + 2.0 * kit.SPACE_8 + 2.0, pad: kit.SPACE_8, placement: .TopStart }
+    let spec = kit.PopoverSpec { width: WARNINGS_WIDTH, height: shown + 2.0 * kit.SPACE_8 + 2.0, pad: kit.SPACE_8, placement: .TopEnd }
     kit.popover(mut v, "warnings", "Playability notes", anchor, spec, k, .ClosePopup) { mut v =>
         let size = ui.Size { w: WARNINGS_WIDTH - 2.0 * kit.SPACE_8, h: shown }
         kit.scroll_area(mut v, "warning-list", s.popup_scroll, size, content, on) { mut v =>

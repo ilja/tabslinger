@@ -6,7 +6,7 @@ const TRANSPORT_HEIGHT: f32 = 32.0
 const TRANSPORT_BUTTON_W: f32 = 28.0
 const TRANSPORT_BUTTON_H: f32 = 26.0
 const TRANSPORT_ICON: f32 = 16.0
-const VOLUME_WIDTH: f32 = 70.0
+const VOLUME_WIDTH: f32 = 54.0
 
 @derive(Copy, Eq)
 enum TransportIcon { SkipBack, Stop, Play, Pause, Repeat, Metronome, CountIn }
@@ -16,7 +16,7 @@ fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.V
     let running = s.player.state.is_running()
     let compact = s.is_top_bar_compact()
     let frame = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(chrome.strong_border) })
-    v.row("transport", ui.Box { w: .Hug, h: points(TRANSPORT_HEIGHT), gap: 2.0, align: .Center, style: frame, pad: left_right(5.0, 5.0) }) { mut v =>
+    v.row("transport", ui.Box { w: .Hug, h: points(TRANSPORT_HEIGHT), gap: 2.0, align: .Center, style: frame, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
         v.describe(0, "Transport")
         transport_button(s, mut v, "return-to-start", "Return to Start", "↩", .SkipBack, ink, .None, true, k, chrome)
         transport_button(s, mut v, "stop", "Stop", "", .Stop, ink, .None, s.player.state != .Stopped, k, chrome)
@@ -51,6 +51,11 @@ fn transport_button(
         fill: if on == .Some(true) { chrome.selected_fill } else { ui.Color.clear() }
     }
     kit.bar_button(mut v, id, label, spec, k, run_msg(id)) { mut v =>
+        if icon == .Stop {
+            let square = v.style(ui.Style { bg: .Some(ink), radius: 2.0 })
+            v.rect("icon", ui.Box { w: points(12.0), h: points(12.0), style: square })
+            return
+        }
         v.canvas_static("icon", ui.Size { w: TRANSPORT_ICON, h: TRANSPORT_ICON }) { mut c => paint_transport_icon(mut c, icon, ink) }
     }
     help(s, mut v, id, label, keys)
@@ -73,7 +78,7 @@ fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.Vie
         ?? (s.readout().counter_text(), if bar < song.bars.len() { song.bars[bar].tempo_bpm } else { 0 })
     v.row("counter-room", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
         let well = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 5.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
-        v.row("counter", ui.Box { w: .Hug, h: points(23.0), gap: 10.0, align: .Center, style: well, pad: left_right(10.0, 10.0) }) { mut v =>
+        v.row("counter", ui.Box { w: .Hug, h: points(23.0), gap: 10.0, align: .Center, style: well, pad: left_right(9.0, 9.0) }) { mut v =>
             kit.mono_text(mut v, "place", counter, 13.5, 500, chrome.kbd_text)
             v.row("tempo", ui.Box { w: .Hug, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
                 kit.mono_text(mut v, "number", "$tempo", 13.5, 400, chrome.kbd_text)
@@ -113,7 +118,8 @@ fn paint_transport_icon(mut c: ui.canvas.Ctx, icon: TransportIcon, ink: ui.Color
             icon_box(mut c, 2.0, 3.0, 2.0, 10.0, ink)
             icon_triangle(mut c, 14.0, 3.0, 14.0, 13.0, 5.0, 8.0, ink)
         }
-        .Stop => icon_box(mut c, 2.0, 2.0, 12.0, 12.0, ink)
+        // It has round corners, which a canvas cannot draw.
+        .Stop => {}
         .Play => icon_triangle(mut c, 3.0, 1.0, 15.0, 8.0, 3.0, 15.0, ink)
         .Pause => {
             icon_box(mut c, 3.0, 2.0, 3.5, 12.0, ink)

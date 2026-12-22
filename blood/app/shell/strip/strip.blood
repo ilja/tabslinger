@@ -81,11 +81,11 @@ fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui
     kit.bar_button(mut v, "track-block", "Tracks", spec, k, .PressTrackBlock) { mut v =>
         v.row("face", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             block(mut v, "edge", points(TRACK_BLOCK_EDGE), .Fill, chrome.link)
-            v.col("words", ui.Box { w: .Fill, h: .Fill, gap: 1.0, justify: .Center, pad: left_right(kit.SPACE_12, kit.SPACE_8) }) { mut v =>
+            v.col("words", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_4, justify: .Center, pad: left_right(kit.SPACE_12, kit.SPACE_8) }) { mut v =>
                 v.row("first", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
                     let room = width - TRACK_BLOCK_EDGE - kit.SPACE_12 - kit.SPACE_8 - kit.SPACE_4 - 14.0
-                    let words = kit.frame_text_width(mut v, track.name, 13.5, 650).ceil()
-                    kit.text_line(mut v, "name", track.name, frame_style(13.5, 650), k.c.text_base, points(std.f32.min(words + 1.0, room)))
+                    let words = kit.frame_text_width(mut v, track.name, 13.5, 650)
+                    kit.text_line(mut v, "name", track.name, frame_style(13.5, 650), k.c.text_base, points(std.f32.min(words + 0.5, room)))
                     v.canvas_static("chevron", ui.Size { w: 14.0, h: 14.0 }) { mut c =>
                         icon_line(mut c, 3.0, 5.0, 7.0, 9.0, 1.6, k.c.text_muted)
                         icon_line(mut c, 7.0, 9.0, 11.0, 5.0, 1.6, k.c.text_muted)

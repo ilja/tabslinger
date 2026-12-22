@@ -48,7 +48,17 @@ fn over_paper(c: kit.Palette, ink: ui.Color, a: f32) -> ui.Color { ui.Color.over
 /// linear light, which would make it lighter.
 fn glaze(ground: ui.Color, ink: ui.Color, a: f32) -> ui.Color {
     let shown = ui.Color.over_srgb(ground, ink, a)
-    ui.Color { r: glaze_channel(ground.r, shown.r, a), g: glaze_channel(ground.g, shown.g, a), b: glaze_channel(ground.b, shown.b, a), a }
+    // No colour is darker than black or lighter than white, so some need a stronger glaze.
+    let least = std.f32.max(glaze_need(ground.r, shown.r), std.f32.max(glaze_need(ground.g, shown.g), glaze_need(ground.b, shown.b)))
+    let strength = std.f32.max(a, least)
+    ui.Color {
+        r: glaze_channel(ground.r, shown.r, strength), g: glaze_channel(ground.g, shown.g, strength), b: glaze_channel(ground.b, shown.b, strength), a: strength
+    }
+}
+
+/// The least opacity at which a channel can go from `ground` to `shown`.
+fn glaze_need(ground: f32, shown: f32) -> f32 {
+    if shown < ground { (ground - shown) / ground } else if shown > ground { (shown - ground) / (1.0 - ground) } else { 0.0 }
 }
 
 fn glaze_channel(ground: f32, shown: f32, a: f32) -> f32 { ui.clamp01(ground + (shown - ground) / a) }

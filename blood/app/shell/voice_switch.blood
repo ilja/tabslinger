@@ -26,7 +26,7 @@ fn draw_voice_switch(s: AppState, compact: bool, k: kit.Kit, chrome: kit.ChromeC
     let group = v.style(ui.Style { bg: .Some(chrome.control_fill), radius: 8.0, border_w: 1.0, border: .Some(chrome.control_border) })
     v.row("voice-switch", ui.Box { w: .Hug, h: points(36.0), gap: kit.SPACE_4, align: .Center, style: group, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v =>
         if !compact {
-            v.row("name", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, kit.SPACE_4) }) { mut v => kit.section_label(mut v, "label", "Voice", k.c.text_muted) }
+            v.row("name", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, AFTER_LABEL - 10.0 + kit.SPACE_4) }) { mut v => kit.section_label(mut v, "label", "Voice", k.c.text_muted) }
         }
         for i in 0..VOICE_IDS.len() { voice_button(s, i, voices, k.standing_on(chrome.control_fill), chrome, mut v) }
         if !compact {
