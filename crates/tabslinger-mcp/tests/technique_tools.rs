@@ -51,6 +51,14 @@ impl Agent {
         reply.result["code"].as_str().expect("a code").to_string()
     }
 
+    /// A read tool's reply; it takes no revision.
+    fn read(&mut self, tool: &str, args: Value) -> Value {
+        let arguments = args.as_object().expect("object args").clone();
+        let reply = call_tool(&mut self.0, true, tool, arguments);
+        assert!(!reply.is_error, "{tool}: {}", reply.result);
+        reply.result
+    }
+
     /// The get_bars lines of one bar, without the header lines.
     fn bar(&mut self, bar: u32) -> Vec<String> {
         let args = json!({"first_bar": bar, "last_bar": bar});
@@ -320,4 +328,44 @@ fn a_sound_mark_is_set_read_as_text_and_json_and_cleared() {
     );
     agent.edit("clear_mark", json!({"bar": 8, "pos": "0", "type": "sound"}));
     assert_eq!(agent.bar(8)[0], "pos 0 length 1 notes 3:9 4:9 5:7");
+}
+
+#[test]
+fn swing_and_sign_tools_show_in_bars_outline_and_validate() {
+    let mut agent = Agent::new();
+    agent.edit("set_swing", json!({"bar": 2, "swing": "eighths"}));
+    agent.edit("set_sign", json!({"bar": 2, "sign": "segno"}));
+    agent.edit("set_sign", json!({"bar": 2, "sign": "ds_al_coda"}));
+    assert_eq!(
+        agent.refuse("set_sign", json!({"bar": 2, "sign": "fine"})),
+        "sign_taken"
+    );
+
+    let reply = agent.read("get_bars", json!({"first_bar": 2, "last_bar": 2}));
+    let line = reply["text"].as_str().expect("text");
+    assert!(line.contains("swing eighths"), "{line}");
+    assert!(line.contains("sign segno sign ds_al_coda"), "{line}");
+
+    let json = agent.read(
+        "get_bars",
+        json!({"first_bar": 2, "last_bar": 2, "format": "json"}),
+    );
+    assert_eq!(json["bars"][0]["swing"], "eighths");
+    assert_eq!(json["bars"][0]["end_sign"], "ds_al_coda");
+
+    let outline = agent.read("get_outline", json!({}));
+    assert_eq!(
+        outline["swing_changes"][0],
+        json!({"bar": 2, "swing": "eighths"})
+    );
+    assert_eq!(outline["signs"][1], json!({"bar": 2, "sign": "ds_al_coda"}));
+
+    let validated = agent.read("validate", json!({}));
+    assert_eq!(validated["signs"][0]["code"], "no_target", "{validated}");
+
+    agent.edit("clear_sign", json!({"bar": 2, "at": "end"}));
+    agent.edit("set_swing", json!({"bar": 2, "swing": "straight"}));
+    let outline = agent.read("get_outline", json!({}));
+    assert_eq!(outline["signs"], json!([{"bar": 2, "sign": "segno"}]));
+    assert_eq!(outline["swing_changes"], Value::Null);
 }

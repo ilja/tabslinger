@@ -6,9 +6,11 @@ use common::{beat, near, picks, play, song};
 use proptest::prelude::*;
 use tabslinger_core::Fraction;
 use tabslinger_core::PlacedSign;
-use tabslinger_core::{Endings, PlayCount, Sign, Song};
+use tabslinger_core::{
+    Author, Command, Endings, InsertBars, OpenDocument, PlayCount, Sign, Song, Swing, TimeSignature,
+};
 use tabslinger_sound::play_order;
-use tabslinger_sound::{ScheduleOptions, SongPos, Speed, TimeMap, schedule};
+use tabslinger_sound::{ScheduleOptions, SongPos, Speed, TimeMap, Timeline, relocate, schedule};
 
 /// Bars written as words: `|:` and `:|` or `:|3` repeat, digits are endings, and signs go by
 /// their command names.
@@ -206,4 +208,43 @@ fn a_span_and_the_times_follow_the_jumps() {
     assert_eq!(bars, [1, 2, 3, 4, 1, 2, 5]);
     assert_eq!(picks(&coda).len(), 1);
     near(coda.end, 2.0);
+}
+
+#[test]
+fn an_edit_during_play_keeps_the_place_on_the_same_side_of_the_jump() {
+    let mut open = OpenDocument::new(marked(&["segno", "", "ds", ""]));
+    let ids = |open: &OpenDocument| {
+        let document = open.document();
+        (0..document.song().bars.len())
+            .filter_map(|bar| document.bar_id(bar))
+            .collect::<Vec<_>>()
+    };
+    let timeline =
+        |open: &OpenDocument| Timeline::new(open.document().song(), ids(open), Speed::default());
+    let old = timeline(&open);
+    // Bar 2 again, after the jump: played bars are 1 2 3 1 2 3 4.
+    let edit = Command::InsertBars(InsertBars { bar: 4, count: 1 });
+    open.session_mut()
+        .edit_document(|document| document.apply(Author::User, "insert", &edit))
+        .expect("a bar goes in");
+    let new = timeline(&open);
+    near(relocate(&old, &new, 9.0).expect("still there"), 9.0);
+}
+
+#[test]
+fn the_metronome_clicks_with_the_swung_notes() {
+    let mut song = marked(&[""]);
+    song.bars[0].meter = TimeSignature::new(5, 8).expect("a meter");
+    song.bars[0].swing = Swing::Eighths;
+    let ids = vec![
+        OpenDocument::new(song.clone())
+            .document()
+            .bar_id(0)
+            .unwrap(),
+    ];
+    let timeline = Timeline::new(&song, ids, Speed::default());
+    let clicks: Vec<f64> = timeline.clicks().iter().map(|click| click.at).collect();
+    let third = 0.5 / 3.0;
+    let expected = [0.0, 2.0 * third, 3.0 * third, 5.0 * third, 1.0];
+    clicks.iter().zip(expected).for_each(|(&at, e)| near(at, e));
 }

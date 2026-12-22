@@ -5,8 +5,9 @@ mod player_songs;
 use player_songs::{RATE, play, source};
 use proptest::prelude::*;
 use tabslinger_core::{
-    Bar, Beat, BeatContent, BeatMarks, Duration, Fraction, Fret, Note, NoteMarks, OpenDocument,
-    Song, TrackSound, Voice, long_sample_song, new_document_song, sample_song, technique_song,
+    Bar, Beat, BeatContent, BeatMarks, Duration, EndSign, Fraction, Fret, Note, NoteMarks,
+    OpenDocument, Song, StartSign, Swing, TrackSound, Voice, long_sample_song, new_document_song,
+    sample_song, technique_song,
 };
 use tabslinger_sound::{
     Command, Engine, EventKind, Playback, ScheduleOptions, SongPos, Speed, TimeMap, link,
@@ -224,6 +225,42 @@ proptest! {
                     "pass {pass}, window {window}: {heard} dB, not {expected} dB"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn a_loop_over_bars_with_a_jump_between_them_plays_the_jump_every_time() {
+    let mut song = long_sample_song(4);
+    song.bars[0].start_sign = Some(StartSign::Segno);
+    song.bars[1].end_sign = Some(EndSign::Ds);
+    song.bars
+        .iter_mut()
+        .for_each(|bar| bar.swing = Swing::Eighths);
+    let open = OpenDocument::new(song);
+    // Bars 1 to 3, played as 1 2 1 2 3.
+    let run = Run {
+        bars: (0, 2),
+        speed: 1.0,
+        rate: RATE,
+        block: 512,
+        seed: 3,
+    };
+    let (once, length) = play_bars(&open, run, 1);
+    let map = TimeMap::new(open.document().song(), Speed::default());
+    assert_eq!(
+        length,
+        (map.seconds(5, Fraction::ZERO) * f64::from(RATE)) as usize
+    );
+    let (looped, _) = play_bars(&open, run, 2);
+    let once = levels(&once, RATE);
+    for out in looped.chunks(length) {
+        let heard = levels(out, RATE);
+        for window in 1..heard.len() - 1 {
+            assert!(
+                (heard[window] - once[window]).abs() < 1.0,
+                "window {window}"
+            );
         }
     }
 }

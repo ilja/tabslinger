@@ -26,7 +26,7 @@ impl SwingGrid {
             Swing::Eighths => 8,
             Swing::Sixteenths => 16,
         };
-        if i64::from(meter.denominator) == unit && meter.numerator % 3 == 0 {
+        if i64::from(meter.denominator) == unit && meter.numerator.is_multiple_of(3) {
             return None;
         }
         let pair = Fraction::new(2, unit);
