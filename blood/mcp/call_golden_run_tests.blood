@@ -134,7 +134,7 @@ fn write_shared_files() needs { std.sys.Fs } fails { std.sys.IoError } {
 fn shared_files() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = []
     for entry in std.sys.Fs.list("/songs")? {
-        let text = try { line_hash(std.sys.Fs.read_text("/songs/${entry.name}")?) } catch { _ => "-" }
+        let text = try { line_hash(std.sys.Fs.read_text("/songs/${entry.name}")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => "-" }
         files.push("${entry.name} ${text}")
     }
     files.sort()

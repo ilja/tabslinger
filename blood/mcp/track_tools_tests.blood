@@ -1,0 +1,36 @@
+/// The track and voice tools, their replies and the reads that show them.
+namespace mcp
+
+fn five_on(track: u32, voice: u32) -> str {
+    "\"track\":${track},\"bar\":1,\"voice\":${voice},\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":5}]"
+}
+
+test "an agent adds, moves and deletes tracks" {
+    let open = core.OpenDocument.new(core.new_document_song())
+    assert member(edits(mut open, "add_track", r#""name":"Bass","tuning":"drop_d","capo":2"#), "track") == "2"
+    let moved = edits(mut open, "move_track", r#""track":2,"to":1"#)
+    assert member(moved, "track") == "1" && member(moved, "touched").contains(r#""track":1"#) && member(moved, "touched").contains(r#""track":2"#)
+    let _ = edits(mut open, "write_beat", five_on(1, 1))
+
+    let outline = reads(mut open, "get_outline", "{}")
+    assert member(outline, "voices_enabled") == "false"
+    let tracks = std.json.Value.parse(member(outline, "tracks"))?
+    let first = std.json.encode(tracks.at(0)?)
+    for part in [r#""name":"Bass""#, r#""tuning_preset":"Drop D""#, r#""capo":2"#] { assert first.contains(part) }
+
+    let _ = edits(mut open, "delete_track", r#""track":2"#)
+    assert refused_code(mut open, "delete_track", r#""track":1"#) == "cannot_delete_last_track"
+}
+
+test "voices are enabled in a batch, read back and saved" {
+    let open = core.OpenDocument.new(core.new_document_song())
+    assert refused_code(mut open, "write_beat", five_on(1, 2)) == "voices_disabled"
+    let batch = edits(mut open, "batch", "\"steps\":[{\"tool\":\"add_track\",\"name\":\"Bass\"},{\"tool\":\"set_voices_enabled\",\"enabled\":true},{\"tool\":\"write_beat\",${five_on(2, 2)}}]")
+    assert member(batch, "tracks") == "[2]"
+    assert refused_code(mut open, "set_voices_enabled", r#""enabled":false"#) == "voices_in_use"
+
+    assert word(reads(mut open, "get_bars", r#"{"track":2,"last_bar":1}"#), "text").contains("voice 2 short 3/4\npos 0")
+    assert member(reads(mut open, "validate", "{}"), "fill_warnings").contains(r#""track":2,"voice":2"#)
+    let song: view core.Song = open.document().song()
+    assert core.decode_song(core.encode_song(song))? == song
+}

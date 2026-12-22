@@ -25,6 +25,31 @@ fn member(reply: ToolReply, key: str) -> str {
     if value.get_view(key) is .Some(found) { value_text(found) } else { "" }
 }
 
+/// The text in the member `key` of a reply; empty when there is none.
+fn word(reply: ToolReply, key: str) -> str {
+    let value = std.json.Value.parse(reply.result) catch { std.json.Bad { .. } => return "" }
+    if value.get_view(key) is .Some(.Str(text)) { text.clone() } else { "" }
+}
+
+/// Calls `tool` as `guarded` does; the call has to succeed.
+fn edits(mut open: core.OpenDocument, tool: str, more: str) -> ToolReply needs { std.test.Asserts } {
+    let reply = guarded(mut open, tool, more)
+    if reply.is_error { std.test.fail_msg("${tool} ${more}: ${reply.result}") }
+    reply
+}
+
+/// The code with which a call is refused; empty when it is not.
+fn refused_code(mut open: core.OpenDocument, tool: str, more: str) -> str {
+    let reply = guarded(mut open, tool, more)
+    if reply.is_error { word(reply, "code") } else { "" }
+}
+
+/// The lines of bar `bar` in get_bars, without the first three.
+fn bar_lines(mut open: core.OpenDocument, bar: u32) -> Vec<str> {
+    let lines = word(reads(mut open, "get_bars", "{\"first_bar\":${bar},\"last_bar\":${bar}}"), "text").lines()
+    [lines[i].clone() for i in 3..std.num.max(lines.len(), 3)]
+}
+
 /// Calls with a key that has no place: tool, arguments, message.
 const MISPLACED: [(str, str, str); 6] = [
     ("write_beat", r#""bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":5,"tied":true,"vibrato":"wide"}]"#
