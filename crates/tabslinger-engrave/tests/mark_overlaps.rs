@@ -913,3 +913,13 @@ fn the_strokes_of_a_muted_scrape_clear_those_of_a_ghost_note() {
         vec![picked(chord(8, vec![ghost(2, 0)]), Tremolo::Eighth)],
     ]);
 }
+
+#[test]
+fn a_head_of_another_voice_stops_short_of_a_parenthesis() {
+    let high = with_marks(chord(2, vec![ghost(2, 1), plain(4, 8)]), |marks| {
+        marks.octave = Some(Ottava::Up8);
+    });
+    let mut scrape = marked(4, 0, |marks| marks.pick_scrape = Some(Strum::Down));
+    scrape.fret = Fret::Muted;
+    stays_apart(vec![vec![high], vec![chord(1, vec![plain(3, 8), scrape])]]);
+}

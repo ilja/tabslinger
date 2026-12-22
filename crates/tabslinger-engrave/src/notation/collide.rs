@@ -174,8 +174,10 @@ impl Chord {
     fn meets(&self, other: &Chord) -> bool {
         let heads_meet = self.heads.iter().any(|a| {
             other.heads.iter().any(|b| {
-                let beside = a.left >= b.right + b.overhang - TOUCH
-                    || b.left >= a.right + a.overhang - TOUCH;
+                // A parenthesis has no slack: it is thin and reaches its box.
+                let slack = if a.ghost || b.ghost { 0.0 } else { TOUCH };
+                let beside = a.left >= b.right + b.overhang - slack
+                    || b.left >= a.right + a.overhang - slack;
                 let reach = if a.ghost || b.ghost { 2 } else { 1 };
                 !beside && (a.step - b.step).abs() <= reach && !one_head(a, b)
             })
