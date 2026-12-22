@@ -26,6 +26,8 @@ struct Counting {
     count: CountIn,
     /// Samples since the count started.
     done: u64,
+    /// Samples the last count is cut short, for a lead-in onto the downbeat.
+    early: u64,
 }
 
 pub struct Engine {
@@ -41,6 +43,8 @@ pub struct Engine {
     counting: Counting,
     /// Where pause stopped.
     paused_at: f64,
+    /// The frame of the beat a lead-in runs up to. Until then the position is reported there.
+    leading_to: u64,
     /// 1 while the song plays, falling to 0 once it stops.
     gate: Ramp,
     volume: Ramp,
@@ -74,8 +78,10 @@ impl Engine {
                     beat: 0.0,
                 },
                 done: 0,
+                early: 0,
             },
             paused_at: 0.0,
+            leading_to: 0,
             gate: Ramp::new(0.0, (GATE_SECONDS * rate) as u64),
             volume: Ramp::new(1.0, (VOLUME_SECONDS * rate) as u64),
             looping: false,
@@ -110,7 +116,11 @@ impl Engine {
         let status = Status {
             state: self.state,
             serial: self.serial,
-            frame,
+            frame: if self.state == PlayState::Stopped {
+                frame
+            } else {
+                frame.max(self.leading_to)
+            },
         };
         self.status.store(status.pack(), Ordering::Release);
     }
@@ -237,6 +247,7 @@ impl Engine {
             }
         }
         self.deck = Some(next);
+        self.leading_to = 0;
         self.retire(Retired::Playback(old));
     }
 
@@ -247,12 +258,19 @@ impl Engine {
             self.gate.set(0.0);
             self.settle();
         }
-        self.start(from);
+        let lead_in = self.deck.as_ref().map_or(0.0, |deck| deck.lead_in_at(from));
+        self.start(from - lead_in);
+        self.leading_to = self.frames(from);
+        let early = self.frames(lead_in);
         let Some(deck) = &self.deck else {
             return;
         };
         if count_in && let Some(count) = deck.timeline.count_in(from) {
-            self.counting = Counting { count, done: 0 };
+            self.counting = Counting {
+                count,
+                done: 0,
+                early,
+            };
             self.state = PlayState::CountingIn;
         }
     }
@@ -288,6 +306,7 @@ impl Engine {
     }
 
     fn seek(&mut self, seconds: f64) {
+        self.leading_to = 0;
         match (self.state, &mut self.deck) {
             (PlayState::Playing | PlayState::CountingIn, Some(deck)) => deck.mixer.seek(seconds),
             (PlayState::Paused, _) => self.paused_at = seconds,
@@ -334,14 +353,17 @@ impl Engine {
         let CountIn { beats, beat } = self.counting.count;
         let beat = self.frames(beat).max(1);
         let done = self.counting.done;
-        if done == beat * u64::from(beats) {
+        let whole = (beat * u64::from(beats)).saturating_sub(self.counting.early);
+        if done >= whole {
             self.state = PlayState::Playing;
             return 0;
         }
         if done.is_multiple_of(beat) {
             self.click.strike(done == 0);
         }
-        let len = out.len().min((beat - done % beat) as usize);
+        let len = out
+            .len()
+            .min((beat - done % beat).min(whole - done) as usize);
         self.click.add(&mut out[..len]);
         self.counting.done += len as u64;
         len
@@ -357,15 +379,18 @@ impl Engine {
         let total = deck.timeline.total();
         let frame = deck.mixer.frame();
         let loops = self.looping && end - start >= SHORTEST_LOOP;
+        // A loop is the range, moved earlier by the lead-in of its first beat.
+        let loop_lead = if loops { deck.loop_lead } else { 0.0 };
         // At the end of the song the strings ring out; an end inside it cuts them.
         let last = if loops || end < total {
-            self.frames(end).saturating_sub(jump)
+            self.frames(end - loop_lead).saturating_sub(jump)
         } else {
             u64::MAX
         };
         if frame >= last || (!loops && frame >= self.frames(end) && deck.mixer.is_finished()) {
             if let (true, Some(deck)) = (loops, &mut self.deck) {
-                deck.mixer.seek(start);
+                deck.mixer.seek(start - loop_lead);
+                self.leading_to = self.frames(start);
                 return 0;
             }
             self.stop();

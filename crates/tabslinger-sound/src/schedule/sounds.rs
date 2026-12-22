@@ -5,17 +5,18 @@ use std::collections::HashMap;
 
 use tabslinger_core::{Fraction, Track};
 
+use super::Span;
 use super::strikes::Strike;
 use crate::player::amp_sound;
 use crate::time_map::SAME_TIME_S;
 use crate::{SoundChange, TimeMap};
 
-/// The changes within `span`, counted from its start, after the sound the track is mixed with.
+/// The changes within `span`, counted from its zero, after the sound the track is mixed with.
 pub fn sounds(
     track: &Track,
     strikes: &[Vec<Strike>],
     map: &TimeMap,
-    span: (f64, f64),
+    span: Span,
 ) -> Vec<SoundChange> {
     let written = track.sounds();
     if !written.changes() {
@@ -32,11 +33,11 @@ pub fn sounds(
             let at = earliest
                 .get(&(played, pos))
                 .map_or(mark, |&at| mark.min(at));
-            if at >= span.1 - SAME_TIME_S {
+            if at >= span.end - SAME_TIME_S {
                 continue;
             }
             let change = SoundChange {
-                at: (at - span.0).max(0.0),
+                at: (at - span.zero).max(0.0),
                 sound: amp_sound(sound),
             };
             // Of what lies before the start, and at one time, the last counts.

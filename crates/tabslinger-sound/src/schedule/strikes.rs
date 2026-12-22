@@ -2,15 +2,16 @@
 //! strikes of their own, with the time they take from a neighbour.
 
 use tabslinger_core::{
-    BeatContent, BeatMarks, Fraction, Fret, GraceLength, GraceTransition, Note, NoteMarks,
-    SlideOut, Song,
+    BeatContent, BeatMarks, Fraction, Fret, GraceTransition, Note, NoteMarks, SlideOut, Song,
 };
 
+use super::Span;
 use super::loudness::Loudness;
 use crate::TimeMap;
 use crate::feel::{
     GRACE_MAX_SHARE, GRACE_SCALE, RAKE_FIRST_SCALE, RAKE_LAST_SCALE, RAKE_MAX_SHARE, RAKE_STEP_S,
 };
+use crate::lead_in::grace_seconds;
 use crate::time_map::SAME_TIME_S;
 
 /// Something one voice does at one time: a beat, a rest or a grace note.
@@ -75,7 +76,7 @@ pub fn strikes<'song>(
     song: &'song Song,
     track: usize,
     map: &TimeMap,
-    span: (f64, f64),
+    span: Span,
 ) -> Vec<Vec<Strike<'song>>> {
     let track = &song.tracks[track];
     let loudness = Loudness::of(track);
@@ -99,7 +100,7 @@ pub fn strikes<'song>(
                     let in_bar = map.seconds(played, pos);
                     let written = pos;
                     pos = pos + beat.duration.length();
-                    if in_bar < span.0 - SAME_TIME_S || in_bar >= span.1 - SAME_TIME_S {
+                    if in_bar < span.start - SAME_TIME_S || in_bar >= span.end - SAME_TIME_S {
                         continue;
                     }
                     let strike = Strike {
@@ -107,7 +108,7 @@ pub fn strikes<'song>(
                         pos: written,
                         grace: false,
                         start: times.seconds(written),
-                        end: times.seconds(pos).min(span.1),
+                        end: times.seconds(pos).min(span.end),
                         whole: map.whole_seconds(played),
                         stretch: times.stretch(written, pos),
                         notes: match beat.content {
@@ -121,9 +122,15 @@ pub fn strikes<'song>(
                     };
                     let rake = beat.raked_strings();
                     if rake.is_empty() {
-                        push_with_grace(&mut strikes, strike);
+                        // Only the beat where play starts has room ahead of it.
+                        let room = if in_bar < span.start + SAME_TIME_S {
+                            strike.start - span.zero
+                        } else {
+                            0.0
+                        };
+                        push_with_grace(&mut strikes, strike, room);
                     } else {
-                        push_with_rake(&mut strikes, strike, &rake, span.0);
+                        push_with_rake(&mut strikes, strike, &rake, span.zero);
                     }
                 }
             }
@@ -135,8 +142,9 @@ pub fn strikes<'song>(
 static NO_MARKS: std::sync::LazyLock<BeatMarks> = std::sync::LazyLock::new(BeatMarks::default);
 
 /// Add `strike` after its grace notes. Grace notes before the beat shorten the strike before
-/// them; on the beat, or with nothing before, they delay the beat.
-fn push_with_grace<'song>(strikes: &mut Vec<Strike<'song>>, mut strike: Strike<'song>) {
+/// them. With nothing before, they use the `room` seconds the sound starts ahead of the beat.
+/// On the beat, or without that room, they delay the beat.
+fn push_with_grace<'song>(strikes: &mut Vec<Strike<'song>>, mut strike: Strike<'song>, room: f64) {
     let marks = strike.marks;
     if marks.grace.is_empty() {
         strikes.push(strike);
@@ -145,16 +153,10 @@ fn push_with_grace<'song>(strikes: &mut Vec<Strike<'song>>, mut strike: Strike<'
     let lengths: Vec<f64> = marks
         .grace
         .iter()
-        .map(|grace| {
-            let parts = match grace.length {
-                GraceLength::Sixteenth => 16.0,
-                GraceLength::ThirtySecond => 32.0,
-                GraceLength::SixtyFourth => 64.0,
-            };
-            strike.whole / parts
-        })
+        .map(|grace| grace_seconds(grace, strike.whole))
         .collect();
     let wanted: f64 = lengths.iter().sum();
+    let leads_in = strikes.is_empty() && !marks.grace_on_beat && room >= wanted - SAME_TIME_S;
     let before = strikes
         .last_mut()
         .filter(|before| !marks.grace_on_beat && before.end >= strike.start - SAME_TIME_S);
@@ -164,6 +166,7 @@ fn push_with_grace<'song>(strikes: &mut Vec<Strike<'song>>, mut strike: Strike<'
             before.end = strike.start - taken;
             (before.end, taken)
         }
+        None if leads_in => (strike.start - wanted, wanted),
         None => {
             let taken = wanted.min((strike.end - strike.start) * GRACE_MAX_SHARE);
             let at = strike.start;
@@ -192,7 +195,8 @@ fn push_with_grace<'song>(strikes: &mut Vec<Strike<'song>>, mut strike: Strike<'
 }
 
 /// Add `strike` after the muted picks of its rake across `strings`. They take time from the
-/// strike before them, which keeps its first part, and never start before play does.
+/// strike before them, which keeps its first part and stops picking there, and never start
+/// before the sound does.
 fn push_with_rake<'song>(
     strikes: &mut Vec<Strike<'song>>,
     mut strike: Strike<'song>,
@@ -209,10 +213,14 @@ fn push_with_rake<'song>(
     let taken = (RAKE_STEP_S * strings.len() as f64).min(strike.start - floor);
     if taken > SAME_TIME_S {
         strike.raked = true;
+        let start = strike.start - taken;
+        if let Some(before) = strikes.last_mut() {
+            before.end = before.end.min(start);
+        }
         let step = taken / strings.len() as f64;
         let grow = (RAKE_LAST_SCALE - RAKE_FIRST_SCALE) / (strings.len() - 1).max(1) as f64;
         for (index, &string) in strings.iter().enumerate() {
-            let at = strike.start - taken + step * index as f64;
+            let at = start + step * index as f64;
             // The last hit, next to the note, is the loudest.
             let from_last = (strings.len() - 1 - index) as f64;
             strikes.push(Strike {

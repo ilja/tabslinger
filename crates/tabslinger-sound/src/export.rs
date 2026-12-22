@@ -63,10 +63,14 @@ impl Export {
                 }
             })
             .collect();
-        let (start, end) = TimeMap::new(song, Default::default()).span(source.from, source.to);
+        let map = TimeMap::new(song, Default::default());
+        let (start, end) = map.span(source.from, source.to);
+        let lead_in = map.lead_in(song, source.from);
         let length = parts
             .iter()
-            .fold(end - start, |length, (_, events)| length.max(events.end));
+            .fold(end - start + lead_in, |length, (_, events)| {
+                length.max(events.end)
+            });
         Self {
             mixer: Mixer::new(&mix, source.seed, source.sample_rate),
             length,

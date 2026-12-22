@@ -5,6 +5,7 @@ mod events;
 mod export;
 mod feel;
 mod instrument;
+mod lead_in;
 mod play_order;
 mod player;
 mod schedule;

@@ -3,9 +3,12 @@
 mod common;
 
 use common::*;
-use tabslinger_core::{Beat, Rake, RakeStrings, Strum, Voice};
+use tabslinger_core::{
+    Beat, Fraction, PlacedSign, PlayCount, Rake, RakeStrings, Sign, Strum, Swing, Voice,
+};
 use tabslinger_sound::{
-    AmpSound, Guitar, GuitarOptions, ScheduleOptions, SongPos, Speed, TrackEvents, schedule,
+    AmpSound, EventKind, Export, ExportSource, Guitar, GuitarOptions, ScheduleOptions, SongPos,
+    Speed, TimeMap, TrackEvents, schedule,
 };
 
 const RATE: u32 = 44_100;
@@ -74,29 +77,165 @@ fn a_rake_takes_at_most_half_the_beat_before() {
     assert!(hits.windows(2).all(|pair| pair[0].0 < pair[1].0));
 }
 
+/// Seconds a three-string rake takes.
+const THREE: f64 = 3.0 * 0.028;
+
+fn from_quarter(quarter: i64) -> ScheduleOptions {
+    ScheduleOptions {
+        from: SongPos {
+            bar: 0,
+            pos: Fraction::new(quarter, 4),
+        },
+        ..ScheduleOptions::default()
+    }
+}
+
 #[test]
-fn a_rake_with_no_time_before_it_is_left_out() {
+fn a_rake_on_the_first_beat_of_the_song_starts_the_music_that_much_earlier() {
     let song = one_bar(vec![
         raked(beat(4, &[(3, 5)]), Strum::Down, 3),
-        beat(4, &[]),
+        beat(4, &[(1, 0)]),
     ]);
-    assert_eq!(hits(&play(&song)).len(), 1);
+    let hits = hits(&play(&song));
+    assert_eq!(hits.len(), 5);
+    near(hits[0].0, 0.0);
+    near(hits[3].0, THREE);
+    near(hits[4].0, THREE + 0.5);
+    let map = TimeMap::new(&song, Speed::default());
+    near(map.seconds(0, Fraction::ZERO), THREE);
+    near(map.total(), THREE + 2.0);
+    assert_eq!(map.at(0.0).map(|place| place.pos), Some(0.0));
+}
 
-    // Play from the target's beat: the target sounds, without a late rake.
+#[test]
+fn play_from_a_raked_beat_starts_with_the_rake() {
     let song = one_bar(vec![
         beat(4, &[(1, 0)]),
         raked(beat(4, &[(3, 5)]), Strum::Down, 3),
+        beat(4, &[(1, 0)]),
     ]);
-    let options = ScheduleOptions {
-        from: SongPos {
-            bar: 0,
-            pos: tabslinger_core::Fraction::new(1, 4),
-        },
-        ..ScheduleOptions::default()
-    };
-    let hits = hits(&schedule(&song, 0, &options));
-    assert_eq!(hits.len(), 1);
+    let hits = hits(&schedule(&song, 0, &from_quarter(1)));
+    assert_eq!(hits.len(), 5);
     near(hits[0].0, 0.0);
+    near(hits[3].0, THREE);
+    near(hits[4].0, THREE + 0.5);
+}
+
+#[test]
+fn a_grace_note_before_the_beat_where_play_starts_sounds_before_it() {
+    let grace = r#"{"grace":[{"string":1,"fret":2,"length":"1/32"}]}"#;
+    let first = one_bar(vec![beat_marks(beat(4, &[(1, 3)]), grace)]);
+    let second = one_bar(vec![
+        beat(4, &[(2, 1)]),
+        beat_marks(beat(4, &[(1, 3)]), grace),
+    ]);
+    for events in [play(&first), schedule(&second, 0, &from_quarter(1))] {
+        let hits = hits(&events);
+        near(hits[0].0, 0.0);
+        near(hits[1].0, 2.0 / 32.0);
+        near(
+            releases(&events).last().expect("a release").0,
+            2.0 / 32.0 + 0.5,
+        );
+    }
+}
+
+#[test]
+fn the_beat_before_stops_picking_where_the_rake_starts() {
+    let chord = [(4, 2), (5, 2), (6, 0)];
+    let before = [r#"{"tremolo":"1/32"}"#, r#"{"rasgueado":"eami"}"#]
+        .map(|marks| beat_marks(beat(4, &chord), marks));
+    let trill = note_marks(beat(4, &chord), r#"{"trill":{"fret":4,"speed":"1/32"}}"#);
+    for before in before.into_iter().chain([trill]) {
+        let events = play(&one_bar(vec![
+            before,
+            raked(beat(4, &[(3, 5)]), Strum::Down, 3),
+        ]));
+        let late: Vec<_> = events
+            .events
+            .iter()
+            .filter(|event| event.at >= 0.5 - THREE - EXACT && event.at < 0.5 - EXACT)
+            .filter(|event| match event.kind {
+                EventKind::Pick(pick) => !pick.dead,
+                EventKind::Hammer { .. } => true,
+                _ => false,
+            })
+            .collect();
+        assert!(late.is_empty(), "{late:?}");
+    }
+}
+
+#[test]
+fn a_rake_sounds_on_every_pass_of_a_repeat() {
+    let mut song = one_bar(vec![
+        beat(4, &[]),
+        raked(beat(4, &[(3, 5)]), Strum::Down, 3),
+    ]);
+    song.bars[0].repeat_start = true;
+    song.bars[0].repeat_end = PlayCount::new(2);
+    let hits = hits(&play(&song));
+    assert_eq!(hits.len(), 8);
+    near(hits[3].0, 0.5);
+    near(hits[7].0, 2.5);
+    near(hits[4].0, 2.5 - THREE);
+}
+
+#[test]
+fn a_rake_sounds_after_a_jump_back_to_the_sign() {
+    let mut song = song(vec![
+        vec![beat(1, &[(1, 0)])],
+        vec![beat(4, &[]), raked(beat(4, &[(3, 5)]), Strum::Down, 3)],
+    ]);
+    let sign = |name: &str| {
+        let sign: Sign = serde_json::from_value(name.into()).expect("a sign");
+        sign.placed()
+    };
+    let (PlacedSign::Start(segno), PlacedSign::End(back)) = (sign("segno"), sign("ds")) else {
+        panic!("a place to go to and a jump");
+    };
+    song.bars[1].start_sign = Some(segno);
+    song.bars[1].end_sign = Some(back);
+    let hits = hits(&play(&song));
+    assert_eq!(hits.len(), 9);
+    near(hits[4].0, 2.5);
+    near(hits[8].0, 4.5);
+    near(hits[5].0, 4.5 - THREE);
+}
+
+#[test]
+fn a_rake_onto_a_swung_off_beat_lands_on_it() {
+    let mut song = one_bar(vec![
+        beat(8, &[]),
+        raked(beat(8, &[(3, 5)]), Strum::Down, 3),
+    ]);
+    song.bars[0].swing = Swing::Eighths;
+    let hits = hits(&play(&song));
+    near(hits[3].0, 1.0 / 3.0);
+    near(hits[0].0, 1.0 / 3.0 - THREE);
+}
+
+#[test]
+fn both_takes_of_a_double_take_play_the_rake() {
+    let mut song = one_bar(vec![
+        beat(4, &[]),
+        raked(beat(4, &[(3, 5)]), Strum::Down, 3),
+    ]);
+    song.tracks[0].mix.double_take = true;
+    let mut export = Export::new(ExportSource {
+        song: &song,
+        tracks: None,
+        from: SongPos::default(),
+        to: None,
+        seed: 7,
+        sample_rate: RATE,
+    });
+    let mut out = vec![[0.0; 2]; RATE as usize];
+    export.render(&mut out);
+    for side in [0, 1] {
+        let samples: Vec<f32> = out.iter().map(|frame| frame[side]).collect();
+        assert!(peak(part(&samples, 0.42, 0.495)) > 0.0);
+        assert_eq!(peak(part(&samples, 0.0, 0.40)), 0.0);
+    }
 }
 
 #[test]

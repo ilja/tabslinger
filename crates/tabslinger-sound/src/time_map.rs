@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use tabslinger_core::{Fraction, Song, Voice};
 
 use crate::feel::FERMATA_STRETCH;
+use crate::lead_in::lead_in_seconds;
 use crate::swing::SwingGrid;
 use crate::{PlayedBar, play_order};
 
@@ -167,7 +168,8 @@ impl BarShape {
 pub struct TimeMap {
     shapes: Vec<BarShape>,
     played: Vec<PlayedBar>,
-    /// Start of each played bar, then the end of the last.
+    /// Start of each played bar, then the end of the last. The first starts after the lead-in
+    /// of the song's first beat.
     starts: Vec<f64>,
 }
 
@@ -178,7 +180,9 @@ impl TimeMap {
             .collect();
         let played = play_order(song);
         let mut starts = Vec::with_capacity(played.len() + 1);
-        let mut at = 0.0;
+        let mut at = played.first().map_or(0.0, |first| {
+            lead_in_seconds(song, first.bar, Fraction::ZERO, shapes[first.bar].whole)
+        });
         starts.push(at);
         for bar in &played {
             at += shapes[bar.bar].seconds();
@@ -219,7 +223,7 @@ impl TimeMap {
         let played = self
             .starts
             .partition_point(|&start| start <= seconds + SAME_TIME_S)
-            - 1;
+            .saturating_sub(1);
         let bar = self.played.get(played)?.bar;
         let pos = self
             .shape(played)
@@ -253,16 +257,8 @@ impl TimeMap {
     /// The times of `from` and of the first `to` after it. A bar the repeats never reach counts
     /// as the next one they do.
     pub(crate) fn span(&self, from: SongPos, to: Option<SongPos>) -> (f64, f64) {
-        let first = self
-            .first_played(from.bar)
-            .or_else(|| self.played.iter().position(|played| played.bar > from.bar));
-        let Some(first) = first else {
+        let Some((first, pos)) = self.resolve(from) else {
             return (self.total(), self.total());
-        };
-        let pos = if self.played[first].bar == from.bar {
-            from.pos
-        } else {
-            Fraction::ZERO
         };
         let start = self.seconds(first, pos);
         let end = to.and_then(|to| {
@@ -272,6 +268,27 @@ impl TimeMap {
             Some(self.seconds(first + after, to.pos))
         });
         (start, end.unwrap_or(self.total()).max(start))
+    }
+
+    /// How much before `from` the sound starts when play starts there.
+    pub(crate) fn lead_in(&self, song: &Song, from: SongPos) -> f64 {
+        self.resolve(from).map_or(0.0, |(played, pos)| {
+            let bar = self.played[played].bar;
+            lead_in_seconds(song, bar, pos, self.whole_seconds(played))
+        })
+    }
+
+    /// The played bar and position where play from `from` starts; None past the last.
+    fn resolve(&self, from: SongPos) -> Option<(usize, Fraction)> {
+        let first = self
+            .first_played(from.bar)
+            .or_else(|| self.played.iter().position(|played| played.bar > from.bar))?;
+        let pos = if self.played[first].bar == from.bar {
+            from.pos
+        } else {
+            Fraction::ZERO
+        };
+        Some((first, pos))
     }
 
     fn shape(&self, played: usize) -> &BarShape {
