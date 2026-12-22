@@ -1,0 +1,43 @@
+/// Playing and exporting, up to what the app is asked to do.
+namespace mcp
+
+test "play asks the app for bars inside the song" {
+    let doc = sample_document()
+    let reply = reads(mut doc, "play", r#"{"from_bar":2,"to_bar":3,"loop":true,"speed":50}"#)
+    assert reply.effect == .Host(.Play { bars: HostBars { from: 1, to: .Some(2) }, looping: .Some(true), speed: .Some(50) })
+    for wrong in [r#"{"from_bar":0}"#, r#"{"from_bar":9}"#, r#"{"from_bar":3,"to_bar":2}"#, r#"{"to_bar":0}"#, r#"{"speed":24}"#, r#"{"speed":201}"#] {
+        let refused = reads(mut doc, "play", wrong)
+        assert member(refused, "code") == "\"invalid_arguments\"" && refused.effect == .None
+    }
+}
+
+fn wav_start() -> Vec<u8> { std.bytes.of_str("RIFF\0\0\0\0WAVE") }
+
+test "export follows the file rules of save_as" {
+    let doc = sample_document()
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/music")?
+        std.sys.Fs.write("/music/notes.wav", std.bytes.of_str("hello"))?
+        std.sys.Fs.write("/music/old.wav", wav_start())?
+        for (path, more, code) in [
+            ("song.wav", "", "invalid_path"), ("/music/song.mp3", "", "invalid_path"), ("/music/notes.wav", "", "file_exists")
+            ("/music/notes.wav", ",\"overwrite\":true", "not_a_wav"), ("/music/song.wav", ",\"tracks\":[2]", "invalid_arguments")
+            ("/music/song.wav", ",\"tracks\":[]", "invalid_arguments"), ("/music/old.wav", "", "file_exists")
+        ] {
+            let refused = call_on(mut doc, true, "export_audio", "{\"document\":\"d1\",\"expected_revision\":0,\"path\":\"${path}\"${more}}")
+            assert member(refused, "code") == "\"${code}\""
+        }
+        let reply = call_on(mut doc, true, "export_audio", r#"{"document":"d1","expected_revision":0,"path":"/music/old.wav","overwrite":true,"tracks":[1,1]}"#)
+        assert reply.effect == .Host(.Export { path: "/music/old.wav", tracks: .Some([0]), bars: HostBars { from: 0, to: .None } })
+    }
+}
+
+test "the app answers with what plays and what is written" {
+    let head = ReplyHead { document: "d1", revision: 3 }
+    let report = PlaybackReport { state: "playing", place: .Some((4, "005.01.000")), speed: 80, looping: false, listening: "as_written", export_report: .None }
+    assert playback_reply(head, report).result == r#"{"bar":5,"counter":"005.01.000","document":"d1","listening":"as_written","loop":false,"ok":true,"revision":3,"speed":80,"state":"playing"}"#
+    report.place = .None
+    report.export_report = .Some(ExportReport { path: "/a.wav", state: "done", progress: 0.9999, seconds: .Some(12.345), message: .None })
+    assert playback_reply(head, report).result.contains(r#""export":{"path":"/a.wav","progress":1.0,"seconds":12.3,"state":"done"}"#)
+    assert host_error(head, "no_sound", "No speaker.") == ToolReply { is_error: true, result: r#"{"code":"no_sound","document":"d1","message":"No speaker.","ok":false,"revision":3}"# }
+}

@@ -5,6 +5,7 @@
 //!
 //! One module writes the goldens of one Blood package part.
 
+mod calls;
 mod commands;
 mod files;
 mod kit;
@@ -35,6 +36,7 @@ fn main() -> ExitCode {
 }
 
 fn write() -> std::io::Result<()> {
+    calls::write()?;
     commands::write()?;
     files::write()?;
     kit::write()?;

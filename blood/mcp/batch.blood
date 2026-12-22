@@ -1,0 +1,115 @@
+/// The batch tool: steps on the working song, reads, dry runs and commit.
+namespace mcp
+
+/// Most playability warnings a batch reply lists.
+const MAX_BATCH_PLAYABILITY: u64 = 20
+const MAX_BATCH_STEPS: u64 = 500
+
+/// The arguments of a batch that may run.
+fn read_batch(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> BatchArgs fails { ToolRefusal } {
+    let args = parse_arguments<BatchArgs>(arguments)?
+    check_guard(head, doc, args.guard)?
+    if args.steps.len() > MAX_BATCH_STEPS {
+        fail ToolRefusal {
+            code: "too_many_steps", message: "A batch takes at most ${MAX_BATCH_STEPS} steps; this one has ${args.steps.len()}."
+            hint: "Split it into several batches."
+        }
+    }
+    args
+}
+
+/// Runs the steps and keeps them as one step of the history. When one is refused, and in a dry
+/// run, the song is as before.
+fn run_batch(document: str, mut doc: core.Document, args: BatchArgs) -> ToolReply {
+    let head = ReplyHead { document: document.clone(), revision: doc.revision() }
+    let reads: Vec<str> = []
+    let plan = try { run_steps(mut doc, args.steps, mut reads)? } catch { refusal => return head.refuse(move refusal) }
+    let preview = doc.preview(mut plan)
+    if args.require_complete && !preview.warnings.is_empty() {
+        doc.drop_plan(move plan)
+        let refusal = ToolRefusal {
+            code: "incomplete_bars"
+            message: "require_complete: ${preview.warnings.len()} touched bars are short or long. Nothing was applied."
+        }
+        refusal.more.put("rolled_back", true)
+        refusal.more.put("warnings", preview.warnings)
+        return head.refuse(move refusal)
+    }
+    let playability = doc.playability_of(mut plan)
+    playability.truncate(MAX_BATCH_PLAYABILITY)
+    let effect = Effect.None
+    let fields = if args.dry_run {
+        // The numbers of touched bars are those of the working song.
+        let fields = edit_fields(head, doc.song(), args.label, preview)
+        doc.drop_plan(move plan)
+        fields
+    } else {
+        let outcome = doc.commit_plan(.Agent, args.label, move plan)
+        effect = edit_effect(outcome)
+        edit_fields(ReplyHead { document: document.clone(), revision: doc.revision() }, doc.song(), args.label, outcome)
+    }
+    // Fill warnings, then the first playability warnings.
+    let warnings = [std.json.encode(warning) for warning in preview.warnings]
+    for warning in playability { warnings.push(std.json.encode(warning)) }
+    fields.set("warnings", "[${std.text.join(warnings, ",")}]")
+    // The numbers added and moved tracks got, in step order; left out when there are none.
+    if !preview.tracks.is_empty() { fields.put("tracks", preview.tracks) }
+    fields.put("dry_run", args.dry_run)
+    fields.set("reads", "[${std.text.join(reads, ",")}]")
+    ToolReply { result: fields.finish(), effect }
+}
+
+/// What a step is, once its arguments are read.
+enum StepWork { Edit(core.Command), Read(ReadStep) }
+
+/// Runs `steps` in order; on a refusal the song is as before.
+fn run_steps(mut doc: core.Document, steps: [BatchStep], mut reads: Vec<str>) -> core.Plan fails { ToolRefusal } {
+    let plan = doc.plan()
+    for i in 0..steps.len {
+        let work = try { read_step(steps[i].value)? } catch { refusal => {
+            doc.drop_plan(move plan)
+            fail failed_step(move refusal, i + 1, step_tool(steps[i].value))
+        } }
+        match work {
+            .Edit(command) => {
+                plan = try { doc.run(move plan, command)? } catch { error => {
+                    let refusal = command_refusal(error)
+                    refusal.more.set("at", command_at(command))
+                    fail failed_step(move refusal, i + 1, .Some(command.tool()))
+                } }
+            }
+            .Read(read) => {
+                let fields = ReplyFields {}
+                fields.put("step", i + 1)
+                fields.text("tool", if read is .GetBars(_) { "get_bars" } else { "validate" })
+                try {
+                    match read { .GetBars(query) => add_bars(mut fields, doc.song(), query)?, .Validate(query) => add_warnings(mut fields, doc.song(), query)? }
+                } catch { refusal => {
+                    doc.drop_plan(move plan)
+                    fail failed_step(move refusal, i + 1, step_tool(steps[i].value))
+                } }
+                reads.push(fields.finish())
+            }
+        }
+    }
+    plan
+}
+
+/// The name in the step's "tool" field, if it has one.
+fn step_tool(step: std.json.Value) -> Option<str> { if step.get_view("tool") is .Some(.Str(name)) { .Some(name.clone()) } else { .None } }
+
+fn read_step(step: std.json.Value) -> StepWork fails { ToolRefusal } {
+    let name = step_tool(step) ?? fail invalid_arguments("Each batch step needs a string \"tool\" field.")
+    let at = tool_index(name) ?? fail unknown_tool(name)
+    let is_read = name == "get_bars" || name == "validate"
+    if !is_read && !TOOLS[at].is_edit { fail ToolRefusal { code: "not_batchable", message: "${name} cannot run inside a batch." } }
+    if unknown_in_step(TOOLS[at], step) is .Some(message) { fail invalid_arguments(message) }
+    if is_read { .Read(parse_arguments<ReadStep>(step)?) } else { .Edit(parse_arguments<core.Command>(step)?) }
+}
+
+fn failed_step(move refusal: ToolRefusal, step: u64, tool: Option<str>) -> ToolRefusal {
+    refusal.more.put("rolled_back", true)
+    refusal.more.put("failed_step", step)
+    if tool is .Some(name) { refusal.more.text("tool", name) }
+    refusal
+}

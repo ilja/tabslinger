@@ -1,0 +1,167 @@
+/// JSON envelopes, codes, messages and hints for tool results.
+namespace mcp
+
+/// What a tool call did to the open document, for the app's view.
+@derive(Eq)
+pub enum Effect {
+    /// Nothing changed (reads, errors, dry runs, no-op edits, save).
+    None
+    /// The song changed; flash these bars (zero-based).
+    Edited(core.Touched)
+    /// new_document or open replaced the document.
+    Replaced
+    /// The app is to do this and write the reply.
+    Host(HostRequest)
+}
+
+@derive(Eq)
+pub struct ToolReply {
+    /// MCP isError.
+    is_error: bool = false
+    /// The tool result, the text of a JSON object.
+    result: str
+    effect: Effect = .None
+}
+
+/// Why a call did nothing. The reply adds the document and its revision.
+pub struct ToolRefusal {
+    code: str
+    message: str
+    /// Empty for none.
+    hint: str = ""
+    /// What else the reply says.
+    more: ReplyFields = ReplyFields {}
+}
+
+/// The open document as every reply names it.
+pub struct ReplyHead { document: str, revision: u64 }
+
+const INVALID_ARGUMENTS_HINT: str = "Check the tool's input schema."
+
+fn ReplyHead.fields(h: ReplyHead, ok: bool) -> ReplyFields {
+    let fields = ReplyFields {}
+    fields.put("ok", ok)
+    fields.text("document", h.document)
+    fields.put("revision", h.revision)
+    fields
+}
+
+/// The reply to a call that was refused.
+fn ReplyHead.refuse(h: ReplyHead, move refusal: ToolRefusal) -> ToolReply {
+    let ToolRefusal { code, message, hint, more } = move refusal
+    let fields = h.fields(false)
+    fields.text("code", code)
+    fields.text("message", message)
+    if hint != "" { fields.text("hint", hint) }
+    let ReplyFields { list } = move more
+    for field in list { fields.set(field.key, field.json.clone()) }
+    ToolReply { is_error: true, result: fields.finish() }
+}
+
+fn invalid_arguments(message: str) -> ToolRefusal {
+    ToolRefusal { code: "invalid_arguments", message: message.clone(), hint: INVALID_ARGUMENTS_HINT.clone() }
+}
+
+fn unknown_tool(name: str) -> ToolRefusal { ToolRefusal { code: "unknown_tool", message: "There is no tool ${name}." } }
+
+fn agent_edits_disabled() -> ToolRefusal {
+    ToolRefusal { code: "agent_edits_disabled", message: "The user has turned off agent edits; only read tools work." }
+}
+
+fn wrong_document(head: ReplyHead, given: str) -> ToolRefusal {
+    ToolRefusal { code: "wrong_document", message: "Document ${given} is not open; the open document is ${head.document}.", hint: "Call get_outline." }
+}
+
+fn stale_revision(doc: core.Document, expected: u64) -> ToolRefusal {
+    let more = ReplyFields {}
+    more.put("changed", core.touched_bars(doc.changed_since(expected), doc.song()))
+    ToolRefusal {
+        code: "stale_revision"
+        message: "The document changed since revision ${expected}; it is at revision ${doc.revision()}. Nothing was applied."
+        hint: "Read the changed bars, then retry with expected_revision ${doc.revision()}."
+        more
+    }
+}
+
+fn command_refusal(error: core.CommandError) -> ToolRefusal {
+    ToolRefusal { code: error.code(), message: "${error}", hint: command_hint(error.code()) }
+}
+
+fn command_hint(code: str) -> str {
+    match code {
+        "invalid_pos" => "Copy positions from get_bars."
+        "no_beat_at" => "Use write_beat to create it."
+        "no_note_at" => "Use set_note to add it."
+        "no_next_bar" => "Use insert_bars to add a bar first."
+        "no_next_note" => "Write a note on that string in the following beat first."
+        "string_required" => "get_bars prints each note as string:fret."
+        "no_tuplet" => "get_bars prints the tuplet of each beat that is in one."
+        "voices_disabled" => "Call set_voices_enabled with enabled true first."
+        "voices_in_use" => "Empty voices 2 to 4 with clear_range first."
+        "cannot_delete_last_track" => "Add another track first."
+        "too_many_tracks" => "Delete a track first."
+        _ => ""
+    }
+}
+
+/// The place in the song a refused command names, as a JSON object.
+fn command_at(command: core.Command) -> str {
+    match command {
+        .WriteBeat(c) => std.json.encode(c.at)
+        .SetNote(c) => std.json.encode(c.at)
+        .DeleteNote(c) => std.json.encode(c.at)
+        .SetDuration(c) => std.json.encode(c.at)
+        .DeleteBeat(c) => std.json.encode(c.at)
+        .SetTie(c) => std.json.encode(c.at)
+        .ClearRange(c) => "{\"track\":${c.track},\"voice\":${c.voice},\"first_bar\":${c.first_bar},\"last_bar\":${c.last_bar}}"
+        .MakeTuplet(c) => std.json.encode(c.at)
+        .RemoveTuplet(c) => std.json.encode(c.at)
+        .InsertTime(c) => std.json.encode(c.at)
+        .DeleteTime(c) => std.json.encode(c.at)
+        .SetTechnique(c) => note_or_beat_at(c.at, c.string)
+        .ClearTechnique(c) => note_or_beat_at(c.at, c.string)
+        .SetMark(c) => std.json.encode(c.at)
+        .ClearMark(c) => std.json.encode(c.at)
+        .InsertBars(c) => bar_at(c.bar)
+        .DeleteBars(c) => bar_at(c.bar)
+        .SetTempo(c) => bar_at(c.bar)
+        .SetKey(c) => bar_at(c.bar)
+        .SetTimeSignature(c) => bar_at(c.bar)
+        .SetSection(c) => bar_at(c.bar)
+        .SetRepeat(c) => bar_at(c.bar)
+        .SetEnding(c) => bar_at(c.bar)
+        .SetSwing(c) => bar_at(c.bar)
+        .SetSign(c) => bar_at(c.bar)
+        .ClearSign(c) => bar_at(c.bar)
+        .SetTrack(c) => track_at(c.track)
+        .AddTrack(c) => if c.at is .Some(track) { track_at(track) } else { "{}" }
+        .DeleteTrack(c) => track_at(c.track)
+        .DuplicateTrack(c) => track_at(c.track)
+        .MoveTrack(c) => "{\"track\":${c.track},\"to\":${c.to}}"
+        .SetSongInfo(_) | .SetVoicesEnabled(_) => "{}"
+    }
+}
+
+fn bar_at(bar: u32) -> str { "{\"bar\":${bar}}" }
+
+fn track_at(track: u32) -> str { "{\"track\":${track}}" }
+
+fn note_or_beat_at(at: core.BeatPosition, string: Option<u8>) -> str {
+    if string is .Some(given) { std.json.encode(core.NotePosition { beat: at, string: given }) } else { std.json.encode(at) }
+}
+
+/// What an edit did, on a document that has it.
+fn edit_fields(head: ReplyHead, song: core.Song, label: str, outcome: core.Outcome) -> ReplyFields {
+    let fields = head.fields(true)
+    fields.text("label", label)
+    fields.put("changed", outcome.changed)
+    fields.put("touched", core.touched_bars(outcome.touched, song))
+    fields.put("created", outcome.created)
+    fields.put("replaced", outcome.replaced)
+    fields.put("warnings", outcome.warnings)
+    // Notes a retune could not keep at their pitch.
+    if !outcome.unfit.is_empty() { fields.put("unfit", outcome.unfit) }
+    fields
+}
+
+fn edit_effect(outcome: core.Outcome) -> Effect { if outcome.changed { .Edited(outcome.touched.clone()) } else { .None } }

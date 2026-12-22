@@ -1,0 +1,61 @@
+/// The editing tools, undo and redo on the open document. The checks come first and touch
+/// nothing; what follows them runs on the document.
+namespace mcp
+
+fn check_guard(head: ReplyHead, doc: core.Document, guard: Guard) fails { ToolRefusal } {
+    if guard.document != head.document { fail wrong_document(head, guard.document) }
+    if guard.expected_revision != doc.revision() { fail stale_revision(doc, guard.expected_revision) }
+}
+
+/// The command that a call of the editing tool `tool` stands for: the guard is read first, then
+/// the command.
+fn read_edit(head: ReplyHead, doc: core.Document, tool: str, arguments: std.json.Value) -> core.Command fails { ToolRefusal } {
+    let (guard, command) = try {
+        let members = core.Members.of(arguments, "struct EditArgs", [])?
+        let guard = core.Argument.read_members<Guard>(members)?
+        members.list.push(core.Member { key: "tool", value: .Str(tool.clone()) })
+        (guard, core.Argument.read_members<core.Command>(members)?)
+    } catch { std.json.Bad { expected, .. } => fail invalid_arguments(expected) }
+    check_guard(head, doc, guard)?
+    command
+}
+
+/// Runs `command` as one step labelled with the tool name.
+fn run_edit(document: str, mut doc: core.Document, tool: str, command: core.Command) -> ToolReply {
+    let outcome = try { doc.apply(.Agent, tool, command)? } catch { error => {
+        let refusal = command_refusal(error)
+        refusal.more.set("at", command_at(command))
+        return ReplyHead { document: document.clone(), revision: doc.revision() }.refuse(move refusal)
+    } }
+    let fields = edit_fields(ReplyHead { document: document.clone(), revision: doc.revision() }, doc.song(), tool, outcome)
+    // The number an added or moved track got.
+    if outcome.tracks.get_cloned(0) is .Some(track) { fields.put("track", track) }
+    ToolReply { result: fields.finish(), effect: edit_effect(outcome) }
+}
+
+/// The revision that undo or redo is asked for.
+fn read_history_call(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> Option<u64> fails { ToolRefusal } {
+    let args = parse_arguments<HistoryArgs>(arguments)?
+    check_guard(head, doc, args.guard)?
+    args.revision
+}
+
+/// Undoes, or redoes with `redo`, an edit of the agent.
+fn run_history(document: str, mut doc: core.Document, revision: Option<u64>, redo: bool) -> ToolReply {
+    let done = try { if redo { doc.agent_redo(revision)? } else { doc.agent_undo(revision)? } } catch { error => {
+        return ReplyHead { document: document.clone(), revision: doc.revision() }.refuse(history_refusal(error))
+    } }
+    let fields = edit_fields(ReplyHead { document: document.clone(), revision: doc.revision() }, doc.song(), done.label, done.outcome)
+    fields.put(if redo { "redid" } else { "undid" }, done.target)
+    ToolReply { result: fields.finish(), effect: edit_effect(done.outcome) }
+}
+
+fn history_refusal(error: core.AgentHistoryError) -> ToolRefusal {
+    let refusal = ToolRefusal { code: error.code(), message: "${error}" }
+    if error is .Conflict { target, later } {
+        refusal.hint = "The later step stays; leave this edit or change it with a new edit."
+        refusal.more.put("target", target)
+        refusal.more.set("later", "{\"revision\":${later.revision},\"author\":\"${later.author}\",\"label\":${std.json.encode(later.label)}}")
+    }
+    refusal
+}

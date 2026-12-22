@@ -1,0 +1,99 @@
+/// The replies to calls, and what they do to the document. `call_golden_run_tests.blood` has the
+/// long run against Rust.
+namespace mcp
+
+test "a batch of settings answers with the notes that no longer fit" {
+    let doc = core.Document.new(core.new_document_song())
+    let reply = guarded(mut doc, "batch", r#""steps":[{"tool":"set_song_info","title":"Song","artist":"Me"},{"tool":"set_tempo","bpm":90},{"tool":"set_key","bar":3,"key":"Bb major"},{"tool":"set_section","bar":1,"name":"Intro"},{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":5,"fret":0},{"string":6,"fret":0}]},{"tool":"set_track","tuning":"open_e","keep":"pitches"}]"#)
+    assert !reply.is_error && member(reply, "unfit") == r#"[{"bar":1,"pos":"0","string":5,"track":1,"voice":1}]"#
+    let outline = reads(mut doc, "get_outline", "{}")
+    assert member(outline, "artist") == "\"Me\"" && member(outline, "tempo_changes") == r#"[{"bar":1,"bpm":90}]"#
+    assert member(outline, "key_changes") == r#"[{"bar":1,"key":"C major"},{"bar":3,"key":"B♭ major"}]"#
+    assert member(outline, "path") == "null" && member(outline, "dirty") == "true"
+}
+
+test "the checks come in order: the tool, the switch, the arguments, the document, the revision" {
+    let doc = sample_document()
+    assert member(reads(mut doc, "nope", "{}"), "message") == "\"There is no tool nope.\""
+    provide { std.sys.Fs.Empty } {
+        assert member(call_on(mut doc, false, "write_beat", r#"{"x":1}"#), "code") == "\"agent_edits_disabled\""
+        assert !call_on(mut doc, false, "get_outline", "{}").is_error
+    }
+    let missing = reads(mut doc, "write_beat", r#"{"document":"d9","bar":1,"pos":"0","length":"1/4"}"#)
+    assert member(missing, "message") == "\"missing field `expected_revision`\"" && member(missing, "hint") == "\"Check the tool's input schema.\""
+    let other = reads(mut doc, "get_outline", r#"{"document":"d9"}"#)
+    assert member(other, "message") == "\"Document d9 is not open; the open document is d1.\"" && member(other, "hint") == "\"Call get_outline.\""
+    let stale = reads(mut doc, "set_tempo", r#"{"document":"d1","expected_revision":4,"bpm":90}"#)
+    assert member(stale, "code") == "\"stale_revision\"" && member(stale, "changed") == r#"[{"bars":[1,2,3,4,5,6,7,8],"track":1}]"#
+}
+
+test "set_note on a missing beat says where the beats are" {
+    let doc = sample_document()
+    let reply = guarded(mut doc, "set_note", r#""bar":2,"pos":"3/8","string":1,"fret":5"#)
+    assert reply == ToolReply {
+        is_error: true
+        result: r#"{"at":{"bar":2,"pos":"3/8","string":1,"track":1,"voice":1},"code":"no_beat_at","document":"d1","hint":"Use write_beat to create it.","message":"No beat at bar 2 pos 3/8 voice 1. Beats there: 0, 1/2, 5/8, 3/4.","ok":false,"revision":0}"#
+    }
+}
+
+const WRITE_THREE: str = r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":3}]}"#
+
+test "a refused step, a dry run and an incomplete bar leave the song as it was" {
+    let doc = sample_document()
+    let failed = guarded(mut doc, "batch", "\"steps\":[${WRITE_THREE},{\"tool\":\"delete_beat\",\"bar\":9,\"pos\":\"0\"}]")
+    assert member(failed, "rolled_back") == "true" && member(failed, "failed_step") == "2" && member(failed, "code") == "\"no_bar\""
+    let read_failed = guarded(mut doc, "batch", "\"steps\":[${WRITE_THREE},{\"tool\":\"get_bars\",\"track\":9}]")
+    assert member(read_failed, "failed_step") == "2" && member(read_failed, "code") == "\"no_track\""
+    let dry = guarded(mut doc, "batch", "\"dry_run\":true,\"steps\":[${WRITE_THREE}]")
+    assert !dry.is_error && dry.effect == .None && member(dry, "changed") == "true" && member(dry, "touched") == r#"[{"bars":[1],"track":1}]"#
+    let short = guarded(mut doc, "batch", r#""require_complete":true,"steps":[{"tool":"delete_note","bar":4,"pos":"0","string":4}]"#)
+    assert member(short, "message") == "\"require_complete: 1 touched bars are short or long. Nothing was applied.\""
+    assert doc.song() == core.sample_song() && doc.revision() == 0 && !doc.can_undo()
+}
+
+test "a batch reads what its steps wrote, and reads alone change nothing" {
+    let doc = sample_document()
+    let only_reads = guarded(mut doc, "batch", r#""steps":[{"tool":"get_bars","first_bar":1,"last_bar":1},{"tool":"validate"}]"#)
+    assert member(only_reads, "changed") == "false" && only_reads.effect == .None && doc.revision() == 0
+    let reply = guarded(mut doc, "batch", "\"steps\":[${WRITE_THREE},{\"tool\":\"get_bars\",\"first_bar\":1,\"last_bar\":1}]")
+    assert member(reply, "reads").contains("pos 0 length 1/4 notes 1:3") && member(reply, "reads").contains("\"step\":2")
+    assert reply.effect == .Edited(.Bars([core.BarRef { track: 0, bar: 0 }])) && doc.revision() == 1
+}
+
+test "a batch has at most 500 steps, and only edits and two reads" {
+    let doc = sample_document()
+    let steps: Vec<str> = [r#"{"tool":"validate"}"# for _ in 0..501]
+    assert member(guarded(mut doc, "batch", "\"steps\":[${std.text.join(steps, ",")}]"), "message") == "\"A batch takes at most 500 steps; this one has 501.\""
+    for tool in ["undo", "batch"] {
+        assert member(guarded(mut doc, "batch", "\"steps\":[{\"tool\":\"${tool}\"}]"), "message") == "\"${tool} cannot run inside a batch.\""
+    }
+}
+
+test "a batch warns about at most 20 places that are hard to play" {
+    let doc = core.Document.new(core.new_document_song())
+    let steps: Vec<str> = [r#"{"tool":"insert_bars","bar":1,"count":25}"#]
+    for bar in 1..=25u64 { steps.push("{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"0\",\"length\":\"1\",\"notes\":[{\"string\":5,\"fret\":1},{\"string\":2,\"fret\":9}]}") }
+    for dry_run in [true, false] {
+        let reply = guarded(mut doc, "batch", "\"require_complete\":true,\"dry_run\":${dry_run},\"steps\":[${std.text.join(steps, ",")}]")
+        assert member(reply, "warnings").split("\"code\":\"stretch\"").len() == 21
+    }
+    let some = reads(mut doc, "validate", r#"{"first_bar":2,"last_bar":3}"#)
+    assert member(some, "playability").split("\"code\"").len() == 3 && member(some, "fill_warnings") == "[]"
+}
+
+test "an agent undoes and redoes its own edit, and not under a later one" {
+    let doc = sample_document()
+    let _ = guarded(mut doc, "delete_beat", r#""bar":1,"pos":"0""#)
+    assert member(guarded(mut doc, "undo", ""), "undid") == "1" && doc.song() == core.sample_song()
+    let redone = guarded(mut doc, "redo", r#""revision":1"#)
+    assert member(redone, "redid") == "1" && member(redone, "label") == "\"Redo delete_beat\""
+    let _ = doc.apply(.User, "edit", .DeleteBeat(core.DeleteBeat { at: core.BeatPosition { bar: 1, pos: core.Fraction.new(1, 8) } }))?
+    let refused = guarded(mut doc, "undo", "")
+    assert member(refused, "code") == "\"conflict\"" && member(refused, "later") == r#"{"author":"user","label":"edit","revision":4}"#
+    assert member(reads(mut doc, "get_history", r#"{"limit":1}"#), "history") == r#"[{"applied":true,"author":"user","kind":"edit","label":"edit","revision":4,"touched":[{"bars":[1],"track":1}],"undone":false}]"#
+}
+
+test "keys of a reply are in order at every depth" {
+    let text = r#"{"b":[{"d":1,"c":"\"}{"},2,[]],"a":{"z":{},"y":null},"aa":-1.5}"#
+    assert sorted_keys(text) == r#"{"a":{"y":null,"z":{}},"aa":-1.5,"b":[{"c":"\"}{","d":1},2,[]]}"#
+}

@@ -1,0 +1,135 @@
+/// The object a tool replies with. The Rust app sends the keys of every object in order.
+namespace mcp
+
+struct ReplyField { key: str, json: str }
+
+/// The members so far, each key once.
+struct ReplyFields { priv list: Vec<ReplyField> = [] }
+
+/// Sets `key` to `json`, the text of a JSON value.
+fn ReplyFields.set(mut f: ReplyFields, key: str, move json: str) {
+    for field in mut f.list {
+        if field.key == key {
+            field.json = move json
+            return
+        }
+    }
+    f.list.push(ReplyField { key: key.clone(), json: move json })
+}
+
+fn ReplyFields.put<T: std.Json>(mut f: ReplyFields, key: str, value: T) { f.set(key, std.json.encode(value)) }
+
+fn ReplyFields.text(mut f: ReplyFields, key: str, value: str) { f.set(key, std.json.encode(value)) }
+
+/// Adds the members of the object `json`, which was encoded here.
+fn ReplyFields.extend(mut f: ReplyFields, json: str) {
+    let p = std.json.Pull.new(json)
+    let sound = try {
+        p.enter_object()?
+        while p.next_field_key()? is .Some(raw) {
+            let key = std.json.key_str(raw)?
+            f.set(key, std.bytes.to_str(p.read_raw()?) ?? "null")
+        }
+        true
+    } catch { std.json.Bad { .. } => false }
+    assert sound
+}
+
+/// The object as text, the keys in order at every depth.
+fn ReplyFields.finish(move f: ReplyFields) -> str {
+    let out = std.bytes.Bytes.new()
+    let ReplyFields { list } = move f
+    out.push_byte('{')
+    for i in 0..list.len() {
+        if i > 0 { out.push_byte(',') }
+        std.json.push_str(mut out, list[i].key)
+        out.push_byte(':')
+        out.push_str(list[i].json)
+    }
+    out.push_byte('}')
+    sorted_keys(out.view_of())
+}
+
+/// The compact JSON `text`, which was encoded here, with the keys of each object in order.
+fn sorted_keys(text: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len)
+    let at: u64 = 0
+    put_sorted(text, mut at, mut out)
+    out.into_str_lossy()
+}
+
+/// A member of an object in the output, and its key there without the quotes.
+@derive(Copy)
+struct MemberSpan { start: u64, key_end: u64, end: u64 }
+
+fn put_sorted(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
+    if text[at] == '{' { return put_sorted_object(text, mut at, mut out) }
+    if text[at] == '[' {
+        out.push_byte('[')
+        at += 1
+        while text[at] != ']' {
+            if text[at] == ',' {
+                out.push_byte(',')
+                at += 1
+            }
+            put_sorted(text, mut at, mut out)
+        }
+        out.push_byte(']')
+        at += 1
+        return
+    }
+    let start = at
+    skip_plain(text, mut at)
+    out.push_bytes(text[start..at])
+}
+
+fn put_sorted_object(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
+    let members: Vec<MemberSpan> = []
+    out.push_byte('{')
+    at += 1
+    let from = out.len()
+    let in_order = true
+    while text[at] != '}' {
+        if text[at] == ',' {
+            out.push_byte(',')
+            at += 1
+        }
+        let start = out.len()
+        let key = at
+        skip_plain(text, mut at)
+        out.push_bytes(text[key..at])
+        let member = MemberSpan { start, key_end: out.len() - 1, end: 0 }
+        out.push_byte(':')
+        at += 1
+        put_sorted(text, mut at, mut out)
+        member.end = out.len()
+        if !members.is_empty() && comes_after(out.view_of(), members[members.len() - 1], member) { in_order = false }
+        members.push(member)
+    }
+    at += 1
+    if !in_order {
+        let written = out.view_of()[from..out.len()].to_vec()
+        members.sort_by { a, b => std.slice.cmp(written[a.start - from + 1..a.key_end - from], written[b.start - from + 1..b.key_end - from]) }
+        out.truncate(from)
+        for i in 0..members.len() {
+            if i > 0 { out.push_byte(',') }
+            out.push_bytes(written.view_of()[members[i].start - from..members[i].end - from])
+        }
+    }
+    out.push_byte('}')
+}
+
+fn comes_after(text: [u8], a: MemberSpan, b: MemberSpan) -> bool {
+    std.slice.cmp(text[a.start + 1..a.key_end], text[b.start + 1..b.key_end]) is .Greater
+}
+
+/// Moves `at` past a string, number or word.
+fn skip_plain(text: [u8], mut at: u64) {
+    if text[at] == '"' {
+        at += 1
+        while text[at] != '"' { at += if text[at] == '\\' { 2u64 } else { 1u64 } }
+        at += 1
+        return
+    }
+    while at < text.len && text[at] != ',' && text[at] != '}' && text[at] != ']' { at += 1 }
+}
