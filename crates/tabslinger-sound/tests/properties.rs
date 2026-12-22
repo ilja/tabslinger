@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use tabslinger_core::{
-    Author, Command, Document, Fraction, SetVoicesEnabled, Sign, Song, sample_song,
+    Author, Command, Document, Fraction, GraceLength, SetVoicesEnabled, Sign, Song, sample_song,
 };
 use tabslinger_sound::{
     Event, EventKind, MAX_PLAYED_BARS, ScheduleOptions, SongPos, Speed, TimeMap, play_order,
@@ -64,10 +64,13 @@ enum Move {
     OnNote(prop::sample::Index, String),
 }
 
+fn technique_move(technique: &str) -> String {
+    format!(r#""tool":"set_technique","technique":{{{technique}}}"#)
+}
+
 /// A technique, mark or tie for a note that exists.
 fn aimed_strategy() -> impl Strategy<Value = Move> {
-    let technique = prop::sample::select(TECHNIQUES.to_vec())
-        .prop_map(|technique| format!(r#""tool":"set_technique","technique":{{{technique}}}"#));
+    let technique = prop::sample::select(TECHNIQUES.to_vec()).prop_map(technique_move);
     let mark = prop::sample::select(MARKS.to_vec())
         .prop_map(|mark| format!(r#""tool":"set_mark","mark":{mark}"#));
     let tie = Just(r#""tool":"set_tie","tied":true"#.to_string());
@@ -75,8 +78,8 @@ fn aimed_strategy() -> impl Strategy<Value = Move> {
     (any::<prop::sample::Index>(), rest).prop_map(|(note, rest)| Move::OnNote(note, rest))
 }
 
-/// The command `rest` for note number `note` of the song.
-fn aim(song: &Song, note: prop::sample::Index, rest: &str) -> Option<Command> {
+/// Where the notes of the song are, as the JSON of a command names them.
+fn note_places(song: &Song) -> Vec<String> {
     let mut places = Vec::new();
     for (track, data) in song.tracks.iter().enumerate() {
         for (bar, data) in data.bars.iter().enumerate() {
@@ -91,16 +94,34 @@ fn aim(song: &Song, note: prop::sample::Index, rest: &str) -> Option<Command> {
             }
         }
     }
-    let place = places.get(note.index(places.len().max(1)))?;
+    places
+}
+
+/// The command `rest` at the note `place`.
+fn command_on(place: &str, rest: &str) -> Command {
     // A mark belongs to the beat, so it names no string.
     let place = if rest.contains("set_mark") {
-        place
-            .rsplit_once(',')
-            .map_or(place.as_str(), |(beat, _)| beat)
+        place.rsplit_once(',').map_or(place, |(beat, _)| beat)
     } else {
         place
     };
-    serde_json::from_str(&format!("{{{place},{rest}}}")).ok()
+    let json = format!("{{{place},{rest}}}");
+    let mut command: Command =
+        serde_json::from_str(&json).unwrap_or_else(|error| panic!("{json}: {error}"));
+    // Nor does a technique of the whole beat.
+    if let Command::SetTechnique(set) = &mut command
+        && set.technique.kind().is_beat()
+    {
+        set.string = None;
+    }
+    command
+}
+
+/// The command `rest` for note number `note` of the song.
+fn aim(song: &Song, note: prop::sample::Index, rest: &str) -> Option<Command> {
+    let places = note_places(song);
+    let place = places.get(note.index(places.len().max(1)))?;
+    Some(command_on(place, rest))
 }
 
 /// A command in the JSON an agent sends. Many are refused by the song; those change nothing.
@@ -198,17 +219,23 @@ fn command_strategy() -> impl Strategy<Value = Command> {
     .prop_map(|json| serde_json::from_str(&json).unwrap_or_else(|error| panic!("{json}: {error}")))
 }
 
+/// The sample song with voices on, as the random commands get it.
+fn start_song() -> Document {
+    let mut document = Document::new(sample_song());
+    let voices = Command::SetVoicesEnabled(SetVoicesEnabled { enabled: true });
+    document
+        .apply(Author::User, "voices", &voices)
+        .expect("voices turn on");
+    document
+}
+
 fn built_song() -> impl Strategy<Value = Song> {
     let moves = prop_oneof![
         1 => command_strategy().prop_map(Move::Command),
         2 => aimed_strategy(),
     ];
     prop::collection::vec(moves, 0..100).prop_map(|moves| {
-        let mut document = Document::new(sample_song());
-        let voices = Command::SetVoicesEnabled(SetVoicesEnabled { enabled: true });
-        document
-            .apply(Author::User, "voices", &voices)
-            .expect("voices turn on");
+        let mut document = start_song();
         for next in moves {
             let command = match next {
                 Move::Command(command) => Some(command),
@@ -285,9 +312,35 @@ fn without_swung_fermatas(mut song: Song) -> Song {
     song
 }
 
+/// How long the grace notes before the very first beat take ahead of the song.
+fn lead_in_seconds(song: &Song) -> f64 {
+    let Some(first) = play_order(song).first().map(|played| played.bar) else {
+        return 0.0;
+    };
+    let whole = 240.0 / f64::from(song.bars[first].tempo_bpm);
+    let voices = song
+        .tracks
+        .iter()
+        .flat_map(|track| &track.bars[first].voices);
+    voices
+        .filter_map(|voice| voice.beats.first())
+        .filter(|beat| !beat.marks.grace_on_beat)
+        .map(|beat| {
+            let graces = beat.marks.grace.iter();
+            graces
+                .map(|grace| match grace.length {
+                    GraceLength::Sixteenth => whole / 16.0,
+                    GraceLength::ThirtySecond => whole / 32.0,
+                    GraceLength::SixtyFourth => whole / 64.0,
+                })
+                .sum()
+        })
+        .fold(0.0, f64::max)
+}
+
 /// The seconds of the whole song, summed bar by bar from its beats and fermatas.
 fn musical_seconds(song: &Song) -> f64 {
-    play_order(song)
+    let bars: f64 = play_order(song)
         .iter()
         .map(|played| {
             let master = &song.bars[played.bar];
@@ -316,7 +369,28 @@ fn musical_seconds(song: &Song) -> f64 {
             }
             (length.as_f64() + 0.75 * under_fermata) * 240.0 / f64::from(master.tempo_bpm)
         })
-        .sum()
+        .sum();
+    lead_in_seconds(song) + bars
+}
+
+/// The properties below only see a technique or mark that the song takes somewhere.
+#[test]
+fn every_listed_technique_and_mark_can_be_put_on_the_song() {
+    let document = start_song();
+    let places = note_places(document.song());
+    let moves = TECHNIQUES
+        .into_iter()
+        .map(technique_move)
+        .chain(MARKS.map(|mark| format!(r#""tool":"set_mark","mark":{mark}"#)));
+    for rest in moves {
+        let accepted = places.iter().any(|place| {
+            let command = command_on(place, &rest);
+            start_song()
+                .apply(Author::User, "property", &command)
+                .is_ok()
+        });
+        assert!(accepted, "refused everywhere: {rest}");
+    }
 }
 
 proptest! {
