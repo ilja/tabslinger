@@ -4,11 +4,12 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::{Bridge, socket_path};
 use serde_json::{Value, json};
 use tabslinger_core::{OpenDocument, sample_song};
-use tabslinger_mcp::{Request, Response, call_tool, serve};
+use tabslinger_mcp::{Request, Response, call_tool, serve, serve_watching};
 
 fn fake_handler() -> Arc<dyn Fn(Request) -> Response + Send + Sync> {
     let doc = Arc::new(Mutex::new(OpenDocument::new(sample_song())));
@@ -85,4 +86,25 @@ fn bridge_answers_protocol_and_forwards_calls_to_the_app() {
     drop(_server);
     bridge.close();
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn the_app_hears_which_client_connected_and_that_it_left() {
+    let path = socket_path();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = Mutex::new(tx);
+    let _server = serve_watching(
+        &path,
+        fake_handler(),
+        Arc::new(move |clients| tx.lock().unwrap().send(clients).unwrap()),
+    )
+    .expect("serve fake app");
+    let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a change");
+
+    let mut bridge = Bridge::spawn(&path);
+    bridge.initialize();
+    assert_eq!(next(), ["test"]);
+
+    bridge.close();
+    assert_eq!(next(), Vec::<String>::new());
 }

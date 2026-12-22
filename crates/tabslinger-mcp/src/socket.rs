@@ -13,8 +13,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+pub(crate) use crate::presence::announce;
+use crate::presence::{PRESENCE_REQUEST, Presences};
 use crate::socket_error::{CallError, INCOMPATIBLE_MESSAGE};
-use crate::wire::{Request, Response, WIRE_VERSION};
+use crate::wire::{AgentsChanged, Request, Response, WIRE_VERSION};
 
 pub const SOCKET_ENV: &str = "TABSLINGER_MCP_SOCKET";
 const MAX_SOCKET_PATH: usize = 104;
@@ -108,6 +110,15 @@ pub fn serve(
     path: &Path,
     handler: Arc<dyn Fn(Request) -> Response + Send + Sync>,
 ) -> io::Result<SocketServer> {
+    serve_watching(path, handler, Arc::new(|_| {}))
+}
+
+/// `serve`, and tell `agents` whenever an agent connects or leaves.
+pub fn serve_watching(
+    path: &Path,
+    handler: Arc<dyn Fn(Request) -> Response + Send + Sync>,
+    agents: AgentsChanged,
+) -> io::Result<SocketServer> {
     if path.as_os_str().as_bytes().len() >= MAX_SOCKET_PATH {
         return Err(invalid_input("socket path is too long"));
     }
@@ -156,6 +167,7 @@ pub fn serve(
     let stop = Arc::new(AtomicBool::new(false));
     let stop_accept = Arc::clone(&stop);
     let accept_handler = Arc::clone(&handler);
+    let presences = Arc::new(Presences::new(agents));
     let accept = thread::Builder::new()
         .name("tabslinger-mcp-accept".into())
         .spawn(move || {
@@ -176,11 +188,11 @@ pub fn serve(
                 }
                 let handler = Arc::clone(&accept_handler);
                 let slot = Slot::take(&active);
+                let presences = Arc::clone(&presences);
                 let _ = thread::Builder::new()
                     .name("tabslinger-mcp-conn".into())
                     .spawn(move || {
-                        let _slot = slot;
-                        handle_connection(stream, handler);
+                        handle_connection(stream, handler, slot, &presences);
                     });
             }
         })?;
@@ -192,7 +204,12 @@ pub fn serve(
     })
 }
 
-fn handle_connection(stream: UnixStream, handler: Arc<dyn Fn(Request) -> Response + Send + Sync>) {
+fn handle_connection(
+    stream: UnixStream,
+    handler: Arc<dyn Fn(Request) -> Response + Send + Sync>,
+    slot: Slot,
+    presences: &Presences,
+) {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let mut line = String::new();
@@ -200,6 +217,11 @@ fn handle_connection(stream: UnixStream, handler: Arc<dyn Fn(Request) -> Respons
     let response = match reader.read_line(&mut line) {
         Ok(_) if line.len() <= MAX_LINE + 1 && line.ends_with('\n') => {
             match serde_json::from_str::<Request>(&line) {
+                Ok(request) if request.v == WIRE_VERSION && request.tool == PRESENCE_REQUEST => {
+                    // It stays for hours, so it must not take a call's place.
+                    drop(slot);
+                    return presences.hold(&request, &stream);
+                }
                 Ok(request) if request.v == WIRE_VERSION => handler(request),
                 Ok(_) => Response::failure("incompatible_app", INCOMPATIBLE_MESSAGE),
                 Err(_) => Response::failure("bad_request", BAD_REQUEST_MESSAGE),

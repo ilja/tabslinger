@@ -7,10 +7,10 @@ use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
 };
-use rmcp::service::RequestContext;
+use rmcp::service::{NotificationContext, RequestContext};
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 
-use crate::socket::{call, socket_path};
+use crate::socket::{announce, call, socket_path};
 use crate::socket_error::CallError;
 use crate::tool_table::{mcp_tools, tool};
 use crate::wire::{APP_TIMEOUT_MESSAGE, Request, Response, WIRE_VERSION};
@@ -32,6 +32,16 @@ impl ServerHandler for Bridge {
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("tabslinger", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
+        let client = context.peer.peer_info().map(|info| {
+            let client = &info.client_info;
+            client.title.clone().unwrap_or_else(|| client.name.clone())
+        });
+        if let Ok(path) = socket_path() {
+            announce(path, client.unwrap_or_default());
+        }
     }
 
     async fn list_tools(

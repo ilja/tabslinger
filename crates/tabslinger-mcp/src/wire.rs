@@ -6,6 +6,9 @@ pub const WIRE_VERSION: u32 = 1;
 /// Message of an app_timeout reply.
 pub const APP_TIMEOUT_MESSAGE: &str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.";
 
+/// Called with the client name of every connected agent; empty when a client gave none.
+pub type AgentsChanged = std::sync::Arc<dyn Fn(Vec<String>) + Send + Sync>;
+
 /// Bridge to app: one per connection, one line of compact JSON.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
