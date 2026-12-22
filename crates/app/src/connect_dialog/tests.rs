@@ -5,6 +5,7 @@ use tabslinger_mcp::SetupChoice;
 
 use crate::app_spec;
 use crate::app_state::AppState;
+use crate::connect_dialog::shown_path;
 use crate::shell::menu_items;
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -112,6 +113,36 @@ fn the_settings_button_opens_it_in_place_of_the_settings() {
     click(&mut rt, "Connect an Agent…");
     assert_eq!(choice(&rt), Some(SetupChoice::Prompt));
     assert!(!rt.state.settings_dialog.open);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_settings_menu_item_opens_the_settings_in_its_place() {
+    let mut rt = runtime();
+    rt.update(|state, _| state.show_connect_agent());
+    settle(&mut rt);
+    let items = menu_items(rt.state.menu_state(), &[]);
+    let item = items
+        .iter()
+        .find(|item| item.item_id() == "settings")
+        .expect("the menu item");
+    let pick = item.action().expect("an action");
+    rt.update(move |state, tx| pick.call(state, tx));
+    settle(&mut rt);
+    assert_eq!(choice(&rt), None);
+    assert!(rt.state.settings_dialog.open);
+}
+
+#[test]
+fn a_replaced_executable_keeps_its_path() {
+    assert_eq!(
+        shown_path("/usr/bin/tabslinger (deleted)".into()),
+        "/usr/bin/tabslinger"
+    );
+    assert_eq!(
+        shown_path("/opt/a (deleted)/tabslinger".into()),
+        "/opt/a (deleted)/tabslinger"
+    );
 }
 
 #[test]

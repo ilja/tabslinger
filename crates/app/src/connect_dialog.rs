@@ -50,6 +50,14 @@ impl AgentAccess {
     }
 }
 
+/// Linux marks the path of a binary that was replaced while it runs.
+fn shown_path(mut path: String) -> String {
+    if let Some(replaced) = path.strip_suffix(" (deleted)") {
+        path.truncate(replaced.len());
+    }
+    path
+}
+
 impl AppState {
     /// Open the dialog, in place of the settings or a popup. Other dialogs keep the window.
     pub fn show_connect_agent(&mut self) {
@@ -60,7 +68,7 @@ impl AppState {
         self.popup = None;
         self.settings_dialog.close();
         let path = std::env::current_exe()
-            .map(|path| path.to_string_lossy().into_owned())
+            .map(|path| shown_path(path.to_string_lossy().into_owned()))
             .unwrap_or_else(|_| "tabslinger".into());
         self.connect_dialog = Some(ConnectDialog {
             choice: SetupChoice::Prompt,

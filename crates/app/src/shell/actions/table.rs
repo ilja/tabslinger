@@ -198,6 +198,7 @@ pub const ACTIONS: &[Action] = &[
     ),
     shortcut(
         call("settings", "Settings…", Group::Edit, "⌘,", |s, _| {
+            s.connect_dialog = None;
             s.settings_dialog.show();
         }),
         "mod+,",
