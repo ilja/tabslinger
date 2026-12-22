@@ -200,7 +200,7 @@ impl Engraver {
                     spacings: &self.spacings,
                     prepared: &self.prepared,
                     sections,
-                    links: &links,
+                    links: &key.links,
                 };
                 let ink = emit_system(
                     &input,

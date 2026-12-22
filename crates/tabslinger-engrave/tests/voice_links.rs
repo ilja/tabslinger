@@ -62,6 +62,31 @@ fn two_voices_that_hammer_on_one_string_at_once_write_one_letter() {
     assert_eq!(letters(&layout([voice(5, 7), voice(4, 3)])), ["H"]);
 }
 
+#[test]
+fn a_later_voice_writes_the_letter_of_a_place_of_its_own() {
+    let led = |fret, to| {
+        [
+            beat(fret, |_, note| note.marks.legato = true),
+            beat(to, |_, _| {}),
+        ]
+    };
+    let lower = |mut beat: Beat| {
+        if let BeatContent::Notes { first, .. } = &mut beat.content {
+            first.string = 3;
+        }
+        beat
+    };
+    let first = led(5, 7).to_vec();
+    // Another string at the same time.
+    let elsewhere = led(3, 4).map(lower).to_vec();
+    assert_eq!(letters(&layout([first.clone(), elsewhere])), ["H", "H"]);
+    // The same string a beat later.
+    let later: Vec<Beat> = std::iter::once(beat(2, |_, _| {}))
+        .chain(led(3, 4))
+        .collect();
+    assert_eq!(letters(&layout([first, later])), ["H", "H"]);
+}
+
 fn grace_boxes(layout: &ScoreLayout, class: MarkClass) -> Vec<Bounds> {
     layout.systems[0]
         .marks
