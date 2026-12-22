@@ -1,0 +1,231 @@
+/// Calls from the socket's tasks and a window that answers them between its frames, with tasks and
+/// time that are the same on every run.
+namespace mcp
+
+shareable service WindowCount {
+    /// How often the window was woken.
+    fn wakes() -> u64
+    /// Ends `run_test_window`.
+    fn close_window()
+    fn is_closed() -> bool
+}
+
+layer AppWindow.Count: AppWindow, WindowCount {
+    let count: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let closed: std.sync.Shared<std.sync.Atomic<bool>> = std.sync.Shared.new_atomic<bool>(false)
+    fn wake() { let _ = std.sync.Shared.with(count, { n => n.fetch_add(1, .AcqRel) }) }
+    fn wakes() -> u64 { std.sync.Shared.with(count, { n => n.load(.Acquire) }) }
+    fn close_window() { std.sync.Shared.with(closed, { c => c.store(true, .Release) }) }
+    fn is_closed() -> bool { std.sync.Shared.with(closed, { c => c.load(.Acquire) }) }
+}
+
+layer TestApp = { std.tasks.Tasks.Deterministic, std.tasks.SimClock, std.sys.MemFs, Link.Memory, AppWindow.Count, AgentHost.Desk }
+
+/// A player that only writes down what it is asked.
+struct TestPlayer { asked: Vec<str> = [], state: str = "stopped", speed: u16 = 100, exporting: bool = false, has_line: bool = true }
+
+impl SongPlayer for TestPlayer {
+    fn play(mut p: Self, bars: HostBars, looping: Option<bool>, speed: Option<u16>) fails { NoAudio } {
+        if !p.has_line { fail NoAudio { reason: "no speakers" } }
+        p.asked.push("play ${bars_line(bars)} ${std.json.encode(looping)}")
+        if speed is .Some(percent) { p.speed = percent }
+        p.state = "playing"
+    }
+    fn stop(mut p: Self) { p.state = "stopped" }
+    fn report(mut p: Self) -> PlaybackReport {
+        let export_report: Option<ExportReport> = if p.exporting {
+            .Some(ExportReport { path: "/a.wav", state: "exporting", progress: 0.0, seconds: .None, message: .None })
+        } else { .None }
+        PlaybackReport { state: p.state.clone(), place: .None, speed: p.speed, looping: false, listening: "as_written", export_report }
+    }
+    fn export_audio(mut p: Self, path: str, tracks: Option<Vec<u64>>, bars: HostBars) -> bool {
+        if p.exporting { return false }
+        p.asked.push("export ${path} ${std.json.encode(tracks)} ${bars_line(bars)}")
+        p.exporting = true
+        true
+    }
+}
+
+const FRAME_NS: u64 = 16_000_000
+
+/// Runs the editing calls that wait. `call_tool` can touch files, and those cannot run beside
+/// fibers; `socket_live_tests.blood` has it behind a real socket.
+fn answer_edits(mut open: core.OpenDocument) needs { AgentDesk } {
+    while AgentDesk.next_call() is .Some(call) {
+        let head = ReplyHead.of(open)
+        let arguments = read_arguments(call.request.arguments) ?? std.json.Value.Null
+        let reply = try { call_edit(mut open, head, call.request.tool, arguments)? } catch { refusal => head.refuse(move refusal) }
+        AgentDesk.answer(call.number, reply.response())
+    }
+}
+
+/// A window on the sample song in which the user types a fret every fourth frame, until it closes.
+/// Returns its history, a letter for each step.
+fn run_test_window() -> str needs { AgentDesk, WindowCount } {
+    let open = sample_document()
+    let frame: u64 = 0
+    while !WindowCount.is_closed() {
+        answer_edits(mut open)
+        if frame % 4 == 0 && frame < 40 {
+            open.edit_session({ mut session =>
+                session.set_cursor(core.Cursor { bar: 7 })
+                if (try session.press(.Digit((frame / 4 % 9).to_u8()))) is .Err(_) {}
+            })
+        }
+        frame += 1
+        std.tasks.fiber_sleep(FRAME_NS)
+    }
+    let authors = ""
+    for step in open.document().history() { authors.push(if step.author == .User { "u" } else { "a" }) }
+    authors
+}
+
+fn count_of(text: str, letter: u8) -> u64 {
+    let count: u64 = 0
+    for byte in std.bytes.of_str(text) { if byte == letter { count += 1 } }
+    count
+}
+
+/// Sets the tempo `times` times over the socket; reads again when the song changed meanwhile.
+fn agent_edits(times: u64, tempo: u64) -> u64 needs { Link } {
+    let revision: u64 = 0
+    let done: u64 = 0
+    let tries: u64 = 0
+    while done < times && tries < 1000 {
+        tries += 1
+        let arguments = "{\"document\":\"d1\",\"expected_revision\":${revision},\"bpm\":${tempo + done}}"
+        let response = call(PATH, Request { tool: "set_tempo", arguments }, SHORT) ?? { return done }
+        let reply = std.json.Value.parse(response.result) ?? std.json.Value.Null
+        if reply.get_view("revision") is .Some(number) { revision = number.as_u64() ?? 0 }
+        if !response.is_error { done += 1 }
+    }
+    done
+}
+
+test "agents over the socket and a user at the keys edit one song, one after another" {
+    provide { TestApp } {
+        let server = server_in_memory()?
+        let (authors, first, second) = scope {
+            let listener = server.listener()
+            let serving = fork { listener.run() }
+            let window = fork { run_test_window() }
+            let one = fork { agent_edits(12, 60) }
+            let two = fork { agent_edits(12, 160) }
+            let (first, second) = (std.tasks.Task.join_ok(move one), std.tasks.Task.join_ok(move two))
+            std.tasks.fiber_sleep(SECOND)
+            WindowCount.close_window()
+            let authors = std.tasks.Task.join_ok(move window)
+            stop(std.tasks.scope_token())
+            std.tasks.Task.join_ok(move serving)
+            (authors, first, second)
+        }
+        server.close()
+        assert first == 12 && second == 12 && count_of(authors, 'a') == 24 && count_of(authors, 'u') >= 9
+        assert authors.contains("aua") && WindowCount.wakes() >= 24 && LinkControl.open_sockets() == 0
+    }
+}
+
+/// Calls the app in a task of its own; what it got, and after how many milliseconds.
+fn timed_call(tool: str) -> str needs { AgentHost, std.sys.Clock } {
+    let start = std.sys.Clock.now()
+    let response = AgentHost.call(Request { tool: tool.clone() })
+    "${response.result} after ${(std.sys.Clock.now() - start) / 1_000_000}"
+}
+
+test "a call ends when the window does not take it, and is not run any more" {
+    provide { TestApp } {
+        assert timed_call("get_outline") == "${TIMED_OUT} after 25000"
+        assert AgentDesk.next_call() is .None && WindowCount.wakes() == 1
+    }
+}
+
+test "a window that answers too late answers nobody" {
+    provide { TestApp } {
+        scope {
+            let caller = fork { timed_call("get_outline") }
+            std.tasks.fiber_sleep(SECOND)
+            let number = if AgentDesk.next_call() is .Some(call) { call.number } else { 99u64 }
+            std.tasks.fiber_sleep(30 * SECOND)
+            AgentDesk.answer(number, outline_reply(1))
+            let outcome = std.tasks.Task.join_ok(move caller)
+            assert number == 0 && outcome == "${TIMED_OUT} after 25000"
+        }
+    }
+}
+
+test "a call that waits ends at once when the server is closed" {
+    provide { TestApp } {
+        let (first, second) = scope {
+            let token = std.tasks.scope_token()
+            let first = fork { timed_call("get_outline") }
+            let second = fork { timed_call("export_audio") }
+            std.tasks.fiber_sleep(SECOND)
+            for _ in 0..2u64 { if AgentDesk.next_call() is .Some(call) { if call.request.tool == "export_audio" { AgentDesk.answer(call.number, outline_reply(5)) } } }
+            std.tasks.fiber_sleep(SECOND)
+            token.cancel()
+            (std.tasks.Task.join_ok(move first), std.tasks.Task.join_ok(move second))
+        }
+        assert first == "${TIMED_OUT} after 2000" && second == "{\"revision\":5} after 2000"
+    }
+}
+
+/// What an export_audio call gets when the export ends as `end`, three seconds after it began.
+fn call_that_exports(end: ExportEnd) -> str needs { AgentHost, AgentDesk, std.sys.Clock, std.tasks.Tasks } {
+    scope {
+        let caller = fork { timed_call("export_audio") }
+        std.tasks.fiber_sleep(SECOND)
+        if AgentDesk.next_call() is .Some(call) { AgentDesk.answer(call.number, Response { is_error: false, result: EXPORT_BEGAN }) }
+        std.tasks.fiber_sleep(3 * SECOND)
+        AgentDesk.export_ended(end)
+        std.tasks.Task.join_ok(move caller)
+    }
+}
+
+test "an export answers when its file is written" {
+    provide { TestApp } {
+        let done = call_that_exports(.Done(2.0))
+        assert done.contains("\"seconds\":2.0,\"state\":\"done\"") && done.ends_with(" after 4000")
+        assert call_that_exports(.Cancelled).contains("\"export_cancelled\"")
+    }
+}
+
+test "the window hears of new agents once" {
+    provide { TestApp } {
+        assert AgentDesk.new_agents() is .None
+        AgentHost.agents_changed(["An Agent", ""])
+        assert AgentDesk.new_agents() == .Some(["An Agent", ""]) && AgentDesk.new_agents() is .None && WindowCount.wakes() == 1
+    }
+}
+
+/// Runs `tool` as a window does.
+fn hosted(mut open: core.OpenDocument, mut player: TestPlayer, tool: str, more: str) -> ToolReply {
+    let reply = if tool == "export_audio" { guarded(mut open, tool, more) } else { reads(mut open, tool, "{${more}}") }
+    if reply.effect is .Host(request) { host_call(mut player, ReplyHead.of(open), request) } else { reply }
+}
+
+test "the player does what the tools ask, and the reply says what plays then" {
+    let open = sample_document()
+    let player = TestPlayer {}
+    let playing = hosted(mut open, mut player, "play", r#""from_bar":2,"loop":true,"speed":50"#)
+    assert word(playing, "state") == "playing" && member(playing, "speed") == "50"
+    assert word(hosted(mut open, mut player, "get_playback", ""), "state") == "playing"
+    assert word(hosted(mut open, mut player, "stop_playback", ""), "state") == "stopped"
+    let exporting = hosted(mut open, mut player, "export_audio", r#""path":"/a.wav","tracks":[1]"#)
+    assert member(exporting, "export") == r#"{"path":"/a.wav","progress":0.0,"state":"exporting"}"#
+    assert word(hosted(mut open, mut player, "export_audio", r#""path":"/b.wav""#), "code") == "export_running"
+    assert player.asked == ["play 1..- true", "export /a.wav [0] 0..-"]
+    player.has_line = false
+    assert word(hosted(mut open, mut player, "play", ""), "message") == "Can’t play: no speakers"
+}
+
+test "the file of a call is for the recent songs when it was used" {
+    let open = sample_document()
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/songs")?
+        let failed = call_tool(mut open, true, "save", with_guard(open, ""))
+        assert failed.used_file("save", open) is .None
+        let saved = call_tool(mut open, true, "save_as", with_guard(open, r#""path":"/songs/a.tabslinger""#))
+        assert (saved.used_file("save_as", open) ?? "") == "/songs/a.tabslinger"
+        assert reads(mut open, "get_outline", "{}").used_file("get_outline", open) is .None
+    }
+}

@@ -1,0 +1,113 @@
+/// The way of a call from the socket's tasks to the window's thread and back. The window takes the
+/// calls between two frames, as only its thread touches the song:
+///
+///     while mcp.AgentDesk.next_call() is .Some(call) {
+///         let reply = mcp.call_tool(mut open, allow_agent_edits, call.request.tool, call.request.arguments)
+///         if reply.effect is .Host(request) { reply = mcp.host_call(mut player, mcp.ReplyHead.of(open), request) }
+///         // Show what `reply.effect` says, and remember the file of `used_file`.
+///         mcp.AgentDesk.answer(call.number, reply.response())
+///     }
+namespace mcp
+
+/// The window, for the tasks of the socket.
+pub shareable service AppWindow {
+    /// Makes the window look at `AgentDesk` soon. Called from any thread, under no lock.
+    fn wake()
+}
+
+/// The window's side of the calls. The window's thread uses it.
+pub shareable service AgentDesk {
+    /// The next call to run, oldest first.
+    fn next_call() -> Option<AgentCall>
+    /// Gives call `number` its reply. The caller of an export_audio that began waits on for its file.
+    fn answer(number: u64, response: Response)
+    /// The export that an agent or the user began has ended.
+    fn export_ended(end: ExportEnd)
+    /// The names of the connected agents, when they changed since the last look; empty when a client
+    /// gave none.
+    fn new_agents() -> Option<Vec<str>>
+}
+
+/// A caller that sleeps until its call is answered.
+linear struct SleepingCaller { number: u64, answered: std.sync.Shared<std.sync.WaitFlag> }
+
+/// What the tasks and the window share.
+struct Desk { queue: CallQueue, sleeping: Vec<SleepingCaller>, agents: Option<Vec<str>> }
+
+fn Desk.new() -> Desk { Desk { queue: CallQueue {}, sleeping: Vec.new_linear<SleepingCaller>(), agents: .None } }
+
+/// Takes the caller of call `number` off the list.
+fn Desk.leave(mut d: Desk, number: u64) -> Option<SleepingCaller> {
+    for i in 0..d.sleeping.len() {
+        if d.sleeping[i].number == number { return (try d.sleeping.swap_remove(i)).ok() }
+    }
+    .None
+}
+
+fn wake_caller(move caller: Option<SleepingCaller>) {
+    let .Some(SleepingCaller { answered, .. }) = move caller else { return }
+    std.sync.Shared.with(answered, { flag => flag.notify_all() })
+    std.sync.Shared.release(move answered)
+}
+
+fn close_desk(move desk: std.sync.Shared<std.sync.Mutex<Desk>>) {
+    std.sync.Shared.release_mutex_with(move desk) { move left =>
+        let Desk { sleeping, .. } = move left
+        for caller in move sleeping { wake_caller(.Some(move caller)) }
+    }
+}
+
+pub layer AgentHost.Desk: AgentHost, AgentDesk needs { AppWindow, std.sys.Clock } {
+    let desk: std.sync.Shared<std.sync.Mutex<Desk>> = std.sync.Shared.new_mutex<Desk>(Desk.new())
+    defer close_desk(move desk)
+    /// Ends when the window has answered, at the deadline, and when the server is closed.
+    fn call(request: Request) -> Response {
+        let answered = std.sync.Shared.new(std.sync.WaitFlag.new())
+        defer std.sync.Shared.release(move answered)
+        let number = std.sync.Shared.with_mutex(desk, { mut d =>
+            let number = d.queue.add(request, std.sys.Clock.now())
+            d.sleeping.push_linear(SleepingCaller { number, answered: answered.share() })
+            number
+        })
+        AppWindow.wake()
+        let now = std.sys.Clock.now()
+        loop {
+            let until = match std.sync.Shared.with_mutex(desk, { mut d => d.queue.poll(number, now) }) {
+                .Until(until) => until
+                .Reply(response) => {
+                    wake_caller(std.sync.Shared.with_mutex(desk, { mut d => d.leave(number) }))
+                    return response
+                }
+            }
+            let set = std.sync.Shared.with(answered, { flag => flag.wait_cancel(.Some(std.u64.saturating_sub(until, now))) })
+            now = std.sys.Clock.now()
+            // The wait of a caller that is cancelled ends early: it takes the reply there is.
+            if !set && now < until { now = std.u64.MAX }
+        }
+    }
+    fn agents_changed(clients: Vec<str>) {
+        std.sync.Shared.with_mutex(desk, { mut d => d.agents = .Some(clients.clone()) })
+        AppWindow.wake()
+    }
+    fn next_call() -> Option<AgentCall> { std.sync.Shared.with_mutex(desk, { mut d => d.queue.take(std.sys.Clock.now()) }) }
+    fn answer(number: u64, response: Response) {
+        wake_caller(std.sync.Shared.with_mutex(desk, { mut d =>
+            if d.queue.answer(number, response, std.sys.Clock.now()) { d.leave(number) } else { .None }
+        }))
+    }
+    fn export_ended(end: ExportEnd) {
+        for number in std.sync.Shared.with_mutex(desk, { mut d => d.queue.end_export(end) }) {
+            wake_caller(std.sync.Shared.with_mutex(desk, { mut d => d.leave(number) }))
+        }
+    }
+    fn new_agents() -> Option<Vec<str>> { std.sync.Shared.with_mutex(desk, { mut d => std.mem.replace(mut d.agents, .None) }) }
+}
+
+/// The reply as it goes over the socket.
+pub fn ToolReply.response(reply: ToolReply) -> Response { Response { is_error: reply.is_error, result: reply.result.clone() } }
+
+/// The file that a call of `tool` opened or wrote, for the recent songs.
+pub fn ToolReply.used_file(reply: ToolReply, tool: str, open: core.OpenDocument) -> Option<view str> from { open } {
+    if reply.is_error || !(tool == "open" || tool == "save" || tool == "save_as") { return .None }
+    open.path()
+}

@@ -1,0 +1,93 @@
+/// The queue of the calls: who gets what, and when.
+namespace mcp
+
+const SECOND: u64 = 1_000_000_000
+
+fn outline_reply(revision: u64) -> Response { Response { is_error: false, result: "{\"revision\":${revision}}" } }
+
+fn taken(mut q: CallQueue, now: u64) -> str { if q.take(now) is .Some(call) { "${call.number} ${call.request.tool}" } else { "" } }
+
+/// The reply of call `number`; "until <seconds>" while there is none.
+fn polled(mut q: CallQueue, number: u64, now: u64) -> str {
+    match q.poll(number, now) { .Reply(response) => response.result.clone(), .Until(until) => "until ${until / SECOND}" }
+}
+
+const TIMED_OUT: str = "{\"code\":\"app_timeout\",\"message\":\"TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.\",\"ok\":false}"
+
+test "calls are taken in order, and each caller gets its own reply" {
+    let q = CallQueue {}
+    assert q.add(Request { tool: "a" }, 0) == 0 && q.add(Request { tool: "b" }, SECOND) == 1
+    assert taken(mut q, SECOND) == "0 a" && taken(mut q, SECOND) == "1 b" && taken(mut q, SECOND) == ""
+    assert q.answer(1, outline_reply(1), SECOND) && polled(mut q, 0, SECOND) == "until 25"
+    assert polled(mut q, 1, SECOND) == "{\"revision\":1}" && q.answer(0, outline_reply(2), SECOND)
+    // A reply that is there counts, however late its caller looks.
+    assert polled(mut q, 0, 99 * SECOND) == "{\"revision\":2}" && q.calls.is_empty()
+}
+
+test "a call that waited too long is not run, and a late answer goes nowhere" {
+    let q = CallQueue {}
+    let _ = q.add(Request { tool: "waits" }, 0)
+    let _ = q.add(Request { tool: "runs" }, SECOND)
+    assert taken(mut q, 25 * SECOND) == "1 runs"
+    assert polled(mut q, 0, 25 * SECOND) == TIMED_OUT && polled(mut q, 1, 26 * SECOND) == TIMED_OUT
+    assert !q.answer(1, outline_reply(1), 27 * SECOND) && q.calls.is_empty()
+}
+
+const EXPORT_BEGAN: str = r#"{"document":"d1","export":{"path":"/a.wav","progress":0.0,"state":"exporting"},"ok":true,"state":"stopped"}"#
+
+/// What an export_audio call gets that was answered with `response` after a second, when the export
+/// came out as `end`, or did not end.
+fn export_outcome(response: Response, end: Option<ExportEnd>) -> str {
+    let q = CallQueue {}
+    let _ = q.add(Request { tool: "export_audio" }, 0)
+    let _ = q.take(0)
+    let done = q.answer(0, response, SECOND)
+    let ended = if end is .Some(outcome) { q.end_export(outcome) } else { [] }
+    if done { return "at once ${polled(mut q, 0, SECOND)}" }
+    let early = polled(mut q, 0, 20 * SECOND)
+    if ended == [0] { early } else { "${early}, then ${polled(mut q, 0, 21 * SECOND)}" }
+}
+
+test "a call that exports waits for the file" {
+    let began = Response { is_error: false, result: EXPORT_BEGAN }
+    assert export_outcome(began, .Some(.Done(12.345))) == r#"{"document":"d1","export":{"path":"/a.wav","progress":1.0,"seconds":12.3,"state":"done"},"ok":true,"state":"stopped"}"#
+    assert export_outcome(began, .Some(.Failed("The disk is full."))) == r#"{"code":"export_failed","message":"The disk is full.","ok":false}"#
+    assert export_outcome(began, .Some(.Cancelled)) == r#"{"code":"export_cancelled","message":"The user cancelled the export.","ok":false}"#
+    assert export_outcome(began, .None) == "until 21, then ${EXPORT_BEGAN}"
+    assert export_outcome(Response.failure("export_running", "x"), .None).starts_with("at once ")
+}
+
+/// A caller of the property below: what became of its call.
+@derive(Copy, Eq)
+enum Fate { Waits, Runs, Gone }
+
+test "a call gets one reply, and none is run whose caller has gone" {
+    verify.property(seed: 7, trials: 300) { mut t =>
+        let q = CallQueue {}
+        let fates: Vec<Fate> = []
+        let now: u64 = 0
+        let sound = true
+        for _ in 0..40u64 {
+            now += t.pick(4) * 5 * SECOND
+            let some = if fates.is_empty() { 0u64 } else { t.pick(fates.len()) }
+            match t.pick(5) {
+                0 => {
+                    sound = sound && q.add(Request { tool: if t.pick(2) == 0 { "export_audio" } else { "a" } }, now) == fates.len()
+                    fates.push(.Waits)
+                }
+                1 => if q.take(now) is .Some(call) {
+                    sound = sound && fates[call.number] == .Waits
+                    fates[call.number] = .Runs
+                }
+                2 => if !fates.is_empty() && fates[some] != .Waits { let _ = q.answer(some, outline_reply(some), now) }
+                3 => { let _ = q.end_export(.Cancelled) }
+                _ => if !fates.is_empty() && fates[some] != .Gone {
+                    if q.poll(some, now) is .Reply(_) { fates[some] = .Gone }
+                }
+            }
+        }
+        // In the end everyone has gone with a reply and nothing is left.
+        for i in 0..fates.len() { if fates[i] != .Gone { sound = sound && q.poll(i, std.u64.MAX) is .Reply(_) } }
+        sound && q.calls.is_empty()
+    }
+}
