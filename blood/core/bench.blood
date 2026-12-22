@@ -1,0 +1,56 @@
+/// How long an edit takes. Run with `blood bench`.
+namespace core
+
+/// A note of bar 150 of a song of 300 bars gets another fret, as one step of the history.
+pub fn bench_set_note(mut b: std.perf.Bencher) -> u64 {
+    let doc = Document.new(long_sample_song(300))
+    let fret: u8 = 0
+    while b.step() {
+        fret = (fret + 1) % 24
+        let command = Command.SetNote(SetNote { at: NotePosition { beat: BeatPosition { bar: 150, pos: ZERO }, string: 3 }, fret: .Number(fret) })
+        edit(mut doc, command)
+    }
+    doc.revision()
+}
+
+/// Applies a command that the song takes.
+fn edit(mut doc: Document, command: Command) {
+    let refused = try { let _ = doc.apply(.User, "Set note", command)?; "" } catch { e => "${e}" }
+    assert refused.is_empty()
+}
+
+/// The same edit is taken back and made again.
+pub fn bench_undo_redo(mut b: std.perf.Bencher) -> u64 {
+    let doc = Document.new(long_sample_song(300))
+    let command = Command.SetNote(SetNote { at: NotePosition { beat: BeatPosition { bar: 150, pos: ZERO }, string: 3 }, fret: .Number(3) })
+    edit(mut doc, command)
+    while b.step() {
+        let _ = try { let _ = doc.undo()?; let _ = doc.redo()?; true } catch { HistoryError.NothingToUndo | HistoryError.NothingToRedo => false }
+    }
+    doc.revision()
+}
+
+/// A bar goes into the middle of 300 bars and out again: every bar moves.
+pub fn bench_insert_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let done: u64 = 0
+    while b.step() {
+        for command in [Command.InsertBars(InsertBars { bar: 150, count: 1 }), Command.DeleteBars(DeleteBars { bar: 150, count: 1 })] {
+            let refused = try { let _ = execute(mut song, command)?; "" } catch { e => "${e}" }
+            assert refused.is_empty()
+        }
+        done += song.bars.len()
+    }
+    done
+}
+
+/// A write_beat of an agent is read from its JSON.
+pub fn bench_read_command(mut b: std.perf.Bencher) -> u64 {
+    let done: u64 = 0
+    while b.step() {
+        let json = r#"{"tool":"write_beat","bar":2,"pos":"1/2","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":7}]}"#
+        let read = try { std.json.decode<Command>(json)?.tool().len() } catch { std.json.Bad { .. } => 0u64 }
+        done = done.wrapping_add(read)
+    }
+    done
+}

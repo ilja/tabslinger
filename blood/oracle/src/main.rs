@@ -5,9 +5,13 @@
 //!
 //! One module writes the goldens of one Blood package part.
 
+mod commands;
 mod model;
+mod random;
+mod song_text;
 mod writer;
 
 fn main() -> std::io::Result<()> {
-    model::write()
+    model::write()?;
+    commands::write()
 }

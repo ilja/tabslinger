@@ -1,0 +1,399 @@
+/// Properties over sequences of editing commands and undo/redo.
+namespace core
+
+const POSITIONS: [str; 11] = ["0", "1/16", "1/8", "1/4", "3/8", "1/2", "5/8", "3/4", "7/8", "1/12", "1"]
+
+fn draw_pos(mut t: std.Tape) -> Fraction { Fraction.parse(POSITIONS[t.pick(11)]) ?? ZERO }
+
+fn draw_u32(mut t: std.Tape, low: u64, high: u64) -> u32 { t.uint_span(low, high).to_u32() }
+
+fn draw_at(mut t: std.Tape) -> BeatPosition {
+    BeatPosition { track: draw_u32(mut t, 1, 3), bar: draw_u32(mut t, 1, 10), voice: draw_u32(mut t, 1, 3), pos: draw_pos(mut t) }
+}
+
+fn draw_note_at(mut t: std.Tape) -> NotePosition { NotePosition { beat: draw_at(mut t), string: t.uint_span(1, 7).to_u8() } }
+
+fn draw_value(mut t: std.Tape) -> NoteValue {
+    NoteValue {
+        length: Fraction.new(1, 1u64 << t.pick(5)), dots: t.pick(3).to_u8(), tuplet: if t.bool() { Tuplets.one(TRIPLET) } else { Tuplets {} }
+    }
+}
+
+fn draw_fret(mut t: std.Tape) -> Fret { if t.pick(9) == 8 { .Muted } else { .Number(t.pick(26).to_u8()) } }
+
+fn draw_range(mut t: std.Tape) -> Option<RangeEnd> {
+    if t.pick(10) < 7 { .None } else { .Some(RangeEnd { bar: draw_u32(mut t, 1, 10), pos: draw_pos(mut t) }) }
+}
+
+const TECHNIQUES: [str; 22] = [
+    r#"{"type":"legato"}"#, r#"{"type":"slide_out","slide":"shift"}"#, r#"{"type":"slide_out","slide":"down"}"#, r#"{"type":"slide_in","from":"above"}"#
+    r#"{"type":"vibrato","width":"wide"}"#, r#"{"type":"palm_mute"}"#, r#"{"type":"let_ring"}"#, r#"{"type":"ghost"}"#, r#"{"type":"staccato"}"#
+    r#"{"type":"accent","strength":"heavy"}"#, r#"{"type":"attack","attack":"slap"}"#, r#"{"type":"trill","fret":12}"#
+    r#"{"type":"harmonic","kind":"pinch"}"#, r#"{"type":"left_finger","finger":"thumb"}"#, r#"{"type":"right_finger","finger":"a"}"#
+    r#"{"type":"grace","on_beat":true,"notes":[{"string":2,"fret":5,"transition":"bend"}]}"#, r#"{"type":"grace","notes":[{"string":6,"fret":25}]}"#
+    r#"{"type":"tremolo_picking","speed":"1/8"}"#, r#"{"type":"strum","direction":"down"}"#, r#"{"type":"rasgueado","pattern":"peami"}"#
+    r#"{"type":"bend","points":[{"time":0,"quarter_tones":0},{"time":12,"quarter_tones":4}]}"#
+    r#"{"type":"whammy","points":[{"time":0,"quarter_tones":-8},{"time":12,"quarter_tones":0}]}"#
+]
+
+const MARKS: [str; 10] = [
+    r#"{"type":"dynamic","level":"ff"}"#, r#"{"type":"hairpin","direction":"diminuendo"}"#, r#"{"type":"fermata"}"#, r#"{"type":"chord_name","name":"Am"}"#
+    r#"{"type":"text","text":"rit."}"#, r#"{"type":"sound","sound":"distorted"}"#, r#"{"type":"sound","sound":"clean"}"#
+    r#"{"type":"barre","fret":7}"#, r#"{"type":"swell","shape":"in"}"#, r#"{"type":"octave","shift":"8va"}"#
+]
+
+const METERS: [TimeSignature; 5] = [
+    TimeSignature { numerator: 4, denominator: 4 }, TimeSignature { numerator: 3, denominator: 4 }, TimeSignature { numerator: 6, denominator: 8 }
+    TimeSignature { numerator: 7, denominator: 8 }, TimeSignature { numerator: 2, denominator: 2 }
+]
+
+fn draw_retune(mut t: std.Tape, track: u32, keep: KeepOnRetune) -> SetTrack {
+    SetTrack {
+        track, keep, tuning: if t.bool() { .Some(TUNING_PRESETS[t.pick(12)].tuning) } else { .None }
+        capo: if t.bool() { .Some(t.pick(14).to_u8()) } else { .None }, mix: MixChange { muted: .Some(t.bool()) }
+    }
+}
+
+fn draw_text(mut t: std.Tape) -> str { t.utf8(20) }
+
+fn draw_command(mut t: std.Tape) -> Command {
+    match t.pick(32) {
+        0 | 1 | 2 | 3 => .WriteBeat(WriteBeat {
+            at: draw_at(mut t), value: draw_value(mut t)
+            notes: [NoteInput { string: t.uint_span(1, 7).to_u8(), fret: draw_fret(mut t) } for _ in 0..t.pick(4)]
+        })
+        4 | 5 => .SetNote(SetNote { at: draw_note_at(mut t), fret: draw_fret(mut t) })
+        6 => .DeleteNote(DeleteNote { at: draw_note_at(mut t) })
+        7 | 8 => .SetDuration(SetDuration { at: draw_at(mut t), value: draw_value(mut t) })
+        9 => .DeleteBeat(DeleteBeat { at: draw_at(mut t) })
+        10 => .SetTie(SetTie { at: draw_note_at(mut t), tied: t.bool() })
+        11 => .InsertBars(InsertBars { bar: draw_u32(mut t, 1, 10), count: draw_u32(mut t, 0, 3) })
+        12 => .DeleteBars(DeleteBars { bar: draw_u32(mut t, 1, 10), count: draw_u32(mut t, 0, 3) })
+        13 => .ClearRange(ClearRange {
+            track: draw_u32(mut t, 1, 3), voice: draw_u32(mut t, 1, 3), first_bar: draw_u32(mut t, 1, 10), last_bar: draw_u32(mut t, 1, 10)
+        })
+        14 | 15 => .MakeTuplet(MakeTuplet {
+            at: draw_at(mut t), to_pos: draw_pos(mut t)
+            tuplet: [TRIPLET, Tuplet { n: 2, m: 3 }, Tuplet { n: 5, m: 4 }, Tuplet { n: 7, m: 4 }, Tuplet { n: 1, m: 32 }][t.pick(5)]
+        })
+        16 => .RemoveTuplet(RemoveTuplet { at: draw_at(mut t) })
+        17 => .InsertTime(InsertTime { at: draw_at(mut t), length: draw_pos(mut t) })
+        18 => .DeleteTime(DeleteTime { at: draw_at(mut t), length: draw_pos(mut t) })
+        19 | 20 | 21 => {
+            let technique = std.json.decode<Technique>(TECHNIQUES[t.pick(22)]) ?? Technique.Legato
+            let at = draw_at(mut t)
+            let string: Option<u8> = if t.pick(10) == 0 { .None } else { .Some(t.uint_span(1, 7).to_u8()) }
+            let to = draw_range(mut t)
+            if t.bool() { .ClearTechnique(ClearTechnique { at, string, to, kind: technique.kind() }) } else {
+                .SetTechnique(SetTechnique { at, string, to, technique })
+            }
+        }
+        22 | 23 => {
+            let mark = std.json.decode<Mark>(MARKS[t.pick(10)]) ?? Mark.Fermata
+            let at = draw_at(mut t)
+            let to = draw_range(mut t)
+            if t.bool() { .ClearMark(ClearMark { at, to, kind: mark.kind() }) } else { .SetMark(SetMark { at, to, mark }) }
+        }
+        24 => .SetRepeat(SetRepeat { bar: draw_u32(mut t, 0, 10), start: .Some(t.bool()), count: PlayCount.new(t.pick(18).to_u8()) })
+        25 => .SetEnding(SetEnding { bar: draw_u32(mut t, 0, 10), numbers: Endings.new([1, 2]) ?? Endings {} })
+        26 => .SetTimeSignature(SetTimeSignature { bar: draw_u32(mut t, 1, 10), sig: METERS[t.pick(5)] })
+        27 => .SetSection(SetSection { bar: draw_u32(mut t, 1, 10), name: .Some(draw_text(mut t)) })
+        28 => .SetTrack(draw_retune(mut t, draw_u32(mut t, 1, 2), if t.bool() { .Pitches } else { .Frets }))
+        29 => .AddTrack(AddTrack { name: draw_text(mut t), at: .Some(draw_u32(mut t, 1, 4)) })
+        30 => if t.bool() { .DeleteTrack(DeleteTrack { track: draw_u32(mut t, 1, 4) }) } else {
+            .MoveTrack(MoveTrack { track: draw_u32(mut t, 1, 4), to: draw_u32(mut t, 1, 4) })
+        }
+        _ => .SetVoicesEnabled(SetVoicesEnabled { enabled: t.bool() })
+    }
+}
+
+/// Runs `command`; false when it was refused.
+fn takes(mut song: Song, command: Command) -> bool {
+    let code = try { let _ = execute(mut song, command)?; "" } catch { e => e.code() }
+    code.is_empty()
+}
+
+/// Applies `command` as a step; false when it was refused.
+fn takes_step(mut doc: Document, command: Command) -> bool {
+    let code = try { let _ = doc.apply(.User, "property", command)?; "" } catch { e => e.code() }
+    code.is_empty()
+}
+
+/// Undo, redo or a command. False when it was refused.
+fn draw_edit(mut t: std.Tape, mut doc: Document) -> bool {
+    match t.pick(6) {
+        4 => undone(mut doc).is_empty()
+        5 => redone(mut doc).is_empty()
+        _ => {
+            let command = draw_command(mut t)
+            takes_step(mut doc, command)
+        }
+    }
+}
+
+/// Every voice is in its place, its beats last, and each tuplet level of a beat is in one group.
+fn is_well_formed(song: Song) -> bool {
+    for track in song.tracks {
+        if track.bars.len() != song.bars.len() { return false }
+        for bar in track.bars {
+            let voices = bar.voices.len()
+            if voices == 0 || (voices > 1 && (!song.voices_enabled || bar.voices[voices - 1].beats.is_empty())) { return false }
+            for voice in bar.voices { if !has_whole_groups(voice) || !voice.has_exact_positions() { return false } }
+        }
+    }
+    true
+}
+
+fn has_whole_groups(voice: Voice) -> bool {
+    let groups = tuplet_groups(voice)
+    for i in 0..voice.beats.len() {
+        let duration = voice.beats[i].duration
+        if duration.dots > MAX_DOTS || duration.length() <= ZERO { return false }
+        for level in 0..MAX_TUPLET_DEPTH {
+            let holding: u64 = 0
+            for group in groups { if group.level == level && group.first_beat <= i && i <= group.last_beat { holding += 1 } }
+            if holding != (if level < duration.tuplets.depth() { 1u64 } else { 0u64 }) { return false }
+        }
+    }
+    true
+}
+
+test "edits keep every voice well formed" {
+    verify.property(seed: 1, trials: 60) { mut t =>
+        let doc = Document.new(sample_song())
+        let sound = true
+        for _ in 0..t.pick(31) {
+            let _ = draw_edit(mut t, mut doc)
+            if !is_well_formed(doc.song()) { sound = false }
+        }
+        sound
+    }
+}
+
+/// The beats of the voice from `end` on: where each starts, and its notes.
+fn notes_from(voice: Voice, end: Fraction) -> Vec<str> {
+    let later: Vec<str> = []
+    let pos = ZERO
+    for beat in voice.beats {
+        if pos >= end { later.push("${pos} ${std.text.join([note_text(note) for note in beat.notes], " ")}") }
+        pos = pos.add(beat.duration.length())
+    }
+    later
+}
+
+test "a write leaves later beats alone and makes a voice no longer than its bar" {
+    verify.property(seed: 2, trials: 300) { mut t =>
+        let song = sample_song()
+        let at = BeatPosition { bar: draw_u32(mut t, 1, 8), pos: draw_pos(mut t) }
+        let value = draw_value(mut t)
+        let command = if t.bool() { Command.SetDuration(SetDuration { at, value }) } else { Command.WriteBeat(WriteBeat { at, value }) }
+        let index = at.bar.to_u64() - 1
+        let before = song.tracks[0].bars[index].voices[0].clone()
+        let meter = song.bars[index].meter.length()
+        let end = at.pos.add((value.duration() ?? Duration.plain(1)).length()).min(meter)
+        let done = takes(mut song, command)
+        let after = song.tracks[0].bars[index].voices[0]
+        let kept = after.length() <= before.length().max(meter)
+        let now = notes_from(after, end)
+        for later in notes_from(before, end) { if !now.contains(later) { kept = false } }
+        !done || kept
+    }
+}
+
+test "undo then redo restores the song" {
+    verify.property(seed: 3, trials: 40) { mut t =>
+        let doc = Document.new(sample_song())
+        let same = true
+        for _ in 0..t.pick(31) {
+            let _ = draw_edit(mut t, mut doc)
+            let before = doc.song().to_owned()
+            let revision = doc.revision()
+            if !undone(mut doc).is_empty() { continue }
+            if !redone(mut doc).is_empty() || doc.song() != before || doc.revision() != revision + 2 { same = false }
+        }
+        same
+    }
+}
+
+test "undoing everything gives the first song back, and redoing everything the last" {
+    verify.property(seed: 4, trials: 60) { mut t =>
+        let doc = Document.new(sample_song())
+        let edits: u64 = 0
+        for _ in 0..t.pick(31) {
+            let command = draw_command(mut t)
+            let revision = doc.revision()
+            if takes_step(mut doc, command) && doc.revision() > revision { edits += 1 }
+        }
+        let last = doc.song().to_owned()
+        for _ in 0..edits { let _ = undone(mut doc) }
+        let first = !doc.can_undo() && doc.song() == sample_song()
+        for _ in 0..edits { let _ = redone(mut doc) }
+        first && doc.song() == last
+    }
+}
+
+test "refused commands change nothing" {
+    verify.property(seed: 5, trials: 40) { mut t =>
+        let doc = Document.new(sample_song())
+        let same = true
+        for _ in 0..t.pick(31) {
+            let before = doc.song().to_owned()
+            let history = doc.history()
+            let revision = doc.revision()
+            if draw_edit(mut t, mut doc) { continue }
+            if doc.song() != before || doc.revision() != revision || doc.history() != history { same = false }
+        }
+        same
+    }
+}
+
+/// The numbered notes of each beat of track 1 as they sound, sorted, by the beat's position.
+fn sounding(song: Song) -> Vec<(BeatPosition, Vec<u8>)> {
+    let tuning = song.tracks[0].sounding_tuning()
+    let beats: Vec<(BeatPosition, Vec<u8>)> = []
+    for bar in 0..song.tracks[0].bars.len() {
+        let pos = ZERO
+        for beat in song.tracks[0].bars[bar].voices[0].beats {
+            let pitches: Vec<u8> = []
+            for note in beat.notes { if tuning.sounding_midi(note) is .Some(midi) { pitches.push(midi) } }
+            pitches.sort()
+            beats.push((BeatPosition { bar: number_of(bar), pos }, pitches))
+            pos = pos.add(beat.duration.length())
+        }
+    }
+    beats
+}
+
+test "keeping pitches changes only the reported notes" {
+    verify.property(seed: 6, trials: 100) { mut t =>
+        let song = sample_song()
+        let before = sounding(song)
+        let command = draw_retune(mut t, 1, .Pitches)
+        let applied = try { execute(mut song, .SetTrack(command))? } catch { e => Applied { track: .Some(e.code().len().to_u32()) } }
+        let after = sounding(song)
+        let kept = applied.track.is_some() || before.len() == after.len()
+        for i in 0..before.len() {
+            if applied.track.is_some() { break }
+            let reported = applied.unfit.filter({ at => at.beat == before[i].0 }).len()
+            let left = after[i].1.clone()
+            let lost: u64 = 0
+            for pitch in before[i].1 {
+                if left.find_index({ other => other == pitch }) is .Some(index) { let _ = left.try_remove(index) } else { lost += 1 }
+            }
+            if after[i].0 != before[i].0 || lost > reported { kept = false }
+        }
+        kept
+    }
+}
+
+/// The sample without marks, and one passage of `mark` from beat `first` through beat `last` of
+/// the song.
+fn passage(move mark: Mark, first: u64, last: u64) -> Song {
+    let song = plain_sample_song()
+    let places = beat_places(song)
+    let (from, to) = (places[first], places[std.num.min(last, places.len() - 1)])
+    let _ = execute(mut song, .SetMark(SetMark { at: from, to: .Some(RangeEnd { bar: to.bar, pos: to.pos }), mark })) ?? Applied {}
+    song
+}
+
+/// Where every beat of the first voice is.
+fn beat_places(song: Song) -> Vec<BeatPosition> { [place for (place, _) in sounding(song)] }
+
+fn draw_passage_edit(mut t: std.Tape, song: Song) -> Command {
+    let places = beat_places(song)
+    let index = t.pick(24) % places.len()
+    let at = places[index]
+    let kind = t.pick(8)
+    let to = places[std.num.min(index + t.pick(6), places.len() - 1)]
+    let power = t.pick(5)
+    let length = Fraction.new(1, 1u64 << power)
+    let value = NoteValue { length }
+    let notes: Vec<NoteInput> = [NoteInput { string: 1, fret: .Number(7) }]
+    match kind {
+        0 => .MakeTuplet(MakeTuplet { at, to_pos: to.pos, tuplet: if power % 2 == 0 { TRIPLET } else { Tuplet { n: 5, m: 4 } } })
+        1 => .RemoveTuplet(RemoveTuplet { at })
+        2 => .InsertTime(InsertTime { at, length })
+        3 => .DeleteTime(DeleteTime { at, length })
+        4 => .SetDuration(SetDuration { at, value })
+        5 => .DeleteBeat(DeleteBeat { at })
+        6 => .WriteBeat(WriteBeat { at, value, notes })
+        // Past the end of what a short bar holds.
+        _ => .WriteBeat(WriteBeat { at: BeatPosition { pos: Fraction.parse(["1/2", "3/4", "7/8", "15/16", "5/8"][power]) ?? ZERO, ..at }, value: NoteValue.plain(16), notes })
+    }
+}
+
+/// One letter per beat of the first voice: "." without a sign, "o" with one, "j" for a swell
+/// that joins the one before.
+fn signs(song: Song) -> str {
+    let all = ""
+    for bar in song.tracks[0].bars {
+        for beat in bar.voices[0].beats {
+            let marks = beat.marks
+            let signed = marks.barre.is_some() || marks.octave.is_some() || marks.swell.is_some()
+            all.push(if !signed { "." } else if marks.swell_joined { "j" } else { "o" })
+        }
+    }
+    all
+}
+
+/// Neither a hole in the passage nor a swell that starts anew in it.
+fn is_one_passage(song: Song, is_swell: bool) -> bool {
+    let all = signs(song)
+    let ended = false
+    let started = false
+    for c in all.chars() {
+        if c == '.' { if started { ended = true } } else {
+            if ended || (started && is_swell && c == 'o') { return false }
+            started = true
+        }
+    }
+    true
+}
+
+test "time edits leave no hole in a barre, octave sign or swell" {
+    verify.property(seed: 7, trials: 500) { mut t =>
+        let sign = t.pick(3)
+        let mark = std.json.decode<Mark>([r#"{"type":"octave","shift":"8va"}"#, r#"{"type":"barre","fret":7}"#, r#"{"type":"swell","shape":"out"}"#][sign]) ?? Mark.Fermata
+        let first = t.pick(20)
+        let song = passage(move mark, first, first + t.uint_span(1, 15))
+        let whole = signs(song).contains("o")
+        for _ in 0..t.uint_span(1, 7) {
+            let command = draw_passage_edit(mut t, song)
+            let _ = takes(mut song, command)
+            if !is_one_passage(song, sign == 2) { whole = false }
+        }
+        whole
+    }
+}
+
+/// Fractions that an agent can send and no score has.
+const EXTREMES: [str; 12] = [
+    "1/147869238163046400", "63/147869238163046399", "147869238163046399/147869238163046400", "1/73934619081523200", "9223372036854775807"
+    "-9223372036854775808", "-9223372036854775808/3", "9223372036854775807/147869238163046400", "61/144403552893600", "1/1024", "32", "63"
+]
+
+fn draw_extreme(mut t: std.Tape) -> Fraction { if t.bool() { Fraction.parse(EXTREMES[t.pick(12)]) ?? ZERO } else { draw_pos(mut t) } }
+
+test "extreme times are refused or written exactly, and nothing stops the program" {
+    verify.property(seed: 8, trials: 60) { mut t =>
+        let song = sample_song()
+        song.bars[0].meter = TimeSignature { numerator: 64, denominator: 1 }
+        song.bars[1].meter = TimeSignature { numerator: 1, denominator: 64 }
+        let sound = true
+        for _ in 0..t.uint_span(1, 12) {
+            let at = BeatPosition { bar: draw_u32(mut t, 1, 3), pos: draw_extreme(mut t) }
+            let tuplets = [Tuplets {}, Tuplets.one(Tuplet { n: 1, m: 32 }), Tuplets.parse("1:32/1:32/1:32") ?? Tuplets {}, Tuplets.parse("31:1/29:1/27:1") ?? Tuplets {}]
+            let value = NoteValue { length: Fraction.new(1, 1u64 << t.pick(8)), dots: t.pick(4).to_u8(), tuplet: tuplets[t.pick(4)] }
+            let command = match t.pick(6) {
+                0 | 1 => Command.WriteBeat(WriteBeat { at, value })
+                2 => Command.SetDuration(SetDuration { at, value })
+                3 => Command.InsertTime(InsertTime { at, length: draw_extreme(mut t) })
+                4 => Command.DeleteTime(DeleteTime { at, length: draw_extreme(mut t) })
+                _ => Command.MakeTuplet(MakeTuplet { at, to_pos: draw_extreme(mut t), tuplet: [Tuplet { n: 1, m: 32 }, Tuplet { n: 31, m: 1 }, TRIPLET][t.pick(3)] })
+            }
+            let _ = takes(mut song, command)
+            if !is_well_formed(song) { sound = false }
+        }
+        sound && fill_warnings(song, .AllBars).len() > 0
+    }
+}
