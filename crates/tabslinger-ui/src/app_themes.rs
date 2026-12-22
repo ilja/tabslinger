@@ -3,6 +3,7 @@
 
 use std::{fs, path::Path};
 
+use rune::Color;
 use rune::rune_json::{self, Value};
 use rune::theme::Theme;
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
@@ -94,6 +95,7 @@ fn seed_kit(colors: &ThemeColors, dark: bool) -> Kit {
         },
         PaletteFocus::Accent,
     );
+    tint_surfaces_like(&mut kit, over_card(colors.card_bg), dark);
     kit.dark = dark;
     kit.c.page = over_card(colors.page_bg);
     kit.c.bg_base = over_card(colors.card_bg);
@@ -116,6 +118,29 @@ fn seed_kit(colors: &ThemeColors, dark: bool) -> Kit {
     kit.c.border_focus = accent;
     kit.c.border_active = accent;
     kit
+}
+
+/// Gives dialogs, menus and other raised surfaces the hue of the card. The kit takes the hue
+/// of the text when that is the more colourful one, which put blue dialogs on beige panels.
+fn tint_surfaces_like(kit: &mut Kit, card: Color, dark: bool) {
+    let ink = if dark { Color::WHITE } else { Color::BLACK };
+    let tinted = Kit::from_palette(PaletteSeed {
+        bg: card,
+        fg: ink,
+        accent: ink,
+    });
+    let (to, from) = (&mut kit.c, tinted.c);
+    to.layer_01 = from.layer_01;
+    to.layer_02 = from.layer_02;
+    to.layer_03 = from.layer_03;
+    to.layer_04 = from.layer_04;
+    to.bg_button_neutral = from.bg_button_neutral;
+    to.surface_base = from.surface_base;
+    to.surface_weak = from.surface_weak;
+    to.surface_raised = from.surface_raised;
+    to.surface_raised_base = from.surface_raised_base;
+    to.surface_raised_hover = from.surface_raised_hover;
+    to.surface_disabled = from.surface_disabled;
 }
 
 /// Parses a Rune JSON theme or a family of named variants.
@@ -386,8 +411,6 @@ fn validate_color_map(
 
 #[cfg(test)]
 mod tests {
-    use rune::Color;
-
     use super::*;
     use crate::chrome_colors::contrast;
 
@@ -413,6 +436,18 @@ mod tests {
         let mut themes = parse_rune_theme_json(src, false).unwrap();
         assert_eq!(themes.len(), 1);
         themes.remove(0)
+    }
+
+    #[test]
+    fn dialogs_have_the_hue_of_the_panels_in_every_theme() {
+        for theme in &ThemeRegistry::builtin().themes {
+            let kit = theme.kit();
+            let hue = |color: Color| [color.r - color.g, color.g - color.b];
+            let (dialog, panel) = (hue(kit.c.layer_01), hue(kit.c.bg_base));
+            for (dialog, panel) in dialog.into_iter().zip(panel) {
+                assert!((dialog - panel).abs() < 0.02, "{}", theme.name);
+            }
+        }
     }
 
     #[test]
