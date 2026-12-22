@@ -56,6 +56,8 @@ pub(super) struct Voice {
     noise: Rng,
     cues: Vec<Cue>,
     next_cue: usize,
+    /// The internal sample play last jumped to. Cues written before it are not played.
+    from: u64,
     /// Internal samples played since the start of the track.
     clock: u64,
     /// Internal samples since a string last moved.
@@ -97,6 +99,7 @@ impl Voice {
             noise: Rng::new(options.seed, NOISE_SALT),
             cues: Vec::new(),
             next_cue: 0,
+            from: 0,
             clock: 0,
             still: settle,
             settle,
@@ -120,7 +123,12 @@ impl Voice {
     /// track had it there.
     pub fn jump(&mut self, frame: u64) {
         self.clock = frame * self.rate.oversample;
-        self.next_cue = self.cues.partition_point(|cue| cue.at < self.clock);
+        // An output frame is rounded from its time, so a place written there may lie just
+        // before the clock. A pick written there may also come early by the timing spread.
+        self.from = self.clock.saturating_sub(self.rate.oversample - 1);
+        let early = (self.options.timing_spread * self.rate.internal).ceil() as u64;
+        let first = self.from.saturating_sub(early);
+        self.next_cue = self.cues.partition_point(|cue| cue.at < first);
         self.strings.iter_mut().for_each(GuitarString::clear);
         self.pickup.clear();
         self.amp.clear();
@@ -184,6 +192,7 @@ impl Voice {
         }
         std::mem::swap(&mut self.cues, &mut fresh.cues);
         self.next_cue = next;
+        self.from = 0;
         self.clock = clock;
         self.options = fresh.options;
         for (string, fresh) in self.strings.iter_mut().zip(&fresh.strings) {
@@ -269,7 +278,9 @@ impl Voice {
         while let Some(cue) = self.cues.get(self.next_cue)
             && cue.at <= self.clock
         {
-            self.strings[cue.string].apply(cue.kind, &cue.variation);
+            if cue.written >= self.from {
+                self.strings[cue.string].apply(cue.kind, &cue.variation);
+            }
             self.next_cue += 1;
         }
         if self.clock.is_multiple_of(v::CONTROL_PERIOD) {

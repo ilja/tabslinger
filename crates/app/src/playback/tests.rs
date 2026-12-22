@@ -3,7 +3,7 @@
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use tabslinger_core::{Fraction, TrackSound, long_sample_song, sample_song};
-use tabslinger_mcp::{Request, WIRE_VERSION};
+use tabslinger_mcp::{HostRequest, Request, WIRE_VERSION};
 use tabslinger_sound::PlayState;
 
 use super::Playhead;
@@ -322,4 +322,22 @@ fn the_playhead_trails_the_engine_by_the_output_latency() {
     let now = playhead(&rt);
     assert_eq!(now.bar, 0, "{now:?}");
     assert!((now.pos - 0.8).abs() < 0.02, "{}", now.pos);
+}
+
+#[test]
+fn a_new_play_names_its_start_before_the_audio_thread_has_taken_it() {
+    let mut rt = runtime();
+    let play = |from| HostRequest::Play {
+        from,
+        to: None,
+        looping: None,
+        speed: None,
+    };
+    rt.state.host_call(play(0));
+    wait(&mut rt, BAR);
+    rt.state.host_call(HostRequest::Stop);
+    rt.state.player.line.as_mut().expect("a line").held = true;
+
+    rt.state.host_call(play(4));
+    assert_eq!(playhead(&rt).bar, 4);
 }

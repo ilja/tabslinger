@@ -22,6 +22,9 @@ pub struct Line {
     /// The frame clock at which the song last stood with nothing asked of it since.
     quiet_since: Option<f64>,
     resting: bool,
+    /// Stands in for an audio thread that has not run since the last command.
+    #[cfg(test)]
+    pub held: bool,
 }
 
 enum Sink {
@@ -55,6 +58,8 @@ impl Line {
             sink,
             quiet_since: None,
             resting: false,
+            #[cfg(test)]
+            held: false,
         }
     }
 
@@ -70,6 +75,10 @@ impl Line {
         let restarts = matches!(command, Command::Play { .. } | Command::Resume);
         self.remote.send(command);
         self.wake();
+        #[cfg(test)]
+        if self.held {
+            return;
+        }
         if let Sink::Silent { engine, last } = &mut self.sink {
             // Takes the command at once.
             engine.render(&mut []);

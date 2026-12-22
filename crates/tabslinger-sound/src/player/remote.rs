@@ -82,6 +82,16 @@ impl Remote {
         status.serial == self.serial
     }
 
+    /// The number of the last command sent.
+    pub fn sent(&self) -> u16 {
+        self.serial
+    }
+
+    /// Whether `status` comes after command `serial`.
+    pub fn has_taken(&self, status: Status, serial: u16) -> bool {
+        taken(serial, status.serial)
+    }
+
     /// The timeline that `status` counts in.
     pub fn timeline(&self, status: Status) -> Option<&Arc<Timeline>> {
         self.loads

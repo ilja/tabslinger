@@ -31,6 +31,8 @@ impl Variation {
 pub(super) struct Cue {
     /// Internal sample at which the event takes effect.
     pub at: u64,
+    /// The internal sample it is written at; a pick may take effect a little before or after.
+    pub written: u64,
     pub string: usize,
     pub kind: EventKind,
     pub variation: Variation,
@@ -104,6 +106,7 @@ pub(super) fn cues(events: &TrackEvents, seed: u64, timing_spread: f64, rate: f6
         next_on_string[string] = at;
     }
 
+    let sample = |seconds: f64| (seconds * rate - 1e-6).ceil().max(0.0) as u64;
     let mut last_on_string = [0.0f64; STRINGS];
     let mut cues: Vec<Cue> = playable
         .iter()
@@ -117,7 +120,8 @@ pub(super) fn cues(events: &TrackEvents, seed: u64, timing_spread: f64, rate: f6
             let played = played.min(next[i]).max(last_on_string[string]);
             last_on_string[string] = played;
             Cue {
-                at: (played * rate - 1e-6).ceil().max(0.0) as u64,
+                at: sample(played),
+                written: sample(at),
                 string,
                 kind,
                 variation,

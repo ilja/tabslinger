@@ -51,6 +51,9 @@ pub struct Player {
     /// Seconds of the song where play last started: the playhead does not show before it
     /// while the first sound is still on its way out.
     heard_from: f64,
+    /// The number of the last command that moved the play position. Until the engine has
+    /// taken it, the engine's position is an old one.
+    moved: u16,
     /// Stands in for the output latency of a line without a device.
     #[cfg(test)]
     latency: f64,
@@ -71,6 +74,7 @@ impl Default for Player {
             speed: 100,
             loop_once: None,
             heard_from: 0.0,
+            moved: 0,
             #[cfg(test)]
             latency: 0.0,
             preview_sound: None,
@@ -126,7 +130,14 @@ impl Player {
 
     fn send(&mut self, command: Command) {
         if let Some(line) = &mut self.line {
+            let moves = matches!(
+                command,
+                Command::Play { .. } | Command::Resume | Command::Seek(_)
+            );
             line.send(command);
+            if moves {
+                self.moved = line.remote().sent();
+            }
         }
     }
 

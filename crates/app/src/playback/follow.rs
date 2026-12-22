@@ -85,11 +85,15 @@ impl AppState {
             if player.state() == PlayState::Stopped {
                 return None;
             }
-            let timeline = remote.timeline(status)?;
-            let mut seconds = status.frame as f64 / f64::from(line.rate());
-            if status.state == PlayState::Playing {
-                seconds = heard(seconds, player.latency(), player.heard_from);
-            }
+            let (timeline, seconds) = if remote.has_taken(status, player.moved) {
+                let mut seconds = status.frame as f64 / f64::from(line.rate());
+                if status.state == PlayState::Playing {
+                    seconds = heard(seconds, player.latency(), player.heard_from);
+                }
+                (remote.timeline(status)?, seconds)
+            } else {
+                (remote.newest()?, player.heard_from)
+            };
             let place = timeline.map().at(seconds)?;
             Some(Playhead {
                 bar: place.bar,
