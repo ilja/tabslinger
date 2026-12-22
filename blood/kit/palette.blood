@@ -1,0 +1,359 @@
+/// The colour tokens every control reads, and how they are derived from three colours of a theme.
+namespace kit
+
+/// Colours for one status role.
+@derive(Copy, Eq)
+pub struct StateColors {
+    pub bg: ui.Color
+    pub fg: ui.Color
+    pub border: ui.Color
+    pub icon: ui.Color
+}
+
+/// Semantic colours. A translucent one is meant for blending as a browser does: paint it with
+/// `Kit.over`, because the window blends in linear light.
+@derive(Copy, Eq)
+pub struct Palette {
+    /// Behind components: the desk of the window.
+    pub page: ui.Color
+    /// The panels.
+    pub bg_base: ui.Color
+    pub bg_deep: ui.Color
+    /// Dialogs and menus, then three steps further from the panels.
+    pub layer_01: ui.Color
+    pub layer_02: ui.Color
+    pub layer_03: ui.Color
+    pub layer_04: ui.Color
+    pub bg_inverse: ui.Color
+    pub bg_contrast: ui.Color
+    pub bg_button_neutral: ui.Color
+    pub bg_icon_button_contrast: ui.Color
+    pub bg_accent: ui.Color
+    /// Straight alpha, painted on the contrast button: its sheen and its hover.
+    pub submit_highlight: ui.Color
+    pub submit_hover: ui.Color
+    pub submit_fg: ui.Color
+    pub submit_icon: ui.Color
+    pub text_base: ui.Color
+    pub text_muted: ui.Color
+    pub text_faint: ui.Color
+    pub text_inverse: ui.Color
+    pub text_contrast: ui.Color
+    pub text_accent: ui.Color
+    pub icon_base: ui.Color
+    pub icon_muted: ui.Color
+    pub icon_faint: ui.Color
+    pub icon_inverse: ui.Color
+    pub icon_contrast: ui.Color
+    pub icon_accent: ui.Color
+    pub border_muted: ui.Color
+    pub border_base: ui.Color
+    pub border_strong: ui.Color
+    /// The ring of the control with the keys.
+    pub border_focus: ui.Color
+    /// Laid over a control under the pointer; translucent.
+    pub hover: ui.Color
+    pub pressed: ui.Color
+    pub contrast_hover: ui.Color
+    pub contrast_pressed: ui.Color
+    /// What dims the window under a dialog.
+    pub scrim: ui.Color
+    pub depth_top: ui.Color
+    pub depth_bottom: ui.Color
+    pub white: ui.Color
+    pub black: ui.Color
+    /// Switch and slider knobs.
+    pub knob: ui.Color
+    pub knob_on: ui.Color
+    pub success: StateColors
+    pub warning: StateColors
+    pub danger: StateColors
+    pub info: StateColors
+    /// Roles of the older appearance, which the checkbox and the popover have.
+    pub surface_base: ui.Color
+    pub surface_weak: ui.Color
+    pub surface_hover: ui.Color
+    pub surface_raised: ui.Color
+    pub surface_raised_base: ui.Color
+    pub surface_raised_hover: ui.Color
+    pub surface_float: ui.Color
+    pub surface_disabled: ui.Color
+    pub border_weak: ui.Color
+    pub border_hover: ui.Color
+    pub border_active: ui.Color
+    pub border_disabled: ui.Color
+    pub text_strong: ui.Color
+    pub text_weak: ui.Color
+    pub text_invert_strong: ui.Color
+    pub icon_weaker: ui.Color
+    pub std_border: ui.Color
+    pub std_icon: ui.Color
+    pub std_icon_invert: ui.Color
+    pub std_icon_strong: ui.Color
+    pub std_text: ui.Color
+}
+
+/// Rune's own tokens for one appearance.
+@derive(Copy)
+struct NeutralTokens {
+    bg: ui.Color
+    card: ui.Color
+    card_border: ui.Color
+    text: ui.Color
+    text_secondary: ui.Color
+    separator: ui.Color
+    control_track: ui.Color
+    control_off: ui.Color
+    indicator: ui.Color
+    knob: ui.Color
+    hover: ui.Color
+    press: ui.Color
+}
+
+fn neutral_tokens(dark: bool) -> NeutralTokens {
+    if dark {
+        return NeutralTokens {
+            bg: oklch(0.185, 0.004, 265.0)
+            card: oklch(0.232, 0.005, 265.0)
+            card_border: oklcha(1.0, 0.0, 0.0, 0.05)
+            text: oklch(0.955, 0.003, 265.0)
+            text_secondary: oklch(0.72, 0.008, 265.0)
+            separator: oklcha(1.0, 0.0, 0.0, 0.055)
+            control_track: oklcha(1.0, 0.0, 0.0, 0.05)
+            control_off: oklcha(1.0, 0.0, 0.0, 0.085)
+            indicator: oklch(0.43, 0.006, 265.0)
+            knob: oklch(0.985, 0.0, 0.0)
+            hover: oklcha(1.0, 0.0, 0.0, 0.016)
+            press: oklcha(1.0, 0.0, 0.0, 0.03)
+        }
+    }
+    NeutralTokens {
+        bg: oklch(0.958, 0.004, 265.0)
+        card: oklch(1.0, 0.0, 0.0)
+        card_border: oklcha(0.0, 0.0, 0.0, 0.1)
+        text: oklch(0.225, 0.006, 265.0)
+        text_secondary: oklch(0.5, 0.01, 265.0)
+        separator: oklcha(0.0, 0.0, 0.0, 0.13)
+        control_track: oklcha(0.2, 0.01, 265.0, 0.13)
+        control_off: oklcha(0.2, 0.01, 265.0, 0.24)
+        indicator: oklch(1.0, 0.0, 0.0)
+        knob: oklch(1.0, 0.0, 0.0)
+        hover: oklcha(0.2, 0.01, 265.0, 0.07)
+        press: oklcha(0.2, 0.01, 265.0, 0.12)
+    }
+}
+
+/// The colours of a status role with hue `h`.
+fn neutral_state(dark: bool, h: f32) -> StateColors {
+    let ink = oklch(if dark { 0.75 } else { 0.5 }, 0.15, h)
+    StateColors {
+        bg: oklcha(if dark { 0.3 } else { 0.95 }, 0.04, h, 1.0)
+        fg: ink
+        border: oklch(if dark { 0.4 } else { 0.85 }, 0.08, h)
+        icon: ink
+    }
+}
+
+fn faded(c: ui.Color, a: f32) -> ui.Color { ui.Color { a, ..c } }
+
+/// The plain palette without a brand.
+fn Palette.neutral(dark: bool) -> Palette {
+    let t = neutral_tokens(dark)
+    let accent = oklch(if dark { 0.66 } else { 0.6 }, 0.17, 256.0)
+    Palette {
+        page: t.bg
+        bg_base: t.card
+        bg_deep: t.bg
+        layer_01: t.bg
+        layer_02: t.control_track
+        layer_03: t.control_off
+        layer_04: t.indicator
+        bg_inverse: t.text
+        bg_contrast: t.text
+        bg_button_neutral: t.card
+        bg_icon_button_contrast: t.text
+        bg_accent: accent
+        submit_highlight: faded(WHITE, 0.2)
+        submit_hover: faded(WHITE, 0.12)
+        submit_fg: t.card
+        submit_icon: t.card
+        text_base: t.text
+        text_muted: t.text_secondary
+        text_faint: faded(t.text_secondary, 0.8)
+        text_inverse: t.card
+        text_contrast: t.card
+        text_accent: accent
+        icon_base: t.text
+        icon_muted: t.text_secondary
+        icon_faint: faded(t.text_secondary, 0.7)
+        icon_inverse: t.card
+        icon_contrast: t.card
+        icon_accent: accent
+        border_muted: t.separator
+        border_base: t.card_border
+        border_strong: t.separator
+        border_focus: accent
+        hover: t.hover
+        pressed: t.press
+        contrast_hover: faded(WHITE, 0.1)
+        contrast_pressed: faded(WHITE, 0.2)
+        scrim: faded(BLACK, 0.3)
+        depth_top: WHITE
+        depth_bottom: faded(WHITE, 0.0)
+        white: WHITE
+        black: BLACK
+        knob: t.knob
+        knob_on: t.knob
+        success: neutral_state(dark, 150.0)
+        warning: neutral_state(dark, 80.0)
+        danger: neutral_state(dark, 25.0)
+        info: neutral_state(dark, 256.0)
+        surface_base: t.control_track
+        surface_weak: t.control_track
+        surface_hover: t.hover
+        surface_raised: t.card
+        surface_raised_base: t.card
+        surface_raised_hover: t.hover
+        surface_float: t.text
+        surface_disabled: t.control_track
+        border_weak: t.separator
+        border_hover: t.card_border
+        border_active: accent
+        border_disabled: t.separator
+        text_strong: t.text
+        text_weak: t.text_secondary
+        text_invert_strong: t.card
+        icon_weaker: t.text_secondary
+        std_border: t.card_border
+        std_icon: t.text_secondary
+        std_icon_invert: t.card
+        std_icon_strong: t.text
+        std_text: t.text
+    }
+}
+
+/// Three opaque theme colours from which `Palette.of_seed` derives the others.
+@derive(Copy)
+struct PaletteSeed { bg: ui.Color, fg: ui.Color, accent: ui.Color }
+
+/// Steps of OKLab lightness away from the ground for `layer_01` to `layer_04`.
+const DARK_LAYERS: [f32; 4] = [0.04, 0.07, 0.10, 0.13]
+const LIGHT_LAYERS: [f32; 4] = [0.02, 0.045, 0.065, 0.10]
+/// Dark surfaces step from at least this lightness, about #0a0a0a: steps from black do not show.
+const DARK_FLOOR: f32 = 0.145
+
+/// Surfaces step away from a ground at its lightness and one tint.
+@derive(Copy)
+struct Lift { base: f32, sign: f32, a: f32, b: f32 }
+
+fn Lift.by(l: Lift, dl: f32) -> ui.Color {
+    from_oklab(Oklab { l: ui.clamp01(l.base + l.sign * dl), a: l.a, b: l.b, alpha: 1.0 })
+}
+
+/// Text dimmed along OKLab lightness, held to `minimum` contrast on the ground and `layer`.
+fn secondary(seed: PaletteSeed, lift: Lift, layer: ui.Color, amount: f32, minimum: f32) -> ui.Color {
+    let lb = to_oklab(seed.bg).l
+    let lf = to_oklab(seed.fg).l
+    let candidate = from_oklab(Oklab { l: lb + (lf - lb) * amount, a: lift.a, b: lift.b, alpha: 1.0 })
+    legible_on_all(candidate, [seed.bg, seed.bg, layer], minimum)
+}
+
+fn tinted_state(surface: ui.Color, role: StateColors) -> StateColors {
+    StateColors { bg: mix_oklab(surface, role.fg, 0.12), border: mix_oklab(surface, role.fg, 0.35), ..role }
+}
+
+/// Surfaces, text, borders and states from three colours; the focus ring is the accent. Dark when
+/// `fg` is lighter than `bg`. Neutrals keep the hue of the more colourful of the two.
+fn Palette.of_seed(seed: PaletteSeed) -> Palette {
+    let PaletteSeed { bg, fg, accent } = seed
+    let dark = luminance(fg) > luminance(bg)
+    let neutral = Palette.neutral(dark)
+    let lab_bg = to_oklab(bg)
+    let lab_fg = to_oklab(fg)
+    let tint = if std.f32.hypot(lab_bg.a, lab_bg.b) >= std.f32.hypot(lab_fg.a, lab_fg.b) { lab_bg } else { lab_fg }
+    let lift = Lift {
+        base: if dark { std.f32.max(lab_bg.l, DARK_FLOOR) } else { lab_bg.l }
+        sign: if dark { 1.0 } else { -1.0 }
+        a: tint.a
+        b: tint.b
+    }
+    let layers = if dark { DARK_LAYERS } else { LIGHT_LAYERS }
+    let l1 = lift.by(layers[0])
+    let l2 = lift.by(layers[1])
+    let l3 = lift.by(layers[2])
+    let l4 = lift.by(layers[3])
+    let surface = lift.by(0.0)
+    let muted = secondary(seed, lift, l1, if dark { 0.72 } else { 0.57 }, 4.5)
+    let faint = secondary(seed, lift, l1, if dark { 0.54 } else { 0.36 }, 3.0)
+    let hover = faded(fg, if dark { 0.06 } else { 0.05 })
+    Palette {
+        page: bg
+        bg_base: bg
+        bg_deep: bg
+        layer_01: l1
+        layer_02: l2
+        layer_03: l3
+        layer_04: l4
+        bg_inverse: fg
+        bg_contrast: fg
+        bg_button_neutral: l1
+        bg_icon_button_contrast: fg
+        bg_accent: accent
+        submit_highlight: faded(WHITE, 0.20)
+        submit_hover: faded(bg, 0.12)
+        submit_fg: bg
+        submit_icon: bg
+        text_base: fg
+        text_muted: muted
+        text_faint: faint
+        text_inverse: bg
+        text_contrast: bg
+        text_accent: accent
+        icon_base: fg
+        icon_muted: muted
+        icon_faint: faint
+        icon_inverse: bg
+        icon_contrast: bg
+        icon_accent: accent
+        border_muted: faded(fg, 0.08)
+        border_base: faded(fg, if dark { 0.11 } else { 0.10 })
+        border_strong: faded(fg, 0.20)
+        border_focus: accent
+        hover
+        pressed: faded(fg, if dark { 0.10 } else { 0.08 })
+        contrast_hover: faded(bg, 0.10)
+        contrast_pressed: faded(bg, 0.20)
+        scrim: faded(BLACK, 0.30)
+        depth_top: WHITE
+        depth_bottom: faded(WHITE, 0.0)
+        white: WHITE
+        black: BLACK
+        knob: fg
+        knob_on: fg
+        success: tinted_state(surface, neutral.success)
+        warning: tinted_state(surface, neutral.warning)
+        danger: tinted_state(surface, neutral.danger)
+        info: tinted_state(surface, neutral.info)
+        surface_base: l2
+        surface_weak: l1
+        surface_hover: hover
+        surface_raised: l1
+        surface_raised_base: l1
+        surface_raised_hover: l3
+        surface_float: fg
+        surface_disabled: l2
+        border_weak: lift.by(0.12)
+        border_hover: lift.by(0.26)
+        border_active: lift.by(0.28)
+        border_disabled: lift.by(0.10)
+        text_strong: fg
+        text_weak: muted
+        text_invert_strong: bg
+        icon_weaker: faint
+        std_border: lift.by(if dark { 0.20 } else { 0.18 })
+        std_icon: muted
+        std_icon_invert: bg
+        std_icon_strong: fg
+        std_text: fg
+    }
+}

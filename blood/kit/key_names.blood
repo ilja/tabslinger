@@ -1,0 +1,33 @@
+/// Key names as this platform writes them. The app's texts hold the Mac signs.
+namespace kit
+
+/// `keys` such as "⇧⌘S", in words off the Mac.
+pub fn key_names(keys: str) -> str { if std.os.macos() { keys.clone() } else { keys_in_words(keys) } }
+
+const COMMAND: u32 = 0x2318
+const CONTROL: u32 = 0x2303
+const OPTION: u32 = 0x2325
+const SHIFT: u32 = 0x21e7
+
+/// "⇧⌘S" as "Ctrl+Shift+S". The signs lead the text; Ctrl, Alt, Shift is their order.
+fn keys_in_words(keys: str) -> str {
+    let ctrl = false
+    let alt = false
+    let shift = false
+    let at: u64 = 0
+    while at < keys.len() {
+        let c = std.text.decode_char(keys, at)
+        if c.c == COMMAND || c.c == CONTROL { ctrl = true }
+        else if c.c == OPTION { alt = true }
+        else if c.c == SHIFT { shift = true }
+        else if c.c != ' ' { break }
+        at += c.len
+    }
+    let out: str = ""
+    if ctrl { out.push("Ctrl+") }
+    if alt { out.push("Alt+") }
+    if shift { out.push("Shift+") }
+    let key: str = keys[at..keys.len()].clone()
+    out.push(key.replace("⌫", "Backspace").replace("↩", "Enter"))
+    out
+}

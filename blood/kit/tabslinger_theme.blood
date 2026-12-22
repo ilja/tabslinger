@@ -1,0 +1,65 @@
+/// TabSlinger's own colours: the paper the score is printed on and the cursor orange. The window
+/// frame takes its colours from the theme files instead.
+namespace kit
+
+/// The cursor orange.
+pub const CURSOR_ORANGE: u32 = 0xf28519
+const CURSOR_INK: u32 = 0x1d1204
+
+fn state_colors(bg: u32, fg: u32, border: u32) -> StateColors {
+    StateColors { bg: srgb(bg), fg: srgb(fg), border: srgb(border), icon: srgb(fg) }
+}
+
+fn Palette.with_orange_cursor(c: Palette) -> Palette {
+    Palette {
+        bg_accent: srgb(CURSOR_ORANGE)
+        text_accent: srgb(CURSOR_ORANGE)
+        icon_accent: srgb(CURSOR_ORANGE)
+        submit_fg: srgb(CURSOR_INK)
+        submit_icon: srgb(CURSOR_INK)
+        ..c
+    }
+}
+
+/// The colours the score page draws with on beige paper, in every light theme.
+///
+/// Page: `white`. Ink: `black`. Subtitle: `text_muted`. Header labels: `text_faint`. Bar
+/// numbers: `text_weak`. Staff and string lines: `icon_muted`. Header dividers: `border_base`.
+/// Header rule: `border_strong`. Playhead: `info.fg`. A bar of the wrong length: `warning`.
+fn Palette.paper() -> Palette {
+    let neutral = Palette.neutral(false)
+    (Palette {
+        white: srgb(0xfbf8f0)
+        black: srgb(0x1b1a18)
+        text_muted: srgb(0x5d5a53)
+        text_faint: srgb(0x8d897f)
+        text_weak: srgb(0x6f6b62)
+        icon_muted: srgb(0x7d7971)
+        border_base: srgb(0xd9d4c8)
+        border_strong: srgb(0xcfc9bb)
+        success: state_colors(0xe8efe2, 0x3f6a3c, 0xb5c8ab)
+        warning: state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3)
+        // The strip's cyan, deep enough to read, apart from the orange of the cursor.
+        info: StateColors { fg: srgb(0x0b7f9e), ..neutral.info }
+        ..neutral
+    }).with_orange_cursor()
+}
+
+/// Paper in a dark theme's own colours: `paper` with `ink` on it. It paints the same things as
+/// `Palette.paper`; `theme` gives the rest.
+fn Palette.dark_paper(theme: Palette, paper: ui.Color, ink: ui.Color, playhead: ui.Color) -> Palette {
+    (Palette {
+        white: paper
+        black: ink
+        text_muted: mix(paper, ink, 0.72)
+        text_faint: mix(paper, ink, 0.45)
+        text_weak: mix(paper, ink, 0.6)
+        icon_muted: mix(paper, ink, 0.4)
+        border_base: mix(paper, ink, 0.18)
+        border_strong: mix(paper, ink, 0.24)
+        info: StateColors { fg: playhead, ..theme.info }
+        // Red, as on beige: the theme's amber is too close to the cursor.
+        warning: theme.danger
+        ..theme
+    }).with_orange_cursor()
+}

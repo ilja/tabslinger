@@ -1,0 +1,294 @@
+/// Light and dark themes: the two TabSlinger defaults, the bundled Rune theme files and user
+/// theme files. Each theme yields the `Palette` and the `ChromeColors` its frame draws with.
+namespace kit
+
+pub const DEFAULT_LIGHT_THEME: str = "Default Light"
+pub const DEFAULT_DARK_THEME: str = "Default Dark"
+
+/// Most variants one theme family may hold.
+const MAX_THEME_VARIANTS: u64 = 64
+
+/// Whether a theme draws on a light or a dark background.
+@derive(Copy, Eq)
+pub enum ThemeAppearance { Light, Dark }
+
+/// A theme with its display name, family, appearance and origin.
+@derive(Eq)
+pub struct NamedTheme {
+    pub name: str
+    pub family: str
+    pub appearance: ThemeAppearance
+    pub is_user: bool
+    priv colors: ThemeColors
+}
+
+/// Named like the built-in default of its appearance.
+pub fn NamedTheme.takes_default_name(t: NamedTheme) -> bool {
+    match t.appearance {
+        .Light => t.name == DEFAULT_LIGHT_THEME
+        .Dark => t.name == DEFAULT_DARK_THEME
+    }
+}
+
+pub fn NamedTheme.is_dark(t: NamedTheme) -> bool { t.appearance == .Dark }
+
+/// The colours the controls of this theme draw with.
+pub fn NamedTheme.palette(t: NamedTheme) -> Palette {
+    let seeded = seed_palette(t.colors)
+    let chrome = t.chrome_beside(seeded)
+    Palette { submit_fg: chrome.accent_ink, submit_icon: chrome.accent_ink, border_strong: chrome.strong_border, ..seeded }
+}
+
+/// The frame colours the palette has no token for.
+pub fn NamedTheme.chrome(t: NamedTheme) -> ChromeColors { t.chrome_beside(seed_palette(t.colors)) }
+
+/// The colours of the score page: beige paper in a light theme, the panel's colour in a dark one.
+pub fn NamedTheme.paper(t: NamedTheme) -> Palette {
+    if !t.is_dark() { return Palette.paper() }
+    let chrome = t.chrome()
+    Palette.dark_paper(t.palette(), chrome.panel, opaque_over(t.colors.card_fg, chrome.panel), chrome.link)
+}
+
+fn NamedTheme.chrome_beside(t: NamedTheme, c: Palette) -> ChromeColors {
+    ChromeColors.resolve(t.colors, c.bg_accent, c.text_muted)
+}
+
+/// The palette of a theme's colours. Seed colours are made opaque over the card background.
+fn seed_palette(colors: ThemeColors) -> Palette {
+    let card = opaque_over(colors.card_bg, colors.card_bg)
+    let accent = if colors.accent is .Some(c) { opaque_over(c, colors.card_bg) } else { srgb(CURSOR_ORANGE) }
+    let c = Palette.of_seed(PaletteSeed { bg: card, fg: opaque_over(colors.card_fg, colors.card_bg), accent })
+    c = c.with_surfaces_of(card, colors.is_dark)
+    c.page = opaque_over(colors.page_bg, colors.card_bg)
+    c.bg_base = card
+    c.text_base = colors.card_fg
+    c.text_strong = colors.card_fg
+    if colors.muted_fg is .Some(muted) { c.text_muted = ensure_readable(muted, colors.card_bg, c.text_muted, 4.5) }
+    if colors.border is .Some(border) && border.a > 0.0 {
+        c.border_base = border
+        c.border_muted = border
+        c.border_weak = border
+    }
+    if colors.danger is .Some(danger) { c.danger = StateColors { fg: danger, ..c.danger } }
+    c.border_active = accent
+    c
+}
+
+/// Gives dialogs, menus and other raised surfaces the hue of the card. The seed takes the hue of
+/// the text when that is the more colourful one, which put blue dialogs on beige panels.
+fn Palette.with_surfaces_of(c: Palette, card: ui.Color, dark: bool) -> Palette {
+    let ink = if dark { WHITE } else { BLACK }
+    let tinted = Palette.of_seed(PaletteSeed { bg: card, fg: ink, accent: ink })
+    Palette {
+        layer_01: tinted.layer_01
+        layer_02: tinted.layer_02
+        layer_03: tinted.layer_03
+        layer_04: tinted.layer_04
+        bg_button_neutral: tinted.bg_button_neutral
+        surface_base: tinted.surface_base
+        surface_weak: tinted.surface_weak
+        surface_raised: tinted.surface_raised
+        surface_raised_base: tinted.surface_raised_base
+        surface_raised_hover: tinted.surface_raised_hover
+        surface_disabled: tinted.surface_disabled
+        ..c
+    }
+}
+
+/// Reads a Rune theme file: one theme or a family of named variants.
+///
+/// A file with `light` and `dark` sections yields two themes whose names end in " Light" and
+/// " Dark". A family holds at most 64 variants.
+pub fn parse_rune_theme_json(source: str, is_user: bool) -> Vec<NamedTheme> fails { ThemeError } {
+    let file = read_json(source) catch {
+        JsonFault { what, at } => {
+            let at_fault = JsonFault { what: what.clone(), at }
+            fail ThemeError { message: "Invalid theme JSON: ${at_fault.in_words(source)}" }
+        }
+    }
+    let themes: Vec<NamedTheme> = []
+    let .Some(variants) = file.member("themes") else {
+        read_variant(file, .None, is_user, mut themes)?
+        return themes
+    }
+    let .List { items } = variants else { fail ThemeError { message: NO_THEMES } }
+    if items.is_empty() { fail ThemeError { message: NO_THEMES } }
+    if items.len() > MAX_THEME_VARIANTS { fail too_many_variants() }
+    for variant in items {
+        read_variant(variant, text_member(file, "family"), is_user, mut themes)?
+        if themes.len() > MAX_THEME_VARIANTS { fail too_many_variants() }
+    }
+    themes
+}
+
+const NO_THEMES: str = "Theme family requires a nonempty themes array"
+
+fn too_many_variants() -> ThemeError {
+    ThemeError { message: "Theme family exceeds maximum of $MAX_THEME_VARIANTS variants" }
+}
+
+fn read_variant(value: JsonValue, family: Option<view str>, is_user: bool, mut themes: Vec<NamedTheme>) fails { ThemeError } {
+    if !(value is .Object { .. }) { fail ThemeError { message: "Theme entry must be a JSON object" } }
+    let base: str = if text_member(value, "name") is .Some(name) { name.to_owned() } else { "theme" }
+    if value.member("palette") is .Some(palette) && !palette.is_null() {
+        let .Object { members } = palette else {
+            fail ThemeError { message: "Theme ${quoted(base)}: palette must be a JSON object" }
+        }
+        check_color_map(members, base, "palette")?
+    }
+    let light = has_section(value, base, "light")?
+    let dark = has_section(value, base, "dark")?
+    if !light && !dark {
+        fail ThemeError { message: "Theme ${quoted(base)} requires a light or dark object section" }
+    }
+    let of_family: str = (text_member(value, "family") ?? family ?? base).to_owned()
+    let both = light && dark
+    if light { themes.push(read_appearance(value, base, of_family, .Light, both, is_user)?) }
+    if dark { themes.push(read_appearance(value, base, of_family, .Dark, both, is_user)?) }
+}
+
+/// One of the two appearances; `both` says that the file has the other one too.
+fn read_appearance(value: JsonValue, base: str, family: str, appearance: ThemeAppearance, both: bool, is_user: bool) -> NamedTheme fails { ThemeError } {
+    let dark = appearance == .Dark
+    let name = if both { "${without_suffix(base)}${if dark { " Dark" } else { " Light" }}" } else { base.clone() }
+    let colors = try {
+        ThemeColors.from_theme(ThemeFile.read(value, if dark { "dark" } else { "light" })?, dark)?
+    } catch {
+        ThemeError { message } => fail ThemeError { message: "Theme ${quoted(name)}: $message" }
+    }
+    NamedTheme { name: move name, family: family.clone(), appearance, is_user, colors }
+}
+
+/// `name` without its " Light" or " Dark".
+fn without_suffix(name: str) -> str {
+    for suffix in [" Light", " Dark"] {
+        if name.ends_with(suffix) { return name[0..name.len() - suffix.len()].clone() }
+    }
+    name.clone()
+}
+
+fn has_section(value: JsonValue, theme: str, section: str) -> bool fails { ThemeError } {
+    let .Some(entry) = value.member(section) else { return false }
+    if entry.is_null() { return false }
+    let .Object { members } = entry else {
+        fail ThemeError { message: "Theme ${quoted(theme)}: $section section must be a JSON object" }
+    }
+    check_color_map(members, theme, section)?
+    true
+}
+
+/// A colour in hex has to be one; other text names a palette entry and is looked up later.
+fn check_color_map(members: Vec<JsonMember>, theme: str, section: str) fails { ThemeError } {
+    for m in members {
+        let .Some(text) = m.value.text() else {
+            fail ThemeError { message: "Theme ${quoted(theme)}: $section.${m.name} must be a color string" }
+        }
+        if text.starts_with("#") && hex_color(text) is .None {
+            fail ThemeError { message: "Theme ${quoted(theme)}: invalid hex color ${quoted(text)} for $section.${m.name}" }
+        }
+    }
+}
+
+/// The default themes, the bundled theme files and user themes by appearance and name.
+pub struct ThemeRegistry { priv themes: Vec<NamedTheme> }
+
+/// The bundled theme files, the two defaults among them.
+pub fn ThemeRegistry.builtin() -> ThemeRegistry {
+    let registry = ThemeRegistry { themes: Vec.with_capacity<NamedTheme>(32) }
+    for source in BUNDLED_THEME_SOURCES {
+        // The golden test reads every one of them.
+        let themes = parse_rune_theme_json(source, false) catch { ThemeError { .. } => [] }
+        registry.upsert_themes(move themes)
+    }
+    registry
+}
+
+/// The built-in themes plus every `*.json` file in `dir`, oldest file first, so the latest import
+/// of a theme name wins, as it did when it was imported. Files that fail to read or parse are
+/// skipped and reported in the returned messages. A missing directory is not an error.
+pub fn ThemeRegistry.load_with_user_dir(dir: str) -> (ThemeRegistry, Vec<str>) needs { std.sys.Fs } {
+    let registry = ThemeRegistry.builtin()
+    let errors: Vec<str> = []
+    let entries = std.sys.Fs.list(dir) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind != .NotFound { errors.push("Could not read themes at $dir: ${io_message(kind)}") }
+            return (move registry, move errors)
+        }
+    }
+    let files: Vec<(i64, str)> = []
+    for entry in entries {
+        if !is_json_name(entry.name) { continue }
+        let path = std.path.join(dir, entry.name)
+        // A file without a readable time sorts first, by name.
+        let modified = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+        files.push((modified, move path))
+    }
+    files.sort_by({ (a: (i64, str), b: (i64, str)) -> Ordering => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } })
+    for file in files {
+        let themes = try { parse_rune_theme_json(read_user_theme(file.1)?, true)? } catch {
+            ThemeError { message } => {
+                errors.push("Could not load theme ${file.1}: $message")
+                continue
+            }
+        }
+        registry.upsert_themes(move themes)
+    }
+    (move registry, move errors)
+}
+
+/// A name with the extension "json"; ".json" is a name without one.
+fn is_json_name(name: str) -> bool { name.len() > 5 && name.ends_with(".json") }
+
+fn read_user_theme(path: str) -> str needs { std.sys.Fs } fails { ThemeError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail ThemeError { message: io_message(kind) }
+        std.Malformed { .. } => fail ThemeError { message: "stream did not contain valid UTF-8" }
+    }
+}
+
+/// The light themes, alphabetical, with Default Light first.
+pub fn ThemeRegistry.light_themes(r: ThemeRegistry) -> Vec<view NamedTheme> { r.themes_of(.Light) }
+
+/// The dark themes, alphabetical, with Default Dark first.
+pub fn ThemeRegistry.dark_themes(r: ThemeRegistry) -> Vec<view NamedTheme> { r.themes_of(.Dark) }
+
+fn ThemeRegistry.themes_of(r: ThemeRegistry, appearance: ThemeAppearance) -> Vec<view NamedTheme> {
+    let found: Vec<view NamedTheme> = []
+    for i in 0..r.themes.len() {
+        let theme: view NamedTheme = r.themes[i]
+        if theme.appearance == appearance { found.push(theme) }
+    }
+    found.sort_by({ (a: view NamedTheme, b: view NamedTheme) -> Ordering =>
+        let first = a.takes_default_name()
+        if first != b.takes_default_name() { if first { .Less } else { .Greater } } else { a.name.cmp(b.name) }
+    })
+    found
+}
+
+fn ThemeRegistry.position(r: ThemeRegistry, appearance: ThemeAppearance, name: str) -> Option<u64> {
+    for i in 0..r.themes.len() {
+        if r.themes[i].appearance == appearance && r.themes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// The theme named `light_name` or `dark_name` for the appearance. An unknown name, or a name of
+/// the other appearance, falls back to that appearance's default.
+pub fn ThemeRegistry.resolve(r: ThemeRegistry, dark: bool, light_name: str, dark_name: str) -> view NamedTheme {
+    let appearance: ThemeAppearance = if dark { .Dark } else { .Light }
+    let name = if dark { dark_name } else { light_name }
+    let default = if dark { DEFAULT_DARK_THEME } else { DEFAULT_LIGHT_THEME }
+    // Both defaults are bundled, and no user theme replaces them.
+    r.themes[r.position(appearance, name) ?? r.position(appearance, default) ?? 0]
+}
+
+/// Replaces themes with the same appearance and name and appends the others. User themes never
+/// replace `Default Light` or `Default Dark`.
+pub fn ThemeRegistry.upsert_themes(mut r: ThemeRegistry, move themes: Vec<NamedTheme>) {
+    for theme in move themes {
+        if theme.is_user && theme.takes_default_name() { continue }
+        if r.position(theme.appearance, theme.name) is .Some(i) {
+            r.themes[i] = move theme
+        } else { r.themes.push(move theme) }
+    }
+}

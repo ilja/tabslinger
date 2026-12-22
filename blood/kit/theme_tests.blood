@@ -1,0 +1,311 @@
+/// The themes against the Rust ones: the ported tests of `app_themes.rs`, and golden colours.
+namespace kit
+
+/// `#rrggbbaa` in sRGB, as Rune writes a colour.
+fn hex_of(c: ui.Color) -> str {
+    let out: str = "#"
+    let alpha = std.f32.round(c.a * 255.0).to_u8()
+    for b in [ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha] {
+        if b < 16 { out.push("0") }
+        out.push(hex(b.to_u32()))
+    }
+    out
+}
+
+fn hexes(colors: Vec<ui.Color>) -> str { std.text.join([hex_of(c) for c in colors], " ") }
+
+fn palette_text(c: Palette) -> str {
+    let colors: Vec<ui.Color> = [
+        c.page,
+        c.bg_base,
+        c.bg_deep,
+        c.layer_01,
+        c.layer_02,
+        c.layer_03,
+        c.layer_04,
+        c.bg_inverse,
+        c.bg_contrast,
+        c.bg_button_neutral,
+        c.bg_icon_button_contrast,
+        c.bg_accent,
+        c.submit_highlight,
+        c.submit_hover,
+        c.submit_fg,
+        c.submit_icon,
+        c.text_base,
+        c.text_muted,
+        c.text_faint,
+        c.text_inverse,
+        c.text_contrast,
+        c.text_accent,
+        c.icon_base,
+        c.icon_muted,
+        c.icon_faint,
+        c.icon_inverse,
+        c.icon_contrast,
+        c.icon_accent,
+        c.border_muted,
+        c.border_base,
+        c.border_strong,
+        c.border_focus,
+        c.hover,
+        c.pressed,
+        c.contrast_hover,
+        c.contrast_pressed,
+        c.scrim,
+        c.depth_top,
+        c.depth_bottom,
+        c.white,
+        c.black,
+        c.knob,
+        c.knob_on,
+        c.surface_base,
+        c.surface_weak,
+        c.surface_hover,
+        c.surface_raised,
+        c.surface_raised_base,
+        c.surface_raised_hover,
+        c.surface_float,
+        c.surface_disabled,
+        c.border_weak,
+        c.border_hover,
+        c.border_active,
+        c.border_disabled,
+        c.text_strong,
+        c.text_weak,
+        c.text_invert_strong,
+        c.icon_weaker,
+        c.std_border,
+        c.std_icon,
+        c.std_icon_invert,
+        c.std_icon_strong,
+        c.std_text,
+    ]
+    for s in [c.success, c.warning, c.danger, c.info] {
+        for color in [s.bg, s.fg, s.border, s.icon] { colors.push(color) }
+    }
+    hexes(colors)
+}
+
+fn chrome_text(c: ChromeColors) -> str {
+    hexes([
+        c.top_bar,
+        c.strip,
+        c.status_bar,
+        c.panel,
+        c.control_fill,
+        c.control_border,
+        c.strong_border,
+        c.inset_well,
+        c.kbd_bg,
+        c.kbd_border,
+        c.kbd_text,
+        c.faint_text,
+        c.selected_fill,
+        c.selected_ring,
+        c.accent,
+        c.accent_ink,
+        c.accent_soft,
+        c.accent_text,
+        c.accent_weak,
+        c.link,
+    ])
+}
+
+/// Every built-in theme, light then dark, as the goldens list them.
+fn each_builtin(check: |u64, view NamedTheme| -> ()) {
+    let registry = ThemeRegistry.builtin()
+    let at: u64 = 0
+    for theme in registry.light_themes() {
+        check(at, theme)
+        at += 1
+    }
+    for theme in registry.dark_themes() {
+        check(at, theme)
+        at += 1
+    }
+    assert at == GOLDEN_THEMES.len()
+}
+
+test "the bundled themes have the names and families of the Rust app" {
+    each_builtin() { i, theme =>
+        assert "${theme.name}|${theme.family}|${theme.is_dark()}" == GOLDEN_THEMES[i]
+        assert !theme.is_user
+    }
+}
+
+test "every bundled theme gives the palette of the Rust kit" {
+    each_builtin() { i, theme => assert palette_text(theme.palette()) == GOLDEN_PALETTES[i] }
+    assert palette_text(Palette.neutral(false)) == GOLDEN_NEUTRALS[0]
+    assert palette_text(Palette.neutral(true)) == GOLDEN_NEUTRALS[1]
+}
+
+test "every bundled theme gives the paper of the Rust app" {
+    each_builtin() { i, theme => assert palette_text(theme.paper()) == GOLDEN_PAPERS[i] }
+}
+
+test "every bundled theme gives the frame colours of the Rust app" {
+    each_builtin() { i, theme => assert chrome_text(theme.chrome()) == GOLDEN_CHROMES[i] }
+}
+
+/// The names and colours of the themes in `source`, or why it is refused.
+fn theme_answer(source: str) -> str {
+    let themes = parse_rune_theme_json(source, true) catch { ThemeError { message } => return message.clone() }
+    let lines = ["${t.name}/${t.family}/${t.is_dark()} ${palette_text(t.palette())}" for t in themes]
+    std.text.join(lines, "; ")
+}
+
+test "theme files are read and refused in the words of the Rust app" {
+    for i in 0..THEME_SOURCES.len() { assert theme_answer(THEME_SOURCES[i]) == GOLDEN_THEME_ANSWERS[i] }
+}
+
+fn single_theme(source: str) -> NamedTheme needs { std.test.Asserts } {
+    let themes = parse_rune_theme_json(source, false) catch { ThemeError { .. } => [] }
+    assert themes.len() == 1
+    themes[0].clone()
+}
+
+fn assert_ratio(theme: str, role: str, ratio: f32, least: f32) needs { std.test.Asserts } {
+    if ratio < least { std.test.fail_msg("$theme $role: $ratio") }
+}
+
+fn assert_readable(theme: NamedTheme) needs { std.test.Asserts } {
+    let chrome = theme.chrome()
+    let text = theme.palette().text_base
+    let on_frame: [(str, ui.Color, ui.Color); 14] = [
+        ("panel", text, chrome.panel),
+        ("top bar", text, chrome.top_bar),
+        ("strip", text, chrome.strip),
+        ("status bar", text, chrome.status_bar),
+        ("control", text, chrome.control_fill),
+        ("well", text, chrome.inset_well),
+        ("selected", text, chrome.selected_fill),
+        ("kbd", chrome.kbd_text, chrome.kbd_bg),
+        ("faint", chrome.faint_text, chrome.panel),
+        ("accent ink", chrome.accent_ink, chrome.accent),
+        ("soft", chrome.accent_soft, chrome.accent_ink),
+        ("accent text", chrome.accent_text, chrome.status_bar),
+        ("accent weak", chrome.accent_weak, chrome.control_fill),
+        ("link", chrome.link, chrome.panel),
+    ]
+    for r in on_frame { assert_ratio(theme.name, r.0, contrast(r.1, r.2), 3.0) }
+    let paper = theme.paper()
+    let on_paper: [(str, ui.Color, f32); 8] = [
+        ("ink", paper.black, 3.0),
+        ("subtitle", paper.text_muted, 3.0),
+        ("bar number", paper.text_weak, 3.0),
+        ("label", paper.text_faint, 2.5),
+        ("staff", paper.icon_muted, 2.0),
+        ("playhead", paper.info.fg, 3.0),
+        ("cursor", paper.bg_accent, 2.0),
+        ("short bar", paper.warning.fg, 3.0),
+    ]
+    for r in on_paper { assert_ratio(theme.name, r.0, contrast(r.1, paper.white), r.2) }
+}
+
+test "every bundled theme gives a readable frame, with dialogs in the hue of the panels" {
+    each_builtin() { _i, theme =>
+        assert_readable(theme)
+        let c = theme.palette()
+        let dialog = c.layer_01
+        let panel = c.bg_base
+        assert ((dialog.r - dialog.g) - (panel.r - panel.g)).abs() < 0.02
+        assert ((dialog.g - dialog.b) - (panel.g - panel.b)).abs() < 0.02
+    }
+}
+
+test "a sparse or unreadable user theme still gives a readable frame" {
+    assert_readable(single_theme("{\"name\":\"Sparse\",\"dark\":{\"bg\":\"#101010\",\"fg\":\"#eeeeee\"}}"))
+    assert_readable(single_theme("{\"name\":\"Clash\",\"light\":{\"bg\":\"#ffffff\",\"fg\":\"#111111\",\"titlebar-bg\":\"#000000\",\"muted-bg\":\"#111111\",\"statusbar-bg\":\"#101010\",\"code-bg\":\"#000000\",\"kbd-bg\":\"#000000\",\"accent\":\"#111111\",\"accent-fg\":\"#000000\",\"marker\":\"#fefefe\",\"selection\":\"#000000\",\"link\":\"#ffffff\"}}"))
+}
+
+test "a theme's colours reach the tokens, and one without an accent takes the cursor orange" {
+    let theme = single_theme("{\"name\":\"Custom Light\",\"palette\":{\"paper\":\"#f0ede6\"},\"light\":{\"bg\":\"#ffffff\",\"editor-bg\":\"paper\",\"fg\":\"#161616\",\"accent\":\"#2045ff\",\"muted-bg\":\"#eeeeee\",\"border\":\"#bbbbbb\"}}")
+    let c = theme.palette()
+    assert c.bg_base == srgb(0xf0ede6) && c.text_base == srgb(0x161616) && c.page == srgb(0xffffff)
+    assert c.bg_accent == srgb(0x2045ff) && c.border_base == srgb(0xbbbbbb)
+    assert theme.chrome().control_fill == srgb(0xeeeeee)
+    let plain = single_theme("{\"name\":\"No Accent\",\"light\":{\"bg\":\"#ffffff\",\"fg\":\"#000000\"}}")
+    assert plain.palette().bg_accent == srgb(CURSOR_ORANGE)
+}
+
+test "the registry lists defaults first and resolves names of the right appearance" {
+    let registry = ThemeRegistry.builtin()
+    let light = registry.light_themes()
+    let dark = registry.dark_themes()
+    assert light[0].name == DEFAULT_LIGHT_THEME && dark[0].name == DEFAULT_DARK_THEME
+    for i in 2..light.len() { assert light[i - 1].name < light[i].name }
+    for i in 2..dark.len() { assert dark[i - 1].name < dark[i].name }
+
+    let light_name = light[1].name
+    let dark_name = dark[1].name
+    assert registry.resolve(false, light_name, dark_name).name == light_name
+    assert registry.resolve(true, light_name, dark_name).name == dark_name
+    assert registry.resolve(true, light_name, light_name).name == DEFAULT_DARK_THEME
+    assert registry.resolve(false, "Missing", dark_name).name == DEFAULT_LIGHT_THEME
+    assert registry.resolve(true, light_name, "Missing").name == DEFAULT_DARK_THEME
+}
+
+test "a user theme named like a default does not replace it" {
+    let registry = ThemeRegistry.builtin()
+    registry.upsert_themes(parse_rune_theme_json("{\"name\":\"Default Light\",\"light\":{\"bg\":\"#101010\",\"fg\":\"#f0f0f0\"}}", true)?)
+    let theme = registry.resolve(false, DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME)
+    assert theme.palette().bg_base == srgb(0xf7f8fa) && !theme.is_user
+}
+
+test "a missing theme folder is not an error" {
+    provide { std.sys.MemFs } {
+        let (_registry, errors) = ThemeRegistry.load_with_user_dir("/themes")
+        assert errors.is_empty()
+    }
+}
+
+test "the user's folder loads its good files, reports the bad ones, and the newest file of a name wins" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/themes")?
+        // A second import of `Paper.json` is saved as `Paper-2.json`, which sorts first by name.
+        std.sys.write_text("/themes/Paper.json", "{\"name\":\"Paper\",\"light\":{\"bg\":\"#000000\",\"fg\":\"#ffffff\"}}")?
+        std.sys.write_text("/themes/Paper-2.json", "{\"name\":\"Paper\",\"light\":{\"bg\":\"#ffffff\",\"fg\":\"#000000\"}}")?
+        std.sys.write_text("/themes/broken.json", "{\"name\":\"Broken\"}")?
+        std.sys.write_text("/themes/notes.txt", "not a theme")?
+        std.sys.Fs.write("/themes/latin.json", [0x7bu8, 0xe9u8])?
+        std.sys.Fs.set_times("/themes/Paper.json", .Omit, .At { value: std.time.Timestamp { ns: 1000 } })?
+        std.sys.Fs.set_times("/themes/Paper-2.json", .Omit, .At { value: std.time.Timestamp { ns: 2000 } })?
+        std.sys.Fs.set_times("/themes/broken.json", .Omit, .At { value: std.time.Timestamp { ns: 3000 } })?
+        std.sys.Fs.set_times("/themes/latin.json", .Omit, .At { value: std.time.Timestamp { ns: 4000 } })?
+
+        let (registry, errors) = ThemeRegistry.load_with_user_dir("/themes")
+        assert registry.resolve(false, "Paper", "").palette().bg_base == WHITE
+        assert errors.len() == 2
+        assert errors[0] == "Could not load theme /themes/broken.json: Theme \"Broken\" requires a light or dark object section"
+        assert errors[1] == "Could not load theme /themes/latin.json: stream did not contain valid UTF-8"
+    }
+}
+
+test "the appearance follows the system only when asked to" {
+    assert resolve_dark_mode(.System, true) && !resolve_dark_mode(.System, false)
+    assert resolve_dark_mode(.Dark, false) && !resolve_dark_mode(.Light, true)
+    let themes = ThemeRegistry.builtin()
+    let shown = AppAppearance.new(.System, DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME, themes)
+    assert !shown.kit().dark
+    shown.system_dark = true
+    assert shown.kit().dark && shown.window_theme() is .Dark
+    let nord = AppAppearance.new(.Dark, "", "Nord Dark", themes)
+    let missing = AppAppearance.new(.Dark, "", "Missing", themes)
+    assert missing.chrome().accent == srgb(CURSOR_ORANGE)
+    assert nord.chrome().accent != missing.chrome().accent
+}
+
+test "mac signs become words in the usual order" {
+    let cases: [(str, str); 8] = [
+        ("⇧⌘S", "Ctrl+Shift+S"),
+        ("⌃⌥1–4", "Ctrl+Alt+1–4"),
+        ("⇧ ← →", "Shift+← →"),
+        ("⇧A S D G H", "Shift+A S D G H"),
+        ("⌫", "Backspace"),
+        ("⇧⌘↩", "Ctrl+Shift+Enter"),
+        ("⌘+", "Ctrl++"),
+        ("B", "B"),
+    ]
+    for c in cases { assert keys_in_words(c.0) == c.1 }
+}

@@ -1,0 +1,56 @@
+/// The ported tests of `theme_import.rs`.
+namespace kit
+
+const PAPER_FILE: str = "{\"name\":\"Paper\",\"light\":{\"editor-bg\":\"#ffffff\",\"editor-fg\":\"#111111\",\"accent\":\"#2045ff\"}}"
+const NIGHT_FILE: str = "{\"name\":\"Night\",\"dark\":{\"editor-bg\":\"#000000\",\"editor-fg\":\"#eeeeee\",\"accent\":\"#2045ff\"}}"
+const BOTH_FILE: str = "{\"name\":\"Sample\",\"light\":{\"editor-bg\":\"#ffffff\",\"editor-fg\":\"#111111\"},\"dark\":{\"editor-bg\":\"#000000\",\"editor-fg\":\"#eeeeee\"}}"
+
+/// What importing `source` answers: the names of its themes, or the error.
+fn import_answer(source: str) -> str needs { std.sys.Fs } {
+    let themes = import_theme_file(source, "/data/themes") catch { ThemeError { message } => return message.clone() }
+    std.text.join([t.name.clone() for t in themes], ", ")
+}
+
+test "an import copies the file under its name and never over another" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/Paper Light!.json", PAPER_FILE)?
+        std.sys.write_text("/PaperLight.json", NIGHT_FILE)?
+        std.sys.write_text("/!.json", BOTH_FILE)?
+        assert import_answer("/Paper Light!.json") == "Paper"
+        assert import_answer("/PaperLight.json") == "Night"
+        assert import_answer("/!.json") == "Sample Light, Sample Dark"
+        assert std.sys.Fs.read_text("/data/themes/PaperLight.json")? == PAPER_FILE
+        assert std.sys.Fs.read_text("/data/themes/PaperLight-2.json")? == NIGHT_FILE
+        assert std.sys.Fs.read_text("/data/themes/custom-theme.json")? == BOTH_FILE
+        assert std.sys.Fs.list("/data/themes")?.len() == 3
+    }
+}
+
+test "a refused import says why and writes nothing" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/mine.json", "{\"name\":\"Default Dark\",\"dark\":{\"bg\":\"#000000\",\"fg\":\"#eeeeee\"}}")?
+        std.sys.write_text("/broken.json", "{invalid")?
+        std.sys.Fs.write("/latin.json", [0x7bu8, 0x22u8, 0xe9u8, 0x22u8])?
+        std.sys.Fs.write("/cut.json", [0x7bu8, 0xe2u8, 0x82u8])?
+        let large: Vec<u8> = []
+        for _ in 0..=MAX_THEME_FILE_BYTES { large.push(' ') }
+        std.sys.Fs.write("/large.json", large)?
+        assert import_answer("/mine.json") == "“Default Dark” is the name of a built-in theme. Rename the theme in the file and import it again."
+        assert import_answer("/broken.json") == "Invalid theme JSON: expected string key in object at line 1, column 2 (byte 1)"
+        assert import_answer("/latin.json") == "Theme file /latin.json is not valid UTF-8: invalid utf-8 sequence of 1 bytes from index 2"
+        assert import_answer("/cut.json") == "Theme file /cut.json is not valid UTF-8: incomplete utf-8 byte sequence from index 1"
+        assert import_answer("/large.json") == "Theme file /large.json exceeds the 1 MiB size limit"
+        assert import_answer("/none.json") == "Failed to read theme /none.json: No such file or directory (os error 2)"
+        assert !std.sys.Fs.exists("/data/themes")?
+    }
+}
+
+test "an import of one appearance switches to it, and any other keeps the mode" {
+    let paper = parse_rune_theme_json(PAPER_FILE, true)?
+    let night = parse_rune_theme_json(NIGHT_FILE, true)?
+    let both = parse_rune_theme_json(BOTH_FILE, true)?
+    assert imported_theme_selection(paper, true) == ImportedThemeSelection { light_theme: .Some("Paper"), dark_theme: .None, theme: .Some(.Light) }
+    assert imported_theme_selection(night, false) == ImportedThemeSelection { light_theme: .None, dark_theme: .Some("Night"), theme: .Some(.Dark) }
+    assert imported_theme_selection(paper, false).theme is .None
+    assert imported_theme_selection(both, true) == ImportedThemeSelection { light_theme: .Some("Sample Light"), dark_theme: .Some("Sample Dark"), theme: .None }
+}

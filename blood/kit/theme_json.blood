@@ -1,0 +1,239 @@
+/// A strict JSON reader for theme files, with the messages of Rune's: people read them when an
+/// import is refused, and `std.json` words them differently.
+namespace kit
+
+/// Containers may nest this deep.
+const MAX_DEPTH: u64 = 128
+
+/// A JSON value. Numbers are checked and forgotten: themes read none.
+enum JsonValue {
+    Null
+    Bool
+    Number
+    Text { value: str }
+    List { items: Vec<JsonValue> }
+    Object { members: Vec<JsonMember> }
+}
+
+struct JsonMember { name: str, value: JsonValue }
+
+fn JsonValue.is_null(v: JsonValue) -> bool { v is .Null }
+
+fn JsonValue.text(v: JsonValue) -> Option<view str> {
+    match v { .Text { value } => .Some(value), _ => .None }
+}
+
+/// The last member called `name`: a repeated name replaces the earlier one.
+fn JsonValue.member(v: JsonValue, name: str) -> Option<view JsonValue> {
+    let .Object { members } = v else { return .None }
+    let i = members.len()
+    while i > 0 {
+        i -= 1
+        if members[i].name == name { return .Some(members[i].value) }
+    }
+    .None
+}
+
+/// What is wrong, and the byte where.
+struct JsonFault { what: str, at: u64 }
+
+/// "expected JSON value at line 3, column 8 (byte 27)". Columns count characters.
+fn JsonFault.in_words(f: JsonFault, source: str) -> str {
+    let line: u64 = 1
+    let column: u64 = 1
+    let bytes: [u8] = source
+    for i in 0..std.num.min<u64>(f.at, bytes.len()) {
+        if bytes[i] == '\n' {
+            line += 1
+            column = 1
+        } else if ui.utf8_is_lead(bytes[i]) { column += 1 }
+    }
+    "${f.what} at line $line, column $column (byte ${f.at})"
+}
+
+const UNEXPECTED_END: str = "unexpected end of input"
+const EXPECTED_KEY: str = "expected string key in object"
+const EXPECTED_COMMA: str = "expected ',' or closing delimiter"
+const UNTERMINATED: str = "unterminated string literal"
+const LONE_SURROGATE: str = "unpaired UTF-16 surrogate in string"
+const INVALID_NUMBER: str = "invalid JSON number"
+
+fn fault(what: str, at: u64) -> JsonFault { JsonFault { what: what.clone(), at } }
+
+fn byte_at(b: [u8], at: u64) -> u8 { if at < b.len() { b[at] } else { 0u8 } }
+
+fn skip_space(b: [u8], mut at: u64) {
+    while at < b.len() && (b[at] == ' ' || b[at] == '\t' || b[at] == '\r' || b[at] == '\n') { at += 1 }
+}
+
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// The whole of `source` as one value.
+fn read_json(source: str) -> JsonValue fails { JsonFault } {
+    let b: [u8] = source
+    let at: u64 = 0
+    let value = read_value(source, mut at, 0)?
+    skip_space(b, mut at)
+    if at < b.len() { fail fault("trailing characters after JSON value", at) }
+    value
+}
+
+fn read_value(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
+    let b: [u8] = source
+    skip_space(b, mut at)
+    if at >= b.len() { fail fault(UNEXPECTED_END, at) }
+    let c = b[at]
+    if c == '[' || c == '{' {
+        if depth >= MAX_DEPTH { fail fault("maximum nesting depth exceeded", at) }
+        at += 1
+        return if c == '[' { read_list(source, mut at, depth + 1)? } else { read_object(source, mut at, depth + 1)? }
+    }
+    if c == '"' { return .Text { value: read_string(source, mut at)? } }
+    if c == 't' { return read_word(b, mut at, "true", .Bool)? }
+    if c == 'f' { return read_word(b, mut at, "false", .Bool)? }
+    if c == 'n' { return read_word(b, mut at, "null", .Null)? }
+    if c != '-' && !is_digit(c) { fail fault("expected JSON value", at) }
+    read_number(source, mut at)?
+    .Number
+}
+
+fn read_word(b: [u8], mut at: u64, word: str, move value: JsonValue) -> JsonValue fails { JsonFault } {
+    for i in 0..word.len() {
+        if at + i >= b.len() { fail fault(UNEXPECTED_END, b.len()) }
+        if b[at + i] != word.byte(i) { fail fault("invalid JSON literal", at) }
+    }
+    at += word.len()
+    value
+}
+
+fn read_list(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
+    let b: [u8] = source
+    let items: Vec<JsonValue> = []
+    skip_space(b, mut at)
+    if byte_at(b, at) == ']' {
+        at += 1
+        return .List { items: move items }
+    }
+    loop {
+        items.push(read_value(source, mut at, depth)?)
+        skip_space(b, mut at)
+        if at >= b.len() { fail fault(UNEXPECTED_END, at) }
+        let c = b[at]
+        if c != ',' && c != ']' { fail fault(EXPECTED_COMMA, at) }
+        at += 1
+        if c == ']' { break }
+    }
+    .List { items: move items }
+}
+
+fn read_object(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
+    let b: [u8] = source
+    let members: Vec<JsonMember> = []
+    skip_space(b, mut at)
+    if byte_at(b, at) == '}' {
+        at += 1
+        return .Object { members: move members }
+    }
+    loop {
+        skip_space(b, mut at)
+        if at >= b.len() { fail fault(UNEXPECTED_END, at) }
+        if b[at] != '"' { fail fault(EXPECTED_KEY, at) }
+        let name = read_string(source, mut at)?
+        skip_space(b, mut at)
+        if at >= b.len() { fail fault(UNEXPECTED_END, at) }
+        if b[at] != ':' { fail fault("expected ':' after object key", at) }
+        at += 1
+        let value = read_value(source, mut at, depth)?
+        members.push(JsonMember { name: move name, value: move value })
+        skip_space(b, mut at)
+        if at >= b.len() { fail fault(UNEXPECTED_END, at) }
+        let c = b[at]
+        if c != ',' && c != '}' { fail fault(EXPECTED_COMMA, at) }
+        at += 1
+        if c == '}' { break }
+    }
+    .Object { members: move members }
+}
+
+/// The string whose opening quote is at `at`.
+fn read_string(source: str, mut at: u64) -> str fails { JsonFault } {
+    let b: [u8] = source
+    let out: str = ""
+    at += 1
+    loop {
+        let start = at
+        while at < b.len() && b[at] >= 0x20u8 && b[at] != '"' && b[at] != '\\' { at += 1 }
+        out.push(source[start..at])
+        if at >= b.len() { fail fault(UNTERMINATED, b.len()) }
+        if b[at] == '"' { break }
+        if b[at] != '\\' { fail fault("unescaped control character in string", at) }
+        if at + 1 >= b.len() { fail fault(UNTERMINATED, b.len()) }
+        let c = b[at + 1]
+        at += 2
+        match c {
+            '"' => out.push("\"")
+            '\\' => out.push("\\")
+            '/' => out.push("/")
+            'b' => out.push("\u{8}")
+            'f' => out.push("\u{c}")
+            'n' => out.push("\n")
+            'r' => out.push("\r")
+            't' => out.push("\t")
+            'u' => out.push_char(read_scalar(b, mut at)?)
+            _ => fail fault("invalid escape sequence in string", at - 2)
+        }
+    }
+    at += 1
+    out
+}
+
+/// The character of a `\uXXXX` escape, or of two that are a surrogate pair; `at` is after the `u`.
+fn read_scalar(b: [u8], mut at: u64) -> std.text.Char fails { JsonFault } {
+    let start = at - 2
+    let high = read_hex4(b, mut at, start)?
+    if high < 0xd800 || high > 0xdfff { return std.text.Char(high) }
+    if high >= 0xdc00 || byte_at(b, at) != '\\' || byte_at(b, at + 1) != 'u' { fail fault(LONE_SURROGATE, start) }
+    let second = at
+    at += 2
+    let low = read_hex4(b, mut at, second)?
+    if low < 0xdc00 || low > 0xdfff { fail fault(LONE_SURROGATE, start) }
+    std.text.Char(0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00))
+}
+
+fn read_hex4(b: [u8], mut at: u64, escape: u64) -> u32 fails { JsonFault } {
+    let value: u32 = 0
+    for _ in 0..4 {
+        if at >= b.len() { fail fault(UNTERMINATED, b.len()) }
+        let .Some(digit) = hex_digit(b[at]) else { fail fault("invalid \\uXXXX escape sequence", escape) }
+        value = value * 16 + digit.to_u32()
+        at += 1
+    }
+    value
+}
+
+fn skip_digits(b: [u8], mut at: u64) -> bool {
+    let start = at
+    while is_digit(byte_at(b, at)) { at += 1 }
+    at > start
+}
+
+fn read_number(source: str, mut at: u64) fails { JsonFault } {
+    let b: [u8] = source
+    let start = at
+    if b[at] == '-' { at += 1 }
+    if byte_at(b, at) == '0' {
+        at += 1
+        if is_digit(byte_at(b, at)) { fail fault(INVALID_NUMBER, at) }
+    } else if !skip_digits(b, mut at) { fail fault(INVALID_NUMBER, start) }
+    if byte_at(b, at) == '.' {
+        at += 1
+        if !skip_digits(b, mut at) { fail fault(INVALID_NUMBER, start) }
+    }
+    if byte_at(b, at) | 0x20u8 == 'e' {
+        at += 1
+        if byte_at(b, at) == '+' || byte_at(b, at) == '-' { at += 1 }
+        if !skip_digits(b, mut at) { fail fault(INVALID_NUMBER, start) }
+    }
+    let value = std.num.parse_f64(source[start..at]) catch { std.Malformed { .. } => std.f64.INFINITY }
+    if !std.f64.is_finite(value) { fail fault("number out of finite f64 range", start) }
+}

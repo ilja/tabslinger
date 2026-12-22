@@ -1,0 +1,150 @@
+/// Importing a Rune theme file into the user's theme folder, and the settings an import selects.
+namespace kit
+
+const MAX_THEME_FILE_BYTES: u64 = 1048576
+
+/// The appearance a person chose: one of the two, or the system's.
+@derive(Copy, Eq)
+pub enum ThemeChoice { Light, Dark, System }
+
+/// The settings an import sets: the names of the imported light and dark themes, and the
+/// appearance to show when the file has only the other one.
+@derive(Eq)
+pub struct ImportedThemeSelection {
+    pub light_theme: Option<str>
+    pub dark_theme: Option<str>
+    pub theme: Option<ThemeChoice>
+}
+
+fn first_named(themes: Vec<NamedTheme>, appearance: ThemeAppearance) -> Option<str> {
+    for theme in themes { if theme.appearance == appearance { return .Some(theme.name.clone()) } }
+    .None
+}
+
+/// Which settings an import of `imported` selects, given whether the dark theme shows now.
+pub fn imported_theme_selection(imported: Vec<NamedTheme>, dark_showing: bool) -> ImportedThemeSelection {
+    let light_theme = first_named(imported, .Light)
+    let dark_theme = first_named(imported, .Dark)
+    let theme: Option<ThemeChoice> = if light_theme is .Some(_) && dark_theme is .None && dark_showing { .Some(.Light) }
+        else if light_theme is .None && dark_theme is .Some(_) && !dark_showing { .Some(.Dark) }
+        else { .None }
+    ImportedThemeSelection { light_theme: move light_theme, dark_theme: move dark_theme, theme }
+}
+
+/// Validates a Rune theme file and copies it into `themes_dir` under a free name. An existing
+/// theme file is never overwritten.
+pub fn import_theme_file(source: str, themes_dir: str) -> Vec<NamedTheme> needs { std.sys.Fs } fails { ThemeError } {
+    let raw = read_theme_file(source)?
+    let themes = parse_rune_theme_json(raw, true)?
+    for theme in themes {
+        if theme.takes_default_name() {
+            fail ThemeError { message: "“${theme.name}” is the name of a built-in theme. Rename the theme in the file and import it again." }
+        }
+    }
+    write_theme_file(themes_dir, unique_theme_name(themes_dir, theme_slug(source)), raw)?
+    themes
+}
+
+fn read_theme_file(source: str) -> str needs { std.sys.Fs } fails { ThemeError } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(source, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        while bytes.len() <= MAX_THEME_FILE_BYTES && std.sys.Fs.read_some(fd, mut bytes)? > 0 {}
+    } catch {
+        std.sys.IoError { kind, .. } => fail ThemeError { message: "Failed to read theme $source: ${io_message(kind)}" }
+    }
+    if bytes.len() > MAX_THEME_FILE_BYTES {
+        fail ThemeError { message: "Theme file $source exceeds the 1 MiB size limit" }
+    }
+    bytes.to_str() catch {
+        std.Malformed { .. } => fail ThemeError { message: "Theme file $source is not valid UTF-8: ${utf8_fault(bytes.view_of())}" }
+    }
+}
+
+/// How Rust names the first bytes that are no character.
+fn utf8_fault(b: [u8]) -> str {
+    let at: u64 = 0
+    loop {
+        let lead = byte_at(b, at)
+        let length: u64 = if lead < 0x80 { 1 } else if lead >= 0xc2 && lead <= 0xdf { 2 }
+            else if lead >= 0xe0 && lead <= 0xef { 3 } else if lead >= 0xf0 && lead <= 0xf4 { 4 } else { 0 }
+        let good: u64 = 1
+        while good < length && at + good < b.len() && continues_scalar(lead, good, b[at + good]) { good += 1 }
+        if good != length || at >= b.len() {
+            if length > 1 && at + good >= b.len() { return "incomplete utf-8 byte sequence from index $at" }
+            return "invalid utf-8 sequence of $good bytes from index $at"
+        }
+        at += good
+    }
+}
+
+/// Whether `c` can be byte `index` of a character that starts with `lead`. The second byte of
+/// some leads has a narrower range: it keeps out surrogates and overlong forms.
+fn continues_scalar(lead: u8, index: u64, c: u8) -> bool {
+    if c < 0x80 || c > 0xbf { return false }
+    if index > 1 { return true }
+    match lead {
+        0xe0u8 => c >= 0xa0
+        0xedu8 => c <= 0x9f
+        0xf0u8 => c >= 0x90
+        0xf4u8 => c <= 0x8f
+        _ => true
+    }
+}
+
+/// The letters and digits of the file's name.
+fn theme_slug(source: str) -> str {
+    let name = file_name(source)
+    let stem = if dot_of(name) is .Some(dot) { name[0..dot].clone() } else { name.clone() }
+    let slug: str = ""
+    for c in stem.chars() {
+        if std.text.is_alphanumeric(c) || c == '-' || c == '_' { slug.push_char(c) }
+    }
+    if slug.is_empty() { "custom-theme" } else { slug }
+}
+
+/// What follows the last slash of a path.
+fn file_name(path: str) -> str {
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != '/' { i -= 1 }
+    path[i..path.len()].clone()
+}
+
+/// The dot before the extension; the dot of a hidden file starts its name instead.
+fn dot_of(name: str) -> Option<u64> {
+    let i = name.len()
+    while i > 1 {
+        i -= 1
+        if name.byte(i) == '.' { return .Some(i) }
+    }
+    .None
+}
+
+fn unique_theme_name(dir: str, slug: str) -> str needs { std.sys.Fs } {
+    let name = "$slug.json"
+    let index: u32 = 2
+    while std.sys.Fs.exists(std.path.join(dir, name)) ?? false {
+        name = "$slug-$index.json"
+        index += 1
+    }
+    name
+}
+
+/// Writes through a temporary file beside the theme, so a reader never sees half of it.
+fn write_theme_file(dir: str, name: str, raw: str) needs { std.sys.Fs } fails { ThemeError } {
+    std.sys.Fs.make_dir_all(dir) catch {
+        std.sys.IoError { kind, .. } => fail ThemeError { message: "Failed to create directory $dir: ${io_message(kind)}" }
+    }
+    let dest = std.path.join(dir, name)
+    let temporary = std.path.join(dir, ".$name.tmp")
+    std.sys.write_text(temporary, raw) catch {
+        std.sys.IoError { kind, .. } => fail ThemeError { message: "Failed to write $temporary: ${io_message(kind)}" }
+    }
+    std.sys.Fs.rename(temporary, dest) catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Fs.remove(temporary) catch { std.sys.IoError { .. } => {} }
+            fail ThemeError { message: "Failed to save theme $dest: ${io_message(kind)}" }
+        }
+    }
+}

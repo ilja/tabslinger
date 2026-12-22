@@ -1,0 +1,15 @@
+/// What every control draws with: the palette of a theme, the ground it stands on and the type.
+namespace kit
+
+@derive(Copy)
+pub struct Kit {
+    pub dark: bool
+    pub c: Palette
+    /// The opaque colour under the control: translucent tokens are laid over it.
+    pub ground: ui.Color
+}
+
+pub fn Kit.new(c: Palette, dark: bool) -> Kit { Kit { dark, c, ground: c.bg_base } }
+
+/// The same kit for controls that stand on `ground`, such as a dialog.
+pub fn Kit.standing_on(k: Kit, ground: ui.Color) -> Kit { Kit { ground, ..k } }

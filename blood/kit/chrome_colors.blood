@@ -1,0 +1,172 @@
+/// The frame colours the kit has no token for, resolved from a theme file. Every theme gives a
+/// full set: a token the theme does not set, or that cannot be read on its ground, is derived
+/// from the card colours.
+namespace kit
+
+/// Smallest contrast for frame text against its ground.
+const MIN_TEXT_CONTRAST: f32 = 3.0
+
+/// The colours a theme file sets. Only the card colours are required.
+@derive(Copy, Eq)
+struct ThemeColors {
+    is_dark: bool
+    /// The background of the panels (`editor-bg`, else `bg`).
+    card_bg: ui.Color
+    /// The text on the panels (`editor-fg`, else `fg`).
+    card_fg: ui.Color
+    /// The desk behind the page (`sidebar-bg`, else `app-bg`, else `bg`, else `card_bg`).
+    page_bg: ui.Color
+    muted_fg: Option<ui.Color>
+    border: Option<ui.Color>
+    accent: Option<ui.Color>
+    danger: Option<ui.Color>
+    titlebar_bg: Option<ui.Color>
+    statusbar_bg: Option<ui.Color>
+    muted_bg: Option<ui.Color>
+    control_border: Option<ui.Color>
+    strong_border: Option<ui.Color>
+    code_bg: Option<ui.Color>
+    kbd_bg: Option<ui.Color>
+    kbd_border: Option<ui.Color>
+    kbd_fg: Option<ui.Color>
+    marker: Option<ui.Color>
+    selection: Option<ui.Color>
+    selection_ring: Option<ui.Color>
+    accent_fg: Option<ui.Color>
+    accent_soft: Option<ui.Color>
+    accent_text: Option<ui.Color>
+    accent_weak: Option<ui.Color>
+    link: Option<ui.Color>
+}
+
+fn ThemeColors.from_theme(theme: ThemeFile, is_dark: bool) -> ThemeColors fails { ThemeError } {
+    let .Some(card_bg) = theme.either("editor-bg", "bg") else {
+        fail ThemeError { message: "Theme requires an editor-bg or bg color" }
+    }
+    let .Some(card_fg) = theme.either("editor-fg", "fg") else {
+        fail ThemeError { message: "Theme requires an editor-fg or fg color" }
+    }
+    ThemeColors {
+        is_dark
+        card_bg
+        card_fg
+        page_bg: theme.either("sidebar-bg", "app-bg") ?? theme.color("bg") ?? card_bg
+        muted_fg: theme.color("muted-fg")
+        border: theme.color("border")
+        accent: theme.color("accent")
+        danger: theme.color("danger")
+        titlebar_bg: theme.color("titlebar-bg")
+        statusbar_bg: theme.color("statusbar-bg")
+        muted_bg: theme.color("muted-bg")
+        control_border: theme.color("control-border")
+        strong_border: theme.color("strong-border")
+        code_bg: theme.color("code-bg")
+        kbd_bg: theme.color("kbd-bg")
+        kbd_border: theme.color("kbd-border")
+        kbd_fg: theme.color("kbd-fg")
+        marker: theme.color("marker")
+        selection: theme.color("selection")
+        selection_ring: theme.color("selection-ring")
+        accent_fg: theme.color("accent-fg")
+        accent_soft: theme.color("accent-soft")
+        accent_text: theme.color("accent-text")
+        accent_weak: theme.color("accent-weak")
+        link: theme.color("link")
+    }
+}
+
+/// Opaque colours for the parts of the window frame.
+@derive(Copy, Eq)
+pub struct ChromeColors {
+    pub top_bar: ui.Color
+    pub strip: ui.Color
+    pub status_bar: ui.Color
+    /// Toolbar and palette panel.
+    pub panel: ui.Color
+    pub control_fill: ui.Color
+    pub control_border: ui.Color
+    pub strong_border: ui.Color
+    pub inset_well: ui.Color
+    pub kbd_bg: ui.Color
+    pub kbd_border: ui.Color
+    pub kbd_text: ui.Color
+    pub faint_text: ui.Color
+    pub selected_fill: ui.Color
+    pub selected_ring: ui.Color
+    pub accent: ui.Color
+    pub accent_ink: ui.Color
+    /// Text on an `accent_ink` ground.
+    pub accent_soft: ui.Color
+    /// Accent-tinted text on the status bar.
+    pub accent_text: ui.Color
+    /// Accent-tinted text on a control.
+    pub accent_weak: ui.Color
+    pub link: ui.Color
+}
+
+/// A theme ground is used only when the panel's text stays readable on it.
+fn readable_ground(token: Option<ui.Color>, panel: ui.Color, text: ui.Color) -> Option<ui.Color> {
+    let .Some(color) = token else { return .None }
+    let shown = opaque_over(color, panel)
+    if contrast(shown, text) >= MIN_TEXT_CONTRAST { .Some(shown) } else { .None }
+}
+
+fn line_on(token: Option<ui.Color>, panel: ui.Color, fallback: ui.Color) -> ui.Color {
+    if token is .Some(color) { opaque_over(color, panel) } else { fallback }
+}
+
+/// The first of `token`, `fallback` and `text` that can be read on `ground`.
+fn label_on(token: Option<ui.Color>, ground: ui.Color, fallback: ui.Color, text: ui.Color) -> ui.Color {
+    if token is .Some(color) {
+        let shown = opaque_over(color, ground)
+        if contrast(shown, ground) >= MIN_TEXT_CONTRAST { return shown }
+    }
+    for color in [fallback, text] {
+        let shown = opaque_over(color, ground)
+        if contrast(shown, ground) >= MIN_TEXT_CONTRAST { return shown }
+    }
+    black_or_white_on(ground)
+}
+
+fn accent_ink_on(token: Option<ui.Color>, accent: ui.Color) -> ui.Color {
+    if token is .Some(color) {
+        let shown = opaque_over(color, accent)
+        if contrast(shown, accent) >= 4.5 { return shown }
+    }
+    black_or_white_on(accent)
+}
+
+fn ChromeColors.resolve(theme: ThemeColors, accent: ui.Color, muted: ui.Color) -> ChromeColors {
+    let panel = opaque_over(theme.card_bg, theme.card_bg)
+    let text = opaque_over(theme.card_fg, panel)
+    let page = readable_ground(.Some(theme.page_bg), panel, text)
+    let status_bar = readable_ground(theme.statusbar_bg, panel, text) ?? page ?? panel
+    let control_fill = readable_ground(theme.muted_bg, panel, text) ?? mix(panel, text, 0.06)
+    let inset_well = readable_ground(theme.code_bg, panel, text) ?? page ?? mix(panel, text, 0.03)
+    let strong_border = line_on(theme.strong_border, panel, mix(panel, text, 0.28))
+    let kbd_bg = readable_ground(theme.kbd_bg, panel, text) ?? inset_well
+    let accent_ink = accent_ink_on(theme.accent_fg, accent)
+    let control_border = if theme.control_border is .Some(_) { theme.control_border } else { theme.border }
+    ChromeColors {
+        top_bar: readable_ground(theme.titlebar_bg, panel, text) ?? mix(panel, text, 0.04)
+        strip: status_bar
+        status_bar
+        panel
+        control_fill
+        control_border: line_on(control_border, panel, mix(panel, text, 0.16))
+        strong_border
+        inset_well
+        kbd_bg
+        kbd_border: line_on(theme.kbd_border, panel, strong_border)
+        kbd_text: label_on(theme.kbd_fg, kbd_bg, muted, text)
+        faint_text: label_on(theme.marker, panel, muted, text)
+        selected_fill: readable_ground(theme.selection, panel, text) ?? mix(panel, accent, 0.18)
+        selected_ring: line_on(theme.selection_ring, panel, accent)
+        accent
+        accent_ink
+        accent_soft: label_on(theme.accent_soft, accent_ink, accent, text)
+        accent_text: label_on(theme.accent_text, status_bar, accent, text)
+        accent_weak: label_on(theme.accent_weak, control_fill, accent, text)
+        link: label_on(theme.link, panel, accent, text)
+    }
+}

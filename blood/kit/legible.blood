@@ -1,0 +1,167 @@
+/// Text colours that stay readable on several grounds at once.
+namespace kit
+
+/// Headroom above the asked floor, so that rounding keeps the contrast at it.
+const GOAL_HEADROOM: f64 = 1.01
+/// The contrast of white on black.
+const MAX_CONTRAST: f64 = 21.0
+/// How far outside sRGB a round trip through OKLab may land.
+const GAMUT_EPS: f32 = 0.00001
+
+/// The grounds a text can lie on. More are never asked for.
+const MAX_FILLS: u64 = 3
+
+/// A range of luminance.
+@derive(Copy)
+struct Window { lo: f64, hi: f64 }
+
+@derive(Copy)
+struct Windows { open: [Window; 4] = [Window { lo: 0.0, hi: 0.0 }; 4], len: u64 = 0 }
+
+fn Windows.contains(w: Windows, y: f64) -> bool {
+    for i in 0..w.len { if y >= w.open[i].lo && y <= w.open[i].hi { return true } }
+    false
+}
+
+fn clamped_luminance(c: ui.Color) -> f64 { std.f64.clamp(luminance(c).to_f64(), 0.0, 1.0) }
+
+/// Where a colour reaches `min` on every ground; `lum` has their luminance, sorted.
+fn windows(lum: [f64; 3], min: f64) -> Windows {
+    let out = Windows {}
+    let lo: f64 = 0.0
+    for y in lum {
+        let hi = std.f64.min((y + 0.05) / min - 0.05, 1.0)
+        if lo <= hi {
+            out.open[out.len] = Window { lo, hi }
+            out.len += 1
+        }
+        lo = std.f64.max(lo, (y + 0.05) * min - 0.05)
+    }
+    if lo <= 1.0 {
+        out.open[out.len] = Window { lo, hi: 1.0 }
+        out.len += 1
+    }
+    out
+}
+
+/// The highest contrast some colour reaches on every ground.
+fn highest_reach(lum: [f64; 3], cap: f64) -> f64 {
+    let low: f64 = 1.0
+    let high = std.f64.max(cap, 1.0)
+    for _ in 0..36 {
+        let mid = (low + high) * 0.5
+        if windows(lum, mid).len == 0 { high = mid } else { low = mid }
+    }
+    low
+}
+
+fn worst_contrast(c: ui.Color, fills: [ui.Color; 3]) -> f32 {
+    let worst: f32 = std.f32.INFINITY
+    for fill in fills { worst = std.f32.min(worst, contrast(opaque_over(c, fill), fill)) }
+    worst
+}
+
+fn in_range(x: f32, lo: f32, hi: f32) -> bool { x >= lo && x <= hi }
+
+fn in_gamut(c: ui.Color, slack: f32) -> bool {
+    in_range(c.r, 0.0 - slack, 1.0 + slack) && in_range(c.g, 0.0 - slack, 1.0 + slack) && in_range(c.b, 0.0 - slack, 1.0 + slack)
+}
+
+/// `t` of the way from `a` to `b` in OKLab. A point outside sRGB loses chroma, not hue.
+fn mix_in_gamut(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    let x = to_oklab(a)
+    let y = to_oklab(b)
+    let want = Oklab { l: ui.clamp01(toward(x.l, y.l, t)), a: toward(x.a, y.a, t), b: toward(x.b, y.b, t), alpha: ui.clamp01(toward(x.alpha, y.alpha, t)) }
+    let direct = from_oklab_unclamped(want)
+    if in_gamut(direct, GAMUT_EPS) {
+        return ui.Color { r: ui.clamp01(direct.r), g: ui.clamp01(direct.g), b: ui.clamp01(direct.b), a: direct.a }
+    }
+    let best = from_oklab(Oklab { a: 0.0, b: 0.0, ..want })
+    let lo: f32 = 0.0
+    let hi: f32 = 1.0
+    for _ in 0..24 {
+        let mid = (lo + hi) * 0.5
+        let c = from_oklab_unclamped(Oklab { a: want.a * mid, b: want.b * mid, ..want })
+        if in_gamut(c, 0.0) {
+            lo = mid
+            best = c
+        } else { hi = mid }
+    }
+    best
+}
+
+/// The least move from `from` to black, or to white, that brings the luminance to `goal`.
+fn moved_to(from: ui.Color, dark: bool, goal: f64, tight: bool, fills: [ui.Color; 3]) -> ui.Color {
+    let end = if dark { BLACK } else { WHITE }
+    let low: f32 = 0.0
+    let high: f32 = 1.0
+    for _ in 0..24 {
+        let mid = (low + high) * 0.5
+        let y = clamped_luminance(mix_in_gamut(from, end, mid))
+        if (if dark { y <= goal } else { y >= goal }) { high = mid } else { low = mid }
+    }
+    let there = mix_in_gamut(from, end, high)
+    if tight {
+        let before = mix_in_gamut(from, end, low)
+        if worst_contrast(before, fills) > worst_contrast(there, fills) { return before }
+    }
+    there
+}
+
+fn oklab_distance(a: ui.Color, b: ui.Color) -> f32 {
+    let x = to_oklab(a)
+    let y = to_oklab(b)
+    let dl = x.l - y.l
+    let da = x.a - y.a
+    let db = x.b - y.b
+    std.f32.sqrt(dl * dl + da * da + db * db)
+}
+
+/// `c` moved into the nearest open window.
+fn step_into(c: ui.Color, open: Windows, tight: bool, fills: [ui.Color; 3]) -> ui.Color {
+    let y = clamped_luminance(c)
+    if open.contains(y) { return c }
+    let darker: Option<f64> = .None
+    let lighter: Option<f64> = .None
+    for i in 0..open.len {
+        let w = open.open[i]
+        if w.hi < y { darker = .Some(std.f64.max(darker ?? w.hi, w.hi)) }
+        if w.lo > y { lighter = .Some(std.f64.min(lighter ?? w.lo, w.lo)) }
+    }
+    if darker is .Some(hi) {
+        let down = moved_to(c, true, hi, tight, fills)
+        let .Some(lo) = lighter else { return down }
+        let up = moved_to(c, false, lo, tight, fills)
+        return if oklab_distance(c, down) <= oklab_distance(c, up) { down } else { up }
+    }
+    if lighter is .Some(lo) { moved_to(c, false, lo, tight, fills) } else { c }
+}
+
+/// `c` as text that reads at `min` on every one of `fills`, all opaque. One that falls short moves
+/// in OKLab to black or white along its hue; when no colour reaches `min`, the one whose lowest
+/// contrast is highest comes back.
+fn legible_on_all(c: ui.Color, fills: [ui.Color; 3], min: f32) -> ui.Color {
+    if worst_contrast(c, fills) >= min { return c }
+    let start = opaque_over(c, fills[0])
+    let lum: [f64; 3] = [clamped_luminance(fills[0]), clamped_luminance(fills[1]), clamped_luminance(fills[2])]
+    for i in 1..MAX_FILLS {
+        let at = i
+        while at > 0 && lum[at] < lum[at - 1] {
+            let held = lum[at]
+            lum[at] = lum[at - 1]
+            lum[at - 1] = held
+            at -= 1
+        }
+    }
+    let goal = std.f64.min(min.to_f64() * GOAL_HEADROOM, MAX_CONTRAST * GOAL_HEADROOM)
+    let open = windows(lum, goal)
+    if open.len > 0 { return step_into(start, open, false, fills) }
+    let reach = windows(lum, highest_reach(lum, goal))
+    let best = start
+    while !reach.contains(clamped_luminance(best)) {
+        let next = step_into(best, reach, true, fills)
+        if !(worst_contrast(next, fills) > worst_contrast(best, fills)) { break }
+        best = next
+    }
+    best
+}
