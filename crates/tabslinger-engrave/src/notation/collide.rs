@@ -120,19 +120,9 @@ impl Chord {
                 }
             })
             .collect::<Vec<Head>>();
-        let strokes = stem.filter(|_| writing.strokes > 0).map(|stem| {
-            // Between the head at the stem's start and its end.
-            let (from, to) = stem.reach;
-            let top = if stem.up { from } else { from + STROKE_START };
-            Bounds {
-                at: Point {
-                    x: stem.x - STROKE_HALF,
-                    y: top,
-                },
-                width: 2.0 * STROKE_HALF,
-                height: (to - from - STROKE_START).max(0.0),
-            }
-        });
+        let strokes = stem
+            .filter(|_| writing.strokes > 0)
+            .map(|stem| stem_strokes(stem, &heads));
         let whole = writing
             .whole
             .then(|| whole_note_strokes(&heads, writing))
@@ -236,6 +226,29 @@ impl Chord {
                     && head.y - half < extra.at.y + extra.height - TOUCH
             })
         })
+    }
+}
+
+/// The room of the tremolo strokes on a stem, between the head at its start and its end.
+fn stem_strokes(stem: Stem, heads: &[Head]) -> Bounds {
+    let (from, to) = stem.reach;
+    let (top, bottom) = if stem.up {
+        // An x head holds its stem higher than the strokes start.
+        let highest = heads
+            .iter()
+            .map(|head| head.y)
+            .fold(f64::INFINITY, f64::min);
+        (from, (to - STROKE_START).max(highest - STROKE_START))
+    } else {
+        (from + STROKE_START, to)
+    };
+    Bounds {
+        at: Point {
+            x: stem.x - STROKE_HALF,
+            y: top,
+        },
+        width: 2.0 * STROKE_HALF,
+        height: (bottom - top).max(0.0),
     }
 }
 

@@ -903,3 +903,13 @@ fn a_rest_clears_the_parentheses_of_another_voice() {
         vec![chord(16, Vec::new())],
     ]);
 }
+
+#[test]
+fn the_strokes_of_a_muted_scrape_clear_those_of_a_ghost_note() {
+    let mut scrape = marked(4, 0, |marks| marks.pick_scrape = Some(Strum::Down));
+    scrape.fret = Fret::Muted;
+    stays_apart(vec![
+        vec![picked(chord(2, vec![scrape]), Tremolo::ThirtySecond)],
+        vec![picked(chord(8, vec![ghost(2, 0)]), Tremolo::Eighth)],
+    ]);
+}
