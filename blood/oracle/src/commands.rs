@@ -489,7 +489,7 @@ fn timing(random: &mut Random, song: &Song, place: &Place) -> Value {
     }
 }
 
-fn command(random: &mut Random, song: &Song) -> Value {
+pub fn command(random: &mut Random, song: &Song) -> Value {
     let place = place(random, song);
     if random.chance(6)
         && let Some(command) = clearing(random, song)
@@ -515,7 +515,7 @@ fn command(random: &mut Random, song: &Song) -> Value {
     }
 }
 
-fn touched_text(touched: &Touched) -> String {
+pub fn touched_text(touched: &Touched) -> String {
     match touched {
         Touched::AllBars => "*".into(),
         Touched::Bars(refs) => {
@@ -691,9 +691,8 @@ fn set_up(random: &mut Random, document: &mut Document) -> String {
     )
 }
 
-/// The steps of run `run`, then "end" with the history and the song after undoing all, and after
-/// redoing all.
-fn run_lines(run: u64) -> Vec<String> {
+/// The document after run `run`, and its steps.
+pub fn run_document(run: u64) -> (Document, Vec<String>) {
     let mut random = Random(run + 1);
     let mut document = Document::new(song_of(run));
     let mut amendable = false;
@@ -704,6 +703,13 @@ fn run_lines(run: u64) -> Vec<String> {
     for _ in 0..STEPS {
         lines.push(step(&mut random, &mut document, &mut amendable));
     }
+    (document, lines)
+}
+
+/// The steps of run `run`, then "end" with the history and the song after undoing all, and after
+/// redoing all.
+fn run_lines(run: u64) -> Vec<String> {
+    let (mut document, mut lines) = run_document(run);
     let history = hash(&history_lines(&document));
     while document.undo().is_ok() {}
     let undone = hash(&song_lines(document.song()));
@@ -714,7 +720,7 @@ fn run_lines(run: u64) -> Vec<String> {
 }
 
 /// Calls of each command family that read, for `broken` to change.
-fn templates() -> Vec<Value> {
+pub fn templates() -> Vec<Value> {
     let mut templates: Vec<Value> = [
         json!({"tool": "write_beat", "track": 1, "bar": 3, "voice": 1, "pos": "1/4", "length": "1/8", "dots": 1,
             "tuplet": "3:2/5:4", "notes": [{"string": 1, "fret": 3}, {"string": 2, "fret": "x"}]}),
@@ -828,7 +834,7 @@ fn pointers(value: &Value, at: &str, objects: &mut Vec<String>, values: &mut Vec
 }
 
 /// A template with one or two members taken out, added or given another value.
-fn broken(random: &mut Random, template: &Value) -> Value {
+pub fn broken(random: &mut Random, template: &Value) -> Value {
     let mut call = template.clone();
     for _ in 0..1 + random.below(2) {
         let (mut objects, mut values) = (Vec::new(), Vec::new());

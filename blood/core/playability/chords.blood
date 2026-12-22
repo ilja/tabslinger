@@ -1,0 +1,152 @@
+/// What sounds together: reach, fingers and two voices on one string.
+namespace core
+
+/// Fretting fingers without the thumb.
+const FINGERS: u64 = 4
+
+/// The most frets a hand covers when its lowest one is `position`, counted from the nut.
+fn hand_reach(position: u8) -> u8 { if position >= 12 { 7 } else if position >= 5 { 6 } else { 5 } }
+
+/// A note of one bar with the time it is held.
+@derive(Copy)
+struct HeldNote { voice: u64, start: Fraction, end: Fraction, string: u8, fret: Fret, tapped: bool }
+
+fn check_chords(track: Track, mut report: PlayabilityReport) {
+    let notes: Vec<HeldNote> = []
+    let sounding: Vec<HeldNote> = []
+    for index in 0..track.bars.len() {
+        if !report.wants(index) { continue }
+        add_held_notes(track.bars[index], mut notes)
+        // Every moment a note starts, with what is still held then.
+        let next = first_onset(notes, .None)
+        while next is .Some(onset) {
+            sounding.clear()
+            let voice = MAX_VOICES
+            for held in notes {
+                if held.start > onset || onset >= held.end { continue }
+                sounding.push(held)
+                if held.start == onset { voice = std.num.min(voice, held.voice) }
+            }
+            // A beat without length holds nothing.
+            if voice < MAX_VOICES { check_moment(track, index, sounding, PlayPlace { bar: index, voice, pos: onset }, mut report) }
+            next = first_onset(notes, .Some(onset))
+        }
+    }
+}
+
+fn add_held_notes(bar: Bar, mut notes: Vec<HeldNote>) {
+    notes.clear()
+    for voice in 0..bar.voices.len() {
+        let start = ZERO
+        for beat in bar.voices[voice].beats {
+            let end = start.add(beat.duration.length())
+            for note in beat.notes { notes.push(HeldNote { voice, start, end, string: note.string, fret: note.fret, tapped: note.is_tapped() }) }
+            start = end
+        }
+    }
+}
+
+/// The first moment after `after` that a note starts at.
+fn first_onset(notes: [HeldNote], after: Option<Fraction>) -> Option<Fraction> {
+    let first: Option<Fraction> = .None
+    for held in notes {
+        if after is .Some(passed) { if held.start <= passed { continue } }
+        if first is .Some(found) { if held.start >= found { continue } }
+        first = .Some(held.start)
+    }
+    first
+}
+
+fn check_moment(track: Track, bar: u64, sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) {
+    // Two frets on one string make reach and fingering meaningless.
+    if has_string_conflict(sounding, place, mut report) { return }
+    let barre = track.bars[bar].barre_at(place.pos)
+    check_stretch(track, sounding, barre, place, mut report)
+    check_fingers(sounding, barre, place, mut report)
+}
+
+/// Reports the clashes that begin at `place`; true when any string is wanted at two frets.
+fn has_string_conflict(sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) -> bool {
+    let clashed = false
+    for i in 0..sounding.len {
+        let first = sounding[i]
+        let .Number(a) = first.fret else { continue }
+        if first.tapped { continue }
+        for j in i + 1..sounding.len {
+            let second = sounding[j]
+            let .Number(b) = second.fret else { continue }
+            let string = first.string
+            if first.voice == second.voice || string != second.string || a == b || second.tapped { continue }
+            clashed = true
+            if first.start == place.pos || second.start == place.pos {
+                report.add("string_conflict", place, "Voice ${first.voice + 1} needs fret ${a} and voice ${second.voice + 1} needs fret ${b} on string ${string} at the same time. Move one note to another string, or shorten the earlier one.")
+            }
+        }
+    }
+    clashed
+}
+
+fn check_stretch(track: Track, sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
+    let low: u8 = 255
+    let high: u8 = 0
+    // The hand of a barre stays on its fret.
+    if barre is .Some(held) {
+        low = held.fret.value()
+        high = low
+    }
+    for held in sounding {
+        // Open, muted and tapped notes take no fretting finger.
+        let .Number(fret) = held.fret else { continue }
+        if fret == 0 || held.tapped { continue }
+        low = std.num.min(low, fret)
+        high = std.num.max(high, fret)
+    }
+    if high == 0 { return }
+    let reach = hand_reach(track.neck_fret(low))
+    let covered = (high - low).to_u64() + 1
+    if covered > reach {
+        report.add("stretch", place, "Frets ${low} to ${high} are held together: ${covered} frets, where a hand covers about ${reach}. Move a note to another string nearer the others, drop one, or play them one after another.")
+    }
+}
+
+fn check_fingers(sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
+    // The fret on each string, 0 for open; tapped and muted strings are free.
+    let strings: [Option<u8>; 6] = [.None; 6]
+    for held in sounding {
+        let .Number(fret) = held.fret else { continue }
+        if !held.tapped && held.string >= 1 && held.string <= STRING_COUNT {
+            strings[(held.string - 1).to_u64()] = .Some(fret)
+        }
+    }
+    let available = if (strings[5] ?? 0) > 0 { FINGERS + 1 } else { FINGERS }
+    let needed: u64 = 0
+    // The barring finger counts once, however many strings it holds.
+    if barre is .Some(held) {
+        needed = 1
+        for i in 0..6 { if held.covers(i.to_u8() + 1) && strings[i] == .Some(held.fret.value()) { strings[i] = .None } }
+    }
+    needed += fingers_needed(strings)
+    if needed > available {
+        report.add("too_many_fingers", place, "This shape needs ${needed} fingers, even with barres. Drop a note, use an open string, or put notes on the same fret so one finger can bar them.")
+    }
+}
+
+/// Fingers for the fretted strings when one finger bars notes on one fret, as long as no string
+/// between them needs a lower fret.
+fn fingers_needed(strings: [Option<u8>]) -> u64 {
+    let needed: u64 = 0
+    for index in 0..strings.len {
+        let fret = strings[index] ?? 0
+        if fret == 0 { continue }
+        let barred = false
+        for back in 1..=index {
+            let .Some(other) = strings[index - back] else { continue }
+            if other <= fret {
+                barred = other == fret
+                break
+            }
+        }
+        if !barred { needed += 1 }
+    }
+    needed
+}

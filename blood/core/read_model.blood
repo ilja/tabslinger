@@ -1,0 +1,205 @@
+/// Read models for the MCP read tools. They look at the song and copy nothing out of it, so a
+/// view lives no longer than its song.
+namespace core
+
+/// get_bars data for one track. `write_bars_view` gives the JSON format, `bars_text` the text.
+pub struct BarsView { track: u32, name: view str, mix: Mix, bars: Vec<BarView> }
+
+/// One bar. Its section, repeats, ending and signs are those of `master`, its voices those of
+/// `content`, see `BarView.voices`.
+@derive(Copy)
+pub struct BarView {
+    bar: u32
+    /// meter, key, tempo_bpm: set on the first bar read and where they change.
+    meter: Option<TimeSignature>
+    key: Option<Key>
+    tempo_bpm: Option<u16>
+    /// Set on the first bar read when it is not straight, and where it changes.
+    swing: Option<Swing>
+    master: view MasterBar
+    content: view Bar
+}
+
+@derive(Copy)
+pub struct VoiceView {
+    voice: u32
+    /// filled - meter; None when full, "-1/8" short, "1/16" long.
+    fill: Option<Fraction>
+    /// None in a bar without voices.
+    line: Option<view Voice>
+}
+
+/// Bars `first ..= last` (1-based; `last` None = the last bar) of track `track`. Voice 1 always;
+/// voices 2 to 4 only when they hold a beat (the fill_warnings rule).
+/// Refuses with NoTrack, and with InvalidBarRange when first == 0, first > last or last > bar
+/// count.
+pub fn bars_view(song: Song, track: u32, first: u32, last: Option<u32>) -> BarsView from { song } fails { CommandError } {
+    if track == 0 || track > song.tracks.len() { fail .NoTrack { track } }
+    let data: view Track = song.tracks[track.to_u64() - 1]
+    let count = std.num.min(data.bars.len(), song.bars.len())
+    let last_bar = last ?? count.to_u32()
+    if first == 0 || first > last_bar || last_bar > count { fail .InvalidBarRange { first, last: last_bar, bars: count } }
+    let bars: Vec<BarView> = Vec.with_capacity<BarView>((last_bar - first).to_u64() + 1)
+    for index in first.to_u64() - 1..last_bar.to_u64() {
+        let master: view MasterBar = song.bars[index]
+        let before = if index + 1 > first { index - 1 } else { index }
+        let is_first = before == index
+        bars.push(BarView {
+            bar: number_of(index)
+            meter: if is_first || song.bars[before].meter != master.meter { .Some(master.meter) } else { .None }
+            key: if is_first || song.bars[before].key != master.key { .Some(master.key) } else { .None }
+            tempo_bpm: if is_first || song.bars[before].tempo_bpm != master.tempo_bpm { .Some(master.tempo_bpm) } else { .None }
+            swing: if (if is_first { Swing.Straight } else { song.bars[before].swing }) != master.swing { .Some(master.swing) } else { .None }
+            master
+            content: data.bars[index]
+        })
+    }
+    BarsView { track, name: data.name, mix: data.mix, bars }
+}
+
+/// Voice 1 always; voices 2 to 4 only when they hold a beat.
+pub fn BarView.voices(b: BarView) -> Vec<VoiceView> from { b } {
+    let voices: Vec<VoiceView> = Vec.with_capacity<VoiceView>(1)
+    for index in 0..MAX_VOICES {
+        let line = b.content.voices.get_view(index)
+        if index > 0 { if line is .Some(voice) { if voice.beats.is_empty() { continue } } else { break } }
+        let fill: Option<Fraction> = match b.content.fill(index, b.master.meter) {
+            .Full => .None
+            .Short(missing) => .Some(missing.neg())
+            .Long(extra) => .Some(extra)
+        }
+        voices.push(VoiceView { voice: number_of(index), fill, line })
+    }
+    voices
+}
+
+/// The JSON format of get_bars, in the order of the fields; what is not set is left out.
+pub fn BarsView.write(read: BarsView, mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_u64("track", read.track.to_u64())
+    w.field_str("name", read.name)
+    w.field("sound", read.mix.sound)
+    w.field_bool("double_take", read.mix.double_take)
+    w.field("volume", read.mix.volume)
+    w.field_bool("muted", read.mix.muted)
+    w.field_bool("solo", read.mix.solo)
+    w.key("bars")
+    w.begin_array()
+    for bar in read.bars { write_bar_view(mut w, bar) }
+    w.end_array()
+    w.end_object()
+}
+
+/// As `write`, on its own.
+pub fn BarsView.json(read: BarsView) -> str {
+    let w = std.json.Writer.with_capacity(read.bars.len() * 1024 + 256)
+    read.write(mut w)
+    w.finish()
+}
+
+fn write_bar_view(mut w: std.json.Writer, bar: BarView) {
+    w.begin_object()
+    w.field_u64("bar", bar.bar.to_u64())
+    if bar.meter is .Some(meter) { w.field("meter", meter) }
+    if bar.key is .Some(key) { w.field_str("key", key.label()) }
+    if bar.tempo_bpm is .Some(tempo) { w.field_u64("tempo_bpm", tempo.to_u64()) }
+    if bar.master.section is .Some(name) { w.field_str("section", name) }
+    write_flag(mut w, "repeat_start", bar.master.repeat_start)
+    if bar.master.repeat_end is .Some(count) { w.field("repeat_end", count) }
+    if !bar.master.ending.is_empty() { w.field("ending", bar.master.ending) }
+    if bar.swing is .Some(swing) { w.field("swing", swing) }
+    if bar.master.start_sign is .Some(sign) { w.field("start_sign", sign) }
+    if bar.master.end_sign is .Some(sign) { w.field("end_sign", sign) }
+    w.key("voices")
+    w.begin_array()
+    for voice in bar.voices() {
+        w.begin_object()
+        w.field_u64("voice", voice.voice.to_u64())
+        w.field("fill", voice.fill)
+        w.key("beats")
+        w.begin_array()
+        if voice.line is .Some(line) {
+            let pos = ZERO
+            for beat in line.beats {
+                write_beat_view(mut w, beat, pos)
+                pos = pos.add(beat.duration.length())
+            }
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+}
+
+/// One beat that starts at `pos`. `length` is the write_beat value, left out when the duration
+/// has none; `duration` is the exact sounding time, dots included. The notes go by string, and
+/// there are none for a rest.
+fn write_beat_view(mut w: std.json.Writer, beat: Beat, pos: Fraction) {
+    w.begin_object()
+    w.field("pos", pos)
+    if beat.duration.base.is_note_value() { w.field("length", beat.duration.base) }
+    w.field_u64("dots", beat.duration.dots.to_u64())
+    if !beat.duration.tuplets.is_empty() { w.field("tuplet", beat.duration.tuplets) }
+    w.field("duration", beat.duration.length())
+    w.key("notes")
+    w.begin_array()
+    for string in 1..=STRING_COUNT {
+        let .Some(note) = beat.note_on(string) else { continue }
+        w.begin_object()
+        w.field_u64("string", string.to_u64())
+        w.field("fret", note.fret)
+        w.field_bool("tied", note.tied)
+        write_note_marks(mut w, note.marks)
+        w.end_object()
+    }
+    w.end_array()
+    write_beat_marks(mut w, beat.marks)
+    w.end_object()
+}
+
+/// The marks as members of the object that is being written.
+fn write_note_marks(mut w: std.json.Writer, m: NoteMarks) {
+    if m == (NoteMarks {}) { return }
+    write_flag(mut w, "legato", m.legato)
+    w.field_opt("slide_out", m.slide_out)
+    w.field_opt("slide_in", m.slide_in)
+    w.field_opt("vibrato", m.vibrato)
+    write_flag(mut w, "palm_mute", m.palm_mute)
+    write_flag(mut w, "let_ring", m.let_ring)
+    write_flag(mut w, "ghost", m.ghost)
+    write_flag(mut w, "staccato", m.staccato)
+    w.field_opt("accent", m.accent)
+    w.field_opt("attack", m.attack)
+    w.field_opt("trill", m.trill)
+    w.field_opt("harmonic", m.harmonic)
+    w.field_opt("bend", m.bend)
+    w.field_opt("pick_scrape", m.pick_scrape)
+    w.field_opt("left_finger", m.left_finger)
+    w.field_opt("right_finger", m.right_finger)
+}
+
+/// The marks as members of the object that is being written.
+fn write_beat_marks(mut w: std.json.Writer, m: BeatMarks) {
+    if m == (BeatMarks {}) { return }
+    if !m.grace.is_empty() { w.field("grace", m.grace) }
+    write_flag(mut w, "grace_on_beat", m.grace_on_beat)
+    w.field_opt("whammy", m.whammy)
+    w.field_opt("tremolo", m.tremolo)
+    w.field_opt("strum", m.strum)
+    w.field_opt("rasgueado", m.rasgueado)
+    w.field_opt("pick_stroke", m.pick_stroke)
+    w.field_opt("rake", m.rake)
+    w.field_opt("arpeggio", m.arpeggio)
+    w.field_opt("dynamic", m.dynamic)
+    w.field_opt("hairpin", m.hairpin)
+    write_flag(mut w, "fermata", m.fermata)
+    w.field_opt("chord_name", m.chord_name)
+    w.field_opt("text", m.text)
+    w.field_opt("barre", m.barre)
+    w.field_opt("octave", m.octave)
+    w.field_opt("swell", m.swell)
+    write_flag(mut w, "swell_joined", m.swell_joined)
+    w.field_opt("wah", m.wah)
+    w.field_opt("sound", m.sound)
+}

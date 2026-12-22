@@ -206,6 +206,11 @@ pub fn Document.changed_bars(d: Document, mut plan: Plan) -> Vec<BarRef> require
     if plan.patch.touched(d.song).is_none() { [] } else { plan.patch.changed(d.song) }
 }
 
+/// Playability warnings for the bars the plan changed so far, on the working song.
+pub fn Document.playability_of(d: Document, mut plan: Plan) -> Vec<PlayabilityWarning> requires plan.base == d.revision {
+    playability_warnings(d.song, .Bars(d.changed_bars(mut plan)))
+}
+
 /// Commit the plan as one step of kind `Edit` (no step and no bump when unchanged).
 pub fn Document.commit_plan(mut d: Document, author: Author, label: str, move plan: Plan) -> Outcome {
     d.expect_revision(plan.base)

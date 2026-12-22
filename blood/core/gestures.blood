@@ -2,7 +2,7 @@
 namespace core
 
 /// The time between the strings of an arpeggio, as a note value.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 pub enum ArpeggioSpeed {
     @std.Json(rename: "1/16") Sixteenth
     @std.Json(rename: "1/32") @Argument(default: true) ThirtySecond
@@ -20,7 +20,7 @@ pub struct Arpeggio {
 }
 
 /// The volume knob turned over the marked beats.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Swell {
     /// From silence to full: the pick is not heard.
@@ -32,7 +32,7 @@ pub enum Swell {
 }
 
 /// Where the wah pedal stands from a beat on.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Wah {
     /// o: the toe down, bright.

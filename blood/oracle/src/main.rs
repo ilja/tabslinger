@@ -7,6 +7,7 @@
 //!
 //! One module writes the goldens of one Blood package part.
 
+mod calls;
 mod commands;
 mod engrave;
 mod files;
@@ -15,6 +16,7 @@ mod mcp;
 mod model;
 mod random;
 mod random_song;
+mod read_model;
 mod song_text;
 mod writer;
 
@@ -47,10 +49,12 @@ fn main() -> ExitCode {
 }
 
 fn write() -> std::io::Result<()> {
+    calls::write()?;
     commands::write()?;
     engrave::write()?;
     files::write()?;
     kit::write()?;
     mcp::write()?;
-    model::write()
+    model::write()?;
+    read_model::write()
 }

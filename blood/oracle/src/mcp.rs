@@ -16,10 +16,6 @@ use crate::writer::Golden;
 /// The argument that makes the oracle a bridge.
 pub const BRIDGE: &str = "bridge";
 
-/// One tool of each kind of argument type: flattened structs and lists, a tagged enum,
-/// settings that may all be left out, and a read.
-const SCHEMAS: [&str; 4] = ["write_beat", "set_mark", "set_track", "get_bars"];
-
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
 
@@ -30,12 +26,17 @@ const CLIENT: &str = r#""io.modelcontextprotocol/clientInfo""#;
 pub fn write() -> io::Result<()> {
     let mut golden = Golden::new("mcp", "What the Rust crate `tabslinger-mcp` gives.");
 
-    let schemas = SCHEMAS.map(|name| {
-        let tool = TOOLS.iter().find(|tool| tool.name == name);
-        let schema = (tool.expect("a tool").schema)();
-        serde_json::to_string(&*schema).expect("JSON")
-    });
-    golden.strings("GOLDEN_SCHEMAS", &schemas);
+    let tools: Vec<String> = TOOLS
+        .iter()
+        .map(|tool| {
+            let schema = serde_json::to_string(&*(tool.schema)()).expect("JSON");
+            format!(
+                "{}\t{:?}\t{}\t{schema}",
+                tool.name, tool.kind, tool.description
+            )
+        })
+        .collect();
+    golden.strings("GOLDEN_TOOLS", &tools);
 
     let inputs = values();
     let outputs: Vec<String> = inputs

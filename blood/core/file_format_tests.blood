@@ -125,8 +125,18 @@ test "a song has at most 32 tracks and 10000 bars" {
 
 /// Everything here that reads a song.
 fn read_everything(song: Song) needs { std.test.Asserts } {
+    let _ = outline(song)
+    let _ = try validate(song, .None, .None)
+    let meters = meter_lengths(song)
     for i in 0..song.tracks.len() {
         let _ = overview(song, i)
+        let _ = song.tracks[i].sounds()
+        let _ = song.tracks[i].wah_line(meters)
+        let _ = song.tracks[i].volume_line(meters)
+        if (try bars_view(song, number_of(i), 1, .None)) is .Ok(found) {
+            let _ = bars_text(found)
+            let _ = found.json()
+        }
         let tuning = song.tracks[i].sounding_tuning()
         for at in 0..song.bars.len() {
             let _ = notate_voices(song.tracks[i].bars[at], tuning, song.bars[at].key)
@@ -134,6 +144,9 @@ fn read_everything(song: Song) needs { std.test.Asserts } {
                 let _ = song.tracks[i].bars[at].fill(voice, song.bars[at].meter)
                 let _ = tuplet_groups(song.tracks[i].bars[at].voices[voice])
                 for beat in song.tracks[i].bars[at].voices[voice].beats { let _ = beat.raked_strings() }
+                for pos in song.tracks[i].bars[at].voices[voice].starts() {
+                    let _ = cursor_readout(song, Cursor { track: i, bar: at, voice, pos, string: 1 }, NoteValue.plain(8)).detail_text()
+                }
             }
         }
     }

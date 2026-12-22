@@ -1,0 +1,132 @@
+/// The read tools: outline, bars, cursor, validate and history.
+namespace mcp
+
+/// The selected beats, first and last; bars count from 0.
+@derive(Copy)
+pub struct SelectedBeats { from_bar: u64, from: core.Fraction, to_bar: u64, to: core.Fraction }
+
+/// What the read tools see of the open document and its editor.
+pub struct OpenView {
+    /// "d1".
+    id: view str
+    document: view core.Document
+    path: Option<view str>
+    is_dirty: bool
+    cursor: core.Cursor
+    selection: Option<SelectedBeats>
+}
+
+pub fn OpenView.head(o: OpenView) -> ReplyHead { ReplyHead { document: o.id.to_owned(), revision: o.document.revision() } }
+
+/// Runs the read tool `name` with the arguments that `read_arguments` gave.
+fn run_read(name: str, open: OpenView, arguments: std.json.Value) -> ToolReply {
+    let head = open.head()
+    let fields = try {
+        match name {
+            "get_outline" => read_outline(open, head, arguments)?
+            "get_bars" => read_bars(open, head, arguments)?
+            "get_cursor" => read_cursor(open, head, arguments)?
+            "validate" => read_validate(open, head, arguments)?
+            "get_history" => read_history(open, head, arguments)?
+            _ => fail unknown_tool(name)
+        }
+    } catch { refusal => return head.refuse(move refusal) }
+    ToolReply { result: fields.finish() }
+}
+
+fn check_read_document(head: ReplyHead, document: Option<str>) fails { ToolRefusal } {
+    if document is .Some(given) { if given != head.document { fail wrong_document(head, given) } }
+}
+
+fn read_outline(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+    check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
+    outline_fields(open, head)
+}
+
+fn outline_fields(open: OpenView, head: ReplyHead) -> ReplyFields {
+    let fields = head.fields(true)
+    fields.extend(std.json.encode(core.outline(open.document.song())))
+    if open.path is .Some(path) { fields.text("path", path) } else { fields.set("path", "null") }
+    fields.put("dirty", open.is_dirty)
+    fields
+}
+
+/// Adds the bars `query` asks for.
+fn add_bars(mut fields: ReplyFields, song: core.Song, query: BarsQuery) fails { ToolRefusal } {
+    let found = core.bars_view(song, query.track, query.first_bar, query.last_bar) catch { error => fail command_refusal(error) }
+    if query.format == .Json {
+        fields.extend(found.json())
+        fields.text("format", "json")
+    } else {
+        fields.text("format", "text")
+        fields.text("text", core.bars_text(found))
+    }
+}
+
+fn read_bars(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+    let args = parse_arguments<GetBarsArgs>(arguments)?
+    check_read_document(head, args.document)?
+    let fields = head.fields(true)
+    add_bars(mut fields, open.document.song(), args.query)?
+    fields
+}
+
+/// `{"bar":2,"pos":"1/4"}`, from a bar counted from 0.
+fn place_json(bar: u64, pos: core.Fraction) -> str { "{\"bar\":${bar + 1},\"pos\":\"${pos}\"}" }
+
+fn read_cursor(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+    check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
+    let cursor = open.cursor
+    let (track, voice) = (cursor.track + 1, cursor.voice + 1)
+    let fields = head.fields(true)
+    fields.set("cursor", "{\"track\":${track},\"bar\":${cursor.bar + 1},\"voice\":${voice},\"pos\":\"${cursor.pos}\",\"string\":${cursor.string}}")
+    fields.put("on_beat", is_on_beat(open.document.song(), cursor))
+    // The selected beat range, 1-based like the cursor, or null.
+    fields.set("selection", if open.selection is .Some(s) {
+        "{\"track\":${track},\"voice\":${voice},\"from\":${place_json(s.from_bar, s.from)},\"to\":${place_json(s.to_bar, s.to)}}"
+    } else { "null" })
+    fields.put("active_track", track)
+    fields.put("active_voice", voice)
+    fields
+}
+
+fn is_on_beat(song: core.Song, cursor: core.Cursor) -> bool {
+    let .Some(track) = song.tracks.get_view(cursor.track) else { return false }
+    let .Some(bar) = track.bars.get_view(cursor.bar) else { return false }
+    let .Some(voice) = bar.voices.get_view(cursor.voice) else { return false }
+    voice.beat_at(cursor.pos).is_some()
+}
+
+/// Adds the warnings for the bars `query` asks for.
+fn add_warnings(mut fields: ReplyFields, song: core.Song, query: ValidateQuery) fails { ToolRefusal } {
+    let found = core.validate(song, query.first_bar, query.last_bar) catch { error => fail command_refusal(error) }
+    fields.extend(std.json.encode(found))
+}
+
+fn read_validate(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+    let args = parse_arguments<ValidateArgs>(arguments)?
+    check_read_document(head, args.document)?
+    let fields = head.fields(true)
+    add_warnings(mut fields, open.document.song(), args.query)?
+    fields
+}
+
+/// Most steps get_history lists.
+const MAX_HISTORY: u64 = 500
+
+fn read_history(open: OpenView, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+    let args = parse_arguments<GetHistoryArgs>(arguments)?
+    check_read_document(head, args.document)?
+    let steps = open.document.history()
+    let count = std.num.min(std.num.max(args.limit.to_u64(), 1), std.num.min(MAX_HISTORY, steps.len()))
+    let entries = [step_json(steps[steps.len() - 1 - i], open.document.song()) for i in 0..count]
+    let fields = head.fields(true)
+    fields.set("history", "[${std.text.join(entries, ",")}]")
+    fields
+}
+
+fn step_json(step: core.StepInfo, song: core.Song) -> str {
+    let kind = match step.kind { .Edit => "\"edit\"", .Undo(of) => "\"undo\",\"of\":${of}", .Redo(of) => "\"redo\",\"of\":${of}" }
+    let touched = std.json.encode(core.touched_bars(step.touched, song))
+    "{\"revision\":${step.revision},\"author\":\"${step.author}\",\"label\":${std.json.encode(step.label)},\"kind\":${kind},\"applied\":${step.applied},\"undone\":${step.undone},\"touched\":${touched}}"
+}

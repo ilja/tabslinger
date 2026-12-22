@@ -2,8 +2,9 @@
 namespace core
 
 /// One score mark and its value.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 @Argument(tag: "type", nested: true)
+@std.Json(tag: "type", rename_all: "snake_case")
 pub enum Mark {
     Dynamic { level: Dynamic }
     Hairpin { direction: Hairpin }
@@ -28,7 +29,7 @@ pub enum Mark {
 }
 
 /// A mark without its value, as clear_mark names it.
-@derive(Copy, Eq, std.Json, Argument)
+@derive(Copy, Eq, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum MarkKind { Dynamic, Hairpin, Fermata, ChordName, Text, Barre, Octave, Swell, Wah, Sound }
 
@@ -55,42 +56,42 @@ impl std.Json for Mark {
 }
 
 /// Put a mark on the beat at `pos`.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetMark {
-    @Argument(flatten: true) at: BeatPosition
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
     /// Every beat up to this one; only for a hairpin, barre, octave, swell or sound.
-    @Argument(omit: true) to: Option<RangeEnd> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) to: Option<RangeEnd> = .None
     mark: Mark
 }
 
 /// Remove a mark from the beat at `pos`.
-@derive(Eq, Argument)
+@derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct ClearMark {
-    @Argument(flatten: true) at: BeatPosition
-    @Argument(omit: true) to: Option<RangeEnd> = .None
-    @Argument(rename: "type") kind: MarkKind
+    @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
+    @Argument(omit: true) @std.Json(omit_empty: true) to: Option<RangeEnd> = .None
+    @Argument(rename: "type") @std.Json(rename: "type") kind: MarkKind
 }
 
 /// Set or clear the repeat signs of a bar; what is left out stays.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetRepeat {
     /// Bar number, from 1.
     bar: u32
     /// A repeat sign at the start of the bar.
-    @Argument(omit: true) start: Option<bool> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) start: Option<bool> = .None
     /// A repeat sign at the end of the bar; false or null removes it.
-    @Argument(omit: true, nullable: true) end: Option<Option<bool>> = .None
+    @Argument(omit: true, nullable: true) @std.Json(omit_empty: true) end: Option<Option<bool>> = .None
     /// How often the passage is played; sets the end sign. Default 2.
-    @Argument(omit: true) count: Option<PlayCount> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) count: Option<PlayCount> = .None
 }
 
 /// Put ending numbers over bars `bar ..= last_bar`; no numbers removes them.
-@derive(Copy, Eq, Argument)
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetEnding {
     /// Bar number, from 1. Default 1.
     bar: u32 = 1
     /// Default: `bar`.
-    @Argument(omit: true) last_bar: Option<u32> = .None
+    @Argument(omit: true) @std.Json(omit_empty: true) last_bar: Option<u32> = .None
     /// Each 1 to 8, such as [1, 2].
     numbers: Endings
 }

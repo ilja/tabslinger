@@ -1,0 +1,133 @@
+/// The tools only the running app can carry out: playing, stopping and exporting. This checks
+/// the call against the song and the disk, and hands the app a `HostRequest`; the app answers
+/// with `playback_reply` or `host_error`. None of them ever opens a dialog.
+namespace mcp
+
+/// The slowest and fastest play, in percent.
+const MIN_SPEED: u16 = 25
+const MAX_SPEED: u16 = 200
+
+/// The bars a request is about, from 0; no `to` is the end of the song.
+@derive(Copy, Eq)
+pub struct HostBars { from: u64, to: Option<u64> }
+
+/// What the app is asked to do. Bars and tracks count from 0.
+@derive(Eq)
+pub enum HostRequest {
+    /// `speed` is in percent.
+    Play { bars: HostBars, looping: Option<bool>, speed: Option<u16> }
+    Stop
+    Report
+    /// Without `tracks`, the mix as the song plays it.
+    Export { path: str, tracks: Option<Vec<u64>>, bars: HostBars }
+}
+
+/// What playback and the last export do now.
+pub struct PlaybackReport {
+    /// "stopped", "paused", "counting_in" or "playing".
+    state: str
+    /// The sounding bar from 0, and the transport's counter there.
+    place: Option<(u64, str)>
+    speed: u16
+    looping: bool
+    /// The sound switch: "as_written", "clean" or "distorted".
+    listening: str
+    export_report: Option<ExportReport>
+}
+
+pub struct ExportReport {
+    path: str
+    /// "exporting", "done", "failed" or "cancelled".
+    state: str
+    /// 0 to 1.
+    progress: f64
+    /// Length of the finished file.
+    seconds: Option<f64>
+    /// Why it failed.
+    message: Option<str>
+}
+
+pub fn playback_reply(head: ReplyHead, report: PlaybackReport) -> ToolReply {
+    let fields = head.fields(true)
+    fields.text("state", report.state)
+    if report.place is .Some(place) {
+        fields.put("bar", place.0 + 1)
+        fields.text("counter", place.1)
+    }
+    fields.put("speed", report.speed)
+    fields.put("loop", report.looping)
+    fields.text("listening", report.listening)
+    if report.export_report is .Some(export_report) {
+        let about = ReplyFields {}
+        about.text("path", export_report.path)
+        about.text("state", export_report.state)
+        about.put("progress", (export_report.progress * 100.0).round() / 100.0)
+        if export_report.seconds is .Some(seconds) { about.put("seconds", (seconds * 10.0).round() / 10.0) }
+        if export_report.message is .Some(message) { about.text("message", message) }
+        fields.set("export", about.finish())
+    }
+    ToolReply { result: fields.finish() }
+}
+
+/// The app could not do what was asked.
+pub fn host_error(head: ReplyHead, code: str, message: str) -> ToolReply {
+    head.refuse(ToolRefusal { code: code.clone(), message: message.clone() })
+}
+
+/// Runs the tool `name`: its reply is for the app to replace with what came of the request.
+fn run_host(name: str, head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } {
+    let request = try {
+        match name {
+            "play" => read_play(head, doc.song(), arguments)?
+            "export_audio" => read_export(head, doc, arguments)?
+            _ => {
+                check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
+                if name == "stop_playback" { HostRequest.Stop } else { HostRequest.Report }
+            }
+        }
+    } catch { refusal => return head.refuse(move refusal) }
+    ToolReply { result: head.fields(true).finish(), effect: .Host(request) }
+}
+
+/// Bars `first` to `last` from 1 as indices; the whole song by default.
+fn host_bars(song: core.Song, first: Option<u32>, last: Option<u32>) -> HostBars fails { ToolRefusal } {
+    let count = song.bars.len()
+    let from = (first ?? 1).to_u64()
+    let end = if last is .Some(bar) { bar.to_u64() } else { count }
+    if from < 1 || from > end || end > count { fail invalid_arguments("from_bar and to_bar lie in 1 to ${count}, in that order.") }
+    HostBars { from: from - 1, to: if last.is_some() { .Some(end - 1) } else { .None } }
+}
+
+fn read_play(head: ReplyHead, song: core.Song, arguments: std.json.Value) -> HostRequest fails { ToolRefusal } {
+    let args = parse_arguments<PlayArgs>(arguments)?
+    check_read_document(head, args.document)?
+    let bars = host_bars(song, args.from_bar, args.to_bar)?
+    if args.speed is .Some(speed) {
+        if speed < MIN_SPEED || speed > MAX_SPEED { fail invalid_arguments("speed is a percentage from ${MIN_SPEED} to ${MAX_SPEED}.") }
+    }
+    .Play { bars, looping: args.looping, speed: args.speed }
+}
+
+/// The tracks numbered `numbers`, from 0, in order and each once.
+fn host_tracks(song: core.Song, numbers: [u32]) -> Vec<u64> fails { ToolRefusal } {
+    let count = song.tracks.len()
+    let tracks: Vec<u64> = []
+    for number in numbers { if number >= 1 && number <= count { tracks.push(number.to_u64() - 1) } }
+    if numbers.len == 0 || tracks.len() < numbers.len { fail invalid_arguments("tracks lists track numbers from 1 to ${count}.") }
+    tracks.sort()
+    tracks.dedup()
+    tracks
+}
+
+fn read_export(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> HostRequest needs { std.sys.Fs } fails { ToolRefusal } {
+    let args = parse_arguments<ExportArgs>(arguments)?
+    check_guard(head, doc, args.guard)?
+    let bars = host_bars(doc.song(), args.from_bar, args.to_bar)?
+    let tracks: Option<Vec<u64>> = if args.tracks is .Some(numbers) { .Some(host_tracks(doc.song(), numbers)?) } else { .None }
+    check_wav_path(args.path) catch { error => fail ToolRefusal { code: "invalid_path", message: "${error}" } }
+    if exists(args.path) {
+        if !args.overwrite { fail ToolRefusal { code: "file_exists", message: "${args.path} exists.", hint: "Pass overwrite true to replace it." } }
+        if !is_wav(args.path) { fail ToolRefusal { code: "not_a_wav", message: "${args.path} is not a WAV file; it was not replaced." } }
+    }
+    .Export { path: args.path.clone(), tracks, bars }
+}

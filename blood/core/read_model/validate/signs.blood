@@ -1,0 +1,80 @@
+/// Signs that lead nowhere or that nothing leads to.
+namespace core
+
+/// `code` is "no_target" or "unused_sign".
+@derive(Eq, std.Json)
+pub struct SignWarning { code: str, bar: u32, message: str }
+
+/// Which signs the song holds, and which bars its jumps lead to.
+struct SignUse {
+    /// For each bar, whether a D.S. or a To Coda leads to the sign at its start.
+    led_to: Vec<bool>
+    to_coda: bool = false
+    fine: bool = false
+    al_fine: bool = false
+    al_coda: bool = false
+}
+
+fn sign_use(bars: [MasterBar]) -> SignUse {
+    let used = SignUse { led_to: [false for _ in 0..bars.len] }
+    let segno: Option<u64> = .None
+    let codas_wanted = false
+    for i in 0..bars.len {
+        if bars[i].start_sign == .Some(StartSign.Segno) { segno = .Some(i) }
+        // The first Coda after a To Coda; those in between lead to the same one.
+        if bars[i].start_sign == .Some(StartSign.Coda) && codas_wanted {
+            used.led_to[i] = true
+            codas_wanted = false
+        }
+        let .Some(sign) = bars[i].end_sign else { continue }
+        if sign.goes_to_segno() { if segno is .Some(at) { used.led_to[at] = true } }
+        if sign == .ToCoda {
+            used.to_coda = true
+            codas_wanted = true
+        }
+        if sign == .Fine { used.fine = true }
+        if sign.jump_until() == .Some(Until.Fine) { used.al_fine = true }
+        if sign.jump_until() == .Some(Until.Coda) { used.al_coda = true }
+    }
+    used
+}
+
+/// Every jump without its target and every sign that no jump uses, in bar order.
+fn sign_warnings(bars: [MasterBar]) -> Vec<SignWarning> {
+    let signs = false
+    for bar in bars { if bar.start_sign.is_some() || bar.end_sign.is_some() { signs = true } }
+    if !signs { return [] }
+    let used = sign_use(bars)
+    let warnings: Vec<SignWarning> = []
+    for index in 0..bars.len {
+        let bar = number_of(index)
+        if bars[index].start_sign is .Some(sign) {
+            if !used.led_to[index] {
+                let user = match sign { .Segno => "D.S.", .Coda => "To Coda" }
+                warnings.push(SignWarning { code: "unused_sign", bar, message: "No ${user} leads to this ${sign.sign()}." })
+            }
+        }
+        if bars[index].end_sign is .Some(sign) { end_warnings(bars, index, sign, used, mut warnings) }
+    }
+    warnings
+}
+
+/// What is wrong with `sign` at the end of bar `index`.
+fn end_warnings(bars: [MasterBar], index: u64, sign: EndSign, used: SignUse, mut warnings: Vec<SignWarning>) {
+    let bar = number_of(index)
+    let messages: Vec<(str, str)> = []
+    match sign {
+        .ToCoda => {
+            if coda_for(bars, index).is_none() { messages.push(("no_target", "To Coda has no Coda after it.")) }
+            if !used.al_coda { messages.push(("unused_sign", "No D.C. or D.S. al Coda uses this To Coda.")) }
+        }
+        .Fine => if !used.al_fine { messages.push(("unused_sign", "No D.C. or D.S. al Fine uses this Fine.")) }
+        _ => {
+            let name = sign.sign()
+            if sign.goes_to_segno() && segno_for(bars, index).is_none() { messages.push(("no_target", "${name} has no Segno at or before it.")) }
+            if sign.jump_until() == .Some(Until.Fine) && !used.fine { messages.push(("no_target", "${name} has no Fine.")) }
+            if sign.jump_until() == .Some(Until.Coda) && !used.to_coda { messages.push(("no_target", "${name} has no To Coda.")) }
+        }
+    }
+    for (code, message) in messages { warnings.push(SignWarning { code: code.clone(), bar, message: message.clone() }) }
+}

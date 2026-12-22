@@ -34,3 +34,38 @@ pub fn bench_read_request(mut b: std.perf.Bencher) -> u64 {
     while b.step() { bytes = bytes.wrapping_add(if (try read_request(line)) is .Ok(request) { request.arguments.len() } else { 0u64 }) }
     bytes
 }
+
+/// A call of a read tool or of the batch, from its text to that of the reply.
+fn bench_tool(mut b: std.perf.Bencher, name: str, text: str) -> u64 {
+    let doc = core.Document.new(core.long_sample_song(300))
+    let cursor = core.Cursor { track: 0, bar: 0, voice: 0, pos: core.ZERO, string: 1 }
+    let bytes: u64 = 0
+    while b.step() {
+        let head = ReplyHead { document: "d1", revision: doc.revision() }
+        let size = try {
+            let arguments = read_arguments(text)?
+            let at = tool_index(name) ?? 0
+            assert unknown_in_call(TOOLS[at], arguments).is_none()
+            let reply = if name == "batch" { run_batch("d1", mut doc, read_batch(head, doc, arguments)?) } else {
+                run_read(name, OpenView { id: "d1", document: doc, path: .None, is_dirty: false, cursor, selection: .None }, arguments)
+            }
+            assert !reply.is_error
+            reply.result.len()
+        } catch { std.json.Bad { .. } | ToolRefusal { .. } => 0u64 }
+        bytes = bytes.wrapping_add(size)
+    }
+    bytes
+}
+
+pub fn bench_get_outline(mut b: std.perf.Bencher) -> u64 { bench_tool(mut b, "get_outline", "{}") }
+
+pub fn bench_get_bars_text(mut b: std.perf.Bencher) -> u64 { bench_tool(mut b, "get_bars", r#"{"first_bar":101,"last_bar":116}"#) }
+
+pub fn bench_get_bars_json(mut b: std.perf.Bencher) -> u64 { bench_tool(mut b, "get_bars", r#"{"first_bar":101,"format":"json","last_bar":116}"#) }
+
+pub fn bench_validate(mut b: std.perf.Bencher) -> u64 { bench_tool(mut b, "validate", "{}") }
+
+/// A dry run, so that the history stays as it is.
+pub fn bench_batch(mut b: std.perf.Bencher) -> u64 {
+    bench_tool(mut b, "batch", r#"{"document":"d1","dry_run":true,"expected_revision":0,"steps":[{"bar":150,"length":"1/4","notes":[{"fret":3,"string":1}],"pos":"0","tool":"write_beat"},{"bar":151,"pos":"0","technique":{"type":"palm_mute"},"tool":"set_technique","string":5}]}"#)
+}

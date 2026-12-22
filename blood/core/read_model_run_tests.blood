@@ -1,0 +1,125 @@
+/// What is read of songs against Rust: the fixed songs, the songs that runs of random commands
+/// end in, and random fingerings.
+namespace core
+
+/// Bar numbers of what is read, and whether the range goes to the end.
+fn read_ranges(bars: u32) -> Vec<(u32, Option<u32>)> {
+    let ranges: Vec<(u32, Option<u32>)> = []
+    for bar in 1..=bars { ranges.push((bar, .Some(bar))) }
+    for bar in 1..bars { ranges.push((bar, .Some(bar + 1))) }
+    for range in [(1u32, Option<u32>.None), (bars, .None), (0, .None), (2, .Some(1)), (1, .Some(bars + 1))] { ranges.push(range) }
+    ranges
+}
+
+fn add_readouts(mut h: LineHash, song: Song) {
+    for track in 0..song.tracks.len() { for bar in 0..song.tracks[track].bars.len() {
+        for voice in 0..song.tracks[track].bars[bar].voices.len() {
+            let places = song.tracks[track].bars[bar].voices[voice].starts()
+            places.push(song.tracks[track].bars[bar].voices[voice].length())
+            for pos in places { for string in 1..=6u8 {
+                let r = cursor_readout(song, Cursor { track, bar, voice, pos, string }, NoteValue.plain(8))
+                h.add("${r.position_text()}|${r.counter_text()}|${r.note_name()}|${r.note_place()}|${r.detail_text()}|${r.length_key() ?? 0}|${r.on_beat} ${r.dotted()} ${r.in_tuplet()} ${r.tied()}")
+            } }
+        }
+    } }
+}
+
+fn segment_line(segments: Vec<PedalSegment>) -> str {
+    std.text.join(["${s.from} ${s.to} ${std.json.encode(s.start)} ${std.json.encode(s.end)}" for s in segments], ",")
+}
+
+fn add_controls(mut h: LineHash, song: Song) needs { std.test.Asserts } {
+    let meters = meter_lengths(song)
+    for track in song.tracks {
+        let sounds = track.sounds()
+        let wah = track.wah_line(meters)
+        let volume = track.volume_line(meters)
+        for bar in 0..track.bars.len() {
+            for voice in track.bars[bar].voices { for pos in voice.starts() {
+                let sound = sounds.at(bar, pos)
+                assert track.sound_at(bar, pos) == sound
+                h.add(word(sound))
+            } }
+            h.add("${sounds.marks(bar).len} ${sounds.changes()}")
+            h.add(segment_line(wah.in_bar(bar)))
+            h.add(segment_line(volume.in_bar(bar)))
+        }
+    }
+}
+
+/// "outline text json validate readout controls", a hash each, as the oracle writes them.
+fn view_hashes(song: Song) -> str needs { std.test.Asserts } {
+    let outlines = LineHash {}
+    outlines.add(std.json.encode(outline(song)))
+    let texts = LineHash {}
+    let jsons = LineHash {}
+    let checks = LineHash {}
+    for (first, last) in read_ranges(song.bars.len().to_u32()) {
+        for track in 1..=song.tracks.len().to_u32() {
+            texts.add(try { bars_text(bars_view(song, track, first, last)?) } catch { e => "!${e}" })
+            jsons.add(try { bars_view(song, track, first, last)?.json() } catch { e => "!${e}" })
+        }
+        checks.add(try { std.json.encode(validate(song, .Some(first), last)?) } catch { e => "!${e}" })
+    }
+    let readouts = LineHash {}
+    add_readouts(mut readouts, song)
+    let controls = LineHash {}
+    add_controls(mut controls, song)
+    std.text.join([outlines.text(), texts.text(), jsons.text(), checks.text(), readouts.text(), controls.text()], " ")
+}
+
+fn check_read(song: Song, golden: [str]) needs { std.test.Asserts } {
+    std.test.assert_eq("the text of the bars", try { bars_text(bars_view(song, 1, 1, .None)?) } catch { e => "${e}" }, golden[0])
+    std.test.assert_eq("the bars in JSON", try { bars_view(song, 1, 1, .None)?.json() } catch { e => "${e}" }, golden[1])
+    std.test.assert_eq("the outline", std.json.encode(outline(song)), golden[2])
+    std.test.assert_eq("the warnings", try { std.json.encode(validate(song, .None, .None)?) } catch { e => "${e}" }, golden[3])
+}
+
+test "the sample and the technique song read as in Rust" {
+    check_read(sample_song(), GOLDEN_SAMPLE_READ)
+    check_read(technique_song(), GOLDEN_TECHNIQUE_READ)
+}
+
+test "any bars of the fixed songs read as in Rust" {
+    assert view_hashes(sample_song()) == GOLDEN_FIXED_VIEWS[0]
+    assert view_hashes(technique_song()) == GOLDEN_FIXED_VIEWS[1]
+    assert view_hashes(long_sample_song(40)) == GOLDEN_FIXED_VIEWS[2]
+}
+
+/// The song that run `index` of `GOLDEN_RUNS` ends in.
+fn song_after_run(index: u64) -> Song needs { std.test.Asserts } {
+    let song = match index % 3 { 0 => sample_song(), 1 => technique_song(), _ => new_document_song() }
+    let doc = Document.new(move song)
+    for line in GOLDEN_RUNS[index].split("\n") {
+        let part = line.split("\t")
+        if part[0] != "end" { let _ = run_step(mut doc, part[0], part[1].split("\r")) }
+    }
+    doc.song().to_owned()
+}
+
+/// Checks the songs of every fourth run from `first` on.
+fn check_run_views(first: u64) needs { std.test.Asserts } {
+    for i in 0..GOLDEN_RUN_VIEWS.len() / 4 {
+        let index = first + 4 * i
+        let views = view_hashes(song_after_run(index))
+        if views != GOLDEN_RUN_VIEWS[index] { std.test.fail_msg("run ${index} reads as\n${views}, not\n${GOLDEN_RUN_VIEWS[index]}") }
+    }
+}
+
+// Four tests, so that they run side by side.
+test "songs of random runs read as in Rust, from run 0" { check_run_views(0) }
+test "songs of random runs read as in Rust, from run 1" { check_run_views(1) }
+test "songs of random runs read as in Rust, from run 2" { check_run_views(2) }
+test "songs of random runs read as in Rust, from run 3" { check_run_views(3) }
+
+test "random fingerings get the warnings of Rust" {
+    let wrong: Vec<str> = []
+    for line in GOLDEN_FINGERINGS {
+        let part = line.split("\t")
+        let song = decode_song(part[0])?
+        let all = std.json.encode(playability_warnings(song, .AllBars))
+        let second = std.json.encode(playability_warnings(song, .Bars([BarRef { track: 0, bar: 1 }])))
+        if all != part[1] || second != part[2] { wrong.push("${part[0]}\ngives ${all}\nand ${second}\nnot   ${part[1]}\nand ${part[2]}") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}

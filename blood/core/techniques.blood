@@ -2,7 +2,7 @@
 namespace core
 
 /// How the note is left.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum SlideOut {
     /// To the next note on the string, which is picked again.
@@ -16,24 +16,24 @@ pub enum SlideOut {
 /// True when the slide ends on the next note of the string.
 pub fn SlideOut.needs_next_note(s: SlideOut) -> bool { s is .Shift | .Legato }
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum SlideIn { Below, Above }
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Vibrato { @Argument(default: true) Slight, Wide }
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Accent { @Argument(default: true) Normal, Heavy }
 
 /// A right hand stroke other than picking.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Attack { Tap, Slap, Pop }
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 pub enum TrillSpeed {
     @std.Json(rename: "1/16") @Argument(default: true) Sixteenth
     @std.Json(rename: "1/32") ThirtySecond
@@ -44,7 +44,7 @@ pub enum TrillSpeed {
 @derive(Copy, Eq, Hash, std.Json)
 pub struct Trill { fret: FretNumber, speed: TrillSpeed = .Sixteenth }
 
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(tag: "kind", rename_all: "snake_case")
 @Argument(tag: "kind", nested: true)
 pub enum Harmonic {
@@ -57,12 +57,12 @@ pub enum Harmonic {
 }
 
 /// A fretting-hand finger.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum LeftFinger { Thumb, Index, Middle, Ring, Little }
 
 /// A picking-hand finger, by its classical letter.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum RightFinger { P, I, M, A, C }
 

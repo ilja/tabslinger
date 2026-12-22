@@ -64,7 +64,7 @@ impl<T: JsonSchema> JsonSchema for Option<T> {
     fn schema_name() -> str { "" }
     fn write_schema(mut definitions: Definitions, mut shape: Shape) {
         let inner = reference(mut definitions, JsonSchema.example<T>())
-        if inner.get("type") is .Some(name) {
+        if inner.nullable { shape = move inner } else if inner.get("type") is .Some(name) {
             let both = "[${name},\"null\"]"
             shape = move inner
             shape.set("type", move both)

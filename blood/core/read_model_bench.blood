@@ -1,0 +1,37 @@
+/// How long the read tools take on a song of 300 bars, up to the JSON or text they send.
+namespace core
+
+pub fn bench_outline_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(std.json.encode(outline(song)).len()) }
+    bytes
+}
+
+pub fn bench_bars_text_16_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(try { bars_text(bars_view(song, 1, 101, .Some(116))?).len() } catch { e => e.code().len() }) }
+    bytes
+}
+
+pub fn bench_bars_json_16_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(try { bars_view(song, 1, 101, .Some(116))?.json().len() } catch { e => e.code().len() }) }
+    bytes
+}
+
+pub fn bench_validate_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(try { std.json.encode(validate(song, .None, .None)?).len() } catch { e => e.code().len() }) }
+    bytes
+}
+
+pub fn bench_playability_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let found: u64 = 0
+    while b.step() { found = found.wrapping_add(playability_warnings(song, .AllBars).len()) }
+    found
+}

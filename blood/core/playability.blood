@@ -1,0 +1,74 @@
+/// Warnings for music a guitarist cannot play as written. Few and trustworthy: every rule
+/// leaves out the cases where a player has a way round, so a warning is rarely wrong.
+///
+/// | Code | Warns when | Left out |
+/// |---|---|---|
+/// | `stretch` | Fretted notes sounding together cover more than 5 frets (lowest at fret 1 to 4), 6 (5 to 11) or 7 (12 and up), capo included. | Open, muted and tapped notes. |
+/// | `too_many_fingers` | They need more than 4 fingers, barres counted as one, a written barre too; 5 with a note on string 6 (thumb). | Open, muted and tapped notes. |
+/// | `string_conflict` | Two voices need different frets on one string at the same time. | Tapped and muted notes. |
+/// | `fast_shift` | The hand jumps more than 7 frets between directly following fretted beats in under 80 ms. | Beats with an open string, a natural harmonic or a tap, rests between, slides. |
+/// | `let_ring_conflict` | A let-ring note is cut by another fret on its string inside its let-ring run. | Hammer-ons, pull-offs, slides and ties. |
+/// | `bend_range` | A bend above a whole tone on strings 4 to 6 below fret 5, or above 3 semitones anywhere. | Whammy bar moves. |
+///
+/// "Let ring" is not counted as sounding together: the player may let go.
+namespace core
+
+/// One playability warning, numbered as MCP numbers it.
+@derive(Eq, std.Json)
+pub struct PlayabilityWarning { code: str, track: u32, bar: u32, voice: u32, pos: Fraction, message: str }
+
+/// Warnings for the touched bars, in track, bar and time order. A warning about two beats is
+/// reported when either of them is in a touched bar, at the later one.
+pub fn playability_warnings(song: Song, touched: Touched) -> Vec<PlayabilityWarning> {
+    let found: Vec<PlayabilityWarning> = []
+    for index in 0..song.tracks.len() {
+        let track: view Track = song.tracks[index]
+        let report = PlayabilityReport { track: index, wanted: [touched is .AllBars for _ in 0..track.bars.len()] }
+        let any = touched is .AllBars
+        if touched is .Bars(refs) {
+            for at in refs {
+                if at.track != index || at.bar >= report.wanted.len() { continue }
+                report.wanted[at.bar] = true
+                any = true
+            }
+        }
+        if !any { continue }
+        check_chords(track, mut report)
+        check_lines(song, track, mut report)
+        let PlayabilityReport { found: of_track, .. } = move report
+        of_track.sort_by { a, b => reported_before(a, b) }
+        found.append_move(move of_track)
+    }
+    found
+}
+
+fn reported_before(a: PlayabilityWarning, b: PlayabilityWarning) -> Ordering {
+    if a.bar != b.bar { return std.Ord.cmp(a.bar, b.bar) }
+    let by_pos = std.Ord.cmp(a.pos, b.pos)
+    if by_pos != .Equal { by_pos } else { std.Ord.cmp(a.voice, b.voice) }
+}
+
+/// A place in one track, all counted from 0.
+@derive(Copy)
+struct PlayPlace { bar: u64, voice: u64, pos: Fraction }
+
+/// Collects the warnings of one track.
+struct PlayabilityReport {
+    track: u64
+    /// For each bar, whether warnings about it are asked for.
+    wanted: Vec<bool>
+    found: Vec<PlayabilityWarning> = []
+}
+
+fn PlayabilityReport.wants(r: PlayabilityReport, bar: u64) -> bool { r.wanted.get_cloned(bar) ?? false }
+
+fn PlayabilityReport.add(mut r: PlayabilityReport, code: str, place: PlayPlace, move message: str) {
+    r.found.push(PlayabilityWarning {
+        code: code.clone(), track: number_of(r.track), bar: number_of(place.bar), voice: number_of(place.voice), pos: place.pos, message
+    })
+}
+
+fn Note.is_tapped(n: Note) -> bool { n.marks.attack == .Some(Attack.Tap) }
+
+/// The fret counted from the nut.
+fn Track.neck_fret(t: Track, fret: u8) -> u8 { fret.saturating_add(t.capo) }

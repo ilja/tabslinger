@@ -1,0 +1,80 @@
+/// The get_outline data: tracks, and where tempo, key, meter and sections change.
+namespace core
+
+@derive(Eq, std.Json)
+pub struct OutlineView {
+    title: str
+    subtitle: str
+    artist: str
+    bar_count: u32
+    /// Voices 2 to 4 can be written.
+    voices_enabled: bool
+    tracks: Vec<TrackOutline>
+    /// Bar 1, then every bar whose tempo differs from the bar before.
+    tempo_changes: Vec<TempoChange> = []
+    key_changes: Vec<KeyChange> = []
+    time_signatures: Vec<MeterChange> = []
+    sections: Vec<SectionStart> = []
+    /// Where the swing feel changes; bar 1 only when it is not straight.
+    @std.Json(omit_empty: true) swing_changes: Vec<SwingChange> = []
+    @std.Json(omit_empty: true) signs: Vec<BarSign> = []
+}
+
+@derive(Eq, std.Json)
+pub struct TrackOutline {
+    track: u32
+    name: str
+    instrument: str
+    tuning: Tuning
+    /// The preset's label, else "Custom".
+    tuning_preset: str
+    capo: u8
+    @std.Json(flatten: true) mix: Mix
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TempoChange { bar: u32, bpm: u16 }
+
+/// `key` is its label: "E minor".
+@derive(Eq, std.Json)
+pub struct KeyChange { bar: u32, key: str }
+
+@derive(Copy, Eq, std.Json)
+pub struct MeterChange { bar: u32, meter: TimeSignature }
+
+@derive(Copy, Eq, std.Json)
+pub struct SwingChange { bar: u32, swing: Swing }
+
+@derive(Copy, Eq, std.Json)
+pub struct BarSign { bar: u32, sign: Sign }
+
+@derive(Eq, std.Json)
+pub struct SectionStart { bar: u32, name: str }
+
+pub fn outline(song: Song) -> OutlineView {
+    let out = OutlineView {
+        title: song.title.clone(), subtitle: song.subtitle.clone(), artist: song.artist.clone()
+        bar_count: song.bars.len().to_u32(), voices_enabled: song.voices_enabled
+        tracks: [track_outline(song.tracks[i], number_of(i)) for i in 0..song.tracks.len()]
+    }
+    for i in 0..song.bars.len() {
+        let bar = number_of(i)
+        let master: view MasterBar = song.bars[i]
+        let before: view MasterBar = song.bars[i.saturating_sub(1)]
+        if i == 0 || before.tempo_bpm != master.tempo_bpm { out.tempo_changes.push(TempoChange { bar, bpm: master.tempo_bpm }) }
+        if i == 0 || before.key != master.key { out.key_changes.push(KeyChange { bar, key: master.key.label() }) }
+        if i == 0 || before.meter != master.meter { out.time_signatures.push(MeterChange { bar, meter: master.meter }) }
+        if master.section is .Some(name) { out.sections.push(SectionStart { bar, name: name.clone() }) }
+        if (if i == 0 { Swing.Straight } else { before.swing }) != master.swing { out.swing_changes.push(SwingChange { bar, swing: master.swing }) }
+        if master.start_sign is .Some(sign) { out.signs.push(BarSign { bar, sign: sign.sign() }) }
+        if master.end_sign is .Some(sign) { out.signs.push(BarSign { bar, sign: sign.sign() }) }
+    }
+    out
+}
+
+fn track_outline(track: Track, number: u32) -> TrackOutline {
+    TrackOutline {
+        track: number, name: track.name.clone(), instrument: track.instrument.clone(), tuning: track.tuning
+        tuning_preset: track.tuning.label(), capo: track.capo, mix: track.mix
+    }
+}

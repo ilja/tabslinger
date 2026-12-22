@@ -1,0 +1,131 @@
+/// What follows what in a voice: fast jumps, cut let-ring notes and bends.
+namespace core
+
+const MAX_SHIFT_FRETS: u8 = 7
+const MIN_SHIFT_SECONDS: f64 = 0.080
+/// Strings from here to 6 are hard to bend low on the neck.
+const HEAVY_STRINGS_FROM: u8 = 4
+const HEAVY_BEND_FRET: u8 = 5
+/// Quarter tones: a whole tone, and 3 semitones.
+const HEAVY_BEND_LIMIT: i8 = 4
+const BEND_LIMIT: i8 = 6
+
+/// Where the fretting hand is for one beat, and what it takes to leave.
+@derive(Copy)
+struct Hand {
+    bar: u64
+    low: u8
+    high: u8
+    /// Time from the beat's start until the next one.
+    held: Fraction
+    slides_away: bool
+}
+
+/// The fret a string still rings at in a let-ring run, and the bar it was struck in.
+@derive(Copy)
+struct Ringing { fret: u8, struck: u64 }
+
+fn check_lines(song: Song, track: Track, mut report: PlayabilityReport) {
+    for voice in 0..MAX_VOICES { check_line(song, track, voice, mut report) }
+}
+
+fn check_line(song: Song, track: Track, voice: u64, mut report: PlayabilityReport) {
+    let hand: Option<Hand> = .None
+    let ringing: [Option<Ringing>; 6] = [.None; 6]
+    for index in 0..std.num.min(track.bars.len(), song.bars.len()) {
+        let beats: [Beat] = if voice < track.bars[index].voices.len() { track.bars[index].voices[voice].beats } else { [] }
+        let pos = ZERO
+        for beat in beats {
+            let place = PlayPlace { bar: index, voice, pos }
+            if report.wants(index) { check_bends(track, beat, place, mut report) }
+            check_let_ring(mut ringing, beat, place, mut report)
+            check_shift(song, mut hand, beat, place, mut report)
+            pos = pos.add(beat.duration.length())
+        }
+        // The missing time of a short bar is a rest.
+        if pos < song.bars[index].meter.length() {
+            hand = .None
+            ringing = [.None; 6]
+        }
+    }
+}
+
+fn check_bends(track: Track, beat: Beat, place: PlayPlace, mut report: PlayabilityReport) {
+    for note in beat.notes {
+        let .Number(fret) = note.fret else { continue }
+        let .Some(bend) = note.marks.bend else { continue }
+        let top: i8 = 0
+        for point in bend.points() { top = std.num.max(top, point.quarter_tones) }
+        let heavy = note.string >= HEAVY_STRINGS_FROM && track.neck_fret(fret) < HEAVY_BEND_FRET
+        let why = if top > BEND_LIMIT { "is more than 3 semitones" } else if heavy && top > HEAVY_BEND_LIMIT {
+            "is more than a whole tone on a low string near the nut"
+        } else { continue }
+        report.add("bend_range", place, "The bend of fret ${fret} on string ${note.string} ${why}. Bend less, or play the note higher up on a thinner string.")
+    }
+}
+
+fn check_let_ring(mut ringing: [Option<Ringing>; 6], beat: Beat, place: PlayPlace, mut report: PlayabilityReport) {
+    let rings = false
+    for note in beat.notes { if note.marks.let_ring { rings = true } }
+    if !rings {
+        ringing = [.None; 6]
+        return
+    }
+    for note in beat.notes {
+        if note.string < 1 || note.string > STRING_COUNT { continue }
+        let slot = (note.string - 1).to_u64()
+        if ringing[slot] is .Some(before) && note.fret is .Number(fret) {
+            if before.fret != fret && !note.tied && (report.wants(before.struck) || report.wants(place.bar)) {
+                report.add("let_ring_conflict", place, "Fret ${fret} on string ${note.string} cuts the let-ring fret ${before.fret} on that string. Move one of them to another string, or end let ring before this beat.")
+            }
+        }
+        ringing[slot] = if ringing_fret(note) is .Some(fret) { .Some(Ringing { fret, struck: place.bar }) } else { .None }
+    }
+}
+
+/// The fret a note leaves ringing; a note that leads into the next one is meant to change.
+fn ringing_fret(note: Note) -> Option<u8> {
+    let .Number(fret) = note.fret else { return .None }
+    if note.marks.let_ring && !note.marks.legato && note.marks.slide_out.is_none() { .Some(fret) } else { .None }
+}
+
+fn check_shift(song: Song, mut hand: Option<Hand>, beat: Beat, place: PlayPlace, mut report: PlayabilityReport) {
+    let before = hand
+    if !beat.is_rest() && !beat.is_picked() {
+        // Tied on: the hand stays where it is.
+        if before is .Some(from) { hand = .Some(Hand { held: from.held.add(beat.duration.length()), ..from }) }
+        return
+    }
+    let next = hand_of(beat, place.bar)
+    hand = next
+    let .Some(from) = before else { return }
+    let .Some(to) = next else { return }
+    if from.slides_away || !(report.wants(from.bar) || report.wants(to.bar)) { return }
+    let jump = if to.low > from.high { to.low - from.high } else if from.low > to.high { from.low - to.high } else { 0u8 }
+    if jump <= MAX_SHIFT_FRETS { return }
+    for note in beat.notes { if note.marks.slide_in.is_some() { return } }
+    // A whole note is four quarter beats.
+    let seconds = from.held.to_f64() * 240.0 / song.bars[from.bar].tempo_bpm.to_f64()
+    if seconds < MIN_SHIFT_SECONDS {
+        let text = "The hand jumps ${jump} frets in "
+        std.text.push_f64_ties_even(mut text, seconds * 1000.0, 0)
+        text.push(" ms. Play one of the notes on another string closer by, lengthen the note before, or join them with a slide.")
+        report.add("fast_shift", place, move text)
+    }
+}
+
+/// None when the beat leaves the hand free to move: a rest, an open string, a natural harmonic
+/// or a tap.
+fn hand_of(beat: Beat, bar: u64) -> Option<Hand> {
+    let low: u8 = 255
+    let high: u8 = 0
+    let slides_away = false
+    for note in beat.notes {
+        if note.fret == .Number(0) || note.marks.harmonic == .Some(Harmonic.Natural) || note.is_tapped() { return .None }
+        if note.marks.slide_out.is_some() { slides_away = true }
+        let .Number(fret) = note.fret else { continue }
+        low = std.num.min(low, fret)
+        high = std.num.max(high, fret)
+    }
+    if high == 0 { .None } else { .Some(Hand { bar, low, high, held: beat.duration.length(), slides_away }) }
+}

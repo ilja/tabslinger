@@ -26,10 +26,14 @@ pub struct LimitAttrs {
     pub max: i64 = 0
     /// Leaves the default out of the schema.
     pub hide_default: bool = false
+    /// Lists the field as required, also when it takes null.
+    pub required: bool = false
+    /// Puts the schema of the type in a list of its own, beside the field's description.
+    pub all_of: bool = false
 }
 
 @derive(Copy, Eq)
-pub struct Limit { min: Option<i64> = .None, max: Option<i64> = .None, hide_default: bool = false }
+pub struct Limit { min: Option<i64> = .None, max: Option<i64> = .None, hide_default: bool = false, required: bool = false, all_of: bool = false }
 
 /// The limits of the fields, as in `@schema.Limits(min: 1, max: 6) string: u8`. It is a trait of
 /// its own because a deriver sees the attributes of one trait, and `JsonSchema` sees those of

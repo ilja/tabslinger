@@ -3,7 +3,7 @@
 namespace core
 
 /// How the off-beats of a pair of equal notes are placed. It holds until the next change.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "lowercase")
 pub enum Swing {
     Straight
@@ -58,7 +58,7 @@ pub fn EndSign.jump_until(s: EndSign) -> Option<Until> {
 pub fn EndSign.goes_to_segno(s: EndSign) -> bool { s is .Ds | .DsAlFine | .DsAlCoda }
 
 /// One sign as commands name it. A bar holds at most one at its start and one at its end.
-@derive(Copy, Eq, Hash, std.Json, Argument)
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
 pub enum Sign { Segno, Coda, ToCoda, Fine, Dc, DcAlFine, DcAlCoda, Ds, DsAlFine, DsAlCoda }
 
@@ -67,7 +67,7 @@ pub const SIGNS: [Sign; 10] = [
 ]
 
 /// Which end of its bar a sign stands at.
-@derive(Copy, Eq, std.Json, Argument)
+@derive(Copy, Eq, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "lowercase")
 pub enum SignPlace { Start, End }
 

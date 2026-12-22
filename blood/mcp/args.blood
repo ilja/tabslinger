@@ -1,0 +1,142 @@
+/// MCP tool argument types and their JSON schemas.
+namespace mcp
+
+/// Required on every Write tool.
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct Guard {
+    /// Id of the open document, from get_outline ("d1").
+    document: str
+    /// The revision your last read or write returned. A stale value changes nothing.
+    expected_revision: u64
+}
+
+/// Schema only: `read_edit` reads the guard and the command one after the other.
+@derive(schema.JsonSchema, schema.Limits)
+struct EditArgs<C> { @std.Json(flatten: true) guard: Guard, @std.Json(flatten: true) command: C }
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct ReadArgs {
+    /// Optional; when given it must be the open document.
+    document: Option<str> = .None
+}
+
+@derive(Copy, Eq, std.Json, core.Argument, schema.JsonSchema, schema.Limits)
+@std.Json(rename_all: "lowercase")
+pub enum BarsFormat { @core.Argument(default: true) Text, Json }
+
+@derive(Copy, core.Argument, schema.JsonSchema, schema.Limits)
+pub struct BarsQuery {
+    track: u32 = 1
+    first_bar: u32 = 1
+    /// Default: the last bar.
+    last_bar: Option<u32> = .None
+    @schema.Limits(hide_default: true) format: BarsFormat = .Text
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct GetBarsArgs { document: Option<str> = .None, @core.Argument(flatten: true) @std.Json(flatten: true) query: BarsQuery }
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct GetHistoryArgs {
+    document: Option<str> = .None
+    /// Newest steps to list, 1 to 500. Default 20.
+    limit: u32 = 20
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct HistoryArgs {
+    @core.Argument(flatten: true) @std.Json(flatten: true) guard: Guard
+    /// The edit's revision. Default: undo the newest agent edit not undone / redo the newest undone one.
+    revision: Option<u64> = .None
+}
+
+/// A batch step as it came: the steps are read one by one.
+pub struct BatchStep { value: std.json.Value }
+
+impl core.Argument for BatchStep {
+    fn read(n: std.json.Value) -> Self fails { std.json.Bad } { BatchStep { value: n.clone() } }
+    fn write(x: Self, mut w: core.JsonWriter) { w.raw(value_text(x.value)) }
+}
+
+impl schema.JsonSchema for BatchStep {
+    fn schema_name() -> str { "BatchStep" }
+    fn write_schema(mut definitions: schema.Definitions, mut shape: schema.Shape) {
+        schema.describe(mut shape, "Batch steps (schema only; call_tool parses steps one by one).", false)
+        let edit = schema.reference(mut definitions, schema.JsonSchema.example<core.Command>())
+        let read = schema.reference(mut definitions, schema.JsonSchema.example<ReadStep>())
+        shape.set("anyOf", "[${edit.text()},${read.text()}]")
+    }
+    fn example() -> Self { BatchStep { value: .Null } }
+}
+
+@derive(Copy, core.Argument, schema.JsonSchema, schema.Limits)
+@core.Argument(tag: "tool", nested: true)
+@std.Json(tag: "tool", rename_all: "snake_case")
+pub enum ReadStep { GetBars(BarsQuery), Validate(ValidateQuery) }
+
+@derive(Copy, core.Argument, schema.JsonSchema, schema.Limits)
+pub struct ValidateQuery {
+    /// Default: the first bar.
+    first_bar: Option<u32> = .None
+    /// Default: the last bar.
+    last_bar: Option<u32> = .None
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct ValidateArgs { document: Option<str> = .None, @core.Argument(flatten: true) @std.Json(flatten: true) query: ValidateQuery }
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct BatchArgs {
+    @core.Argument(flatten: true) @std.Json(flatten: true) guard: Guard
+    /// Undo label. Default "batch".
+    label: str = "batch"
+    /// Up to 500 steps; each is {"tool": ..., ...that tool's arguments without document}.
+    steps: Vec<BatchStep>
+    /// Check everything, commit nothing.
+    dry_run: bool = false
+    /// Roll back when any touched bar is short or long.
+    require_complete: bool = false
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct OpenArgs {
+    @core.Argument(flatten: true) @std.Json(flatten: true) guard: Guard
+    /// Absolute path ending in .tabslinger.
+    path: str
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct SaveAsArgs {
+    @core.Argument(flatten: true) @std.Json(flatten: true) guard: Guard
+    path: str
+    /// Replace an existing TabSlinger document at path.
+    overwrite: bool = false
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct PlayArgs {
+    document: Option<str> = .None
+    /// First bar to play. Default: the first.
+    from_bar: Option<u32> = .None
+    /// Last bar to play. Default: the end of the song.
+    to_bar: Option<u32> = .None
+    /// Turn the transport's loop on or off; loops the bars played. Default: leave it.
+    @core.Argument(rename: "loop") @std.Json(rename: "loop") looping: Option<bool> = .None
+    /// Percent of the written tempo, 25 to 200, same pitch. Default: leave it.
+    speed: Option<u16> = .None
+}
+
+@derive(core.Argument, schema.JsonSchema, schema.Limits)
+pub struct ExportArgs {
+    @core.Argument(flatten: true) @std.Json(flatten: true) guard: Guard
+    /// Absolute path ending in .wav.
+    path: str
+    /// Replace an existing WAV file at path.
+    overwrite: bool = false
+    /// Track numbers to hear, muted or not. Default: the mix as the song plays it.
+    tracks: Option<Vec<u32>> = .None
+    /// Default: the first bar.
+    from_bar: Option<u32> = .None
+    /// Default: the last bar.
+    to_bar: Option<u32> = .None
+}
