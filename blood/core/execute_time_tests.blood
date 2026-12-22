@@ -1,0 +1,143 @@
+/// Tuplet and time commands.
+namespace core
+
+/// "level first last" of each tuplet group of bar `bar`.
+fn group_lines(song: Song, bar: u64) -> Vec<str> {
+    ["${g.level} ${g.first_beat} ${g.last_beat}" for g in tuplet_groups(song.tracks[0].bars[bar - 1].voices[0])]
+}
+
+fn write_json(bar: u64, pos: str, length: str, tuplet: str, fret: u8) -> str {
+    let more = if tuplet.is_empty() { "" } else { ",\"tuplet\":\"${tuplet}\"" }
+    "{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"${pos}\",\"length\":\"${length}\"${more},\"notes\":[{\"string\":3,\"fret\":${fret}}]}"
+}
+
+fn tuplet_json(bar: u64, pos: str, to_pos: str) -> str {
+    "{\"tool\":\"make_tuplet\",\"bar\":${bar},\"pos\":\"${pos}\",\"to_pos\":\"${to_pos}\",\"tuplet\":\"3:2\"}"
+}
+
+test "triplet members fill the rest of their group with triplet rests" {
+    let song = new_document_song()
+    for json in [write_json(1, "0", "1/4", "", 1), write_json(1, "1/4", "1/8", "3:2", 7)] { assert run(mut song, json) == "" }
+    assert beat_lines(song, 1, 1) == ["0 length 1/4 notes 3:1", "1/4 length 1/8 tuplet 3:2 notes 3:7"]
+    for json in [write_json(1, "0", "1/4", "", 2), write_json(1, "1/2", "1/4", "", 3)] { assert run(mut song, json) == "" }
+    assert beat_lines(song, 1, 1)[2] == "1/3 length 1/4 tuplet 3:2 rest"
+    assert group_lines(song, 1) == ["0 1 2"]
+}
+
+test "make_tuplet wraps the range and fills the freed time with rests" {
+    let song = plain_sample_song()
+    assert applied_of(mut song, tuplet_json(1, "0", "1/4")).replaced.is_empty()
+    assert beat_lines(song, 1, 1).slice(0, 5) == [
+        "0 length 1/8 tuplet 3:2 notes 5:9", "1/12 length 1/8 tuplet 3:2 notes 4:7", "1/6 length 1/8 tuplet 3:2 notes 4:10"
+        "1/4 length 1/8 rest", "3/8 length 1/8 notes 3:10"
+    ]
+    assert group_lines(song, 1) == ["0 0 2"]
+    let short = plain_sample_song()
+    assert run(mut short, tuplet_json(1, "0", "1/8")) == ""
+    assert beat_lines(short, 1, 1)[2] == "1/6 length 1/8 tuplet 3:2 rest"
+}
+
+test "make_tuplet nests inside one group and around a wider range" {
+    let song = plain_sample_song()
+    assert run(mut song, tuplet_json(3, "1/3", "1/3")) == ""
+    assert beat_lines(song, 3, 1)[2] == "1/3 length 1/8 tuplet 3:2/3:2 notes 2:10"
+    assert group_lines(song, 3) == ["0 1 4", "1 2 3"]
+    let wide = plain_sample_song()
+    assert message_of(mut wide, tuplet_json(3, "0", "1/4")) == "The range takes only part of the tuplet at bar 3 pos 1/4; take the whole group or stay inside it."
+    assert run(mut wide, tuplet_json(3, "0", "5/12")) == ""
+    assert beat_lines(wide, 3, 1)[1] == "1/6 length 1/8 tuplet 3:2/3:2 notes 2:8"
+}
+
+test "make_tuplet refuses a backward range, a fourth level and a gap that no note value writes" {
+    let song = plain_sample_song()
+    assert run(mut song, tuplet_json(1, "1/4", "0")) == "invalid_range"
+    let codes = [run(mut song, tuplet_json(3, "1/4", "1/4")) for _ in 0..3u64]
+    assert codes == ["", "", "invalid_tuplet"]
+    let gap = new_document_song()
+    assert run(mut gap, write_json(1, "0", "1/8", "7:4", 1)) == ""
+    assert run(mut gap, write_json(1, "1/2", "1/4", "", 2)) == ""
+    assert beat_lines(gap, 1, 1)[1].starts_with("1/14 duration ")
+    assert run(mut gap, tuplet_json(1, "1/14", "1/14")) == "invalid_tuplet"
+}
+
+test "remove_tuplet lengthens the group over later beats" {
+    let song = plain_sample_song()
+    let applied = applied_of(mut song, r#"{"tool":"remove_tuplet","bar":3,"pos":"1/3"}"#)
+    assert beat_lines(song, 3, 1) == [
+        "0 length 1/4 notes 4:9", "1/4 length 1/8 notes 2:8", "3/8 length 1/8 notes 2:10", "1/2 length 1/8 notes 2:8", "5/8 length 1/8 rest"
+        "3/4 length 1/8 notes 2:7", "7/8 length 1/8 notes 3:9"
+    ]
+    assert replaced_lines(applied) == ["3 1/2 length 1/4 notes 3:9"]
+    assert run(mut song, r#"{"tool":"remove_tuplet","bar":3,"pos":"1/4"}"#) == "no_tuplet"
+}
+
+test "remove_tuplet at the end of a bar goes on in the next" {
+    let song = new_document_song()
+    for json in [write_json(1, "3/4", "1/4", "3:2", 5), write_json(1, "11/12", "1/8", "3:2", 6), r#"{"tool":"remove_tuplet","bar":1,"pos":"3/4"}"#] {
+        assert run(mut song, json) == ""
+    }
+    let lines = beat_lines(song, 1, 1)
+    assert lines[lines.len() - 1] == "3/4 length 1/4 notes 3:5"
+    assert beat_lines(song, 2, 1) == ["0 length 1/8 notes 3:6"]
+}
+
+test "insert_time shifts later beats and drops what passes the barline" {
+    let song = plain_sample_song()
+    let applied = applied_of(mut song, r#"{"tool":"insert_time","bar":1,"pos":"1/8","length":"1/4"}"#)
+    let lines = beat_lines(song, 1, 1)
+    assert lines.len() == 8
+    assert lines.slice(0, 4) == ["0 length 1/8 notes 5:9", "1/8 length 1/8 rest", "1/4 length 1/8 rest", "3/8 length 1/8 notes 4:7"]
+    assert std.json.encode(applied.replaced)
+        == r#"[{"at":{"track":1,"bar":1,"voice":1,"pos":"3/4"},"was":"length 1/8 notes 3:8"},{"at":{"track":1,"bar":1,"voice":1,"pos":"7/8"},"was":"length 1/8 notes 2:7"}]"#
+    assert song.tracks[0].bars[1] == plain_sample_song().tracks[0].bars[1]
+}
+
+test "delete_time pulls later beats earlier and keeps the cut-off rest" {
+    let song = plain_sample_song()
+    let applied = applied_of(mut song, r#"{"tool":"delete_time","bar":2,"pos":"0","length":"1/4"}"#)
+    assert applied.replaced.len() == 1
+    assert beat_lines(song, 2, 1) == ["0 length 1/4 rest", "1/4 length 1/8 notes 3:7", "3/8 length 1/8 notes 3:9", "1/2 length 1/4 notes 2:8"]
+    assert run(mut song, r#"{"tool":"delete_time","bar":2,"pos":"1/4","length":"1/8"}"#) == ""
+    assert beat_lines(song, 2, 1)[1] == "1/4 length 1/8 notes 3:9"
+    assert song.tracks[0].bars[1].voices[0].length() == Fraction.new(5, 8)
+}
+
+test "time commands need a beat and a positive length" {
+    let song = plain_sample_song()
+    for tool in ["insert_time", "delete_time"] {
+        assert run(mut song, "{\"tool\":\"${tool}\",\"bar\":1,\"pos\":\"1/16\",\"length\":\"1/4\"}") == "no_beat_at"
+        for length in ["0", "-1/4", "2", "1/9223372036854775783"] {
+            assert run(mut song, "{\"tool\":\"${tool}\",\"bar\":1,\"pos\":\"0\",\"length\":\"${length}\"}") == "invalid_time"
+        }
+    }
+}
+
+test "a bar that is too long keeps its rewritten beats" {
+    let song = new_document_song()
+    for json in [
+        write_json(1, "0", "1/2", "", 1), write_json(1, "1/2", "1/4", "3:2", 2), write_json(1, "2/3", "1/4", "3:2", 3)
+        write_json(1, "5/6", "1/4", "3:2", 4), write_json(2, "0", "1/2", "", 9), r#"{"tool":"set_time_signature","bar":1,"sig":"3/4"}"#
+    ] { assert run(mut song, json) == "" }
+    let after = song.tracks[0].bars[1].clone()
+    assert applied_of(mut song, r#"{"tool":"remove_tuplet","bar":1,"pos":"1/2"}"#).replaced.is_empty()
+    assert beat_lines(song, 1, 1) == ["0 length 1/2 notes 3:1", "1/2 length 1/4 notes 3:2", "3/4 length 1/4 notes 3:3", "1 length 1/4 notes 3:4"]
+    assert song.tracks[0].bars[1] == after
+}
+
+test "make_tuplet refuses a range that takes part of a group" {
+    let song = new_document_song()
+    for json in [
+        write_json(1, "0", "1/8", "3:2", 1), write_json(1, "1/12", "1/8", "3:2", 2), write_json(1, "1/6", "1/8", "3:2", 3)
+        write_json(1, "1/4", "1/8", "", 4), write_json(1, "3/8", "1/8", "", 5)
+    ] { assert run(mut song, json) == "" }
+    let before = song.clone()
+    assert run(mut song, tuplet_json(1, "1/6", "3/8")) == "invalid_range"
+    assert song == before
+}
+
+test "a beat split over bars reports only what was there before" {
+    let song = new_document_song()
+    assert run(mut song, write_json(2, "0", "1/4", "", 9)) == ""
+    let applied = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"3/4","length":"1/4","dots":3,"notes":[{"string":3,"fret":1}]}"#)
+    assert applied.replaced.len() == 1
+}

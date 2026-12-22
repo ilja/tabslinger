@@ -1,0 +1,142 @@
+/// New strings and frets for a retuned track, so that its notes keep their sounding pitch.
+namespace core
+
+/// Where the notes of a beat went: the new string by the old one, 0 for a string without a note.
+@derive(Copy, Eq)
+struct StringMoves { to: [u8; 7] = [0; 7] }
+
+/// Move every note of a track from tuning `old` to `new`. A note stays on its string when the
+/// fret allows, else takes a string that is free in its beat, else keeps its fret and is
+/// returned. Grace, trill and tapped frets move by the same pitch rule.
+fn keep_pitches(mut song: Song, mut patch: Patch, track: u64, number: u32, old: Tuning, new: Tuning) -> Vec<NotePosition> {
+    let unfit: Vec<NotePosition> = []
+    for bar in 0..song.tracks[track].bars.len() { patch.save_bar(song, track, bar) }
+    for voice in 0..MAX_VOICES {
+        let previous = StringMoves {}
+        for bar in 0..song.tracks[track].bars.len() {
+            if voice >= song.tracks[track].bars[bar].voices.len() {
+                previous = StringMoves {}
+                continue
+            }
+            let pos = ZERO
+            for beat in mut song.tracks[track].bars[bar].voices[voice].beats {
+                let lost: Vec<u8> = []
+                previous = move_beat(mut beat.notes, previous, old, new, mut lost)
+                move_grace(mut beat.marks.grace, old, new, mut lost)
+                lost.sort()
+                lost.dedup()
+                for string in lost {
+                    unfit.push(NotePosition { beat: BeatPosition { track: number, bar: number_of(bar), voice: number_of(voice), pos }, string })
+                }
+                pos = pos.add(beat.duration.length())
+            }
+        }
+    }
+    unfit
+}
+
+/// Move the notes of one beat. Returns the moves; the strings of the notes that did not fit go to
+/// `lost`.
+fn move_beat(mut notes: Vec<Note>, previous: StringMoves, old: Tuning, new: Tuning, mut lost: Vec<u8>) -> StringMoves {
+    // Every note holds its old string until it moves, so no two notes end up on one string.
+    let taken = [note.string for note in notes]
+    let moves = StringMoves {}
+    // Notes that can stay go first, so that a moving note never takes their place.
+    let stays = [note.fret_on(new, note.string, old).is_some() for note in notes]
+    for first in [true, false] {
+        for index in 0..notes.len() {
+            if stays[index] != first { continue }
+            let note = notes[index]
+            let from = note.string.to_u64()
+            if note.fret == .Muted {
+                moves.to[from] = note.string
+                continue
+            }
+            // A tied note follows the note it is tied from.
+            let followed = if note.tied { previous.to[from] } else { 0u8 }
+            let found: Option<(u8, u8)> = .None
+            for string in tried_strings(followed, note.string) {
+                if string != note.string && taken.contains(string) { continue }
+                if note.fret_on(new, string, old) is .Some(fret) {
+                    found = .Some((string, fret))
+                    break
+                }
+            }
+            let .Some((string, fret)) = found else {
+                moves.to[from] = note.string
+                lost.push(note.string)
+                continue
+            }
+            moves.to[from] = string
+            if taken.find_index({ held => held == note.string }) is .Some(held) { taken[held] = string }
+            // A tie holds only on the string of its source.
+            let moved = Note { string, fret: .Number(fret), tied: note.tied && (followed == 0 || followed == string), marks: note.marks }
+            if !move_mark_frets(mut moved, note.string, old, new) { lost.push(string) }
+            notes[index] = moved
+        }
+    }
+    moves
+}
+
+/// `followed` unless it is 0, then all strings, nearest to `string` first.
+fn tried_strings(followed: u8, string: u8) -> Vec<u8> {
+    let strings: Vec<u8> = if followed == 0 { [] } else { [followed] }
+    for distance in 0..STRING_COUNT {
+        if string > distance { strings.push(string - distance) }
+        if distance > 0 && string + distance <= STRING_COUNT { strings.push(string + distance) }
+    }
+    strings
+}
+
+/// Move the trill and tapped-harmonic frets of a note that was on `from`. False when one of
+/// them does not fit; it keeps its fret.
+fn move_mark_frets(mut note: Note, from: u8, old: Tuning, new: Tuning) -> bool {
+    let fits = true
+    if note.marks.trill is .Some(trill) {
+        if moved_fret_number(new, note.string, old, from, trill.fret) is .Some(fret) { note.marks.trill = .Some(Trill { fret, speed: trill.speed }) } else {
+            fits = false
+        }
+    }
+    if note.marks.harmonic is .Some(harmonic) {
+        if harmonic is .Tapped(tapped) {
+            if moved_fret_number(new, note.string, old, from, tapped) is .Some(fret) { note.marks.harmonic = .Some(Harmonic.Tapped(fret)) } else {
+                fits = false
+            }
+        }
+    }
+    fits
+}
+
+fn moved_fret_number(new: Tuning, string: u8, old: Tuning, from: u8, fret: FretNumber) -> Option<FretNumber> {
+    FretNumber.new(moved_fret(new, string, old, from, fret.value()) ?? 255)
+}
+
+/// Move the grace notes, which sound one after the other. The strings of those that did not fit
+/// go to `lost`.
+fn move_grace(mut grace: Vec<GraceNote>, old: Tuning, new: Tuning, mut lost: Vec<u8>) {
+    for note in mut grace {
+        let .Number(fret) = note.fret else { continue }
+        let from = note.string.value()
+        for string in tried_strings(0, from) {
+            if moved_fret(new, string, old, from, fret) is .Some(moved) {
+                note.string = StringNumber.new(string) ?? note.string
+                note.fret = .Number(moved)
+                break
+            }
+        } else {
+            lost.push(from)
+        }
+    }
+}
+
+/// The fret on `string` of tuning `new` that sounds like the note does in tuning `old`.
+fn Note.fret_on(n: Note, new: Tuning, string: u8, old: Tuning) -> Option<u8> {
+    if n.fret is .Number(fret) { moved_fret(new, string, old, n.string, fret) } else { .None }
+}
+
+/// The fret on `string` of tuning `new` that sounds like `fret` on `from` of tuning `old`.
+fn moved_fret(new: Tuning, string: u8, old: Tuning, from: u8, fret: u8) -> Option<u8> {
+    let .Some(pitch) = old.sounding_midi(Note { string: from, fret: .Number(fret) }) else { return .None }
+    let open = new.open_midi[(string - 1).to_u64()]
+    if pitch < open || pitch - open > MAX_FRET { .None } else { .Some(pitch - open) }
+}

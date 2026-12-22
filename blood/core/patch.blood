@@ -1,0 +1,415 @@
+/// The other state of a song: what an edit took away or wrote over. A command changes the song in
+/// place and leaves here what was there, so that no edit copies the song. Applying a patch swaps
+/// the two, which makes it the way forward again.
+namespace core
+
+struct SavedMaster { bar: u64, master: MasterBar }
+
+/// The settings of a track; its `bars` stay empty.
+struct SavedTrack { track: u64, settings: Track }
+
+struct SavedBar { at: BarRef, bar: Bar }
+
+/// Parts of the song before an edit, by their place in that song and sorted by it. What is not
+/// here did not change: it is in the edited song, where `origins` says it went.
+struct Patch {
+    /// The song's texts and flags, without bars and tracks.
+    head: Option<Song> = .None
+    masters: Vec<SavedMaster> = []
+    settings: Vec<SavedTrack> = []
+    bars: Vec<SavedBar> = []
+    origins: BarOrigins = BarOrigins {}
+    /// The parts went where `origins` says. False when they only look as if they had moved: the
+    /// bars that differ are then put back where they stand.
+    moves: bool = false
+}
+
+/// Where `key` is in the sorted list of `count` places that `place` reads, or belongs in it.
+fn sorted_place(count: u64, key: BarRef, place: u64 -> BarRef) -> (u64, bool) {
+    // Edits go through a song in order, so the end is the likely place.
+    if count == 0 || place(count - 1) < key { return (count, false) }
+    let low: u64 = 0
+    let high = count
+    while low < high {
+        let middle = (low + high) / 2
+        if place(middle) < key { low = middle + 1 } else { high = middle }
+    }
+    (low, low < count && place(low) == key)
+}
+
+fn Patch.master_place(p: Patch, bar: u64) -> (u64, bool) {
+    sorted_place(p.masters.len(), BarRef { track: 0, bar }) { i => BarRef { track: 0, bar: p.masters[i].bar } }
+}
+
+fn Patch.settings_place(p: Patch, track: u64) -> (u64, bool) {
+    sorted_place(p.settings.len(), BarRef { track, bar: 0 }) { i => BarRef { track: p.settings[i].track, bar: 0 } }
+}
+
+fn Patch.bar_place(p: Patch, at: BarRef) -> (u64, bool) { sorted_place(p.bars.len(), at) { i => p.bars[i].at } }
+
+/// Under which index the bar now at `bar` is saved; None for a new one.
+fn Patch.bar_before(p: Patch, bar: u64) -> Option<u64> { if p.moves { p.origins.bar(bar) } else { .Some(bar) } }
+
+fn Patch.track_before(p: Patch, track: u64) -> Option<u64> { if p.moves { p.origins.track(track) } else { .Some(track) } }
+
+fn Patch.saved_place(p: Patch, at: BarRef) -> Option<BarRef> {
+    let .Some(track) = p.track_before(at.track) else { return .None }
+    let .Some(bar) = p.bar_before(at.bar) else { return .None }
+    .Some(BarRef { track, bar })
+}
+
+fn Song.head(s: Song) -> Song {
+    Song {
+        title: s.title.clone(), subtitle: s.subtitle.clone(), artist: s.artist.clone(), voices_enabled: s.voices_enabled
+        bars: [], tracks: []
+    }
+}
+
+fn Track.settings(t: Track) -> Track {
+    Track { name: t.name.clone(), instrument: t.instrument.clone(), tuning: t.tuning, capo: t.capo, mix: t.mix, bars: [] }
+}
+
+/// Call before the song's texts or flags change.
+fn Patch.save_head(mut p: Patch, song: Song) { if p.head.is_none() { p.head = .Some(song.head()) } }
+
+/// Call before the master bar at `bar` changes.
+fn Patch.save_master(mut p: Patch, song: Song, bar: u64) {
+    let .Some(before) = p.bar_before(bar) else { return }
+    let (at, saved) = p.master_place(before)
+    if !saved { p.masters.insert(at, SavedMaster { bar: before, master: song.bars[bar].clone() }) ?? () }
+}
+
+/// Call before the settings of the track at `track` change.
+fn Patch.save_settings(mut p: Patch, song: Song, track: u64) {
+    let .Some(before) = p.track_before(track) else { return }
+    let (at, saved) = p.settings_place(before)
+    if !saved { p.settings.insert(at, SavedTrack { track: before, settings: song.tracks[track].settings() }) ?? () }
+}
+
+/// Call before bar `bar` of track `track` changes.
+fn Patch.save_bar(mut p: Patch, song: Song, track: u64, bar: u64) {
+    let .Some(before) = p.saved_place(BarRef { track, bar }) else { return }
+    let (at, saved) = p.bar_place(before)
+    if !saved { p.bars.insert(at, SavedBar { at: before, bar: song.tracks[track].bars[bar].clone() }) ?? () }
+}
+
+/// From here on parts move.
+fn Patch.start_moving(mut p: Patch, song: Song) {
+    if !p.origins.moved { p.origins = BarOrigins.of(song) }
+    p.moves = true
+}
+
+/// Moves the items from index `at` on out of `list`, last first.
+fn take_from<T>(mut list: Vec<T>, at: u64) -> Vec<T> {
+    let taken: Vec<T> = Vec.with_capacity<T>(list.len() - at)
+    while list.len() > at { if list.try_pop() is .Some(item) { taken.push(move item) } }
+    taken
+}
+
+/// Puts back what `take_from` gave.
+fn put_back<T>(mut list: Vec<T>, move taken: Vec<T>) {
+    list.reserve(taken.len())
+    while taken.try_pop() is .Some(item) { list.push(move item) }
+}
+
+/// Puts `count` new bars like `master` before index `at` on every track.
+fn Patch.insert_bars(mut p: Patch, mut song: Song, at: u64, count: u64, master: MasterBar) {
+    p.start_moving(song)
+    let origins = take_from<Option<u64>>(mut p.origins.bars, at)
+    for _ in 0..count { p.origins.bars.push(.None) }
+    put_back<Option<u64>>(mut p.origins.bars, move origins)
+    let masters = take_from<MasterBar>(mut song.bars, at)
+    for _ in 0..count { song.bars.push(master.clone()) }
+    put_back<MasterBar>(mut song.bars, move masters)
+    for track in mut song.tracks {
+        let bars = take_from<Bar>(mut track.bars, at)
+        for _ in 0..count { track.bars.push(Bar.empty()) }
+        put_back<Bar>(mut track.bars, move bars)
+    }
+}
+
+/// Takes `count` bars from index `at` on out of every track, and keeps them.
+fn Patch.delete_bars(mut p: Patch, mut song: Song, at: u64, count: u64) {
+    p.start_moving(song)
+    for i in 0..song.tracks.len() {
+        let after = take_from<Bar>(mut song.tracks[i].bars, at + count)
+        let bars = take_from<Bar>(mut song.tracks[i].bars, at)
+        for bar in at..at + count { if bars.try_pop() is .Some(taken) { p.keep_bar(BarRef { track: i, bar }, move taken) } }
+        put_back<Bar>(mut song.tracks[i].bars, move after)
+    }
+    let after = take_from<MasterBar>(mut song.bars, at + count)
+    let masters = take_from<MasterBar>(mut song.bars, at)
+    for bar in at..at + count {
+        let .Some(master) = masters.try_pop() else { break }
+        let .Some(before) = p.origins.bar(bar) else { continue }
+        let (place, saved) = p.master_place(before)
+        if !saved { p.masters.insert(place, SavedMaster { bar: before, master: move master }) ?? () }
+    }
+    put_back<MasterBar>(mut song.bars, move after)
+    let origins = take_from<Option<u64>>(mut p.origins.bars, at + count)
+    p.origins.bars.truncate(at)
+    put_back<Option<u64>>(mut p.origins.bars, move origins)
+}
+
+/// Keeps a bar that leaves the song from `at`.
+fn Patch.keep_bar(mut p: Patch, at: BarRef, move bar: Bar) {
+    let .Some(before) = p.saved_place(at) else { return }
+    let (place, saved) = p.bar_place(before)
+    if !saved { p.bars.insert(place, SavedBar { at: before, bar: move bar }) ?? () }
+}
+
+/// Puts `track` at index `at`.
+fn Patch.insert_track(mut p: Patch, mut song: Song, at: u64, move track: Track) {
+    p.start_moving(song)
+    song.tracks.insert(at, move track) ?? ()
+    p.origins.tracks.insert(at, .None) ?? ()
+}
+
+/// Takes the track at index `at` out of the song, and keeps it.
+fn Patch.delete_track(mut p: Patch, mut song: Song, at: u64) {
+    p.start_moving(song)
+    p.save_settings(song, at)
+    let .Some(track) = song.tracks.try_remove(at) else { return }
+    let bar: u64 = 0
+    for content in move track.bars {
+        p.keep_bar(BarRef { track: at, bar }, move content)
+        bar += 1
+    }
+    let _ = p.origins.tracks.try_remove(at)
+}
+
+fn Patch.move_track(mut p: Patch, mut song: Song, from: u64, to: u64) {
+    p.start_moving(song)
+    if song.tracks.try_remove(from) is .Some(track) { song.tracks.insert(to, move track) ?? () }
+    if p.origins.tracks.try_remove(from) is .Some(origin) { p.origins.tracks.insert(to, origin) ?? () }
+}
+
+/// Puts the saved parts into `song` and keeps what they replace: the song is as before the edit,
+/// and the patch leads to the song after it.
+fn Patch.swap(mut p: Patch, mut song: Song) {
+    if p.moves { p.swap_moved(mut song) } else {
+        for saved in mut p.masters { std.mem.swap(mut song.bars[saved.bar], mut saved.master) }
+        for saved in mut p.settings { swap_settings(mut song.tracks[saved.track], mut saved.settings) }
+        for saved in mut p.bars { std.mem.swap(mut song.tracks[saved.at.track].bars[saved.at.bar], mut saved.bar) }
+    }
+    if p.origins.moved { p.origins = p.origins.inverted() }
+    let .Some(head) = p.head else { return }
+    let after = song.head()
+    song.title = head.title.clone()
+    song.subtitle = head.subtitle.clone()
+    song.artist = head.artist.clone()
+    song.voices_enabled = head.voices_enabled
+    p.head = .Some(move after)
+}
+
+fn swap_settings(mut a: Track, mut b: Track) {
+    std.mem.swap(mut a.name, mut b.name)
+    std.mem.swap(mut a.instrument, mut b.instrument)
+    std.mem.swap(mut a.tuning, mut b.tuning)
+    std.mem.swap(mut a.capo, mut b.capo)
+    std.mem.swap(mut a.mix, mut b.mix)
+}
+
+const NO_MASTER: MasterBar = MasterBar {}
+const NO_BAR: Bar = Bar { voices: [] }
+
+/// `swap` for a song whose parts moved: builds both sides anew from the parts, which move.
+fn Patch.swap_moved(mut p: Patch, mut song: Song) {
+    let back = p.origins.inverted()
+    let gone = std.mem.replace(mut song.bars, [])
+    let old_masters = std.mem.replace(mut p.masters, [])
+    let old_settings = std.mem.replace(mut p.settings, [])
+    let old_bars = std.mem.replace(mut p.bars, [])
+    let after = std.mem.replace(mut song.tracks, [])
+
+    // The master bars of the song before the edit: the saved ones, else those that stayed.
+    let stayed: Vec<bool> = Vec.filled(gone.len(), false)
+    let next: u64 = 0
+    for bar in 0..back.bars.len() {
+        if next < old_masters.len() && old_masters[next].bar == bar {
+            song.bars.push(std.mem.replace(mut old_masters[next].master, NO_MASTER.clone()))
+            next += 1
+        } else if back.bars[bar] is .Some(now) {
+            song.bars.push(std.mem.replace(mut gone[now], NO_MASTER.clone()))
+            stayed[now] = true
+        }
+    }
+    for now in 0..gone.len() {
+        if !stayed[now] { p.masters.push(SavedMaster { bar: now, master: std.mem.replace(mut gone[now], NO_MASTER.clone()) }) }
+    }
+
+    // Then the tracks, and in each its bars, in the same way.
+    let next_settings: u64 = 0
+    let next_bar: u64 = 0
+    let kept: Vec<bool> = Vec.filled(after.len(), false)
+    let stayed_bars: Vec<Vec<bool>> = [Vec.filled(gone.len(), false) for _ in 0..after.len()]
+    for track in 0..back.tracks.len() {
+        let now_at = back.tracks[track]
+        let built = if next_settings < old_settings.len() && old_settings[next_settings].track == track {
+            next_settings += 1
+            old_settings[next_settings - 1].settings.settings()
+        } else {
+            let .Some(now) = now_at else { continue }
+            kept[now] = true
+            after[now].settings()
+        }
+        built.bars.reserve(back.bars.len())
+        for bar in 0..back.bars.len() {
+            if next_bar < old_bars.len() && old_bars[next_bar].at == (BarRef { track, bar }) {
+                built.bars.push(std.mem.replace(mut old_bars[next_bar].bar, NO_BAR.clone()))
+                next_bar += 1
+                continue
+            }
+            let .Some(now) = now_at else { continue }
+            let .Some(bar_now) = back.bars[bar] else { continue }
+            built.bars.push(std.mem.replace(mut after[now].bars[bar_now], NO_BAR.clone()))
+            stayed_bars[now][bar_now] = true
+        }
+        song.tracks.push(move built)
+    }
+    for now in 0..after.len() {
+        if !kept[now] { p.settings.push(SavedTrack { track: now, settings: after[now].settings() }) }
+        for bar in 0..after[now].bars.len() {
+            if stayed_bars[now][bar] { continue }
+            p.bars.push(SavedBar { at: BarRef { track: now, bar }, bar: std.mem.replace(mut after[now].bars[bar], NO_BAR.clone()) })
+        }
+    }
+}
+
+/// The song before an edit, seen through the edited song and its patch.
+struct Before { patch: view Patch, song: view Song, back: BarOrigins }
+
+fn Patch.before(p: Patch, song: Song) -> Before from { p, song } {
+    Before { patch: p, song, back: if p.moves { p.origins.inverted() } else { BarOrigins {} } }
+}
+
+fn Before.bar_count(b: Before) -> u64 { if b.back.moved { b.back.bars.len() } else { b.song.bars.len() } }
+
+fn Before.track_count(b: Before) -> u64 { if b.back.moved { b.back.tracks.len() } else { b.song.tracks.len() } }
+
+fn Before.master(b: Before, bar: u64) -> view MasterBar from { b } {
+    let (at, saved) = b.patch.master_place(bar)
+    if saved { return b.patch.masters[at].master }
+    if b.back.bar(bar) is .Some(now) { b.song.bars[now] } else { b.song.bars[bar] }
+}
+
+fn Before.settings(b: Before, track: u64) -> view Track from { b } {
+    let (at, saved) = b.patch.settings_place(track)
+    if saved { return b.patch.settings[at].settings }
+    if b.back.track(track) is .Some(now) { b.song.tracks[now] } else { b.song.tracks[track] }
+}
+
+/// The same content as the bar now at `now`.
+fn Before.same_bar(b: Before, at: BarRef, now: BarRef) -> bool {
+    let (place, saved) = b.patch.bar_place(at)
+    if saved { return b.patch.bars[place].bar == b.song.tracks[now.track].bars[now.bar] }
+    let .Some(track) = b.back.track(at.track) else { return false }
+    let .Some(bar) = b.back.bar(at.bar) else { return false }
+    (track == now.track && bar == now.bar) || b.song.tracks[track].bars[bar] == b.song.tracks[now.track].bars[now.bar]
+}
+
+/// The bar that stood at `at` before the edit.
+fn Before.bar_content(b: Before, at: BarRef) -> Bar {
+    let (place, saved) = b.patch.bar_place(at)
+    if saved { return b.patch.bars[place].bar.clone() }
+    b.song.tracks[b.back.track(at.track) ?? at.track].bars[b.back.bar(at.bar) ?? at.bar].clone()
+}
+
+/// Forgets the saved parts that came out as they were.
+fn Patch.settle(mut p: Patch, song: Song) {
+    if p.head is .Some(head) { if head.same_head(song) { p.head = .None } }
+    if p.moves { return }
+    p.masters.retain { saved => saved.master != song.bars[saved.bar] }
+    p.settings.retain { saved => !saved.settings.same_settings(song.tracks[saved.track]) }
+    p.bars.retain { saved => saved.bar != song.tracks[saved.at.track].bars[saved.at.bar] }
+}
+
+/// What a settled patch changed, for history; None when the song came out equal. That is every
+/// bar when tracks were added, removed or reordered, else as `diff_touched` has it.
+fn Patch.touched(p: Patch, song: Song) -> Option<Touched> {
+    if !p.moves {
+        if p.head.is_some() || !p.masters.is_empty() || !p.settings.is_empty() { return .Some(.AllBars) }
+        if p.bars.is_empty() { return .None }
+        return .Some(.Bars([saved.at for saved in p.bars]))
+    }
+    let before = p.before(song)
+    if p.head.is_some() || before.bar_count() != song.bars.len() || before.track_count() != song.tracks.len() { return .Some(.AllBars) }
+    for bar in 0..song.bars.len() { if before.master(bar) != song.bars[bar] { return .Some(.AllBars) } }
+    for track in 0..song.tracks.len() { if !before.settings(track).same_settings(song.tracks[track]) { return .Some(.AllBars) } }
+    let bars: Vec<BarRef> = []
+    for track in 0..song.tracks.len() {
+        for bar in 0..song.bars.len() {
+            let at = BarRef { track, bar }
+            if !before.same_bar(at, at) { bars.push(at) }
+        }
+    }
+    if bars.is_empty() { .None } else if p.origins.tracks_moved() { .Some(.AllBars) } else { .Some(.Bars(bars)) }
+}
+
+/// For an edit that moved parts and still changed only the content of `bars`: keeps those bars by
+/// where they stand, so that taking the edit back leaves every other bar alone.
+fn Patch.stay_in_place(mut p: Patch, song: Song, bars: [BarRef]) {
+    let kept: Vec<SavedBar> = []
+    let before = p.before(song)
+    for at in bars { kept.push(SavedBar { at, bar: before.bar_content(at) }) }
+    p.masters = []
+    p.settings = []
+    p.bars = move kept
+    p.moves = false
+}
+
+/// The bars of `song` that are new, or differ in content or meter from where they came from. A
+/// new track counts only where it holds something.
+fn Patch.changed(p: Patch, song: Song) -> Vec<BarRef> {
+    let changed: Vec<BarRef> = []
+    if !p.origins.moved {
+        for saved in p.bars { changed.push(saved.at) }
+        let known = changed.len()
+        for saved in p.masters {
+            if saved.master.meter == song.bars[saved.bar].meter { continue }
+            for track in 0..song.tracks.len() { changed.push(BarRef { track, bar: saved.bar }) }
+        }
+        if changed.len() > known {
+            changed.sort()
+            changed.dedup()
+        }
+        return changed
+    }
+    let before = p.before(song)
+    for track in 0..song.tracks.len() {
+        for bar in 0..song.tracks[track].bars.len() {
+            let at = BarRef { track, bar }
+            let same = if p.origins.track(track) is .Some(track_before) {
+                if p.origins.bar(bar) is .Some(bar_before) {
+                    before.same_bar(BarRef { track: track_before, bar: bar_before }, at) && before.master(bar_before).meter == song.bars[bar].meter
+                } else {
+                    false
+                }
+            } else {
+                song.tracks[track].bars[bar] == Bar.empty()
+            }
+            if !same { changed.push(at) }
+        }
+    }
+    changed
+}
+
+/// Takes over the patch of a later edit that moved nothing: this one then leads back over both.
+fn Patch.fold(mut p: Patch, move later: Patch) requires !later.origins.moved {
+    let Patch { head, masters, settings, bars, .. } = move later
+    if p.head.is_none() { p.head = move head }
+    for saved in move masters {
+        let .Some(before) = p.bar_before(saved.bar) else { continue }
+        let (at, known) = p.master_place(before)
+        if !known { p.masters.insert(at, SavedMaster { bar: before, ..saved }) ?? () }
+    }
+    for saved in move settings {
+        let .Some(before) = p.track_before(saved.track) else { continue }
+        let (at, known) = p.settings_place(before)
+        if !known { p.settings.insert(at, SavedTrack { track: before, ..saved }) ?? () }
+    }
+    for saved in move bars {
+        let SavedBar { at, bar } = move saved
+        p.keep_bar(at, move bar)
+    }
+}

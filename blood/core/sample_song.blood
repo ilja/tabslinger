@@ -1,0 +1,88 @@
+/// The fixed sample songs that `--scene sample` and `--scene long` show. The smallest version that
+/// the tests of commands need; the one of the file format part replaces it.
+namespace core
+
+/// What `new_document` creates: one track "Guitar", standard tuning, 120 bpm, C major, empty
+/// title, subtitle and artist, 4 bars of 4/4 each holding one empty voice.
+pub fn new_document_song() -> Song {
+    Song { bars: [MasterBar {} for _ in 0..4u64], tracks: [Track { name: "Guitar", instrument: "", bars: [Bar.empty() for _ in 0..4u64] }] }
+}
+
+/// "Night Signal": the eight bars of the design mockup.
+pub fn sample_song() -> Song {
+    let bars = [MasterBar { key: E_MINOR, tempo_bpm: 96 } for _ in 0..8u64]
+    bars[0].section = .Some("Intro")
+    Song {
+        title: "Night Signal", subtitle: "Study for lead guitar", bars
+        tracks: [Track { name: "Lead guitar · clean electric", instrument: "Clean electric", bars: sample_bars() }]
+    }
+}
+
+/// The sample with every mark taken off, for tests of what adds them.
+fn plain_sample_song() -> Song {
+    let song = sample_song()
+    for i in 0..8u64 {
+        for beat in mut song.tracks[0].bars[i].voices[0].beats {
+            beat.marks = BeatMarks {}
+            for note in mut beat.notes { note.marks = NoteMarks {} }
+        }
+    }
+    song
+}
+
+/// A song of exactly `bars` bars: the sample's eight bars, repeated in order, in four sections.
+/// The chorus changes key, meter and tempo.
+pub fn long_sample_song(bars: u64) -> Song {
+    let song = sample_song()
+    song.tracks[0].bars = [song.tracks[0].bars[i % 8].clone() for i in 0..bars]
+    song.bars = [long_master_bar(i) for i in 0..bars]
+    song
+}
+
+fn long_master_bar(index: u64) -> MasterBar {
+    let bar = MasterBar { key: E_MINOR, tempo_bpm: 96 }
+    if index >= 10 {
+        bar.key = Key.new(-1, .Minor) ?? C_MAJOR
+        // Cut time lasts as long as 4/4, so the repeated bars still fill it.
+        bar.meter = TimeSignature { numerator: 2, denominator: 2 }
+        bar.tempo_bpm = 112
+    }
+    bar.section = match index { 0 => .Some("Intro"), 4 => .Some("Verse"), 10 => .Some("Chorus"), 18 => .Some("Outro"), _ => .None }
+    bar
+}
+
+/// A bar of beats such as "8 5:9", a denominator and `string:fret` pairs.
+fn bar_of(beats: [str], mark: (u64, mut Beat) -> ()) -> Bar {
+    let voice = Voice {}
+    for i in 0..beats.len {
+        let part = beats[i].split(" ")
+        let beat = Beat { duration: Duration.plain(std.num.parse_u64(part[0]) catch { std.Malformed { .. } | std.Overflow { .. } => 4 }) }
+        for n in 1..part.len() {
+            let string = part[n].byte(0) - '0'
+            let fret: str = part[n][2..part[n].len()]
+            beat.notes.push(Note { string, fret: if parse_small(fret) is .Some(number) { Fret.Number(number) } else { Fret.Muted } })
+        }
+        mark(i, mut beat)
+        voice.beats.push(move beat)
+    }
+    Bar { voices: [voice] }
+}
+
+fn sample_bars() -> Vec<Bar> {
+    [
+        bar_of(["8 5:9", "8 4:7", "8 4:10", "8 3:10", "8 5:10", "8 4:9", "8 3:8", "8 2:7"]) { i, mut beat => if i == 1 { beat.notes[0].marks.legato = true } },
+        bar_of(["2 5:7 4:9 3:9 2:8", "8 3:7", "8 3:9", "4 2:8"]) { i, mut beat =>
+            if i == 1 { beat.notes[0].marks.slide_out = .Some(SlideOut.Legato) }
+            if i == 3 { beat.notes[0].marks.vibrato = .Some(Vibrato.Slight) }
+        },
+        bar_of(["4 4:9", "8 2:8", "8 2:10", "8 2:8", "4 3:9", "8 2:7", "8 3:9"]) { i, mut beat =>
+            if i >= 1 && i <= 3 { beat.duration.tuplets = Tuplets.one(TRIPLET) }
+        },
+        // Deliberately holds 7/8 in a 4/4 meter.
+        bar_of(["4 4:9", "4 3:8", "4 3:9", "8 2:8"]) { _, mut _ => {} },
+        bar_of(["8 5:7", "8 5:7", "8 5:10", "8 5:x", "8 4:7", "8 5:7", "8 4:9", "8 4:7"]) { _, mut beat => beat.notes[0].marks.palm_mute = true },
+        bar_of(["4 3:9", "2 2:10", "4 2:8"]) { i, mut beat => if i == 1 { beat.notes[0].marks.bend = .Some(BendCurve.bend_release()) } },
+        bar_of(["8 5:7", "8 4:9", "8 3:9", "8 2:8", "8 1:7", "8 2:8", "8 3:9", "8 4:9"]) { _, mut beat => beat.notes[0].marks.let_ring = true },
+        bar_of(["1 5:7 4:9 3:9"]) { _, mut beat => beat.marks.fermata = true },
+    ]
+}

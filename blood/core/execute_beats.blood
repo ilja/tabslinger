@@ -1,0 +1,39 @@
+/// write_beat, set_duration and delete_beat.
+namespace core
+
+fn execute_write_beat(mut song: Song, mut patch: Patch, command: WriteBeat) -> Applied fails { CommandError } {
+    let place = resolve_voice(song, command.at)?
+    validate_pos(song, place.bar, command.at.bar, command.at.pos)?
+    validate_notes(command.notes)?
+    let duration = command.value.duration()?
+    let pieces = plan_pieces(song, place.bar, command.at.pos, duration, command.at)?
+    let beat = Beat { duration, notes: [Note { string: note.string, fret: note.fret } for note in command.notes] }
+    apply_pieces(mut song, mut patch, place, command.at, pieces, beat)?
+}
+
+fn execute_set_duration(mut song: Song, mut patch: Patch, command: SetDuration) -> Applied fails { CommandError } {
+    let place = resolve_voice(song, command.at)?
+    let index = existing_beat(song, place, command.at)?
+    let duration = command.value.duration()?
+    // A beat past the end of a long bar stays in that bar.
+    let pieces: Vec<PieceLocation> = if command.at.pos >= song.bars[place.bar].meter.length() {
+        [PieceLocation { bar: place.bar, start: command.at.pos, duration }]
+    } else {
+        plan_pieces(song, place.bar, command.at.pos, duration, command.at)?
+    }
+    let beat = song.bar_at(place).voices[place.voice].beats[index].clone()
+    let applied = apply_pieces(mut song, mut patch, place, command.at, pieces, beat)?
+    applied.replaced.retain { replaced => if replaced is .Beat { at, .. } { at != command.at } else { true } }
+    applied
+}
+
+fn execute_delete_beat(mut song: Song, mut patch: Patch, command: DeleteBeat) -> Applied fails { CommandError } {
+    let place = resolve_voice(song, command.at)?
+    let index = song.bar_at(place).find_beat(place.voice, command.at.pos) ?? fail no_beat_at(command.at, song.bar_at(place), place.voice)
+    if song.bar_at(place).voices[place.voice].beats[index].is_rest() { return Applied {} }
+    patch.save_bar(song, place.track, place.bar)
+    let previous = song.bar_at(place).voices[place.voice].beats[index].clone()
+    song.tracks[place.track].bars[place.bar].voices[place.voice].beats[index].notes.clear()
+    song.tracks[place.track].bars[place.bar].voices[place.voice].beats[index].drop_playing_marks()
+    Applied { replaced: [.Beat { at: command.at, beat: move previous }] }
+}

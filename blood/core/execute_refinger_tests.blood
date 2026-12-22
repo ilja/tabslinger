@@ -1,0 +1,59 @@
+/// Notes that keep their pitch when the track is retuned.
+namespace core
+
+/// A beat of quarter length with `notes` such as "6:3", tied with "~".
+fn beat_of(notes: [str]) -> Beat {
+    let beat = Beat.rest(Duration.plain(4))
+    for text in notes {
+        let tied = text.ends_with("~")
+        let fret: str = text[2..text.len() - (if tied { 1u64 } else { 0u64 })]
+        beat.notes.push(Note { string: text.byte(0) - '0', fret: .Number(parse_small(fret) ?? 0), tied })
+    }
+    beat
+}
+
+/// The notes of `beat` after a change from standard to `tuning`, and the strings that lost
+/// their pitch: "6:5 5:2 | ".
+fn moved(beat: Beat, previous: StringMoves, tuning: str) -> str {
+    let notes = beat.notes.clone()
+    let lost: Vec<u8> = []
+    let _ = move_beat(mut notes, previous, STANDARD_TUNING, tuning_preset(tuning) ?? STANDARD_TUNING, mut lost)
+    let after = std.text.join(["${note.string}:${note.fret}${if note.tied { "~" } else { "" }}" for note in notes], " ")
+    "${after} | ${std.text.join(["${string}" for string in lost], " ")}"
+}
+
+test "a note keeps its string when the fret allows, else takes a free one" {
+    assert moved(beat_of(["6:3", "5:2"]), StringMoves {}, "drop_d") == "6:5 5:2 | "
+    // Open E raises string 5 from A2 to B2.
+    assert moved(beat_of(["5:0"]), StringMoves {}, "open_e") == "6:5 | "
+    assert moved(beat_of(["5:0", "6:0"]), StringMoves {}, "open_e") == "5:0 6:0 | 5"
+}
+
+test "a tied note follows the note before it, or is no longer tied" {
+    let previous = StringMoves { to: [0, 0, 0, 4, 0, 0, 0] }
+    assert moved(beat_of(["3:0~"]), previous, "standard") == "4:5~ | "
+    // The source moved to string 4, which another note of the beat holds.
+    assert moved(beat_of(["3:0~", "4:2"]), previous, "standard") == "3:0 4:2 | "
+}
+
+fn retuned(technique: str) -> (str, str) needs { std.test.Asserts } {
+    let song = new_document_song()
+    let _ = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":6,"fret":3}]}"#)
+    let _ = applied_of(mut song, beat_technique_json(1, "0", r#"{"type":"grace","notes":[{"string":6,"fret":1},{"string":1,"fret":4}]}"#))
+    let _ = applied_of(mut song, technique_json(1, "0", 6, technique))
+    let applied = applied_of(mut song, r#"{"tool":"set_track","tuning":"drop_d","keep":"pitches"}"#)
+    (text_at(song, 1, 0), std.json.encode(applied.unfit))
+}
+
+test "grace, trill and tapped frets move with the tuning, or stay and are reported" {
+    let grace = "beat{grace 6:3 1/32, 1:4 1/32}"
+    // Drop D lowers string 6 by two semitones.
+    let (trill, all_fit) = retuned(r#"{"type":"trill","fret":5}"#)
+    assert trill == "length 1/4 notes 6:5{trill 7 1/16} ${grace}"
+    assert all_fit == "[]"
+    let (tapped, _) = retuned(r#"{"type":"harmonic","kind":"tapped","fret":12}"#)
+    assert tapped == "length 1/4 notes 6:5{harm tapped 14} ${grace}"
+    let (high, unfit) = retuned(r#"{"type":"trill","fret":23}"#)
+    assert high == "length 1/4 notes 6:5{trill 23 1/16} ${grace}"
+    assert unfit == r#"[{"track":1,"bar":1,"voice":1,"pos":"0","string":6}]"#
+}

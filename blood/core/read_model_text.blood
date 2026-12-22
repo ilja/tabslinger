@@ -1,0 +1,96 @@
+/// The get_bars text format: one line per item, every mark after what it belongs to. Only the
+/// text of a beat, which replies about replaced beats need; the read models build on it.
+namespace core
+
+/// One beat after its "pos": "length 1/4 notes 2:8 3:7", "length 1/8 tuplet 3:2 rest",
+/// "duration 1/10 notes 1:0{pm}". Also the `was` text of a replaced beat.
+pub fn beat_text(beat: Beat) -> str {
+    let text = ""
+    let d = beat.duration
+    if d.base.is_note_value() {
+        text.push("length ${d.base}")
+        if d.dots > 0 { text.push(" dots ${d.dots}") }
+        if !d.tuplets.is_empty() { text.push(" tuplet ${d.tuplets}") }
+    } else {
+        text.push("duration ${d.length()}")
+    }
+    if beat.is_rest() { text.push(" rest") } else {
+        text.push(" notes")
+        // Strings in ascending order, whatever order the notes were written in.
+        for string in 1..=STRING_COUNT { if beat.note_on(string) is .Some(note) { text.push(" ${note_text(note)}") } }
+    }
+    let marks = beat_mark_words(beat.marks)
+    if !marks.is_empty() { text.push(" beat${braced(marks)}") }
+    text
+}
+
+/// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
+fn note_text(note: Note) -> str { "${note.string}:${note.fret}${if note.tied { "~" } else { "" }}${braced(note_mark_words(note.marks))}" }
+
+fn braced(words: Vec<str>) -> str { if words.is_empty() { "" } else { "{${std.text.join(words, "; ")}}" } }
+
+/// "0@0 4@6 4@12": quarter tones at twelfths of the note.
+fn curve_text(points: [CurvePoint]) -> str { std.text.join(["${point.quarter_tones}@${point.time}" for point in points], " ") }
+
+fn beat_mark_words(m: BeatMarks) -> Vec<str> {
+    let words: Vec<str> = []
+    if !m.grace.is_empty() {
+        let notes: Vec<str> = []
+        for note in m.grace {
+            let one = "${note.string}:${note.fret} ${word(note.length)}"
+            if note.transition is .Some(transition) { one.push(" ${word(transition)}") }
+            notes.push(one)
+        }
+        words.push("grace ${std.text.join(notes, ", ")}${if m.grace_on_beat { " on-beat" } else { "" }}")
+    }
+    if m.whammy is .Some(curve) { words.push("whammy ${curve_text(curve.points())}") }
+    if m.tremolo is .Some(speed) { words.push("trem ${word(speed)}") }
+    if m.strum is .Some(strum) { words.push("strum ${word(strum)}") }
+    if m.rasgueado is .Some(pattern) { words.push("rasg ${word(pattern)}") }
+    if m.pick_stroke is .Some(direction) { words.push("pick ${word(direction)}") }
+    if m.rake is .Some(rake) { words.push("rake ${word(rake.direction)} ${rake.strings}") }
+    if m.arpeggio is .Some(arpeggio) { words.push("arpeggio ${word(arpeggio.direction)} ${word(arpeggio.speed)}") }
+    if m.dynamic is .Some(level) { words.push(word(level)) }
+    if m.hairpin is .Some(hairpin) { words.push(match hairpin { .Crescendo => "cresc", .Diminuendo => "dim" }) }
+    if m.fermata { words.push("fermata") }
+    if m.barre is .Some(barre) { words.push("${if barre.half { "half " } else { "" }}barre ${barre.fret}") }
+    if m.octave is .Some(sign) { words.push(sign.name()) }
+    if m.swell is .Some(shape) { words.push("swell ${word(shape)}${if m.swell_joined { " joined" } else { "" }}") }
+    if m.wah is .Some(pedal) { words.push("wah ${word(pedal)}") }
+    if m.sound is .Some(sound) { words.push("sound ${word(sound)}") }
+    if m.chord_name is .Some(name) { words.push("chord ${debug_text(name.as_str())}") }
+    if m.text is .Some(text) { words.push("text ${debug_text(text.as_str())}") }
+    words
+}
+
+fn note_mark_words(m: NoteMarks) -> Vec<str> {
+    let words: Vec<str> = []
+    if m.legato { words.push("legato") }
+    if m.pick_scrape is .Some(direction) { words.push("scrape ${word(direction)}") }
+    if m.slide_out is .Some(slide) { words.push("slide ${word(slide)}") }
+    if m.slide_in is .Some(slide) { words.push("slide-in ${word(slide)}") }
+    if m.vibrato is .Some(width) { words.push("vib ${word(width)}") }
+    if m.palm_mute { words.push("pm") }
+    if m.let_ring { words.push("let-ring") }
+    if m.ghost { words.push("ghost") }
+    if m.staccato { words.push("staccato") }
+    if m.accent is .Some(accent) { words.push(match accent { .Normal => "accent", .Heavy => "accent heavy" }) }
+    if m.attack is .Some(attack) { words.push(word(attack)) }
+    if m.trill is .Some(trill) { words.push("trill ${trill.fret} ${word(trill.speed)}") }
+    if m.harmonic is .Some(harmonic) {
+        words.push(match harmonic {
+            .Natural => "harm natural"
+            .Artificial(touch) => "harm artificial ${touch}"
+            .Pinch => "harm pinch"
+            .Tapped(fret) => "harm tapped ${fret}"
+            .Semi => "harm semi"
+            .Feedback => "harm feedback"
+        })
+    }
+    if m.bend is .Some(curve) { words.push("bend ${curve_text(curve.points())}") }
+    if m.left_finger is .Some(finger) {
+        words.push("lh ${match finger { .Thumb => "T", .Index => "1", .Middle => "2", .Ring => "3", .Little => "4" }}")
+    }
+    if m.right_finger is .Some(finger) { words.push("rh ${word(finger)}") }
+    words
+}

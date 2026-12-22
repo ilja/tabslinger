@@ -1,0 +1,236 @@
+/// set_mark, clear_mark, set_repeat and set_ending; barres, octave signs, swells and sounds.
+namespace core
+
+fn mark_json(bar: u64, voice: u64, pos: str, mark: str) -> str {
+    "{\"tool\":\"set_mark\",\"bar\":${bar},\"voice\":${voice},\"pos\":\"${pos}\",\"mark\":${mark}}"
+}
+
+/// `mark` on bar 1 from `pos` through `to_pos`.
+fn range_mark_json(pos: str, to_pos: str, mark: str) -> str {
+    "{\"tool\":\"set_mark\",\"bar\":1,\"pos\":\"${pos}\",\"to\":{\"bar\":1,\"pos\":\"${to_pos}\"},\"mark\":${mark}}"
+}
+
+test "every mark prints after the beat and clears again" {
+    let cases = [
+        (r#"{"type":"dynamic","level":"mf"}"#, "dynamic", "mf"), (r#"{"type":"hairpin","direction":"crescendo"}"#, "hairpin", "cresc")
+        (r#"{"type":"hairpin","direction":"diminuendo"}"#, "hairpin", "dim"), (r#"{"type":"fermata"}"#, "fermata", "fermata")
+        (r#"{"type":"chord_name","name":" Em "}"#, "chord_name", r#"chord "Em""#), (r#"{"type":"text","text":"a \"}\" b"}"#, "text", r#"text "a \"}\" b""#)
+        (r#"{"type":"barre","fret":7,"half":true}"#, "barre", "half barre 7"), (r#"{"type":"octave","shift":"15mb"}"#, "octave", "15mb")
+        (r#"{"type":"swell","shape":"both"}"#, "swell", "swell both"), (r#"{"type":"wah","pedal":"closed"}"#, "wah", "wah closed")
+        (r#"{"type":"sound","sound":"distorted"}"#, "sound", "sound distorted")
+    ]
+    let song = plain_sample_song()
+    for (mark, kind, printed) in cases {
+        assert run(mut song, mark_json(8, 1, "0", mark)) == ""
+        assert text_at(song, 8, 0) == "length 1 notes 3:9 4:9 5:7 beat{${printed}}"
+        assert run(mut song, "{\"tool\":\"clear_mark\",\"bar\":8,\"pos\":\"0\",\"type\":\"${kind}\"}") == ""
+        assert song == plain_sample_song()
+    }
+}
+
+test "a hairpin takes a range and other marks do not" {
+    let song = plain_sample_song()
+    assert run(mut song, r#"{"tool":"set_mark","bar":1,"pos":"3/4","to":{"bar":2,"pos":"1/2"},"mark":{"type":"hairpin","direction":"crescendo"}}"#) == ""
+    for bar in 0..2u64 {
+        assert beat_lines(song, bar + 1, 1).filter({ line => line.ends_with("beat{cresc}") }).len() == 2
+    }
+    assert run(mut song, range_mark_json("0", "1/8", r#"{"type":"fermata"}"#)) == "range_not_allowed"
+    assert run(mut song, range_mark_json("1/8", "0", r#"{"type":"octave","shift":"8va"}"#)) == "invalid_range"
+}
+
+test "a rest keeps the score marks of the beat it was" {
+    let song = plain_sample_song()
+    for json in [mark_json(8, 1, "0", r#"{"type":"fermata"}"#), beat_technique_json(8, "0", r#"{"type":"strum","direction":"down"}"#), r#"{"tool":"delete_beat","bar":8,"pos":"0"}"#] {
+        assert run(mut song, json) == ""
+    }
+    assert text_at(song, 8, 0) == "length 1 rest beat{fermata}"
+    let noted = plain_sample_song()
+    assert run(mut noted, mark_json(8, 1, "0", r#"{"type":"sound","sound":"distorted"}"#)) == ""
+    for string in 3..=5u64 { assert run(mut noted, "{\"tool\":\"delete_note\",\"bar\":8,\"pos\":\"0\",\"string\":${string}}") == "" }
+    assert text_at(noted, 8, 0) == "length 1 rest beat{sound distorted}"
+}
+
+fn repeat_line(song: Song, bar: u64) -> str {
+    let master = song.bars[bar - 1]
+    let count = if master.repeat_end is .Some(plays) { "${plays}" } else { "-" }
+    "${master.repeat_start} ${count} ${std.json.encode(master.ending)}"
+}
+
+test "repeat signs and endings go on their bars and off again" {
+    let song = plain_sample_song()
+    let steps = [
+        (r#"{"tool":"set_repeat","bar":2,"start":true}"#, 2u64, "true - []"), (r#"{"tool":"set_repeat","bar":4,"end":true}"#, 4, "false 2 []")
+        (r#"{"tool":"set_repeat","bar":4,"count":3}"#, 4, "false 3 []"), (r#"{"tool":"set_repeat","bar":4,"end":true}"#, 4, "false 3 []")
+        (r#"{"tool":"set_ending","bar":3,"last_bar":4,"numbers":[2,1]}"#, 4, "false 3 [1,2]")
+        // A new bar takes over no repeat signs.
+        (r#"{"tool":"insert_bars","bar":5,"count":1}"#, 5, "false - []"), (r#"{"tool":"set_repeat","bar":4,"end":null}"#, 4, "false - [1,2]")
+        (r#"{"tool":"set_repeat","bar":2,"start":false}"#, 2, "false - []"), (r#"{"tool":"set_ending","bar":3,"last_bar":4,"numbers":[]}"#, 3, "false - []")
+        (r#"{"tool":"delete_bars","bar":5,"count":1}"#, 5, "false - []")
+    ]
+    for (json, bar, line) in steps {
+        assert run(mut song, json) == ""
+        assert repeat_line(song, bar) == line
+    }
+    assert song == plain_sample_song()
+    assert run(mut song, r#"{"tool":"set_repeat","bar":9,"start":true}"#) == "no_bar"
+    assert run(mut song, r#"{"tool":"set_ending","bar":0,"numbers":[1]}"#) == "invalid_bar_range"
+    assert run(mut song, r#"{"tool":"set_ending","bar":5,"last_bar":4,"numbers":[1]}"#) == "invalid_bar_range"
+}
+
+test "repeats, endings and texts check their values as they are read" {
+    assert refusal_of(r#"{"tool":"set_repeat","bar":1,"count":1}"#) == "1 is out of range; use 2 to 16"
+    assert refusal_of(r#"{"tool":"set_ending","bar":1,"numbers":[9]}"#) == "ending numbers are 1 to 8"
+    assert refusal_of(mark_json(1, 1, "0", r#"{"type":"text","text":" "}"#)) == "a text has 1 to 64 characters"
+}
+
+/// The plain sample with voices on, and a beat of 1/2 in voice 2 of `bar`.
+fn two_voices(bar: u64) -> Song needs { std.test.Asserts } {
+    let song = plain_sample_song()
+    let _ = applied_of(mut song, r#"{"tool":"set_voices_enabled","enabled":true}"#)
+    let _ = applied_of(mut song, "{\"tool\":\"write_beat\",\"bar\":${bar},\"voice\":2,\"pos\":\"0\",\"length\":\"1/2\",\"notes\":[{\"string\":6,\"fret\":0}]}")
+    song
+}
+
+/// The mark words of the first beat of both voices of bar `bar`.
+fn both_marks(song: Song, bar: u64) -> str {
+    std.text.join([std.text.join(beat_mark_words(voice.beats[0].marks), ",") for voice in song.tracks[0].bars[bar - 1].voices], "|")
+}
+
+test "two voices never disagree about the guitar's controls and the staff's signs" {
+    let song = two_voices(8)
+    let steps = [
+        (2u64, r#"{"type":"sound","sound":"clean"}"#, "|sound clean"), (1, r#"{"type":"sound","sound":"distorted"}"#, "sound distorted|")
+        (2, r#"{"type":"sound","sound":"distorted"}"#, "sound distorted|sound distorted")
+    ]
+    for (voice, mark, marks) in steps {
+        assert run(mut song, mark_json(8, voice, "0", mark)) == ""
+        assert both_marks(song, 8) == marks
+    }
+    assert run(mut song, r#"{"tool":"clear_mark","bar":8,"voice":1,"pos":"0","type":"sound"}"#) == ""
+    assert both_marks(song, 8) == "|"
+    for (first, second, kept) in [
+        (r#"{"type":"wah","pedal":"open"}"#, r#"{"type":"wah","pedal":"closed"}"#, "wah closed|"), (r#"{"type":"swell","shape":"in"}"#, r#"{"type":"swell","shape":"out"}"#, "swell out|")
+        (r#"{"type":"octave","shift":"8vb"}"#, r#"{"type":"octave","shift":"8va"}"#, "8va|"), (r#"{"type":"barre","fret":3}"#, r#"{"type":"barre","fret":5}"#, "barre 5|")
+    ] {
+        let clash = two_voices(8)
+        assert run(mut clash, mark_json(8, 2, "0", first)) == ""
+        assert run(mut clash, mark_json(8, 1, "0", second)) == ""
+        assert both_marks(clash, 8) == kept
+    }
+}
+
+/// For each beat of voice 1 of bar 1, whether its text has `word`.
+fn holds(song: Song, bar: u64, word: str) -> Vec<bool> { [line.contains(word) for line in beat_lines(song, bar, 1)] }
+
+test "a barre stays whole when a beat inside it is halved or retyped" {
+    let song = plain_sample_song()
+    assert run(mut song, range_mark_json("0", "3/8", r#"{"type":"barre","fret":7}"#)) == ""
+    assert holds(song, 1, "barre 7").slice(0, 5) == [true, true, true, true, false]
+    assert run(mut song, r#"{"tool":"set_duration","bar":1,"pos":"1/8","length":"1/16"}"#) == ""
+    assert run(mut song, r#"{"tool":"write_beat","bar":1,"pos":"1/4","length":"1/16","notes":[{"string":1,"fret":7}]}"#) == ""
+    assert holds(song, 1, "barre 7") == [true, true, true, true, true, true, false, false, false, false]
+}
+
+test "time put inside an octave sign belongs to it" {
+    let song = plain_sample_song()
+    assert run(mut song, range_mark_json("0", "1/2", r#"{"type":"octave","shift":"8va"}"#)) == ""
+    assert run(mut song, r#"{"tool":"insert_time","bar":1,"pos":"1/4","length":"1/8"}"#) == ""
+    assert holds(song, 1, "8va").slice(0, 5) == [true, true, true, true, true]
+    assert run(mut song, r#"{"tool":"delete_beat","bar":1,"pos":"0"}"#) == ""
+    assert beat_lines(song, 1, 1)[0] == "0 length 1/8 rest beat{8va}"
+}
+
+test "time put between two passages belongs to neither" {
+    for (first, second) in [
+        (r#"{"type":"octave","shift":"8va"}"#, r#"{"type":"octave","shift":"8vb"}"#), (r#"{"type":"barre","fret":5}"#, r#"{"type":"barre","fret":7}"#)
+        (r#"{"type":"swell","shape":"in"}"#, r#"{"type":"swell","shape":"in"}"#)
+    ] {
+        let song = plain_sample_song()
+        for json in [range_mark_json("0", "3/8", first), range_mark_json("1/2", "7/8", second), r#"{"tool":"insert_time","bar":1,"pos":"1/2","length":"1/8"}"#] {
+            assert run(mut song, json) == ""
+        }
+        assert beat_lines(song, 1, 1)[4] == "1/2 length 1/8 rest"
+    }
+}
+
+/// Bars 1 and 2 under one barre.
+fn barred() -> Song needs { std.test.Asserts } {
+    let song = plain_sample_song()
+    let _ = applied_of(mut song, r#"{"tool":"set_mark","bar":1,"pos":"0","to":{"bar":2,"pos":"3/4"},"mark":{"type":"barre","fret":7}}"#)
+    song
+}
+
+test "tuplets and time put inside a barre leave no hole" {
+    let song = barred()
+    for json in [tuplet_json(1, "0", "1/4"), r#"{"tool":"remove_tuplet","bar":1,"pos":"0"}"#] {
+        assert run(mut song, json) == ""
+        assert !holds(song, 1, "barre 7").contains(false)
+    }
+    assert run(mut song, r#"{"tool":"insert_time","bar":2,"pos":"0","length":"1/8"}"#) == ""
+    assert holds(song, 2, "barre 7")[0]
+}
+
+/// Three bars of quarter rests in two voices, with sound marks at (bar, voice, beat).
+fn resting(marks: [(u64, u64, u64, TrackSound)]) -> Song {
+    let song = plain_sample_song()
+    song.voices_enabled = true
+    song.bars.truncate(3)
+    let voice = Voice { beats: [Beat.rest(Duration.plain(4)) for _ in 0..4u64] }
+    song.tracks[0].bars = [Bar { voices: [voice.clone(), voice.clone()] } for _ in 0..3u64]
+    for (bar, voice_at, beat, sound) in marks { song.tracks[0].bars[bar].voices[voice_at].beats[beat].marks.sound = .Some(sound) }
+    song
+}
+
+/// What every quarter sounds like: "c" for clean, "d" for distorted.
+fn heard(song: Song) -> str {
+    let all = ""
+    for quarter in 0..12u64 { all.push(if song.tracks[0].sound_at(quarter / 4, Fraction.new((quarter % 4).to_i64(), 4)) == .Clean { "c" } else { "d" }) }
+    all
+}
+
+/// The sound marks as "bar voice beat sound".
+fn sound_marks(song: Song) -> Vec<str> {
+    let marks: Vec<str> = []
+    for bar in 0..3u64 { for voice in 0..2u64 { for beat in 0..4u64 {
+        if song.tracks[0].bars[bar].voices[voice].beats[beat].marks.sound is .Some(sound) { marks.push("${bar} ${voice} ${beat} ${word(sound)}") }
+    } } }
+    marks
+}
+
+/// Puts `sound` over quarters `from ..= to` of the song; "" takes the marks away.
+fn sound_over(mut song: Song, from: u64, to: u64, sound: str) -> str needs { std.test.Asserts } {
+    let place = "\"bar\":${from / 4 + 1},\"pos\":\"${from % 4}/4\",\"to\":{\"bar\":${to / 4 + 1},\"pos\":\"${to % 4}/4\"}"
+    if sound.is_empty() { run(mut song, "{\"tool\":\"clear_mark\",${place},\"type\":\"sound\"}") } else {
+        run(mut song, "{\"tool\":\"set_mark\",${place},\"mark\":{\"type\":\"sound\",\"sound\":\"${sound}\"}}")
+    }
+}
+
+test "a sound over a range changes what that range sounds like, and nothing else" {
+    let across = resting([])
+    assert sound_over(mut across, 2, 5, "distorted") == ""
+    assert heard(across) == "ccddddcccccc"
+    assert sound_marks(across) == ["0 0 2 distorted", "1 0 2 clean"]
+
+    // Distorted from quarter 1, clean again from quarter 3 in the other voice.
+    let both = resting([(0, 0, 1, .Distorted), (0, 1, 3, .Clean)])
+    assert sound_over(mut both, 0, 5, "distorted") == ""
+    assert heard(both) == "ddddddcccccc"
+    assert sound_marks(both) == ["0 0 0 distorted", "1 0 2 clean"]
+
+    let next = resting([(1, 1, 0, .Distorted)])
+    assert sound_over(mut next, 2, 3, "distorted") == ""
+    assert sound_marks(next) == ["0 0 2 distorted", "1 1 0 distorted"]
+
+    let end = resting([])
+    assert sound_over(mut end, 10, 11, "distorted") == ""
+    assert sound_marks(end) == ["2 0 2 distorted"]
+
+    let cleared = resting([(0, 0, 0, .Distorted), (0, 1, 2, .Clean), (1, 0, 1, .Distorted)])
+    assert sound_over(mut cleared, 2, 5, "") == ""
+    assert heard(cleared) == "dddddddddddd"
+    assert sound_marks(cleared) == ["0 0 0 distorted"]
+
+    let one = resting([])
+    assert sound_over(mut one, 4, 4, "distorted") == ""
+    assert heard(one) == "ccccdccccccc"
+}

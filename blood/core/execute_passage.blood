@@ -1,0 +1,49 @@
+/// Keeping a barre, octave or swell passage whole where a time edit puts new beats.
+namespace core
+
+/// The marks that hold for the whole staff, alone.
+fn BeatMarks.staff_signs(m: BeatMarks) -> BeatMarks {
+    BeatMarks { barre: m.barre, octave: m.octave, swell: m.swell, swell_joined: m.swell_joined }
+}
+
+/// Give the beats of `new` from index `from` on the barre, octave sign and swell that the beats
+/// on both sides of them share. A swell is shared when the beat after joins the one before.
+fn join_staff_signs(mut new: Vec<Beat>, from: u64, before: Option<BeatMarks>, after: Option<BeatMarks>) {
+    let .Some(left) = before else { return }
+    let .Some(right) = after else { return }
+    let shared = BeatMarks {}
+    if left.barre == right.barre { shared.barre = left.barre }
+    if left.octave == right.octave { shared.octave = left.octave }
+    if left.swell == right.swell && right.swell_joined { shared.swell = left.swell }
+    shared.swell_joined = shared.swell.is_some()
+    for i in from..new.len() { new[i].marks.take_staff_signs(shared) }
+}
+
+/// What is left of a beat marked `over` stays under its signs, its swell in one piece.
+fn keep_signs_on_rests(mut rests: Vec<Beat>, over: BeatMarks) {
+    for i in 0..rests.len() {
+        rests[i].marks.take_staff_signs(over)
+        if i > 0 { rests[i].marks.swell_joined = rests[i].marks.swell.is_some() }
+    }
+}
+
+/// The staff signs of the last beat of `voice` before `bar`. An emptied bar ends no passage.
+fn signs_before(bars: [Bar], bar: u64, voice: u64) -> Option<BeatMarks> {
+    let index = bar
+    while index > 0 {
+        index -= 1
+        if voice >= bars[index].voices.len() { continue }
+        let count = bars[index].voices[voice].beats.len()
+        if count > 0 { return .Some(bars[index].voices[voice].beats[count - 1].marks.staff_signs()) }
+    }
+    .None
+}
+
+/// The staff signs of the first beat of `voice` after `bar`.
+fn signs_after(bars: [Bar], bar: u64, voice: u64) -> Option<BeatMarks> {
+    for index in bar + 1..bars.len {
+        if voice >= bars[index].voices.len() || bars[index].voices[voice].beats.is_empty() { continue }
+        return .Some(bars[index].voices[voice].beats[0].marks.staff_signs())
+    }
+    .None
+}

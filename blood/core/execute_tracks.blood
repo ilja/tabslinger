@@ -1,0 +1,93 @@
+/// add_track, delete_track, duplicate_track, move_track and set_voices_enabled.
+namespace core
+
+fn has_room(song: Song) fails { CommandError } { if song.tracks.len() >= MAX_TRACKS { fail .TooManyTracks { max: MAX_TRACKS } } }
+
+/// The reply for a track that is now at `index`.
+fn numbered_track(index: u64) -> Applied { Applied { track: .Some(number_of(index)) } }
+
+fn execute_add_track(mut song: Song, mut patch: Patch, command: AddTrack) -> Applied fails { CommandError } {
+    let count = song.tracks.len()
+    has_room(song)?
+    let index = count
+    if command.at is .Some(at) {
+        if at == 0 || at.to_u64() > count + 1 { fail .NoTrack { track: at } }
+        index = at.to_u64() - 1
+    }
+    if command.capo > MAX_CAPO { fail .InvalidCapo { capo: command.capo } }
+    if !command.tuning.fits_capo(command.capo) { fail .TuningTooHigh { capo: command.capo } }
+    patch.insert_track(mut song, index, Track {
+        name: bounded_text("track name", command.name)?
+        instrument: bounded_text("instrument", command.instrument)?
+        tuning: command.tuning
+        capo: command.capo
+        bars: [Bar.empty() for _ in 0..song.bars.len()]
+    })
+    numbered_track(index)
+}
+
+fn execute_delete_track(mut song: Song, mut patch: Patch, command: DeleteTrack) -> Applied fails { CommandError } {
+    let index = track_index(song, command.track)?
+    if song.tracks.len() == 1 { fail .CannotDeleteLastTrack }
+    patch.delete_track(mut song, index)
+    Applied {}
+}
+
+fn execute_duplicate_track(mut song: Song, mut patch: Patch, command: DuplicateTrack) -> Applied fails { CommandError } {
+    let index = track_index(song, command.track)?
+    has_room(song)?
+    let copy = song.tracks[index].clone()
+    copy.name = copy_name(copy.name)
+    patch.insert_track(mut song, index + 1, move copy)
+    numbered_track(index + 1)
+}
+
+/// The name cut short where needed, then " copy".
+fn copy_name(name: str) -> str {
+    let suffix = " copy"
+    let kept = ""
+    let count: u64 = 0
+    for c in name.chars() {
+        if count == MAX_TEXT_CHARS - suffix.len() { break }
+        std.text.push_scalar(mut kept, c)
+        count += 1
+    }
+    kept.push(suffix)
+    kept
+}
+
+fn execute_move_track(mut song: Song, mut patch: Patch, command: MoveTrack) -> Applied fails { CommandError } {
+    let from = track_index(song, command.track)?
+    let to = track_index(song, command.to)?
+    patch.move_track(mut song, from, to)
+    numbered_track(to)
+}
+
+fn execute_set_voices_enabled(mut song: Song, mut patch: Patch, command: SetVoicesEnabled) -> Applied fails { CommandError } {
+    if !command.enabled {
+        if first_extra_note(song) is .Some(at) { fail .VoicesInUse { track: number_of(at.track), bar: number_of(at.bar) } }
+        // What is left in voices 2 to 4 is rests only.
+        for track in 0..song.tracks.len() {
+            for bar in 0..song.tracks[track].bars.len() {
+                if song.tracks[track].bars[bar].voices.len() < 2 { continue }
+                patch.save_bar(song, track, bar)
+                song.tracks[track].bars[bar].voices.truncate(1)
+            }
+        }
+    }
+    patch.save_head(song)
+    song.voices_enabled = command.enabled
+    Applied {}
+}
+
+/// The first bar with a note in voice 2, 3 or 4.
+fn first_extra_note(song: Song) -> Option<BarRef> {
+    for track in 0..song.tracks.len() {
+        for bar in 0..song.tracks[track].bars.len() {
+            for voice in 1..song.tracks[track].bars[bar].voices.len() {
+                for beat in song.tracks[track].bars[bar].voices[voice].beats { if !beat.is_rest() { return .Some(BarRef { track, bar }) } }
+            }
+        }
+    }
+    .None
+}

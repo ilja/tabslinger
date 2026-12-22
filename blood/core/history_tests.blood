@@ -1,0 +1,43 @@
+/// Touched bars and how they are listed.
+namespace core
+
+fn refs(places: [(u64, u64)]) -> Touched { .Bars([BarRef { track, bar } for (track, bar) in places]) }
+
+test "touched bars overlap when they share a bar, and every bar overlaps any" {
+    let a = refs([(0, 1)])
+    assert a.overlaps(refs([(0, 1)]))
+    assert !a.overlaps(refs([(0, 2)])) && !a.overlaps(refs([(1, 1)]))
+    let all = Touched.AllBars
+    assert all.overlaps(all) && all.overlaps(a) && a.overlaps(all)
+    assert !all.overlaps(refs([])) && !refs([]).overlaps(all)
+}
+
+test "a union is sorted without doubles, and every bar absorbs" {
+    let right = refs([(0, 1), (0, 2)])
+    assert refs([(0, 2)]).union(right) == right
+    assert Touched.AllBars.union(right) == .AllBars && right.union(.AllBars) == .AllBars
+}
+
+test "touched bars are listed by track from 1" {
+    assert std.json.encode(touched_bars(refs([(1, 0), (0, 3), (0, 1), (0, 3)]), sample_song())) == r#"[{"track":1,"bars":[2,4]},{"track":2,"bars":[1]}]"#
+    assert std.json.encode(touched_bars(.AllBars, new_document_song())) == r#"[{"track":1,"bars":[1,2,3,4]}]"#
+    assert "${Author.User} ${Author.Agent}" == "user agent" && word(Author.Agent) == "agent"
+}
+
+test "diff_touched names bars unless the song's structure changes" {
+    let base = sample_song()
+    assert diff_touched(base, base) == refs([])
+    let title = sample_song()
+    title.title = "Other"
+    let longer = sample_song()
+    longer.bars.push(MasterBar {})
+    longer.tracks[0].bars.push(Bar.empty())
+    let meter = sample_song()
+    meter.bars[0].meter = TimeSignature { numerator: 3, denominator: 4 }
+    let named = sample_song()
+    named.tracks[0].name = "Bass"
+    for changed in [title, longer, meter, named] { assert diff_touched(base, changed) == .AllBars }
+    let content = sample_song()
+    content.tracks[0].bars[2].voices[0].beats[0].notes.clear()
+    assert diff_touched(base, content) == refs([(0, 2)])
+}

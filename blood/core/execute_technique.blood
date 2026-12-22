@@ -1,0 +1,265 @@
+/// set_technique and clear_technique on notes and beats.
+namespace core
+
+/// What a command does to the marks.
+enum TechniqueChange { Put(Technique), Take(TechniqueKind) }
+
+fn TechniqueChange.kind(c: TechniqueChange) -> TechniqueKind { match c { .Put(technique) => technique.kind(), .Take(kind) => kind } }
+
+fn execute_set_technique(mut song: Song, mut patch: Patch, command: SetTechnique) -> Applied fails { CommandError } {
+    if command.technique is .Grace { notes, .. } { for note in notes { validate_fret(note.fret)? } }
+    change_technique(mut song, mut patch, command.at, command.string, command.to, .Put(command.technique.clone()))?
+}
+
+fn execute_clear_technique(mut song: Song, mut patch: Patch, command: ClearTechnique) -> Applied fails { CommandError } {
+    change_technique(mut song, mut patch, command.at, command.string, command.to, .Take(command.kind))?
+}
+
+/// Change the note on `string` of the beat at `at`, or every matching note up to `to`.
+fn change_technique(mut song: Song, mut patch: Patch, at: BeatPosition, string: Option<u8>, to: Option<RangeEnd>, change: TechniqueChange) -> Applied fails { CommandError } {
+    let target = resolve_beat(song, at)?
+    if string is .Some(given) { validate_string(given)? }
+    let kind = change.kind()
+    if kind.is_beat() && string.is_some() { fail .StringNotAllowed }
+    // A hammer-on or slide is a pair of notes; `to` may name the second one.
+    let pair = string.is_some() && kind is .Legato | .SlideOut
+    if to.is_some() && !pair {
+        if !kind.takes_range() { fail .RangeNotAllowed }
+        for place in range_beats(song, target, to)? {
+            patch.save_bar(song, target.track, place.bar)
+            change_whole_beat(mut song.tracks[target.track].bars[place.bar].voices[target.voice].beats[place.beat], string, change)
+        }
+        return Applied {}
+    }
+    if kind.is_beat() {
+        if change is .Put(technique) {
+            if target.beat_of(song).is_rest() { fail .RestBeat { bar: at.bar, pos: at.pos } }
+            if technique is .Rake { direction, .. } {
+                if target.beat_of(song).rake_room(direction) == 0 { fail .NoRakeString { bar: at.bar, pos: at.pos, direction } }
+            }
+        }
+        patch.save_bar(song, target.track, target.bar)
+        change_beat(mut song.tracks[target.track].bars[target.bar].voices[target.voice].beats[target.beat], change)
+        return Applied {}
+    }
+    let given = string ?? fail .StringRequired
+    let marks = changed_note_marks(song, target, given, to, change)?
+    patch.save_bar(song, target.track, target.bar)
+    for note in mut song.tracks[target.track].bars[target.bar].voices[target.voice].beats[target.beat].notes {
+        if note.string == given { note.marks = marks }
+    }
+    // The pick that scrapes does nothing else with the beat.
+    if change is .Put(technique) {
+        if technique is .PickScrape(_) {
+            stop_other_picking(mut song.tracks[target.track].bars[target.bar].voices[target.voice].beats[target.beat].marks)
+        }
+    }
+    Applied {}
+}
+
+fn stop_other_picking(mut marks: BeatMarks) {
+    marks.strum = .None
+    marks.tremolo = .None
+    marks.rasgueado = .None
+    marks.pick_stroke = .None
+    marks.rake = .None
+    marks.arpeggio = .None
+}
+
+/// The marks of the note on `string` after `change`, or why it cannot be made.
+fn changed_note_marks(song: Song, target: BeatTarget, string: u8, to: Option<RangeEnd>, change: TechniqueChange) -> NoteMarks fails { CommandError } {
+    let at = target.at
+    let note = target.beat_of(song).note_on(string) ?? fail .NoNoteAt { bar: at.bar, pos: at.pos, voice: at.voice, string }
+    let scrape = if change is .Put(technique) { technique is .PickScrape(_) } else { false }
+    if scrape && string < FIRST_WOUND_STRING { fail .ScrapeString { string } }
+    if !change.fits(note.fret) {
+        if scrape { fail .ScrapeNeedsDeadNote { bar: at.bar, pos: at.pos, string } }
+        fail .MutedNote { bar: at.bar, pos: at.pos, string }
+    }
+    let next = next_note(song.tracks[target.track].bars, target.bar, target.voice, target.beat, string)
+    if to is .Some(named) {
+        let end = resolve_beat(song, BeatPosition { bar: named.bar, pos: named.pos, ..at })?
+        if next != .Some(BeatPlace { bar: end.bar, beat: end.beat }) { fail .NotNextNote { bar: named.bar, pos: named.pos, string } }
+    }
+    let alone = NoteMarks {}
+    change_note_marks(mut alone, change)
+    if alone.needs_next_note() && next.is_none() { fail .NoNextNote { bar: at.bar, pos: at.pos, string } }
+    let marks = note.marks
+    change_note_marks(mut marks, change)
+    marks
+}
+
+/// A muted string takes no mark that needs a pitch.
+fn TechniqueChange.fits(c: TechniqueChange, fret: Fret) -> bool {
+    let marks = NoteMarks {}
+    change_note_marks(mut marks, c)
+    marks.fits(fret)
+}
+
+/// The change on one beat of a range, which passes over what cannot take the mark.
+fn change_whole_beat(mut beat: Beat, string: Option<u8>, change: TechniqueChange) {
+    if change.kind().is_beat() {
+        change_beat(mut beat, change)
+        return
+    }
+    for note in mut beat.notes {
+        if string is .Some(wanted) { if wanted != note.string { continue } }
+        if change.fits(note.fret) { change_note_marks(mut note.marks, change) }
+    }
+}
+
+/// A beat technique on one beat; a rest takes none.
+fn change_beat(mut beat: Beat, change: TechniqueChange) {
+    match change {
+        .Put(technique) => {
+            if beat.is_rest() { return }
+            // A range passes over the beats with no string to rake.
+            if technique is .Rake { direction, .. } { if beat.rake_room(direction) == 0 { return } }
+            put_beat_technique(mut beat.marks, technique)
+            // A way the picking hand plays the whole beat takes the place of a scrape.
+            if technique.kind() is .Strum | .TremoloPicking | .Rasgueado | .PickStroke | .Rake | .Arpeggio {
+                for note in mut beat.notes { note.marks.pick_scrape = .None }
+            }
+        }
+        .Take(kind) => take_beat_technique(mut beat.marks, kind)
+    }
+}
+
+fn put_beat_technique(mut marks: BeatMarks, technique: Technique) {
+    match technique {
+        .Whammy(points) => { marks.whammy = .Some(points) }
+        .Grace { notes, on_beat } => {
+            marks.grace = notes.clone()
+            marks.grace_on_beat = on_beat && !notes.is_empty()
+            if !notes.is_empty() { marks.rake = .None }
+        }
+        .TremoloPicking(speed) => {
+            marks.tremolo = .Some(speed)
+            marks.arpeggio = .None
+        }
+        // The picking hand starts a beat in one way.
+        .Strum(direction) => {
+            marks.strum = .Some(direction)
+            if marks.pick_stroke != .Some(direction) { marks.pick_stroke = .None }
+            marks.rake = .None
+            marks.arpeggio = .None
+        }
+        .Rasgueado(pattern) => {
+            marks.rasgueado = .Some(pattern)
+            marks.pick_stroke = .None
+            marks.rake = .None
+            marks.arpeggio = .None
+        }
+        // One stroke, one direction.
+        .PickStroke(direction) => {
+            marks.pick_stroke = .Some(direction)
+            if marks.strum != .Some(direction) { marks.strum = .None }
+            marks.rasgueado = .None
+            marks.rake = .None
+            marks.arpeggio = .None
+        }
+        .Rake { direction, strings } => {
+            marks.rake = .Some(Rake { direction, strings })
+            marks.strum = .None
+            marks.rasgueado = .None
+            marks.pick_stroke = .None
+            marks.grace.clear()
+            marks.grace_on_beat = false
+            marks.arpeggio = .None
+        }
+        .Arpeggio { direction, speed } => {
+            stop_other_picking(mut marks)
+            marks.arpeggio = .Some(Arpeggio { direction, speed })
+        }
+        _ => {}
+    }
+}
+
+fn take_beat_technique(mut marks: BeatMarks, kind: TechniqueKind) {
+    match kind {
+        .Whammy => { marks.whammy = .None }
+        .Grace => {
+            marks.grace.clear()
+            marks.grace_on_beat = false
+        }
+        .TremoloPicking => { marks.tremolo = .None }
+        .Strum => { marks.strum = .None }
+        .Rasgueado => { marks.rasgueado = .None }
+        .PickStroke => { marks.pick_stroke = .None }
+        .Rake => { marks.rake = .None }
+        .Arpeggio => { marks.arpeggio = .None }
+        _ => {}
+    }
+}
+
+fn change_note_marks(mut marks: NoteMarks, change: TechniqueChange) {
+    match change { .Put(technique) => put_note_technique(mut marks, technique), .Take(kind) => take_note_technique(mut marks, kind) }
+}
+
+fn put_note_technique(mut marks: NoteMarks, technique: Technique) {
+    match technique {
+        .Legato => {
+            marks.legato = true
+            // A note leads into the next one in one way.
+            if marks.slide_out is .Some(slide) { if slide.needs_next_note() { marks.slide_out = .None } }
+        }
+        .SlideOut(slide) => {
+            marks.pick_scrape = .None
+            marks.slide_out = .Some(slide)
+            if slide.needs_next_note() { marks.legato = false }
+        }
+        .SlideIn(from) => {
+            marks.pick_scrape = .None
+            marks.slide_in = .Some(from)
+        }
+        .Vibrato(width) => { marks.vibrato = .Some(width) }
+        .PalmMute => {
+            marks.pick_scrape = .None
+            marks.palm_mute = true
+        }
+        .LetRing => { marks.let_ring = true }
+        .Ghost => { marks.ghost = true }
+        .Staccato => { marks.staccato = true }
+        .Accent(strength) => { marks.accent = .Some(strength) }
+        .Attack(attack) => {
+            marks.pick_scrape = .None
+            marks.attack = .Some(attack)
+        }
+        .PickScrape(direction) => {
+            marks.pick_scrape = .Some(direction)
+            marks.slide_in = .None
+            marks.slide_out = .None
+            marks.palm_mute = false
+            marks.attack = .None
+        }
+        .Trill { fret, speed } => { marks.trill = .Some(Trill { fret, speed }) }
+        .Harmonic(harmonic) => { marks.harmonic = .Some(harmonic) }
+        .Bend(points) => { marks.bend = .Some(points) }
+        .LeftFinger(finger) => { marks.left_finger = .Some(finger) }
+        .RightFinger(finger) => { marks.right_finger = .Some(finger) }
+        // The beat techniques leave the notes alone.
+        .Whammy(_) | .Grace { .. } | .TremoloPicking(_) | .Strum(_) | .Rasgueado(_) | .PickStroke(_) | .Rake { .. } | .Arpeggio { .. } => {}
+    }
+}
+
+fn take_note_technique(mut marks: NoteMarks, kind: TechniqueKind) {
+    match kind {
+        .Legato => { marks.legato = false }
+        .SlideOut => { marks.slide_out = .None }
+        .SlideIn => { marks.slide_in = .None }
+        .Vibrato => { marks.vibrato = .None }
+        .PalmMute => { marks.palm_mute = false }
+        .LetRing => { marks.let_ring = false }
+        .Ghost => { marks.ghost = false }
+        .Staccato => { marks.staccato = false }
+        .Accent => { marks.accent = .None }
+        .Attack => { marks.attack = .None }
+        .Trill => { marks.trill = .None }
+        .Harmonic => { marks.harmonic = .None }
+        .Bend => { marks.bend = .None }
+        .PickScrape => { marks.pick_scrape = .None }
+        .LeftFinger => { marks.left_finger = .None }
+        .RightFinger => { marks.right_finger = .None }
+        .Whammy | .Grace | .TremoloPicking | .Strum | .Rasgueado | .PickStroke | .Rake | .Arpeggio => {}
+    }
+}

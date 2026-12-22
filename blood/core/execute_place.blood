@@ -1,0 +1,216 @@
+/// Placing beats on the timeline: overlaps, gap rests and barline splits.
+namespace core
+
+/// How far a calculation with bar positions goes. Rust has 128 bits for every fraction, a
+/// `Fraction` here has 64: enough for any music, not for every number an agent can send. Commands
+/// refuse a position that would not fit, before they calculate with it.
+@derive(Copy)
+struct TimeReach { den: u64 = 1, span: f64 = 0.0 }
+
+/// 2^63 less the room that sums, tuplets and note values take on top: 32 * 32 * 32 for the
+/// written length of three nested tuplets, and two for a sum.
+const TIME_ROOM: f64 = 140_737_488_355_328.0
+
+fn TimeReach.add(mut r: TimeReach, time: Fraction) {
+    // Both denominators divide the time grid, and so does their common multiple.
+    if r.den % time.den != 0 { r.den = r.den / gcd(r.den, time.den) * time.den }
+    r.span += time.to_f64().abs()
+}
+
+fn TimeReach.add_beats(mut r: TimeReach, beats: [Beat]) { for beat in beats { r.add(beat.duration.length()) } }
+
+fn TimeReach.fits(r: TimeReach) -> bool { r.den.to_f64() * r.span < TIME_ROOM }
+
+fn TimeReach.check(r: TimeReach, at: BeatPosition) fails { CommandError } { if !r.fits() { fail .InvalidPos { bar: at.bar, pos: at.pos } } }
+
+/// True when positions in this voice can be calculated exactly. Every voice a command leaves
+/// behind does; one from a file has to be asked.
+pub fn Voice.has_exact_positions(v: Voice) -> bool {
+    let reach = TimeReach {}
+    reach.add_beats(v.beats)
+    reach.fits()
+}
+
+/// Where one piece of a beat goes.
+@derive(Copy)
+struct PieceLocation { bar: u64, start: Fraction, duration: Duration }
+
+/// The pieces that a beat of `duration` at `pos` in bar `bar` is written as, split at barlines.
+fn plan_pieces(song: Song, bar: u64, pos: Fraction, duration: Duration, at: BeatPosition) -> Vec<PieceLocation> fails { CommandError } {
+    let meter = song.bars[bar].meter.length()
+    let length = duration.length()
+    let reach = TimeReach {}
+    for time in [pos, length, meter] { reach.add(time) }
+    reach.check(at)?
+    if pos.add(length) <= meter { return [PieceLocation { bar, start: pos, duration }] }
+    // What crosses the barline is written in plain values, else in the beat's own tuplets.
+    let pieces: Vec<PieceLocation> = []
+    add_pieces(mut pieces, bar, pos, meter.sub(pos), duration)
+    let tail = pos.add(length).sub(meter)
+    let next = bar + 1
+    while tail > ZERO {
+        if next >= song.bars.len() { fail .NoNextBar { bar: next.to_u32() } }
+        let next_meter = song.bars[next].meter.length()
+        add_pieces(mut pieces, next, ZERO, tail.min(next_meter), duration)
+        if tail <= next_meter { break }
+        tail = tail.sub(next_meter)
+        next += 1
+    }
+    pieces
+}
+
+fn add_pieces(mut pieces: Vec<PieceLocation>, bar: u64, from: Fraction, span: Fraction, whole: Duration) {
+    let start = from
+    for duration in gap_durations(from, span, .None, .Some(whole)) {
+        pieces.push(PieceLocation { bar, start, duration })
+        start = start.add(duration.length())
+    }
+}
+
+/// A beat to write and where it goes.
+struct PlacedBeat { bar: u64, start: Fraction, beat: Beat }
+
+/// The beats to write for `beat` split into `pieces`: the first keeps what belongs to the
+/// start of the beat, the later ones are tied to it, and the last one leads to the next note.
+fn split_beat(beat: Beat, pieces: [PieceLocation]) -> Vec<PlacedBeat> {
+    let placed: Vec<PlacedBeat> = Vec.with_capacity<PlacedBeat>(pieces.len())
+    for i in 0..pieces.len() {
+        let part = if i == 0 { beat.clone() } else { beat.tied_on() }
+        if pieces.len() > 1 {
+            let is_last = i + 1 == pieces.len()
+            for n in 0..part.notes.len() {
+                part.notes[n].marks.legato = is_last && beat.notes[n].marks.legato
+                part.notes[n].marks.slide_out = if is_last { beat.notes[n].marks.slide_out } else { .None }
+            }
+        }
+        part.duration = pieces[i].duration
+        placed.push(PlacedBeat { bar: pieces[i].bar, start: pieces[i].start, beat: move part })
+    }
+    placed
+}
+
+/// A later piece of a split beat.
+fn Beat.tied_on(b: Beat) -> Beat {
+    Beat {
+        duration: b.duration
+        notes: [Note { tied: true, marks: note.marks.sustained(), ..note } for note in b.notes]
+        marks: b.marks.sustained()
+    }
+}
+
+fn rests(start: Fraction, span: Fraction, inside: Option<Duration>, beside: Option<Duration>) -> Vec<Beat> {
+    [Beat.rest(duration) for duration in gap_durations(start, span, inside, beside)]
+}
+
+fn position_of(at: BeatPosition, bar: u64, pos: Fraction) -> BeatPosition { BeatPosition { bar: number_of(bar), pos, ..at } }
+
+/// Writes beats into one voice of a track, over whatever is there. `at` gives the track and
+/// voice numbers the replies name.
+struct Placement { track: u64, voice: u64, at: BeatPosition, applied: Applied = Applied {} }
+
+/// Write `beats`, one after the other from `start` in bar `bar`, as one span: what they cover is
+/// replaced once, so no beat of the span overwrites another.
+fn Placement.place(mut p: Placement, mut song: Song, mut patch: Patch, bar: u64, start: Fraction, move beats: Vec<Beat>) fails { CommandError } {
+    if beats.is_empty() { return }
+    patch.save_bar(song, p.track, bar)
+    while song.tracks[p.track].bars[bar].voices.len() <= p.voice { song.tracks[p.track].bars[bar].voices.push(Voice {}) }
+    let voice = std.mem.replace(mut song.tracks[p.track].bars[bar].voices[p.voice], Voice {})
+    let reach = TimeReach {}
+    reach.add(start)
+    reach.add_beats(voice.beats)
+    reach.add_beats(beats)
+    reach.check(p.at)?
+
+    let first_new = beats[0].duration
+    let last_new = beats[beats.len() - 1].duration
+    let total = voice.length()
+    if start > total { voice.beats.append_move(rests(total, start.sub(total), .None, .Some(first_new))) }
+    let end = start
+    for beat in beats {
+        p.applied.created.push(position_of(p.at, bar, end))
+        end = end.add(beat.duration.length())
+    }
+    let starts = voice.starts()
+    let first = voice.beats.len()
+    let past = voice.beats.len()
+    for i in 0..voice.beats.len() {
+        if starts[i] >= end || starts[i].add(voice.beats[i].duration.length()) <= start { continue }
+        if first == voice.beats.len() { first = i }
+        past = i + 1
+    }
+    if first < voice.beats.len() {
+        let last = past - 1
+        let last_end = starts[last].add(voice.beats[last].duration.length())
+        let span = rests(starts[first], start.sub(starts[first]), .Some(voice.beats[first].duration), .Some(first_new))
+        span.append_move(move beats)
+        span.append_move(rests(end, last_end.sub(end), .Some(voice.beats[last].duration), .Some(last_new)))
+        keep_staff_signs(mut span, voice, starts, starts[first])
+        let later = take_from<Beat>(mut voice.beats, past)
+        let covered = take_from<Beat>(mut voice.beats, first)
+        for i in first..past {
+            if covered.try_pop() is .Some(beat) { p.applied.replaced.push(.Beat { at: position_of(p.at, bar, starts[i]), beat: move beat }) }
+        }
+        voice.beats.append_move(move span)
+        put_back<Beat>(mut voice.beats, move later)
+    } else {
+        voice.beats.append_move(move beats)
+    }
+    join_past(song.tracks[p.track].bars, bar, p.voice, total, mut voice)
+    song.tracks[p.track].bars[bar].voices[p.voice] = move voice
+}
+
+/// The beats of `voice` from `end` on, where the voice stopped before, belong to a passage that
+/// runs on from the beat before them into the next bar.
+fn join_past(bars: [Bar], bar: u64, index: u64, end: Fraction, mut voice: Voice) {
+    let from = voice.beats.len()
+    let pos = voice.length()
+    // Only the last beats can be past the end.
+    while from > 0 {
+        let start = pos.sub(voice.beats[from - 1].duration.length())
+        if start < end { break }
+        pos = start
+        from -= 1
+    }
+    if from == voice.beats.len() { return }
+    let before = if from > 0 { Option.Some(voice.beats[from - 1].marks.staff_signs()) } else { signs_before(bars, bar, index) }
+    if before.is_none() { return }
+    join_staff_signs(mut voice.beats, from, before, signs_after(bars, bar, index))
+}
+
+/// Write pieces that follow each other, bar by bar.
+fn Placement.place_pieces(mut p: Placement, mut song: Song, mut patch: Patch, move pieces: Vec<PlacedBeat>) fails { CommandError } {
+    let run: Vec<Beat> = []
+    let (bar, start) = (0u64, ZERO)
+    for piece in move pieces {
+        if !run.is_empty() && piece.bar != bar { p.place(mut song, mut patch, bar, start, std.mem.replace(mut run, []))? }
+        if run.is_empty() {
+            bar = piece.bar
+            start = piece.start
+        }
+        run.push(piece.beat)
+    }
+    p.place(mut song, mut patch, bar, start, move run)?
+}
+
+/// Give each new beat the barre and octave sign of the beat that held its start before, so
+/// that halving or retyping a beat leaves no hole in a marked passage.
+fn keep_staff_signs(mut new: Vec<Beat>, voice: Voice, starts: [Fraction], from: Fraction) {
+    let pos = from
+    let over: u64 = 0
+    for i in 0..new.len() {
+        while over + 1 < starts.len && starts[over + 1] <= pos { over += 1 }
+        if starts[over] <= pos && pos < starts[over].add(voice.beats[over].duration.length()) {
+            new[i].marks.take_staff_signs(voice.beats[over].marks)
+            // A later piece of the beat goes on with its swell.
+            if pos > starts[over] { new[i].marks.swell_joined = new[i].marks.swell.is_some() }
+        }
+        pos = pos.add(new[i].duration.length())
+    }
+}
+
+/// Write `beat` over `pieces`; `at` is where the command wrote it.
+fn apply_pieces(mut song: Song, mut patch: Patch, place: VoicePlace, at: BeatPosition, pieces: [PieceLocation], beat: Beat) -> Applied fails { CommandError } {
+    let placement = Placement { track: place.track, voice: place.voice, at }
+    placement.place_pieces(mut song, mut patch, split_beat(beat, pieces))?
+    placement.applied
+}

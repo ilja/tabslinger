@@ -1,0 +1,73 @@
+/// set_note, delete_note and set_tie.
+namespace core
+
+/// Where a command's note is, or would be: the beat, and the note's index in it.
+@derive(Copy)
+struct NoteTarget { place: VoicePlace, beat: u64, note: Option<u64> }
+
+fn Beat.note_index(b: Beat, string: u8) -> Option<u64> { b.notes.find_index { note => note.string == string } }
+
+/// The beat has to start at the position; one that ends the bar too long counts as well.
+fn resolve_note(song: Song, at: NotePosition) -> NoteTarget fails { CommandError } {
+    let place = resolve_voice(song, at.beat)?
+    let bar = song.bar_at(place)
+    let beat = bar.find_beat(place.voice, at.beat.pos) ?? fail no_beat_at(at.beat, bar, place.voice)
+    NoteTarget { place, beat, note: bar.voices[place.voice].beats[beat].note_index(at.string) }
+}
+
+fn no_note_at(at: NotePosition) -> CommandError {
+    .NoNoteAt { bar: at.beat.bar, pos: at.beat.pos, voice: at.beat.voice, string: at.string }
+}
+
+fn execute_set_note(mut song: Song, mut patch: Patch, command: SetNote) -> Applied fails { CommandError } {
+    let target = resolve_note(song, command.at)?
+    validate_string(command.at.string)?
+    validate_fret(command.fret)?
+    let place = target.place
+    patch.save_bar(song, place.track, place.bar)
+    let applied = Applied {}
+    let plain = Note { string: command.at.string, fret: command.fret }
+    if target.note is .Some(index) {
+        let previous = song.bar_at(place).voices[place.voice].beats[target.beat].notes[index]
+        applied.replaced.push(.Note { at: command.at, note: previous })
+        // Untied, with the marks the new fret can carry.
+        song.tracks[place.track].bars[place.bar].voices[place.voice].beats[target.beat].notes[index] = Note {
+            marks: previous.marks.fitting(command.fret), ..plain
+        }
+    } else {
+        song.tracks[place.track].bars[place.bar].voices[place.voice].beats[target.beat].notes.push(plain)
+    }
+    applied
+}
+
+fn execute_delete_note(mut song: Song, mut patch: Patch, command: DeleteNote) -> Applied fails { CommandError } {
+    let target = resolve_note(song, command.at)?
+    let index = target.note ?? fail no_note_at(command.at)
+    let place = target.place
+    patch.save_bar(song, place.track, place.bar)
+    let _ = song.tracks[place.track].bars[place.bar].voices[place.voice].beats[target.beat].notes.try_remove(index)
+    song.tracks[place.track].bars[place.bar].voices[place.voice].beats[target.beat].drop_playing_marks()
+    Applied {}
+}
+
+/// What a beat that became a rest keeps of its marks.
+fn Beat.drop_playing_marks(mut b: Beat) { if b.notes.is_empty() { b.marks = b.marks.without_playing() } }
+
+fn execute_set_tie(mut song: Song, mut patch: Patch, command: SetTie) -> Applied fails { CommandError } {
+    let target = resolve_note(song, command.at)?
+    let index = target.note ?? fail no_note_at(command.at)
+    let place = target.place
+    if command.tied {
+        let address = Address { track: place.track, bar: place.bar, voice: place.voice, beat: target.beat, string: .Some(command.at.string) }
+        if tie_source(song.tracks[place.track].bars, address).is_none() {
+            let note = song.bar_at(place).voices[place.voice].beats[target.beat].notes[index]
+            fail .NoTieSource {
+                bar: command.at.beat.bar, pos: command.at.beat.pos, voice: command.at.beat.voice, string: command.at.string
+                fret: "${note.fret}"
+            }
+        }
+    }
+    patch.save_bar(song, place.track, place.bar)
+    song.tracks[place.track].bars[place.bar].voices[place.voice].beats[target.beat].notes[index].tied = command.tied
+    Applied {}
+}
