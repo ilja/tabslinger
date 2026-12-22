@@ -446,3 +446,63 @@ fn pick_strokes_barres_and_octave_signs_are_set_read_and_cleared() {
         "{text}"
     );
 }
+
+#[test]
+fn arpeggio_scrape_swell_and_wah_are_set_read_and_cleared() {
+    let mut agent = Agent::new();
+    agent.edit("clear_range", json!({"first_bar": 1, "last_bar": 1}));
+    agent.edit(
+        "write_beat",
+        json!({"bar": 1, "pos": "0", "length": "1/4",
+               "notes": [{"string": 6, "fret": "x"}, {"string": 3, "fret": 2}]}),
+    );
+    let set = |technique: Value| json!({"bar": 1, "pos": "0", "technique": technique});
+    agent.edit(
+        "set_technique",
+        set(json!({"type": "arpeggio", "direction": "up", "speed": "1/64"})),
+    );
+    for mark in [
+        json!({"type": "swell", "shape": "out"}),
+        json!({"type": "wah", "pedal": "closed"}),
+    ] {
+        agent.edit("set_mark", json!({"bar": 1, "pos": "0", "mark": mark}));
+    }
+    let line = agent.bar(1)[0].clone();
+    for word in ["arpeggio up 1/64", "swell out", "wah closed"] {
+        assert!(line.contains(word), "{line}");
+    }
+    let reply = agent.read(
+        "get_bars",
+        json!({"first_bar": 1, "last_bar": 1, "format": "json"}),
+    );
+    let beat = &reply["bars"][0]["voices"][0]["beats"][0];
+    assert_eq!(
+        beat["arpeggio"],
+        json!({"direction": "up", "speed": "1/64"})
+    );
+    assert_eq!(beat["swell"], "out");
+    assert_eq!(beat["wah"], "closed");
+
+    let scrape = json!({"type": "pick_scrape", "direction": "down"});
+    let on_string =
+        |string: u8| json!({"bar": 1, "pos": "0", "string": string, "technique": scrape});
+    assert_eq!(agent.refuse("set_technique", on_string(3)), "scrape_string");
+    agent.edit("set_technique", on_string(6));
+    let line = agent.bar(1)[0].clone();
+    assert!(line.contains("6:x{scrape down}"), "{line}");
+    assert!(!line.contains("arpeggio"), "{line}");
+    let report = agent.read("validate", json!({}));
+    assert_eq!(report["errors"], json!([]));
+
+    agent.edit(
+        "clear_technique",
+        json!({"bar": 1, "pos": "0", "string": 6, "type": "pick_scrape"}),
+    );
+    for kind in ["swell", "wah"] {
+        agent.edit("clear_mark", json!({"bar": 1, "pos": "0", "type": kind}));
+    }
+    let line = agent.bar(1)[0].clone();
+    for word in ["scrape", "swell", "wah"] {
+        assert!(!line.contains(word), "{line}");
+    }
+}
