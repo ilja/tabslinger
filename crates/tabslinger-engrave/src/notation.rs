@@ -84,6 +84,8 @@ pub(crate) struct PreparedBeat {
     /// The side of the voice when voices share the bar: where its stems, ties, slurs and
     /// tuplets go. None for a voice alone.
     pub(crate) side: Option<Direction>,
+    /// Where its stem points, or would point on a whole note.
+    pub(crate) stem_direction: Direction,
     pub(crate) rest: Option<RestLayout>,
     pub(crate) heads: Vec<HeadLayout>,
     pub(crate) ledgers: Vec<LedgerLayout>,

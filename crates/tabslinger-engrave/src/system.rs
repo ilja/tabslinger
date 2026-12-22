@@ -414,7 +414,7 @@ fn emit_bar<'a>(
         layers.stems.extend(drawing.stems);
         layers
             .marks
-            .extend(tuplet_marks::marks(bar_index, voice, &beat_x));
+            .extend(tuplet_marks::marks(bar_index, voice, &beat_x, bar_end));
     }
     by_notes::emit_rake_heads(bar_index, prepared, &xs, layers);
     if prepared.voices.len() > 1 {

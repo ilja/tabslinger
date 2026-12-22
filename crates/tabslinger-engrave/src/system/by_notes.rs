@@ -13,9 +13,8 @@ use crate::rake;
 use crate::stacking::{MarkBox, MarkClass};
 use crate::system::Layers;
 
-/// How far a sign steps to get clear, and how often.
+/// How far a sign steps to get clear.
 const CLEAR_STEP: f64 = 0.25;
-const CLEAR_STEPS: u32 = 48;
 
 pub(super) fn emit_grace(
     beat: &Beat,
@@ -207,7 +206,8 @@ pub(super) fn emit_stem_signs(
 
 /// Move `items` outward while they meet a mark that stands by another voice's notes.
 fn move_clear(items: &mut [DrawItem], side: f64, marks: &[MarkBox]) {
-    for _ in 0..CLEAR_STEPS {
+    // Ends, since every step takes it further from a finite set of marks.
+    loop {
         let Some(own) = ink::union(&ink::ink_of(items.iter())) else {
             return;
         };

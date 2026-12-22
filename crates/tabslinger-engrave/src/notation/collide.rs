@@ -10,7 +10,7 @@ use crate::draw_item::{Bounds, Point};
 use crate::ink::glyph_bounds;
 use crate::metrics::T;
 use crate::note_layout::PlacedHead;
-use crate::note_signs::PAREN_ROOM;
+use crate::note_signs::{PAREN_OVERHANG, PAREN_ROOM, whole_strokes};
 use crate::techniques::sign_room;
 
 /// Room between the noteheads of two voices that stand side by side.
@@ -26,8 +26,6 @@ const STROKE_START: f64 = 0.75;
 const BEAM_FAR: f64 = 100.0;
 /// Slack for boxes that only touch.
 const TOUCH: f64 = 0.02;
-/// How far a rest may move away from the other voices.
-const REST_STEPS: u32 = 12;
 
 /// What one voice's heads take: the heads themselves, and their stem and flag.
 pub(crate) struct Chord {
@@ -46,6 +44,8 @@ struct Head {
     step: i16,
     /// Stands in parentheses, which reach a step further up and down.
     ghost: bool,
+    /// How far its parenthesis reaches past `right`.
+    overhang: f64,
     /// Heads of this kind in one place are one head.
     kind: (char, Option<tabslinger_core::Accidental>, u8),
 }
@@ -62,6 +62,8 @@ struct Stem {
 #[derive(Clone, Copy)]
 pub(crate) struct Writing {
     pub(crate) direction: Direction,
+    /// Where its stem points, or would point on a whole note.
+    pub(crate) stem_direction: Direction,
     pub(crate) whole: bool,
     /// Zero for a beamed beat, whose flags are beams.
     pub(crate) flags: usize,
@@ -105,6 +107,7 @@ impl Chord {
                 let room = if ghost { PAREN_ROOM } else { 0.0 };
                 Head {
                     ghost,
+                    overhang: if ghost { PAREN_OVERHANG } else { 0.0 },
                     left: head.pen_x - room,
                     right: head.pen_x + head.glyph.glyph.ink_width + room,
                     y: head.y,
@@ -116,7 +119,7 @@ impl Chord {
                     ),
                 }
             })
-            .collect();
+            .collect::<Vec<Head>>();
         let strokes = stem.filter(|_| writing.strokes > 0).map(|stem| {
             // Between the head at the stem's start and its end.
             let (from, to) = stem.reach;
@@ -130,7 +133,11 @@ impl Chord {
                 height: (to - from - STROKE_START).max(0.0),
             }
         });
-        let extras = flag.into_iter().chain(strokes).collect();
+        let whole = writing
+            .whole
+            .then(|| whole_note_strokes(&heads, writing))
+            .flatten();
+        let extras = flag.into_iter().chain(strokes).chain(whole).collect();
         Self {
             heads,
             stem,
@@ -177,7 +184,8 @@ impl Chord {
     fn meets(&self, other: &Chord) -> bool {
         let heads_meet = self.heads.iter().any(|a| {
             other.heads.iter().any(|b| {
-                let beside = a.left >= b.right - TOUCH || b.left >= a.right - TOUCH;
+                let beside = a.left >= b.right + b.overhang - TOUCH
+                    || b.left >= a.right + a.overhang - TOUCH;
                 let reach = if a.ghost || b.ghost { 2 } else { 1 };
                 !beside && (a.step - b.step).abs() <= reach && !one_head(a, b)
             })
@@ -187,11 +195,12 @@ impl Chord {
             || other.stem_crosses(self)
             || self.stems_merge(other)
             || self.extras.iter().any(|a| {
+                // Without slack: strokes are as wide as their boxes.
                 other.extras.iter().any(|b| {
-                    a.at.x < b.at.x + b.width - TOUCH
-                        && b.at.x < a.at.x + a.width - TOUCH
-                        && a.at.y < b.at.y + b.height - TOUCH
-                        && b.at.y < a.at.y + a.height - TOUCH
+                    a.at.x < b.at.x + b.width
+                        && b.at.x < a.at.x + a.width
+                        && a.at.y < b.at.y + b.height
+                        && b.at.y < a.at.y + a.height
                 })
             })
             || self.extras_cover(other)
@@ -228,6 +237,23 @@ impl Chord {
             })
         })
     }
+}
+
+/// The box of the tremolo strokes by a whole note.
+fn whole_note_strokes(heads: &[Head], writing: Writing) -> Option<Bounds> {
+    let q = writing.stem_direction.q();
+    let head = heads
+        .iter()
+        .max_by(|a, b| (q * a.y).total_cmp(&(q * b.y)))?;
+    let (top, height) = whole_strokes(head.y, writing.stem_direction, writing.strokes)?;
+    Some(Bounds {
+        at: Point {
+            x: (head.left + head.right) / 2.0 - STROKE_HALF,
+            y: top,
+        },
+        width: 2.0 * STROKE_HALF,
+        height,
+    })
 }
 
 /// A unison of the same written value is drawn as one head with a stem each way.
@@ -280,7 +306,8 @@ pub(crate) fn rest_y(
 ) -> (f64, Bounds) {
     let q = side.q();
     let mut y = usual + 2.0 * q;
-    for _ in 0..REST_STEPS {
+    // Ends, since every step takes it further from a finite set of boxes.
+    loop {
         let rest = ink_of(pen_x, y, codepoint);
         let in_the_way = taken.iter().any(|other| {
             rest.at.x < other.at.x + other.width
@@ -289,11 +316,10 @@ pub(crate) fn rest_y(
                 && other.at.y + TOUCH < rest.at.y + rest.height
         });
         if !in_the_way {
-            break;
+            return (y, rest);
         }
         y += q;
     }
-    (y, ink_of(pen_x, y, codepoint))
 }
 
 /// The ledger line a whole or half rest needs outside the staff.

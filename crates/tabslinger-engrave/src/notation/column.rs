@@ -40,6 +40,12 @@ pub(super) struct Placed<'a> {
 }
 
 impl Placed<'_> {
+    /// Where its stem points, or would point on a whole note, whose heads are placed as
+    /// with a stem up.
+    fn stem_direction(&self) -> Direction {
+        self.member.plan.direction.unwrap_or(Direction::Down)
+    }
+
     fn whole(&self) -> bool {
         self.member.raw.graphics == 0
     }
@@ -63,6 +69,7 @@ impl Placed<'_> {
             (&self.heads, &ghosts),
             Writing {
                 direction: self.direction,
+                stem_direction: self.stem_direction(),
                 whole: self.whole(),
                 flags: self.flags(),
                 beamed: self.flags() == 0 && self.member.plan.beam_count > 0,
@@ -165,9 +172,7 @@ pub(super) fn lay_out(members: Vec<Member<'_>>) -> (Vec<(usize, PreparedBeat)>, 
         .into_iter()
         .map(|(member, mut beat)| {
             beat.left = left;
-            // A whole note has no stem, but its signs still go where one would leave room.
-            let direction = member.plan.direction.unwrap_or(Direction::Down);
-            note_signs::add(&mut beat, member.data, direction);
+            note_signs::add(&mut beat, member.data);
             add_arpeggio(&mut beat, member.data, mask);
             add_grace(&mut beat, member.data, member.grace, graced);
             add_rake(&mut beat, member.data);
@@ -253,6 +258,7 @@ fn blank(placed: &Placed<'_>) -> PreparedBeat {
     PreparedBeat {
         voice: placed.member.voice,
         side: placed.member.side,
+        stem_direction: placed.stem_direction(),
         rest: None,
         heads: Vec::new(),
         ledgers: Vec::new(),

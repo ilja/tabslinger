@@ -220,7 +220,7 @@ fn beat() -> impl Strategy<Value = Beat> {
         1 => Just(vec![Tuplet::TRIPLET, Tuplet::TRIPLET]),
     ];
     (
-        proptest::sample::select(vec![2i64, 4, 8, 16]),
+        proptest::sample::select(vec![1i64, 2, 4, 8, 16]),
         tuplets,
         notes,
         beat_marks(),
@@ -649,19 +649,24 @@ fn check_voices(system: &SystemLayout) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn check_all(song: &Song) -> Result<(), TestCaseError> {
+    let layout = layout_score(song, LayoutOptions::default());
+    for system in &layout.systems {
+        check_marks(&layout, system)?;
+        check_words(system)?;
+        check_voices(system)?;
+        check_ink(system)?;
+        check_rakes(system)?;
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
     #[test]
     fn marks_never_meet_and_never_leave_their_row(song in song()) {
-        let layout = layout_score(&song, LayoutOptions::default());
-        for system in &layout.systems {
-            check_marks(&layout, system)?;
-            check_words(system)?;
-            check_voices(system)?;
-            check_ink(system)?;
-            check_rakes(system)?;
-        }
+        check_all(&song)?;
     }
 }
 
@@ -684,17 +689,19 @@ fn single(
     beat
 }
 
-/// The marks of one bar in voices 1 and 3, whose stems point the same way.
-fn marks_stay_apart(first: Vec<Beat>, third: Vec<Beat>) {
+/// A song of one bar of these voices, the first one first.
+fn stays_apart(voices: Vec<Vec<Beat>>) {
     let mut song = new_document_song();
     song.voices_enabled = true;
-    song.tracks[0].bars[0].voices = [first, Vec::new(), third]
-        .map(|beats| Voice { beats })
-        .to_vec();
-    let layout = layout_score(&song, LayoutOptions::default());
-    for system in &layout.systems {
-        check_marks(&layout, system).unwrap();
-    }
+    song.tracks[0].bars[0].voices = voices.into_iter().map(|beats| Voice { beats }).collect();
+    song.bars.truncate(1);
+    song.tracks[0].bars.truncate(1);
+    check_all(&song).unwrap();
+}
+
+/// The marks of one bar in voices 1 and 3, whose stems point the same way.
+fn marks_stay_apart(first: Vec<Beat>, third: Vec<Beat>) {
+    stays_apart(vec![first, Vec::new(), third]);
 }
 
 #[test]
@@ -720,4 +727,164 @@ fn the_fingering_of_the_next_beat_clears_the_strokes_of_a_voice_that_stands_asid
         vec![single(8, 1, 0, None, None), fingered],
         vec![single(2, 2, 0, None, Some(Tremolo::Eighth))],
     );
+}
+
+/// A note with `marks` applied.
+fn marked(string: u8, fret: u8, marks: impl FnOnce(&mut NoteMarks)) -> Note {
+    let mut note = Note::new(string, Fret::Number(fret));
+    marks(&mut note.marks);
+    note
+}
+
+/// A beat of these notes, or a rest without any.
+fn chord(denominator: i64, notes: Vec<Note>) -> Beat {
+    let mut beat = Beat::rest(Duration::plain(denominator));
+    let mut notes = notes.into_iter();
+    if let Some(first) = notes.next() {
+        beat.content = BeatContent::Notes {
+            first,
+            others: notes.collect(),
+        };
+    }
+    beat
+}
+
+fn with_marks(mut beat: Beat, marks: impl FnOnce(&mut BeatMarks)) -> Beat {
+    marks(&mut beat.marks);
+    beat
+}
+
+fn picked(beat: Beat, tremolo: Tremolo) -> Beat {
+    with_marks(beat, |marks| marks.tremolo = Some(tremolo))
+}
+
+fn plain(string: u8, fret: u8) -> Note {
+    Note::new(string, Fret::Number(fret))
+}
+
+fn ghost(string: u8, fret: u8) -> Note {
+    marked(string, fret, |marks| marks.ghost = true)
+}
+
+fn accented(string: u8, fret: u8) -> Note {
+    marked(string, fret, |marks| marks.accent = Some(Accent::Normal))
+}
+
+#[test]
+fn strokes_on_two_stems_keep_their_full_width_apart() {
+    let mut scrape = marked(4, 0, |marks| marks.pick_scrape = Some(Strum::Down));
+    scrape.fret = Fret::Muted;
+    stays_apart(vec![
+        vec![picked(chord(2, vec![scrape]), Tremolo::Eighth)],
+        vec![picked(chord(2, vec![ghost(1, 0)]), Tremolo::Eighth)],
+    ]);
+}
+
+#[test]
+fn the_strokes_of_whole_notes_of_two_voices_stay_apart() {
+    stays_apart(vec![
+        vec![picked(chord(1, vec![plain(5, 0)]), Tremolo::Eighth)],
+        vec![picked(chord(1, vec![plain(5, 13)]), Tremolo::ThirtySecond)],
+    ]);
+}
+
+#[test]
+fn the_strokes_of_a_whole_chord_stand_opposite_its_accent() {
+    let notes = vec![accented(2, 0), plain(5, 0)];
+    stays_apart(vec![vec![picked(chord(1, notes), Tremolo::Eighth)]]);
+}
+
+#[test]
+fn ghost_heads_of_two_shapes_on_one_line_share_their_parentheses() {
+    let harmonic = marked(5, 14, |marks| {
+        marks.ghost = true;
+        marks.harmonic = Some(Harmonic::Natural);
+    });
+    stays_apart(vec![vec![chord(
+        2,
+        vec![plain(3, 2), harmonic, ghost(6, 19)],
+    )]]);
+}
+
+#[test]
+fn the_parentheses_of_one_voice_clear_the_heads_of_another() {
+    let harmonic = marked(1, 2, |marks| {
+        marks.ghost = true;
+        marks.harmonic = Some(Harmonic::Natural);
+    });
+    stays_apart(vec![
+        vec![chord(2, vec![harmonic, plain(4, 13)])],
+        vec![chord(1, vec![plain(2, 3), ghost(3, 0)])],
+    ]);
+}
+
+#[test]
+fn a_rest_clears_the_highest_notes_however_far_they_are() {
+    let rest = with_marks(chord(2, Vec::new()), |marks| {
+        marks.octave = Some(Ottava::Down15);
+    });
+    stays_apart(vec![
+        vec![rest],
+        vec![chord(2, vec![plain(1, 17), ghost(3, 10), plain(4, 0)])],
+        vec![chord(4, Vec::new())],
+    ]);
+}
+
+#[test]
+fn an_accent_clears_the_accent_of_another_voice_however_tall_its_signs() {
+    let low = with_marks(chord(1, vec![accented(1, 10)]), |marks| {
+        marks.octave = Some(Ottava::Down15);
+    });
+    let dotted = marked(1, 13, |marks| marks.staccato = true);
+    stays_apart(vec![
+        Vec::new(),
+        vec![chord(1, Vec::new()), low],
+        Vec::new(),
+        vec![
+            chord(1, Vec::new()),
+            chord(1, vec![dotted, accented(3, 14)]),
+        ],
+    ]);
+}
+
+/// A quarter of five in the time of three.
+fn quintuplet(note: Note) -> Beat {
+    let mut beat = chord(4, vec![note]);
+    beat.duration.tuplets = Tuplets::new([Tuplet::new(5, 3).expect("a tuplet")]).expect("one");
+    beat
+}
+
+#[test]
+fn the_bracket_of_a_short_tuplet_stays_inside_the_last_bar_of_a_row() {
+    let grace = |fret, transition| GraceNote {
+        string: StringNumber::new(1).expect("a string"),
+        fret: Fret::Number(fret),
+        length: GraceLength::Sixteenth,
+        transition,
+    };
+    let thumb = marked(3, 0, |marks| marks.left_finger = Some(LeftFinger::Thumb));
+    stays_apart(vec![
+        vec![
+            chord(1, Vec::new()),
+            with_marks(quintuplet(ghost(4, 0)), |marks| {
+                marks.octave = Some(Ottava::Up8);
+            }),
+        ],
+        vec![
+            with_marks(chord(1, Vec::new()), |marks| {
+                marks.grace = vec![grace(0, None)];
+            }),
+            with_marks(quintuplet(thumb), |marks| {
+                marks.grace = vec![grace(9, Some(GraceTransition::Slide))];
+                marks.strum = Some(Strum::Down);
+            }),
+        ],
+        vec![with_marks(chord(1, vec![plain(1, 0)]), |marks| {
+            marks.grace = vec![grace(9, None), grace(11, Some(GraceTransition::Legato))];
+            marks.arpeggio = Some(Arpeggio {
+                direction: Strum::Down,
+                speed: ArpeggioSpeed::ThirtySecond,
+            });
+        })],
+    ]);
 }

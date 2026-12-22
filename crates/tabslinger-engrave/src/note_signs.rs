@@ -22,6 +22,11 @@ const PAREN_RIGHT: char = '\u{E0F6}';
 const TREMOLO: [char; 3] = ['\u{E220}', '\u{E221}', '\u{E222}'];
 /// Room a parenthesis takes beside its head.
 pub(crate) const PAREN_ROOM: f64 = 0.45;
+/// From a head to the right parenthesis, and the width of its ink.
+const PAREN_AFTER: f64 = 0.17;
+const PAREN_WIDTH: f64 = 0.436;
+/// How far the right parenthesis reaches past its room.
+pub(crate) const PAREN_OVERHANG: f64 = PAREN_AFTER + PAREN_WIDTH - PAREN_ROOM;
 /// From a head to the middle of its staccato dot.
 const DOT_DISTANCE: f64 = 1.0;
 const DOT_HEIGHT: f64 = 0.34;
@@ -109,13 +114,13 @@ pub(crate) fn beam_depth(count: usize) -> f64 {
         .map_or(0.0, |more| bravura::BEAM_THICKNESS + 0.75 * more as f64)
 }
 
-/// Add the signs of `beat` to its notation. `direction` is its stem's; a whole note has the
-/// direction its stem would have.
-pub(crate) fn add(prepared: &mut PreparedBeat, beat: &Beat, direction: Direction) {
+/// Add the signs of `beat` to its notation.
+pub(crate) fn add(prepared: &mut PreparedBeat, beat: &Beat) {
     if prepared.heads.is_empty() {
         return;
     }
     let notes: Vec<Note> = beat.content.notes().collect();
+    let direction = prepared.stem_direction;
     parentheses(prepared, &notes);
     fingers(prepared, &notes);
     if prepared.side.is_none() {
@@ -150,15 +155,7 @@ fn note_on<'a>(notes: &'a [Note], head: &HeadLayout) -> Option<&'a Note> {
 }
 
 fn parentheses(prepared: &mut PreparedBeat, notes: &[Note]) {
-    let ghosts: Vec<(u8, f64, f64, f64)> = prepared
-        .heads
-        .iter()
-        .filter(|head| note_on(notes, head).is_some_and(|note| note.marks.ghost))
-        .map(|head| {
-            let right = head.pen_x + head.glyph.glyph.ink_width;
-            (head.string, head.pen_x, right, head.y)
-        })
-        .collect();
+    let ghosts = ghost_heads(prepared, notes);
     if ghosts.is_empty() {
         return;
     }
@@ -172,12 +169,36 @@ fn parentheses(prepared: &mut PreparedBeat, notes: &[Note]) {
             string,
         };
         prepared.signs.push(sign(PAREN_LEFT, left - PAREN_ROOM));
-        prepared.signs.push(sign(PAREN_RIGHT, right + 0.17));
+        prepared.signs.push(sign(PAREN_RIGHT, right + PAREN_AFTER));
         prepared.left = prepared.left.max(PAREN_ROOM - left);
         prepared.right = prepared.right.max(right + PAREN_ROOM);
     }
     prepared.left += PAREN_ROOM * f64::from(u8::from(has_accidental(prepared)));
     prepared.right += PAREN_ROOM * f64::from(u8::from(dotted));
+}
+
+/// The string, sides and height of each ghost head. Heads on one spot share one, around the
+/// widest of them.
+fn ghost_heads(prepared: &PreparedBeat, notes: &[Note]) -> Vec<(u8, f64, f64, f64)> {
+    let mut ghosts: Vec<(u8, f64, f64, f64)> = Vec::new();
+    let heads = prepared
+        .heads
+        .iter()
+        .filter(|head| note_on(notes, head).is_some_and(|note| note.marks.ghost));
+    for head in heads {
+        let (left, right) = (head.pen_x, head.pen_x + head.glyph.glyph.ink_width);
+        let shared = ghosts.iter_mut().find(|(_, other_left, other_right, y)| {
+            *y == head.y && left < *other_right && *other_left < right
+        });
+        match shared {
+            Some((_, other_left, other_right, _)) => {
+                *other_left = other_left.min(left);
+                *other_right = other_right.max(right);
+            }
+            None => ghosts.push((head.string, left, right, head.y)),
+        }
+    }
+    ghosts
 }
 
 /// Step the accidentals and dots of a beat out past the parentheses of its column.
@@ -368,6 +389,21 @@ pub(crate) fn reach(prepared: &PreparedBeat, side: f64) -> Option<f64> {
         .reduce(|a, b| if side * a > side * b { a } else { b })
 }
 
+/// The top and height of the strokes by a whole note whose outer head is at `head_y`, on the
+/// side its stem would point. None without strokes.
+pub(crate) fn whole_strokes(
+    head_y: f64,
+    direction: Direction,
+    strokes: usize,
+) -> Option<(f64, f64)> {
+    let height = *STROKE_HEIGHTS.get(strokes.checked_sub(1)?)?;
+    let top = match direction {
+        Direction::Up => head_y - STROKE_CLEAR - height,
+        Direction::Down => head_y + STROKE_CLEAR,
+    };
+    Some((top, height))
+}
+
 /// The strokes of a tremolo, through the stem `(x, end y)` or by a whole note.
 pub(crate) fn tremolo(
     prepared: &PreparedBeat,
@@ -377,7 +413,7 @@ pub(crate) fn tremolo(
     address: Address,
 ) -> Option<DrawItem> {
     let index = strokes.checked_sub(1)?;
-    let height = *STROKE_HEIGHTS.get(index)?;
+    let codepoint = *TREMOLO.get(index)?;
     let heads = prepared.heads.iter().map(|head| head.y);
     let (top, bottom) = (
         heads.clone().fold(f64::INFINITY, f64::min),
@@ -398,19 +434,16 @@ pub(crate) fn tremolo(
             (x, (from + to) / 2.0)
         }
         None => {
-            // A whole note: where its stem would point.
-            let upward = top > T + 2.0;
-            let middle = if upward {
-                top - STROKE_CLEAR - height / 2.0
-            } else {
-                bottom + STROKE_CLEAR + height / 2.0
-            };
-            (column, middle)
+            // A whole note: by the head its stem would point away from.
+            let direction = prepared.stem_direction;
+            let (centre, y, _) = outer_head(prepared, direction.q())?;
+            let (top, height) = whole_strokes(y, direction, strokes)?;
+            (column + centre, top + height / 2.0)
         }
     };
     Some(DrawItem::Glyph {
         origin: Point { x, y: middle },
-        codepoint: TREMOLO[index],
+        codepoint,
         em: bravura::EM,
         address: Some(address),
     })

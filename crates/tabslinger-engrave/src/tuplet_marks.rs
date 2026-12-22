@@ -37,17 +37,28 @@ const OVERHANG: f64 = 0.15;
 /// Shortest half of a bracket.
 const SHORTEST_ARM: f64 = 0.5;
 
-/// The signs of the tuplets of one voice, inner groups first. `beat_x` holds its beats.
-pub(crate) fn marks(bar: usize, prepared: &PreparedVoice, beat_x: &[f64]) -> Vec<Mark> {
+/// The signs of the tuplets of one voice, inner groups first. `beat_x` holds its beats,
+/// and no bracket passes `bar_end`.
+pub(crate) fn marks(
+    bar: usize,
+    prepared: &PreparedVoice,
+    beat_x: &[f64],
+    bar_end: f64,
+) -> Vec<Mark> {
     let mut plans: Vec<&TupletPlan> = prepared.tuplets.iter().collect();
     plans.sort_by_key(|plan| std::cmp::Reverse(plan.group.level));
     plans
         .into_iter()
-        .map(|plan| sign(bar, plan, prepared, beat_x))
+        .map(|plan| sign(bar, plan, prepared, (beat_x, bar_end)))
         .collect()
 }
 
-fn sign(bar: usize, plan: &TupletPlan, prepared: &PreparedVoice, beat_x: &[f64]) -> Mark {
+fn sign(
+    bar: usize,
+    plan: &TupletPlan,
+    prepared: &PreparedVoice,
+    (beat_x, bar_end): (&[f64], f64),
+) -> Mark {
     let (first, last) = (plan.group.first_beat, plan.group.last_beat);
     let glyphs = ratio_glyphs(plan.group.n, plan.group.m);
     let digits: f64 = glyphs.iter().map(|(_, advance)| advance).sum();
@@ -66,7 +77,9 @@ fn sign(bar: usize, plan: &TupletPlan, prepared: &PreparedVoice, beat_x: &[f64])
         let right = beat_x[last] + edges(&prepared.beats[last]).1 + OVERHANG;
         let shortest = digits + 2.0 * (GAP + SHORTEST_ARM);
         let widened = (shortest - (right - left)).max(0.0) / 2.0;
-        (left - widened, right + widened)
+        // A short group widened at the end of its bar moves back inside it.
+        let past = (right + widened - bar_end).max(0.0);
+        (left - widened - past, right + widened - past)
     };
     let upward = plan.direction == Direction::Up;
     let bracketed = !plan.beamed;
