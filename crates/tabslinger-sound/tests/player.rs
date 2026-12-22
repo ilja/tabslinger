@@ -9,8 +9,8 @@ use tabslinger_core::{
     PlayCount, Song, TrackSound, Voice, new_document_song, sample_song,
 };
 use tabslinger_sound::{
-    AmpSound, Command, Engine, Guitar, GuitarOptions, Pick, PlayState, Playback, SongPos, Speed,
-    Timeline, link, relocate,
+    AmpSound, Command, Engine, Pick, PlayState, Playback, PreviewGuitars, SongPos, Speed, Timeline,
+    link, relocate,
 };
 
 const SECOND: usize = RATE as usize;
@@ -329,9 +329,8 @@ fn deleting_the_sounding_bar_moves_on_and_a_new_tempo_keeps_the_written_place() 
 #[test]
 fn a_typed_note_sounds_shortly_while_the_song_stands() {
     let (mut remote, mut engine) = link(RATE);
-    let guitar = Guitar::new(AmpSound::Clean, GuitarOptions::default(), RATE);
     remote.send(Command::Preview {
-        guitar: Some(Box::new(guitar)),
+        guitars: Some(Box::new(PreviewGuitars::new(RATE))),
         sound: AmpSound::Clean,
         string: 0,
         pick: Pick {
@@ -384,4 +383,40 @@ fn a_loop_strikes_its_downbeat_once_and_on_time() {
         assert!(apart < 1e-6, "{apart} with blocks of {block}");
         assert_eq!(loudest(&out[2 * SECOND - click..2 * SECOND]), 0.0);
     }
+}
+
+#[test]
+fn a_typed_note_in_another_sound_starts_in_its_own_amp() {
+    let preview = |guitars, sound| Command::Preview {
+        guitars,
+        sound,
+        string: 0,
+        pick: Pick {
+            pitch: 64.0,
+            velocity: 0.75,
+            mute: 0.0,
+            style: Default::default(),
+            dead: false,
+            harmonic: None,
+        },
+    };
+    let guitars = || Some(Box::new(PreviewGuitars::new(RATE)));
+    let attack = RATE as usize / 40;
+
+    let (mut remote, mut engine) = link(RATE);
+    remote.send(preview(guitars(), AmpSound::Distorted));
+    let fresh = render(&mut engine, attack, 512);
+
+    let (mut remote, mut engine) = link(RATE);
+    remote.send(preview(guitars(), AmpSound::Clean));
+    render(&mut engine, 2 * SECOND, 512);
+    remote.send(preview(None, AmpSound::Distorted));
+    let after = render(&mut engine, attack, 512);
+
+    // Each note is picked a little differently, so compare how loud the attacks are.
+    let (wanted, got) = (loudest(&fresh), loudest(&after));
+    assert!(
+        got < wanted * 1.2 && got > wanted * 0.8,
+        "{got}, not near {wanted}"
+    );
 }

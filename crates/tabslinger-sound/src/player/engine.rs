@@ -155,13 +155,13 @@ impl Engine {
             Command::Volume(volume) => self.set_volume(volume),
             Command::Listen(sound) => self.listen(sound),
             Command::Preview {
-                guitar,
+                guitars,
                 sound,
                 string,
                 pick,
             } => {
-                if let Some(old) = self.preview.sound(guitar, sound, string, pick) {
-                    self.retire(Retired::Guitar(old));
+                if let Some(old) = self.preview.sound(guitars, sound, string, pick) {
+                    self.retire(Retired::Guitars(old));
                 }
             }
         }

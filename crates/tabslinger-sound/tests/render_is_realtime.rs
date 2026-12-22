@@ -9,7 +9,7 @@ use player_songs::{RATE, play, source};
 use tabslinger_core::{OpenDocument, TrackSound, Volume, sample_song};
 use tabslinger_sound::{
     AmpSound, Command, Event, EventKind, Guitar, GuitarOptions, Harmonic, MixTrack, Mixer, Pick,
-    PickStyle, Playback, SoundChange, TrackEvents, link,
+    PickStyle, Playback, PreviewGuitars, SoundChange, TrackEvents, link,
 };
 
 struct Counting;
@@ -111,12 +111,9 @@ fn the_engine_takes_commands_without_allocating() {
     quieter.tracks[0].mix.volume = Volume::new(10).expect("in range");
     let many = OpenDocument::new(band);
     let playback = |open: &OpenDocument| Playback::new(source(open, open.document().song()), RATE);
-    let guitar = || {
-        let guitar = Guitar::new(AmpSound::Clean, GuitarOptions::default(), RATE);
-        Some(Box::new(guitar))
-    };
-    let preview = |guitar| Command::Preview {
-        guitar,
+    let guitars = || Some(Box::new(PreviewGuitars::new(RATE)));
+    let preview = |guitars| Command::Preview {
+        guitars,
         sound: AmpSound::Clean,
         string: 0,
         pick: Pick {
@@ -139,14 +136,14 @@ fn the_engine_takes_commands_without_allocating() {
                 from: 0.0,
                 count_in: true,
             },
-            preview(guitar()),
+            preview(guitars()),
         ],
         vec![Command::Load(Playback::new(source(&open, &edited), RATE))],
         vec![Command::Load(Playback::new(
             source(&open, &distorted),
             RATE,
         ))],
-        vec![preview(guitar()), Command::Pause],
+        vec![preview(guitars()), Command::Pause],
         vec![Command::Load(playback(&open)), Command::Resume],
         vec![Command::Seek(1.0), Command::Volume(40)],
         vec![Command::Listen(Some(AmpSound::Distorted))],

@@ -12,11 +12,6 @@ impl Voice {
         self.listening = sound;
     }
 
-    /// The sound of a voice without marks, such as the one for typed notes.
-    pub fn set_written(&mut self, sound: AmpSound) {
-        self.written = sound;
-    }
-
     /// The sound to play at internal sample `clock`.
     pub(super) fn sound_at(&self, clock: u64) -> AmpSound {
         self.listening.unwrap_or_else(|| {

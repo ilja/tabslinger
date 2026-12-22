@@ -17,8 +17,8 @@ pub use export::{Export, ExportSource};
 pub use instrument::{AmpSound, Carried, Guitar, GuitarOptions, MAX_TRACKS, MixTrack, Mixer, Take};
 pub use play_order::{MAX_PLAYED_BARS, PlayedBar, play_order};
 pub use player::{
-    Command, Engine, PlayState, Playback, PlaybackSource, Remote, Retired, Status, Timeline,
-    amp_sound, link, relocate,
+    Command, Engine, PlayState, Playback, PlaybackSource, PreviewGuitars, Remote, Retired, Status,
+    Timeline, amp_sound, link, relocate,
 };
 pub use schedule::{ScheduleOptions, schedule};
 pub use time_map::{Place, SongPos, Speed, TimeMap};

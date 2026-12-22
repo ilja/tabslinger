@@ -11,7 +11,7 @@ mod tests;
 
 use rune::Tx;
 use tabslinger_core::{BarId, BeatRef, DocumentId, Fraction, Revision};
-use tabslinger_sound::{AmpSound, Command, PlayState, Playback, PlaybackSource, SongPos, Speed};
+use tabslinger_sound::{Command, PlayState, Playback, PlaybackSource, SongPos, Speed};
 
 use crate::app_settings::Listening;
 use crate::app_state::AppState;
@@ -58,8 +58,8 @@ pub struct Player {
     /// Stands in for the output latency of a line without a device.
     #[cfg(test)]
     latency: f64,
-    /// The sound of the last typed note; None while the engine has no guitar for them.
-    preview_sound: Option<AmpSound>,
+    /// The engine has the guitars that sound typed notes.
+    has_preview_guitars: bool,
     playhead: Option<Playhead>,
     follow: follow::Follow,
 }
@@ -78,7 +78,7 @@ impl Default for Player {
             moved: 0,
             #[cfg(test)]
             latency: 0.0,
-            preview_sound: None,
+            has_preview_guitars: false,
             playhead: None,
             follow: follow::Follow::default(),
         }
@@ -361,7 +361,7 @@ impl AppState {
             Line::silent()
         };
         self.player.line = Some(line);
-        self.player.preview_sound = None;
+        self.player.has_preview_guitars = false;
         self.apply_playback_settings();
         Ok(())
     }

@@ -31,11 +31,6 @@ impl Guitar {
         }
     }
 
-    /// Changes the sound of a guitar that plays no track.
-    pub fn set_sound(&mut self, sound: AmpSound) {
-        self.voice.set_written(sound);
-    }
-
     /// Plays in `sound` whatever is written, or as written with None.
     pub fn listen(&mut self, sound: Option<AmpSound>) {
         self.voice.listen(sound);

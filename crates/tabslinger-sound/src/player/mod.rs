@@ -6,6 +6,8 @@ mod click;
 mod engine;
 mod playback;
 mod preview;
+
+pub use preview::PreviewGuitars;
 mod remote;
 mod status;
 mod timeline;
@@ -38,9 +40,9 @@ pub enum Command {
     /// Every track and the typed notes play in this sound whatever is written, or as written
     /// with None.
     Listen(Option<crate::AmpSound>),
-    /// Sound one note now, apart from the song. `guitar` replaces the one that sounds them.
+    /// Sound one note now, apart from the song. `guitars` replace the ones that sound them.
     Preview {
-        guitar: Option<Box<crate::Guitar>>,
+        guitars: Option<Box<PreviewGuitars>>,
         /// The sound written where the note is.
         sound: crate::AmpSound,
         string: usize,
@@ -51,5 +53,5 @@ pub enum Command {
 /// What the engine no longer needs, sent back so that it is freed off the audio thread.
 pub enum Retired {
     Playback(Box<Playback>),
-    Guitar(Box<crate::Guitar>),
+    Guitars(Box<PreviewGuitars>),
 }

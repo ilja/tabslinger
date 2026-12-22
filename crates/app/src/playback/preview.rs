@@ -1,7 +1,7 @@
 //! A short sound of the note just typed, in the sound its track has there.
 
 use tabslinger_core::{Cursor, EditorKey, Fret, Note};
-use tabslinger_sound::{Command, Guitar, GuitarOptions, Pick, PickStyle, amp_sound};
+use tabslinger_sound::{Command, Pick, PickStyle, PreviewGuitars, amp_sound};
 
 use crate::app_state::AppState;
 
@@ -53,16 +53,12 @@ impl AppState {
         let Some(rate) = self.player.line.as_ref().map(super::Line::rate) else {
             return;
         };
-        let sound = amp_sound(written);
-        let guitar = self
-            .player
-            .preview_sound
-            .is_none()
-            .then(|| Box::new(Guitar::new(sound, GuitarOptions::default(), rate)));
-        self.player.preview_sound = Some(sound);
+        let guitars =
+            (!self.player.has_preview_guitars).then(|| Box::new(PreviewGuitars::new(rate)));
+        self.player.has_preview_guitars = true;
         self.player.send(Command::Preview {
-            guitar,
-            sound,
+            guitars,
+            sound: amp_sound(written),
             string: usize::from(note.string) - 1,
             pick: Pick {
                 pitch: f64::from(midi),
