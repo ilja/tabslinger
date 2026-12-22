@@ -164,7 +164,7 @@ fn code_name(codepoint: u32) -> str {
         let place = 7 - i
         let left = codepoint >> (4 * place)
         if left == 0 && place > 3 { continue }
-        name.push_byte(HEX_DIGITS.byte((left & 15).to_u64()))
+        name.push(HEX_DIGITS[(left & 15).to_u64()..(left & 15).to_u64() + 1])
     }
     name
 }

@@ -3,7 +3,6 @@ namespace engrave
 
 /// The shared inputs of the systems: the song's bars and one track's, with their spacing,
 /// prepared notation and section marks, one entry per bar in each.
-@derive(Copy)
 struct SystemInput {
     /// Every voice has its columns, for the cursor.
     voices_enabled: bool
@@ -85,7 +84,7 @@ fn emit_system(input: SystemInput, range: BarRange, links: [Link], left: f64, wi
     let whole = System { voice: 0, bars: input.bars, range, beats: [], all, left, right, stems: layers.stem_ends }
     let ink = std.mem.replace(mut layers.ink, TechniqueInk {})
     for voice in 0..core.MAX_VOICES {
-        let beats = [all[i].clone() for i in 0..all.len() if all[i].voice == voice]
+        let beats = [beat.clone() for beat in all if beat.voice == voice]
         if !beats.is_empty() { draw_techniques(System { voice, beats, ..whole }, links, mut ink) }
     }
     draw_staff_signs(whole, mut ink.marks)

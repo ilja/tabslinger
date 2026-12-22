@@ -97,7 +97,6 @@ fn BendTiers.paint(b: BendTiers, bottom: f64, mut out: Vec<DrawItem>) {
 }
 
 /// The bend of one string whose highest pitch peaks at `tip`.
-@derive(Copy)
 struct BendArrow { start: f64, string: f64, tip: f64, tier: BendTier, address: Option<ItemAddress> }
 
 fn BendArrow.x(b: BendArrow, point: core.CurvePoint) -> f64 { b.start + (b.tier.end - b.start) * point.time.to_f64() / 12.0 }

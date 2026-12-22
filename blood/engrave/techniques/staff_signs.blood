@@ -16,6 +16,7 @@ const PICK_BOX: f64 = 1.5
 struct SignColumn { bar: u64, start: core.Fraction, x: f64, end: f64, voice: u64, beat: u64 }
 
 /// Neighbouring columns that carry the same sign, `first` up to but not including `end`.
+@derive(Copy)
 struct SignRun<V> {
     value: V
     first: u64
@@ -38,7 +39,7 @@ fn draw_staff_signs(system: System, mut marks: Vec<Mark>) {
     let columns = sign_columns(system.all)
     if barred {
         for run in sign_runs<core.Barre>(system, columns, { bar, at => bar.barre_at(at) }) {
-            marks.push(barre_mark(system, columns[run.first..run.end], run.value.label(), run.from_before, run.goes_on))
+            marks.push(barre_mark(system, columns[run.first..run.end], run))
         }
     }
     if moved {
@@ -121,9 +122,10 @@ fn sign_extent(system: System, columns: [SignColumn], width: f64, goes_on: bool)
     else { SignExtent { left, right: left + width, line: .None } }
 }
 
-fn barre_mark(system: System, columns: [SignColumn], label: str, from_before: bool, goes_on: bool) -> Mark requires columns.len > 0 {
-    let words = if from_before { "(${label})" } else { label.clone() }
-    let extent = sign_extent(system, columns, text_width(.BoldItalic, words, LINE_WORD_SIZE), goes_on)
+/// `columns` are those of the run.
+fn barre_mark(system: System, columns: [SignColumn], run: SignRun<core.Barre>) -> Mark requires columns.len > 0 {
+    let words = if run.from_before { "(${run.value.label()})" } else { run.value.label() }
+    let extent = sign_extent(system, columns, text_width(.BoldItalic, words, LINE_WORD_SIZE), run.goes_on)
     let first = columns[0]
     Mark {
         class: .Barre
@@ -135,7 +137,7 @@ fn barre_mark(system: System, columns: [SignColumn], label: str, from_before: bo
         ink: .Dashed(DashedWords {
             words: line_words(extent.left, .BoldItalic, move words, beat_address(first.voice, first.bar, first.beat))
             span: extent.line
-            hooked: !goes_on
+            hooked: !run.goes_on
         })
     }
 }

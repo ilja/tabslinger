@@ -5,7 +5,6 @@ namespace engrave
 const MARK_INSET: f64 = 0.25
 
 /// One beat of a system, where it is drawn.
-@derive(Copy)
 struct PlacedBeat {
     bar: u64
     voice: u64
@@ -89,7 +88,6 @@ fn PlacedBeat.right_edge(b: PlacedBeat) -> f64 { b.x + b.spread().1 + (b.half_ma
 struct StemEnd { voice: u64, bar: u64, beat: u64, at: Point }
 
 /// The beats of one voice of a system and the edges their marks stay within.
-@derive(Copy)
 struct System {
     voice: u64
     bars: [core.Bar]

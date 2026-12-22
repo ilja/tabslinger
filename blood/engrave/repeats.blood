@@ -27,13 +27,17 @@ const COUNT_SIZE: f64 = 1.4
 /// What a repeat sign paints: its lines, and its dots on each stave.
 struct RepeatSign { lines: Vec<DrawItem> = [], staff_dots: Vec<DrawItem> = [], tab_dots: Vec<DrawItem> = [] }
 
-/// The barline at `x` between two bars, one of which repeats: `ends` the bar before it,
-/// `starts` the bar after it. The thick line stands for the barline.
-fn repeat_barline(x: f64, ends: bool, starts: bool, address: Option<ItemAddress>) -> RepeatSign {
+/// Which bars beside a barline repeat: `ends` the one before it, `starts` the one after it.
+@derive(Copy)
+struct RepeatSides { ends: bool, starts: bool }
+
+/// The barline at `x` between two bars, one of which repeats. The thick line stands for the
+/// barline.
+fn repeat_barline(x: f64, sides: RepeatSides, address: Option<ItemAddress>) -> RepeatSign {
     let sign = RepeatSign {}
     sign.stroke(x, THICK_BARLINE, .Barline, address)
-    if ends { sign.half(x, -1.0, address) }
-    if starts { sign.half(x, 1.0, address) }
+    if sides.ends { sign.half(x, -1.0, address) }
+    if sides.starts { sign.half(x, 1.0, address) }
     sign
 }
 

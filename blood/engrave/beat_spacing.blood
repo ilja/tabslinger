@@ -22,7 +22,7 @@ fn Room.widen(mut r: Room, other: Room) {
 }
 
 /// One time column of a bar: the beats that start together, or silent fill.
-@derive(Copy, Eq)
+@derive(Eq)
 struct Column {
     /// The beat of each voice that starts here.
     beats: [Option<u32>; 4] = [.None; 4]
@@ -153,16 +153,15 @@ fn shared_signs(bar: core.Bar, prepared: PreparedBar) -> Vec<Room> {
 
 /// Give every column its rhythm step.
 fn space_columns(mut columns: [Column]) {
-    let none = Column { duration: core.ZERO, mask: 0.0 }
     for i in 0..columns.len {
-        let column = columns[i]
-        let next = if i + 1 < columns.len { columns[i + 1] } else { none }
-        let mask_floor = (column.mask + next.mask) / 2.0 + 0.6
-        let ink_floor = column.right + next.left + 0.4
+        // The ink of the next column, if there is one.
+        let (mask, left, lead): (f64, f64, f64) = if i + 1 < columns.len { (columns[i + 1].mask, columns[i + 1].left, columns[i + 1].lead) } else { (0.0, 0.0, 0.0) }
+        let mask_floor = (columns[i].mask + mask) / 2.0 + 0.6
+        let ink_floor = columns[i].right + left + 0.4
         // Numbers of two voices on one string reach further than the heads above them.
-        let numbers = (column.mask - MASK_PADDING) / 2.0
-        let lead_floor = if next.lead == 0.0 { 0.0 } else { numbers + next.lead }
-        let rhythmic = 4.0 + 1.6 * (8.0 * column.duration.to_f64()).log2()
+        let numbers = (columns[i].mask - MASK_PADDING) / 2.0
+        let lead_floor = if lead == 0.0 { 0.0 } else { numbers + lead }
+        let rhythmic = 4.0 + 1.6 * (8.0 * columns[i].duration.to_f64()).log2()
         let floor = std.f64.max(std.f64.max(std.f64.max(MIN_STEP, mask_floor), ink_floor), lead_floor)
         columns[i].step = std.f64.max(floor, rhythmic)
     }

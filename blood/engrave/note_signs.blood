@@ -231,7 +231,7 @@ fn signs_at_stem(prepared: PreparedBeat, beat: core.Beat, tip: Option<f64>, colu
     let side = own.q()
     let .Some(head) = outer_head(prepared, side) else { return signs }
     // The tip counts as half a head past the stem's end.
-    let from = if tip is .Some(tip) { tip - side * 0.4 } else { head.y }
+    let from = if tip is .Some(end) { end - side * 0.4 } else { head.y }
     for other in column { if side * other > side * from { from = other } }
     push_articulations(beat.notes, side, HeadCentre { y: from, ..head }, mut signs)
     signs
