@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tabslinger_core::{OpenDocument, sample_song};
-use tabslinger_mcp::{SetupChoice, TOOLS, call_tool, serve};
+use tabslinger_mcp::{
+    Effect, HostRequest, PlaybackReport, SetupChoice, TOOLS, ToolReply, call_tool, host_error,
+    playback_reply, serve,
+};
 
 use crate::writer::Golden;
 
@@ -492,6 +495,27 @@ fn sessions() -> Vec<Vec<String>> {
     sessions
 }
 
+/// What the app does for a tool when it has neither speakers nor an export.
+fn host_reply(open: &OpenDocument, request: &HostRequest) -> ToolReply {
+    match request {
+        HostRequest::Play { .. } => host_error(open, "no_audio", "Can’t play: no speakers"),
+        HostRequest::Export { .. } => {
+            host_error(open, "export_running", "An export is already running.")
+        }
+        HostRequest::Stop | HostRequest::Report => playback_reply(
+            open,
+            &PlaybackReport {
+                state: "stopped",
+                place: None,
+                speed: 100,
+                looping: false,
+                listening: "as_written",
+                export: None,
+            },
+        ),
+    }
+}
+
 /// Answers on the socket at `path` with the real tools, for `mcp-check/compare.py`.
 pub fn serve_app(path: &str) -> ! {
     let document = Mutex::new(OpenDocument::new(sample_song()));
@@ -499,7 +523,11 @@ pub fn serve_app(path: &str) -> ! {
         Path::new(path),
         Arc::new(move |request| {
             let mut document = document.lock().expect("the document");
-            call_tool(&mut document, true, &request.tool, request.arguments).into()
+            let reply = call_tool(&mut document, true, &request.tool, request.arguments);
+            match &reply.effect {
+                Effect::Host(request) => host_reply(&document, request).into(),
+                _ => reply.into(),
+            }
         }),
     )
     .expect("a socket");
