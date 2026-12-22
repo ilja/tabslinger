@@ -1,0 +1,172 @@
+/// What the window says without being asked: tooltips, toasts, the line for errors, progress and
+/// the sign that an agent edits.
+namespace kit
+
+const HELP_TEXT: f32 = 12.0
+const HELP_LINE: f32 = 16.0
+const HELP_WIDTH: f32 = 300.0
+const HELP_GAP: f32 = 6.0
+
+/// The tooltip of the window. `ui.kit` counts the time before it shows.
+pub struct HelpState {
+    priv timer: ui.kit.TooltipState = .Hidden
+    priv owner: ui.Id = ui.NO_KEY
+    priv anchor: ui.Rect = ui.Rect.zero()
+    priv text: str = ""
+    /// Counts the controls the pointer came to, so that a timer for an earlier one does nothing.
+    priv visit: u32 = 0
+}
+
+pub fn HelpState.new() -> HelpState { HelpState {} }
+
+pub enum HelpMsg {
+    Enter { owner: ui.Id, anchor: ui.Rect, text: str }
+    Leave { owner: ui.Id }
+    Due { visit: u32, after_ms: u32 }
+}
+
+/// Takes `msg`. An answer is a message to send back after its time.
+pub fn HelpState.update(mut s: HelpState, move msg: HelpMsg) -> Option<HelpMsg> {
+    let times = ui.kit.TooltipConfig {}
+    let after: u32 = 0
+    match move msg {
+        .Enter { owner, anchor, text } => {
+            s.visit = s.visit.wrapping_add(1)
+            s.owner = owner
+            s.anchor = anchor
+            s.text = move text
+            s.timer.on_enter(times)
+            if s.timer.is_visible() { return .None }
+            after = times.open_delay_ms
+        }
+        .Leave { owner } => {
+            if owner != s.owner { return .None }
+            s.visit = s.visit.wrapping_add(1)
+            s.owner = ui.NO_KEY
+            s.timer.on_leave(times)
+            if s.timer is .Hidden { return .None }
+            after = times.cooldown_ms
+        }
+        .Due { visit, after_ms } => {
+            if visit == s.visit { let _ = s.timer.tick(after_ms, times) }
+            return .None
+        }
+    }
+    .Some(HelpMsg.Due { visit: s.visit, after_ms: after })
+}
+
+/// How long to wait with `msg`, which `HelpState.update` answered.
+pub fn HelpMsg.delay(msg: HelpMsg) -> std.time.Duration {
+    match msg {
+        .Due { after_ms, .. } => std.time.Duration { ns: after_ms.to_i64() * 1_000_000 }
+        .Enter { .. } | .Leave { .. } => std.time.Duration { ns: 0 }
+    }
+}
+
+/// Gives the control `owner`, which was drawn just before, the tooltip `text`.
+pub fn with_help<Msg>(mut v: ui.View<Msg>, owner: str, text: str, state: HelpState, send: |move HelpMsg| -> Msg) {
+    let id = v.scope_id().child(owner)
+    v.on_input { move e =>
+        match e.kind {
+            .Move => if state.owner == id { .Pass } else { .Send(send(.Enter { owner: id, anchor: e.rect, text: text.clone() })) }
+            .Leave | .Down { .. } => if state.owner == id { .Send(send(.Leave { owner: id })) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// The tooltip, while one shows. Draw it last, in a stack that fills the window.
+pub fn help_tip<Msg>(mut v: ui.View<Msg>, key: str, state: HelpState, k: Kit) {
+    if !state.timer.is_visible() || state.text.is_empty() { return }
+    // Rune's own look, the same in every theme.
+    let fill = if k.dark { ui.Color { r: 0.17, g: 0.17, b: 0.17, a: 1.0 } } else { ui.Color { r: 0.98, g: 0.98, b: 0.98, a: 1.0 } }
+    let ink = if k.dark { ui.Color { r: 0.93, g: 0.93, b: 0.93, a: 1.0 } } else { ui.Color { r: 0.11, g: 0.11, b: 0.11, a: 1.0 } }
+    let edge = if k.dark { faded(WHITE, 0.14) } else { faded(BLACK, 0.16) }
+    let words = TextStyle { size: HELP_TEXT, line: HELP_LINE, face: FACE_SANS }
+    let width = std.f32.min(std.f32.ceil(v.measure_text(state.text, words.font(.Left))) + 14.0, HELP_WIDTH)
+    let at = placed(state.anchor, ui.Size { w: width, h: HELP_LINE + 8.0 }, v.vp(), .Bottom, HELP_GAP)
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+        v.decorative()
+        let card = v.style(ui.Style {
+            overlay: true, blocks_input: false, bg: .Some(fill), radius: 5.0, border_w: 1.0
+            border: .Some(k.over(edge, fill)), pad: ui.Insets.xy(7.0, 4.0)
+        })
+        v.row("card", ui.Box { w: .Fixed { pt: at.w }, h: .Hug, style: card }) { mut v =>
+            text_line(mut v, "text", state.text, words, ink, .Fill)
+        }
+    }
+}
+
+const TOAST_WIDTH: f32 = 360.0
+
+fn Kit.tone(k: Kit, tone: ui.kit.ToastTone) -> StateColors {
+    match tone {
+        .Info => k.c.info
+        .Success => k.c.success
+        .Warning => k.c.warning
+        .Error => k.c.danger
+    }
+}
+
+/// The messages of `ui.kit`'s queue at the lower right corner. A press on one dismisses it. Draw
+/// them last, in a stack that fills the window.
+pub fn toasts<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, items: [ui.kit.ToastItem], k: Kit, dismiss: |u64| -> Msg) {
+    if items.is_empty() { return }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(SPACE_16) })
+    v.col(key, ui.Box { w: .Fill, h: .Fill, gap: SPACE_8, align: .End, justify: .End, style: layer }) { mut v =>
+        for i in 0..items.len() {
+            let colors = k.tone(items[i].tone)
+            let card = v.style(k.raised(ui.Style {
+                overlay: true, blocks_input: false, bg: .Some(colors.bg), radius: RADIUS_MD, border_w: 1.0
+                border: .Some(colors.border), pad: ui.Insets.xy(SPACE_12, SPACE_8)
+            }, SHADOW_FLOATING, 1.0))
+            v.row_ix(items[i].id, ui.Box { w: .Fixed { pt: TOAST_WIDTH }, h: .Hug, gap: SPACE_8, style: card }) { mut v =>
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4 }) { mut v =>
+                    paragraph(mut v, "title", items[i].title, TYPE_UI_MEDIUM, colors.fg)
+                    if !items[i].detail.is_empty() { paragraph(mut v, "detail", items[i].detail, TYPE_TEXT_XSMALL, k.c.text_base) }
+                }
+                if items[i].dismissible {
+                    icon_button(mut v, "dismiss", "Dismiss", .Close, ButtonSpec { variant: .Ghost, size: .Small }, k.standing_on(colors.bg), dismiss(items[i].id))
+                }
+            }
+        }
+    }
+}
+
+/// An error on the status bar, on one line.
+pub fn status_error<Msg>(mut v: ui.View<Msg>, key: str, message: str, k: Kit) {
+    text_line(mut v, key, message, free_style(12.0, FACE_SANS_MEDIUM), k.c.danger.fg, .Fill)
+}
+
+const PROGRESS_HEIGHT: f32 = 8.0
+
+/// How far a job is, 0 to 1.
+pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, k: Kit) {
+    let c = k.c
+    let share = ui.clamp01(value)
+    let track = v.style(ui.Style {
+        corners: .Capsule, bg: .Some(c.surface_base), border_w: 1.0, border: .Some(k.shown(c.border_weak)), clip_children: true
+    })
+    v.grid(key, ui.Box { w: .Fill, h: .Fixed { pt: PROGRESS_HEIGHT }, style: track }, [ui.GridTrack.fr(share), ui.GridTrack.fr(1.0 - share)]) { mut v =>
+        v.describe(0, label)
+        let fill = v.style(ui.Style { corners: .Capsule, bg: .Some(c.border_active) })
+        v.rect("fill", ui.Box { w: .Fill, h: .Fixed { pt: PROGRESS_HEIGHT }, style: fill })
+        v.spacer("rest", .Fill, .Fixed { pt: PROGRESS_HEIGHT })
+    }
+}
+
+const BADGE_HEIGHT: f32 = 28.0
+const BADGE_DOT: f32 = 8.0
+
+/// The "Agent editing" pill: warning colours, a dot, label text.
+pub fn agent_badge<Msg>(mut v: ui.View<Msg>, key: str, k: Kit) {
+    let pill = v.style(ui.Style {
+        corners: .Capsule, bg: .Some(k.c.warning.bg), border_w: 1.0, border: .Some(k.c.warning.border), pad: ui.Insets.xy(SPACE_12, 0.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: BADGE_HEIGHT }, gap: SPACE_8, align: .Center, style: pill }) { mut v =>
+        let dot = v.style(ui.Style { corners: .Circle, bg: .Some(k.c.bg_accent) })
+        v.rect("dot", ui.Box { w: .Fixed { pt: BADGE_DOT }, h: .Fixed { pt: BADGE_DOT }, style: dot })
+        text_line(mut v, "label", "Agent editing", TYPE_TEXT_XSMALL_MEDIUM, k.c.warning.fg, .Hug)
+    }
+}

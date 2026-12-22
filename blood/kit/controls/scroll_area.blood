@@ -1,0 +1,128 @@
+/// An area that scrolls, with a bar over its right edge. The caller keeps where it is scrolled:
+/// `ui`'s own scrolling does not tell a view its place, so no bar could be drawn for it.
+namespace kit
+
+const BAR_STRIP: f32 = 14.0
+const BAR_WIDTH: f32 = 6.0
+const BAR_EDGE: f32 = 2.0
+const BAR_INSET: f32 = 2.0
+const BAR_LEAST: f32 = 24.0
+
+/// How far down the content is, in points, and where the pointer holds the bar.
+@derive(Copy, Eq)
+pub struct ScrollState { pub offset: f32 = 0.0, priv grab: Option<f32> = .None }
+
+pub fn ScrollState.new() -> ScrollState { ScrollState {} }
+
+@derive(Copy, Eq)
+pub enum ScrollMsg {
+    /// The wheel, the trackpad or a key moved over content of this height.
+    By { points: f32, content: f32 }
+    /// The bar was pressed at `y`, or the pointer that holds it moved there.
+    Grab { y: f32, content: f32 }
+    Drag { y: f32, content: f32 }
+    Release
+}
+
+fn held(offset: f32, view: f32, content: f32) -> f32 { std.f32.clamp(offset, 0.0, std.f32.max(content - view, 0.0)) }
+
+/// Takes `msg`; `view` is the height of the area.
+pub fn ScrollState.update(mut s: ScrollState, msg: ScrollMsg, view: f32) {
+    match msg {
+        .By { points, content } => { if std.f32.is_finite(points) { s.offset = held(s.offset + points, view, content) } }
+        .Grab { y, content } => {
+            let (top, height) = thumb_of(s.offset, view, content)
+            // A press beside the thumb brings its middle there.
+            s.grab = .Some(if y >= top && y <= top + height { y - top } else { height * 0.5 })
+            s.follow(y, view, content)
+        }
+        .Drag { y, content } => s.follow(y, view, content)
+        .Release => s.grab = .None
+    }
+}
+
+/// Puts the thumb under the pointer at `y`.
+fn ScrollState.follow(mut s: ScrollState, y: f32, view: f32, content: f32) {
+    let .Some(grab) = s.grab else { return }
+    let (_, height) = thumb_of(s.offset, view, content)
+    let room = view - 2.0 * BAR_INSET - height
+    if room > 0.0 { s.offset = held((y - grab - BAR_INSET) / room * (content - view), view, content) }
+}
+
+/// Scrolls as little as shows the content from `top` to `bottom`.
+pub fn ScrollState.reveal(mut s: ScrollState, top: f32, bottom: f32, view: f32, content: f32) {
+    let to = if top < s.offset { top } else if bottom > s.offset + view { bottom - view } else { s.offset }
+    s.offset = held(to, view, content)
+}
+
+/// The top and the height of the bar's thumb in an area `view` high.
+fn thumb_of(offset: f32, view: f32, content: f32) -> (f32, f32) {
+    let track = ui.nonneg_f32(view - 2.0 * BAR_INSET)
+    if !(content > view) { return (BAR_INSET, track) }
+    let height = std.f32.min(std.f32.max(track * view / content, BAR_LEAST), track)
+    (BAR_INSET + (track - height) * ui.clamp01(offset / (content - view)), height)
+}
+
+/// How far a key scrolls, when it is one that does.
+fn key_scroll(key: ui.KeyIn, view: f32, content: f32) -> Option<f32> {
+    match key {
+        .Up => .Some(-40.0)
+        .Down => .Some(40.0)
+        .PageUp => .Some(0.0 - view)
+        .PageDown => .Some(view)
+        .Home => .Some(0.0 - content)
+        .End => .Some(content)
+        _ => .None
+    }
+}
+
+/// An area of `size` over content `content` points high. The bar shows while there is more than
+/// fits. Follow it with `on_scroll`, which makes it move.
+@inline
+pub fn scroll_area<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    state: ScrollState,
+    size: ui.Size,
+    content: f32,
+    k: Kit,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    let offset = held(state.offset, size.h, content)
+    let area = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { style: area, w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.list("view", ui.Box.fill(), ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - offset, sticky: .None, count: 1 }) { mut v =>
+            v.col("content", ui.Box { w: .Fill, h: .Fixed { pt: content } }) { mut v => body(mut v) }
+        }
+        if content > size.h { scroll_bar(mut v, thumb_of(offset, size.h, content), k) }
+    }
+}
+
+/// The wheel, the keys and the bar of the `scroll_area` that was just drawn. The bar can be dragged
+/// where the content leaves its strip of 14 points free of buttons.
+pub fn on_scroll<Msg>(mut v: ui.View<Msg>, state: ScrollState, size: ui.Size, content: f32, send: |ScrollMsg| -> Msg) {
+    if !(content > size.h) { return }
+    let offset = held(state.offset, size.h, content)
+    v.on_input { move e =>
+        match e.kind {
+            .Wheel { dy, .. } => if held(offset + dy, size.h, content) == offset { .Pass } else { .Send(send(.By { points: dy, content })) }
+            .Key { key, .. } => if key_scroll(key, size.h, content) is .Some(points) { .Send(send(.By { points, content })) } else { .Pass }
+            .Down { .. } => if e.x >= size.w - BAR_STRIP { .Send(send(.Grab { y: e.y, content })) } else { .Pass }
+            .Move => if state.grab is .Some(_) { .Send(send(.Drag { y: e.y, content })) } else { .Pass }
+            .Up { .. } | .Cancel => if state.grab is .Some(_) { .Send(send(.Release)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+fn scroll_bar<Msg>(mut v: ui.View<Msg>, place: (f32, f32), k: Kit) {
+    v.row("bar", ui.Box.fill()) { mut v =>
+        v.decorative()
+        v.spacer("beside", .Fill, .Fill)
+        let strip = v.style(ui.Style { pad: ui.Insets { left: BAR_STRIP - BAR_EDGE - BAR_WIDTH, top: place.0, right: BAR_EDGE, bottom: 0.0 } })
+        v.col("strip", ui.Box { w: .Fixed { pt: BAR_STRIP }, h: .Fill, style: strip }) { mut v =>
+            let thumb = v.style(ui.Style { corners: .Capsule, bg: .Some(k.shown(k.c.border_strong)) })
+            v.rect("thumb", ui.Box { w: .Fill, h: .Fixed { pt: place.1 }, style: thumb })
+        }
+    }
+}

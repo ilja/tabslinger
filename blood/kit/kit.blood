@@ -1,15 +1,62 @@
-/// What every control draws with: the palette of a theme, the ground it stands on and the type.
+/// What every control draws with: the palette of a theme and the ground the control stands on.
+///
+/// The window blends in linear light and the themes are written for blending as a browser does.
+/// So a translucent token is never painted: `Kit.over` and `Kit.dim` give the opaque colour it
+/// has over what lies under it.
 namespace kit
 
 @derive(Copy)
 pub struct Kit {
     pub dark: bool
     pub c: Palette
-    /// The opaque colour under the control: translucent tokens are laid over it.
+    /// The opaque colour under the control.
     pub ground: ui.Color
 }
 
+/// A kit for controls on the panels.
 pub fn Kit.new(c: Palette, dark: bool) -> Kit { Kit { dark, c, ground: c.bg_base } }
 
-/// The same kit for controls that stand on `ground`, such as a dialog.
+/// The same kit for controls that stand on `ground`, such as the surface of a dialog.
 pub fn Kit.standing_on(k: Kit, ground: ui.Color) -> Kit { Kit { ground, ..k } }
+
+/// How a control is shown whatever the pointer does. `Rest` follows the pointer.
+@derive(Copy, Eq)
+pub enum State { Rest, Hover, Pressed, Disabled }
+
+/// What a control's colours keep of their strength while it is disabled.
+const DISABLED_STRENGTH: f32 = 0.5
+/// The same for the contrast button and for the buttons of the frame.
+const DISABLED_CONTRAST: f32 = 0.4
+
+/// `color` as it shows over the opaque `base`.
+fn Kit.over(_k: Kit, color: ui.Color, base: ui.Color) -> ui.Color { ui.Color.over_srgb(base, color, color.a) }
+
+/// `color` as it shows on the ground.
+fn Kit.shown(k: Kit, color: ui.Color) -> ui.Color { k.over(color, k.ground) }
+
+/// `color` at `strength`, 0 to 1, over the ground.
+fn Kit.dim(k: Kit, color: ui.Color, strength: f32) -> ui.Color {
+    if strength >= 1.0 { color } else { ui.Color.over_srgb(k.ground, color, strength) }
+}
+
+/// The opacity in linear light at which black darkens as it does at `a` in a browser.
+fn shade(a: f32) -> f32 { 1.0 - std.f32.pow(1.0 - a, 2.2) }
+
+/// The drop shadow of a raised thing.
+@derive(Copy)
+struct Shadow { blur: f32, dy: f32 }
+
+const SHADOW_BUTTON: Shadow = Shadow { blur: 0.75, dy: 1.0 }
+const SHADOW_KNOB: Shadow = Shadow { blur: 1.5, dy: 1.0 }
+const SHADOW_FLOATING: Shadow = Shadow { blur: 4.0, dy: 4.0 }
+const SHADOW_OVERLAY: Shadow = Shadow { blur: 8.0, dy: 8.0 }
+
+fn Kit.shadow_alpha(k: Kit) -> f32 { shade(if k.dark { 0.30 } else { 0.12 }) }
+
+/// `style` with a shadow under it, as faint as a control at `strength`.
+fn Kit.raised(k: Kit, style: ui.Style, shadow: Shadow, strength: f32) -> ui.Style {
+    ui.Style { shadow_blur: shadow.blur, shadow_dy: shadow.dy, shadow_alpha: k.shadow_alpha() * strength, ..style }
+}
+
+/// The style of nothing: room for a click, without a colour of its own.
+fn clear_style() -> ui.Style { ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) } }

@@ -1,0 +1,196 @@
+/// Push buttons and icon buttons.
+namespace kit
+
+@derive(Copy, Eq)
+pub enum ButtonVariant {
+    /// Raised, in the colour of a dialog.
+    Neutral
+    /// The one button a dialog is for.
+    Contrast
+    /// A thin edge and no fill.
+    Outline
+    Ghost
+    GhostMuted
+    /// Raised, with its words in red.
+    Danger
+}
+
+/// The heights of AppKit's push buttons: 16, 20, 24 and 28 points.
+@derive(Copy, Eq)
+pub enum ControlSize { Mini, Small, Regular, Large }
+
+@derive(Copy)
+struct ButtonMetrics { height: f32, pad: f32, radius: f32, text: TextStyle }
+
+fn ControlSize.button(size: ControlSize) -> ButtonMetrics {
+    match size {
+        .Mini => ButtonMetrics { height: 16.0, pad: 8.0, radius: RADIUS_SM, text: TextStyle { size: 9.0, ..TYPE_SMALL_MEDIUM } }
+        .Small => ButtonMetrics { height: 20.0, pad: 10.0, radius: RADIUS_SM, text: TYPE_SMALL_MEDIUM }
+        .Regular => ButtonMetrics { height: 24.0, pad: 12.0, radius: RADIUS_MD, text: TYPE_UI_MEDIUM }
+        .Large => ButtonMetrics { height: 28.0, pad: 14.0, radius: RADIUS_LG, text: TYPE_UI_MEDIUM }
+    }
+}
+
+@derive(Copy)
+pub struct ButtonSpec {
+    pub variant: ButtonVariant = .Neutral
+    pub size: ControlSize = .Regular
+    pub state: State = .Rest
+    pub w: ui.Sizing = .Hug
+}
+
+/// The colours of a button. The fills are opaque, or clear where the ground shows.
+@derive(Copy)
+struct ButtonSkin {
+    fill: ui.Color
+    hover: ui.Color
+    pressed: ui.Color
+    ink: ui.Color
+    border: ui.Color
+    border_w: f32
+    raised: bool
+}
+
+fn Kit.button_skin(k: Kit, variant: ButtonVariant) -> ButtonSkin {
+    let c = k.c
+    let neutral = ButtonSkin {
+        fill: c.bg_button_neutral
+        hover: k.over(c.hover, c.bg_button_neutral)
+        pressed: k.over(c.pressed, c.bg_button_neutral)
+        ink: c.text_base
+        border: k.shown(c.border_base)
+        border_w: HAIRLINE
+        raised: true
+    }
+    let ghost = ButtonSkin {
+        fill: ui.Color.clear()
+        hover: k.shown(c.hover)
+        pressed: k.shown(c.pressed)
+        border: ui.Color.clear()
+        border_w: 0.0
+        raised: false
+        ..neutral
+    }
+    match variant {
+        .Neutral => neutral
+        .Danger => ButtonSkin { ink: c.danger.fg, ..neutral }
+        .Ghost => ghost
+        .GhostMuted => ButtonSkin { ink: c.text_muted, ..ghost }
+        .Outline => ButtonSkin { border: k.shown(c.border_muted), border_w: 1.0, ..ghost }
+        .Contrast => ButtonSkin {
+            fill: c.bg_contrast
+            hover: k.over(c.contrast_hover, c.bg_contrast)
+            pressed: k.over(c.contrast_pressed, c.bg_contrast)
+            ink: c.text_contrast
+            border: ui.Color.clear()
+            border_w: 0.0
+            raised: true
+        }
+    }
+}
+
+/// The thin line around raised things: one pixel on a Retina screen.
+const HAIRLINE: f32 = 0.5
+
+/// `skin` as `state` shows it, without the colours for a pointer unless it follows one.
+fn Kit.button_style(k: Kit, skin: ButtonSkin, state: State, strength: f32, radius: f32) -> ui.Style {
+    let live = state == .Rest
+    let fill = match state {
+        .Hover => skin.hover
+        .Pressed => skin.pressed
+        .Rest => skin.fill
+        .Disabled => if skin.fill.a > 0.0 { k.dim(skin.fill, strength) } else { skin.fill }
+    }
+    let style = ui.Style {
+        bg: .Some(fill)
+        hover_bg: if live { .Some(skin.hover) } else { .None }
+        pressed_bg: if live { .Some(skin.pressed) } else { .None }
+        color: .Some(k.dim(skin.ink, strength))
+        border_w: skin.border_w
+        border: .Some(if skin.border_w > 0.0 { k.dim(skin.border, strength) } else { skin.border })
+        radius
+        pad: ui.Insets.zero()
+    }
+    if skin.raised { k.raised(style, SHADOW_BUTTON, strength) } else { style }
+}
+
+/// A button that sends `msg` when pressed. Disabled, it has no route and is skipped by Tab.
+pub fn button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, k: Kit, move msg: Msg) {
+    let m = spec.size.button()
+    let disabled = spec.state == .Disabled
+    let strength = if !disabled { 1.0f32 } else if spec.variant == .Contrast { DISABLED_CONTRAST } else { DISABLED_STRENGTH }
+    let id = v.scope_id().child(key)
+    let look = k.button_style(k.button_skin(spec.variant), spec.state, strength, m.radius)
+    if spec.variant == .Contrast {
+        // A gradient has no colours of its own for the pointer.
+        let fill = if v.is_hovered(id) { look.hover_bg ?? k.c.bg_contrast } else { look.bg ?? k.c.bg_contrast }
+        look.gradient = .Some(ui.Gradient { from: k.dim(k.over(k.c.submit_highlight, fill), strength), to: fill, vertical: true })
+    }
+    let style = v.style(ui.Style { font: m.text.font(.Center), pad: ui.Insets.xy(m.pad, 0.0), focus_for: id, ..look })
+    if disabled {
+        let _ = move msg
+        still_label(mut v, key, label, spec.w, m.height, style)
+        return
+    }
+    // Enter presses the button with the keys, not the default button of its dialog.
+    let on_enter = msg.clone()
+    v.button_box(key, label, spec.w, .Fixed { pt: m.height }, style, move msg)
+    v.on_key(.Enter, ui.Mods {}, move on_enter)
+}
+
+/// What a button that cannot be pressed looks like: the same box and words without a route.
+fn still_label<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, h: f32, style: ui.StyleId) {
+    let look = v.lookup_style(style)
+    v.row(key, ui.Box { style, w, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
+        v.describe(ui.DISABLED, "")
+        let words = v.style(ui.Style { font: look.font, color: look.color })
+        v.text_box("label", label, .Hug, .Fixed { pt: h }, words)
+    }
+}
+
+/// A square button with a sign in it; `label` names it for a screen reader.
+pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, glyph: Glyph, spec: ButtonSpec, k: Kit, move msg: Msg) {
+    let side = spec.size.button().height
+    let size: f32 = if spec.size == .Mini { 12.0 } else { 16.0 }
+    let skin = k.button_skin(spec.variant)
+    let ink = if spec.variant == .GhostMuted { k.c.icon_muted } else { skin.ink }
+    let strength = if spec.state == .Disabled { DISABLED_STRENGTH } else { 1.0f32 }
+    let radius = if side < 24.0 { RADIUS_SM } else { RADIUS_MD }
+    framed_button(mut v, key, label, .Fixed { pt: side }, side, k.button_style(skin, spec.state, strength, radius), spec.state == .Disabled, .None, move msg) { mut v =>
+        draw_glyph(mut v, "glyph", glyph, size, k.dim(ink, strength))
+    }
+}
+
+/// A button around what `body` draws, centred on it. The button is one node over the whole box, so
+/// that it has the name, the focus and the clicks. With `checked` it is a switch, on or off.
+@inline
+fn framed_button<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    w: ui.Sizing,
+    h: f32,
+    style: ui.Style,
+    disabled: bool,
+    checked: Option<bool>,
+    move msg: Msg,
+    body: |mut ui.View<Msg>| -> (),
+) {
+    v.stack(key, ui.Box { w, h: .Fixed { pt: h } }) { mut v =>
+        let action = v.scope_id().child("action")
+        let face = v.style(ui.Style { font: ui.Font.sized(0.0, 0), focus_for: action, ..style })
+        if disabled {
+            let _ = move msg
+            v.row("action", ui.Box { w: .Fill, h: .Fill, style: face }) { mut v => v.describe(ui.DISABLED, label) }
+        } else {
+            let on_enter = msg.clone()
+            v.button_box("action", label, .Fill, .Fill, face, move msg)
+            v.on_key(.Enter, ui.Mods {}, move on_enter)
+            if checked is .Some(on) { v.describe_switch(on) }
+        }
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            body(mut v)
+        }
+    }
+}

@@ -1,0 +1,43 @@
+/// A number with a step down and a step up, as the speed in the transport.
+namespace kit
+
+const STEP_W: f32 = 18.0
+const STEP_H: f32 = 22.0
+
+@derive(Copy)
+pub struct StepperSpec {
+    /// Room for the widest value.
+    pub width: f32 = 40.0
+    pub can_down: bool = true
+    pub can_up: bool = true
+    pub ink: Option<ui.Color> = .None
+}
+
+/// What a press asks for. `Reset` is a press on the number itself.
+@derive(Copy, Eq)
+pub enum Step { Down, Up, Reset }
+
+/// `value` is the number in words, such as "100%".
+pub fn stepper<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    value: str,
+    spec: StepperSpec,
+    k: Kit,
+    chrome: ChromeColors,
+    send: |Step| -> Msg,
+) {
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
+        let side = BarButtonSpec { w: .Fixed { pt: STEP_W }, h: STEP_H }
+        bar_button(mut v, "down", "Less", BarButtonSpec { disabled: !spec.can_down, ..side }, k, send(.Down)) { mut v =>
+            mono_text(mut v, "sign", "−", 13.0, 400, chrome.kbd_text)
+        }
+        bar_button(mut v, "value", label, BarButtonSpec { w: .Fixed { pt: spec.width }, h: STEP_H }, k, send(.Reset)) { mut v =>
+            mono_text(mut v, "number", value, 12.0, 400, spec.ink ?? k.c.text_muted)
+        }
+        bar_button(mut v, "up", "More", BarButtonSpec { disabled: !spec.can_up, ..side }, k, send(.Up)) { mut v =>
+            mono_text(mut v, "sign", "+", 13.0, 400, chrome.kbd_text)
+        }
+    }
+}

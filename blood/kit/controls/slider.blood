@@ -1,0 +1,106 @@
+/// A horizontal slider. `ui.kit` calculates its steps; the look and the keys are the Rust kit's.
+namespace kit
+
+const SLIDER_HEIGHT: f32 = 24.0
+const SLIDER_KNOB: f32 = 18.0
+const SLIDER_BAR: f32 = 4.0
+
+@derive(Copy)
+pub struct SliderSpec {
+    pub min: f32 = 0.0
+    pub max: f32 = 100.0
+    pub step: f32 = 1.0
+    /// How far an arrow key moves it; Page Up and Page Down go ten times as far.
+    pub key_step: f32 = 5.0
+    pub width: f32 = 180.0
+    pub state: State = .Rest
+}
+
+/// A new value; `done` is false while the pointer still holds the knob.
+@derive(Copy, Eq)
+pub struct SliderChange { pub value: f32, pub done: bool }
+
+fn SliderSpec.steps(s: SliderSpec, step: f32) -> ui.kit.SliderSpec {
+    ui.kit.SliderSpec { min: s.min, max: s.max, step, width: s.width, disabled: s.state == .Disabled }
+}
+
+/// The value `steps` arrow keys away, on the slider's own steps.
+fn SliderSpec.by_keys(s: SliderSpec, value: f32, steps: f32) -> SliderChange {
+    SliderChange { value: ui.kit.slider_snap(value + steps * s.key_step, s.steps(s.step)), done: true }
+}
+
+/// The value with the middle of the knob at `x` of a slider `width` wide.
+fn SliderSpec.at(s: SliderSpec, x: f32, width: f32) -> f32 {
+    let travel = width - SLIDER_KNOB
+    ui.kit.slider_from_ratio(if travel > 0.0 { (x - SLIDER_KNOB * 0.5) / travel } else { 0.0 }, s.steps(s.step))
+}
+
+/// `spoken` is the value in words, such as "80%".
+pub fn slider<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    value: f32,
+    spoken: str,
+    spec: SliderSpec,
+    k: Kit,
+    send: |SliderChange| -> Msg,
+) {
+    let c = k.c
+    let disabled = spec.state == .Disabled
+    let strength = if disabled { DISABLED_STRENGTH } else { 1.0f32 }
+    let width = std.f32.max(ui.nonneg_f32(spec.width), SLIDER_KNOB)
+    let left = (width - SLIDER_KNOB) * ui.kit.slider_ratio(value, spec.steps(spec.step))
+    v.stack(key, ui.Box.fixed(width, SLIDER_HEIGHT)) { mut v =>
+        let action = v.scope_id().child("action")
+        let clear = v.style(clear_style())
+        if disabled {
+            v.row("action", ui.Box { w: .Fill, h: .Fill, style: clear }) { mut v => v.describe(ui.DISABLED, label) }
+        } else {
+            v.button_box("action", label, .Fill, .Fill, clear, send(spec.by_keys(value, 1.0)))
+            v.describe(0, spoken)
+            v.on_drag { e =>
+                let next = SliderChange { value: spec.at(e.x - e.rect.x, e.rect.w), done: e.kind is .End }
+                if e.kind is .Cancel || (next.value == value && !next.done) { .None } else { .Some(send(next)) }
+            }
+            v.on_key(.Left, ui.Mods {}, send(spec.by_keys(value, -1.0)))
+            v.on_key(.Down, ui.Mods {}, send(spec.by_keys(value, -1.0)))
+            v.on_key(.Right, ui.Mods {}, send(spec.by_keys(value, 1.0)))
+            v.on_key(.Up, ui.Mods {}, send(spec.by_keys(value, 1.0)))
+            v.on_key(.PageDown, ui.Mods {}, send(spec.by_keys(value, -10.0)))
+            v.on_key(.PageUp, ui.Mods {}, send(spec.by_keys(value, 10.0)))
+            v.on_key(.Home, ui.Mods {}, send(SliderChange { value: spec.min, done: true }))
+            v.on_key(.End, ui.Mods {}, send(SliderChange { value: spec.max, done: true }))
+        }
+        v.row("bar", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            let filled = left + SLIDER_KNOB * 0.5
+            let on = v.style(ui.Style { corners: .Capsule, bg: .Some(k.dim(c.bg_accent, strength)) })
+            let off = v.style(ui.Style { corners: .Capsule, bg: .Some(k.dim(c.layer_03, strength)) })
+            v.rect("filled", ui.Box { w: .Fixed { pt: filled }, h: .Fixed { pt: SLIDER_BAR }, style: on })
+            v.rect("rest", ui.Box { w: .Fill, h: .Fixed { pt: SLIDER_BAR }, style: off })
+        }
+        let place = v.style(ui.Style { pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } })
+        v.row("rail", ui.Box { w: .Fill, h: .Fill, align: .Center, style: place }) { mut v =>
+            v.decorative()
+            let live = spec.state == .Rest
+            let fill = match spec.state {
+                .Hover => k.over(c.hover, c.knob)
+                .Pressed => k.over(c.pressed, c.knob)
+                .Rest | .Disabled => c.knob
+            }
+            let shape = ui.Style {
+                corners: .Circle
+                bg: .Some(k.dim(fill, strength))
+                hover_bg: if live { .Some(k.over(c.hover, c.knob)) } else { .None }
+                pressed_bg: if live { .Some(k.over(c.pressed, c.knob)) } else { .None }
+                inherit_hover: live
+                border_w: 1.0
+                border: .Some(k.dim(k.over(c.border_base, c.knob), strength))
+                focus_for: action
+            }
+            let knob = v.style(k.raised(shape, SHADOW_KNOB, strength))
+            v.rect("knob", ui.Box { w: .Fixed { pt: SLIDER_KNOB }, h: .Fixed { pt: SLIDER_KNOB }, style: knob })
+        }
+    }
+}

@@ -1,0 +1,75 @@
+/// Text inputs, and a control with its label and what is wrong with it.
+namespace kit
+
+const FIELD_HEIGHT: f32 = 28.0
+const FIELD_PAD: f32 = 8.0
+const FIELD_GAP: f32 = 8.0
+const FIELD_LABEL: f32 = 16.0
+
+@derive(Copy)
+pub struct TextInputSpec {
+    pub w: ui.Sizing = .Fill
+    /// Paints the edge in red.
+    pub invalid: bool = false
+    pub state: State = .Rest
+}
+
+/// A text input on one line. `text` is the caller's; it takes the change with `apply_change`.
+/// The label is for a screen reader; `placeholder` shows while the input is empty.
+pub fn text_input<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    placeholder: str,
+    text: ui.TextField,
+    spec: TextInputSpec,
+    k: Kit,
+    send: |move ui.FieldChange| -> Msg,
+) {
+    let c = k.c
+    let disabled = spec.state == .Disabled
+    let strength = if disabled { DISABLED_STRENGTH } else { 1.0f32 }
+    let edge = if spec.invalid && !disabled { c.danger.fg } else { k.over(c.border_base, c.bg_base) }
+    let empty = text.value.is_empty()
+    let shape = ui.Style {
+        font: TYPE_UI_COMPACT.font(.Left)
+        bg: .Some(k.dim(c.bg_base, strength))
+        color: .Some(k.dim(if empty { c.text_faint } else { c.text_base }, strength))
+        caret_ink: .Some(c.text_base)
+        border_w: if spec.invalid { 1.0 } else { HAIRLINE }
+        border: .Some(k.dim(edge, strength))
+        pressed_border: if disabled { .None } else { .Some(if spec.invalid { c.danger.fg } else { c.border_focus }) }
+        radius: RADIUS_MD
+        pad: ui.Insets.xy(FIELD_PAD, 0.0)
+    }
+    let style = v.style(k.raised(shape, SHADOW_BUTTON, strength))
+    if disabled {
+        v.row(key, ui.Box { w: spec.w, h: .Fixed { pt: FIELD_HEIGHT }, align: .Center, style }) { mut v =>
+            v.describe(ui.DISABLED, label)
+            let words = v.style(ui.Style { font: shape.font, color: shape.color })
+            v.text_box("value", if empty { placeholder } else { text.value }, .Fill, .Fixed { pt: FIELD_HEIGHT }, words)
+        }
+        return
+    }
+    v.text_field(key, label, text, ui.FieldSpec { w: spec.w, h: .Fixed { pt: FIELD_HEIGHT }, style }, send)
+    if empty { show_placeholder(mut v, placeholder) }
+}
+
+/// `ui` shows the label of an empty field in it. This puts `text` there instead, and leaves the
+/// name of the field as it is.
+fn show_placeholder<Msg>(mut v: ui.View<Msg>, text: str) {
+    let node = v.decl.len() - 1
+    v.decl.text_at[node] = v.decl.bytes.len().to_u32()
+    v.decl.text_len[node] = text.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, text)
+}
+
+/// A control under its label. With an error the message stands under the control, in red.
+@inline
+pub fn field<Msg>(mut v: ui.View<Msg>, key: str, label: str, error: str, k: Kit, control: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: FIELD_GAP }) { mut v =>
+        text_line(mut v, "label", label, TYPE_UI_MEDIUM.with_line(FIELD_LABEL), k.c.text_base, .Fill)
+        control(mut v)
+        if !error.is_empty() { paragraph(mut v, "error", error, TYPE_SMALL_MEDIUM, k.c.danger.fg) }
+    }
+}
