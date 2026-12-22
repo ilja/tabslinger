@@ -73,9 +73,10 @@ impl BarreDraft {
         self.pick_fret(next);
     }
 
+    /// True when the staff shows a barre over one of the beats.
     fn marked(&self) -> bool {
         let mut beats = self.targets.beats.iter();
-        beats.any(|target| target.beat.marks.barre.is_some())
+        beats.any(|target| target.staff_barre.is_some())
     }
 }
 
@@ -108,11 +109,13 @@ impl LensDraft for BarreDraft {
             .beats
             .iter()
             .all(|target| target.beat.marks.barre == Some(self.barre));
+        // Unpicked, beats that all have a barre keep theirs.
         let kept = !self.picked
             && self
                 .targets
-                .beat()
-                .is_some_and(|t| t.beat.marks.barre.is_some());
+                .beats
+                .iter()
+                .all(|target| target.beat.marks.barre.is_some());
         let Some(first) = self.targets.beats.first().filter(|_| !written && !kept) else {
             return Vec::new();
         };
@@ -150,7 +153,8 @@ impl LensDraft for BarreDraft {
 mod tests {
     use super::*;
     use crate::Fraction;
-    use crate::lens::test_song::{session_at, song_after};
+    use crate::lens::test_song::{second_voice_mark, session_after, session_at, song_after};
+    use serde_json::json;
 
     #[test]
     fn typed_digits_set_the_fret_and_h_makes_it_half() {
@@ -167,5 +171,32 @@ mod tests {
         assert_eq!(marks.barre, Some(draft.barre()));
         assert!(draft.press(LensKey::Char('3')));
         assert_eq!(draft.barre().fret.get(), 3);
+    }
+
+    #[test]
+    fn a_barre_on_the_cursor_beat_extends_over_the_selection() {
+        let marked = json!({"tool": "set_mark", "bar": 1, "pos": "0",
+                            "mark": {"type": "barre", "fret": 7}});
+        let mut session = session_after(&[marked], 0, Fraction::ZERO);
+        let focus = session.cursor();
+        session.select_range(session.cursor_at(0, 1, None), focus);
+        let draft = BarreDraft::open(LensTargets::of(&session)).expect("a beat");
+        let commands = draft.commands();
+        assert!(
+            matches!(commands.as_slice(), [Command::SetMark(set)] if set.to.is_some()),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn remove_takes_the_barre_of_the_other_voice() {
+        let commands = second_voice_mark(json!({"type": "barre", "fret": 7}));
+        let session = session_after(&commands, 0, Fraction::ZERO);
+        let draft = BarreDraft::open(LensTargets::of(&session)).expect("a beat");
+        let mut song = session.document().song().clone();
+        for command in draft.removal() {
+            crate::execute(&mut song, &command).expect("a lens writes valid commands");
+        }
+        assert_eq!(song.tracks[0].bars[0].barre_at(Fraction::ZERO), None);
     }
 }

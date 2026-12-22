@@ -2,8 +2,8 @@
 //! the note and beat under the cursor.
 
 use crate::{
-    Address, Bar, BarId, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
-    Fraction, Fret, Note, RangeEnd, Song, Sounds, Track, TrackId, TrackSound, next_note,
+    Address, Bar, BarId, Barre, Beat, BeatContent, BeatPosition, Cursor, Document, EditorSession,
+    Fraction, Fret, Note, Ottava, RangeEnd, Song, Sounds, Track, TrackId, TrackSound, next_note,
     tuplet_groups,
 };
 
@@ -62,6 +62,9 @@ pub struct TargetBeat {
     pub sound_mark: Option<TrackSound>,
     /// What the track sounds like here.
     pub sound: TrackSound,
+    /// The barre and the octave sign on the staff at this instant, from any voice.
+    pub staff_barre: Option<Barre>,
+    pub staff_octave: Option<Ottava>,
     home: Home,
 }
 
@@ -276,6 +279,8 @@ fn target_beat(
             .find(|mark| mark.0 == at.pos)
             .map(|mark| mark.1),
         sound: sounds.at(address.bar, at.pos),
+        staff_barre: track.bars[address.bar].barre_at(at.pos),
+        staff_octave: track.bars[address.bar].octave_at(at.pos),
         home,
     }
 }

@@ -250,7 +250,12 @@ impl ChooserDraft {
     /// An octave sign covers the selection, or the one beat.
     fn set_octave(&self, sign: Option<Ottava>) -> Vec<Command> {
         let beats = &self.targets.beats;
-        if beats.iter().all(|target| target.beat.marks.octave == sign) {
+        // None takes what the staff shows, whichever voice holds it.
+        let written = |target: &TargetBeat| match sign {
+            Some(_) => target.beat.marks.octave == sign,
+            None => target.staff_octave.is_none(),
+        };
+        if beats.iter().all(written) {
             return Vec::new();
         }
         let Some(first) = beats.first() else {
@@ -373,13 +378,8 @@ impl LensDraft for ChooserDraft {
             })
         };
         match self.kind.technique_kind() {
-            None if self.kind == ChooserKind::Octave => {
-                if beats.count() > 0 {
-                    self.set_octave(None)
-                } else {
-                    Vec::new()
-                }
-            }
+            // set_octave writes nothing where the staff shows no sign.
+            None if self.kind == ChooserKind::Octave => self.set_octave(None),
             None if self.kind == ChooserKind::Sound && self.targets.selection => {
                 if beats.count() > 0 {
                     self.set_sound(None)
@@ -419,7 +419,8 @@ impl LensDraft for ChooserDraft {
 mod tests {
     use super::*;
     use crate::Fraction;
-    use crate::lens::test_song::{session_at, song_after};
+    use crate::lens::test_song::{second_voice_mark, session_after, session_at, song_after};
+    use serde_json::json;
 
     fn open(kind: ChooserKind) -> ChooserDraft {
         // Bar 6 beat 2: the half note on string 2.
@@ -464,5 +465,26 @@ mod tests {
             Some(Rasgueado::PmpTriplet)
         );
         assert!(rasgueado.removal().is_empty());
+    }
+
+    #[test]
+    fn none_and_remove_take_the_octave_sign_of_the_other_voice() {
+        let commands = second_voice_mark(json!({"type": "octave", "shift": "8va"}));
+        let session = session_after(&commands, 0, Fraction::ZERO);
+        let targets = LensTargets::of(&session);
+        let mut draft = ChooserDraft::open(targets, ChooserKind::Octave).expect("a beat");
+        let removal = draft.removal();
+        let none = ChooserKind::Octave
+            .options()
+            .iter()
+            .position(|option| option.value == ChooserValue::Octave(None))
+            .expect("a None option");
+        draft.pick(none);
+        for commands in [removal, draft.commands()] {
+            let mut song = session.document().song().clone();
+            assert_eq!(commands.len(), 1);
+            crate::execute(&mut song, &commands[0]).expect("a lens writes valid commands");
+            assert_eq!(song.tracks[0].bars[0].octave_at(Fraction::ZERO), None);
+        }
     }
 }
