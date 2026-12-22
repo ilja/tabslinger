@@ -119,6 +119,7 @@ mod tests {
                     mask: 0.0,
                     left: 0.0,
                     right: 0.0,
+                    lead: 0.0,
                     step,
                 })
                 .collect(),
