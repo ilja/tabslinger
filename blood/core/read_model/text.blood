@@ -2,10 +2,10 @@
 namespace core
 
 /// The get_bars text format; every line ends in a line feed.
-pub fn bars_text(view_of: BarsView) -> str {
+pub fn bars_text(read: BarsView) -> str {
     let text = ""
-    push_track_line(mut text, view_of)
-    for bar in view_of.bars {
+    push_track_line(mut text, read)
+    for bar in read.bars {
         push_bar_line(mut text, bar)
         for voice in bar.voices() {
             text.push("voice ")
@@ -32,9 +32,9 @@ pub fn bars_text(view_of: BarsView) -> str {
 
 /// "track 2 Rhythm sound distorted double-take volume 60 muted solo", with only the playback
 /// settings that differ from a new track's.
-fn push_track_line(mut text: str, view_of: BarsView) {
-    let mix = view_of.mix
-    text.push("track ${view_of.track} ${view_of.name}")
+fn push_track_line(mut text: str, read: BarsView) {
+    let mix = read.mix
+    text.push("track ${read.track} ${read.name}")
     if mix.sound == .Distorted { text.push(" sound distorted") }
     if mix.double_take { text.push(" double-take") }
     if mix.volume != (Volume {}) { text.push(" volume ${mix.volume}") }

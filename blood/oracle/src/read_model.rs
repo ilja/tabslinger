@@ -1,7 +1,8 @@
 //! What agents and the window read of a song: views, texts, warnings, readouts, sounds and pedals.
 
 use std::fmt::Display;
-use std::io;
+use std::path::Path;
+use std::{fs, io};
 
 use serde_json::{Value, json};
 use tabslinger_core::{
@@ -274,14 +275,29 @@ fn escaped_chars() -> Vec<u32> {
     bounds
 }
 
-pub fn write() -> io::Result<()> {
-    let mut chars = Golden::new(
-        "core",
-        "The characters that quoted text in messages and marks escapes.",
+fn write_escaped_chars() -> io::Result<()> {
+    let bounds = escaped_chars();
+    let lines: Vec<String> = bounds
+        .chunks(16)
+        .map(|line| {
+            let numbers: Vec<String> = line.iter().map(u32::to_string).collect();
+            format!("    {},\n", numbers.join(", "))
+        })
+        .collect();
+    let source = format!(
+        "/// The characters that quoted text in messages and marks escapes. Written by `blood/oracle`.\n\
+         namespace core\n\n\
+         /// Every first one of a run that is escaped, and the first after it, in turn.\n\
+         const ESCAPED_CHARS: [u32; {}] = [\n{}]\n",
+        bounds.len(),
+        lines.concat()
     );
-    let about = "Every first one of a run that is escaped, and the first after it, in turn.";
-    chars.numbers("ESCAPED_CHARS", about, &escaped_chars());
-    chars.save("core/escaped_chars.blood")?;
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::write(directory.join("../core/escaped_chars.blood"), source)
+}
+
+pub fn write() -> io::Result<()> {
+    write_escaped_chars()?;
     let mut golden = Golden::new("core", "What is read of songs.");
     let quoted = QUOTED.map(|text| format!("{text:?}"));
     golden.strings("GOLDEN_UNQUOTED", &QUOTED.map(String::from));

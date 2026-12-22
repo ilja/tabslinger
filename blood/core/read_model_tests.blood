@@ -96,10 +96,10 @@ test "the outline lists meter changes and other tunings" {
     let song = sample_song()
     for i in 2..6 { song.bars[i].meter = TimeSignature { numerator: 3, denominator: 4 } }
     song.tracks[0].tuning = Tuning { open_midi: [64, 59, 55, 50, 45, 38] }
-    let view_of = outline(song)
-    assert std.json.encode(view_of.time_signatures) == r#"[{"bar":1,"meter":"4/4"},{"bar":3,"meter":"3/4"},{"bar":7,"meter":"4/4"}]"#
-    assert std.json.encode(view_of.tracks[0].tuning) == r#"{"1":"E4","2":"B3","3":"G3","4":"D3","5":"A2","6":"D2"}"#
-    assert view_of.tracks[0].tuning_preset == "Drop D"
+    let found = outline(song)
+    assert std.json.encode(found.time_signatures) == r#"[{"bar":1,"meter":"4/4"},{"bar":3,"meter":"3/4"},{"bar":7,"meter":"4/4"}]"#
+    assert std.json.encode(found.tracks[0].tuning) == r#"{"1":"E4","2":"B3","3":"G3","4":"D3","5":"A2","6":"D2"}"#
+    assert found.tracks[0].tuning_preset == "Drop D"
 }
 
 test "validate reports sample bar four short" {
@@ -115,21 +115,21 @@ test "validate lists at most 200 entries" {
     let song = new_document_song()
     song.bars = [MasterBar {} for _ in 0..250]
     song.tracks[0].bars = [Bar.empty() for _ in 0..250]
-    let view_of = validate(song, .None, .None)?
-    assert view_of.fill_warnings.len() == 200 && view_of.truncated == 50
+    let found = validate(song, .None, .None)?
+    assert found.fill_warnings.len() == 200 && found.truncated == 50
 }
 
 test "entries past the limit go from the end: playability first, then lost marks, then signs" {
     let lost = DanglingTechnique { track: 1, bar: 1, voice: 1, pos: ZERO, string: 1 }
-    let view_of = ValidateView {
+    let found = ValidateView {
         fill_warnings: [FillWarning { track: 1, bar: 1, voice: 1, delta: ZERO } for _ in 0..3]
         signs: [SignWarning { code: "", bar: 1, message: "" } for _ in 0..3]
         dangling_techniques: [lost.clone() for _ in 0..3]
         playability: [PlayabilityWarning { code: "", track: 1, bar: 1, voice: 1, pos: ZERO, message: "" } for _ in 0..3]
     }
-    view_of.keep_first(7)
-    assert view_of.fill_warnings.len() == 3 && view_of.signs.len() == 3 && view_of.dangling_techniques.len() == 1
-    assert view_of.playability.is_empty() && view_of.truncated == 5
+    found.keep_first(7)
+    assert found.fill_warnings.len() == 3 && found.signs.len() == 3 && found.dangling_techniques.len() == 1
+    assert found.playability.is_empty() && found.truncated == 5
 }
 
 /// "bar code message" of each sign warning.

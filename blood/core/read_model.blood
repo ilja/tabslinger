@@ -74,26 +74,26 @@ pub fn BarView.voices(b: BarView) -> Vec<VoiceView> from { b } {
 }
 
 /// The JSON format of get_bars, in the order of the fields; what is not set is left out.
-pub fn BarsView.write(view_of: BarsView, mut w: std.json.Writer) {
+pub fn BarsView.write(read: BarsView, mut w: std.json.Writer) {
     w.begin_object()
-    w.field_u64("track", view_of.track.to_u64())
-    w.field_str("name", view_of.name)
-    w.field("sound", view_of.mix.sound)
-    w.field_bool("double_take", view_of.mix.double_take)
-    w.field("volume", view_of.mix.volume)
-    w.field_bool("muted", view_of.mix.muted)
-    w.field_bool("solo", view_of.mix.solo)
+    w.field_u64("track", read.track.to_u64())
+    w.field_str("name", read.name)
+    w.field("sound", read.mix.sound)
+    w.field_bool("double_take", read.mix.double_take)
+    w.field("volume", read.mix.volume)
+    w.field_bool("muted", read.mix.muted)
+    w.field_bool("solo", read.mix.solo)
     w.key("bars")
     w.begin_array()
-    for bar in view_of.bars { write_bar_view(mut w, bar) }
+    for bar in read.bars { write_bar_view(mut w, bar) }
     w.end_array()
     w.end_object()
 }
 
 /// As `write`, on its own.
-pub fn BarsView.json(view_of: BarsView) -> str {
-    let w = std.json.Writer.with_capacity(view_of.bars.len() * 1024 + 256)
-    view_of.write(mut w)
+pub fn BarsView.json(read: BarsView) -> str {
+    let w = std.json.Writer.with_capacity(read.bars.len() * 1024 + 256)
+    read.write(mut w)
     w.finish()
 }
 
