@@ -3,6 +3,9 @@
 
 mod common;
 
+use std::io::{BufRead, BufReader};
+use std::os::unix::net::UnixListener;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -122,11 +125,7 @@ fn a_client_without_a_handshake_is_heard_once() {
     )
     .expect("serve fake app");
     let next = || rx.recv_timeout(Duration::from_secs(5)).expect("a change");
-    let meta = json!({
-        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-        "io.modelcontextprotocol/clientInfo": {"name": "agent", "title": "An Agent", "version": "1"},
-        "io.modelcontextprotocol/clientCapabilities": {}
-    });
+    let meta = meta();
 
     let mut bridge = Bridge::spawn(&path);
     bridge.request(1, "server/discover", json!({"_meta": meta}));
@@ -141,4 +140,75 @@ fn a_client_without_a_handshake_is_heard_once() {
 
     bridge.close();
     assert_eq!(next(), Vec::<String>::new());
+}
+
+/// Protocol 2026-07-28 names the client in every request.
+fn meta() -> Value {
+    json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "agent", "title": "An Agent", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {}
+    })
+}
+
+/// An app that hears one bridge and then quits, closing its connection.
+fn hear_one_client_and_quit(path: &Path) -> String {
+    let listener = UnixListener::bind(path).expect("bind first app");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("accept");
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).expect("read");
+        tx.send(line).expect("send");
+    });
+    let line = rx.recv_timeout(Duration::from_secs(5)).expect("a bridge");
+    let request: Value = serde_json::from_str(&line).expect("a request");
+    request["arguments"]["client"]
+        .as_str()
+        .expect("a name")
+        .to_owned()
+}
+
+/// Start the app only after the bridge looked for it in vain, then start it again.
+fn assert_heard_by_a_late_and_a_restarted_app(path: &Path, name: &str) {
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(hear_one_client_and_quit(path), name);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = Mutex::new(tx);
+    let _server = serve_watching(
+        path,
+        fake_handler(),
+        Arc::new(move |clients| {
+            let _ = tx.lock().unwrap().send(clients);
+        }),
+    )
+    .expect("serve restarted app");
+    let clients = rx.recv_timeout(Duration::from_secs(5)).expect("a change");
+    assert_eq!(clients, [name]);
+}
+
+#[test]
+fn a_client_is_heard_by_an_app_that_starts_late_or_again() {
+    let path = socket_path();
+    let mut bridge = Bridge::spawn(&path);
+    bridge.initialize();
+
+    assert_heard_by_a_late_and_a_restarted_app(&path, "test");
+
+    bridge.close();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn a_client_without_a_handshake_is_heard_by_an_app_that_starts_late_or_again() {
+    let path = socket_path();
+    let mut bridge = Bridge::spawn(&path);
+    bridge.request(1, "server/discover", json!({"_meta": meta()}));
+    bridge.request(2, "tools/list", json!({"_meta": meta()}));
+
+    assert_heard_by_a_late_and_a_restarted_app(&path, "An Agent");
+
+    bridge.close();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

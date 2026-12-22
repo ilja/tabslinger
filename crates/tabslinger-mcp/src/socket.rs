@@ -424,6 +424,27 @@ mod tests {
     }
 
     #[test]
+    fn connected_agents_take_no_call_places() {
+        let dir = temp_dir();
+        let path = dir.join("mcp.sock");
+        let server = serve(&path, echo_handler()).unwrap();
+        let line = format!("{{\"v\":{WIRE_VERSION},\"tool\":\"{PRESENCE_REQUEST}\"}}\n");
+        let agents: Vec<UnixStream> = (0..MAX_CONNECTIONS)
+            .map(|_| {
+                let mut stream = UnixStream::connect(&path).unwrap();
+                stream.write_all(line.as_bytes()).unwrap();
+                stream
+            })
+            .collect();
+
+        let answered = call(&path, &get_outline(), Duration::from_secs(2));
+        assert!(answered.is_ok(), "{answered:?}");
+        drop(agents);
+        drop(server);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_panicked_or_closed_connection_frees_its_place() {
         let dir = temp_dir();
         let path = dir.join("mcp.sock");
