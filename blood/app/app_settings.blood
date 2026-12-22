@@ -47,7 +47,7 @@ pub struct AppSettings {
     /// The score scrolls with the playhead.
     pub follow_playhead: bool = true
     /// What a PDF and a print are made for.
-    pub paper: pdf.Paper = .A4
+    pub paper: score_pdf.Paper = .A4
     /// Never stored: a forgotten switch would make songs sound wrong for no visible reason.
     pub listening: Listening = .AsWritten
 }
@@ -56,7 +56,7 @@ pub struct AppSettings {
 pub fn AppSettings.load(prefs: Prefs) -> AppSettings {
     let d = AppSettings {}
     let paper = d.paper
-    if prefs.text("paper") is .Some(name) { for known in pdf.PAPERS { if known.label() == name { paper = known } } }
+    if prefs.text("paper") is .Some(name) { for known in score_pdf.PAPERS { if known.label() == name { paper = known } } }
     AppSettings {
         theme: if prefs.text("theme") is .Some(name) { theme_choice_named(name) ?? d.theme } else { d.theme }
         light_theme: prefs.text("light_theme") ?? d.light_theme.clone()
