@@ -1,0 +1,48 @@
+/// Socket protocol types between the MCP bridge and the app.
+namespace mcp
+
+pub const WIRE_VERSION: u32 = 1
+/// Message of an app_timeout reply.
+pub const APP_TIMEOUT_MESSAGE: str = "TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying."
+
+/// Bridge to app: one per connection, one line of compact JSON.
+@derive(Eq, std.Json)
+pub struct Request {
+    v: u32 = WIRE_VERSION
+    tool: str
+    /// The text of a JSON object.
+    @std.Json(raw: true) arguments: str = "{}"
+}
+
+/// App to bridge: one line of compact JSON, then the app closes the connection.
+@derive(Eq, std.Json)
+pub struct Response {
+    v: u32 = WIRE_VERSION
+    is_error: bool
+    /// The text of a JSON value.
+    @std.Json(raw: true) result: str
+}
+
+/// `{"ok":false,"code":code,"message":message}` with is_error true.
+pub fn Response.failure(code: str, message: str) -> Response {
+    Response { is_error: true, result: "{\"code\":${std.json.encode(code)},\"message\":${std.json.encode(message)},\"ok\":false}" }
+}
+
+fn missing(field: str) -> std.json.Bad { std.json.Bad { at: 0, field: .Some(field.clone()), expected: "a value", found: .Missing } }
+
+/// Reads a line of the socket as a `Request`.
+fn read_request(line: [u8]) -> Request fails { std.json.Bad } {
+    // The version is a default for code that makes requests, not for those that come in.
+    let version = std.json.Cursor.new(line).get_field("v")?
+    if version is .None { fail missing("v") }
+    let request = std.json.decode_bytes<Request>(line)?
+    if !request.arguments.starts_with("{") { fail missing("arguments") }
+    request
+}
+
+/// Reads a line of the socket as a `Response`.
+fn read_response(line: [u8]) -> Response fails { std.json.Bad } {
+    let version = std.json.Cursor.new(line).get_field("v")?
+    if version is .None { fail missing("v") }
+    std.json.decode_bytes<Response>(line)?
+}

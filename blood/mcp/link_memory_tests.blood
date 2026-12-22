@@ -1,0 +1,160 @@
+/// Two ends of a socket in memory, and an app that answers. Time is that of the test's fibers.
+namespace mcp
+
+/// What one end can still read.
+struct Inbox { bytes: Vec<u8> = [], ended: bool = false }
+
+struct Listening { path: str, waiting: Vec<i32> = [], open: bool = true }
+
+/// Sockets are numbered in pairs from 1000: the other end of 1000 is 1001. Listeners start at 1.
+struct Network { inboxes: Vec<Inbox> = [], listeners: Vec<Listening> = [], open: i64 = 0, down: bool = false }
+
+shareable service LinkControl {
+    /// Ends every wait, as cancelling its task does on the real sockets.
+    fn shut_down()
+    /// How many sockets and listeners are not closed.
+    fn open_sockets() -> i64
+}
+
+const STEP_NS: u64 = 5_000_000
+
+fn Network.connect(mut n: Network, path: str) -> i32 fails { std.sys.IoError } {
+    for listener in mut n.listeners {
+        if listener.path != path || !listener.open { continue }
+        let end = 1000 + n.inboxes.len().to_i32()
+        n.inboxes.push(Inbox {})
+        n.inboxes.push(Inbox {})
+        n.open += 2
+        listener.waiting.push(end + 1)
+        return end
+    }
+    fail std.sys.io(.NotFound, path)
+}
+
+fn Network.next_waiting(mut n: Network, listener: i32) -> Option<i32> fails { std.sys.IoError } {
+    if n.down { fail std.sys.io(.TimedOut, "") }
+    let waiting = std.mem.take(mut n.listeners[(listener - 1).to_u64()].waiting)
+    if waiting.len() == 0 { return .None }
+    let first = waiting[0]
+    for i in 1..waiting.len() { n.listeners[(listener - 1).to_u64()].waiting.push(waiting[i]) }
+    .Some(first)
+}
+
+/// What came in, 0 for the end, or none when there is nothing yet.
+fn Network.take(mut n: Network, socket: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.sys.IoError } {
+    if n.down { fail std.sys.io(.TimedOut, "") }
+    let at = (socket - 1000).to_u64()
+    let bytes = std.mem.take(mut n.inboxes[at].bytes)
+    if bytes.len() > 0 {
+        into.push_bytes(bytes.view_of())
+        return .Some(bytes.len())
+    }
+    if n.inboxes[at].ended { .Some(0) } else { .None }
+}
+
+fn other_end(socket: i32) -> u64 { ((socket - 1000) ^ 1).to_u64() }
+
+fn Network.close(mut n: Network, fd: i32) {
+    n.open -= 1
+    if fd >= 1000 { n.inboxes[other_end(fd)].ended = true } else { n.listeners[(fd - 1).to_u64()].open = false }
+}
+
+fn raw(fd: std.os.Fd) -> i32 { fd.borrow().raw_fd() }
+
+layer Link.Memory: Link, LinkControl {
+    let network: std.sync.Shared<std.sync.Mutex<Network>> = std.sync.Shared.new_mutex<Network>(Network {})
+    fn create_private_dir(_path: str) fails { std.sys.IoError } {}
+    fn listen(path: str) -> std.os.Fd fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(network, { mut n =>
+            n.listeners.push(Listening { path: path.clone() })
+            n.open += 1
+        })
+        std.os.from_raw(std.sync.Shared.with_mutex(network, { mut n => n.listeners.len().to_i32() }))
+    }
+    fn accept(listener: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } {
+        loop {
+            let next = std.sync.Shared.with_mutex(network, { mut n => n.next_waiting(raw(listener))? })
+            if next is .Some(socket) { return std.os.from_raw(socket) }
+            std.tasks.fiber_sleep(STEP_NS)
+        }
+    }
+    fn connect(path: str) -> std.os.Fd fails { std.sys.IoError } {
+        std.os.from_raw(std.sync.Shared.with_mutex(network, { mut n => n.connect(path)? }))
+    }
+    fn receive(socket: std.os.Fd, mut into: std.bytes.Bytes, wait: Option<std.time.Duration>) -> u64 fails { std.sys.IoError } {
+        let waited: u64 = 0
+        loop {
+            let got = std.sync.Shared.with_mutex(network, { mut n => n.take(raw(socket), mut into)? })
+            if got is .Some(count) { return count }
+            if wait is .Some(limit) { if waited >= limit.ns.to_u64() { fail std.sys.io(.TimedOut, "") } }
+            std.tasks.fiber_sleep(STEP_NS)
+            waited += STEP_NS
+        }
+    }
+    fn send(socket: std.os.Fd, bytes: [u8], _wait: std.time.Duration) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(network, { mut n =>
+            // Closed by the other end.
+            if n.inboxes[(raw(socket) - 1000).to_u64()].ended && n.inboxes[other_end(raw(socket))].ended { fail std.sys.io(.BrokenPipe, "") }
+            n.inboxes[other_end(raw(socket))].bytes.push_bytes(bytes)
+        })
+    }
+    fn finish_sending(socket: std.os.Fd) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(network, { mut n => n.inboxes[other_end(raw(socket))].ended = true })
+    }
+    fn close(move socket: std.os.Fd) {
+        let fd = std.os.into_raw(move socket)
+        std.sync.Shared.with_mutex(network, { mut n => n.close(fd) })
+    }
+    fn shut_down() { std.sync.Shared.with_mutex(network, { mut n => n.down = true }) }
+    fn open_sockets() -> i64 { std.sync.Shared.with_mutex(network, { mut n => n.open }) }
+}
+
+struct Heard { calls: Vec<str> = [], clients: Vec<str> = [], changes: u64 = 0, held: u64 = 0, released: bool = false }
+
+shareable service HostControl {
+    /// The clients the app was told of last, with commas between them.
+    fn clients() -> str
+    /// The calls that came in: tool, a space and the arguments.
+    fn calls() -> Vec<str>
+    /// How many calls of the tool `hold` came in.
+    fn held() -> u64
+    /// Lets the calls of the tool `hold` end.
+    fn release()
+}
+
+/// An app that echoes the name of the tool.
+layer AgentHost.Echo: AgentHost, HostControl {
+    let heard: std.sync.Shared<std.sync.Mutex<Heard>> = std.sync.Shared.new_mutex<Heard>(Heard {})
+    fn call(request: Request) -> Response {
+        std.sync.Shared.with_mutex(heard, { mut h =>
+            h.calls.push("${request.tool} ${request.arguments}")
+            if request.tool == "hold" { h.held += 1 }
+        })
+        while request.tool == "hold" && !std.sync.Shared.with_mutex(heard, { mut h => h.released }) { std.tasks.fiber_sleep(STEP_NS) }
+        if request.tool == "fail" { return Response.failure("no_beat_at", "No beat.") }
+        if request.tool == "bars" { return Response { is_error: false, result: "{\"text\":\"track 1\",\"ok\":true}" } }
+        Response { is_error: false, result: "{\"document\":\"d1\",\"ok\":true,\"tool\":${std.json.encode(request.tool)}}" }
+    }
+    fn agents_changed(clients: Vec<str>) {
+        std.sync.Shared.with_mutex(heard, { mut h =>
+            h.clients = clients.clone()
+            h.changes += 1
+        })
+    }
+    fn clients() -> str { std.sync.Shared.with_mutex(heard, { mut h => std.text.join(h.clients, ",") }) }
+    fn calls() -> Vec<str> { std.sync.Shared.with_mutex(heard, { mut h => h.calls.clone() }) }
+    fn held() -> u64 { std.sync.Shared.with_mutex(heard, { mut h => h.held }) }
+    fn release() { std.sync.Shared.with_mutex(heard, { mut h => h.released = true }) }
+}
+
+/// Ends the tasks that serve or announce, so that their scope can end.
+fn stop(token: std.tasks.CancelToken) needs { LinkControl, std.tasks.Tasks } {
+    LinkControl.shut_down()
+    token.cancel()
+}
+
+/// A server without the checks of `SocketServer.open`: a look at a file in memory is a host effect
+/// to this compiler, and those cannot run beside fibers.
+fn server_in_memory() -> SocketServer needs { Link } fails { std.sys.IoError } {
+    SocketServer { listener: Listener { fd: std.os.into_raw(Link.listen(PATH)?) }, path: PATH }
+}

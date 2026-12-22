@@ -1,0 +1,76 @@
+/// The texts a user gives to an agent so that it can reach the app.
+namespace mcp
+
+/// Who the setup text is for.
+@derive(Copy, Eq, std.Show)
+pub enum SetupChoice {
+    /// A prompt for any agent, which sets itself up.
+    Prompt
+    ClaudeCode
+    Codex
+    /// The JSON that other MCP hosts read.
+    Json
+}
+
+pub const SETUP_CHOICES: [SetupChoice; 4] = [.Prompt, .ClaudeCode, .Codex, .Json]
+
+pub fn SetupChoice.label(choice: SetupChoice) -> str {
+    match choice {
+        .Prompt => "Ask your agent"
+        .ClaudeCode => "Claude Code"
+        .Codex => "Codex"
+        .Json => "Other apps"
+    }
+}
+
+/// The text to copy, for the TabSlinger executable at `path`.
+pub fn SetupChoice.text(choice: SetupChoice, path: str) -> str {
+    match choice {
+        .Prompt => """
+            Add a stdio MCP server named tabslinger to your own configuration, for all my projects.
+            Command: ${std.json.encode(path)}
+            Argument: "mcp"
+            Tell me if I need to start a new session.
+            Then test it with its get_outline tool, and change nothing in the song.
+            """
+        .ClaudeCode => "claude mcp add --scope user tabslinger -- ${shell_quote(path)} mcp"
+        .Codex => "codex mcp add tabslinger -- ${shell_quote(path)} mcp"
+        .Json => """
+            {
+              "mcpServers": {
+                "tabslinger": {
+                  "args": [
+                    "mcp"
+                  ],
+                  "command": ${std.json.encode(path)}
+                }
+              }
+            }
+            """
+    }
+}
+
+/// `word` as one word of a POSIX shell command.
+fn shell_quote(word: str) -> str {
+    let plain = !word.is_empty()
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        if !(((c | 0x20) >= 'a' && (c | 0x20) <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '_' || c == '-') { plain = false }
+    }
+    if plain { word.clone() } else { "'${word.replace("'", "'\\''")}'" }
+}
+
+/// What kind of place `path` is in, when the executable will not stay there.
+pub fn passing_place(path: str) -> Option<str> {
+    if path.contains("/AppTranslocation/") { return .Some("a temporary copy that macOS made") }
+    if path.starts_with("/Volumes/") { return .Some("a disk image or a removable disk") }
+    let parts = path.split("/")
+    for at in 0..parts.len() {
+        if parts[at] != "target" { continue }
+        // `target/release`, or `target/<triple>/release`.
+        for below in at + 1..=at + 2 {
+            if below < parts.len() && (parts[below] == "debug" || parts[below] == "release") { return .Some("a build folder") }
+        }
+    }
+    .None
+}

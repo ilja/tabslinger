@@ -1,0 +1,126 @@
+/// The few tests that need real sockets and files, each in a private directory of its own.
+/// Never use the socket of the user's app here. The path of a socket must be short, so the
+/// directories are in /tmp.
+namespace mcp
+
+const WAIT: std.time.Duration = std.time.seconds(5)
+
+/// The app's side of a pair of programs; tests of the real thing need real threads.
+layer Live = { std.sys.Host, std.os.Libc, Permissions, Link.Live, std.tasks.PoolTasks, AgentHost.Echo }
+
+fn mode_of(path: str) -> u16 needs { std.sys.Fs } { if (try std.sys.Fs.lstat(path)) is .Ok(stat) { stat.mode & 0o777 } else { 0 } }
+
+fn answers(path: str) -> bool needs { Link } { (try call(path, get_outline(), WAIT)) is .Ok(_) }
+
+/// Serves `path` while a call and hostile bytes come in; true when both are answered as they should.
+fn serves(server: SocketServer) -> bool needs { Link, AgentHost, std.tasks.Tasks } {
+    let listener = server.listener()
+    scope {
+        let task = fork { listener.run() }
+        let good = answers(server.path())
+        // More than a request may have, without an end.
+        let huge: Vec<u8> = Vec.filled(1_200_000, 'a')
+        let refused = false
+        if move (try Link.connect(server.path())) is .Ok(socket) {
+            let _ = try Link.send(socket, huge.view_of(), WAIT)
+            let line = read_line(socket, std.u64.MAX, WAIT) ?? std.bytes.Bytes.new()
+            refused = (line.to_str() ?? "").contains("bad_request")
+            Link.close(move socket)
+        }
+        std.tasks.scope_token().cancel()
+        std.tasks.Task.join_ok(move task)
+        good && refused
+    }
+}
+
+test "a real server answers, is private and removes its file" {
+    provide { Live } {
+        let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?
+        defer temp.close()?
+        let path = std.path.join(temp.path(), "app/mcp.sock")
+        let server = SocketServer.open(path)?
+        let modes = (mode_of(path), mode_of(std.path.join(temp.path(), "app")))
+        let served = serves(server)
+        let second = refusal_to_serve(path)
+        server.close()
+        assert modes == (0o600, 0o700)
+        assert served
+        assert second == "another TabSlinger is listening"
+        assert !exists(path)
+        assert (try call(path, get_outline(), WAIT)) == .Err(.NotRunning)
+    }
+}
+
+test "a stale socket file is replaced, another file is not" {
+    provide { Live } {
+        let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?
+        defer temp.close()?
+        let dir = std.path.join(temp.path(), "app")
+        Link.create_private_dir(dir)?
+        let path = std.path.join(dir, "mcp.sock")
+        Link.close(Link.listen(path)?)
+        assert exists(path) && !answers(path)
+        let server = SocketServer.open(path)?
+        let served = serves(server)
+        server.close()
+        assert served
+        std.sys.write_text(path, "not a socket")?
+        assert refusal_to_serve(path) != "" && read_document(path)? == "not a socket"
+    }
+}
+
+test "a shared directory is refused and keeps its mode" {
+    provide { Live } {
+        let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?
+        defer temp.close()?
+        let dir = std.path.join(temp.path(), "app")
+        std.sys.Fs.create_dir_mode(dir, 0o700)?
+        set_mode(dir, 0o755)?
+        assert refusal_to_serve(std.path.join(dir, "mcp.sock")) == "socket directory is open to other users"
+        assert mode_of(dir) == 0o755
+        std.sys.write_text(std.path.join(temp.path(), "file"), "")?
+        assert refusal_to_serve(std.path.join(temp.path(), "file/mcp.sock")) == "socket directory is not a directory"
+    }
+}
+
+test "a call ends when the app takes it and stays silent" {
+    provide { Live } {
+        let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?
+        defer temp.close()?
+        let listener = Link.listen(std.path.join(temp.path(), "mcp.sock"))?
+        let outcome = try call(std.path.join(temp.path(), "mcp.sock"), get_outline(), std.time.millis(50))
+        Link.close(move listener)
+        assert outcome == .Err(.Timeout)
+    }
+}
+
+test "a document is not read from a device or when it is too large" {
+    provide { Live } {
+        let temp = std.r#test.TempDir.new_in("/tmp", "tsm")?
+        defer temp.close()?
+        std.sys.Fs.symlink("/dev/null", std.path.join(temp.path(), "null.tabslinger"))?
+        assert failure_of_read(std.path.join(temp.path(), "null.tabslinger")) == "not a regular file"
+        let big = std.sys.Fs.open(std.path.join(temp.path(), "big.tabslinger"), .Truncate)?
+        let grown = try std.sys.Fs.truncate(big, MAX_FILE + 1)
+        std.sys.Fs.close(move big)?
+        assert grown is .Ok(_)
+        assert failure_of_read(std.path.join(temp.path(), "big.tabslinger")) == "larger than 16 MiB"
+    }
+}
+
+/// The word that `sh` makes of the path in a setup command.
+fn read_by_shell(command: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.NotFound } {
+    let start = command.find(" -- ")? + 4
+    let run = std.sys.command("sh")
+    run.args = ["-c", "printf %s ${command[start..command.len() - 4]}"]
+    std.sys.Process.run_status(run)?.stdout
+}
+
+test "a shell reads the quoted path back" {
+    provide { std.sys.Host } {
+        for path in GOLDEN_PATHS {
+            assert read_by_shell(SetupChoice.ClaudeCode.text(path))? == path
+            assert read_by_shell(SetupChoice.Codex.text(path))? == path
+        }
+    }
+}

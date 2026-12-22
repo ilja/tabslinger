@@ -5,9 +5,25 @@
 //!
 //! One module writes the goldens of one Blood package part.
 
+mod mcp;
 mod model;
 mod writer;
 
-fn main() -> std::io::Result<()> {
-    model::write()
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    // The bridge talks on stdin and stdout, so its goldens come from a process of its own.
+    if std::env::args().nth(1).as_deref() == Some(mcp::BRIDGE) {
+        return tabslinger_mcp::run_bridge();
+    }
+    if std::env::args().nth(1).as_deref() == Some("app") {
+        mcp::serve_app(&std::env::args().nth(2).expect("the path of a socket"));
+    }
+    match model::write().and_then(|()| mcp::write()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("oracle: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

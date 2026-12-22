@@ -1,0 +1,31 @@
+namespace mcp
+
+test "each choice gives the text of Rust" {
+    for p in 0..GOLDEN_PATHS.len {
+        for c in 0..SETUP_CHOICES.len {
+            std.test.assert_eq("setup", SETUP_CHOICES[c].text(GOLDEN_PATHS[p]), GOLDEN_SETUP[p * 4 + c])
+        }
+    }
+}
+
+test "the JSON parses back to the same path" {
+    for path in GOLDEN_PATHS {
+        let server = std.json.Value.parse(SetupChoice.Json.text(path))?.get("mcpServers")?.get("tabslinger")?
+        assert server.get("command")?.as_str() == .Some(path.clone())
+        assert std.json.encode(server.get("args")?) == "[\"mcp\"]"
+    }
+}
+
+test "only passing places are named" {
+    let passing: Vec<str> = [
+        "/private/var/folders/x/T/AppTranslocation/1/d/TabSlinger.app/Contents/MacOS/tabslinger"
+        "/Volumes/TabSlinger/TabSlinger.app/Contents/MacOS/tabslinger"
+        "/home/a/tabslinger/target/debug/tabslinger"
+        "/home/a/tabslinger/target/aarch64-apple-darwin/release/tabslinger"
+    ]
+    for path in passing { assert passing_place(path) is .Some(_) }
+    let staying: Vec<str> = [
+        "/Applications/TabSlinger.app/Contents/MacOS/tabslinger", "/usr/local/bin/tabslinger", "/home/target/bin/tabslinger", "/home/a/target"
+    ]
+    for path in staying { assert passing_place(path) is .None }
+}
