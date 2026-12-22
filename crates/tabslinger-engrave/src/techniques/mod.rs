@@ -8,6 +8,7 @@ mod ranges;
 mod slides;
 mod slurs;
 mod spacing;
+mod staff_signs;
 mod tab_signs;
 mod whammy;
 
@@ -17,6 +18,7 @@ use tabslinger_core::{Address, Bar, Beat, Note};
 
 pub(crate) use links::{Link, note_links};
 pub(crate) use spacing::extra_room;
+pub(crate) use staff_signs::marks as staff_sign_marks;
 pub(crate) use tab_signs::sign_room;
 
 use crate::beams::beat_address;

@@ -18,6 +18,7 @@ pub enum MarkClass {
     Fermata,
     TupletAbove,
     Trill,
+    OttavaAbove,
     Text,
     ChordName,
     Rasgueado,
@@ -29,8 +30,10 @@ pub enum MarkClass {
     Course,
     // Under the staff, nearest first.
     TupletBelow,
+    OttavaBelow,
     Dynamic,
     // Above the tab, nearest first.
+    PickStroke,
     Attack,
     Harmonic,
     Bend,
@@ -38,6 +41,8 @@ pub enum MarkClass {
     Vibrato,
     LetRing,
     PalmMute,
+    /// "C VII" with its line.
+    Barre,
     /// "rake" over the muted strings, up to the note.
     Rake,
     /// "clean" or "dist.", from where the amp changes.
@@ -59,6 +64,7 @@ impl MarkClass {
             MarkClass::Fermata
             | MarkClass::TupletAbove
             | MarkClass::Trill
+            | MarkClass::OttavaAbove
             | MarkClass::Text
             | MarkClass::ChordName
             | MarkClass::BarLine
@@ -71,14 +77,18 @@ impl MarkClass {
             | MarkClass::Parentheses
             | MarkClass::LeftFinger
             | MarkClass::Tremolo => Zone::AboveStaff,
-            MarkClass::TupletBelow | MarkClass::Dynamic => Zone::BelowStaff,
-            MarkClass::Attack
+            MarkClass::TupletBelow | MarkClass::OttavaBelow | MarkClass::Dynamic => {
+                Zone::BelowStaff
+            }
+            MarkClass::PickStroke
+            | MarkClass::Attack
             | MarkClass::Harmonic
             | MarkClass::Bend
             | MarkClass::Whammy
             | MarkClass::Vibrato
             | MarkClass::LetRing
             | MarkClass::PalmMute
+            | MarkClass::Barre
             | MarkClass::Rake
             | MarkClass::Sound
             | MarkClass::GraceTab => Zone::AboveTab,

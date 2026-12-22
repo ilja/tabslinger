@@ -180,6 +180,16 @@ pub(crate) fn emit_system<'a>(
         marks.extend(added.marks);
     }
 
+    marks.extend(techniques::staff_sign_marks(&System {
+        voice: 0,
+        stems: &[],
+        bars: input.bars,
+        range: range.clone(),
+        beats: Vec::new(),
+        all: &place.beats,
+        left,
+        right,
+    }));
     marks.extend(std::mem::take(&mut layers.marks));
     marks.extend(repeats::endings(input.masters, &place.spans));
     marks.extend(course::marks(input.masters, &place.spans));
