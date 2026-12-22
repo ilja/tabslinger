@@ -1,0 +1,35 @@
+/// How fast files are read and written, and bars notated.
+namespace core
+
+pub fn bench_decode_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let text = encode_song(long_sample_song(300))
+    let bars: u64 = 0
+    while b.step() {
+        let song = decode_song(text) ?? Song { bars: [], tracks: [] }
+        bars = bars.wrapping_add(song.bars.len())
+    }
+    bars
+}
+
+pub fn bench_encode_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let bytes: u64 = 0
+    while b.step() { bytes = bytes.wrapping_add(encode_song(song).len()) }
+    bytes
+}
+
+pub fn bench_notate_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let voices: u64 = 0
+    while b.step() {
+        for bar in song.tracks[0].bars { voices = voices.wrapping_add(notate_voices(bar, STANDARD_TUNING, E_MINOR).len()) }
+    }
+    voices
+}
+
+pub fn bench_overview_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = long_sample_song(300)
+    let bars: u64 = 0
+    while b.step() { bars = bars.wrapping_add(overview(song, 0).len()) }
+    bars
+}

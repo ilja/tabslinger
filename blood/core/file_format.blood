@@ -1,0 +1,423 @@
+/// The `.tabslinger` JSON file format.
+namespace core
+
+pub const FORMAT_VERSION: u64 = 1
+
+/// Why a file is not a readable TabSlinger document.
+@derive(Eq)
+pub enum SongFileError {
+    Json(str)
+    MissingFormatVersion
+    UnsupportedFormatVersion { found: u64, supported: u64 }
+    Invalid { path: str, problem: str }
+}
+
+impl std.Show for SongFileError {
+    fn show(e: Self, mut s: str) {
+        match e {
+            .Json(problem) => s.push("The file is not a TabSlinger document: ${problem}")
+            .MissingFormatVersion => s.push("The file has no format_version; it is not a TabSlinger document.")
+            .UnsupportedFormatVersion { found, supported } => {
+                s.push("The file has format_version ${found}; this TabSlinger reads version ${supported}.")
+            }
+            .Invalid { path, problem } => s.push("${path}: ${problem}")
+        }
+    }
+}
+
+/// "unsupported_format_version" for UnsupportedFormatVersion, else "not_a_document".
+pub fn SongFileError.code(e: SongFileError) -> str {
+    if e is .UnsupportedFormatVersion { .. } { "unsupported_format_version" } else { "not_a_document" }
+}
+
+/// Pretty JSON (two-space indent) and a final newline. Deterministic.
+pub fn encode_song(song: Song) -> str {
+    let w = std.json.Writer.new()
+    write_song(mut w, song)
+    let compact = w.finish()
+    // Without a limit of our own, a very long song would not be formatted.
+    let options = std.json.PrettyOptions { max_output: std.u64.MAX }
+    let text = std.json.format_pretty_with(compact, options) catch { std.json.Bad { .. } => compact }
+    text.push("\n")
+    text
+}
+
+/// Parses, then checks every invariant before it gives the song.
+pub fn decode_song(text: str) -> Song fails { SongFileError } {
+    // A sound file is read once. What is wrong with another one is found out afterwards.
+    let song = try { read_document(text)? } catch { bad => read_again(text, bad)? }
+    validate_song(song)?
+    song.normalize_voices()
+    song
+}
+
+/// Trims empty voices, and turns voices on for a file that already uses them.
+fn Song.normalize_voices(mut song: Song) {
+    for track in mut song.tracks {
+        for bar in mut track.bars {
+            bar.trim_voices()
+            if bar.voices.len() > 1 { song.voices_enabled = true }
+        }
+    }
+}
+
+/// True when `text` is a JSON object with a numeric `format_version` (any version): the test
+/// save_as uses before it overwrites a file.
+pub fn looks_like_document(text: str) -> bool {
+    let document = parse_json(text) catch { std.json.Bad { .. } => return false }
+    if document.get_view("format_version") is .Some(version) { version.is_number() } else { false }
+}
+
+/// The song a refused text holds after all, or why it holds none: first that it is no JSON, then
+/// its version, then its shape.
+@cold
+fn read_again(text: str, bad: std.json.Bad) -> Song fails { SongFileError } {
+    let document = parse_json(text) catch { e => fail .Json("expected ${e.expected} ${json_place(e, text)}") }
+    let version: Option<u64> = if document.get_view("format_version") is .Some(value) { value.as_u64() } else { .None }
+    let .Some(found) = version else { fail .MissingFormatVersion }
+    if found != FORMAT_VERSION { fail .UnsupportedFormatVersion { found, supported: FORMAT_VERSION } }
+    try { read_document(with_last_keys(document).encode())? } catch {
+        std.json.Bad { .. } => fail .Json(json_problem(bad, text))
+    }
+}
+
+/// `text` as JSON, with the rules of Rust: a lone surrogate escape is an error.
+fn parse_json(text: str) -> std.json.Value fails { std.json.Bad } {
+    let p = pull_at(text, 0)
+    p.skip_value()?
+    std.json.Value.parse(text)?
+}
+
+/// `value` without the keys that are written again in the same object: the last one counts.
+fn with_last_keys(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Object { keys, values } => {
+            let last: Map<str, u64> = Map.new()
+            for i in 0..keys.len() { last.insert(keys.get(i).clone(), i) }
+            let object = std.json.object()
+            for i in 0..keys.len() {
+                if last.lookup(keys.get(i)) == .Some(i) { object.push(keys.get(i), with_last_keys(values.get(i))) }
+            }
+            object.finish()
+        }
+        .List { items } => {
+            let kept: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            for i in 0..items.len() { kept.push(with_last_keys(items.get(i))) }
+            .List { items: move kept }
+        }
+        other => other.clone()
+    }
+}
+
+fn read_document(text: str) -> Song fails { std.json.Bad } {
+    let p = pull_at(text, 0)
+    let song = read_song(mut p)?
+    if !p.at_end() { fail bad_value(p.offset(), "the end of the file") }
+    song
+}
+
+// Reading. Each function reads one object of the file. A value may still break the rules of the
+// song model; `validate_song` looks at those.
+
+fn read_song(mut p: std.json.Pull) -> Song fails { std.json.Bad } {
+    let song = Song { bars: [], tracks: [] }
+    let version: u64 = 0
+    let bars = false
+    let tracks = false
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        match key {
+            "format_version" => version = p.read_u64()?
+            "title" => song.title = p.read_str()?
+            "subtitle" => song.subtitle = p.read_str()?
+            "artist" => song.artist = p.read_str()?
+            "voices_enabled" => song.voices_enabled = p.read_bool()?
+            "bars" => {
+                bars = true
+                song.bars.clear()
+                p.enter_array()?
+                while p.next_elem_kind()?.is_some() { song.bars.push(read_master_bar(mut p)?) }
+            }
+            "tracks" => {
+                tracks = true
+                song.tracks.clear()
+                p.enter_array()?
+                while p.next_elem_kind()?.is_some() { song.tracks.push(read_track(mut p)?) }
+            }
+            _ => fail unknown_field(p, key)
+        }
+    }
+    if version != FORMAT_VERSION { fail missing_field(p, "format_version") }
+    if !bars { fail missing_field(p, "bars") }
+    if !tracks { fail missing_field(p, "tracks") }
+    song
+}
+
+fn read_master_bar(mut p: std.json.Pull) -> MasterBar fails { std.json.Bad } {
+    let bar = MasterBar {}
+    let meter = false
+    let key = false
+    let tempo = false
+    p.enter_object()?
+    while next_key(mut p)? is .Some(name) {
+        match name {
+            "meter" => {
+                bar.meter = p.decode()?
+                meter = true
+            }
+            "key" => {
+                bar.key = read_key_signature(mut p)?
+                key = true
+            }
+            "tempo_bpm" => {
+                bar.tempo_bpm = read_whole(mut p, 65_535)?.to_u16()
+                tempo = true
+            }
+            "section" => bar.section = p.decode()?
+            "repeat_start" => bar.repeat_start = p.read_bool()?
+            "repeat_end" => bar.repeat_end = p.decode()?
+            "ending" => bar.ending = p.decode()?
+            "swing" => bar.swing = p.decode()?
+            "start_sign" => bar.start_sign = p.decode()?
+            "end_sign" => bar.end_sign = p.decode()?
+            _ => fail unknown_field(p, name)
+        }
+    }
+    if !meter { fail missing_field(p, "meter") }
+    if !key { fail missing_field(p, "key") }
+    if !tempo { fail missing_field(p, "tempo_bpm") }
+    bar
+}
+
+/// The file writes a key as its signature and mode.
+fn read_key_signature(mut p: std.json.Pull) -> Key fails { std.json.Bad } {
+    let fifths: Option<i8> = .None
+    let mode: Option<Mode> = .None
+    p.enter_object()?
+    while next_key(mut p)? is .Some(name) {
+        match name {
+            "fifths" => fifths = .Some(p.decode()?)
+            "mode" => {
+                let start = p.offset()
+                mode = match p.read_str()? {
+                    "major" => .Some(.Major)
+                    "minor" => .Some(.Minor)
+                    other => fail bad_value(start, "${std.text.fmt_quoted(other)} is not a mode; use \"major\" or \"minor\"")
+                }
+            }
+            _ => fail unknown_field(p, name)
+        }
+    }
+    Key { fifths: fifths ?? fail missing_field(p, "fifths"), mode: mode ?? fail missing_field(p, "mode") }
+}
+
+fn read_track(mut p: std.json.Pull) -> Track fails { std.json.Bad } {
+    let track = Track { name: "", instrument: "", bars: [] }
+    let name = false
+    let tuning = false
+    let bars = false
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        match key {
+            "name" => {
+                track.name = p.read_str()?
+                name = true
+            }
+            "instrument" => track.instrument = p.read_str()?
+            "tuning" => {
+                track.tuning = p.decode()?
+                tuning = true
+            }
+            "capo" => track.capo = read_whole(mut p, 255)?.to_u8()
+            "sound" => track.mix.sound = p.decode()?
+            "double_take" => track.mix.double_take = p.read_bool()?
+            "volume" => track.mix.volume = p.decode()?
+            "muted" => track.mix.muted = p.read_bool()?
+            "solo" => track.mix.solo = p.read_bool()?
+            "bars" => {
+                bars = true
+                track.bars.clear()
+                p.enter_array()?
+                while p.next_elem_kind()?.is_some() { track.bars.push(read_bar(mut p)?) }
+            }
+            _ => fail unknown_field(p, key)
+        }
+    }
+    if !name { fail missing_field(p, "name") }
+    if !tuning { fail missing_field(p, "tuning") }
+    if !bars { fail missing_field(p, "bars") }
+    track
+}
+
+fn read_bar(mut p: std.json.Pull) -> Bar fails { std.json.Bad } {
+    let voices: Option<Vec<Voice>> = .None
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        if key != "voices" { fail unknown_field(p, key) }
+        let list: Vec<Voice> = []
+        p.enter_array()?
+        while p.next_elem_kind()?.is_some() { list.push(read_voice(mut p)?) }
+        voices = .Some(move list)
+    }
+    Bar { voices: voices ?? fail missing_field(p, "voices") }
+}
+
+fn read_voice(mut p: std.json.Pull) -> Voice fails { std.json.Bad } {
+    let beats: Option<Vec<Beat>> = .None
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        if key != "beats" { fail unknown_field(p, key) }
+        let list: Vec<Beat> = []
+        p.enter_array()?
+        while p.next_elem_kind()?.is_some() { list.push(read_beat(mut p)?) }
+        beats = .Some(move list)
+    }
+    Voice { beats: beats ?? fail missing_field(p, "beats") }
+}
+
+fn read_beat(mut p: std.json.Pull) -> Beat fails { std.json.Bad } {
+    let beat = Beat.rest(Duration { base: ZERO })
+    let duration = false
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        match key {
+            "duration" => {
+                beat.duration.base = p.decode()?
+                duration = true
+            }
+            "dots" => beat.duration.dots = read_whole(mut p, 255)?.to_u8()
+            "tuplet" => beat.duration.tuplets = p.decode()?
+            "notes" => {
+                beat.notes.clear()
+                p.enter_array()?
+                while p.next_elem_kind()?.is_some() { beat.notes.push(read_note(mut p)?) }
+            }
+            "marks" => beat.marks = read_beat_marks(mut p)?
+            _ => fail unknown_field(p, key)
+        }
+    }
+    if !duration { fail missing_field(p, "duration") }
+    beat
+}
+
+fn read_note(mut p: std.json.Pull) -> Note fails { std.json.Bad } {
+    let note = Note { string: 0, fret: .Muted }
+    let string = false
+    let fret = false
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        match key {
+            "string" => {
+                note.string = read_whole(mut p, 255)?.to_u8()
+                string = true
+            }
+            "fret" => {
+                note.fret = p.decode()?
+                fret = true
+            }
+            "tied" => note.tied = p.read_bool()?
+            "marks" => note.marks = read_note_marks(mut p)?
+            _ => fail unknown_field(p, key)
+        }
+    }
+    if !string { fail missing_field(p, "string") }
+    if !fret { fail missing_field(p, "fret") }
+    note
+}
+
+// Writing, in the order of the fields in the file. What has its default value is left out.
+
+fn write_song(mut w: std.json.Writer, song: Song) {
+    w.begin_object()
+    w.field_u64("format_version", FORMAT_VERSION)
+    write_text(mut w, "title", song.title)
+    write_text(mut w, "subtitle", song.subtitle)
+    write_text(mut w, "artist", song.artist)
+    write_flag(mut w, "voices_enabled", song.voices_enabled)
+    w.key("bars")
+    w.begin_array()
+    for bar in song.bars { write_master_bar(mut w, bar) }
+    w.end_array()
+    w.key("tracks")
+    w.begin_array()
+    for track in song.tracks { write_track(mut w, track) }
+    w.end_array()
+    w.end_object()
+}
+
+fn write_text(mut w: std.json.Writer, name: str, text: str) { if !text.is_empty() { w.field_str(name, text) } }
+
+fn write_flag(mut w: std.json.Writer, name: str, on: bool) { if on { w.field_bool(name, true) } }
+
+fn write_master_bar(mut w: std.json.Writer, bar: MasterBar) {
+    w.begin_object()
+    w.field("meter", bar.meter)
+    w.key("key")
+    w.begin_object()
+    w.field_i64("fifths", bar.key.fifths().to_i64())
+    w.field_str("mode", match bar.key.mode() { .Major => "major", .Minor => "minor" })
+    w.end_object()
+    w.field_u64("tempo_bpm", bar.tempo_bpm.to_u64())
+    if bar.section is .Some(name) { w.field_str("section", name) }
+    write_flag(mut w, "repeat_start", bar.repeat_start)
+    if bar.repeat_end is .Some(count) { w.field("repeat_end", count) }
+    if !bar.ending.is_empty() { w.field("ending", bar.ending) }
+    if bar.swing != .Straight { w.field("swing", bar.swing) }
+    if bar.start_sign is .Some(sign) { w.field("start_sign", sign) }
+    if bar.end_sign is .Some(sign) { w.field("end_sign", sign) }
+    w.end_object()
+}
+
+fn write_track(mut w: std.json.Writer, track: Track) {
+    w.begin_object()
+    w.field_str("name", track.name)
+    write_text(mut w, "instrument", track.instrument)
+    w.field("tuning", track.tuning)
+    if track.capo != 0 { w.field_u64("capo", track.capo.to_u64()) }
+    if track.mix.sound != .Clean { w.field("sound", track.mix.sound) }
+    write_flag(mut w, "double_take", track.mix.double_take)
+    if track.mix.volume != (Volume {}) { w.field("volume", track.mix.volume) }
+    write_flag(mut w, "muted", track.mix.muted)
+    write_flag(mut w, "solo", track.mix.solo)
+    w.key("bars")
+    w.begin_array()
+    for bar in track.bars {
+        w.begin_object()
+        w.key("voices")
+        w.begin_array()
+        for voice in bar.voices {
+            w.begin_object()
+            w.key("beats")
+            w.begin_array()
+            for beat in voice.beats { write_beat(mut w, beat) }
+            w.end_array()
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+}
+
+fn write_beat(mut w: std.json.Writer, beat: Beat) {
+    w.begin_object()
+    w.field("duration", beat.duration.base)
+    if beat.duration.dots != 0 { w.field_u64("dots", beat.duration.dots.to_u64()) }
+    if !beat.duration.tuplets.is_empty() { w.field("tuplet", beat.duration.tuplets) }
+    if !beat.notes.is_empty() {
+        w.key("notes")
+        w.begin_array()
+        for note in beat.notes {
+            w.begin_object()
+            w.field_u64("string", note.string.to_u64())
+            w.field("fret", note.fret)
+            write_flag(mut w, "tied", note.tied)
+            if note.marks != (NoteMarks {}) { w.field("marks", note.marks) }
+            w.end_object()
+        }
+        w.end_array()
+    }
+    if beat.marks != (BeatMarks {}) { w.field("marks", beat.marks) }
+    w.end_object()
+}

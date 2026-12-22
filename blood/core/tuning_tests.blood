@@ -1,0 +1,82 @@
+/// Tunings, pitch names and presets.
+namespace core
+
+test "open strings and fretted notes sound as documented" {
+    assert STANDARD_TUNING.sounding_midi(fretted(1, 0)) == .Some(64)
+    assert STANDARD_TUNING.sounding_midi(fretted(6, 0)) == .Some(40)
+    assert STANDARD_TUNING.sounding_midi(fretted(1, 12)) == .Some(76)
+    let zero = Tuning { open_midi: [0; 6] }
+    assert zero.sounding_midi(fretted(3, 127)) == .Some(127)
+    assert zero.sounding_midi(fretted(1, 128)).is_none()
+}
+
+test "mutes, invalid strings and sums out of range have no pitch" {
+    let strings: [u8; 3] = [0, 7, 255]
+    for string in strings { assert STANDARD_TUNING.sounding_midi(fretted(string, 0)).is_none() }
+    let mute = Note { string: 1, fret: .Muted }
+    assert STANDARD_TUNING.sounding_midi(mute).is_none()
+    let high = Tuning { open_midi: [127, 0, 0, 0, 0, 0] }
+    assert high.sounding_midi(fretted(1, 0)) == .Some(127)
+    assert high.sounding_midi(fretted(1, 1)).is_none()
+    assert high.sounding_midi(fretted(1, 255)).is_none()
+}
+
+test "pitch names cover MIDI with sharps" {
+    assert pitch_name(64) == "E4" && pitch_name(61) == "C#4" && pitch_name(0) == "C-1" && pitch_name(127) == "G9"
+    assert parse_pitch_name("Db4") == .Some(61)
+    for bad in ["B#9", "H2", "", "C", "é4", "C#é", "Cb-1", "C10"] { assert parse_pitch_name(bad).is_none() }
+    for midi in 0..=127u8 { assert parse_pitch_name(pitch_name(midi)) == .Some(midi) }
+}
+
+test "the standard tuning is written as its id, another one by its pitches" {
+    assert std.json.encode(STANDARD_TUNING) == "\"standard\""
+    assert std.json.decode<Tuning>("\"standard\"")? == STANDARD_TUNING
+    let drop_d = Tuning { open_midi: [64, 59, 55, 50, 45, 38] }
+    let text = std.json.encode(drop_d)
+    assert text == "{\"1\":\"E4\",\"2\":\"B3\",\"3\":\"G3\",\"4\":\"D3\",\"5\":\"A2\",\"6\":\"D2\"}"
+    assert std.json.decode<Tuning>(text)? == drop_d
+    assert std.json.decode<Tuning>("\"drop_d\"")? == drop_d
+}
+
+/// The standard tuning with other text for string 1.
+fn tuning_with(first: str) -> str { "{${first},\"2\":\"B3\",\"3\":\"G3\",\"4\":\"D3\",\"5\":\"A2\",\"6\":\"E2\"}" }
+
+test "a tuning that is none says why" {
+    assert words_of<Tuning>("\"drop_z\"") == "unknown tuning preset drop_z; presets are standard, half_step_down, full_step_down, drop_d, drop_c, double_drop_d, dadgad, open_g, open_d, open_e, open_a, open_c"
+    assert words_of<Tuning>("{\"1\":\"E4\"}") == "a tuning needs strings 1 to 6"
+    assert words_of<Tuning>(tuning_with("\"7\":\"E4\"")) == "\"7\" is not a string number 1 to 6"
+    assert words_of<Tuning>(tuning_with("\"2\":\"E4\"")) == "string 2 appears twice in the tuning"
+    assert words_of<Tuning>(tuning_with("\"1\":\"E\"")) == "\"E\" is not a pitch name such as E4"
+    // G7 is MIDI 103: fret 24 sounds 127.
+    assert words_of<Tuning>(tuning_with("\"1\":\"G7\"")) == ""
+    assert words_of<Tuning>(tuning_with("\"1\":\"G#7\"")) == "G#7 is too high: fret 24 would sound above G9"
+}
+
+test "a capo raises every open string and must leave room for the top fret" {
+    assert STANDARD_TUNING.with_capo(2) == Tuning { open_midi: [66, 61, 57, 52, 47, 42] }
+    assert STANDARD_TUNING.fits_capo(12)
+    let high = Tuning { open_midi: [100, 59, 55, 50, 45, 40] }
+    assert high.fits_capo(3) && !high.fits_capo(4)
+}
+
+test "preset pitches match their string names" {
+    let pitches = [
+        "standard|E2 A2 D3 G3 B3 E4", "half_step_down|Eb2 Ab2 Db3 Gb3 Bb3 Eb4", "full_step_down|D2 G2 C3 F3 A3 D4",
+        "drop_d|D2 A2 D3 G3 B3 E4", "drop_c|C2 G2 C3 F3 A3 D4", "double_drop_d|D2 A2 D3 G3 B3 D4",
+        "dadgad|D2 A2 D3 G3 A3 D4", "open_g|D2 G2 D3 G3 B3 D4", "open_d|D2 A2 D3 F#3 A3 D4",
+        "open_e|E2 B2 E3 G#3 B3 E4", "open_a|E2 A2 E3 A3 C#4 E4", "open_c|C2 G2 C3 G3 C4 E4",
+    ]
+    for line in pitches {
+        let part = line.split("|")
+        let names = part[1].split(" ")
+        let tuning = tuning_preset(part[0]) ?? Tuning { open_midi: [0; 6] }
+        for i in 0..6 { assert parse_pitch_name(names[i]) == .Some(tuning.open_midi[5 - i]) }
+    }
+}
+
+test "a tuning names its preset or custom" {
+    let drop_d = tuning_preset("drop_d") ?? STANDARD_TUNING
+    assert drop_d.label() == "Drop D"
+    assert Tuning { open_midi: [64, 59, 55, 50, 45, 41] }.label() == "Custom"
+    assert tuning_preset("nope").is_none()
+}

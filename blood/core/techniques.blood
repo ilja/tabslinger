@@ -133,28 +133,40 @@ impl std.Json for NoteMarks {
         }, mut out, mut at)
     }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        let j: NoteMarksJson = std.Json.from_json_at(bytes, mut at, depth)?
-        NoteMarks {
-            legato: j.legato ?? false
-            slide_out: j.slide_out
-            slide_in: j.slide_in
-            vibrato: j.vibrato
-            palm_mute: j.palm_mute ?? false
-            let_ring: j.let_ring ?? false
-            ghost: j.ghost ?? false
-            staccato: j.staccato ?? false
-            accent: j.accent
-            attack: j.attack
-            trill: j.trill
-            harmonic: j.harmonic
-            bend: j.bend
-            pick_scrape: j.pick_scrape
-            left_finger: j.left_finger
-            right_finger: j.right_finger
-        }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } {
+        let p = pull_at(bytes, at)
+        let value = try { read_note_marks(mut p)? } catch { bad => fail bad_after(bad, at) }
+        at += p.offset()
+        value
     }
     fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "marks") }
+}
+
+fn read_note_marks(mut p: std.json.Pull) -> NoteMarks fails { std.json.Bad } {
+    let marks = NoteMarks {}
+    p.enter_object()?
+    while next_key(mut p)? is .Some(key) {
+        match key {
+            "legato" => marks.legato = p.read_bool()?
+            "slide_out" => marks.slide_out = p.decode()?
+            "slide_in" => marks.slide_in = p.decode()?
+            "vibrato" => marks.vibrato = p.decode()?
+            "palm_mute" => marks.palm_mute = p.read_bool()?
+            "let_ring" => marks.let_ring = p.read_bool()?
+            "ghost" => marks.ghost = p.read_bool()?
+            "staccato" => marks.staccato = p.read_bool()?
+            "accent" => marks.accent = p.decode()?
+            "attack" => marks.attack = p.decode()?
+            "trill" => marks.trill = p.decode()?
+            "harmonic" => marks.harmonic = p.decode()?
+            "bend" => marks.bend = p.decode()?
+            "pick_scrape" => marks.pick_scrape = p.decode()?
+            "left_finger" => marks.left_finger = p.decode()?
+            "right_finger" => marks.right_finger = p.decode()?
+            _ => fail unknown_field(p, key)
+        }
+    }
+    marks
 }
 
 /// The marks that go on every piece of a note split across beats.

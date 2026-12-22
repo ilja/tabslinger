@@ -1,0 +1,108 @@
+/// The checks a song from a file passes before anyone sees it.
+namespace core
+
+fn invalid(path: str, problem: str) -> SongFileError { .Invalid { path: path.clone(), problem: problem.clone() } }
+
+fn validate_song(song: Song) fails { SongFileError } {
+    if is_too_long(song.title) { fail too_long("title") }
+    if is_too_long(song.subtitle) { fail too_long("subtitle") }
+    if is_too_long(song.artist) { fail too_long("artist") }
+    check_master_bars(song.bars)?
+    if song.tracks.is_empty() { fail invalid("tracks", "a song needs at least one track") }
+    if song.tracks.len() > MAX_TRACKS { fail invalid("tracks", "a song has at most ${MAX_TRACKS} tracks") }
+    for i in 0..song.tracks.len() { check_track(i, song.tracks[i], song.bars.len())? }
+    for i in 0..song.tracks.len() { check_beats(i, song.tracks[i])? }
+}
+
+/// Counts the characters only of a text whose bytes could be too many.
+fn is_too_long(text: str) -> bool { text.len() > MAX_TEXT_CHARS && char_count(text) > MAX_TEXT_CHARS }
+
+fn too_long(path: str) -> SongFileError { invalid(path, "text is longer than ${MAX_TEXT_CHARS} characters") }
+
+fn check_master_bars(bars: [MasterBar]) fails { SongFileError } {
+    if bars.len == 0 || bars.len > MAX_BARS { fail invalid("bars", "a song has 1 to ${MAX_BARS} bars, not ${bars.len}") }
+    for i in 0..bars.len {
+        if bars[i].tempo_bpm < MIN_TEMPO || bars[i].tempo_bpm > MAX_TEMPO {
+            fail invalid("bars[${i}].tempo_bpm", "tempo must be ${MIN_TEMPO} to ${MAX_TEMPO} bpm")
+        }
+        if !bars[i].key.is_signature() {
+            fail invalid("bars[${i}].key.fifths", "fifths ${bars[i].key.fifths()} is outside -7 to 7")
+        }
+        if bars[i].section is .Some(name) { if is_too_long(name) { fail too_long("bars[${i}].section") } }
+    }
+}
+
+fn check_track(index: u64, track: Track, bars: u64) fails { SongFileError } {
+    if is_too_long(track.name) { fail too_long("tracks[${index}].name") }
+    if is_too_long(track.instrument) { fail too_long("tracks[${index}].instrument") }
+    if track.capo > MAX_CAPO || !track.tuning.fits_capo(track.capo) {
+        fail invalid("tracks[${index}].capo", "a capo is on fret 0 to ${MAX_CAPO} and leaves the top fret at G9 or lower")
+    }
+    if track.bars.len() != bars {
+        fail invalid("tracks[${index}].bars", "track has ${track.bars.len()} bars; the song has ${bars}")
+    }
+    for i in 0..track.bars.len() {
+        if track.bars[i].voices.len() > MAX_VOICES {
+            fail invalid("tracks[${index}].bars[${i}].voices", "a bar has at most ${MAX_VOICES} voices")
+        }
+    }
+}
+
+fn check_beats(index: u64, track: Track) fails { SongFileError } {
+    for bar in 0..track.bars.len() {
+        for voice in 0..track.bars[bar].voices.len() {
+            for beat in 0..track.bars[bar].voices[voice].beats.len() {
+                // The place is put into words only when something is wrong with the beat.
+                check_beat(track.bars[bar].voices[voice].beats[beat]) catch {
+                    BeatProblem { at, problem } => {
+                        fail invalid("tracks[${index}].bars[${bar}].voices[${voice}].beats[${beat}]${at}", problem)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `at` is the path within the beat.
+struct BeatProblem { at: str, problem: str }
+
+fn check_beat(beat: Beat) fails { BeatProblem } {
+    if beat.duration.base <= ZERO { fail BeatProblem { at: ".duration", problem: "duration must be greater than 0" } }
+    if beat.duration.dots > MAX_DOTS { fail BeatProblem { at: ".dots", problem: "dots must be at most ${MAX_DOTS}" } }
+    if !beat.duration.is_writable() {
+        fail BeatProblem { at: ".duration", problem: "duration is not a length the editor can write" }
+    }
+    for i in 0..beat.marks.grace.len() {
+        if out_of_range(beat.marks.grace[i].fret) is .Some(problem) {
+            fail BeatProblem { at: ".marks.grace[${i}].fret", problem: problem.clone() }
+        }
+    }
+    let seen: [bool; 7] = [false; 7]
+    for i in 0..beat.notes.len() {
+        let note = beat.notes[i]
+        if note.string < 1 || note.string > STRING_COUNT {
+            fail BeatProblem { at: ".notes[${i}].string", problem: "string ${note.string} is out of range; strings are 1 to ${STRING_COUNT}" }
+        }
+        if seen[note.string.to_u64()] {
+            fail BeatProblem { at: ".notes[${i}].string", problem: "string ${note.string} appears twice in one beat" }
+        }
+        seen[note.string.to_u64()] = true
+        if marks_problem(note) is .Some(problem) { fail BeatProblem { at: ".notes[${i}].marks", problem: problem.clone() } }
+        if out_of_range(note.fret) is .Some(problem) { fail BeatProblem { at: ".notes[${i}].fret", problem: problem.clone() } }
+    }
+}
+
+fn marks_problem(note: Note) -> Option<str> {
+    if !note.marks.fits(note.fret) {
+        return .Some("a muted string takes no mark that needs a pitch, and only it takes a pick scrape")
+    }
+    let slides_on = if note.marks.slide_out is .Some(slide) { slide.needs_next_note() } else { false }
+    if note.marks.legato && slides_on { return .Some("a note cannot both hammer and slide to the next") }
+    if note.marks.pick_scrape.is_some() && note.string < FIRST_WOUND_STRING { return .Some("a pick scrape is on string 4, 5 or 6") }
+    .None
+}
+
+fn out_of_range(fret: Fret) -> Option<str> {
+    let .Number(number) = fret else { return .None }
+    if number > MAX_FRET { .Some("fret ${number} is out of range; frets are 0 to ${MAX_FRET}") } else { .None }
+}

@@ -1,0 +1,121 @@
+/// The fixed sample songs that `--scene sample` and `--scene long` show.
+namespace core
+
+/// What `new_document` creates: one track "Guitar", standard tuning, 120 bpm, C major, empty
+/// title, subtitle and artist, 4 bars of 4/4 each holding one empty voice.
+pub fn new_document_song() -> Song {
+    Song {
+        bars: [MasterBar {} for _ in 0..4]
+        tracks: [Track { name: "Guitar", instrument: "", bars: [Bar.empty() for _ in 0..4] }]
+    }
+}
+
+/// "Night Signal": the eight bars of the design mockup.
+pub fn sample_song() -> Song {
+    let bars = [MasterBar { key: E_MINOR, tempo_bpm: 96 } for _ in 0..8]
+    bars[0].section = .Some("Intro")
+    Song {
+        title: "Night Signal"
+        subtitle: "Study for lead guitar"
+        bars
+        tracks: [Track { name: "Lead guitar · clean electric", instrument: "Clean electric", bars: sample_bars() }]
+    }
+}
+
+/// A song of exactly `bars` bars: the sample's eight bars, repeated in order, in four sections.
+/// The chorus changes key, meter and tempo.
+pub fn long_sample_song(bars: u64) -> Song {
+    let song = sample_song()
+    let sample = sample_bars()
+    song.tracks[0].bars = [sample[i % 8].clone() for i in 0..bars]
+    song.bars = [long_master_bar(i) for i in 0..bars]
+    song
+}
+
+/// Cut time lasts as long as 4/4, so the repeated bars still fill it.
+const CUT_TIME: TimeSignature = TimeSignature { numerator: 2, denominator: 2 }
+
+fn long_master_bar(index: u64) -> MasterBar {
+    let section: Option<str> = match index {
+        0 => .Some("Intro")
+        4 => .Some("Verse")
+        10 => .Some("Chorus")
+        18 => .Some("Outro")
+        _ => .None
+    }
+    if index < 10 { return MasterBar { key: E_MINOR, tempo_bpm: 96, section: move section } }
+    MasterBar { meter: CUT_TIME, key: D_MINOR, tempo_bpm: 112, section: move section }
+}
+
+/// One flat.
+const D_MINOR: Key = Key { fifths: -1, mode: .Minor }
+
+fn sample_bars() -> Vec<Bar> {
+    let palm_mute = NoteMarks { palm_mute: true }
+    let ring = NoteMarks { let_ring: true }
+    [
+        // Bar 1: eight eighths.
+        one_voice([
+            plain(8, 5, 9), one(8, 4, 7, NoteMarks { legato: true }), plain(8, 4, 10), plain(8, 3, 10),
+            plain(8, 5, 10), plain(8, 4, 9), plain(8, 3, 8), plain(8, 2, 7),
+        ]),
+        // Bar 2: a chord half, an eighth, an eighth, a quarter.
+        one_voice([
+            chord(2, [fretted(5, 7), fretted(4, 9), fretted(3, 9), fretted(2, 8)]),
+            one(8, 3, 7, NoteMarks { slide_out: .Some(.Legato) }),
+            plain(8, 3, 9),
+            one(4, 2, 8, NoteMarks { vibrato: .Some(.Slight) }),
+        ]),
+        // Bar 3: a quarter, three triplet eighths, a quarter, two eighths.
+        one_voice([
+            plain(4, 4, 9), in_tuplet(plain(8, 2, 8), [TRIPLET]), in_tuplet(plain(8, 2, 10), [TRIPLET]),
+            in_tuplet(plain(8, 2, 8), [TRIPLET]), plain(4, 3, 9), plain(8, 2, 7), plain(8, 3, 9),
+        ]),
+        // Bar 4: deliberately holds 7/8 in a 4/4 meter.
+        one_voice([plain(4, 4, 9), plain(4, 3, 8), plain(4, 3, 9), plain(8, 2, 8)]),
+        // Bar 5: eight palm muted eighths, with one muted string.
+        one_voice([
+            one(8, 5, 7, palm_mute), one(8, 5, 7, palm_mute), one(8, 5, 10, palm_mute),
+            chord(8, [Note { string: 5, fret: .Muted, marks: palm_mute }]),
+            one(8, 4, 7, palm_mute), one(8, 5, 7, palm_mute), one(8, 4, 9, palm_mute), one(8, 4, 7, palm_mute),
+        ]),
+        // Bar 6: a quarter, a half that bends up a whole tone and back, a quarter.
+        one_voice([plain(4, 3, 9), one(2, 2, 10, NoteMarks { bend: .Some(BendCurve.bend_release()) }), plain(4, 2, 8)]),
+        // Bar 7: eight eighths walking down and back up, left ringing.
+        one_voice([
+            one(8, 5, 7, ring), one(8, 4, 9, ring), one(8, 3, 9, ring), one(8, 2, 8, ring),
+            one(8, 1, 7, ring), one(8, 2, 8, ring), one(8, 3, 9, ring), one(8, 4, 9, ring),
+        ]),
+        // Bar 8: a whole-note chord with a fermata.
+        one_voice([marked(chord(1, [fretted(5, 7), fretted(4, 9), fretted(3, 9)]), BeatMarks { fermata: true })]),
+    ]
+}
+
+// The words the sample songs are written in.
+
+fn one_voice(move beats: Vec<Beat>) -> Bar { Bar { voices: [Voice { beats }] } }
+
+fn fretted(string: u8, fret: u8) -> Note { Note { string, fret: .Number(fret) } }
+
+/// One beat holding `notes` at `denominator` of a whole note.
+fn chord(denominator: u64, notes: [Note]) -> Beat requires denominator > 0 {
+    Beat { duration: Duration.plain(denominator), notes: notes.to_vec() }
+}
+
+/// A beat of one note with marks.
+fn one(denominator: u64, string: u8, fret: u8, marks: NoteMarks) -> Beat {
+    chord(denominator, [Note { string, fret: .Number(fret), marks }])
+}
+
+fn plain(denominator: u64, string: u8, fret: u8) -> Beat { one(denominator, string, fret, NoteMarks {}) }
+
+fn marked(move beat: Beat, move marks: BeatMarks) -> Beat {
+    beat.marks = move marks
+    beat
+}
+
+/// `levels` stay on the time grid.
+fn in_tuplet(move beat: Beat, levels: [Tuplet]) -> Beat {
+    beat.duration.tuplets = Tuplets.new(levels) ?? Tuplets {}
+    beat
+}

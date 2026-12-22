@@ -1,0 +1,51 @@
+/// The sample songs. That they are those of Rust, `file_format_tests.blood` says byte for byte.
+namespace core
+
+/// The sample with every mark taken off, for tests of what adds them.
+fn plain_sample_song() -> Song {
+    let song = sample_song()
+    for bar in mut song.tracks[0].bars {
+        for voice in mut bar.voices {
+            for beat in mut voice.beats {
+                beat.marks = BeatMarks {}
+                for note in mut beat.notes { note.marks = NoteMarks {} }
+            }
+        }
+    }
+    song
+}
+
+test "the blank document is a four bar guitar part" {
+    let song = new_document_song()
+    assert song.title.is_empty() && song.bars == [MasterBar {} for _ in 0..4]
+    assert song.tracks.len() == 1 && song.tracks[0].name == "Guitar"
+    assert song.tracks[0].bars == [Bar.empty() for _ in 0..4]
+}
+
+test "every bar of the sample fills its meter except bar four" {
+    let song = sample_song()
+    for i in 0..8 {
+        let expected: BarFill = if i == 3 { .Short(Fraction.new(1, 8)) } else { .Full }
+        assert song.tracks[0].bars[i].fill(0, song.bars[i].meter) == expected
+    }
+}
+
+test "the plain sample has the notes and no marks" {
+    let text = encode_song(plain_sample_song())
+    assert !text.contains("marks")
+    assert encode_song(sample_song()).contains("marks")
+}
+
+test "a long song repeats the sample's bars" {
+    let sample = sample_bars()
+    let lengths: [u64; 4] = [0, 8, 9, 300]
+    for bars in lengths {
+        let song = long_sample_song(bars)
+        assert song.bars.len() == bars && song.tracks[0].bars.len() == bars && song.title == "Night Signal"
+        for i in 0..bars { assert song.tracks[0].bars[i] == sample[i % 8] }
+    }
+}
+
+test "every bar of the technique song is full" {
+    for bar in technique_song().tracks[0].bars { assert bar.fill(0, COMMON_TIME) == .Full }
+}

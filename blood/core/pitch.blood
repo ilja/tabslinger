@@ -1,12 +1,187 @@
-/// Written pitches: letters, octaves and accidentals.
+/// Written pitches and the notation of a voice.
 namespace core
 
+/// In ascending diatonic order, from C.
 @derive(Copy, Eq, Hash)
 pub enum Letter { C, D, E, F, G, A, B }
 
+/// Absolute alteration of a natural letter.
 @derive(Copy, Eq, Hash)
 pub enum Accidental { DoubleFlat, Flat, Natural, Sharp, DoubleSharp }
 
-/// A pitch as the staff writes it.
+pub fn Accidental.semitones(a: Accidental) -> i64 {
+    match a { .DoubleFlat => -2, .Flat => -1, .Natural => 0, .Sharp => 1, .DoubleSharp => 2 }
+}
+
+fn Accidental.from_semitones(semitones: i64) -> Accidental requires semitones >= -2 && semitones <= 2 {
+    match semitones { -2 => .DoubleFlat, -1 => .Flat, 0 => .Natural, 1 => .Sharp, _ => .DoubleSharp }
+}
+
+fn Letter.natural_semitone(l: Letter) -> i64 {
+    match l { .C => 0, .D => 2, .E => 4, .F => 5, .G => 7, .A => 9, .B => 11 }
+}
+
+fn Letter.index(l: Letter) -> u64 { match l { .C => 0, .D => 1, .E => 2, .F => 3, .G => 4, .A => 5, .B => 6 } }
+
+/// Written scientific pitch; C4 is middle C.
 @derive(Copy, Eq, Hash)
 pub struct WrittenPitch { letter: Letter, octave: i8, alteration: Accidental }
+
+/// Diatonic steps down from written F5. B4 = 4, E4 = 8, A5 = -2.
+pub fn WrittenPitch.staff_step(p: WrittenPitch) -> i64 { 38 - (7 * p.octave.to_i64() + p.letter.index().to_i64()) }
+
+/// One tab string's notation. A mute has neither pitch nor accidental.
+@derive(Copy, Eq)
+pub struct NotatedNote {
+    string: u8
+    pitch: Option<WrittenPitch> = .None
+    /// Printed sign only. A natural cancels a previous alteration.
+    accidental: Option<Accidental> = .None
+}
+
+/// The spelling of one beat: its grace notes, then its own notes in the order of the beat.
+@derive(Eq)
+pub struct BeatNotation { grace: Vec<NotatedNote> = [], notes: Vec<NotatedNote> = [] }
+
+/// What was last written at one height of the staff.
+@derive(Copy)
+struct PositionState { active: Option<Accidental> = .None, ambiguous: bool = false }
+
+/// The heights of one bar, from `FIRST_STEP` on: a MIDI pitch, moved by two octaves at most, is
+/// written between -52 and 59.
+struct StaffPositions { at: [PositionState; 128] = [PositionState {}; 128] }
+const FIRST_STEP: i64 = -64
+
+/// One entry per beat, in time order; rests are empty. Notes keep the order of the beat. Starts
+/// with the key signature on every call.
+///
+/// Traps when a numbered note has a string outside 1 to 6 or sounds outside MIDI 0 to 127: no
+/// song that was read or edited holds one.
+pub fn notate_voice(voice: Voice, tuning: Tuning, key: Key) -> Vec<Vec<NotatedNote>> {
+    let positions = StaffPositions {}
+    let beats: Vec<Vec<NotatedNote>> = Vec.with_capacity(voice.beats.len())
+    for beat in voice.beats { beats.push(notate_chord(beat.notes, tuning, key, 0, mut positions)) }
+    beats
+}
+
+@derive(Copy)
+struct PlacedBeat { start: Fraction, voice: u64, beat: u64 }
+
+fn placed_before(a: PlacedBeat, b: PlacedBeat) -> Ordering {
+    let by_start = std.Ord.cmp(a.start, b.start)
+    if by_start != .Equal { return by_start }
+    let by_voice = std.Ord.cmp(a.voice, b.voice)
+    if by_voice != .Equal { by_voice } else { std.Ord.cmp(a.beat, b.beat) }
+}
+
+/// Spells the voices of one bar together, in time order, so that an accidental holds for every
+/// voice on the staff, at the height it is written at: under an octave sign that is not the
+/// sounding one. Beats that start together are one chord. One entry per voice and beat.
+///
+/// Traps as `notate_voice`.
+pub fn notate_voices(bar: Bar, tuning: Tuning, key: Key) -> Vec<Vec<BeatNotation>> {
+    let beats: Vec<PlacedBeat> = []
+    let notated: Vec<Vec<BeatNotation>> = Vec.with_capacity(bar.voices.len())
+    for voice in 0..bar.voices.len() {
+        let start = ZERO
+        let count = bar.voices[voice].beats.len()
+        let empty: Vec<BeatNotation> = Vec.with_capacity(count)
+        for beat in 0..count {
+            beats.push(PlacedBeat { start, voice, beat })
+            start = start.add(bar.voices[voice].beats[beat].duration.length())
+            empty.push(BeatNotation {})
+        }
+        notated.push(move empty)
+    }
+    if bar.voices.len() > 1 { beats.sort_by { a, b => placed_before(a, b) } }
+    let positions = StaffPositions {}
+    let first: u64 = 0
+    while first < beats.len() {
+        let end = first + 1
+        while end < beats.len() && beats[end].start == beats[first].start { end += 1 }
+        let octaves = if bar.octave_at(beats[first].start) is .Some(sign) { sign.written_octaves() } else { 0i8 }
+        for i in first..end {
+            let at = beats[i]
+            for grace in bar.voices[at.voice].beats[at.beat].marks.grace {
+                let note = [Note { string: grace.string.value(), fret: grace.fret }]
+                notated[at.voice][at.beat].grace.append_copy(notate_chord(note, tuning, key, octaves, mut positions))
+            }
+        }
+        if end == first + 1 {
+            let at = beats[first]
+            notated[at.voice][at.beat].notes = notate_chord(bar.voices[at.voice].beats[at.beat].notes, tuning, key, octaves, mut positions)
+        } else {
+            let chord: Vec<Note> = []
+            for i in first..end { chord.append_copy(bar.voices[beats[i].voice].beats[beats[i].beat].notes) }
+            let spelled = notate_chord(chord, tuning, key, octaves, mut positions)
+            let from: u64 = 0
+            for i in first..end {
+                let at = beats[i]
+                let to = from + bar.voices[at.voice].beats[at.beat].notes.len()
+                notated[at.voice][at.beat].notes = spelled.slice(from, to)
+                from = to
+            }
+        }
+        first = end
+    }
+    notated
+}
+
+fn notate_chord(chord: [Note], tuning: Tuning, key: Key, octaves: i8, mut positions: StaffPositions) -> Vec<NotatedNote> {
+    let notes: Vec<NotatedNote> = Vec.with_capacity(chord.len)
+    for note in chord {
+        if note.fret is .Muted {
+            notes.push(NotatedNote { string: note.string })
+            continue
+        }
+        let sounding = tuning.sounding_midi(note)
+        assert sounding.is_some()
+        let pitch = key.spell(sounding ?? 0)
+        pitch.octave += octaves
+        notes.push(NotatedNote { string: note.string, pitch: .Some(pitch) })
+    }
+    for i in 0..notes.len() {
+        let .Some(pitch) = notes[i].pitch else { continue }
+        let step = pitch.staff_step()
+        if !starts_group(notes, i, step) { continue }
+        let state = positions.at[(step - FIRST_STEP).to_u64()]
+        if print_different(mut notes, i, step) is .Some(last) {
+            state = PositionState { active: .Some(last), ambiguous: true }
+        } else {
+            let active = state.active ?? key.alteration(pitch.letter)
+            if state.ambiguous || active != pitch.alteration { notes[i].accidental = .Some(pitch.alteration) }
+            state = PositionState { active: .Some(pitch.alteration) }
+        }
+        positions.at[(step - FIRST_STEP).to_u64()] = state
+    }
+    notes
+}
+
+fn NotatedNote.is_at(n: NotatedNote, step: i64) -> bool { if n.pitch is .Some(pitch) { pitch.staff_step() == step } else { false } }
+
+/// True when no note before `index` is at height `step`.
+fn starts_group(notes: [NotatedNote], index: u64, step: i64) -> bool {
+    for note in notes[0..index] { if note.is_at(step) { return false } }
+    true
+}
+
+/// Prints the sign of each different alteration at height `step`, whose first note is `first`,
+/// and gives the last one. None, and nothing printed, when all are the same.
+fn print_different(mut notes: Vec<NotatedNote>, first: u64, step: i64) -> Option<Accidental> {
+    let printed: [bool; 5] = [false; 5]
+    let count: u64 = 0
+    let last: Accidental = .Natural
+    for i in first..notes.len() {
+        if !notes[i].is_at(step) { continue }
+        let .Some(pitch) = notes[i].pitch else { continue }
+        last = pitch.alteration
+        let slot = (last.semitones() + 2).to_u64()
+        if printed[slot] { continue }
+        printed[slot] = true
+        notes[i].accidental = .Some(last)
+        count += 1
+    }
+    if count > 1 { return .Some(last) }
+    notes[first].accidental = .None
+    .None
+}

@@ -1,0 +1,51 @@
+/// The section strip.
+namespace core
+
+fn eighths(frets: [u8]) -> Vec<Beat> { [plain(8, 1, fret) for fret in frets] }
+
+test "ticks show time and pitch within the track" {
+    let song = new_document_song()
+    song.tracks[0].bars[0].voices[0].beats = eighths([0, 12])
+    song.tracks[0].bars[1].voices[0].beats = eighths([6])
+    let bars = overview(song, 0)
+    assert bars.len() == 4
+    assert bars[0].ticks == [OverviewTick { x: 0.0, width: 0.125, height: 0.0 }, OverviewTick { x: 0.125, width: 0.125, height: 1.0 }]
+    assert bars[1].ticks[0].height == 0.5
+    assert bars[2].ticks.is_empty()
+    assert overview(song, 1).is_empty()
+}
+
+test "a bar keeps at most 32 ticks spread over its length" {
+    let song = new_document_song()
+    // An overfull bar: 40 eighths.
+    let frets: [u8; 40] = [5; 40]
+    song.tracks[0].bars[0].voices[0].beats = eighths(frets)
+    let bars = overview(song, 0)
+    let ticks = bars[0].ticks.clone()
+    assert ticks.len() == 32 && ticks[0].x == 0.0
+    assert ticks[31].x > 0.9 && ticks[31].x < 1.0
+    // One pitch sits in the middle.
+    assert ticks[0].height == 0.5
+}
+
+test "sections are lettered in order, after Z too" {
+    let song = sample_song()
+    song.bars[4].section = .Some("Verse")
+    let found: Vec<str> = []
+    let bars = overview(song, 0)
+    for i in 0..bars.len() { if bars[i].section is .Some(section) { found.push("${i} ${section.letter} ${section.name}") } }
+    assert found == ["0 A Intro", "4 B Verse"]
+    assert section_letter(25) == "Z" && section_letter(26) == "AA" && section_letter(52) == "BA"
+}
+
+test "the strips of the songs have the same numbers as in Rust" {
+    let line: u64 = 0
+    for song in [technique_song(), decode_song(GOLDEN_FULL_SONG[0])?] {
+        for bar in overview(song, 0) {
+            let section = if bar.section is .Some(s) { "${s.letter} ${s.name}" } else { "" }
+            let ticks = ["${t.x.to_bits()} ${t.width.to_bits()} ${t.height.to_bits()}" for t in bar.ticks]
+            assert "${section}|${std.text.join(ticks, ",")}" == GOLDEN_OVERVIEW[line]
+            line += 1
+        }
+    }
+}
