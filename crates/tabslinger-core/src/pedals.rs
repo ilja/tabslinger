@@ -165,14 +165,18 @@ impl Track {
     pub fn volume_line(&self, meters: &[Fraction]) -> PedalLine {
         let starts = bar_starts(&self.bars, meters);
         let end = *starts.last().expect("starts with zero");
-        let marked: Vec<(Fraction, Fraction, Swell)> = beats(self, &starts)
-            .filter_map(|(from, to, beat)| Some((from, to, beat.marks.swell?)))
+        let marked: Vec<(Fraction, Fraction, Swell, bool)> = beats(self, &starts)
+            .filter_map(|(from, to, beat)| {
+                Some((from, to, beat.marks.swell?, beat.marks.swell_joined))
+            })
             .collect();
-        // Beats that meet or overlap with the same swell are one.
+        // Beats that join the one before, and voices that say the same at once, are one swell.
         let mut runs: Vec<(Fraction, Fraction, Swell)> = Vec::new();
-        for (from, to, swell) in marked {
+        for (from, to, swell, joined) in marked {
             match runs.last_mut() {
-                Some(run) if run.2 == swell && from <= run.1 => run.1 = run.1.max(to),
+                Some(run) if run.2 == swell && (from < run.1 || joined && from == run.1) => {
+                    run.1 = run.1.max(to);
+                }
                 Some(run) if from < run.1 => {
                     // Another voice says otherwise meanwhile: the first one keeps its time.
                     if to > run.1 {

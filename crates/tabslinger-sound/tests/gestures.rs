@@ -392,3 +392,20 @@ fn a_song_without_marks_moves_no_control() {
     let events = play(&one_bar(vec![beat(4, &SIX)]));
     assert!(events.volume.is_empty() && events.wah.is_empty());
 }
+
+#[test]
+fn a_fade_in_set_on_each_beat_has_no_attack_on_any_of_them() {
+    let faded = |fret| swelled(beat(2, &[(3, fret)]), Swell::In);
+    let onset = |second: Beat| {
+        let song = one_bar(vec![faded(5), second]);
+        loudest(window(
+            &heard(&song, AmpSound::Distorted, 2.0),
+            RATE,
+            1.0,
+            1.02,
+        ))
+    };
+    // A faded rest leaves only the room of the note before; a second note adds no attack.
+    let (note, room) = (onset(faded(7)), onset(swelled(beat(2, &[]), Swell::In)));
+    assert!(note < room * 1.3, "{note} over {room}");
+}

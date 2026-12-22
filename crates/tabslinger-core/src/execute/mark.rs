@@ -4,7 +4,7 @@ use super::range::{range_beats, target};
 use super::{Applied, bar_index, sound_range};
 use crate::{
     Bar, Barre, BeatMarks, BeatPosition, ClearMark, CommandError, Mark, MarkKind, RangeEnd,
-    SetEnding, SetMark, SetRepeat, Song, TrackSound,
+    SetEnding, SetMark, SetRepeat, Song, Swell, TrackSound,
 };
 
 pub(super) fn execute_set_mark(
@@ -13,6 +13,9 @@ pub(super) fn execute_set_mark(
 ) -> Result<Applied, CommandError> {
     if let (Some(to), &Mark::Sound { sound }) = (command.to, &command.mark) {
         return set_sound_over(song, command.at, to, Some(sound));
+    }
+    if let &Mark::Swell { shape } = &command.mark {
+        return set_swell(song, command.at, command.to, shape);
     }
     change_marks(
         song,
@@ -27,11 +30,25 @@ pub(super) fn execute_set_mark(
             Mark::Text { text } => marks.text = Some(text),
             Mark::Barre { fret, half } => marks.barre = Some(Barre { fret, half }),
             Mark::Octave { shift } => marks.octave = Some(shift),
-            Mark::Swell { shape } => marks.swell = Some(shape),
+            Mark::Swell { .. } => unreachable!("set_swell takes it"),
             Mark::Wah { pedal } => marks.wah = Some(pedal),
             Mark::Sound { sound } => marks.sound = Some(sound),
         },
     )
+}
+
+/// One swell from the beat on: with `to`, the later beats join the first.
+fn set_swell(
+    song: &mut Song,
+    at: BeatPosition,
+    to: Option<RangeEnd>,
+    shape: Swell,
+) -> Result<Applied, CommandError> {
+    let mut joined = false;
+    change_marks(song, at, to, MarkKind::Swell, |marks| {
+        marks.swell = Some(shape);
+        marks.swell_joined = std::mem::replace(&mut joined, true);
+    })
 }
 
 /// A sound mark with `to` covers that range only; without it, it holds from its beat on.
@@ -68,7 +85,7 @@ pub(super) fn execute_clear_mark(
             MarkKind::Text => marks.text = None,
             MarkKind::Barre => marks.barre = None,
             MarkKind::Octave => marks.octave = None,
-            MarkKind::Swell => marks.swell = None,
+            MarkKind::Swell => (marks.swell, marks.swell_joined) = (None, false),
             MarkKind::Wah => marks.wah = None,
             MarkKind::Sound => marks.sound = None,
         },
@@ -81,7 +98,7 @@ fn change_marks(
     at: BeatPosition,
     to: Option<RangeEnd>,
     kind: MarkKind,
-    change: impl Fn(&mut BeatMarks),
+    mut change: impl FnMut(&mut BeatMarks),
 ) -> Result<Applied, CommandError> {
     let target = target(song, at)?;
     let ranged = matches!(

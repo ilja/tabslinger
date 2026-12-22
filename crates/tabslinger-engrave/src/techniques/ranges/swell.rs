@@ -2,7 +2,7 @@
 
 use tabslinger_core::Swell;
 
-use super::{BREAK_GAP, Run};
+use super::{BREAK_GAP, Run, runs};
 use crate::draw_item::{DrawItem, Point, Segment};
 use crate::stacking::{Mark, MarkClass};
 use crate::techniques::System;
@@ -12,15 +12,50 @@ const OPENING: f64 = 0.6;
 const BOX: f64 = 1.3;
 const THICKNESS: f64 = 0.16;
 
+/// The runs of `shape`, cut where a beat starts a swell of its own.
+pub(super) fn each(system: &System<'_>, shape: Swell) -> Vec<Run> {
+    let mut each = Vec::new();
+    for run in runs(system, |beat| beat.marks.swell == Some(shape)) {
+        let first = &system.beats[run.first];
+        let mut from = run.first;
+        let mut from_before = run.from_before && first.data.marks.swell_joined;
+        let later = system
+            .beats
+            .iter()
+            .enumerate()
+            .take(run.last + 1)
+            .skip(run.first + 1);
+        for (next, beat) in later {
+            if !beat.data.marks.swell_joined {
+                each.push(Run {
+                    first: from,
+                    last: next - 1,
+                    from_before,
+                    goes_on: false,
+                });
+                (from, from_before) = (next, false);
+            }
+        }
+        let after = system.beats_of(system.range.end).first();
+        each.push(Run {
+            first: from,
+            last: run.last,
+            from_before,
+            goes_on: run.goes_on && after.is_some_and(|beat| beat.marks.swell_joined),
+        });
+    }
+    each
+}
+
 /// The closed wedge of the volume knob over the tab: thin where it is silent.
 pub(super) fn wedge(system: &System<'_>, run: &Run, shape: Swell) -> Mark {
     let first = &system.beats[run.first];
     let last = &system.beats[run.last];
-    let start = first.x - 0.6;
+    let start = first.x - 0.45;
     let reach = if run.goes_on {
         system.right - BREAK_GAP
     } else {
-        last.end - 1.0
+        last.end - 0.9
     };
     let width = (reach - start).max(2.0);
     let left = system.fit(start, width);

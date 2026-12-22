@@ -1,7 +1,9 @@
 //! The marks of the chooser that run over the selection or go on each of its beats.
 
-use super::{ChooserDraft, TargetBeat, clear_mark};
-use crate::{ClearMark, Command, Mark, MarkKind, Ottava, SetMark, Swell, TrackSound, Wah};
+use super::{ChooserDraft, clear_mark};
+use crate::{
+    ClearMark, Command, Mark, MarkKind, Ottava, SetMark, Swell, TargetBeat, TrackSound, Wah,
+};
 
 impl ChooserDraft {
     /// Without a selection the sound holds from the beat on; on one it covers the selection.
@@ -59,7 +61,11 @@ impl ChooserDraft {
     /// A swell runs over the selection, or the one beat.
     pub(super) fn set_swell(&self, shape: Option<Swell>) -> Vec<Command> {
         let beats = &self.targets.beats;
-        if beats.iter().all(|target| target.beat.marks.swell == shape) {
+        let joined = |(index, target): (usize, &TargetBeat)| {
+            let marks = &target.beat.marks;
+            marks.swell == shape && (index == 0 || shape.is_none() || marks.swell_joined)
+        };
+        if beats.iter().enumerate().all(joined) {
             return Vec::new();
         }
         let Some(first) = beats.first() else {

@@ -75,15 +75,20 @@ fn a_scrape_is_labelled_and_its_line_runs_on_the_tab_and_the_staff() {
 }
 
 #[test]
-fn neighbouring_beats_with_one_swell_share_a_wedge() {
-    let swelled = layout(
-        |index, marks| marks.swell = (index < 3).then_some(Swell::In),
-        None,
-    );
-    let wedges = marks_of(&swelled, MarkClass::Swell);
-    assert_eq!(wedges.len(), 1);
-    let beats = marks_of(&swelled, MarkClass::Swell)[0].bounds;
-    assert!(beats.width > 8.0, "{beats:?}");
+fn joined_beats_share_a_wedge_and_others_have_their_own() {
+    let swelled = |joined: bool| {
+        layout(
+            |index, marks| {
+                marks.swell = (index < 3).then_some(Swell::In);
+                marks.swell_joined = joined && index > 0;
+            },
+            None,
+        )
+    };
+    assert_eq!(marks_of(&swelled(false), MarkClass::Swell).len(), 3);
+    let one = marks_of(&swelled(true), MarkClass::Swell);
+    assert_eq!(one.len(), 1);
+    assert!(one[0].bounds.width > 8.0, "{one:?}");
 }
 
 #[test]

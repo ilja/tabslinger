@@ -38,7 +38,7 @@ pub enum Mark {
         shift: Ottava,
     },
     /// The guitar's volume knob over the beat: "in" (no pick attack), "out" or "both".
-    /// Neighbouring beats with the same shape are one swell. It holds for every voice.
+    /// Over a range given with `to` it is one swell. It holds for every voice.
     Swell {
         shape: Swell,
     },

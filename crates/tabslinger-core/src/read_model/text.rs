@@ -179,9 +179,10 @@ fn beat_marks(marks: &BeatMarks) -> Vec<String> {
             format!("{half}barre {}", barre.fret.get())
         }),
         marks.octave.map(|sign| sign.name().to_string()),
-        marks
-            .swell
-            .map(|shape| format!("swell {}", serde_name(&shape))),
+        marks.swell.map(|shape| {
+            let joined = if marks.swell_joined { " joined" } else { "" };
+            format!("swell {}{joined}", serde_name(&shape))
+        }),
         marks.wah.map(|pedal| format!("wah {}", serde_name(&pedal))),
         marks
             .sound

@@ -136,9 +136,13 @@ pub struct BeatMarks {
     /// The staff is written an octave or two away over this beat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub octave: Option<Ottava>,
-    /// The volume knob turned over this beat; neighbouring beats with the same one are one.
+    /// The volume knob turned over this beat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swell: Option<Swell>,
+    /// The swell of the beat before goes on over this one, if it has the same shape: the two
+    /// are one swell.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub swell_joined: bool,
     /// Where the wah pedal stands from this beat on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wah: Option<Wah>,
@@ -153,6 +157,7 @@ impl BeatMarks {
         Self {
             hairpin: self.hairpin,
             swell: self.swell,
+            swell_joined: self.swell.is_some(),
             barre: self.barre,
             octave: self.octave,
             ..Self::default()
@@ -183,6 +188,7 @@ impl BeatMarks {
             chord_name: self.chord_name,
             text: self.text,
             swell: self.swell,
+            swell_joined: self.swell_joined,
             wah: self.wah,
             sound: self.sound,
             barre: self.barre,

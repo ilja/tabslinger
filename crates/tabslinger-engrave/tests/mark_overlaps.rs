@@ -168,9 +168,10 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
         rare(vec![Strum::Down, Strum::Up]),
         rare(vec![Swell::In, Swell::Out, Swell::Both]),
         rare(vec![Wah::Open, Wah::Closed, Wah::Off]),
+        proptest::bool::ANY,
     );
     (played, written, signs, gestures).prop_map(|(played, written, signs, gestures)| {
-        let (rolled, swell, wah) = gestures;
+        let (rolled, swell, wah, swell_joined) = gestures;
         let (pick_stroke, barre, octave) = signs;
         let (whammy, strum, rasgueado, tremolo, grace, grace_on_beat, rake) = played;
         let (dynamic, hairpin, fermata, chord_name, text, sound) = written;
@@ -204,6 +205,7 @@ fn beat_marks() -> impl Strategy<Value = BeatMarks> {
             sound,
             arpeggio,
             swell,
+            swell_joined,
             wah,
         }
     })

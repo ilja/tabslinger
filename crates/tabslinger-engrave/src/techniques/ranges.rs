@@ -69,7 +69,7 @@ pub(crate) fn draw(system: &System<'_>, ink: &mut Ink) {
         }
     }
     for shape in [Swell::In, Swell::Out, Swell::Both] {
-        for run in runs(system, |beat| beat.marks.swell == Some(shape)) {
+        for run in swell::each(system, shape) {
             let first = &system.beats[run.first];
             if !said_below(system, first, |marks| marks.swell.is_some()) {
                 ink.marks.push(swell::wedge(system, &run, shape));
