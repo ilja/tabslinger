@@ -1,8 +1,9 @@
-//! Keeping a barre or octave passage whole where a time edit puts new beats.
+//! Keeping a barre, octave or swell passage whole where a time edit puts new beats.
 
 use crate::{Bar, Beat, BeatMarks};
 
-/// Give `new` the barre and octave sign that the beats on both sides of it share.
+/// Give `new` the barre, octave sign and swell that the beats on both sides of it share. A swell
+/// is shared when the beat after joins the one before.
 pub(super) fn join_staff_signs(
     new: &mut [Beat],
     before: Option<&BeatMarks>,
@@ -11,13 +12,28 @@ pub(super) fn join_staff_signs(
     let (Some(before), Some(after)) = (before, after) else {
         return;
     };
+    let swell = before
+        .swell
+        .filter(|_| before.swell == after.swell && after.swell_joined);
     let shared = BeatMarks {
         barre: before.barre.filter(|_| before.barre == after.barre),
         octave: before.octave.filter(|_| before.octave == after.octave),
+        swell,
+        swell_joined: swell.is_some(),
         ..BeatMarks::default()
     };
     for beat in new {
         beat.marks.take_staff_signs(&shared);
+    }
+}
+
+/// What is left of a beat marked `over` stays under its signs, its swell in one piece.
+pub(super) fn keep_signs_on_rests(rests: &mut [Beat], over: &BeatMarks) {
+    for (index, rest) in rests.iter_mut().enumerate() {
+        rest.marks.take_staff_signs(over);
+        if index > 0 {
+            rest.marks.swell_joined = rest.marks.swell.is_some();
+        }
     }
 }
 

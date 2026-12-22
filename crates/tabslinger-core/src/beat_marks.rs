@@ -164,11 +164,14 @@ impl BeatMarks {
         }
     }
 
-    /// Take from `over` the barre and octave sign that are not set here: a beat written inside
-    /// a marked passage stays inside it.
+    /// Take from `over` the barre, octave sign and swell that are not set here: a beat written
+    /// inside a marked passage stays inside it.
     pub(crate) fn take_staff_signs(&mut self, over: &Self) {
         self.barre = self.barre.or(over.barre);
         self.octave = self.octave.or(over.octave);
+        if self.swell.is_none() {
+            (self.swell, self.swell_joined) = (over.swell, over.swell_joined);
+        }
     }
 
     /// The pick stroke that counts: none beside a rasgueado or the opposite strum, which a

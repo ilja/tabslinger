@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use super::passage::{join_staff_signs, marks_after, marks_before};
+use super::passage::{join_staff_signs, keep_signs_on_rests, marks_after, marks_before};
 use super::place::{PieceLocation, Placement, plan_pieces, position, split_beat};
 use super::range::{Target, target};
 use super::{Applied, Replaced, validate_pos};
@@ -195,9 +195,7 @@ fn relay(
         .or_else(|| marks_before(bars, target.bar, target.voice));
     if new_end > old_end {
         // What is left of the last beat taken stays under its signs.
-        for rest in &mut left {
-            rest.marks.take_staff_signs(&voice.beats[consumed].marks);
-        }
+        keep_signs_on_rests(&mut left, &voice.beats[consumed].marks);
     } else if let Some(over) = starts.iter().rposition(|&start| start <= new_end) {
         join_staff_signs(&mut left, before.as_ref(), Some(&voice.beats[over].marks));
     }
@@ -321,9 +319,7 @@ pub(super) fn execute_delete_time(
     let cut = voice.beats[last].duration;
     let remainder = if last_end > cut_end {
         let mut remainder = rests(command.at.pos, last_end - cut_end, Some(cut), None);
-        for rest in &mut remainder {
-            rest.marks.take_staff_signs(&voice.beats[last].marks);
-        }
+        keep_signs_on_rests(&mut remainder, &voice.beats[last].marks);
         remainder
     } else {
         Vec::new()

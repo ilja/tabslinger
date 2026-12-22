@@ -228,6 +228,10 @@ fn keep_staff_signs(new: &mut [Beat], voice: &Voice, starts: &[Fraction], from: 
             && pos < starts[over.unwrap_or(0)] + old.duration.length()
         {
             beat.marks.take_staff_signs(&old.marks);
+            // A later piece of the beat goes on with its swell.
+            if pos > starts[over.unwrap_or(0)] {
+                beat.marks.swell_joined = beat.marks.swell.is_some();
+            }
         }
         pos = pos + beat.duration.length();
     }

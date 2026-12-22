@@ -1,4 +1,4 @@
-//! No time edit cuts a hole in a barre or octave passage.
+//! No time edit cuts a hole in a barre or octave passage, or a swell in two.
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -49,13 +49,25 @@ fn run(song: &mut Song, command: Value) {
 
 fn hole(song: &Song) -> bool {
     let marked: Vec<bool> = beats(song)
-        .map(|beat| beat.marks.barre.is_some() || beat.marks.octave.is_some())
+        .map(|beat| {
+            let marks = &beat.marks;
+            marks.barre.is_some() || marks.octave.is_some() || marks.swell.is_some()
+        })
         .collect();
     let first = marked.iter().position(|&on| on);
     let last = marked.iter().rposition(|&on| on);
     first
         .zip(last)
         .is_some_and(|(first, last)| marked[first..last].contains(&false))
+}
+
+/// True when a beat of a swell does not join the one before it, so it starts a swell of its
+/// own.
+fn cut(song: &Song) -> bool {
+    let swells = beats(song).skip_while(|beat| beat.marks.swell.is_none());
+    swells
+        .skip(1)
+        .any(|beat| beat.marks.swell.is_some() && !beat.marks.swell_joined)
 }
 
 #[derive(Clone, Debug)]
@@ -113,15 +125,15 @@ proptest! {
 
     #[test]
     fn time_edits_leave_no_hole_in_a_passage(
-        octave in any::<bool>(),
+        sign in 0u8..3,
         first in 0usize..20,
         span in 1usize..16,
         edits in prop::collection::vec(edit(), 1..8),
     ) {
-        let mark = if octave {
-            json!({"type": "octave", "shift": "8va"})
-        } else {
-            json!({"type": "barre", "fret": 7})
+        let mark = match sign {
+            0 => json!({"type": "octave", "shift": "8va"}),
+            1 => json!({"type": "barre", "fret": 7}),
+            _ => json!({"type": "swell", "shape": "out"}),
         };
         let mut song = passage(&mark, first, first + span);
         for edit in &edits {
@@ -129,6 +141,7 @@ proptest! {
             run(&mut song, command.clone());
             let texts: Vec<String> = beats(&song).map(beat_text).collect();
             prop_assert!(!hole(&song), "after {command}: {texts:?}");
+            prop_assert!(!cut(&song), "after {command}: {texts:?}");
         }
     }
 }
