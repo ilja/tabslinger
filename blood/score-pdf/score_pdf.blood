@@ -52,7 +52,7 @@ pub fn ScorePages.write(score: ScorePages, fonts: pdf.Fonts) -> Vec<u8> needs { 
 
 /// The file, unless `go_on` stops it: after every few pages it hears how far they are, 0 to 1, and
 /// answers whether to go on.
-pub fn ScorePages.write_while(score: ScorePages, fonts: pdf.Fonts, go_on: |f64| -> bool) -> Option<Vec<u8>> needs { std.tasks.Tasks } fails { pdf.BadFont } {
+pub fn ScorePages.write_while(score: ScorePages, fonts: pdf.Fonts, go_on: f64 -> bool) -> Option<Vec<u8>> needs { std.tasks.Tasks } fails { pdf.BadFont } {
     let count = score.count()
     // So many that every core has work, and few enough that stopping is felt at once.
     let step = std.num.max(std.tasks.Tasks.width(), 1u64)

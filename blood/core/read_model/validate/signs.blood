@@ -69,7 +69,7 @@ priv fn end_warnings(bars: [MasterBar], index: u64, sign: EndSign, used: SignUse
             if !used.al_coda { messages.push(("unused_sign", "No D.C. or D.S. al Coda uses this To Coda.")) }
         }
         .Fine => if !used.al_fine { messages.push(("unused_sign", "No D.C. or D.S. al Fine uses this Fine.")) }
-        _ => {
+        .Dc | .DcAlFine | .DcAlCoda | .Ds | .DsAlFine | .DsAlCoda => {
             let name = sign.sign()
             if sign.goes_to_segno() && segno_for(bars, index).is_none() { messages.push(("no_target", "${name} has no Segno at or before it.")) }
             if sign.jump_until() == .Some(Until.Fine) && !used.fine { messages.push(("no_target", "${name} has no Fine.")) }

@@ -87,7 +87,6 @@ priv fn play(song: core.Song) -> instrument.TrackEvents { schedule(song, 0, Sche
 /// Position `quarter` of 4 in bar `bar`.
 priv fn at_quarter(bar: u64, quarter: i64) -> SongPos { SongPos { bar, pos: core.Fraction.new(quarter, 4) } }
 
-@derive(Copy)
 priv struct SeenPick { at: f64, string: u64, pick: instrument.Pick }
 
 priv fn picks(events: instrument.TrackEvents) -> Vec<SeenPick> {
@@ -124,7 +123,7 @@ priv fn releases(events: instrument.TrackEvents) -> Vec<f64> { [event.at for eve
 
 /// The events of one string, counted 1 to 6 as in the tab.
 priv fn on_string(events: instrument.TrackEvents, string: u64) -> Vec<instrument.Event> {
-    [event for event in events.events if event.string + 1 == string]
+    [event.clone() for event in events.events if event.string + 1 == string]
 }
 
 /// One line per event.

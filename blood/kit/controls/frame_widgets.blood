@@ -7,7 +7,6 @@ priv const KEY_CAP_RADIUS: f32 = 4.0
 priv const KEY_CAP_TEXT: f32 = 10.0
 priv const SECTION_TEXT: f32 = 9.5
 priv const SECTION_TRACKING: f32 = 1.3
-priv const BUTTON_RADIUS: f32 = 6.0
 
 /// Text of any size and weight on one line as high as the text needs.
 priv fn free_style(size: f32, face: u8) -> TextStyle { TextStyle { size, line: std.f32.ceil(size * 1.3), face } }
@@ -111,7 +110,7 @@ pub fn bar_button<Msg: std.Clone>(
     spec: BarButtonSpec,
     k: Kit,
     move msg: Msg,
-    body: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(spec.room()) }) { mut v =>
         framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, true, move msg, { mut _v => }) { mut v => body(mut v) }
@@ -130,8 +129,8 @@ pub fn helped_bar_button<Msg: std.Clone>(
     spec: BarButtonSpec,
     k: Kit,
     move msg: Msg,
-    send: |move HelpMsg| -> Msg,
-    body: |mut ui.View<Msg>| -> (),
+    send: (move HelpMsg) -> Msg,
+    body: (mut ui.View<Msg>) -> (),
 ) {
     v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(spec.room()) }) { mut v =>
         framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, true, move msg, { mut v =>

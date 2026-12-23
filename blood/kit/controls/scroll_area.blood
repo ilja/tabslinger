@@ -89,7 +89,7 @@ pub fn scroll_area<Msg>(
     size: ui.Size,
     content: f32,
     k: Kit,
-    body: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     let offset = held(state.offset, size.h, content)
     v.stack(key, ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
@@ -102,7 +102,7 @@ pub fn scroll_area<Msg>(
 
 /// The wheel, the keys and the bar of the `scroll_area` that was just drawn. The bar can be dragged
 /// where the content leaves its strip of 14 points free of buttons.
-pub fn on_scroll<Msg>(mut v: ui.View<Msg>, state: ScrollState, size: ui.Size, content: f32, send: |ScrollMsg| -> Msg) {
+pub fn on_scroll<Msg>(mut v: ui.View<Msg>, state: ScrollState, size: ui.Size, content: f32, send: ScrollMsg -> Msg) {
     if !(content > size.h) { return }
     let offset = held(state.offset, size.h, content)
     v.on_input { move e =>
@@ -121,8 +121,7 @@ priv fn scroll_bar<Msg>(mut v: ui.View<Msg>, place: (f32, f32), k: Kit) {
     v.row("bar", ui.Box.fill()) { mut v =>
         v.decorative()
         v.spacer("beside", .Fill, .Fill)
-        let strip = v.style(ui.Style { pad: ui.Insets { left: BAR_STRIP - BAR_EDGE - BAR_WIDTH, top: place.0, right: BAR_EDGE, bottom: 0.0 } })
-        v.col("strip", ui.Box { w: .Fixed { pt: BAR_STRIP }, h: .Fill, style: strip }) { mut v =>
+        v.col("strip", ui.Box { w: .Fixed { pt: BAR_STRIP }, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: BAR_STRIP - BAR_EDGE - BAR_WIDTH, top: place.0, right: BAR_EDGE, bottom: 0.0 } }) }) { mut v =>
             let thumb = v.style(ui.Style { corners: .Capsule, bg: .Some(k.shown(k.c.border_strong)) })
             v.rect("thumb", ui.Box { w: .Fill, h: .Fixed { pt: place.1 }, style: thumb })
         }

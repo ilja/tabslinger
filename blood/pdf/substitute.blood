@@ -59,19 +59,19 @@ fn Shaping.substitute_many(mut s: Shaping, font: Font, at: u64) -> bool {
     let class = if whole.class & LIGATURE != 0 { BASE } else { 0 }
     let parts: Vec<Glyph> = Vec.with_capacity(count)
     for i in 0..count {
-        let part = whole
+        let part = whole.clone()
         // A part of what stands on a ligature stays with that.
         if whole.ligature == 0 {
             part.component = std.num.min(i, 15).to_u8()
             part.components = 0
         }
         part.become(font, u16_at(d, list + 2 + 2 * i), class, MULTIPLIED)
-        parts.push(part)
+        parts.push(move part)
     }
     let rest = s.glyphs.slice(s.at + 1, s.glyphs.len())
     s.glyphs.truncate(s.at)
-    s.glyphs.append_copy(parts)
-    s.glyphs.append_copy(rest)
+    s.glyphs.append_move(move parts)
+    s.glyphs.append_move(move rest)
     s.at += count
     true
 }

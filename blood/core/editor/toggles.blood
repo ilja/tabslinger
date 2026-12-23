@@ -85,8 +85,7 @@ priv fn LensKind.takes_rest(k: LensKind) -> bool {
 priv const TRILL_STEP: u8 = 2
 
 /// A note a key works on.
-@derive(Copy)
-priv struct KeyNote { place: KeyBeat, note: Note }
+priv struct KeyNote { at: BeatPosition, note: Note }
 
 fn EditorSession.lens_effect(s: EditorSession, lens: LensKind) -> KeyEffect {
     let .Some(beat) = s.current_beat() else { return .Nothing }
@@ -135,11 +134,11 @@ fn EditorSession.apply_commands(mut s: EditorSession, label: str, commands: [Com
 fn EditorSession.markable_notes(s: EditorSession, takes: (Address, Note) -> bool) -> Vec<KeyNote> {
     if s.selection.is_none() {
         let .Some(note) = s.cursor_note() else { return [] }
-        return [KeyNote { place: KeyBeat { address: s.cursor_address(), at: s.cursor.beat_position() }, note }]
+        return [KeyNote { at: s.cursor.beat_position(), note }]
     }
     let found: Vec<KeyNote> = []
     for place in s.selected_places() {
-        for note in s.beat_of(place.address).notes { if takes(place.address, note) { found.push(KeyNote { place, note }) } }
+        for note in s.beat_of(place.address).notes { if takes(place.address, note) { found.push(KeyNote { at: place.at, note }) } }
     }
     found
 }
@@ -215,14 +214,14 @@ priv fn mark_notes(notes: [KeyNote], technique: Note -> Option<Technique>) -> Ve
     let commands: Vec<Command> = []
     for found in notes {
         if technique(found.note) is .Some(chosen) {
-            commands.push(.SetTechnique(SetTechnique { at: found.place.at, string: .Some(found.note.string), technique: chosen.clone() }))
+            commands.push(.SetTechnique(SetTechnique { at: found.at, string: .Some(found.note.string), technique: chosen.clone() }))
         }
     }
     commands
 }
 
 priv fn clear_notes(notes: [KeyNote], kind: TechniqueKind) -> Vec<Command> {
-    [.ClearTechnique(ClearTechnique { at: found.place.at, string: .Some(found.note.string), kind }) for found in notes]
+    [.ClearTechnique(ClearTechnique { at: found.at, string: .Some(found.note.string), kind }) for found in notes]
 }
 
 /// Set the mark on every note, or clear it when all have it.

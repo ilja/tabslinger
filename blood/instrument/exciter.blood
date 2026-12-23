@@ -9,7 +9,6 @@ priv const NOISE_TAIL: u64 = 2048
 priv const PULSE_PERIODS: f64 = 1.6
 
 /// The excitation of one note on one string.
-@derive(Copy)
 struct Attack {
     contact: f64 = 0.0
     position: f64 = 0.0
@@ -71,7 +70,6 @@ fn Attack.hammered(velocity: f64) -> Attack {
     }
 }
 
-@derive(Copy)
 struct Exciter {
     attack: Attack = Attack {}
     /// Seconds left of the pick resting on the string.
@@ -109,15 +107,15 @@ fn Exciter.new(rate: Rate) -> Exciter {
     }
 }
 
-fn Exciter.start(mut e: Exciter, attack: Attack) {
-    e.attack = attack
+fn Exciter.start(mut e: Exciter, move attack: Attack) {
     e.contact = attack.contact
     e.edge_share = 1.0 - (-1.0 / (attack.softness * e.rate)).exp()
     e.noise = attack.noise
     e.thump = attack.thump
     e.thump_time = 0.0
     e.rattle = attack.rattle
-    if attack.contact <= 0.0 { e.let_go() }
+    e.attack = move attack
+    if e.contact <= 0.0 { e.let_go() }
 }
 
 fn Exciter.let_go(mut e: Exciter) {

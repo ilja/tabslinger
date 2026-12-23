@@ -40,7 +40,6 @@ pub struct ButtonSpec {
 }
 
 /// The colours of a button. The fills are opaque, or clear where the ground shows.
-@derive(Copy)
 priv struct ButtonSkin {
     fill: ui.Color
     hover: ui.Color
@@ -174,8 +173,8 @@ priv fn framed_button<Msg: std.Clone>(
     checked: Option<bool>,
     takes_return: bool,
     move msg: Msg,
-    on_node: |mut ui.View<Msg>| -> (),
-    body: |mut ui.View<Msg>| -> (),
+    on_node: (mut ui.View<Msg>) -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     v.stack(key, ui.Box { w, h: .Fixed { pt: h } }) { mut v =>
         let action = v.scope_id().child("action")

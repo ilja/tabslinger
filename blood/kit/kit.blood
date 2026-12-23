@@ -5,7 +5,6 @@
 /// has over what lies under it.
 namespace kit
 
-@derive(Copy)
 pub struct Kit {
     pub dark: bool
     pub c: Palette
@@ -14,10 +13,10 @@ pub struct Kit {
 }
 
 /// A kit for controls on the panels.
-pub fn Kit.new(c: Palette, dark: bool) -> Kit { Kit { dark, c, ground: c.bg_base } }
+pub fn Kit.new(move c: Palette, dark: bool) -> Kit { Kit { dark, ground: c.bg_base, c: move c } }
 
 /// The same kit for controls that stand on `ground`, such as the surface of a dialog.
-pub fn Kit.standing_on(k: Kit, ground: ui.Color) -> Kit { Kit { ground, ..k } }
+pub fn Kit.standing_on(k: Kit, ground: ui.Color) -> Kit { Kit { dark: k.dark, c: k.c.clone(), ground } }
 
 /// How a control is shown whatever the pointer does. `Rest` follows the pointer.
 @derive(Copy, Eq)

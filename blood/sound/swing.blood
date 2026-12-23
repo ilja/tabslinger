@@ -136,6 +136,6 @@ priv fn wide_f64(n: std.u64.Wide) -> f64 {
     let top = if shift == 0 { n.hi } else { (n.hi << shift) | (n.lo >> (64 - shift)) }
     let rest = if shift == 0 { n.lo } else { n.lo << shift }
     // The bits left out only say on which side of a tie the number lies.
-    if rest != 0 { top = top | 1 }
+    if rest != 0 { top |= 1 }
     top.to_f64() * std.f64.pow(2.0, (64 - shift).to_f64())
 }

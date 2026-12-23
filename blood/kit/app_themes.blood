@@ -57,7 +57,7 @@ priv fn NamedTheme.chrome_beside(t: NamedTheme, c: Palette) -> ChromeColors {
 priv fn seed_palette(colors: ThemeColors) -> Palette {
     let card = opaque_over(colors.card_bg, colors.card_bg)
     let accent = if colors.accent is .Some(c) { opaque_over(c, colors.card_bg) } else { srgb(CURSOR_ORANGE) }
-    let c = Palette.of_seed(PaletteSeed { bg: card, fg: opaque_over(colors.card_fg, colors.card_bg), accent })
+    let c = Palette.from_seed(PaletteSeed { bg: card, fg: opaque_over(colors.card_fg, colors.card_bg), accent })
     c = c.with_surfaces_of(card, colors.is_dark)
     c.page = opaque_over(colors.page_bg, colors.card_bg)
     c.bg_base = card
@@ -78,7 +78,7 @@ priv fn seed_palette(colors: ThemeColors) -> Palette {
 /// the text when that is the more colourful one, which put blue dialogs on beige panels.
 priv fn Palette.with_surfaces_of(c: Palette, card: ui.Color, dark: bool) -> Palette {
     let ink = if dark { WHITE } else { BLACK }
-    let tinted = Palette.of_seed(PaletteSeed { bg: card, fg: ink, accent: ink })
+    let tinted = Palette.from_seed(PaletteSeed { bg: card, fg: ink, accent: ink })
     Palette {
         layer_01: tinted.layer_01
         layer_02: tinted.layer_02

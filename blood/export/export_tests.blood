@@ -56,17 +56,6 @@ test "a file that cannot take its name is removed" {
     }
 }
 
-test "the window sees how far the thread is, and the thread that it should stop" {
-    let signals = ExportSignals.new()
-    assert signals.progress() == 0.0 && !signals.is_cancelled()
-    signals.report(0.25)
-    signals.cancel()
-    assert signals.progress() == 0.25 && signals.is_cancelled()
-    signals.report(std.f64.NAN)
-    signals.report(7.0)
-    assert signals.progress() == 1.0
-}
-
 test "an export ends once" {
     let job = ExportJob.new("/x/song.wav")
     assert job.is_running() && job.outcome().is_none()

@@ -12,7 +12,7 @@ pub struct StateColors {
 
 /// Semantic colours. A translucent one is meant for blending as a browser does: paint it with
 /// `Kit.over`, because the window blends in linear light.
-@derive(Copy, Eq)
+@derive(Eq)
 pub struct Palette {
     /// Behind components: the desk of the window.
     pub page: ui.Color
@@ -94,7 +94,6 @@ pub struct Palette {
 }
 
 /// Rune's own tokens for one appearance.
-@derive(Copy)
 priv struct NeutralTokens {
     bg: ui.Color
     card: ui.Color
@@ -232,7 +231,7 @@ fn Palette.neutral(dark: bool) -> Palette {
     }
 }
 
-/// Three opaque theme colours from which `Palette.of_seed` derives the others.
+/// Three opaque theme colours from which `Palette.from_seed` derives the others.
 @derive(Copy)
 priv struct PaletteSeed { bg: ui.Color, fg: ui.Color, accent: ui.Color }
 
@@ -264,7 +263,7 @@ priv fn tinted_state(surface: ui.Color, role: StateColors) -> StateColors {
 
 /// Surfaces, text, borders and states from three colours; the focus ring is the accent. Dark when
 /// `fg` is lighter than `bg`. Neutrals keep the hue of the more colourful of the two.
-fn Palette.of_seed(seed: PaletteSeed) -> Palette {
+fn Palette.from_seed(seed: PaletteSeed) -> Palette {
     let PaletteSeed { bg, fg, accent } = seed
     let dark = luminance(fg) > luminance(bg)
     let neutral = Palette.neutral(dark)

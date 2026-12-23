@@ -1,0 +1,34 @@
+/// The cascades against filters that run one by one.
+namespace instrument
+
+/// Each filter takes the whole block before the next one starts.
+priv fn ref_cascade(mut fs: [Biquad], mut block: [f64]) {
+    for f in mut fs { for x in mut block { x = f.process(x) } }
+}
+
+test "filters run together give the samples of one filter after the other" {
+    let rate = 96_000.0
+    let fresh: [Biquad; 4] = [
+        Biquad.highpass((78.0, 0.8), rate), Biquad.peak(420.0, 0.8, -5.0, rate)
+        Biquad.peak(3900.0, 3.0, 4.0, rate), Biquad.lowpass((4900.0, 0.9), rate)
+    ]
+    for count in 1..=4u64 {
+        let (fast, plain) = (fresh, fresh)
+        let noise = Rng.new(count, 0)
+        // The memory goes on from one block to the next, whatever their lengths.
+        for len in [32u64, 1, 0, 7, 32, 32] {
+            let ours: [f64; 32] = [0.0; 32]
+            for i in 0..len { ours[i] = noise.next_signed() }
+            let theirs = ours
+            match count {
+                1 => cascade1(mut fast[0], mut ours[0..len])
+                2 => cascade2(mut fast[0..2], mut ours[0..len])
+                3 => cascade3(mut fast[0..3], mut ours[0..len])
+                _ => cascade4(mut fast[0..4], mut ours[0..len])
+            }
+            ref_cascade(mut plain[0..count], mut theirs[0..len])
+            assert ours == theirs
+        }
+        for i in 0..4 { assert (fast[i].z0, fast[i].z1) == (plain[i].z0, plain[i].z1) }
+    }
+}

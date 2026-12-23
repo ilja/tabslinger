@@ -84,7 +84,7 @@ pub fn lens_view(s: AppState, mut v: ui.View<Msg>) {
     let draft: view core.LensDraft = open.draft()
     let look = lens_look(draft)
     let chrome = s.appearance.chrome()
-    let pen = LensPen { k: s.appearance.kit().standing_on(chrome.panel), chrome: chrome.to_owned() }
+    let pen = LensPen { k: s.appearance.kit().standing_on(chrome.panel), chrome }
     let height = LENS_TOP + LENS_TITLE + lens_body_height(s.lens, draft, look.width, mut v) + LENS_BOTTOM
     let place = place_lens(s.lens_anchor(), ui.Size { w: look.width, h: height }, s.window)
     v.stack("lens", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x, top: place.at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>

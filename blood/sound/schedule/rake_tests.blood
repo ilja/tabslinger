@@ -6,8 +6,6 @@ priv const RAKE_OF_THREE: f64 = 3.0 * 0.028
 
 priv fn rest_then_rake(direction: core.Strum) -> core.Song { one_bar([rest(4), raked(beat(4, [(3, 5)]), direction, 3)]) }
 
-priv fn picked_velocities(events: instrument.TrackEvents) -> Vec<f64> { [picked.pick.velocity for picked in picks(events)] }
-
 test "a rake crosses its strings before the beat and the target lands on it" {
     let events = play(rest_then_rake(.Down))
     let hits = picks(events)

@@ -20,9 +20,9 @@ pub struct CurveDraft {
     priv selected: u64
 }
 
-pub fn CurveDraft.of_bend(bend: BendCurve) -> CurveDraft { CurveDraft { curve: bend.curve, lowest: 0, highest: 12, selected: peak_of(bend.points()) } }
+pub fn CurveDraft.from_bend(bend: BendCurve) -> CurveDraft { CurveDraft { curve: bend.curve, lowest: 0, highest: 12, selected: peak_of(bend.points()) } }
 
-pub fn CurveDraft.of_whammy(whammy: WhammyCurve) -> CurveDraft {
+pub fn CurveDraft.from_whammy(whammy: WhammyCurve) -> CurveDraft {
     CurveDraft { curve: whammy.curve, lowest: -24, highest: 12, selected: peak_of(whammy.points()) }
 }
 

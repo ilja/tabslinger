@@ -29,7 +29,7 @@ priv const EXPORT_LABEL: f32 = 90.0
 
 /// A choice of an export with its name before it.
 @inline
-priv fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
+priv fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: (mut ui.View<Msg>) -> ()) {
     v.row(name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
         kit.text_line(mut v, "name", name, frame_style(13.0, 400), k.c.text_muted, points(EXPORT_LABEL))
         control(mut v)

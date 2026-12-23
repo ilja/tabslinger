@@ -1,5 +1,5 @@
-/// An export that takes a while: what the window and the thread that writes share, and the file,
-/// which is written under another name and takes the chosen one once it is whole.
+/// An export that takes a while: what the window knows of it, and the file, which is written under
+/// another name and takes the chosen one once it is whole.
 namespace export
 
 @derive(Eq)
@@ -9,27 +9,6 @@ pub enum Outcome {
     Cancelled
     Failed(str)
 }
-
-priv const WHOLE: f64 = 1000.0
-
-/// What the window and the thread share: one says how far it is, the other that it should stop.
-pub struct ExportSignals { priv permille: std.sync.Atomic<u32>, priv cancelled: std.sync.Atomic<bool> }
-
-pub fn ExportSignals.new() -> ExportSignals {
-    ExportSignals { permille: std.sync.Atomic.new(0u32), cancelled: std.sync.Atomic.new(false) }
-}
-
-/// How far it is, 0 to 1.
-pub fn ExportSignals.progress(signals: ExportSignals) -> f64 { signals.permille.load(.Relaxed).to_f64() / WHOLE }
-
-/// Says how far it is, 0 to 1.
-pub fn ExportSignals.report(signals: ExportSignals, progress: f64) {
-    signals.permille.store((std.f64.clamp(progress, 0.0, 1.0) * WHOLE).to_u32(), .Relaxed)
-}
-
-pub fn ExportSignals.cancel(signals: ExportSignals) { signals.cancelled.store(true, .Relaxed) }
-
-pub fn ExportSignals.is_cancelled(signals: ExportSignals) -> bool { signals.cancelled.load(.Relaxed) }
 
 /// The running export, or the last one, as the window knows it.
 pub struct ExportJob { path: str, priv outcome: Option<Outcome> = .None }

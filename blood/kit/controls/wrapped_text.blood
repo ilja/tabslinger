@@ -33,7 +33,7 @@ priv fn without_end_spaces(value: str, from: u64, to: u64) -> u64 {
 /// The line of `value` that starts at `from`, `width` wide: past its last byte, and where the next
 /// one starts, none after the last. `measure` tells how wide the part from one byte to another is.
 /// A piece wider than a line is cut between letters.
-priv fn next_line(value: str, from: u64, width: f32, measure: |u64, u64| -> f32) -> (u64, Option<u64>) {
+priv fn next_line(value: str, from: u64, width: f32, measure: (u64, u64) -> f32) -> (u64, Option<u64>) {
     let used: f32 = 0.0
     let at = from
     while at < value.len() {

@@ -7,7 +7,7 @@ priv const SETTINGS_SELECT: f32 = 240.0
 
 /// A row of the settings: a name and what sets it.
 @inline
-priv fn setting(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
+priv fn setting(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: (mut ui.View<Msg>) -> ()) {
     v.row(name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
         kit.text_line(mut v, "name", name, kit.TYPE_UI, k.c.text_muted, points(SETTINGS_LABEL))
         control(mut v)

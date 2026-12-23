@@ -1,5 +1,5 @@
 /// Where the dialogs with a draft join the window: song, track and bar settings, the setup for
-/// agents, and the exports. `dialogs/dialog_state.blood` has what is in them.
+/// agents, and the exports. `dialogs/state.blood` has what is in them.
 namespace app
 
 /// Opens a dialog, or the system's panel for a print. A dialog that is up keeps the window, but Connect an Agent takes the place of Settings.
@@ -10,9 +10,9 @@ pub fn AppState.open_dialog(mut s: AppState, kind: DraftDialog) {
     let document = s.open.id().number()
     let cursor = s.open.session().cursor()
     let form: Option<SettingsForm> = match kind {
-        .SongSettings => SettingsForm.of_song(document, s.open.document(), cursor.track, false)
-        .TrackSettings => SettingsForm.of_song(document, s.open.document(), cursor.track, true)
-        .BarSettings => SettingsForm.of_bar(document, s.open.document(), cursor.bar)
+        .SongSettings => SettingsForm.from_song(document, s.open.document(), cursor.track, false)
+        .TrackSettings => SettingsForm.from_song(document, s.open.document(), cursor.track, true)
+        .BarSettings => SettingsForm.from_bar(document, s.open.document(), cursor.bar)
         .ExportAudio | .ExportPdf | .ConnectAgent | .Print => .None
     }
     s.close_popup()

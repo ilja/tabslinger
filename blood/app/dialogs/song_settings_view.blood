@@ -125,7 +125,7 @@ priv fn draw_settings_form(s: AppState, f: SettingsForm, mut v: ui.View<Msg>) {
 }
 
 @inline
-priv fn form_column(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+priv fn form_column(mut v: ui.View<Msg>, key: str, body: (mut ui.View<Msg>) -> ()) {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12 }) { mut v => body(mut v) }
 }
 

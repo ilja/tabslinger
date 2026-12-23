@@ -331,7 +331,7 @@ priv fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
 /// The awake strings, some of them under the hands.
 @inline(never)
 priv fn Voice.sound_excited(mut v: Voice, awake: [bool; 6], excited: [bool; 6], mut out: [f64]) {
-    let excitations: [Excitation; 6] = [Excitation {}; 6]
+    let excitations: [Excitation; 6] = [Excitation {}, Excitation {}, Excitation {}, Excitation {}, Excitation {}, Excitation {}]
     for sample in 0..out.len {
         for i in 0..STRINGS { if excited[i] { v.strings[i].excite(sample, mut v.noise, mut excitations[i]) } }
     }

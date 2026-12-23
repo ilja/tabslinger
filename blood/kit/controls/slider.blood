@@ -44,7 +44,7 @@ pub fn slider<Msg: std.Clone>(
     spoken: str,
     spec: SliderSpec,
     k: Kit,
-    send: |SliderChange| -> Msg,
+    send: SliderChange -> Msg,
 ) {
     let c = k.c
     let disabled = spec.state == .Disabled
@@ -80,8 +80,7 @@ pub fn slider<Msg: std.Clone>(
             v.rect("filled", ui.Box { w: .Fixed { pt: filled }, h: .Fixed { pt: SLIDER_BAR }, style: on })
             v.rect("rest", ui.Box { w: .Fill, h: .Fixed { pt: SLIDER_BAR }, style: off })
         }
-        let place = v.style(ui.Style { pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } })
-        v.row("rail", ui.Box { w: .Fill, h: .Fill, align: .Center, style: place }) { mut v =>
+        v.row("rail", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
             v.decorative()
             let live = spec.state == .Rest
             let fill = match spec.state {
@@ -99,8 +98,7 @@ pub fn slider<Msg: std.Clone>(
                 border: .Some(k.dim(k.over(c.border_base, c.knob), strength))
                 focus_for: action
             }
-            let knob = v.style(k.raised(shape, SHADOW_KNOB, strength))
-            v.rect("knob", ui.Box { w: .Fixed { pt: SLIDER_KNOB }, h: .Fixed { pt: SLIDER_KNOB }, style: knob })
+            v.rect("knob", ui.Box { w: .Fixed { pt: SLIDER_KNOB }, h: .Fixed { pt: SLIDER_KNOB }, style: v.style(k.raised(shape, SHADOW_KNOB, strength)) })
         }
     }
 }

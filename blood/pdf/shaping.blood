@@ -1,7 +1,6 @@
 /// The glyphs of a run while the rules of the font work on them, and what a rule matches.
 namespace pdf
 
-@derive(Copy)
 struct Glyph {
     /// The character until the glyphs are looked up, then the glyph.
     id: u32
@@ -323,7 +322,6 @@ fn Shaping.apply(mut s: Shaping, font: Font, lookup: Lookup) -> bool {
 }
 
 /// A rule that matches in a context and calls other lookups: where its parts lie.
-@derive(Copy)
 priv struct ContextRule { before: Pattern, input: Pattern, after: Pattern, calls: u64, call_count: u64 }
 
 priv const NOTHING: Pattern = Pattern { kind: .Glyphs, at: 0, count: 0 }

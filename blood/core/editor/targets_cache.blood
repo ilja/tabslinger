@@ -2,15 +2,15 @@
 /// redraw reads them, and a long selection costs milliseconds to read.
 namespace core
 
-@derive(Copy, Eq)
+@derive(Eq)
 priv struct TargetsKey { revision: u64, cursor: Cursor, selection: Option<Selection> }
 
 /// `LensTargets.of` this session, read again only after a change.
 pub fn EditorSession.targets(mut s: EditorSession) -> view LensTargets from { s } {
     let key = TargetsKey { revision: s.document.revision(), cursor: s.cursor, selection: s.selection }
-    if s.targets_key != .Some(key) {
+    if !(s.targets_key is .Some(kept) && kept == key) {
         s.targets = LensTargets.of(s)
-        s.targets_key = .Some(key)
+        s.targets_key = .Some(move key)
     }
     s.targets
 }

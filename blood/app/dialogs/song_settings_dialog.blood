@@ -156,7 +156,7 @@ priv fn preset_place(tuning: core.Tuning) -> Option<u64> {
 }
 
 /// The settings of the song with those of track `index`, or of that track alone; none without it.
-pub fn SettingsForm.of_song(document: u64, doc: core.Document, index: u64, track_only: bool) -> Option<SettingsForm> {
+pub fn SettingsForm.from_song(document: u64, doc: core.Document, index: u64, track_only: bool) -> Option<SettingsForm> {
     let .Some(track) = doc.track_id(index) else { return .None }
     let before = core.SongDraft.of(doc.song(), index)
     let of: SettingsOf = if track_only { .Track { before: before.clone(), track } } else { .Song { before: before.clone(), track } }
@@ -170,7 +170,7 @@ pub fn SettingsForm.of_song(document: u64, doc: core.Document, index: u64, track
 }
 
 /// The settings of bar `index`, from 0; none without it.
-pub fn SettingsForm.of_bar(document: u64, doc: core.Document, index: u64) -> Option<SettingsForm> {
+pub fn SettingsForm.from_bar(document: u64, doc: core.Document, index: u64) -> Option<SettingsForm> {
     let .Some(id) = doc.bar_id(index) else { return .None }
     let before = core.BarDraft.of(doc.song(), index)
     let f = SettingsForm.new(document, .Bar { before: before.clone(), bar: bar_number(index), id }, before.values.key)

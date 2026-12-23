@@ -1,0 +1,63 @@
+/// Both polarisations at once against each by itself, sample by sample.
+namespace instrument
+
+/// `run_loops` for one polarisation: the line gives a sample, which goes through the lowpass, the
+/// gain and the allpasses one after the other, takes the drive and goes back into the line.
+priv fn ref_run_loops(mut g: Waveguide, drive: [f64], mut out: [f64]) {
+    for i in 0..out.len {
+        let back: [f64; 1] = [0.0]
+        g.returning(mut back)
+        g.lowpass = g.pole.fma(g.lowpass, (1.0 - g.pole) * back[0])
+        let y = g.gain * g.lowpass
+        for stage in 0..g.stages {
+            let next = g.stiffness.fma(y - g.allpass_out[stage], g.allpass_in[stage])
+            g.allpass_in[stage] = y
+            g.allpass_out[stage] = next
+            y = next
+        }
+        out[i] = y + drive[i]
+        g.line.push(out[i..i + 1])
+    }
+}
+
+/// The loops of a string at `frequency`, which a finger touches at a third with `touch`.
+priv fn loops_at(stages: u64, frequency: f64, touch: f64, rate: f64) -> [Waveguide; 2] {
+    let loops: [Waveguide; 2] = [Waveguide.new(stages, rate), Waveguide.new(stages, rate)]
+    let first = LoopShape { frequency, decay: Decay { note: 4.0, high: 1.0 }, period: rate / frequency, node: 1.0 / 3.0, touch }
+    let second = LoopShape { decay: Decay { note: 2.0, high: 0.5 }, period: rate / frequency * 1.0007, ..first }
+    shape_loops(mut loops, first, second, rate)
+    loops
+}
+
+test "both polarisations at once give the samples of one after the other" {
+    let rate = 96_000.0
+    for stages in [WOUND_STIFFNESS_STAGES, PLAIN_STIFFNESS_STAGES] {
+        // The highest pitch has a loop shorter than a chunk.
+        for frequency in [82.4f64, 440.0, 4500.0] {
+            for touch in [0.0f64, 0.7] {
+                let ours = loops_at(stages, frequency, touch, rate)
+                let theirs = loops_at(stages, frequency, touch, rate)
+                let noise = Rng.new(stages, 1)
+                let loudest: f64 = 0.0
+                for chunk in 0..120u64 {
+                    let len = if chunk % 5 == 4 { 1 + chunk % 31 } else { CHUNK }
+                    let drive = Pair {}
+                    if chunk < 10 {
+                        for i in 0..len {
+                            drive.first[i] = noise.next_signed()
+                            drive.second[i] = noise.next_signed()
+                        }
+                    }
+                    let (fast, plain) = (Pair {}, Pair {})
+                    run_loops(mut ours, drive, mut fast, len)
+                    ref_run_loops(mut theirs[0], drive.first[0..len], mut plain.first[0..len])
+                    ref_run_loops(mut theirs[1], drive.second[0..len], mut plain.second[0..len])
+                    assert fast.first == plain.first && fast.second == plain.second
+                    if chunk >= 10 { for x in fast.first { loudest = loudest.max(x.abs()) } }
+                }
+                // It rings on after the drive, so the loops themselves were compared.
+                assert loudest > 1e-6
+            }
+        }
+    }
+}

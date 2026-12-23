@@ -26,12 +26,11 @@ pub fn popover<Msg: std.Clone>(
     spec: PopoverSpec,
     k: Kit,
     move on_close: Msg,
-    body: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     let c = k.c
     let at = placed(anchor, ui.Size { w: spec.width, h: spec.height }, v.vp(), spec.placement, POPOVER_GAP)
-    let layer = v.style(ui.Style { overlay: true, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
-    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         v.key(.Escape, ui.Mods {}, on_close.clone())
         let panel = v.style(k.raised(ui.Style {
             overlay: true
@@ -100,8 +99,8 @@ pub fn dialog<Msg: std.Clone>(
     k: Kit,
     move on_close: Msg,
     move on_default: Option<Msg>,
-    body: |mut ui.View<Msg>| -> (),
-    footer: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
+    footer: (mut ui.View<Msg>) -> (),
 ) {
     let c = k.c
     let on = k.on_dialog()
@@ -125,8 +124,7 @@ pub fn dialog<Msg: std.Clone>(
             let head = v.style(ui.Style { pad: ui.Insets { left: DIALOG_PAD, top: DIALOG_PAD - out, right: DIALOG_PAD - out, bottom: DIALOG_PAD } })
             if !spec.header { v.spacer("header", .Fill, .Fixed { pt: DIALOG_PAD }) } else {
                 v.row("header", ui.Box { w: .Fill, h: .Hug, style: head }) { mut v =>
-                    let beside = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: out, right: 0.0, bottom: 0.0 } })
-                    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, style: beside }) { mut v =>
+                    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: out, right: 0.0, bottom: 0.0 } }) }) { mut v =>
                         let big = TextStyle { size: 15.0, line: 20.0, face: FACE_SANS_MEDIUM }
                         paragraph(mut v, "title", title, if description.is_empty() { TYPE_UI_MEDIUM.with_line(16.0) } else { big }, c.text_base)
                         if !description.is_empty() { wrapped_text(mut v, "description", description, TYPE_UI, c.text_muted, spec.width - 2.0 * DIALOG_PAD - (if crossed { 24.0 } else { 0.0 })) }
@@ -144,8 +142,7 @@ pub fn dialog<Msg: std.Clone>(
             if spec.footer {
                 let line = v.style(ui.Style { bg: .Some(on.shown(c.border_base)) })
                 v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
-                let foot = v.style(ui.Style { pad: ui.Insets.all(DIALOG_PAD) })
-                v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Center, justify: .End, style: foot }) { mut v =>
+                v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: SPACE_8, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(DIALOG_PAD) }) }) { mut v =>
                     footer(mut v)
                 }
             }

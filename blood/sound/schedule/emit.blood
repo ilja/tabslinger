@@ -83,7 +83,7 @@ priv fn add_tone(mut out: instrument.TrackEvents, tone: Tone, points: PullPoints
     add_event(mut out, tone.string, start - zero, first)
 
     room.within.clear()
-    room.within.append_copy(tone.changes)
+    room.within.append_cloned(tone.changes)
     tone.offsets.add_events(points, start, end, mut room.offsets, mut room.within)
     for change in mut room.within { change.at = change.at.max(start) }
     room.within.sort_by { a, b => compare_times(a.at, b.at) }

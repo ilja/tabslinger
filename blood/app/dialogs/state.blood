@@ -121,7 +121,7 @@ priv fn AppState.accept_dialog(mut s: AppState) {
 /// Changes the settings that are open, if any. They are taken out and put back, as a payload cannot be
 /// changed in its place.
 @inline
-fn AppState.change_form(mut s: AppState, change: |mut SettingsForm| -> ()) {
+fn AppState.change_form(mut s: AppState, change: (mut SettingsForm) -> ()) {
     match move std.mem.replace(mut s.dialog, .Closed) {
         .Settings(form) => {
             let f = move form
@@ -152,7 +152,7 @@ priv fn AppState.accept_settings(mut s: AppState) {
 
 /// Runs the commands of the form. Answers what to tell about notes that did not fit, or what is
 /// wrong with an entry.
-priv fn AppState.apply_settings(mut s: AppState) -> std.Result<Option<str>, str> {
+priv fn AppState.apply_settings(mut s: AppState) -> Result<Option<str>, str> {
     let .Settings(form) = s.dialog else { return .Ok(.None) }
     let commands = form.commands() catch { error => return .Err("$error") }
     if commands.is_empty() { return .Ok(.None) }

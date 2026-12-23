@@ -11,7 +11,7 @@ priv struct LensLook {
 }
 
 /// The colours a lens draws with.
-struct LensPen { k: kit.Kit, chrome: kit.ChromeColors }
+struct LensPen { k: kit.Kit, chrome: view kit.ChromeColors }
 
 priv const LENS_ROW: f32 = 30.0
 priv const LENS_ROW_LABEL: f32 = 70.0
@@ -32,7 +32,7 @@ fn LensPen.choice_spec(p: LensPen, height: f32, current: bool) -> kit.BarButtonS
 
 /// One of the choices that share a row. `body` draws in the middle of it.
 @inline
-priv fn choice_tile(p: LensPen, mut v: ui.View<Msg>, key: str, name: str, height: f32, current: bool, pick: LensPick, body: |mut ui.View<Msg>| -> ()) {
+priv fn choice_tile(p: LensPen, mut v: ui.View<Msg>, key: str, name: str, height: f32, current: bool, pick: LensPick, body: (mut ui.View<Msg>) -> ()) {
     kit.bar_button(mut v, key, name, p.choice_spec(height, current), p.k, lens_pick(pick)) { mut v =>
         v.row("face", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_8, align: .Center, justify: .Center }) { mut v => body(mut v) }
     }
@@ -46,7 +46,7 @@ priv fn draw_key_and_name(p: LensPen, mut v: ui.View<Msg>, key: str, name: str, 
 
 /// A row of choices behind its name.
 @inline
-priv fn named_row(p: LensPen, mut v: ui.View<Msg>, key: str, label: str, label_width: f32, height: f32, body: |mut ui.View<Msg>| -> ()) {
+priv fn named_row(p: LensPen, mut v: ui.View<Msg>, key: str, label: str, label_width: f32, height: f32, body: (mut ui.View<Msg>) -> ()) {
     v.row(key, ui.Box { w: .Fill, h: points(height), gap: kit.SPACE_4, align: .Center }) { mut v =>
         kit.text_line(mut v, "label", label, note_style(11.0, 400), p.k.c.text_muted, points(label_width))
         body(mut v)
@@ -55,7 +55,7 @@ priv fn named_row(p: LensPen, mut v: ui.View<Msg>, key: str, label: str, label_w
 
 /// The body of a lens: its rows under the title.
 @inline
-priv fn lens_column(mut v: ui.View<Msg>, gap: f32, body: |mut ui.View<Msg>| -> ()) {
+priv fn lens_column(mut v: ui.View<Msg>, gap: f32, body: (mut ui.View<Msg>) -> ()) {
     v.col("body", ui.Box { w: .Fill, h: .Hug, gap, pad: ui.Insets { left: 0.0, top: kit.SPACE_8, right: 0.0, bottom: 0.0 } }) { mut v => body(mut v) }
 }
 

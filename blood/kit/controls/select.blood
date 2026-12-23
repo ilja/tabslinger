@@ -19,7 +19,7 @@ pub fn select<Msg: std.Clone>(
     popup: PopupState,
     spec: SelectSpec,
     k: Kit,
-    send: |move PopupMsg| -> Msg,
+    send: (move PopupMsg) -> Msg,
 ) {
     let c = k.c
     let disabled = spec.state == .Disabled
@@ -57,8 +57,7 @@ pub fn select<Msg: std.Clone>(
                 if opens { .Send(send(.Toggle { owner, anchor: e.rect })) } else { .Pass }
             }
         }
-        let face = v.style(ui.Style { pad: ui.Insets { left: FIELD_PAD, top: 0.0, right: 7.0, bottom: 0.0 } })
-        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: SPACE_8, align: .Center, style: face }) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: SPACE_8, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: FIELD_PAD, top: 0.0, right: 7.0, bottom: 0.0 } }) }) { mut v =>
             v.decorative()
             text_line(mut v, "value", value, TYPE_UI_COMPACT, k.dim(c.text_base, strength), .Fill)
             draw_glyph(mut v, "chevron", if open { .ChevronUp } else { .ChevronDown }, 16.0, k.dim(c.icon_muted, strength))

@@ -73,9 +73,6 @@ pub fn Player.is_running(p: Player) -> bool { p.state().is_running() }
 /// The speakers have to be opened before anything can be heard.
 fn Player.needs_speakers(p: Player) -> bool { p.speakers && p.line.is_empty() && p.refusal is .None }
 
-/// Seconds from rendering a sample to hearing it.
-fn Player.latency(p: Player) -> f64 { if p.line.is_empty() { 0.0 } else { p.line[0].latency } }
-
 fn Player.send(mut p: Player, move command: sound.Command) {
     if p.line.is_empty() { return }
     let moves = command is .Play { .. } | .Resume | .Seek(_)

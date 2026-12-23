@@ -58,7 +58,7 @@ fn AppState.export_got(mut s: AppState, look: ExportLook) {
 }
 
 /// What to tell about a print; empty for nothing.
-priv fn print_problem(outcome: std.Result<kit.PrintOutcome, str>) -> str {
+priv fn print_problem(outcome: Result<kit.PrintOutcome, str>) -> str {
     match outcome {
         .Ok(printed) => if printed == .Unsupported { "Printing is not available here." } else { "" }
         .Err(reason) => reason.clone()
@@ -78,7 +78,7 @@ priv fn read_pdf_fonts(found: Resources) -> pdf.Fonts needs { std.sys.Fs } fails
 
 /// The pages of `order` as a file. `go_on` hears how far it is, 0 to 1, and stops it with false:
 /// then there is none.
-priv fn make_pdf(order: PdfOrder, found: Resources, go_on: |f64| -> bool) -> Option<Vec<u8>> needs { std.sys.Fs, std.tasks.Tasks } fails { NoPdf } {
+priv fn make_pdf(order: PdfOrder, found: Resources, go_on: f64 -> bool) -> Option<Vec<u8>> needs { std.sys.Fs, std.tasks.Tasks } fails { NoPdf } {
     try {
         let fonts = read_pdf_fonts(found)?
         let score = score_pdf.ScorePages.lay_out(order.song, order.track, order.name, order.paper)

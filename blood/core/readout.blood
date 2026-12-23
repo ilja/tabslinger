@@ -57,7 +57,7 @@ pub fn cursor_readout(song: Song, cursor: Cursor, next_value: NoteValue) -> Curs
     let beat: view Beat = voice.beats[index]
     read.on_beat = true
     read.rest = beat.is_rest()
-    read.value = NoteValue.of_duration(beat.duration)
+    read.value = NoteValue.from_duration(beat.duration)
     read.note = beat.note_on(cursor.string)
     let next_fret: Option<Fret> = .None
     if read.note is .Some(note) {

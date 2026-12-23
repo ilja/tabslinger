@@ -28,7 +28,7 @@ fn EditorSession.press_dead(mut s: EditorSession) -> KeyEffect fails { EditError
     let commands: Vec<Command> = []
     let muted: Vec<(NotePosition, u8)> = []
     for found in notes {
-        let at = NotePosition { beat: found.place.at, string: found.note.string }
+        let at = NotePosition { beat: found.at, string: found.note.string }
         if found.note.fret is .Number(fret) {
             muted.push((at, fret))
             commands.push(.SetNote(SetNote { at, fret: .Muted }))

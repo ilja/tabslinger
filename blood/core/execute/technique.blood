@@ -171,7 +171,9 @@ priv fn put_beat_technique(mut marks: BeatMarks, technique: Technique) {
             stop_other_picking(mut marks)
             marks.arpeggio = .Some(Arpeggio { direction, speed })
         }
-        _ => {}
+        // These belong to a note.
+        .Legato | .SlideOut { .. } | .SlideIn { .. } | .Vibrato { .. } | .PalmMute | .LetRing | .Ghost | .Staccato
+            | .Accent { .. } | .Attack { .. } | .Trill { .. } | .Harmonic { .. } | .Bend { .. } | .PickScrape { .. } | .LeftFinger { .. } | .RightFinger { .. } => {}
     }
 }
 
@@ -188,7 +190,8 @@ priv fn take_beat_technique(mut marks: BeatMarks, kind: TechniqueKind) {
         .PickStroke => { marks.pick_stroke = .None }
         .Rake => { marks.rake = .None }
         .Arpeggio => { marks.arpeggio = .None }
-        _ => {}
+        .Legato | .SlideOut | .SlideIn | .Vibrato | .PalmMute | .LetRing | .Ghost | .Staccato
+            | .Accent | .Attack | .Trill | .Harmonic | .Bend | .PickScrape | .LeftFinger | .RightFinger => {}
     }
 }
 

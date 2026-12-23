@@ -115,12 +115,12 @@ pub fn tsc_player_load(
     send(h, .Load(move playback))
 }
 
-/// Sounds a note, on guitars of its own with `fresh`.
+/// Sounds a note through amp 0, clean, or 1, distorted; on guitars of its own with `fresh`.
 @export("tsc_player_preview")
-pub fn tsc_player_preview(h: u64, fresh: bool, distorted: bool, string: u64, pitch: f64, velocity: f64, sample_rate: u32) {
+pub fn tsc_player_preview(h: u64, fresh: bool, amp: u32, string: u64, pitch: f64, velocity: f64, sample_rate: u32) {
     let guitars: Option<Box<sound.PreviewGuitars>> = if fresh { .Some(Box.new(sound.PreviewGuitars.new(sample_rate))) } else { .None }
     let pick = instrument.Pick { pitch, velocity, mute: 0.0, style: .Pick, dead: false, harmonic: .None }
-    send(h, .Preview { guitars, sound: if distorted { .Distorted } else { .Clean }, string, pick })
+    send(h, .Preview { guitars, sound: if amp == 1 { .Distorted } else { .Clean }, string, pick })
 }
 
 priv struct ExportCell { export: Box<sound.Export> }

@@ -193,17 +193,3 @@ priv fn action_index(id: str) -> u64 {
     for i in 0..ACTIONS.len() { if ACTIONS[i].id == id { return i } }
     0
 }
-
-pub fn AppState.song_place(s: AppState) -> SongPlace {
-    let song: view core.Song = s.song()
-    let d: view core.Document = s.open.document()
-    SongPlace {
-        track: s.open.session().cursor().track
-        tracks: song.tracks.len()
-        bars: song.bars.len()
-        voices_enabled: song.voices_enabled
-        can_undo: d.can_undo()
-        can_redo: d.can_redo()
-        can_select_all: s.open.session().has_beats()
-    }
-}

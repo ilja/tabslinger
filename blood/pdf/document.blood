@@ -18,9 +18,8 @@ pub struct Metadata { pub title: str = "", pub creator: str = "", pub authors: V
 /// The bytes of a file, and where its objects start.
 struct PdfFile { out: std.bytes.Bytes, starts: Vec<u64> }
 
-/// Starts object `number`, from 1 on. All of them are written by the end.
+/// Starts object `number`, from 1 to the length of `starts`.
 fn PdfFile.begin(mut file: PdfFile, number: u64) {
-    while file.starts.len() < number { file.starts.push(0) }
     file.starts[number - 1] = file.out.len()
     file.out.push_u64(number)
     file.out.push_str(" 0 obj\n")
@@ -72,7 +71,14 @@ pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadF
     let pages = document.pages
     let size: u64 = 65_536
     for page in pages { size += page.content.len() + 256 }
-    let file = PdfFile { out: std.bytes.Bytes.with_capacity(size), starts: [] }
+    let first_font = FIRST_PAGE + 2 * pages.len()
+    let used: Vec<(u64, UsedGlyphs)> = []
+    for face in 0..fonts.faces.len() {
+        let glyphs = merged(pages, face)
+        if !glyphs.all.is_empty() { used.push((face, move glyphs)) }
+    }
+    let objects = first_font - 1 + FONT_OBJECTS * used.len()
+    let file = PdfFile { out: std.bytes.Bytes.with_capacity(size), starts: Vec.filled(objects, 0) }
     file.out.push_str("%PDF-1.7\n%")
     // Bytes that are no text, so that programs which copy the file leave it alone.
     file.out.push_bytes(b"\xE2\xE3\xCF\xD3\n")
@@ -89,13 +95,6 @@ pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadF
     file.out.push_str("]>>")
     file.end()
     file.write_about(document.metadata)
-
-    let first_font = FIRST_PAGE + 2 * pages.len()
-    let used: Vec<(u64, UsedGlyphs)> = []
-    for face in 0..fonts.faces.len() {
-        let glyphs = merged(pages, face)
-        if !glyphs.all.is_empty() { used.push((face, move glyphs)) }
-    }
     file.begin(RESOURCES)
     file.out.push_str("<<")
     if !used.is_empty() {
