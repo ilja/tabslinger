@@ -31,7 +31,7 @@ test "a rake on the first beat of the song starts the music that much earlier" {
     let song = one_bar([raked(beat(4, [(3, 5)]), .Down, 3), beat(4, [(1, 0)])])
     let times = pick_times(play(song))
     assert times.len() == 5 && near(times[0], 0.0) && near(times[3], RAKE_OF_THREE) && near(times[4], RAKE_OF_THREE + 0.5)
-    let map = TimeMap.new(song, Speed {})
+    let map = TimeMap.new(song, 100)
     assert near(map.seconds(0, core.ZERO), RAKE_OF_THREE) && near(map.total(), RAKE_OF_THREE + 2.0)
     let .Some(place) = map.at(0.0) else { return assert false }
     assert place.pos == 0.0
@@ -91,6 +91,6 @@ test "a rake onto a swung off-beat lands on it" {
 
 test "a slower speed keeps the hits and moves them with the beat" {
     let song = one_bar([rest(4), raked(beat(4, [(3, 5)]), .Down, 2)])
-    let times = pick_times(schedule(song, 0, ScheduleOptions { speed: Speed.new(0.5) ?? Speed {} }))
+    let times = pick_times(schedule(song, 0, ScheduleOptions { speed: 50 }))
     assert near(times[2], 1.0) && near(times[1] - times[0], 0.028)
 }

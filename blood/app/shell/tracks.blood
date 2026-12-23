@@ -59,7 +59,7 @@ priv fn State.set_track_mix(mut s: State, index: u64, label: str, mix: core.MixC
 /// The volume slider of track `index`: the knob follows the drag, and letting go sets the volume
 /// as one step. An agent may move the tracks meanwhile: the volume is for the track that was taken hold of.
 priv fn State.drag_track_volume(mut s: State, index: u64, change: kit.SliderChange) {
-    let .Some(volume) = core.Volume.check(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8()) else { return }
+    let volume = nearest_volume(change.value.round().to_i64())
     let .Some(under) = s.open.document().track_id(index) else { return }
     let track = if s.volume_drag is .Some(drag) && drag.row == index { drag.track } else { under }
     s.volume_drag = if change.done { .None } else { .Some(VolumeDrag { row: index, track, volume }) }

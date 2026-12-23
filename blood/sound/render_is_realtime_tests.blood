@@ -49,7 +49,7 @@ test "times and numbers no app should send do not stop the engine" {
         remote.send(.Loop(looping))
         for time in times {
             let commands: Vec<Command> = [
-                .Play { from: time, count_in: true }, .Seek(time), .Pause, .Seek(time), .Resume, .Volume(255),
+                .Play { from: time, count_in: true }, .Seek(time), .Pause, .Seek(time), .Resume, .Volume(100),
                 .Preview { guitars: .None, sound: .Clean, string: std.u64.MAX, pick: test_pick(time) },
             ]
             for command in move commands {

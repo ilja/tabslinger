@@ -63,7 +63,7 @@ test "a lone last eighth of an odd meter is straight" {
 }
 
 test "places lead back from swung times" {
-    let map = TimeMap.new(swung(one_bar(notes(8, 4)), .Eighths), Speed.new(0.5) ?? Speed {})
+    let map = TimeMap.new(swung(one_bar(notes(8, 4)), .Eighths), 50)
     let time = QUARTER * 2.0 * 2.0 / 3.0
     assert near(map.seconds(0, core.Fraction.new(1, 8)), time)
     let .Some(place) = map.at(time) else { return assert false }
@@ -73,7 +73,7 @@ test "places lead back from swung times" {
 test "a fermata on a swung off-beat holds its swung length" {
     let beats = notes(8, 2)
     beats[1].marks.fermata = true
-    let map = TimeMap.new(swung(one_bar(move beats), .Eighths), Speed {})
+    let map = TimeMap.new(swung(one_bar(move beats), .Eighths), 100)
     assert near(map.seconds(0, core.Fraction.new(1, 4)), 2.0 * THIRD + THIRD * 1.75)
 }
 

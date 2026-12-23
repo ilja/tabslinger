@@ -10,7 +10,7 @@ pub struct PlaybackOrder {
     tracks: Vec<core.TrackId>
     bars: Vec<core.BarId>
     /// In percent.
-    speed: u16
+    speed: core.SpeedPercent
     range: Option<sound.PlayRange>
     rate: u32
     /// Later orders have higher numbers.
@@ -34,13 +34,10 @@ priv fn is_slow_to_prepare(song: core.Song) -> bool {
     false
 }
 
-/// The transport keeps the speed in the range of the player; any other is full speed.
-priv fn speed_of(percent: u16) -> sound.Speed { sound.Speed.new(percent.to_f64() / 100.0) ?? speed_of(100) }
-
 fn PlaybackOrder.prepare(order: PlaybackOrder) -> Box<sound.Playback> {
     sound.Playback.new(sound.PlaybackSource {
         song: order.song, document: order.document, tracks: order.tracks.clone(), bars: order.bars.clone()
-        speed: speed_of(order.speed), range: order.range, seed: SEED
+        speed: order.speed, range: order.range, seed: SEED
     }, order.rate)
 }
 

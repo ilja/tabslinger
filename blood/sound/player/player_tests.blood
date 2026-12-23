@@ -157,18 +157,18 @@ test "an edit ahead of the playhead leaves the sound as it was, and one under it
     }
 }
 
-priv fn timeline_without(open: core.Document, skipped: Option<u64>, speed: Speed) -> Timeline {
+priv fn timeline_without(open: core.Document, skipped: Option<u64>, speed: core.SpeedPercent) -> Timeline {
     let song = quarters(if skipped.is_some() { 3 } else { 4 })
     Timeline.new(song, [id for i in 0..4u64 if skipped != .Some(i) && open.bar_id(i) is .Some(id)], speed)
 }
 
 test "deleting the sounding bar moves on and a new tempo keeps the written place" {
     let open = core.Document.new(quarters(4))
-    let old = timeline_without(open, .None, Speed {})
-    let without_second = timeline_without(open, .Some(1), Speed {})
+    let old = timeline_without(open, .None, 100)
+    let without_second = timeline_without(open, .Some(1), 100)
     assert relocate(old, without_second, 3.0) == .Some(2.0) && relocate(old, without_second, 5.0) == .Some(3.0)
-    assert relocate(old, timeline_without(open, .Some(3), Speed {}), 7.0).is_none()
-    assert relocate(old, timeline_without(open, .None, Speed.new(0.5) ?? Speed {}), 3.0) == .Some(6.0)
+    assert relocate(old, timeline_without(open, .Some(3), 100), 7.0).is_none()
+    assert relocate(old, timeline_without(open, .None, 50), 3.0) == .Some(6.0)
 }
 
 test "an edit during play keeps the place on the same side of the jump" {
@@ -176,16 +176,16 @@ test "an edit during play keeps the place on the same side of the jump" {
     let song = signed_song(["segno", "", "ds", ""])
     let open = core.Document.new(song.clone())
     let ids = [id for i in 0..4u64 if open.bar_id(i) is .Some(id)]
-    let old = Timeline.new(song, ids.clone(), Speed {})
+    let old = Timeline.new(song, ids.clone(), 100)
     song.bars.push(core.MasterBar {})
     song.tracks[0].bars.push(core.Bar.empty())
-    let again = relocate(old, Timeline.new(song, ids, Speed {}), 9.0) ?? 0.0
+    let again = relocate(old, Timeline.new(song, ids, 100), 9.0) ?? 0.0
     assert near(again, 9.0)
 }
 
 test "the metronome clicks with the swung notes" {
     let song = swung(metered(quarters(1), 5, 8), .Eighths)
-    let timeline = Timeline.new(song, [], Speed {})
+    let timeline = Timeline.new(song, [], 100)
     let times = [click.at for click in timeline.clicks()]
     assert all_near(times, [0.0, 2.0 * THIRD, 3.0 * THIRD, 5.0 * THIRD, 1.0])
     assert [click.accent for click in timeline.clicks()] == [true, false, false, false, false]

@@ -22,10 +22,10 @@ layer AppWindow.Count: AppWindow, WindowCount {
 priv layer TestApp = { std.tasks.Tasks.Deterministic, std.tasks.SimClock, std.sys.MemFs, Link.Memory, AppWindow.Count, AgentHost.Desk }
 
 /// A player that only writes down what it is asked.
-priv struct TestPlayer { asked: Vec<str> = [], state: str = "stopped", speed: u16 = 100, exporting: bool = false, has_line: bool = true }
+priv struct TestPlayer { asked: Vec<str> = [], state: str = "stopped", speed: core.SpeedPercent = core.FULL_SPEED, exporting: bool = false, has_line: bool = true }
 
 impl SongPlayer for TestPlayer {
-    fn play(mut p: Self, bars: HostBars, looping: Option<bool>, speed: Option<u16>) fails { NoAudio } {
+    fn play(mut p: Self, bars: HostBars, looping: Option<bool>, speed: Option<core.SpeedPercent>) fails { NoAudio } {
         if !p.has_line { fail NoAudio { reason: "no speakers" } }
         p.asked.push("play ${bars_line(bars)} ${std.json.encode(looping)}")
         if speed is .Some(percent) { p.speed = percent }

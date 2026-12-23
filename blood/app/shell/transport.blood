@@ -94,7 +94,7 @@ priv fn draw_counter(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.V
 priv fn draw_speed(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let percent = s.player.speed
     let spec = kit.StepperSpec {
-        can_down: percent > SLOWEST, can_up: percent < FASTEST
+        can_down: percent > SPEEDS[0], can_up: percent < SPEEDS[SPEEDS.len() - 1]
         ink: .Some(if percent == 100 { k.c.text_muted } else { chrome.accent_text })
     }
     kit.stepper(mut v, "speed", "Full Speed", "$percent%", spec, k, chrome) { step => .Speed { step } }

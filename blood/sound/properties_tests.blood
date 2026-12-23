@@ -166,7 +166,7 @@ test "events are in time order and every note ends" (seed: u64) {
         // Only what a file can hold.
         t.assume((core.decode_song(core.encode_song(song)) ?? core.new_document_song()) == song)
         let to: Option<SongPos> = if t.bool() { .Some(drawn_place(mut t)) } else { .None }
-        let speed = Speed.new((1 + t.pick(40)).to_f64() / 10.0) ?? Speed {}
+        let speed = core.SpeedPercent.check((25 + t.pick(176)).to_u16()) ?? core.FULL_SPEED
         let options = ScheduleOptions { from: drawn_place(mut t), to, speed }
         let total = TimeMap.new(song, speed).total()
         let good = true
@@ -214,7 +214,7 @@ test "the song lasts its musical length, and a position and its time lead to eac
     verify.property(seed: seed, trials: 25) { mut t =>
         let song = drawn_song(mut t)
         for bar in mut song.bars { bar.swing = .Straight }
-        let map = TimeMap.new(song, Speed {})
+        let map = TimeMap.new(song, 100)
         let lead_in = map.seconds(0, core.ZERO)
         let good = (map.total() - lead_in - musical_seconds(song)).abs() < 1e-6
         let played = t.pick(map.played.len())

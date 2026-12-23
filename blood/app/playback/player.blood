@@ -3,10 +3,8 @@
 namespace app
 
 /// The speeds the transport steps through, in percent.
-pub const SPEEDS: [u16; 13] = [25, 40, 50, 60, 70, 75, 80, 90, 100, 110, 125, 150, 200]
-pub const SLOWEST: u16 = 25
-pub const FASTEST: u16 = 200
-priv const VOLUME_STEP: u8 = 10
+pub const SPEEDS: [core.SpeedPercent; 13] = [25, 40, 50, 60, 70, 75, 80, 90, 100, 110, 125, 150, 200]
+priv const VOLUME_STEP: i64 = 10
 /// Every play of a song sounds the same.
 pub const SEED: u64 = 0x7ab5
 
@@ -33,7 +31,7 @@ pub struct Player {
     /// What repeats and where play ends.
     range: Option<HeldRange> = .None
     /// The speed in percent.
-    pub speed: u16 = 100
+    pub speed: core.SpeedPercent = core.FULL_SPEED
     /// Seconds of the song where play last started: the playhead does not show before it while the
     /// first sound is still on its way out.
     heard_from: f64 = 0.0
@@ -261,16 +259,14 @@ pub fn State.set_listening(mut s: State, listening: Listening) {
     s.apply_playback_settings()
 }
 
-/// Sets the speed to `percent`, held to the range.
-pub fn State.set_speed(mut s: State, percent: u16) {
-    let held = std.num.clamp(percent, SLOWEST, FASTEST)
-    if held == s.player.speed { return }
-    s.player.speed = held
+pub fn State.set_speed(mut s: State, speed: core.SpeedPercent) {
+    if speed == s.player.speed { return }
+    s.player.speed = speed
     if s.player.state() != .Stopped { s.load_song() }
 }
 
 /// The next speed up or down; the same one at the end.
-priv fn stepped_speed(speed: u16, faster: bool) -> u16 {
+priv fn stepped_speed(speed: core.SpeedPercent, faster: bool) -> core.SpeedPercent {
     let found = speed
     for step in SPEEDS {
         if faster && step > speed { return step }

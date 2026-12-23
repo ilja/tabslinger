@@ -17,7 +17,7 @@ priv fn effect_line(effect: Effect) -> str {
         .Host(request) => match request {
             .Stop => "stop"
             .Report => "report"
-            .Play { bars, looping, speed } => "play ${bars_line(bars)} ${std.json.encode(looping)} ${std.json.encode(speed)}"
+            .Play { bars, looping, speed } => "play ${bars_line(bars)} ${std.json.encode(looping)} ${if speed is .Some(percent) { "${percent}" } else { "null" }}"
             .Export { path, tracks, bars } => "export ${path} ${bars_line(bars)} ${std.json.encode(tracks)}"
         }
     }

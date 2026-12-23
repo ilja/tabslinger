@@ -105,7 +105,7 @@ test "notes start on time and as written each time they are repeated" {
 
 test "a range starts at zero and stops at its end" {
     let song = song_of([[beat(4, [(1, fret)]) for fret in 0..4u8] for _ in 0..2])
-    let options = ScheduleOptions { from: at_quarter(0, 2), to: .Some(at_quarter(1, 1)), speed: Speed.new(0.5) ?? Speed {} }
+    let options = ScheduleOptions { from: at_quarter(0, 2), to: .Some(at_quarter(1, 1)), speed: 50 }
     let events = schedule(song, 0, options)
     assert [picked.pick.pitch for picked in picks(events)] == [66.0, 67.0, 64.0]
     assert all_near(pick_times(events), [0.0, 1.0, 2.0]) && near(events.end, 3.0)
@@ -114,7 +114,7 @@ test "a range starts at zero and stops at its end" {
 test "a span and the times follow the jumps" {
     let song = signed_song(["segno", "to_coda", "", "ds_al_coda", "coda"])
     for bar in 0..5 { song.tracks[0].bars[bar] = bar_of([beat(1, [(1, bar.to_u8())])]) }
-    let map = TimeMap.new(song, Speed {})
+    let map = TimeMap.new(song, 100)
     assert near(map.total(), 14.0) && map.first_played(4) == .Some(6)
     let .Some(place) = map.at(9.0) else { return assert false }
     assert place.bar == 0

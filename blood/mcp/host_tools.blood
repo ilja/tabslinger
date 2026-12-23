@@ -3,10 +3,6 @@
 /// with `playback_reply` or `host_error`. None of them ever opens a dialog.
 namespace mcp
 
-/// The slowest and fastest play, in percent.
-priv const MIN_SPEED: u16 = 25
-priv const MAX_SPEED: u16 = 200
-
 /// The bars a request is about, from 0; no `to` is the end of the song.
 @derive(Copy, Eq)
 pub struct HostBars { from: u64, to: Option<u64> }
@@ -14,8 +10,7 @@ pub struct HostBars { from: u64, to: Option<u64> }
 /// What the app is asked to do. Bars and tracks count from 0.
 @derive(Eq)
 pub enum HostRequest {
-    /// `speed` is in percent.
-    Play { bars: HostBars, looping: Option<bool>, speed: Option<u16> }
+    Play { bars: HostBars, looping: Option<bool>, speed: Option<core.SpeedPercent> }
     Stop
     Report
     /// Without `tracks`, the mix as the song plays it.
@@ -28,7 +23,7 @@ pub struct PlaybackReport {
     state: str
     /// The sounding bar from 0, and the transport's counter there.
     place: Option<(u64, str)>
-    speed: u16
+    speed: core.SpeedPercent
     looping: bool
     /// The sound switch: "as_written", "clean" or "distorted".
     listening: str
@@ -54,7 +49,7 @@ pub fn playback_reply(head: ReplyHead, report: PlaybackReport) -> ToolReply {
         fields.put("bar", place.0 + 1)
         fields.text("counter", place.1)
     }
-    fields.put("speed", report.speed)
+    fields.put("speed", report.speed.to_u64())
     fields.put("loop", report.looping)
     fields.text("listening", report.listening)
     if report.export_report is .Some(export_report) {
@@ -100,10 +95,9 @@ priv fn read_play(head: ReplyHead, song: core.Song, arguments: std.json.Value) -
     let args = parse_arguments<PlayArgs>(arguments)?
     check_read_document(head, args.document)?
     let bars = host_bars(song, args.from_bar, args.to_bar)?
-    if args.speed is .Some(speed) {
-        if speed < MIN_SPEED || speed > MAX_SPEED { fail invalid_arguments("speed is a percentage from ${MIN_SPEED} to ${MAX_SPEED}.") }
-    }
-    .Play { bars, looping: args.looping, speed: args.speed }
+    let speed: Option<core.SpeedPercent> = .None
+    if args.speed is .Some(percent) { speed = .Some(core.SpeedPercent.check(percent) ?? fail invalid_arguments("speed is a percentage from 25 to 200.")) }
+    .Play { bars, looping: args.looping, speed }
 }
 
 /// The tracks numbered `numbers`, from 0, in order and each once.

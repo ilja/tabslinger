@@ -28,7 +28,7 @@ pub struct Export {
 
 pub fn Export.new(source: ExportSource) -> Export {
     let song: view core.Song = source.song
-    let map = TimeMap.new(song, Speed {})
+    let map = TimeMap.new(song, 100)
     let (start, end) = map.span(source.from, source.to)
     let zero = start - map.lead_in(song, source.from)
     let chosen = if source.tracks is .Some(tracks) { tracks.clone() } else { [i for i in 0..song.tracks.len()] }

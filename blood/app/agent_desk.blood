@@ -43,7 +43,7 @@ pub fn State.agent_call(mut s: State, request: mcp.Request) -> mcp.Response need
 
 /// What the agents' playback and export tools do. Nothing here opens a dialog.
 impl mcp.SongPlayer for State {
-    fn play(mut s: Self, bars: mcp.HostBars, looping: Option<bool>, speed: Option<u16>) fails { mcp.NoAudio } {
+    fn play(mut s: Self, bars: mcp.HostBars, looping: Option<bool>, speed: Option<core.SpeedPercent>) fails { mcp.NoAudio } {
         if speed is .Some(percent) { s.set_speed(percent) }
         let from = start_of(bars.from)
         let range: Option<sound.PlayRange> = if bars.to is .Some(to) { .Some(sound.PlayRange { from, to: .Some(end_of(to)) }) }

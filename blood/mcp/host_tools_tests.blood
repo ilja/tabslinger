@@ -41,3 +41,14 @@ test "the app answers with what plays and what is written" {
     assert playback_reply(head, report).result.contains(r#""export":{"path":"/a.wav","progress":1.0,"seconds":12.3,"state":"done"}"#)
     assert host_error(head, "no_sound", "No speaker.") == ToolReply { is_error: true, result: r#"{"code":"no_sound","document":"d1","message":"No speaker.","ok":false,"revision":3}"# }
 }
+
+test "any speed an agent gives is one of the type or refused, in these words" {
+    let open = sample_document()
+    for n in 0..=300u64 {
+        let reply = reads(mut open, "play", "{\"speed\":${n}}")
+        let taken = if reply.effect is .Host(.Play { speed: .Some(percent), .. }) { percent.to_u64() == n } else { false }
+        assert taken == (n >= 25 && n <= 200)
+        if !taken { assert reply.is_error && member(reply, "message") == "\"speed is a percentage from 25 to 200.\"" }
+    }
+    for odd in ["-1", "65536", "1.5", "1e2", "\"50\"", "18446744073709551616", "[]", "true"] { assert reads(mut open, "play", "{\"speed\":${odd}}").is_error }
+}

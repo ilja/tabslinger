@@ -50,3 +50,38 @@ test "the compiler's words for a rule become ours, and other words stay" {
     assert refused_by_rule("Volume (self <= 100)", "101") == .Some("101 is out of range; use 0 to 100")
     assert refused_by_rule("u8", "300").is_none()
 }
+
+test "typed entries of every size are a value or refused" {
+    for n in 0..=300u64 {
+        assert if (try parse_volume("${n}")) is .Ok(volume) { volume.to_u64() == n } else { n > 100 }
+        assert if (try parse_play_count("${n}")) is .Ok(count) { count.to_u64() == n } else { n < 2 || n > 16 }
+    }
+    for odd in ["", " ", "-1", "1.5", "1e2", "99999999999999999999999", "٣"] { assert (try parse_volume(odd)).is_err() }
+}
+
+test "a pick of any number leaves a draft with one of its type" {
+    let (barres, graces, rakes) = (BarreDraft.open(half_note_targets()), GraceDraft.open(half_note_targets()), RakeDraft.open(half_note_targets()))
+    assert barres.is_some() && graces.is_some() && rakes.is_some()
+    let .Some(barre) = barres else { return }
+    let .Some(grace) = graces else { return }
+    let .Some(rake) = rakes else { return }
+    for n in 0..=255u8 {
+        assert barre.pick_fret(n) == (n >= 1 && n <= 24)
+        assert !rake.pick_strings(n) || (n >= 1 && n <= 5 && rake.strings() == n)
+        grace.select(0, n)
+        assert if n >= 1 && n <= 6 { grace.current().string == n } else { grace.current().string >= 1 }
+        for digit in 0..=9u8 { barre.type_digit(digit) }
+    }
+}
+
+test "the stepper of a harmonic stops at both ends" {
+    assert HarmonicDraft.open(half_note_targets()).is_some()
+    for kind in [HarmonicKind.Artificial, HarmonicKind.Tapped] {
+        let .Some(draft) = HarmonicDraft.open(half_note_targets()) else { return }
+        draft.pick(kind)
+        for up in [true, false, true] {
+            for _ in 0..300u64 { draft.step(up) }
+            assert draft.harmonic() == match kind { .Artificial => Harmonic.Artificial(Touch.check(if up { 24 } else { 1 }) ?? OCTAVE_TOUCH), _ => .Tapped(if up { 24 } else { 0 }) }
+        }
+    }
+}

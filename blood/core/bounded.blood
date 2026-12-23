@@ -27,7 +27,11 @@ pub type FretNumber = u8 where self <= 24
 pub type Touch = u8 where self >= 1 && self <= 24
 pub const OCTAVE_TOUCH: Touch = 12
 
-/// `check` of any of these types.
+/// How fast a song plays, in percent of what is written. The pitch stays.
+pub type SpeedPercent = u16 where self >= 25 && self <= 200
+pub const FULL_SPEED: SpeedPercent = 100
+
+/// `check` of any of these types but the last.
 trait Bounded { fn checked(value: u8) -> Option<Self> }
 
 impl Bounded for Volume { fn checked(value: u8) -> Option<Self> { Volume.check(value) } }
@@ -87,8 +91,10 @@ impl std.Show for BarreFret { fn show(x: Self, mut s: str) { std.text.push_u64(m
 impl std.Show for StringNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
 impl std.Show for FretNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
 impl std.Show for Touch { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for SpeedPercent { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
 
 // For values in an `Option`.
+impl std.Eq for SpeedPercent { fn eq(a: Self, b: Self) -> bool { a.to_u64() == b.to_u64() } }
 impl std.Eq for Volume { fn eq(a: Self, b: Self) -> bool { a.to_u64() == b.to_u64() } }
 impl std.Eq for PlayCount { fn eq(a: Self, b: Self) -> bool { a.to_u64() == b.to_u64() } }
 
