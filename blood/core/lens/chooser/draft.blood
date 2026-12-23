@@ -51,7 +51,7 @@ fn ChooserKind.opening(k: ChooserKind, targets: LensTargets) -> u64 {
         .Dynamic => 4
         // The other sound than the one that holds there.
         .Sound => if targets.beat() is .Some(target) { if target.sound == .Clean { 1 } else { 0 } } else { 0 }
-        _ => 0
+        .RightFinger | .Rasgueado | .Octave | .Scrape | .Swell | .Wah => 0
     }
 }
 
@@ -104,7 +104,7 @@ pub fn ChooserDraft.open(move targets: LensTargets, kind: ChooserKind) -> Option
             let .Some(target) = targets.note() else { return .None }
             initial = kind.of_note(target)
         }
-        _ => {
+        .Rasgueado | .Dynamic | .Sound | .Octave | .Swell | .Wah => {
             let .Some(target) = targets.beat() else { return .None }
             initial = kind.of_beat(target)
         }

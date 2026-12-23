@@ -2,7 +2,7 @@
 namespace app
 
 /// What the thread would write, without fonts.
-priv fn some_pdf(size: u64) -> std.Result<Option<Vec<u8>>, NoPdf> { .Ok(.Some(Vec.filled(size, 0x25u8))) }
+priv fn some_pdf(size: u64) -> Result<Option<Vec<u8>>, NoPdf> { .Ok(.Some(Vec.filled(size, 0x25u8))) }
 
 priv fn names_in(folder: str) -> str needs { std.sys.Fs } { std.text.join([entry.name.clone() for entry in std.sys.Fs.list(folder) ?? []], " ") }
 

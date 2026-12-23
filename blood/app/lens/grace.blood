@@ -62,7 +62,7 @@ priv fn draw_grace(d: core.GraceDraft, pen: LensPen, mut v: ui.View<Msg>) {
 }
 
 @inline
-priv fn grace_chip(pen: LensPen, mut v: ui.View<Msg>, key: str, name: str, on: bool, pick: LensPick, body: |mut ui.View<Msg>| -> ()) {
+priv fn grace_chip(pen: LensPen, mut v: ui.View<Msg>, key: str, name: str, on: bool, pick: LensPick, body: (mut ui.View<Msg>) -> ()) {
     kit.bar_button(mut v, key, name, kit.BarButtonSpec { w: .Hug, radius: 5.0, ..pen.choice_spec(GRACE_CHIP, on) }, pen.k, lens_pick(pick)) { mut v =>
         v.row("face", ui.Box { w: .Hug, h: .Fill, gap: kit.SPACE_4, align: .Center, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v => body(mut v) }
     }

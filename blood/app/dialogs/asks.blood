@@ -37,7 +37,7 @@ priv fn ask_export_path(title: str, name: str, extension: str) -> Chosen needs {
     if file is .Some(chosen) { .File(chosen.clone()) } else { .Cancelled }
 }
 
-priv fn print_order(order: PdfOrder, found: Resources) -> std.Result<kit.PrintOutcome, str> needs { kit.Printer, std.sys.Fs, std.tasks.Tasks } {
+priv fn print_order(order: PdfOrder, found: Resources) -> Result<kit.PrintOutcome, str> needs { kit.Printer, std.sys.Fs, std.tasks.Tasks } {
     let made = make_pdf(order, found) { _done => true } catch { NoPdf { reason } => return .Err(reason) }
     let .Some(file) = made else { return .Ok(.Cancelled) }
     let paper = order.paper.points()

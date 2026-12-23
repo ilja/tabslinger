@@ -113,7 +113,7 @@ pub fn popup_list<Msg: std.Clone>(
     selected: Option<u32>,
     spec: PopupSpec,
     k: Kit,
-    send: |move PopupMsg| -> Msg,
+    send: (move PopupMsg) -> Msg,
 ) {
     if !state.menu.open || entries.is_empty() { return }
     let c = k.c

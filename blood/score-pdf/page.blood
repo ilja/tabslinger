@@ -139,7 +139,7 @@ priv fn draw_words(mut page: pdf.Page, fonts: pdf.Fonts, item: engrave.DrawItem,
             if is_centred(role) { start.x -= pdf.advance(runs) * points / 2.0 }
             draw_runs(mut page, fonts, runs, start, points, if role == .BarNumber { SECONDARY } else { INK })
         }
-        _ => {}
+        .Line { .. } | .Rect { .. } | .Beam { .. } | .Polygon { .. } | .Stroke { .. } | .Straight { .. } | .GhostRest { .. } | .SectionBox { .. } | .BarPill { .. } => {}
     }
 }
 

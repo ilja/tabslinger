@@ -26,7 +26,7 @@ pub fn popover<Msg: std.Clone>(
     spec: PopoverSpec,
     k: Kit,
     move on_close: Msg,
-    body: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     let c = k.c
     let at = placed(anchor, ui.Size { w: spec.width, h: spec.height }, v.vp(), spec.placement, POPOVER_GAP)
@@ -99,8 +99,8 @@ pub fn dialog<Msg: std.Clone>(
     k: Kit,
     move on_close: Msg,
     move on_default: Option<Msg>,
-    body: |mut ui.View<Msg>| -> (),
-    footer: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
+    footer: (mut ui.View<Msg>) -> (),
 ) {
     let c = k.c
     let on = k.on_dialog()

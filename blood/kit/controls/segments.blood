@@ -40,7 +40,7 @@ pub fn segments<Msg: std.Clone>(
     selected: Option<u64>,
     spec: SegmentsSpec,
     k: Kit,
-    pick: |u64| -> Msg,
+    pick: u64 -> Msg,
 ) {
     if labels.is_empty() { return }
     let c = k.c
@@ -89,6 +89,6 @@ pub fn segments<Msg: std.Clone>(
 }
 
 /// Tabs: segments as wide as their labels, each of which shows a page.
-pub fn tabs<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, pages: [str], shown: u64, k: Kit, pick: |u64| -> Msg) {
+pub fn tabs<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, pages: [str], shown: u64, k: Kit, pick: u64 -> Msg) {
     segments(mut v, key, label, pages, .Some(shown), SegmentsSpec { width: .Fit }, k, pick)
 }

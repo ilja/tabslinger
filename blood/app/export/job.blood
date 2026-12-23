@@ -102,7 +102,7 @@ priv const PAGES_SHARE: f64 = 0.9
 
 /// Puts the file that `make` gives in the place `path`. Nothing half written stays.
 @inline
-priv fn write_made(path: str, make: () -> std.Result<Option<Vec<u8>>, NoPdf>) -> export.Outcome needs { ExportOrders, std.sys.Fs } {
+priv fn write_made(path: str, make: () -> Result<Option<Vec<u8>>, NoPdf>) -> export.Outcome needs { ExportOrders, std.sys.Fs } {
     let file = match make() {
         .Ok(.Some(made)) => move made
         .Ok(.None) => return .Cancelled

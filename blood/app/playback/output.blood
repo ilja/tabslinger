@@ -5,7 +5,7 @@ namespace app
 /// The device that the engine plays on. The window's thread uses it.
 pub service SoundOutput {
     /// Opens the default device; answers its rate, or why there is none.
-    fn open() -> std.Result<u32, str>
+    fn open() -> Result<u32, str>
     /// Plays the engine behind the handle, after `open` or a rest.
     fn start(engine: u64)
     /// Pauses the device, and with it what keeps the computer awake. Only while the engine is silent.
@@ -26,7 +26,7 @@ shareable extern service EngineEntry {
 pub layer DefaultSpeakers: SoundOutput needs { EngineEntry, speakers.SpeakersSys } {
     let open_device: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>> = std.sync.Shared.new_mutex<Option<speakers.Speakers>>(.None)
     defer drop_device(move open_device)
-    fn open() -> std.Result<u32, str> {
+    fn open() -> Result<u32, str> {
         let opened = try speakers.Speakers.open(EngineEntry.render(), .None)
         match move opened {
             .Ok(device) => {

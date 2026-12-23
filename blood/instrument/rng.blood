@@ -18,8 +18,8 @@ fn Rng.new(seed: u64, salt: u64) -> Rng {
 @inline
 @overflow(wrap)
 fn Rng.next_signed(mut r: Rng) -> f64 {
-    r.state = r.state ^ (r.state << 13)
-    r.state = r.state ^ (r.state >> 7)
-    r.state = r.state ^ (r.state << 17)
+    r.state ^= r.state << 13
+    r.state ^= r.state >> 7
+    r.state ^= r.state << 17
     (r.state >> 11).to_f64() / 9_007_199_254_740_992.0 * 2.0 - 1.0
 }

@@ -24,7 +24,7 @@ priv fn toggle_row<Msg: std.Clone>(
     disabled: bool,
     gap: f32,
     move msg: Msg,
-    body: |mut ui.View<Msg>, ui.Id| -> (),
+    body: (mut ui.View<Msg>, ui.Id) -> (),
 ) {
     v.stack(key, ui.Box.hug()) { mut v =>
         let action = v.scope_id().child("action")
@@ -119,7 +119,7 @@ pub fn radio_group<Msg: std.Clone>(
     selected: u64,
     spec: ToggleSpec,
     k: Kit,
-    pick: |u64| -> Msg,
+    pick: u64 -> Msg,
 ) {
     let disabled = spec.state == .Disabled
     v.stack(key, ui.Box.hug()) { mut v =>

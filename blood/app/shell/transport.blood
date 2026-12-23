@@ -67,7 +67,7 @@ priv fn help_text(label: str, keys: str) -> str { if keys.is_empty() { label.clo
 @inline
 priv fn helped(
     s: AppState, mut v: ui.View<Msg>, key: str, label: str, help: str, spec: kit.BarButtonSpec, k: kit.Kit, move msg: Msg,
-    body: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     kit.helped_bar_button(mut v, key, label, help, s.help, spec, k, move msg, { move asked => .Help { msg: move asked } }) { mut v => body(mut v) }
 }

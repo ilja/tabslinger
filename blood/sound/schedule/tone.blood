@@ -38,7 +38,7 @@ fn Tone.plays_on_past(t: Tone, at: f64) -> bool {
         let reached = match change.kind {
             .Hammer { .. } => change.at
             .Slide { over, .. } => change.at + over
-            _ => continue
+            .Pick { .. } | .Bend { .. } | .Mute { .. } | .Release | .Damp | .Scrape { .. } => continue
         }
         if reached >= at - SAME_TIME_S { return true }
     }

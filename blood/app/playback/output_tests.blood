@@ -16,7 +16,7 @@ priv service DeviceControl {
 }
 
 priv layer FakeSpeakers(move device: std.sync.Mutex<FakeDevice>): SoundOutput, DeviceControl {
-    fn open() -> std.Result<u32, str> {
+    fn open() -> Result<u32, str> {
         device.with() { mut d =>
             d.said.push("open ")
             if d.missing.is_empty() { .Ok(LOWEST_RATE) } else { .Err(d.missing.clone()) }

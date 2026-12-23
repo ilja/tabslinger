@@ -162,7 +162,7 @@ priv fn paint_filled(pen: SystemPen, system: engrave.SystemLayout, mut v: ui.Vie
         match item {
             .Beam { beam, address } => paint_outline(beam.corners(), pen.voiced(if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None }), pen.p, mut v)
             .Polygon { points: outline, address } => paint_outline(outline, pen.ink(address), pen.p, mut v)
-            _ => {}
+            .Glyph { .. } | .Text { .. } | .Line { .. } | .Rect { .. } | .Stroke { .. } | .Straight { .. } | .GhostRest { .. } | .BarRest { .. } | .SectionBox { .. } | .BarPill { .. } => {}
         }
     }
 }
@@ -206,7 +206,7 @@ priv fn paint_strokes(pen: SystemPen, system: engrave.SystemLayout, from: u64, m
                 c.line(canvas_point(start, p), canvas_point(to, p), style)
             }
             .GhostRest { ghost } => stroke_ghost(mut c, ghost.view(), pen.paper, p)
-            _ => {}
+            .Glyph { .. } | .Text { .. } | .Line { .. } | .Rect { .. } | .Beam { .. } | .Polygon { .. } | .BarRest { .. } | .SectionBox { .. } | .BarPill { .. } => {}
         }
     }
 }

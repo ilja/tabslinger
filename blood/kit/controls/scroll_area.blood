@@ -89,7 +89,7 @@ pub fn scroll_area<Msg>(
     size: ui.Size,
     content: f32,
     k: Kit,
-    body: |mut ui.View<Msg>| -> (),
+    body: (mut ui.View<Msg>) -> (),
 ) {
     let offset = held(state.offset, size.h, content)
     v.stack(key, ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
@@ -102,7 +102,7 @@ pub fn scroll_area<Msg>(
 
 /// The wheel, the keys and the bar of the `scroll_area` that was just drawn. The bar can be dragged
 /// where the content leaves its strip of 14 points free of buttons.
-pub fn on_scroll<Msg>(mut v: ui.View<Msg>, state: ScrollState, size: ui.Size, content: f32, send: |ScrollMsg| -> Msg) {
+pub fn on_scroll<Msg>(mut v: ui.View<Msg>, state: ScrollState, size: ui.Size, content: f32, send: ScrollMsg -> Msg) {
     if !(content > size.h) { return }
     let offset = held(state.offset, size.h, content)
     v.on_input { move e =>

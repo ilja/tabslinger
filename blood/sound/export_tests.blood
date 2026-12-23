@@ -74,7 +74,7 @@ test "tracks rendered side by side give the same samples" {
 
 priv fn little_endian(bytes: [u8], at: u64, count: u64) -> u64 {
     let word: u64 = 0
-    for i in 0..count { word = word | (bytes[at + i].to_u64() << (8 * i)) }
+    for i in 0..count { word |= bytes[at + i].to_u64() << (8 * i) }
     word
 }
 

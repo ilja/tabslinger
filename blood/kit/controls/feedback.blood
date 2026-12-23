@@ -74,7 +74,7 @@ pub fn HelpState.press(mut s: HelpState) -> bool {
 }
 
 /// Gives the control `owner`, which was drawn just before, the tooltip `text`.
-pub fn with_help<Msg>(mut v: ui.View<Msg>, owner: str, text: str, state: HelpState, send: |move HelpMsg| -> Msg) {
+pub fn with_help<Msg>(mut v: ui.View<Msg>, owner: str, text: str, state: HelpState, send: (move HelpMsg) -> Msg) {
     let id = v.scope_id().child(owner)
     v.on_input { move e =>
         match e.kind {
@@ -120,7 +120,7 @@ fn Kit.tone(k: Kit, tone: ui.kit.ToastTone) -> StateColors {
 
 /// The messages of `ui.kit`'s queue at the lower right corner. A press on one dismisses it. Draw
 /// them last, in a stack that fills the window.
-pub fn toasts<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, items: [ui.kit.ToastItem], k: Kit, dismiss: |u64| -> Msg) {
+pub fn toasts<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, items: [ui.kit.ToastItem], k: Kit, dismiss: u64 -> Msg) {
     if items.is_empty() { return }
     v.col(key, ui.Box { w: .Fill, h: .Fill, gap: SPACE_8, align: .End, justify: .End, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(SPACE_16) }) }) { mut v =>
         for i in 0..items.len() {

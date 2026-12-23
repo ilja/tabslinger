@@ -41,7 +41,7 @@ pub fn voice_at(system: SystemLayout, at: Point, active: u64) -> Option<u64> {
                 centre = Point { x: baseline.x, y: baseline.y - BASELINE_DELTA }
                 owner = address
             }
-            _ => continue
+            .Line { .. } | .Rect { .. } | .Beam { .. } | .Polygon { .. } | .Stroke { .. } | .Straight { .. } | .GhostRest { .. } | .BarRest { .. } | .SectionBox { .. } | .BarPill { .. } => continue
         }
         if (at.x - centre.x).abs() > NOTE_REACH_X || (at.y - centre.y).abs() > NOTE_REACH_Y { continue }
         let .Some(address) = owner else { continue }

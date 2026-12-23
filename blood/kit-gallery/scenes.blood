@@ -227,7 +227,7 @@ priv const ROW_LABEL: f32 = 120.0
 
 /// A row of the settings: a name and what sets it.
 @inline
-priv fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: |mut ui.View<Msg>| -> ()) {
+priv fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: (mut ui.View<Msg>) -> ()) {
     v.row(key, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
         kit.text_line(mut v, "name", name, kit.TYPE_UI, app.k.c.text_muted, .Fixed { pt: ROW_LABEL })
         control(mut v)
