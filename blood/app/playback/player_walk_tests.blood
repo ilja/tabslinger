@@ -77,6 +77,7 @@ priv fn State.settled_fault(mut s: State) -> str needs { DeviceControl, Playback
     if !p.answer().current { return "the engine did not answer" }
     if state == .Stopped { return if p.transport.loop_once is .Some(_) { "an agent's loop outlives its play" } else { "" } }
     if p.transport.loaded != .Some(s.song_version()) { return "another song was sent" }
+    if p.transport.part != .WholeSong && s.placed_range() is .None { return "a range became the whole song" }
     // The song on the deck has the bars of the document.
     let end = p.line[0].seconds_of(start_of(s.song().bars.len() - 1)) ?? 0.0
     let last = p.line[0].place(.Some(p.line[0].status().0), end) ?? return "the last bar is not in the song"

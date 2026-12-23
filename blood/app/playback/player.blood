@@ -14,8 +14,13 @@ pub const SEED: u64 = 0x7ab5
 @derive(Copy, Eq)
 priv struct Anchor { bar: core.BarId, pos: core.Fraction }
 
-@derive(Copy, Eq)
-priv struct AnchoredRange { from: Anchor, to: Option<Anchor> }
+/// The part of the song that plays, by its bars, so that it shrinks with them.
+priv struct HeldRange {
+    bars: Vec<core.BarId>
+    /// Where in the first bar it starts, and where in the last it ends; none for the end of the song.
+    from: core.Fraction
+    to: Option<core.Fraction>
+}
 
 pub struct Player {
     transport: sound.Transport = sound.Transport {}
@@ -26,7 +31,7 @@ pub struct Player {
     /// An edited song that is to be made ready away from the window's thread.
     order: Option<PlaybackOrder> = .None
     /// What repeats and where play ends.
-    range: Option<AnchoredRange> = .None
+    range: Option<HeldRange> = .None
     /// The speed in percent.
     pub speed: u16 = 100
     /// Seconds of the song where play last started: the playhead does not show before it while the
@@ -151,7 +156,7 @@ pub fn State.play_from_cursor(mut s: State) {
 /// says whose choice that is. It fails when there is nothing to play on.
 pub fn State.start_playback(mut s: State, from: sound.SongPos, range: Option<sound.PlayRange>, part: sound.PlayedPart, count_in: bool) fails { mcp.NoAudio } {
     s.open_line()?
-    s.player.range = if range is .Some(asked) { s.anchored(asked) } else { .None }
+    s.player.range = if range is .Some(asked) { s.held_range(asked) } else { .None }
     s.carry_out(s.player.transport.start(sound.PlayStart { part, from, count_in, looping: s.settings.looping }))
 }
 
@@ -212,13 +217,15 @@ fn State.loop_over_window(mut s: State) {
 /// Makes the window's bars what repeats, and gives them.
 priv fn State.take_window_range(mut s: State) -> engrave.BarRange {
     let bars = s.hold_window()
-    s.player.range = s.anchored(range_of(bars))
+    s.player.range = s.held_range(range_of(bars))
     bars
 }
 
-priv fn State.anchored(s: State, range: sound.PlayRange) -> Option<AnchoredRange> {
-    let from = s.anchor(range.from) ?? return .None
-    .Some(AnchoredRange { from, to: if range.to is .Some(to) { s.anchor(to) } else { .None } })
+priv fn State.held_range(s: State, range: sound.PlayRange) -> Option<HeldRange> {
+    let end = if range.to is .Some(to) { std.num.min(to.bar + 1, s.song().bars.len()) } else { s.song().bars.len() }
+    if range.from.bar >= end { return .None }
+    let bars = bar_ids(engrave.BarRange { start: range.from.bar, end }, s.open.document())
+    .Some(HeldRange { bars, from: range.from.pos, to: if range.to is .Some(to) { .Some(to.pos) } else { .None } })
 }
 
 fn State.anchor(s: State, place: sound.SongPos) -> Option<Anchor> {
@@ -226,11 +233,18 @@ fn State.anchor(s: State, place: sound.SongPos) -> Option<Anchor> {
     .Some(Anchor { bar, pos: place.pos })
 }
 
-/// Where the anchors are now; none when the first bar is gone.
-priv fn State.placed_range(s: State) -> Option<sound.PlayRange> {
+/// The part of the held range that the song still has: from its first bar left to its last. None when
+/// nothing of it is left.
+fn State.placed_range(s: State) -> Option<sound.PlayRange> {
     let .Some(range) = s.player.range else { return .None }
-    let from = s.placed(range.from) ?? return .None
-    .Some(sound.PlayRange { from, to: if range.to is .Some(to) { s.placed(to) } else { .None } })
+    let d: view core.Document = s.open.document()
+    let left = bars_left(range.bars, d) ?? return .None
+    let from = sound.SongPos { bar: left.start, pos: if d.bar_id(left.start) == .Some(range.bars[0]) { range.from } else { core.ZERO } }
+    let to = if range.to is .Some(pos) {
+        let whole = d.bar_id(left.end - 1) != .Some(range.bars[range.bars.len() - 1])
+        Option<sound.SongPos>.Some(if whole { end_of(left.end - 1) } else { sound.SongPos { bar: left.end - 1, pos } })
+    } else { Option<sound.SongPos>.None }
+    .Some(sound.PlayRange { from, to })
 }
 
 fn State.placed(s: State, anchor: Anchor) -> Option<sound.SongPos> {
@@ -274,9 +288,9 @@ fn State.song_version(s: State) -> sound.SongVersion { sound.SongVersion { docum
 /// Keeps the engine's song the document's: an edit is sent over, another song stops play. An edit is
 /// made ready at once when that is quick, else the window has it done beside its own thread.
 fn State.sync_playback(mut s: State) {
-    match s.player.transport.song_change(s.player.answer(), s.song_version()) {
+    match s.player.transport.song_change(s.player.answer(), s.song_version(), s.placed_range() is .Some(_)) {
         .None => {}
-        .OtherSong => s.stop_playback()
+        .OtherSong | .NothingLeft => s.stop_playback()
         .Edited => {
             if s.player.transport.loops_window() { let _ = s.take_window_range() }
             let slow = is_slow_to_prepare(s.song())

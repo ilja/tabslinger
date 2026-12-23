@@ -259,6 +259,85 @@ test "the loop keeps the bars that are left when one is deleted" {
     }
 }
 
+/// A selection from beat 2 of bar 3 to the start of bar 5, an agent's play of the same bars, or the window
+/// around them.
+priv fn Bench.play_part(mut b: Bench, part: str, looping: bool) needs { BenchHost } {
+    if part == "window" { b.loop_bars(bars(2, 5)) }
+    if looping { b.r.state.settings.looping = true }
+    match part {
+        "selection" => {
+            b.r.state.open.edit_session({ mut session => session.select_range(session.cursor_at(2, 1, .None), session.cursor_at(4, 0, .None)) })
+            b.tap("Space")
+        }
+        "agent" => {
+            let _ = b.agent_reads("play", "\"from_bar\":3,\"to_bar\":5")
+        }
+        _ => b.tap("Space")
+    }
+    b.wait(0.2)
+    assert b.doing() == .Playing && b.playhead().bar == 2
+}
+
+/// One call without a revision.
+priv fn Bench.agent_reads(mut b: Bench, tool: str, arguments: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+    let reply = b.r.state.agent_call(agent_request(tool, "{$arguments}"))
+    assert !reply.is_error
+    reply
+}
+
+/// The bars that play from now until play stops, or for `rounds` when it does not.
+priv fn Bench.played_bars(mut b: Bench, rounds: u64) -> Vec<u64> {
+    let played: Vec<u64> = []
+    for _ in 0..rounds * 10 {
+        b.frame(BAR / 10.0)
+        if b.doing() == .Stopped { break }
+        if played.is_empty() || played[played.len() - 1] != b.playhead().bar { played.push(b.playhead().bar) }
+    }
+    played
+}
+
+test "a range that plays shrinks to the bars that are left of it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for part in ["selection", "agent"] {
+            for (deleted, count, last) in [(5u64, 1u64, 3u64), (4, 2, 2), (3, 1, 3), (4, 1, 3)] {
+                let b = quiet_sample()
+                b.play_part(part, false)
+                let _ = b.agent("delete_bars", "\"bar\":$deleted,\"count\":$count")
+                assert b.played_bars(9) == [bar for bar in 2..last + 1] && b.doing() == .Stopped
+            }
+        }
+        for part in ["selection", "agent", "window"] {
+            for (deleted, last) in [(3u64, 3u64), (5, 3)] {
+                let b = quiet_sample()
+                b.play_part(part, true)
+                let _ = b.agent("delete_bars", "\"bar\":$deleted,\"count\":1")
+                // Bars before it move it on.
+                let _ = b.agent("insert_bars", "\"bar\":1,\"count\":1")
+                let played = b.played_bars(9)
+                assert played.len() > 4 && b.doing() == .Playing
+                for bar in played { assert bar == 3 || bar == last + 1 }
+            }
+        }
+    }
+}
+
+test "play stops when no bar of what plays is left" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for part in ["selection", "agent", "window"] {
+            for paused in [false, true] {
+                let b = quiet_sample()
+                b.play_part(part, part == "window")
+                if paused { b.press("play-pause") }
+                let _ = b.agent("delete_bars", "\"bar\":3,\"count\":3")
+                assert b.doing() == .Stopped && b.r.state.player.playhead is .None
+                // The whole song still plays when it is asked for.
+                b.r.state.agent_plays(0, .None)
+                assert b.doing() == .Playing
+            }
+        }
+    }
+}
+
 test "undo after deletes around the loop does not widen it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let b = quiet_sample()

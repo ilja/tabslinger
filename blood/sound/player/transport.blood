@@ -52,7 +52,13 @@ pub enum TransportAsk {
 
 /// How the engine's song has to follow the document.
 @derive(Copy, Eq)
-pub enum SongChange { None, Edited, OtherSong }
+pub enum SongChange {
+    None
+    Edited
+    OtherSong
+    /// The bars that play were all taken out of the song.
+    NothingLeft
+}
 
 /// What a look at the engine brings: whether it came to the end of what it plays, and how it has to
 /// loop from now on.
@@ -219,11 +225,12 @@ pub fn Transport.loop_over_window(mut t: Transport, answer: EngineAnswer, settin
     .Some(t.part)
 }
 
-/// How the engine's song has to follow the document, which is at `now`.
-pub fn Transport.song_change(t: Transport, answer: EngineAnswer, now: SongVersion) -> SongChange {
+/// How the engine's song has to follow the document, which is at `now`. `bars_left` is false when a range
+/// plays of which the song has no bar any more: that ends play, and never becomes the whole song.
+pub fn Transport.song_change(t: Transport, answer: EngineAnswer, now: SongVersion, bars_left: bool) -> SongChange {
     if t.state(answer) == .Stopped { return .None }
     let .Some(loaded) = t.loaded else { return .None }
-    if loaded.document != now.document { .OtherSong } else if loaded != now { .Edited } else { .None }
+    if loaded.document != now.document { .OtherSong } else if loaded == now { .None } else if bars_left || t.part == .WholeSong { .Edited } else { .NothingLeft }
 }
 
 /// An edited song goes over at once, or when it is `slow` to make ready beside the window's own thread.
