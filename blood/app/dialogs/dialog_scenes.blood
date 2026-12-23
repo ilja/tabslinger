@@ -1,0 +1,71 @@
+/// Named states of the dialogs for `--scene`. Each has a light twin, such as "export-light".
+namespace app
+
+pub const DIALOG_SCENES: [str; 8] = ["song-settings", "track-settings", "song-settings-custom", "bar-settings", "bar-settings-signs", "export", "export-pdf", "connect-agent"]
+
+const LIGHT_TWIN: str = "-light"
+
+/// The state of the dialog scene `name`, or the light twin of any scene; none for an unknown one.
+fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tasks } {
+    if name.ends_with(LIGHT_TWIN) {
+        let .Some(found) = scene_state(name[0..name.len() - LIGHT_TWIN.len()]) else { return .None }
+        let s = move found
+        s.settings.theme = .Light
+        s.rebuild_appearance()
+        return .Some(s)
+    }
+    let kind: DialogKind = match name {
+        "song-settings" | "song-settings-custom" => .SongSettings
+        "track-settings" => .TrackSettings
+        "bar-settings" | "bar-settings-signs" => .BarSettings
+        "export" => .ExportAudio
+        "export-pdf" => .ExportPdf
+        "connect-agent" => .ConnectAgent
+        _ => return .None
+    }
+    let s = dark_scene(if name == "bar-settings-signs" { core.long_sample_song(16) } else { core.sample_song() })
+    if name == "bar-settings" { s.scene_edit("Repeat", repeat_commands()) }
+    if name == "bar-settings-signs" { s.scene_edit("Course", sign_commands()) }
+    let tx = Tx {}
+    s.open_dialog(kind, mut tx)
+    if name == "song-settings-custom" {
+        s.change_form() { mut f =>
+            f.preset = .None
+            f.meter = .None
+            f.set_text(.String(1), "H9")
+            f.set_text(.Capo, "3")
+            f.error = "${core.InvalidEntry.Note { string: 5 }}"
+        }
+    }
+    .Some(s)
+}
+
+/// Repeat signs and a first ending on the cursor's bar.
+fn repeat_commands() -> Vec<core.Command> {
+    let commands: Vec<core.Command> = [.SetRepeat(core.SetRepeat { bar: 1, start: .Some(true), end: .Some(.Some(true)), count: core.PlayCount.new(3) })]
+    if core.Endings.new([1, 2]) is .Some(numbers) { commands.push(.SetEnding(core.SetEnding { bar: 1, last_bar: .None, numbers })) }
+    commands
+}
+
+/// Every sign, both swings and their end.
+fn sign_commands() -> Vec<core.Command> {
+    let swings: [(u32, core.Swing); 3] = [(1, .Eighths), (6, .Sixteenths), (9, .Straight)]
+    let signs: [(u32, core.Sign); 10] = [
+        (1, .Segno), (1, .ToCoda), (3, .Fine), (4, .Dc), (5, .DsAlCoda), (6, .Coda), (8, .DcAlFine), (10, .Ds), (11, .DsAlFine), (12, .DcAlCoda),
+    ]
+    let commands: Vec<core.Command> = [.SetSwing(core.SetSwing { bar: swing.0, swing: swing.1 }) for swing in swings]
+    for sign in signs { commands.push(.SetSign(core.SetSign { bar: sign.0, sign: sign.1 })) }
+    commands
+}
+
+/// Gives the keys to what has them when the dialog of the scene opens.
+fn Offscreen.focus_dialog(mut o: Offscreen) needs { ui.WindowHost } {
+    let .Some(id) = o.running.state.dialog.first_stop() else { return }
+    ui.dispatch_with(mut o.scene, mut o.running, .Tick, draw_running) { mut _r, move _msg, move cmds =>
+        cmds.focus(id)
+        move cmds
+    }
+    o.running.focus = id
+    o.scene.eph.pointer_focus = true
+    o.rest()
+}

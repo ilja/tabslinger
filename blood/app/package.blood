@@ -7,6 +7,8 @@ Package {
         Dep { name: "engrave", source: .Path { path: "../engrave" }, caps: [.Scheduler] }
         Dep { name: "kit", source: .Path { path: "../kit" }, allow_ffi: true }
         Dep { name: "mcp", source: .Path { path: "../mcp" }, allow_ffi: true }
+        Dep { name: "export", source: .Path { path: "../export" }, caps: [.Fs] }
+        Dep { name: "pdf", source: .Path { path: "../pdf" } }
         Dep { name: "score_pdf", source: .Path { path: "../score-pdf" }, caps: [.Scheduler] }
         Dep { name: "image", source: .Blood }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -18,7 +20,7 @@ Package {
         Batch {
             name: "window_tests"
             marks: [.Test, .Leaf]
-            include: ["app/window_bench_tests.blood", "app/file_actions_tests.blood", "app/shell/shell_tests.blood", "app/shell/track_tests.blood", "app/shell/strip/strip_tests.blood", "app/shell/command_palette/command_palette_tests.blood"]
+            include: ["app/window_bench_tests.blood", "app/dialogs/dialog_bench_tests.blood", "app/dialogs/song_settings_dialog_tests.blood", "app/dialogs/connect_dialog_tests.blood", "app/export/export_tests.blood", "app/file_actions_tests.blood", "app/shell/shell_tests.blood", "app/shell/track_tests.blood", "app/shell/strip/strip_tests.blood", "app/shell/command_palette/command_palette_tests.blood"]
         }
         Batch { name: "tests", marks: [.Test, .Leaf], include: ["app/**/*_tests.blood", "app/*_tests.blood"] }
         Batch { name: "app", include: ["app/**/*.blood", "app/*.blood"], exclude: ["app/**/*_tests.blood", "app/*_tests.blood"] }

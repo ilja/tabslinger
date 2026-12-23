@@ -1,4 +1,9 @@
 // Windows and Linux: no native menus and no printing. The window draws its own menu bar there.
+#if defined(__linux__)
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#endif
+
 #include "kit_native.h"
 
 void ts_kit_start(void) {}
@@ -12,3 +17,13 @@ uint32_t ts_kit_print_pdf(const uint8_t *pdf, uint64_t len, const uint8_t *name,
     return TS_PRINT_UNSUPPORTED;
 }
 void ts_kit_set_edited(uint64_t host, uint32_t edited) { (void)host; (void)edited; }
+
+uint64_t ts_kit_program_path(uint8_t *out, uint64_t cap) {
+#if defined(__linux__)
+    ssize_t len = readlink("/proc/self/exe", (char *)out, (size_t)cap);
+    return len > 0 && (uint64_t)len < cap ? (uint64_t)len : 0u;
+#else
+    (void)out; (void)cap;
+    return 0u;
+#endif
+}

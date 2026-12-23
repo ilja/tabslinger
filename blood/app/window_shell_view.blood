@@ -6,6 +6,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, k.c.page) }) { mut v =>
         draw_frame(s, mut v)
         if s.settings_dialog.open { draw_settings(s, mut v) }
+        dialog_view(s, mut v)
         match s.popup {
             .Some(.Tracks) => draw_track_picker(s, mut v)
             .Some(.Keys) => draw_key_sheet(s, mut v)

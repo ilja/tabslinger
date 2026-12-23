@@ -1,0 +1,99 @@
+/// The score on paper: File > Export PDF… and File > Print….
+namespace app
+
+/// A track to put on paper, with all that is needed away from the window.
+pub struct PdfOrder {
+    song: core.Song
+    track: u64
+    name: str
+    paper: score_pdf.Paper
+    /// Where the file goes; empty for a print.
+    path: str = ""
+}
+
+/// Why there is no PDF, in words.
+@derive(Eq)
+pub struct NoPdf { reason: str }
+
+impl std.Show for NoPdf {
+    fn show(e: Self, mut s: str) { s.push(e.reason) }
+}
+
+/// The shown track on the paper of the settings.
+fn AppState.pdf_order(s: AppState, path: str) -> PdfOrder {
+    PdfOrder { song: s.song().to_owned(), track: s.open.session.cursor().track, name: s.open.name(), paper: s.settings.paper, path: path.clone() }
+}
+
+/// The dialog's button: ask where, then write.
+fn AppState.ask_export_file(mut s: AppState, title: str, extension: str, mut tx: Tx) {
+    s.dialog = .Pdf(PdfDialog { asked_for: s.open.id().number() })
+    tx.ask(.Dialog { ask: .ExportPanel { title: title.clone(), name: export.suggested_name(s.open.name(), extension), extension: extension.clone() } })
+}
+
+fn AppState.export_file_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { std.sys.Fs } {
+    let chosen = match move file {
+        .File(path) => move path
+        .Cancelled => return
+        .Failed(reason) => return s.report(reason)
+    }
+    let .Pdf(d) = s.dialog else { return }
+    // Another song was opened behind the panel, or a file is being written.
+    if s.open.id().number() != d.asked_for || d.writing is .Some(_) { return }
+    let path = export.chosen_path(chosen, "pdf") catch { error => return s.report("$error") }
+    s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new(path.clone())) })
+    tx.ask(.Dialog { ask: .WritePdf { order: s.pdf_order(path) } })
+}
+
+/// The thread got on, or ended.
+fn AppState.export_got(mut s: AppState, look: ExportLook) {
+    let .Pdf(d) = s.dialog else { return }
+    let .Some(job) = d.writing else { return }
+    let path = job.path.clone()
+    let .Some(outcome) = look.outcome else {
+        s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new(move path)), progress: look.progress })
+        return
+    }
+    s.close_dialog()
+    if outcome is .Failed(reason) { s.show_file_error("export", path, reason) }
+}
+
+/// File > Print…: the system's print panel with the same pages.
+fn AppState.print_score(mut s: AppState, mut tx: Tx) {
+    if s.has_modal() { return }
+    s.close_popup()
+    tx.ask(.Dialog { ask: .Print { order: s.pdf_order("") } })
+}
+
+/// What to tell about a print; empty for nothing.
+fn print_problem(outcome: std.Result<kit.PrintOutcome, str>) -> str {
+    match outcome {
+        .Ok(printed) => if printed == .Unsupported { "Printing is not available here." } else { "" }
+        .Err(reason) => reason.clone()
+    }
+}
+
+/// The fonts of the page. The serif is the Mac's own; elsewhere the sans stands in.
+fn read_pdf_fonts(found: Resources) -> pdf.Fonts needs { std.sys.Fs } fails { std.sys.IoError, pdf.BadFont } {
+    let music = std.sys.Fs.read(std.path.join(found.assets, "Bravura.otf"))?
+    let mono = std.sys.Fs.read(std.path.join(found.fonts, "IBMPlexMono-Regular.ttf"))?
+    let sans = std.sys.Fs.read(std.path.join(found.fonts, "Inter-Regular.ttf"))?
+    let sans_bold = std.sys.Fs.read(std.path.join(found.fonts, "Inter-SemiBold.ttf"))?
+    let bundled = pdf.BundledFonts { music, mono, sans, sans_bold }
+    let serif = std.sys.Fs.read(pdf.SERIF_FILE) catch { std.sys.IoError { .. } => return pdf.Fonts.load(bundled, .None)? }
+    pdf.Fonts.load(bundled, .Some(serif))?
+}
+
+/// The pages of `order` as a file. `go_on` hears how far it is, 0 to 1, and stops it with false:
+/// then there is none.
+fn make_pdf(order: PdfOrder, found: Resources, go_on: |f64| -> bool) -> Option<Vec<u8>> needs { std.sys.Fs, std.tasks.Tasks } fails { NoPdf } {
+    try {
+        let fonts = read_pdf_fonts(found)?
+        let score = score_pdf.ScorePages.lay_out(order.song, order.track, order.name, order.paper)
+        // Large, and only a text in another script needs it.
+        if score.lacks_glyphs(fonts) { if (try std.sys.Fs.read(pdf.LAST_FILE)) is .Ok(last) { fonts.add_last(last) } }
+        score.write_while(fonts, go_on)?
+    } catch {
+        std.sys.IoError { kind, path } => fail NoPdf { reason: "${mcp.FileError.Io(std.sys.IoError { kind, path })}" }
+        pdf.BadFont { reason } => fail NoPdf { reason }
+    }
+}

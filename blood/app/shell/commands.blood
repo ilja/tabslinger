@@ -42,7 +42,11 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .Save => s.save(mut tx)
         .SaveAs => s.save_as(mut tx)
         .Quit => s.request(.Quit, mut tx)
-        .ShowSettings => { if !s.has_modal() { s.settings_dialog = SettingsDialogState { open: true } } }
+        .ShowSettings => {
+            // It takes the place of Connect an Agent.
+            if s.dialog is .Connect(_) { s.close_dialog() }
+            if !s.has_modal() { s.settings_dialog = SettingsDialogState { open: true } }
+        }
         .ToggleAgentEdits => s.toggle_agent_edits()
         .AddTrack => s.add_track()
         .DuplicateTrack => s.duplicate_track(track)
@@ -86,10 +90,13 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .About => s.show_popup(.About)
         .KeySheet => s.show_popup(.Keys)
         .CommandPalette => s.show_commands(mut tx)
-        // The dialogs that need the editor's drafts, the sound or the agent's socket.
-        .ExportAudio | .ExportPdf | .Print | .SongSettings | .TrackSettings | .BarSettings | .ConnectAgent => {
-            s.report("This version cannot do that yet.")
-        }
+        .ExportAudio => s.open_dialog(.ExportAudio, mut tx)
+        .ExportPdf => s.open_dialog(.ExportPdf, mut tx)
+        .Print => s.print_score(mut tx)
+        .SongSettings => s.open_dialog(.SongSettings, mut tx)
+        .TrackSettings => s.open_dialog(.TrackSettings, mut tx)
+        .BarSettings => s.open_dialog(.BarSettings, mut tx)
+        .ConnectAgent => s.open_dialog(.ConnectAgent, mut tx)
     }
 }
 

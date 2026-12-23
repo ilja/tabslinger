@@ -83,6 +83,9 @@ pub fn dialog_button_id(root: ui.Id, dialog: str, button: str) -> ui.Id {
     root.child(dialog).child("panel").child("footer").child(button)
 }
 
+/// The id of the cross of the dialog `dialog` in the root stack `root`.
+pub fn dialog_cross_id(root: ui.Id, dialog: str) -> ui.Id { root.child(dialog).child("panel").child("header").child("close").child("action") }
+
 /// A dialog in the middle of the window, which dims behind it. Escape and the cross send `on_close`,
 /// and the app does for a press beside it, which `is_press_beside` finds; Enter sends `on_default`. `description` may be empty. Draw it last,
 /// in a stack that fills the window; `body` and `footer` draw

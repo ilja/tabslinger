@@ -1,0 +1,57 @@
+/// The Connect an Agent dialog: the setup texts, and whether an agent is there.
+namespace app
+
+@derive(Copy, Eq)
+pub struct ConnectDialog {
+    choice: mcp.SetupChoice = .Prompt
+    /// The text shown now is on the clipboard.
+    copied: bool = false
+}
+
+/// What the app knows about agents.
+pub struct AgentAccess {
+    /// Why no agent can connect; empty when they can.
+    pub failure: str = ""
+    /// The client name of each connected agent; empty when it gave none.
+    pub clients: Vec<str> = []
+}
+
+fn AgentAccess.status(a: AgentAccess) -> str {
+    if !a.failure.is_empty() { return "Agents cannot connect: ${a.failure}" }
+    if a.clients.is_empty() { return "No agent is connected yet." }
+    let names = [if client.is_empty() { "an agent" } else { client.clone() } for client in a.clients]
+    names.sort()
+    names.dedup()
+    "Connected: ${std.text.join(names, ", ")}."
+}
+
+const CONNECT_WIDTH: f32 = 560.0
+const CONNECT_TEXT: f32 = CONNECT_WIDTH - 2.0 * kit.SPACE_16
+
+fn draw_connect_dialog(s: AppState, d: ConnectDialog, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let spec = kit.DialogSpec { width: CONNECT_WIDTH, cross: false }
+    kit.dialog(mut v, "connect-agent", "Connect an Agent", "", spec, k, in_dialog(.Close), .Some(in_dialog(.Accept)), { mut v =>
+        let about = "An agent can read and edit the open song while you watch, and Undo takes its changes back too."
+        kit.wrapped_text(mut v, "about", about, kit.TYPE_UI, k.c.text_base, CONNECT_TEXT)
+        let labels: [str; 4] = [mcp.SETUP_CHOICES[0].label(), mcp.SETUP_CHOICES[1].label(), mcp.SETUP_CHOICES[2].label(), mcp.SETUP_CHOICES[3].label()]
+        let chosen: u64 = 0
+        for i in 0..mcp.SETUP_CHOICES.len() { if mcp.SETUP_CHOICES[i] == d.choice { chosen = i } }
+        kit.segments(mut v, "choices", "Set up with", labels, .Some(chosen), kit.SegmentsSpec { width: .Points { pt: CONNECT_TEXT } }, on) { index => in_dialog(.Setup { index }) }
+        if mcp.passing_place(s.program.path) is .Some(place) {
+            let advice = if std.os.macos() { "Move it to Applications first." } else { "Install it first." }
+            kit.wrapped_text(mut v, "warning", "TabSlinger runs from $place, so this path will not last. $advice", kit.TYPE_UI, k.c.warning.fg, CONNECT_TEXT)
+        }
+        let block = v.style(ui.Style { bg: .Some(k.c.page), radius: kit.SPACE_8, pad: ui.Insets.all(kit.SPACE_12) })
+        v.col("setup", ui.Box { w: .Fill, h: .Hug, style: block }) { mut v =>
+            let mono = kit.TextStyle { face: kit.FACE_MONO, ..kit.TYPE_SMALL }
+            kit.wrapped_text(mut v, "text", d.choice.text(s.program.path), mono, k.c.text_base, CONNECT_TEXT - 2.0 * kit.SPACE_12)
+        }
+        kit.button(mut v, "copy", if d.copied { "Copied" } else { "Copy" }, kit.ButtonSpec { variant: .Contrast }, on, in_dialog(.CopySetup))
+        let ink = if s.agents.failure.is_empty() { k.c.text_base } else { k.c.danger.fg }
+        kit.wrapped_text(mut v, "status", s.agents.status(), kit.TYPE_UI, ink, CONNECT_TEXT)
+        kit.switch(mut v, "allow", "Allow agent edits", s.allow_agent_edits, kit.ToggleSpec {}, on, run_msg("allow-agent-edits"))
+        kit.wrapped_text(mut v, "after", "After the setup, keep TabSlinger open and start a new agent session.", kit.TYPE_UI, k.c.text_muted, CONNECT_TEXT)
+    }) { mut v => kit.button(mut v, "done", "Done", kit.ButtonSpec {}, on, in_dialog(.Accept)) }
+}

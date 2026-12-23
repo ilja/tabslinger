@@ -1,5 +1,5 @@
 /// What `ui` paints in colours of its own, in the colours of the theme: the ring around the control
-/// with the keys and the light behind selected text. `ui` offers no colour for either, so the frame
+/// with the keys, the light behind selected text and the caret beside it. `ui` offers no colour for either, so the frame
 /// is changed between its making and its showing.
 namespace kit
 
@@ -36,13 +36,20 @@ pub fn paint_own_colors(mut window: ui.Window, k: Kit) {
     let ui_light = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, 0.0, UI_SELECTION, clear, 0.0, 0.0, 0.0, 1.0)
     let ink = ui.engine.theme_palette(window.core.theme).text
     let ui_ring = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, UI_RING, clear, ui.Color { a: 0.80, ..ink }, 0.0, 0.0, 0.0, 1.0)
-    let ring = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, RING, clear, c.border_focus, 0.0, 0.0, 0.0, 1.0)
+    let wide = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, RING, clear, c.border_focus, 0.0, 0.0, 0.0, 1.0)
     let thin = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, 1.0, clear, c.border_focus, 0.0, 0.0, 0.0, 1.0)
+    let selected = false
     for i in 0..window.core.fb.quads.len() {
         let q = window.core.fb.quads[i]
         if q.kind != ui.engine.QUAD_RECT { continue }
         if q.flags & ui.engine.QUAD_FIELD_MARK != 0 {
-            if same_ink(q.fill, ui_light.fill) { window.core.fb.quads[i].fill = light.fill }
+            if same_ink(q.fill, ui_light.fill) {
+                window.core.fb.quads[i].fill = light.fill
+                selected = true
+            } else if selected {
+                // `ui` draws the caret at the end of selected text too.
+                window.core.fb.quads[i].fill = wide.fill
+            }
             continue
         }
         if !same_ink(q.border, ui_ring.border) || !same_ink(q.second_ink, ui_ring.second_ink) || !same_ink(q.fill, ui_ring.fill) { continue }
@@ -55,7 +62,7 @@ pub fn paint_own_colors(mut window: ui.Window, k: Kit) {
         let round: [f16; 4] = radii
         for r in 0..4u64 { round[r] = ui.nonneg_f32(radii[r].to_f32() + out).to_f16() }
         window.core.fb.quads[i].radii = std.simd.f16x4.from_array(round)
-        let look = if step > 1.5 { thin } else { ring }
+        let look = if step > 1.5 { thin } else { wide }
         window.core.fb.quads[i].border = look.border
         window.core.fb.quads[i].second_ink = look.second_ink
     }

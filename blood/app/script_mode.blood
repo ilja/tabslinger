@@ -75,6 +75,7 @@ fn play_script(move state: AppState, found: Resources, options: Options) -> u8 n
     let o = move opened
     defer o.close()
     o.rest()
+    o.focus_dialog()
     for step in steps {
         match step {
             .Input(input) => o.input(input)

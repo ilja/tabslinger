@@ -39,6 +39,12 @@ pub struct AppState {
     /// Where imported themes are kept; none without a home folder.
     pub themes_dir: Option<str> = .None
     pub settings_dialog: SettingsDialogState = SettingsDialogState {}
+    /// The dialog about the song, an export or the agents that is open.
+    pub dialog: DialogState = .Closed
+    pub agents: AgentAccess = AgentAccess {}
+    pub program: ProgramInfo = ProgramInfo {}
+    /// The ring around what has the keys shows: Tab moved them there.
+    shows_ring: bool = false
     /// The last error, shown in the status bar.
     pub status_error: Option<StatusError> = .None
     pub prefs: Prefs
@@ -111,7 +117,7 @@ pub fn AppState.song(s: AppState) -> view core.Song { s.open.document().song() }
 pub fn AppState.has_dialog(s: AppState) -> bool { s.popup is .Some(_) || s.has_modal() }
 
 /// A dialog or a file question that holds the window until it is answered.
-pub fn AppState.has_modal(s: AppState) -> bool { s.settings_dialog.open || s.files.blocks_keys() }
+pub fn AppState.has_modal(s: AppState) -> bool { s.settings_dialog.open || s.dialog.is_open() || s.files.blocks_keys() }
 
 /// The size of the score's viewport.
 fn AppState.score_size(s: AppState) -> ui.Size {
@@ -141,11 +147,8 @@ pub fn AppState.point(mut s: AppState, gesture: ScoreGesture) {
             let from = s.cursor_on(anchor)
             s.open.session.select_range(from, s.cursor_on(focus))
         }
-        // It opens the song settings, which come with the editor's drafts.
-        .TitleDoubleClick => {
-            s.report("This version cannot do that yet.")
-            return
-        }
+        // It opens the song settings.
+        .TitleDoubleClick => return
     }
     s.refresh_score()
 }
@@ -230,6 +233,7 @@ pub fn AppState.observe_system_dark(mut s: AppState, dark: bool) {
 /// Engraves again when the document, its revision or the track changed, then brings the cursor and
 /// everything else that follows the song up to date.
 pub fn AppState.refresh_score(mut s: AppState) {
+    s.follow_dialog()
     let track = s.open.session.cursor().track
     let now = ShownSong { id: s.open.id(), revision: s.open.document().revision(), track }
     if now != s.shown {

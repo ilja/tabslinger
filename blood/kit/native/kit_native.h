@@ -37,6 +37,10 @@ uint32_t ts_kit_system_is_dark(void);
 void ts_kit_set_file(uint64_t host, const uint8_t *path, uint64_t len);
 void ts_kit_set_edited(uint64_t host, uint32_t edited);
 
+// Copies the path of the running program to `out` and returns its length; 0 when it is not known or
+// longer than `cap`.
+uint64_t ts_kit_program_path(uint8_t *out, uint64_t cap);
+
 // What became of a print.
 #define TS_PRINT_SUBMITTED   0u
 #define TS_PRINT_CANCELLED   1u

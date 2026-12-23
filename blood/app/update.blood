@@ -8,7 +8,7 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
         .Press { key } => { if !s.has_modal() { s.press_key(key) } }
         .Score { gesture } => {
             let place = s.score_place()
-            if s.score.point(gesture, place) is .Some(asked) { s.point(asked) }
+            if s.score.point(gesture, place) is .Some(asked) { if asked is .TitleDoubleClick { s.open_dialog(.SongSettings, mut tx) } else { s.point(asked) } }
         }
         .ScrollScore { dx, dy } => {
             if !dx.is_finite() || !dy.is_finite() { return }
@@ -56,6 +56,7 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
             s.keep_settings()
         }
         .Help { msg: asked } => { if s.help.update(move asked) is .Some(due) { tx.ask(.Help { msg: due.clone() }) } }
+        .Dialog { msg: asked } => s.update_dialog(move asked, mut tx)
         .OpenChosen { file } => s.open_chosen(move file, mut tx)
         .SaveChosen { file } => s.save_chosen(move file, mut tx)
         .ThemeChosen { file } => s.theme_chosen(move file)

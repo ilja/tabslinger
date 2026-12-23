@@ -62,15 +62,29 @@ pub fn wrapped_text<Msg>(mut v: ui.View<Msg>, key: str, value: str, style: TextS
     let font = style.font(.Left)
     v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug }) { mut v =>
         v.describe(0, value)
-        let look = v.style(ui.Style { font, color: .Some(ink) })
+        let tall = std.f32.max(style.line, style.size * 2.0)
         let start: u64 = 0
         loop {
             let (end, next) = drawn_line(mut v, value, start, width, font)
             v.row_ix(start, ui.Box { w: .Fill, h: .Fixed { pt: style.line } }) { mut v =>
                 v.decorative()
-                v.text_box("line", value[start..end], .Fill, .Fixed { pt: style.line }, look)
+                // `ui` cuts letters at the box of their text, so it is higher than the line.
+                let box = ui.Rect.new(0.0, (style.line - tall) * 0.5, width, tall)
+                let _ = v.paint_text(value[start..end], ui.PaintText { at: box, color: ink, font })
             }
             start = next ?? break
         }
+    }
+}
+
+/// How many lines `wrapped_text` makes of `value`.
+pub fn wrapped_lines<Msg>(mut v: ui.View<Msg>, value: str, style: TextStyle, width: f32) -> u64 {
+    let font = style.font(.Left)
+    let count: u64 = 1
+    let start: u64 = 0
+    loop {
+        let (_, next) = drawn_line(mut v, value, start, width, font)
+        start = next ?? return count
+        count += 1
     }
 }

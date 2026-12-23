@@ -1,0 +1,67 @@
+/// What draws the open dialog, and where its keys are.
+namespace app
+
+/// Draws the open dialog. Call it late, in the root stack.
+pub fn dialog_view(s: AppState, mut v: ui.View<Msg>) {
+    match s.dialog {
+        .Closed => {}
+        .Settings(form) => draw_settings_form(s, form, mut v)
+        .Unfit(report) => draw_unfit(s, report, mut v)
+        .Audio(d) => draw_audio_dialog(s, d, mut v)
+        .Pdf(d) => draw_pdf_dialog(s, d, mut v)
+        .Connect(d) => draw_connect_dialog(s, d, mut v)
+    }
+}
+
+/// The key of the open dialog in the root stack; empty when a press beside it does not close it.
+fn DialogState.panel(d: DialogState) -> str {
+    match d {
+        .Closed | .Unfit(_) => ""
+        // A press beside the open list closes only the list.
+        .Settings(form) => if form.popup.menu.open { "" } else { FORM_KEY }
+        .Audio(_) => "export"
+        .Pdf(_) => "export-pdf"
+        .Connect(_) => "connect-agent"
+    }
+}
+
+/// What has the keys when the dialog opens.
+fn DialogState.first_stop(d: DialogState) -> Option<ui.Id> {
+    let root = ui.key("root")
+    match d {
+        .Closed => .None
+        .Settings(form) => .Some(form.entry_id(form.first_entry()))
+        .Unfit(_) => .Some(kit.dialog_button_id(root, "retune-report", "ok"))
+        .Audio(_) | .Pdf(_) => .Some(kit.dialog_cross_id(root, d.panel()))
+        .Connect(_) => .Some(kit.panel_id(root, "connect-agent").child("body").child("choices").child("action"))
+    }
+}
+
+/// Whether the node `id` of the last frame lies in the node `around`.
+fn is_inside(scene: ui.Scene<Msg>, id: ui.Id, around: ui.Id) -> bool {
+    let decl = scene.slab.v.decl
+    let .Some(node) = decl.find(id) else { return false }
+    loop (at: u32 = node) {
+        if decl.id[at.to_u64()] == around { break true }
+        let parent = decl.parent[at.to_u64()]
+        if parent >= at { break false }
+        continue(parent)
+    }
+}
+
+/// The keys went to `id`: a text there is selected whole, so that typing replaces it, and the form
+/// scrolls until it shows.
+fn Running.follow_focus(mut r: Running, mut scene: ui.Scene<Msg>) {
+    let id = scene.focused()
+    if id == r.focus { return }
+    r.focus = id
+    if !(r.state.dialog is .Settings(_)) { return }
+    let window = r.state.window
+    r.state.change_form() { mut f =>
+        if f.entry_at(id) is .Some(entry) { f.texts[entry.place()].select_all() }
+        if scene.rect_of(id) is .Some(at) && scene.rect_of(form_content()) is .Some(content) && is_inside(scene, id, form_content()) {
+            f.scroll.reveal(at.y - content.y - kit.SPACE_8, at.bottom() - content.y + kit.SPACE_8, std.f32.min(content.h, f.view_height(window)), content.h)
+        }
+    }
+    scene.invalidate()
+}
