@@ -101,7 +101,7 @@ priv fn write_song(mut open: core.OpenDocument, head: ReplyHead, path: str) -> T
 priv fn call_save(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
     check_guard(head, open.document(), parse_arguments<Guard>(arguments)?)?
     let path = if open.path() is .Some(path) { path.to_owned() } else {
-        fail ToolRefusal { code: "no_path", message: "The document has no file yet.", hint: "Use save_as with an absolute path ending in .tabslinger." }
+        fail ToolRefusal { code: "no_path", message: "The document has no file yet.", hint: "Use save_as with an absolute path ending in .tsr." }
     }
     write_song(mut open, head, path)?
 }

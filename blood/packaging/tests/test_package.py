@@ -107,11 +107,11 @@ class PackageTests(unittest.TestCase):
         # `--version` and the About box read the commit from the file; there is no repository here.
         self.assertEqual(info["TabSlingerCommit"], "unknown")
         self.assertEqual((resources / "commit.txt").read_text(), "unknown\n")
-        # Finder offers the app for .tabslinger files.
+        # Finder offers the app for .tsr files, and for .tabslinger files, which older songs are.
         [document_type] = info["CFBundleDocumentTypes"]
         [exported] = info["UTExportedTypeDeclarations"]
         self.assertEqual(document_type["LSItemContentTypes"], [exported["UTTypeIdentifier"]])
-        self.assertEqual(exported["UTTypeTagSpecification"]["public.filename-extension"], ["tabslinger"])
+        self.assertEqual(exported["UTTypeTagSpecification"]["public.filename-extension"], ["tsr", "tabslinger"])
         # Every font ships with its licence.
         for font in ("Bravura.otf", "IBMPlexMono-Regular.ttf", "Inter-Medium.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf"):
             self.assertTrue((resources / font).is_file(), font)

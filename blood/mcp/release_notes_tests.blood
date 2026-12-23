@@ -108,7 +108,7 @@ test "unsaved changes block a new document until the song is saved" {
     let open = solo_document()
     assert refused_code(mut open, "new_document", "") == "unsaved_changes"
     let unsaved = guarded(mut open, "save", "")
-    assert word(unsaved, "code") == "no_path" && word(unsaved, "hint") == "Use save_as with an absolute path ending in .tabslinger."
+    assert word(unsaved, "code") == "no_path" && word(unsaved, "hint") == "Use save_as with an absolute path ending in .tsr."
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/songs")?
         let saved = call_tool(mut open, true, "save_as", r#"{"document":"d1","expected_revision":2,"path":"/songs/solo.tabslinger"}"#)

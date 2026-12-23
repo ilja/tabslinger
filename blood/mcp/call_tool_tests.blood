@@ -134,7 +134,7 @@ test "a song is saved, not over another file, and opened again" {
         assert word(over, "message") == "/songs/notes.tabslinger is not a TabSlinger document; it was not replaced."
         assert std.sys.Fs.read_text("/songs/notes.tabslinger")? == "hello"
         let relative = call_tool(mut open, true, "save_as", r#"{"document":"d1","expected_revision":0,"path":"solo.tabslinger"}"#)
-        assert word(relative, "message") == "solo.tabslinger is not an absolute path ending in .tabslinger."
+        assert word(relative, "message") == "solo.tabslinger is not an absolute path ending in .tsr or .tabslinger."
 
         assert !call_tool(mut open, true, "new_document", r#"{"document":"d1","expected_revision":0}"#).is_error
         let opened = call_tool(mut open, true, "open", r#"{"document":"d2","expected_revision":0,"path":"/songs/solo.tabslinger"}"#)

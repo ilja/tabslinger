@@ -182,8 +182,8 @@ priv fn State.show_panel_error(mut s: State, verb: str, reason: str) {
 }
 
 fn State.suggested_file_name(s: State) -> str {
-    if s.open.path() is .Some(path) { if (try std.path.file_name(path)) is .Ok(name) { return name.clone() } }
-    "${file_stem_for(s.open.name())}$EXTENSION"
+    if s.open.path() is .Some(path) { if (try std.path.file_name(path)) is .Ok(name) { return renewed_name(name) } }
+    "${file_stem_for(s.open.name())}.${mcp.SONG_EXTENSION}"
 }
 
 /// Keeps a copy of the unsaved song where Open Recent finds it.

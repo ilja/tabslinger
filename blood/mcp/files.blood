@@ -35,10 +35,18 @@ priv fn error_number(kind: std.sys.IoKind) -> Option<i32> {
     }
 }
 
-/// Refuses a path that is not absolute and ending in ".tabslinger" (case-sensitive).
+/// What the names of songs end in.
+pub const SONG_EXTENSION: str = "tsr"
+/// What the names of older songs end in; they open and save as they are.
+pub const OLD_SONG_EXTENSION: str = "tabslinger"
+
+/// Whether the name of `path` ends as a song's does (case-sensitive).
+pub fn has_song_extension(path: str) -> bool { path.ends_with(".$SONG_EXTENSION") || path.ends_with(".$OLD_SONG_EXTENSION") }
+
+/// Refuses a path that is not absolute or not named as a song.
 pub fn check_path(path: str) fails { FileError } {
-    if !path.starts_with("/") || !path.ends_with(".tabslinger") {
-        fail .Refused("${path} is not an absolute path ending in .tabslinger.")
+    if !path.starts_with("/") || !has_song_extension(path) {
+        fail .Refused("${path} is not an absolute path ending in .$SONG_EXTENSION or .$OLD_SONG_EXTENSION.")
     }
 }
 

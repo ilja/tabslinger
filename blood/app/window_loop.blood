@@ -83,7 +83,7 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
         if effect is .OpenPanel | .SavePanel { .. } | .ThemePanel { r.lost_keys = true }
         match move effect {
             .OpenPanel => {
-                let file = ask_open("Open Song", "Open", "tabslinger")
+                let file = ask_open("Open Song", "Open", [mcp.SONG_EXTENSION, mcp.OLD_SONG_EXTENSION])
                 r.state.update(.OpenChosen { file: move file }, mut tx)
             }
             .SavePanel { name } => {
@@ -91,7 +91,7 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
                 r.state.update(.SaveChosen { file: move file }, mut tx)
             }
             .ThemePanel => {
-                let file = ask_open("Import Rune Theme", "Import", "json")
+                let file = ask_open("Import Rune Theme", "Import", ["json"])
                 r.state.update(.ThemeChosen { file: move file }, mut tx)
             }
             .CloseWindow | .Quit => r.outbox.push(.Quit)
@@ -122,14 +122,14 @@ fn Running.ask_window(mut r: Running) {
 
 priv fn panel_failure(error: ui.desktop.Error) -> Chosen { .Failed(std.text.show(error)) }
 
-priv fn ask_open(title: str, prompt: str, extension: str) -> Chosen needs { ui.desktop.Host } {
-    let options = ui.desktop.OpenFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), allowed_extensions: [extension.clone()] }
+priv fn ask_open(title: str, prompt: str, extensions: Vec<str>) -> Chosen needs { ui.desktop.Host } {
+    let options = ui.desktop.OpenFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), allowed_extensions: extensions.clone() }
     let files = ui.desktop.open_files(options) catch { error => return panel_failure(error) }
     if files is .Some(chosen) && !chosen.is_empty() { .File(chosen[0].clone()) } else { .Cancelled }
 }
 
 priv fn ask_save(title: str, prompt: str, name: str) -> Chosen needs { ui.desktop.Host } {
-    let options = ui.desktop.SaveFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), default_name: .Some(name.clone()), allowed_extensions: ["tabslinger"] }
+    let options = ui.desktop.SaveFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), default_name: .Some(name.clone()), allowed_extensions: [mcp.SONG_EXTENSION] }
     let file = ui.desktop.save_file(options) catch { error => return panel_failure(error) }
     if file is .Some(chosen) { .File(chosen.clone()) } else { .Cancelled }
 }

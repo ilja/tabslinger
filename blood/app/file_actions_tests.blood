@@ -31,11 +31,11 @@ test "a new song is edited, saved and opened again equal" {
         let song = b.r.state.song().to_owned()
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/riff"))
         b.run("file-save")
-        assert b.r.state.window_chrome() == kit.WindowChrome { title: "riff", file: .Some("/songs/riff.tabslinger") }
-        assert b.r.state.files.recent.existing() == ["/songs/riff.tabslinger"]
+        assert b.r.state.window_chrome() == kit.WindowChrome { title: "riff", file: .Some("/songs/riff.tsr") }
+        assert b.r.state.files.recent.existing() == ["/songs/riff.tsr"]
         b.run("file-new")
         assert !b.asks() && b.path() == ""
-        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/songs/riff.tabslinger"]))
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/songs/riff.tsr"]))
         b.run("file-open")
         assert b.r.state.song() == song
         assert !b.r.state.open.is_dirty()
@@ -106,10 +106,10 @@ test "quit asks once, and a session's end keeps a recovery copy instead" {
         ending.send(.SessionEnds)
         ending.send(.QuitRequested)
         assert ending.scene.quit && !ending.asks()
-        let copy = "/data/Recovered/Untitled (recovered).tabslinger"
+        let copy = "/data/Recovered/Untitled (recovered).tsr"
         assert read_song(copy) == core.encode_song(ending.r.state.song())
         assert ending.r.state.files.recent.existing() == [copy.clone()]
-        assert unused_recovery_path("/data/Recovered", "Untitled") == "/data/Recovered/Untitled (recovered 2).tabslinger"
+        assert unused_recovery_path("/data/Recovered", "Untitled") == "/data/Recovered/Untitled (recovered 2).tsr"
     }
 }
 
@@ -205,14 +205,14 @@ test "a failed save keeps the song edited and the window open" {
 
 test "a name the panel did not ask about is not replaced" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        put_song("/songs/a.tabslinger")
-        let before = read_song("/songs/a.tabslinger")
+        put_song("/songs/a.tsr")
+        let before = read_song("/songs/a.tsr")
         let b = blank_bench()
         b.edit()
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/a"))
         b.run("file-save-as")
         assert b.shows("A file with that name exists. Choose it in the panel to replace it.")
-        assert read_song("/songs/a.tabslinger") == before
+        assert read_song("/songs/a.tsr") == before
     }
 }
 
@@ -334,7 +334,7 @@ test "a very long title still gets a recovery copy and a usable file name" {
         s.edit_note(1, 1, 3)
         assert s.write_recovery_copy()
         let name = s.suggested_file_name()
-        assert name.len() < 200 && name.ends_with(".tabslinger")
+        assert name.len() < 200 && name.ends_with(".tsr")
         assert file_stem_for("a/b:c") == "a-b-c"
     }
 }
@@ -372,4 +372,20 @@ test "a script is read line by line, and its first bad line is named" {
     assert steps[2] is .Run(_) && steps[3] is .Frames(3)
     assert (try parse_script("down 1 2\nup 1")) is .Err(ScriptError { line: 2 })
     assert (try parse_script("jump")) is .Err(ScriptError { line: 1 })
+}
+
+test "a new song is saved as .tsr, and an older .tabslinger song keeps its file" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        put_song("/songs/old.tabslinger")
+        let b = Bench.of(State.blank())
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/songs/old.tabslinger"]))
+        b.run("file-open")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/songs/new"))
+        b.r.state.edit_note(1, 1, 3)
+        b.run("file-save")
+        assert (b.r.state.open.path() ?? "") == "/songs/old.tabslinger" && !b.r.state.open.is_dirty()
+        assert b.r.state.suggested_file_name() == "old.tsr"
+        b.run("file-save-as")
+        assert (b.r.state.open.path() ?? "") == "/songs/new.tsr" && mcp.exists("/songs/old.tabslinger")
+    }
 }

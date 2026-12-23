@@ -6,11 +6,11 @@ priv fn failure_of_read(path: str) -> str needs { std.sys.Fs } { try { read_docu
 priv fn refusal(path: str) -> str { try { check_path(path)?; "" } catch { e => "$e" } }
 priv fn wav_refusal(path: str) -> str { try { check_wav_path(path)?; "" } catch { e => "$e" } }
 
-test "a document path is absolute and ends in .tabslinger" {
-    assert refusal("/tmp/a.tabslinger") == ""
-    assert refusal("a.tabslinger") == "a.tabslinger is not an absolute path ending in .tabslinger."
+test "a document path is absolute and ends in .tsr, or in .tabslinger as older songs do" {
+    assert refusal("/tmp/a.tsr") == "" && refusal("/tmp/a.tabslinger") == ""
+    assert refusal("a.tsr") == "a.tsr is not an absolute path ending in .tsr or .tabslinger."
     assert refusal("/tmp/a.txt") != ""
-    assert refusal("/tmp/a.TABSLINGER") != ""
+    assert refusal("/tmp/a.TSR") != "" && refusal("/tmp/a.TABSLINGER") != ""
     assert wav_refusal("/tmp/a.WAV") == ""
     assert wav_refusal("a.wav") == "a.wav is not an absolute path ending in .wav."
 }
