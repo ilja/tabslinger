@@ -49,14 +49,14 @@ priv fn measure_sound() -> u8 needs { EngineEntry, PlaybackDesk, SoundOutput, sp
 
     // The same as the window does it.
     let w = heavy_state()
-    w.player.speakers = true
+    w.player.transport.on_speakers = true
     w.play_from_cursor()
     w.live_for(1.0)
     let sounding = w.player.line[0].seconds()
     std.sys.Stdio.eprintln("as the window: ${sounding} s of the song after 1 s, playhead shown: ${w.player.playhead.is_some()}")
     w.stop_playback()
-    w.live_for(REST_AFTER + 0.5)
-    std.sys.Stdio.eprintln("stopped: the output rests: ${w.player.line[0].resting}")
+    w.live_for(sound.REST_AFTER + 0.5)
+    std.sys.Stdio.eprintln("stopped: the output rests: ${w.player.transport.resting}")
     std.sys.Clock.sleep(std.time.seconds(3))
     w.play_from_cursor()
     w.live_for(1.0)

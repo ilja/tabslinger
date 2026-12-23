@@ -86,14 +86,14 @@ priv fn Bench.commands_sent(b: Bench) -> u64 { std.hot.with_box<sound.Remote, u6
 priv fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     for track in mut song.tracks { track.mix.muted = true }
     let b = Bench.of(AppState.with_song(move song))
-    b.r.state.player.speakers = true
+    b.r.state.player.transport.on_speakers = true
     b
 }
 
 test "the window sleeps long when nothing winds down, and looks often while something does" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let b = quiet_sample()
-        b.r.state.player.line.clear()
+        b.r.state.player = Player {}
         assert b.r.state.idle_wait() == 1_000
         b.tap("Space")
         assert b.r.state.idle_wait() == 100
@@ -220,9 +220,7 @@ test "the thread prepares what it is asked for, and ends with the window" {
 
 priv fn AppState.order_for_tests(mut s: AppState) -> PlaybackOrder {
     s.take_line(Line.silent())
-    let order = s.playback_order()
-    order.number = 7
-    order
+    s.playback_order(7)
 }
 
 shareable extern service CheckedEntry {

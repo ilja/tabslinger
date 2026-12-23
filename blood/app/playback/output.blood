@@ -53,31 +53,33 @@ priv fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Sp
 /// Opens the speakers when something waits to be heard on them. The first time takes the system over
 /// a tenth of a second, so the window does it once what the user did shows. True when it tried.
 fn AppState.open_wanted_speakers(mut s: AppState) -> bool needs { SoundOutput } {
-    if !s.player.needs_speakers() || !(s.player.waits_to_play || s.player.typed is .Some(_)) { return false }
+    if !s.player.transport.wants_speakers(s.player.typed is .Some(_)) { return false }
     s.open_speakers()
     true
 }
 
 /// Opens the speakers unless they are. What cannot be opened is told by the play that asked for it.
 fn AppState.open_speakers(mut s: AppState) needs { SoundOutput } {
-    if !s.player.needs_speakers() { return }
+    if !s.player.transport.needs_speakers() { return }
     match SoundOutput.open() {
         .Ok(rate) => s.take_line(Line.new(rate, true))
-        .Err(reason) => s.player.refusal = .Some(reason.clone())
+        .Err(reason) => {
+            s.player.refusal = reason.clone()
+            s.player.transport.line_refused()
+        }
     }
 }
 
 /// Once for each turn of the window's loop: does what the updates asked of the device and of the
 /// thread that prepares songs, and takes what the engine says. True when something shown changed.
 fn AppState.tend_sound(mut s: AppState) -> bool needs { PlaybackDesk, SoundOutput } {
-    let starts = s.player.waits_to_play && !s.player.needs_speakers()
-    if starts {
-        s.player.waits_to_play = false
-        s.play_from_cursor()
-    }
+    let starts = s.player.transport.stops_waiting()
+    if starts { s.play_from_cursor() }
     if PlaybackDesk.ready() is .Some(prepared) { s.take_prepared(move prepared) }
     if s.lose_failed_speakers() { return true }
     let changed = s.poll_playback()
+    // Whoever plays later looks for a device again.
+    if s.player.transport.line == .Refused { s.player.transport.refusal_told() }
     if std.mem.replace(mut s.player.order, .None) is .Some(order) { PlaybackDesk.order(order) }
     s.move_speakers()
     changed || starts
@@ -88,8 +90,8 @@ priv fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutp
     if s.player.line.is_empty() || !s.player.line[0].is_device { return false }
     let .Some(reason) = SoundOutput.failure() else { return false }
     s.close_line()
-    s.player.intent = .Stopped
-    s.end_loop_once()
+    // A note that waits would open the next device only for this one to fail too, without end.
+    s.player.typed = .None
     s.place_playhead()
     s.report("Playback stopped: $reason")
     true
@@ -99,10 +101,11 @@ priv fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutp
 priv fn AppState.move_speakers(mut s: AppState) needs { SoundOutput } {
     if s.player.line.is_empty() || !s.player.line[0].is_device { return }
     s.player.line[0].latency = SoundOutput.latency()
-    let plays = !s.player.line[0].resting
-    if plays == s.player.line[0].started { return }
-    s.player.line[0].started = plays
-    if plays { SoundOutput.start(s.player.line[0].engine) } else { SoundOutput.rest() }
+    match s.player.transport.move_device() {
+        .None => {}
+        .Start => SoundOutput.start(s.player.line[0].engine)
+        .Rest => SoundOutput.rest()
+    }
 }
 
 /// Lets go of the device and the engine.
@@ -111,4 +114,5 @@ fn AppState.close_line(mut s: AppState) needs { SoundOutput } {
         if line.is_device { SoundOutput.close() }
         Line.close(move line)
     }
+    s.player.transport.line_closed()
 }

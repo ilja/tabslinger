@@ -6,7 +6,7 @@ namespace sound
 
 /// Seconds with nothing to sound after which the output rests, so that the computer can sleep.
 /// Longer than a typed note rings.
-priv const REST_AFTER: f64 = 5.0
+pub const REST_AFTER: f64 = 5.0
 
 /// An open document at one of its revisions.
 @derive(Copy, Eq, Hash)
@@ -196,6 +196,9 @@ pub fn Transport.turn_loop(mut t: Transport, setting: bool) -> bool {
     t.loop_once = .None
     looping
 }
+
+/// The setting counts again, whatever an agent asked for.
+pub fn Transport.own_loop(mut t: Transport) { t.loop_once = .None }
 
 /// Loops, or does not, until this play ends.
 pub fn Transport.loop_this_play(mut t: Transport, looping: bool) -> Vec<TransportAsk> {

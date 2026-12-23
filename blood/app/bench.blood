@@ -125,7 +125,7 @@ priv fn bench_order(tracks: u64, bars: u64) -> PlaybackOrder {
     song.tracks = [track.clone() for _ in 0..tracks]
     let state = provide { std.tasks.Tasks.Deterministic } { AppState.with_song(move song) }
     state.take_line(Line.silent())
-    state.playback_order()
+    state.playback_order(0)
 }
 
 priv fn prepare_again(mut b: std.perf.Bencher, tracks: u64, bars: u64) -> u64 {
@@ -152,6 +152,6 @@ pub fn bench_order_playback_of_8_tracks(mut b: std.perf.Bencher) -> u64 {
     let state = provide { std.tasks.Tasks.Deterministic } { AppState.with_song(move song) }
     state.take_line(Line.silent())
     let bars: u64 = 0
-    while b.step() { bars += state.playback_order().bars.len() }
+    while b.step() { bars += state.playback_order(0).bars.len() }
     bars
 }

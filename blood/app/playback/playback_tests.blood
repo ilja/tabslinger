@@ -46,7 +46,7 @@ fn Bench.press(mut b: Bench, button: str) needs { BenchHost } {
 
 fn Bench.doing(b: Bench) -> sound.PlayState { b.r.state.player.state() }
 
-priv fn Bench.output_rests(b: Bench) -> bool { !b.r.state.player.line.is_empty() && b.r.state.player.line[0].resting }
+priv fn Bench.output_rests(b: Bench) -> bool { b.r.state.player.transport.resting }
 
 /// Where the song stands; far away when it does not play.
 fn Bench.playhead(b: Bench) -> Playhead { b.r.state.player.playhead ?? Playhead { bar: 1_000_000, pos: 0.0 } }
@@ -402,7 +402,7 @@ test "the picker turns mute and solo of a track, each as one undo step, while th
         b.click("$FIRST_ROW/mute")
         assert !b.r.state.song().tracks[0].mix.muted
         // The engine has it at once.
-        assert b.r.state.player.loaded is .Some(loaded) && loaded.revision == 1
+        assert b.r.state.player.transport.loaded is .Some(loaded) && loaded.revision == 1
         b.click("$FIRST_ROW/solo")
         assert b.r.state.song().tracks[0].mix.solo && b.r.state.open.document().revision() == 2
         assert b.r.state.song().tracks[0].mix.volume == core.sample_song().tracks[0].mix.volume

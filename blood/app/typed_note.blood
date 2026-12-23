@@ -32,7 +32,7 @@ priv const TYPED_VELOCITY: f64 = 0.75
 /// Sounds the note that was typed last, in the sound its track has there.
 fn AppState.sound_typed_note(mut s: AppState) {
     // The window opens the speakers first.
-    if s.player.typed is .None || s.player.needs_speakers() { return }
+    if s.player.typed is .None || s.player.transport.needs_speakers() { return }
     let .Some(note) = std.mem.replace(mut s.player.typed, .None) else { return }
     // No device: typing goes on in silence, and play will say why.
     if (try s.open_line()) is .Err(_) { return }
