@@ -11,7 +11,6 @@ fn AmpSound.other(sound: AmpSound) -> AmpSound { match sound { .Clean => .Distor
 
 /// The pickup's resonance and slight curve before an amp, and the lowpass after it, before the
 /// oversampled signal is thinned to the output rate.
-@derive(Copy)
 struct Stage { pickup: [Biquad; 2], decimator: [Biquad; 4] }
 
 fn Stage.new(pickup_lowpass: (f64, f64), rate: f64) -> Stage {

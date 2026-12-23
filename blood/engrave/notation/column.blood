@@ -48,7 +48,7 @@ priv fn lay_out_members(
     let (tab_dx, mask) = tab_offsets(members)
     for member in members {
         let first = heads.len()
-        for head in member.heads { heads.push(head) }
+        for head in member.heads { heads.push(head.clone()) }
         // A whole note has no stem; its seconds are placed as with a stem up.
         let direction = if member.is_whole() { Direction.Up } else { member.stem_direction() }
         place_heads(mut heads[first..heads.len()], direction, member.is_whole())

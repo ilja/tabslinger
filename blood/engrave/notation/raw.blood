@@ -27,7 +27,7 @@ priv fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
             let harmonic = beat.notes.any({ own => own.string == note.string && own.marks.harmonic.is_some() })
             let head = raw_head(note, graphics, harmonic)
             reach.include(StepReach { top: head.step, bottom: head.step })
-            insert_head(mut raw.heads, first, head)
+            insert_head(mut raw.heads, first, move head)
         }
         raw.beats.push(RawBeat { graphics, dots: beat.duration.dots, first_head: first, end_head: raw.heads.len(), is_rest: beat.is_rest() })
         raw.reach.push(reach)
@@ -36,14 +36,13 @@ priv fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
 }
 
 /// Adds `head` among the heads from `first` on, which stay sorted by step and string.
-priv fn insert_head(mut heads: Vec<HeadLayout>, first: u64, head: HeadLayout) {
-    heads.push(head)
+priv fn insert_head(mut heads: Vec<HeadLayout>, first: u64, move head: HeadLayout) {
+    heads.push(move head)
     let at = heads.len() - 1
-    while at > first && comes_before(head, heads[at - 1]) {
-        heads[at] = heads[at - 1]
+    while at > first && comes_before(heads[at], heads[at - 1]) {
+        heads.swap(at, at - 1)
         at -= 1
     }
-    heads[at] = head
 }
 
 priv fn comes_before(a: HeadLayout, b: HeadLayout) -> bool { a.step < b.step || (a.step == b.step && a.string < b.string) }

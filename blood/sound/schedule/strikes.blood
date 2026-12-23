@@ -3,7 +3,6 @@
 namespace sound
 
 /// Something one voice does at one time: a beat, a rest or a grace note.
-@derive(Copy)
 struct Strike {
     played: u64
     /// Where its beat is in the track.
@@ -108,7 +107,7 @@ priv fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, l
             }
             // Only the beat where play starts has room ahead of it.
             let room = if in_bar < span.start + SAME_TIME_S { strike.start - span.zero } else { 0.0 }
-            push_with_grace(mut strikes, strike, data.beats[beat], room)
+            push_with_grace(mut strikes, move strike, data.beats[beat], room)
         }
     }
     strikes
@@ -117,16 +116,16 @@ priv fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, l
 /// Add `strike` of `beat` after its grace notes. Grace notes before the beat shorten the strike
 /// before them. With nothing before, they use the `room` seconds the sound starts ahead of the
 /// beat. On the beat, or without that room, they delay the beat.
-priv fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Beat, room: f64) {
+priv fn push_with_grace(mut strikes: Vec<Strike>, move strike: Strike, beat: core.Beat, room: f64) {
     if beat.marks.grace.is_empty() {
-        strikes.push(strike)
+        strikes.push(move strike)
         return
     }
     let wanted: f64 = 0.0
     for grace in beat.marks.grace { wanted += grace_seconds(grace, strike.whole) }
     let before = strikes.len()
     let on_beat = beat.marks.grace_on_beat
-    let target = strike
+    let start = strike.start
     let at = strike.start
     let taken = wanted
     if before > 0 && !on_beat && strikes[before - 1].end >= strike.start - SAME_TIME_S {
@@ -138,7 +137,7 @@ priv fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Bea
         at = strike.start - wanted
     } else {
         taken = wanted.min((strike.end - strike.start) * GRACE_MAX_SHARE)
-        target.start += taken
+        start += taken
     }
     let muted = beat.notes.view_of().any({ note => note.marks.palm_mute })
     for grace in beat.marks.grace {
@@ -154,7 +153,7 @@ priv fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Bea
         })
         at += length
     }
-    strikes.push(target)
+    strikes.push(Strike { start, ..strike })
 }
 
 /// Add `strike` after the muted picks of its rake across `strings`. They take time from the strike

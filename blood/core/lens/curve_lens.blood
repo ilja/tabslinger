@@ -40,7 +40,7 @@ pub fn CurveTab.preset(t: CurveTab, index: u64) -> CurvePreset {
 pub fn CurveTab.presets(t: CurveTab) -> Vec<CurvePreset> { [t.preset(i) for i in 0..CURVE_PRESET_COUNT] }
 
 /// One tab's curve.
-@derive(Copy, Eq)
+@derive(Eq)
 struct CurveSlot {
     draft: CurveDraft
     /// The curve the draft started with: the song's, or the first preset.
@@ -135,7 +135,7 @@ fn CurveLensDraft.slot(d: CurveLensDraft, tab: CurveTab) -> Option<CurveSlot> { 
 /// The open tab always has a curve.
 priv fn CurveLensDraft.open_slot(d: CurveLensDraft) -> CurveSlot { d.slot(d.tab) ?? CurveSlot.open(d.tab, .None) }
 
-priv fn CurveLensDraft.set_slot(mut d: CurveLensDraft, slot: CurveSlot) { if d.tab == .Bend { d.bend = .Some(slot) } else { d.whammy = .Some(slot) } }
+priv fn CurveLensDraft.set_slot(mut d: CurveLensDraft, move slot: CurveSlot) { if d.tab == .Bend { d.bend = .Some(move slot) } else { d.whammy = .Some(move slot) } }
 
 /// What puts the curve of `tab` into the song, on every target that has another one.
 priv fn CurveLensDraft.set_commands(d: CurveLensDraft, tab: CurveTab, slot: CurveSlot, mut commands: Vec<Command>) {
