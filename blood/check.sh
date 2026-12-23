@@ -55,6 +55,10 @@ if ! blood lint > "$scratch/lint" 2>&1; then
 fi
 echo "ok: lint"
 blood test
+if [ "$(uname)" = Darwin ]; then
+  clang -std=c23 -fobjc-arc -Wall -Wextra -framework AppKit -o "$scratch/check_mac" kit/native/check_mac.m kit/native/kit_mac.m kit/native/print_mac.m
+  "$scratch/check_mac"
+fi
 # `check` passes some code that `build` refuses.
 blood build app.main -o "$scratch/app"
 check_goldens

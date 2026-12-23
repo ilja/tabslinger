@@ -19,6 +19,8 @@ pub struct Running {
     released: bool = false
     /// The event that is being handled came from the pointer.
     by_pointer: bool = false
+    /// A panel of the system was open, so the window has to take the keyboard again.
+    lost_keys: bool = false
     /// The key of the event, for the song when nothing in the window takes it.
     key: Option<PressedKey> = .None
     /// Where the pointer is, and the shape the window gave it.
@@ -78,6 +80,7 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
         // The answer of a panel can ask for more.
         let effect = std.mem.replace(mut tx.effects[next], .CloseWindow)
         next += 1
+        if effect is .OpenPanel | .SavePanel { .. } | .ThemePanel { r.lost_keys = true }
         match move effect {
             .OpenPanel => {
                 let file = ask_open("Open Song", "Open", "tabslinger")
@@ -278,6 +281,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         r.sync_window(mut window)
         r.native.set_movable(window, moves_window(scene, r.pointer_x, r.pointer_y))
         r.run_dialog_asks(window.host_handle(), found, mut scene)
+        if std.mem.replace(mut r.lost_keys, false) { kit.take_window_keys(window) }
         r.tend_audio_export(mut scene)
         if r.state.tend_sound() { scene.invalidate() }
         let kind = scene.step_host_with(r, mut window, draw_running)

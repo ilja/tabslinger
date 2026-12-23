@@ -9,6 +9,7 @@ fn Running.run_dialog_asks(mut r: Running, host: u64, found: Resources, mut scen
 {
     while !r.state.dialog_asks.is_empty() {
         for ask in std.mem.replace(mut r.state.dialog_asks, []) {
+            if ask is .ExportPanel { .. } | .Print { .. } { r.lost_keys = true }
             match ask {
                 .ExportPanel { title, name, extension } => r.inbox.push(in_dialog(.ExportFile { file: ask_export_path(title, name, extension) }))
                 .WritePdf { order } => ExportDesk.start(order)

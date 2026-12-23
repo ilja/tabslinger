@@ -131,6 +131,8 @@ int main(int count, char **args) {
         CHECK(!g_window.movable);
         ts_kit_set_movable(1, 1);
         CHECK(g_window.movable);
+        NSApplicationPresentationOptions full = NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideMenuBar;
+        CHECK([delegate window:g_window willUseFullScreenPresentationOptions:full] == (full | NSApplicationPresentationAutoHideToolbar));
 
         int before = g_posts;
         NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];

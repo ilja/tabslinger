@@ -39,6 +39,8 @@ void ts_kit_set_edited(uint64_t host, uint32_t edited);
 // Whether the title bar moves the window, and zooms it for two clicks. While it does, no click there
 // reaches the window.
 void ts_kit_set_movable(uint64_t host, uint32_t movable);
+// Gives the window the keyboard. AppKit gives it to no window when a panel closes.
+void ts_kit_take_keys(uint64_t host);
 
 // Copies the path of the running program to `out` and returns its length; 0 when it is not known or
 // longer than `cap`.

@@ -235,6 +235,26 @@ static void accept_drops(NSWindow *window) {
     [window registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
 }
 
+// MARK: Full screen
+
+static NSApplicationPresentationOptions full_screen_options(id self, SEL sel, NSWindow *window, NSApplicationPresentationOptions proposed) {
+    (void)self; (void)sel; (void)window;
+    return proposed | NSApplicationPresentationAutoHideToolbar;
+}
+
+// The window has an empty toolbar, for the height of its title bar. In full screen AppKit lays it over
+// the top of the window, on the app's own controls, unless it hides with the menu bar.
+static void hide_toolbar_in_full_screen(NSWindow *window) {
+    Class delegate = [(NSObject *)window.delegate class];
+    if (!delegate) return;
+    NSString *types = [NSString stringWithFormat:@"%s@:@%s", @encode(NSApplicationPresentationOptions), @encode(NSApplicationPresentationOptions)];
+    class_addMethod(delegate, @selector(window:willUseFullScreenPresentationOptions:), (IMP)full_screen_options, types.UTF8String);
+    // A window looks up what its delegate answers when it gets it.
+    id<NSWindowDelegate> kept = window.delegate;
+    window.delegate = nil;
+    window.delegate = kept;
+}
+
 // MARK: Appearance and window
 
 uint32_t ts_kit_system_is_dark(void) {
@@ -264,7 +284,10 @@ void ts_kit_attach(uint64_t host) {
     @autoreleasepool {
         g_host = host;
         NSWindow *window = window_of(host);
-        if (window) accept_drops(window);
+        if (window) {
+            accept_drops(window);
+            hide_toolbar_in_full_screen(window);
+        }
         if (g_files.count > 0) post(TS_EV_FILES, 0);
     }
 }
@@ -284,6 +307,10 @@ void ts_kit_set_edited(uint64_t host, uint32_t edited) {
 // below it. `mouseDownCanMoveWindow` leaves that region as it is; a window that does not move has none.
 void ts_kit_set_movable(uint64_t host, uint32_t movable) {
     @autoreleasepool { window_of(host).movable = movable != 0; }
+}
+
+void ts_kit_take_keys(uint64_t host) {
+    @autoreleasepool { [window_of(host) makeKeyAndOrderFront:nil]; }
 }
 
 uint64_t ts_kit_program_path(uint8_t *out, uint64_t cap) {

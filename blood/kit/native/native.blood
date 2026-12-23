@@ -133,6 +133,7 @@ pub extern service NativeSys {
     fn set_file(host: u64, path: [u8]) = "ts_kit_set_file"
     fn set_edited(host: u64, edited: u32) = "ts_kit_set_edited"
     fn set_movable(host: u64, movable: u32) = "ts_kit_set_movable"
+    fn take_keys(host: u64) = "ts_kit_take_keys"
     fn program_path(mut out: [u8]) -> u64 = "ts_kit_program_path"
 }
 
@@ -147,6 +148,7 @@ pub service Native {
     fn set_file(host: u64, path: str)
     fn set_edited(host: u64, edited: bool)
     fn set_movable(host: u64, movable: bool)
+    fn take_keys(host: u64)
 }
 
 pub layer LiveNative: Native needs { NativeSys } {
@@ -158,6 +160,7 @@ pub layer LiveNative: Native needs { NativeSys } {
     fn set_file(host: u64, path: str) { NativeSys.set_file(host, path) }
     fn set_edited(host: u64, edited: bool) { NativeSys.set_edited(host, if edited { 1u32 } else { 0u32 }) }
     fn set_movable(host: u64, movable: bool) { NativeSys.set_movable(host, if movable { 1u32 } else { 0u32 }) }
+    fn take_keys(host: u64) { NativeSys.take_keys(host) }
 }
 
 /// Listens for files the system opens. Call it before the first window opens, or the file the app
@@ -242,6 +245,9 @@ pub fn NativeWindow.set_movable(mut n: NativeWindow, window: ui.Window, movable:
     n.movable = movable
     Native.set_movable(window.host_handle(), movable)
 }
+
+/// Gives `window` the keyboard. Call it when a panel of the system closed: no window has it then.
+pub fn take_window_keys(window: ui.Window) needs { Native } { Native.take_keys(window.host_handle()) }
 
 /// What the system or the menu bar asks.
 @derive(Copy, Eq)
