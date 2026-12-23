@@ -140,6 +140,10 @@ test "every bundled theme gives the palette of the Rust kit" {
     assert palette_text(Palette.neutral(true)) == GOLDEN_NEUTRALS[1]
 }
 
+test "the paper is beige in Default Light and the panel's colour in every other theme" {
+    each_builtin() { _, theme => assert theme.paper().white == if theme.name == DEFAULT_LIGHT_THEME { srgb(0xfbf8f0) } else { theme.chrome().panel } }
+}
+
 test "every bundled theme gives the paper of the Rust app" {
     each_builtin() { i, theme => assert palette_text(theme.paper()) == GOLDEN_PAPERS[i] }
 }

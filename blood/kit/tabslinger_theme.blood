@@ -21,7 +21,9 @@ fn Palette.with_orange_cursor(c: Palette) -> Palette {
     }
 }
 
-/// The colours the score page draws with on beige paper, in every light theme.
+fn paper_red() -> StateColors { state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3) }
+
+/// The colours the score page draws with on the beige paper of Default Light.
 ///
 /// Page: `white`. Ink: `black`. Subtitle: `text_muted`. Header labels: `text_faint`. Bar
 /// numbers: `text_weak`. Staff and string lines: `icon_muted`. Header dividers: `border_base`.
@@ -38,28 +40,44 @@ fn Palette.paper() -> Palette {
         border_base: srgb(0xd9d4c8)
         border_strong: srgb(0xcfc9bb)
         success: state_colors(0xe8efe2, 0x3f6a3c, 0xb5c8ab)
-        warning: state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3)
+        warning: paper_red()
         // The strip's cyan, deep enough to read, apart from the orange of the cursor.
         info: StateColors { fg: srgb(0x0b7f9e), ..neutral.info }
         ..neutral
     }).with_orange_cursor()
 }
 
-/// Paper in a dark theme's own colours: `paper` with `ink` on it. It paints the same things as
+/// `amount` of `ink` on `paper`. On light paper the same amount shows less than on dark, so there it
+/// grows until the contrast is `least`, or it is the ink itself.
+fn tint(paper: ui.Color, ink: ui.Color, amount: f32, least: f32) -> ui.Color {
+    let shown = mix(paper, ink, amount)
+    if contrast(paper, BLACK) < contrast(paper, WHITE) { return shown }
+    let step: f32 = 1.0
+    while contrast(shown, paper) < least && step <= TINT_STEPS {
+        shown = mix(paper, ink, amount + (1.0 - amount) * step / TINT_STEPS)
+        step += 1.0
+    }
+    shown
+}
+
+const TINT_STEPS: f32 = 16.0
+
+/// Paper in a theme's own colours: `paper` with `ink` on it. It paints the same things as
 /// `Palette.paper`; `theme` gives the rest.
-fn Palette.dark_paper(theme: Palette, paper: ui.Color, ink: ui.Color, playhead: ui.Color) -> Palette {
+fn Palette.themed_paper(theme: Palette, paper: ui.Color, ink: ui.Color, playhead: ui.Color) -> Palette {
     (Palette {
         white: paper
         black: ink
-        text_muted: mix(paper, ink, 0.72)
-        text_faint: mix(paper, ink, 0.45)
-        text_weak: mix(paper, ink, 0.6)
-        icon_muted: mix(paper, ink, 0.4)
+        text_muted: tint(paper, ink, 0.72, 4.5)
+        text_faint: tint(paper, ink, 0.45, 3.0)
+        text_weak: tint(paper, ink, 0.6, 4.5)
+        icon_muted: tint(paper, ink, 0.4, 3.0)
         border_base: mix(paper, ink, 0.18)
         border_strong: mix(paper, ink, 0.24)
         info: StateColors { fg: playhead, ..theme.info }
-        // Red, as on beige: the theme's amber is too close to the cursor.
-        warning: theme.danger
+        // Red, as on beige: the theme's amber is too close to the cursor. Beige's own where the
+        // theme's red is too pale.
+        warning: if contrast(theme.danger.fg, paper) >= 3.0 { theme.danger } else { paper_red() }
         ..theme
     }).with_orange_cursor()
 }

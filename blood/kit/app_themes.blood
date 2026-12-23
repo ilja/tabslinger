@@ -42,11 +42,11 @@ pub fn NamedTheme.palette(t: NamedTheme) -> Palette {
 /// The frame colours the palette has no token for.
 pub fn NamedTheme.chrome(t: NamedTheme) -> ChromeColors { t.chrome_beside(seed_palette(t.colors)) }
 
-/// The colours of the score page: beige paper in a light theme, the panel's colour in a dark one.
+/// The colours of the score page: the panel's colour, and beige paper in Default Light.
 pub fn NamedTheme.paper(t: NamedTheme) -> Palette {
-    if !t.is_dark() { return Palette.paper() }
+    if !t.is_dark() && t.takes_default_name() { return Palette.paper() }
     let chrome = t.chrome()
-    Palette.dark_paper(t.palette(), chrome.panel, opaque_over(t.colors.card_fg, chrome.panel), chrome.link)
+    Palette.themed_paper(t.palette(), chrome.panel, opaque_over(t.colors.card_fg, chrome.panel), chrome.link)
 }
 
 fn NamedTheme.chrome_beside(t: NamedTheme, c: Palette) -> ChromeColors {

@@ -5,7 +5,7 @@ use rune::Color;
 use rune::tok::Family;
 use rune_kit::{Kit, StateColors};
 
-use crate::chrome_colors::mix;
+use crate::chrome_colors::{contrast, mix};
 
 /// The music font: Bravura, whose glyphs follow the SMuFL layout (clefs, noteheads, flags,
 /// rests, accidentals). Licensed under the SIL Open Font License; the license is beside it in
@@ -47,7 +47,11 @@ pub(crate) fn accent() -> Color {
     Color::srgb(0xf28519)
 }
 
-/// The kit the score page draws with on beige paper, in every light theme.
+fn paper_red() -> StateColors {
+    state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3)
+}
+
+/// The kit the score page draws with on the beige paper of Default Light.
 ///
 /// Page: `white`. Ink: `black`. Subtitle: `text_muted`. Header labels: `text_faint`. Bar
 /// numbers: `text_weak`. Staff and string lines: `icon_muted`. Header dividers: `border_base`.
@@ -63,29 +67,51 @@ pub(crate) fn paper_kit() -> Kit {
     kit.c.border_base = Color::srgb(0xd9d4c8);
     kit.c.border_strong = Color::srgb(0xcfc9bb);
     kit.c.success = state_colors(0xe8efe2, 0x3f6a3c, 0xb5c8ab);
-    kit.c.warning = state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3);
+    kit.c.warning = paper_red();
     // The strip's cyan, deep enough to read, apart from the orange of the cursor.
     kit.c.info.fg = Color::srgb(0x0b7f9e);
     orange_cursor(&mut kit);
     kit
 }
 
-/// The kit for paper in a dark theme's own colours: `paper` with `ink` on it. It paints the same
+const TINT_STEPS: u8 = 16;
+
+/// `amount` of `ink` on `paper`. On light paper the same amount shows less than on dark, so there
+/// it grows until the contrast is `least`, or it is the ink itself.
+fn tint(paper: Color, ink: Color, amount: f32, least: f32) -> Color {
+    let mut shown = mix(paper, ink, amount);
+    if contrast(paper, Color::BLACK) < contrast(paper, Color::WHITE) {
+        return shown;
+    }
+    let mut step = 1;
+    while contrast(shown, paper) < least && step <= TINT_STEPS {
+        let more = (1.0 - amount) * f32::from(step) / f32::from(TINT_STEPS);
+        shown = mix(paper, ink, amount + more);
+        step += 1;
+    }
+    shown
+}
+
+/// The kit for paper in a theme's own colours: `paper` with `ink` on it. It paints the same
 /// things as `paper_kit`; `theme` gives the rest.
-pub(crate) fn dark_paper_kit(theme: Kit, paper: Color, ink: Color, playhead: Color) -> Kit {
-    let tint = |amount: f32| mix(paper, ink, amount);
+pub(crate) fn themed_paper_kit(theme: Kit, paper: Color, ink: Color, playhead: Color) -> Kit {
     let mut kit = theme;
     kit.c.white = paper;
     kit.c.black = ink;
-    kit.c.text_muted = tint(0.72);
-    kit.c.text_faint = tint(0.45);
-    kit.c.text_weak = tint(0.6);
-    kit.c.icon_muted = tint(0.4);
-    kit.c.border_base = tint(0.18);
-    kit.c.border_strong = tint(0.24);
+    kit.c.text_muted = tint(paper, ink, 0.72, 4.5);
+    kit.c.text_faint = tint(paper, ink, 0.45, 3.0);
+    kit.c.text_weak = tint(paper, ink, 0.6, 4.5);
+    kit.c.icon_muted = tint(paper, ink, 0.4, 3.0);
+    kit.c.border_base = mix(paper, ink, 0.18);
+    kit.c.border_strong = mix(paper, ink, 0.24);
     kit.c.info.fg = playhead;
-    // Red, as on beige: the theme's amber is too close to the cursor.
-    kit.c.warning = kit.c.danger;
+    // Red, as on beige: the theme's amber is too close to the cursor. Beige's own where the
+    // theme's red is too pale.
+    kit.c.warning = if contrast(kit.c.danger.fg, paper) >= 3.0 {
+        kit.c.danger
+    } else {
+        paper_red()
+    };
     orange_cursor(&mut kit);
     kit
 }

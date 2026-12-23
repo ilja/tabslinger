@@ -9,7 +9,7 @@ use rune::theme::Theme;
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use crate::chrome_colors::{ChromeColors, ThemeColors, ensure_readable, opaque_over};
-use crate::tabslinger_theme::{accent as cursor_orange, dark_paper_kit, paper_kit};
+use crate::tabslinger_theme::{accent as cursor_orange, paper_kit, themed_paper_kit};
 
 pub const DEFAULT_LIGHT_THEME: &str = "Default Light";
 pub const DEFAULT_DARK_THEME: &str = "Default Dark";
@@ -78,14 +78,14 @@ impl NamedTheme {
         self.chrome_beside(&seed_kit(&self.colors, self.is_dark()))
     }
 
-    /// The kit of the score page: beige paper in a light theme, the panel's colour in a dark one.
+    /// The kit of the score page: the panel's colour, and beige paper in Default Light.
     pub fn paper(&self) -> Kit {
-        if !self.is_dark() {
+        if !self.is_dark() && self.takes_default_name() {
             return paper_kit();
         }
         let chrome = self.chrome();
         let ink = opaque_over(self.colors.card_fg, chrome.panel);
-        dark_paper_kit(self.kit(), chrome.panel, ink, chrome.link)
+        themed_paper_kit(self.kit(), chrome.panel, ink, chrome.link)
     }
 
     fn chrome_beside(&self, kit: &Kit) -> ChromeColors {
@@ -698,18 +698,14 @@ mod tests {
     }
 
     #[test]
-    fn the_paper_is_beige_in_the_light_and_the_panels_colour_in_the_dark() {
-        let registry = ThemeRegistry::builtin();
-        for named in registry.dark_themes() {
-            assert_eq!(
-                named.paper().c.white,
-                named.chrome().panel,
-                "{}",
-                named.name
-            );
-        }
-        for named in registry.light_themes() {
-            assert_eq!(named.paper().c.white, Color::srgb(0xfbf8f0));
+    fn the_paper_is_beige_in_default_light_and_the_panels_colour_in_every_other_theme() {
+        for named in &ThemeRegistry::builtin().themes {
+            let expected = if named.name == DEFAULT_LIGHT_THEME {
+                Color::srgb(0xfbf8f0)
+            } else {
+                named.chrome().panel
+            };
+            assert_eq!(named.paper().c.white, expected, "{}", named.name);
         }
     }
 
