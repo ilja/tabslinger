@@ -3,11 +3,16 @@ namespace app
 
 pub struct Resources { fonts: str, assets: str }
 
-/// Looks beside the program, then in the working folder. None when they are nowhere.
-pub fn find_resources() -> Option<Resources> needs { std.sys.Env, std.sys.Fs } {
+/// Looks in the bundle, then in the working folder. None when they are nowhere.
+pub fn find_resources() -> Option<Resources> needs { kit.NativeSys, std.sys.Fs } { resources_of(kit.program_path()) }
+
+/// The resources of the program at `program`.
+fn resources_of(program: Option<str>) -> Option<Resources> needs { std.sys.Fs } {
     let places: Vec<Resources> = []
-    if std.sys.Env.arg(0) is .Some(program) {
-        if (try std.path.parent(program)) is .Ok(dir) {
+    if program is .Some(path) {
+        // A link to the program, such as one on PATH, is not in the bundle.
+        let real = std.sys.Fs.resolve(path) ?? path.clone()
+        if (try std.path.parent(real)) is .Ok(dir) {
             let bundled = std.path.normalize(std.path.join(dir, "../Resources"))
             places.push(Resources { fonts: bundled.clone(), assets: move bundled })
         }
@@ -18,12 +23,18 @@ pub fn find_resources() -> Option<Resources> needs { std.sys.Env, std.sys.Fs } {
     .None
 }
 
+/// The faces the app draws with; `ui` knows more, and each costs time to measure.
+const LOADED_FACES: [u8; 11] = [
+    FACE_MUSIC, FACE_SERIF, FACE_SERIF_ITALIC, FACE_SERIF_BOLD, FACE_SERIF_BOLD_ITALIC
+    kit.FACE_SANS, kit.FACE_SANS_MEDIUM, kit.FACE_SANS_SEMIBOLD, kit.FACE_MONO, kit.FACE_MONO_MEDIUM, kit.FACE_MONO_BOLD
+]
+
 /// Registers the fonts, uploads the pictures and measures what the frame needs to know.
 pub fn load_resources(mut window: ui.Window, found: Resources, scale: f32) -> Option<WindowMeasures> needs { std.sys.Fs, ui.WindowHost } {
     if !kit.load_faces(mut window, found.fonts) || !load_score_faces(mut window, found.assets, found.fonts) { return .None }
     let m = WindowMeasures { scale }
-    for face in 0..FACES {
-        if window.font_metrics(100.0, face.to_u8()) is .Some(metrics) { m.middles[face] = (metrics.ascent - metrics.descent) / 200.0 }
+    for face in LOADED_FACES {
+        if window.font_metrics(100.0, face) is .Some(metrics) { m.middles[face.to_u64()] = (metrics.ascent - metrics.descent) / 200.0 }
     }
     m.small_logo = load_picture(mut window, std.path.join(found.assets, "logo.png"))
     m.large_logo = load_picture(mut window, std.path.join(found.assets, "logo-large.png"))

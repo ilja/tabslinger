@@ -1,0 +1,16 @@
+namespace app
+
+fn assets_of(program: Option<str>) -> str needs { std.sys.Fs } { if resources_of(program) is .Some(found) { found.assets } else { "none" } }
+
+test "the bundle of the program comes before the working folder" {
+    provide { std.sys.MemFs } {
+        assert assets_of(.Some("/Apps/Tab.app/Contents/MacOS/Tab")) == "none"
+        std.sys.Fs.make_dir_all("blood/app/assets")?
+        std.sys.write_text("blood/app/assets/Bravura.otf", "font")?
+        assert assets_of(.Some("/Apps/Tab.app/Contents/MacOS/Tab")) == "blood/app/assets"
+        assert assets_of(.None) == "blood/app/assets"
+        std.sys.Fs.make_dir_all("/Apps/Tab.app/Contents/Resources")?
+        std.sys.write_text("/Apps/Tab.app/Contents/Resources/Bravura.otf", "font")?
+        assert assets_of(.Some("/Apps/Tab.app/Contents/MacOS/Tab")) == "/Apps/Tab.app/Contents/Resources"
+    }
+}
