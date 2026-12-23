@@ -1,0 +1,275 @@
+/// What the transport decides, apart from the song, the engine and the device: whether to play, what
+/// to send and when the output rests. The engine and the thread that makes songs ready answer late, so
+/// this holds what was asked of them. The app does what it is told here, and the tests go through every
+/// order of what can happen.
+namespace sound
+
+/// Seconds with nothing to sound after which the output rests, so that the computer can sleep.
+/// Longer than a typed note rings.
+priv const REST_AFTER: f64 = 5.0
+
+/// An open document at one of its revisions.
+@derive(Copy, Eq, Hash)
+pub struct SongVersion { document: u64, revision: u64 }
+
+/// What the engine does, and whether that answers the last command. Without an engine nothing plays.
+@derive(Copy, Eq, Hash)
+pub struct EngineAnswer { state: PlayState = .Stopped, current: bool = true }
+
+/// The way to an engine.
+@derive(Copy, Eq, Hash)
+pub enum LineState {
+    Closed
+    /// The speakers could not be opened just now; whoever plays next is told why.
+    Refused
+    Open
+}
+
+/// What repeats and where play ends.
+@derive(Copy, Eq, Hash)
+pub enum PlayedPart {
+    WholeSong
+    /// A selection, or the bars an agent asked for.
+    OwnRange
+    /// The bars in the strip's window.
+    Window
+}
+
+/// What the app has to do for the transport.
+@derive(Copy, Eq)
+pub enum TransportAsk {
+    /// Make the song ready and send it now.
+    Load
+    /// Have the song made ready beside the window, under this number.
+    Order(u64)
+    Play { from: SongPos, count_in: bool }
+    Seek(SongPos)
+    Resume
+    Pause
+    Stop
+    Loop(bool)
+}
+
+/// How the engine's song has to follow the document.
+@derive(Copy, Eq)
+pub enum SongChange { None, Edited, OtherSong }
+
+/// What a look at the engine brings: whether it came to the end of what it plays, and how it has to
+/// loop from now on.
+@derive(Copy, Eq)
+pub struct Look { ended: bool = false, loops: Option<bool> = .None }
+
+/// What the device has to do.
+@derive(Copy, Eq)
+pub enum DeviceMove { None, Start, Rest }
+
+@derive(Copy, Eq, Hash)
+pub struct Transport {
+    /// Play on the speakers; off in headless runs and tests.
+    on_speakers: bool = false
+    line: LineState = .Closed
+    /// The speakers are not open yet, and the song plays as soon as they are.
+    waits_to_play: bool = false
+    /// The state last asked for; the engine may not have answered yet.
+    intent: PlayState = .Stopped
+    /// The song the engine has, or that is made ready for it.
+    loaded: Option<SongVersion> = .None
+    /// The number of the last order, and whether its song is still wanted.
+    orders: u64 = 0
+    awaits_order: bool = false
+    part: PlayedPart = .WholeSong
+    /// Whether the play an agent asked for loops; the user's setting stays as it is.
+    loop_once: Option<bool> = .None
+    /// The frame clock at which the song last stood with nothing asked of it since.
+    quiet_since: Option<f64> = .None
+    /// The output has had nothing to sound for a while.
+    resting: bool = false
+    /// The device was told to play.
+    started: bool = false
+}
+
+/// What the song does now.
+pub fn Transport.state(t: Transport, answer: EngineAnswer) -> PlayState { if answer.current { answer.state } else { t.intent } }
+
+/// Whether what plays repeats. `setting` is the user's, here and below.
+pub fn Transport.looping(t: Transport, setting: bool) -> bool { t.loop_once ?? setting }
+
+pub fn Transport.loops_window(t: Transport) -> bool { t.part == .Window }
+
+/// The speakers have to be opened before anything can be heard.
+pub fn Transport.needs_speakers(t: Transport) -> bool { t.on_speakers && t.line == .Closed }
+
+/// The window opens the speakers now, for a play that waits or for a `typed` note.
+pub fn Transport.wants_speakers(t: Transport, typed: bool) -> bool { t.needs_speakers() && (t.waits_to_play || typed) }
+
+/// A play that waited for the speakers can start, or be told why not.
+pub fn Transport.stops_waiting(mut t: Transport) -> bool {
+    let ready = t.waits_to_play && !t.needs_speakers()
+    if ready { t.waits_to_play = false }
+    ready
+}
+
+pub fn Transport.line_opened(mut t: Transport) { t.line = .Open }
+
+pub fn Transport.line_refused(mut t: Transport) { t.line = .Refused }
+
+/// The refusal was told, or nobody asked for it any more: the next sound tries again.
+pub fn Transport.refusal_told(mut t: Transport) { t.line = .Closed }
+
+/// The engine and what it was asked are gone.
+pub fn Transport.line_closed(mut t: Transport) {
+    t.line = .Closed
+    t.quiet_since = .None
+    t.resting = false
+    t.started = false
+    t.forget_play()
+}
+
+/// Nothing plays any more, and nothing of what did is left. `loop_once` must have been told.
+priv fn Transport.forget_play(mut t: Transport) {
+    t.intent = .Stopped
+    t.loaded = .None
+    t.awaits_order = false
+    t.part = .WholeSong
+    t.loop_once = .None
+}
+
+/// Space: what stops a running song, or one that waits for the speakers; none when the song has to start.
+pub fn Transport.press_space(mut t: Transport, answer: EngineAnswer, setting: bool) -> Option<Vec<TransportAsk>> {
+    if t.waits_to_play || t.state(answer).is_running() { .Some(t.stop(setting)) } else { .None }
+}
+
+/// The play button: pause or go on, or give up a play that waits for the speakers; none when the song
+/// has to start.
+pub fn Transport.press_play(mut t: Transport, answer: EngineAnswer, setting: bool) -> Option<Vec<TransportAsk>> {
+    if t.waits_to_play { return .Some(t.stop(setting)) }
+    match t.state(answer) {
+        .Playing | .CountingIn => {
+            t.intent = .Paused
+            .Some([TransportAsk.Pause])
+        }
+        .Paused => {
+            t.intent = .Playing
+            .Some([TransportAsk.Resume])
+        }
+        .Stopped => .None
+    }
+}
+
+/// The user plays from the cursor: false when that waits for the speakers.
+pub fn Transport.may_play(mut t: Transport) -> bool {
+    if t.needs_speakers() {
+        t.waits_to_play = true
+        return false
+    }
+    // Loop is the user's for what the user plays.
+    t.loop_once = .None
+    true
+}
+
+pub fn Transport.start(mut t: Transport, part: PlayedPart, from: SongPos, count_in: bool, setting: bool) -> Vec<TransportAsk> {
+    // A play that still waited gives way to this one.
+    t.waits_to_play = false
+    t.part = part
+    t.loop_once = .None
+    t.intent = if count_in { .CountingIn } else { .Playing }
+    [.Load, .Loop(setting), .Play { from, count_in }]
+}
+
+pub fn Transport.stop(mut t: Transport, setting: bool) -> Vec<TransportAsk> {
+    t.waits_to_play = false
+    let agents = t.loop_once is .Some(_)
+    t.forget_play()
+    if agents { [.Loop(setting), .Stop] } else { [.Stop] }
+}
+
+/// Moves the playing or paused song to `place`.
+pub fn Transport.jump(mut t: Transport, answer: EngineAnswer, place: SongPos) -> Vec<TransportAsk> {
+    if t.state(answer) == .Stopped { return [] }
+    // `place` is one of the document's song, which has to be there first.
+    if t.awaits_order { [.Load, .Seek(place)] } else { [.Seek(place)] }
+}
+
+/// Turns what the user sees of Loop over, and gives the new setting.
+pub fn Transport.turn_loop(mut t: Transport, setting: bool) -> bool {
+    let looping = !t.looping(setting)
+    t.loop_once = .None
+    looping
+}
+
+/// Loops, or does not, until this play ends.
+pub fn Transport.loop_this_play(mut t: Transport, looping: bool) -> Vec<TransportAsk> {
+    t.loop_once = .Some(looping)
+    [.Loop(looping)]
+}
+
+/// The window's bars, or Loop, changed: which part the running or paused song has to be sent again
+/// with. A selection, or what an agent plays, keeps its own range.
+pub fn Transport.loop_over_window(mut t: Transport, answer: EngineAnswer, setting: bool) -> Option<PlayedPart> {
+    let looping = t.looping(setting)
+    if t.state(answer) == .Stopped || t.part == .OwnRange || (!looping && t.part != .Window) { return .None }
+    t.part = if looping { .Window } else { .WholeSong }
+    .Some(t.part)
+}
+
+/// How the engine's song has to follow the document, which is at `now`.
+pub fn Transport.song_change(t: Transport, answer: EngineAnswer, now: SongVersion) -> SongChange {
+    if t.state(answer) == .Stopped { return .None }
+    let .Some(loaded) = t.loaded else { return .None }
+    if loaded.document != now.document { .OtherSong } else if loaded != now { .Edited } else { .None }
+}
+
+/// An edited song goes over at once, or when it is `slow` to make ready beside the window's own thread.
+pub fn Transport.reload(mut t: Transport, slow: bool) -> TransportAsk {
+    if !t.on_speakers || !slow { return .Load }
+    t.orders += 1
+    .Order(t.orders)
+}
+
+/// The song at `now` is on its way to the engine: at once, or as the last order.
+pub fn Transport.song_sent(mut t: Transport, now: SongVersion, ordered: bool) {
+    t.loaded = .Some(now)
+    t.awaits_order = ordered
+}
+
+/// Whether the song of order `number` is to be sent, with the document at `now`: not when a newer one
+/// is there or on its way, nor once play ended, as the next play sends the song itself.
+pub fn Transport.takes_prepared(mut t: Transport, answer: EngineAnswer, number: u64, now: SongVersion) -> bool {
+    if !t.awaits_order || number != t.orders { return false }
+    t.awaits_order = false
+    t.state(answer) != .Stopped && t.loaded == .Some(now)
+}
+
+/// A command went to the engine, which wakes the output.
+pub fn Transport.command_sent(mut t: Transport) {
+    t.quiet_since = .None
+    t.resting = false
+}
+
+/// Every frame: takes what the engine does by itself, as when a count-in is over.
+pub fn Transport.look(mut t: Transport, answer: EngineAnswer, setting: bool) -> Look {
+    if !answer.current { return Look {} }
+    let ended = answer.state == .Stopped && t.intent != .Stopped
+    t.intent = answer.state
+    if !ended { return Look {} }
+    let agents = t.loop_once is .Some(_)
+    t.forget_play()
+    // Loop is the user's again.
+    Look { ended, loops: if agents { .Some(setting) } else { .None } }
+}
+
+/// Every frame: rests the output once it has had nothing to sound for long enough.
+pub fn Transport.rest_when_quiet(mut t: Transport, answer: EngineAnswer, now: f64) {
+    // What is still on its way may sound.
+    if !answer.current || t.intent.is_running() || t.resting { return }
+    let since = t.quiet_since ?? now
+    t.quiet_since = .Some(since)
+    if now - since >= REST_AFTER { t.resting = true }
+}
+
+/// Starts the device after a command, and rests it with the output.
+pub fn Transport.move_device(mut t: Transport) -> DeviceMove {
+    if t.line != .Open || t.started != t.resting { return .None }
+    t.started = !t.resting
+    if t.started { .Start } else { .Rest }
+}
