@@ -1,0 +1,100 @@
+/// The default output device. Its callback renders, and nothing else: it runs on the system's audio
+/// thread, where a function of Blood is called straight from C. Such a call neither allocates nor
+/// locks, as long as the function does not; only the first one on a new thread sets up the
+/// thread's own variables. A trap in it is caught by `native/guard.c`: silence follows, and `failure`
+/// says so.
+namespace speakers
+
+shareable extern service SpeakersSys {
+    fn open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: u32, mut rate: u32, mut fault: [u8]) -> u64 = "ts_speakers_open"
+    fn start(speakers: u64, context: u64) -> i32 = "ts_speakers_start"
+    fn rest(speakers: u64) = "ts_speakers_rest"
+    fn close(speakers: u64) = "ts_speakers_close"
+    fn latency(speakers: u64) -> u64 = "ts_speakers_latency"
+    fn check(speakers: u64) -> i32 = "ts_speakers_check"
+    fn calls(speakers: u64, mut longest: u64) -> u64 = "ts_speakers_calls"
+    fn drive(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, context: u64, frames: u32, mut took: [u64]) -> u64 = "ts_speakers_drive"
+}
+
+/// Why there is no sound.
+@derive(Eq)
+pub struct Fault { reason: str }
+
+/// The open device. `close` gives it back.
+pub linear struct Speakers {
+    priv handle: u64
+    /// Samples a second, which the device keeps for as long as it is open.
+    pub rate: u32
+    /// Why the device did not start again after a rest.
+    priv stuck: Option<str>
+}
+
+const TRAPPED: i32 = 1
+const NO_DEVICE: i32 = 2
+
+fn failure_text(code: i32) -> str {
+    match code {
+        TRAPPED => "the sound engine failed"
+        NO_DEVICE => "there is no output device"
+        _ => "the output device gave error $code"
+    }
+}
+
+/// Opens the default device at its own rate; nothing plays before `start`. `render` writes the next
+/// samples, left and right in turn: a `@c_fn` that finds its state by the number it is given. `frames` asks for a
+/// buffer of that size; without it the device keeps its own.
+pub fn Speakers.open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: Option<u32>) -> Speakers needs { SpeakersSys } fails { Fault } {
+    let rate: u32 = 0
+    let fault: [u8; 128] = [0; 128]
+    let handle = SpeakersSys.open(render, frames ?? 0, mut rate, mut fault)
+    if handle == 0 {
+        let len: u64 = 0
+        while len < 128 && fault[len] != 0 { len += 1 }
+        fail Fault { reason: std.bytes.to_str(fault[0..len]) ?? "unknown error" }
+    }
+    Speakers { handle, rate, stuck: .None }
+}
+
+/// Plays what the render function gives for `context`.
+pub fn Speakers.start(mut s: Speakers, context: u64) needs { SpeakersSys } {
+    let code = SpeakersSys.start(s.handle, context)
+    s.stuck = if code == 0 { .None } else { .Some(failure_text(code)) }
+}
+
+/// Pauses the device, and with it the callbacks and what keeps the computer awake. Only for when
+/// silence plays, so that stopping and starting again cannot click.
+pub fn Speakers.rest(s: Speakers) needs { SpeakersSys } { SpeakersSys.rest(s.handle) }
+
+/// Stops the sound. The render function is not running any more after this.
+pub fn Speakers.close(move s: Speakers) needs { SpeakersSys } {
+    let Speakers { handle, .. } = move s
+    SpeakersSys.close(handle)
+}
+
+/// Seconds a rendered sample takes to be heard.
+pub fn Speakers.latency(s: Speakers) -> f64 needs { SpeakersSys } { SpeakersSys.latency(s.handle).to_f64() / 1e9 }
+
+/// Why the device stopped working. Going to another device is no failure, and happens here: call this
+/// now and then while it plays.
+pub fn Speakers.failure(s: Speakers) -> Option<str> needs { SpeakersSys } {
+    if s.stuck is .Some(reason) { return .Some(reason.clone()) }
+    let code = SpeakersSys.check(s.handle)
+    if code == 0 { .None } else { .Some(failure_text(code)) }
+}
+
+/// How many callbacks there were, and the longest time one took in nanoseconds.
+pub fn Speakers.calls(s: Speakers) -> (u64, u64) needs { SpeakersSys } {
+    let longest: u64 = 0
+    let count = SpeakersSys.calls(s.handle, mut longest)
+    (count, longest)
+}
+
+/// Calls `render` for `blocks` blocks of `frames` samples on a thread of the system, as a device
+/// would, but without one and without waiting. Answers the nanoseconds of each block; fewer than
+/// `blocks` when `render` trapped.
+pub fn drive(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, context: u64, frames: u32, blocks: u64) -> Vec<u64> needs { SpeakersSys } {
+    let took: Vec<u64> = [0 for _ in 0..blocks]
+    let done = SpeakersSys.drive(render, context, frames, mut took)
+    took.truncate(done)
+    took
+}

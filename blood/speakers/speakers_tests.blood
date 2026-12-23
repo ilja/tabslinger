@@ -1,0 +1,59 @@
+/// The callback without a device: a thread of the system calls into Blood.
+namespace speakers
+
+shareable extern service TestRender {
+    @c_symbol("ts_speakers_test_count") fn count() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
+    @c_symbol("ts_speakers_test_trap") fn trap() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
+}
+
+struct Counter { calls: u64, samples: Vec<f32>, allocations: u64 }
+
+/// Counts, and keeps what the heap was asked for on this thread.
+@c_fn("ts_speakers_test_count")
+fn render_count(context: u64, mut out: [f32]) {
+    let before = std.perf.heap_allocs()
+    std.hot.with_box_mut<Counter, ()>(context) { mut c =>
+        c.calls += 1
+        for i in 0..out.len { out[i] = c.samples[i % c.samples.len()] }
+    }
+    let after = std.perf.heap_allocs()
+    std.hot.with_box_mut<Counter, ()>(context) { mut c => c.allocations += after - before }
+}
+
+/// Traps in its third call.
+@c_fn("ts_speakers_test_trap")
+fn render_trap(context: u64, mut out: [f32]) {
+    std.hot.with_box_mut<Counter, ()>(context) { mut c =>
+        c.calls += 1
+        out[0] = c.samples[c.calls]
+    }
+}
+
+fn counter() -> u64 { std.hot.box_new_shared(Counter { calls: 0, samples: [0.0, 0.1, 0.2], allocations: 0 }) }
+
+test "a thread of the system calls into Blood without a trip to the heap" {
+    provide { SpeakersSys, TestRender } {
+        let context = counter()
+        assert drive(TestRender.count(), context, 256, 100).len() == 100
+        let (calls, allocations) = std.hot.with_box<Counter, (u64, u64)>(context) { c => (c.calls, c.allocations) }
+        assert calls == 100
+        assert allocations == 0
+        assert std.hot.try_box_drop<Counter>(context)
+    }
+}
+
+test "a trap while rendering ends the sound and not the program" {
+    provide { SpeakersSys, TestRender } {
+        assert drive(TestRender.trap(), counter(), 256, 100).len() == 2
+        // What else runs in Blood goes on, on this thread and on new ones.
+        let context = counter()
+        assert drive(TestRender.count(), context, 64, 10).len() == 10
+        assert std.hot.try_box_drop<Counter>(context)
+    }
+}
+
+test "a failure is told in words" {
+    assert failure_text(1) == "the sound engine failed"
+    assert failure_text(2) == "there is no output device"
+    assert failure_text(-10851) == "the output device gave error -10851"
+}
