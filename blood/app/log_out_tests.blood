@@ -125,10 +125,14 @@ fn EndWorld.saved(mut w: EndWorld, done: bool) {
 
 fn EndWorld.save(mut w: EndWorld, full: bool) { if w.song == .New { w.panel = .Save } else { w.saved(!full) } }
 
-fn EndWorld.panel_closes(mut w: EndWorld, chosen: bool, full: bool) {
+/// How the person leaves a panel.
+@derive(Copy, Eq)
+priv enum PanelEnd { File, FileOnFullDisk, Cancelled }
+
+priv fn EndWorld.panel_closes(mut w: EndWorld, end: PanelEnd) {
     let panel = std.mem.replace(mut w.panel, .Closed)
-    if panel == .Save { w.saved(chosen && !full) }
-    if panel is .Open { edited, given_up } { if chosen { if edited { w.leave(.Open) } else { w.go(.Open, given_up) } } }
+    if panel == .Save { w.saved(end == .File) }
+    if panel is .Open { edited, given_up } { if end != .Cancelled { if edited { w.leave(.Open) } else { w.go(.Open, given_up) } } }
     if w.waits && w.panel == .Closed {
         w.waits = false
         // On its way out the app opens nothing.
@@ -177,8 +181,8 @@ fn EndWorld.take(mut w: EndWorld, act: EndAct, m: EndModel) {
                 .Cancel => {}
             }
         }
-        .PanelFile { full } => w.panel_closes(true, full)
-        .PanelCancelled => w.panel_closes(false, false)
+        .PanelFile { full } => w.panel_closes(if full { .FileOnFullDisk } else { .File })
+        .PanelCancelled => w.panel_closes(.Cancelled)
         .FinderFile => if w.panel != .Closed { w.waits = true } else { w.leave(.Open) }
         .LogOutBegins => w.log_out = .Begun
         .LogOutStops => w.log_out = if w.log_out == .Begun { LogOut.Stopped } else { .No }
