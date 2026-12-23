@@ -3,8 +3,7 @@
 #
 #     blood/packaging/package.sh [--release|--debug]
 #
-# A release is built twice: the first program is used offscreen by train.sh, and the second is
-# made for what that showed to be hot. A debug bundle is built once, without it.
+# A release is optimised as a whole at link time; a debug bundle is not.
 #
 # Until the Blood app replaces the Rust one its name and identifier differ, so that both can be
 # installed. The identifier and the version come from mcp/app_identity.blood.
@@ -63,12 +62,9 @@ mkdir -p "$work" "$contents/MacOS" "$resources"
 if [ "$mode" = debug ]; then
   blood build --dev app.main -o "$work/app"
 else
-  # The profile only fits a build with the same --lto.
-  blood build --lto thin --pgo "generate=$work/counts" app.main -o "$work/training-app"
-  "$packaging/train.sh" "$work/training-app" "$work"
-  xcrun llvm-profdata merge -o "$work/app.profdata" "$work"/counts/*.profraw
-  # The compiler counts the functions that the training left out; that is no fault.
-  blood build --lto thin --pgo "use=$work/app.profdata" app.main -o "$work/app"
+  # TODO: `--pgo` beside `--lto` crashes Apple's linker since the sound is in the app
+  # (computeKnownBitsFromCond in libLTO, Xcode 26); train.sh waits for that.
+  blood build --lto thin app.main -o "$work/app"
 fi
 cp "$work/app" "$contents/MacOS/$executable"
 chmod +x "$contents/MacOS/$executable"

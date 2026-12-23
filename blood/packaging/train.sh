@@ -21,6 +21,7 @@ play editing editing
 play editing voices
 play commands light
 play bend lens-bend
+for scene in sample tracks-many sounds; do play playing "$scene"; done
 for scene in whammy harmonic slide grace tuplet leftfinger rasgueado rake arpeggio scrape swell wah barre octave dynamic sound chordname text; do
   play lens "lens-$scene"
 done
