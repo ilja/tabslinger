@@ -90,9 +90,9 @@ priv fn draw_beam_group(bar_index: u64, voice: PreparedVoice, beat_x: [f64], gro
 }
 
 /// The first beam of a group, clear of every member's head by a normal stem.
-priv fn beam_line(group: BeamGroupPlan, members: [BeamMember]) -> BeamLine requires members.len >= 2 {
+priv fn beam_line(group: BeamGroupPlan, members: [BeamMember]) -> BeamLine requires members.len() >= 2 {
     let first = members[0]
-    let last = members[members.len - 1]
+    let last = members[members.len() - 1]
     let q = group.direction.q()
     let span = last.x - first.x
     let near_rise = 0.5 * (last.near_y - first.near_y)
@@ -107,7 +107,7 @@ priv fn beam_line(group: BeamGroupPlan, members: [BeamMember]) -> BeamLine requi
 }
 
 /// The short beam of a member whose neighbours have fewer, toward the one before it.
-priv fn beam_stub(members: [BeamMember], at: u64) -> (f64, f64) requires members.len >= 2 && at < members.len {
+priv fn beam_stub(members: [BeamMember], at: u64) -> (f64, f64) requires members.len() >= 2 && at < members.len() {
     let half_stem = STEM_THICKNESS / 2.0
     let x = members[at].x
     let neighbour = if at > 0 { members[at - 1].x } else { members[at + 1].x }

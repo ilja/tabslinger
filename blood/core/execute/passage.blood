@@ -41,7 +41,7 @@ priv fn signs_before(bars: [Bar], bar: u64, voice: u64) -> Option<BeatMarks> {
 
 /// The staff signs of the first beat of `voice` after `bar`.
 priv fn signs_after(bars: [Bar], bar: u64, voice: u64) -> Option<BeatMarks> {
-    for index in bar + 1..bars.len {
+    for index in bar + 1..bars.len() {
         if voice >= bars[index].voices.len() || bars[index].voices[voice].beats.is_empty() { continue }
         return .Some(bars[index].voices[voice].beats[0].marks.staff_signs())
     }

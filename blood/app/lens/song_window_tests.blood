@@ -4,7 +4,7 @@ namespace app
 
 test "a new song applies the draft first and asks about it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         // The cursor starts on string 1; the first note is on string 5.
         b.keys("↓ ↓ ↓ ↓ S 3")
         assert b.r.state.lens_kind() == .Some(.Slide) && !b.r.state.open.is_dirty()

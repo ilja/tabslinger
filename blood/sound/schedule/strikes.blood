@@ -166,7 +166,7 @@ priv fn push_with_rake(mut strikes: Vec<Strike>, strike: Strike, strings: [u8], 
         let last = strikes[before - 1]
         floor = if last.end >= strike.start - SAME_TIME_S { last.start + (last.end - last.start) * RAKE_MAX_SHARE } else { last.end }
     }
-    let count = strings.len.to_f64()
+    let count = strings.len().to_f64()
     let taken = (RAKE_STEP_S * count).min(strike.start - floor)
     let raked = taken > SAME_TIME_S
     if raked {
@@ -174,10 +174,10 @@ priv fn push_with_rake(mut strikes: Vec<Strike>, strike: Strike, strings: [u8], 
         if before > 0 { strikes[before - 1].end = strikes[before - 1].end.min(start) }
         let step = taken / count
         let grow = (RAKE_LAST_SCALE - RAKE_FIRST_SCALE) / (count - 1.0).max(1.0)
-        for index in 0..strings.len {
+        for index in 0..strings.len() {
             let at = start + step * index.to_f64()
             // The last hit, next to the note, is the loudest.
-            let from_last = (strings.len - 1 - index).to_f64()
+            let from_last = (strings.len() - 1 - index).to_f64()
             strikes.push(Strike {
                 grace: .Some(core.Note { string: strings[index], fret: .Muted })
                 start: at

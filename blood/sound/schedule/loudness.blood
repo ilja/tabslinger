@@ -116,7 +116,7 @@ fn Loudness.level(l: Loudness, at: core.Fraction) -> f64 {
 /// The first level in the direction of the hairpin that is reached after its start and until its
 /// end.
 priv fn next_level(steps: [LevelStep], run: HairpinRun, start: f64) -> Option<LevelStep> {
-    for i in steps_until(steps, run.from)..steps.len {
+    for i in steps_until(steps, run.from)..steps.len() {
         if steps[i].at > run.to { return .None }
         let louder = steps[i].level > start
         if steps[i].level != start && louder == (run.hairpin == .Crescendo) { return .Some(steps[i]) }

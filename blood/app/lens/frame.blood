@@ -31,7 +31,7 @@ priv struct LensPlace { at: ui.Rect, above: bool, arrow: Option<f32> }
 priv struct LensAnchor { at: ui.Rect, above: bool = false, pinned: bool = false }
 
 /// The cursor's column, or the edge of the score that it is scrolled beyond.
-fn AppState.lens_anchor(s: AppState) -> LensAnchor {
+fn State.lens_anchor(s: State) -> LensAnchor {
     let place = s.score_place()
     let top_of_score = TOP_BAR_HEIGHT + STRIP_HEIGHT + TOOL_BAR_HEIGHT
     let upper = LensAnchor { at: ui.Rect.new(0.0, top_of_score, place.view.w, 0.0), pinned: true }
@@ -69,7 +69,7 @@ pub fn lens_panel_id() -> ui.Id { kit.panel_id(ui.key("root"), "lens") }
 /// The user pressed beside the open lens, on the score or on nothing that takes a press: the lens is
 /// left. Ask after the scene had the input. A button beside the lens does its own work, and a key
 /// or tile of the editor leaves the lens itself.
-pub fn AppState.leaves_lens(s: AppState, scene: ui.Scene<Msg>, input: ui.Input) -> bool {
+pub fn State.leaves_lens(s: State, scene: ui.Scene<Msg>, input: ui.Input) -> bool {
     if !s.lens.is_open() || s.has_dialog() || !kit.is_press_beside(scene, lens_panel_id(), input) { return false }
     let taken = scene.focused()
     let middle = ui.key("root").child("frame").child("middle")
@@ -78,7 +78,7 @@ pub fn AppState.leaves_lens(s: AppState, scene: ui.Scene<Msg>, input: ui.Input) 
 }
 
 /// Draws the open lens over the window; nothing without one, or while a dialog covers it.
-pub fn lens_view(s: AppState, mut v: ui.View<Msg>) {
+pub fn lens_view(s: State, mut v: ui.View<Msg>) {
     if s.has_dialog() { return }
     let .Some(open) = s.lens.open else { return }
     let draft: view core.LensDraft = open.draft()
@@ -125,7 +125,7 @@ priv fn paint_lens_shadow(at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_lens(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_lens(s: State, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
     bind_lens_keys(s.lens, mut v)
     draw_lens_title(s, draft, look, pen, mut v)
     draw_lens_body(s, draft, pen, mut v)
@@ -153,7 +153,7 @@ priv fn draw_lens_arrow(place: LensPlace, left: f32, chrome: kit.ChromeColors, m
     }
 }
 
-priv fn draw_lens_title(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_lens_title(s: State, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
     let chrome = pen.chrome
     let (place, detail) = lens_words(draft, s.song())
     v.row("title", ui.Box { w: .Fill, h: points(LENS_TITLE), gap: kit.SPACE_8, align: .Center }) { mut v =>
@@ -234,7 +234,7 @@ priv fn lens_words(draft: core.LensDraft, song: core.Song) -> (str, str) {
 }
 
 /// Everything below the title row.
-priv fn draw_lens_body(s: AppState, draft: core.LensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_lens_body(s: State, draft: core.LensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     match draft {
         .Arpeggio(d) => draw_arpeggio(d, pen, mut v)
         .Barre(d) => draw_barre(d, pen, mut v)

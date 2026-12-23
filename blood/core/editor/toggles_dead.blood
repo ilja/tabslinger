@@ -67,7 +67,7 @@ fn EditorSession.muted_beats(s: EditorSession) -> Vec<Option<Beat>> {
 /// Forget the frets whose beat is no longer as `before` had it: another edit changed it.
 fn EditorSession.forget_changed_mutes(mut s: EditorSession, before: [Option<Beat>]) {
     let gone: Vec<MutedPlace> = []
-    for i in 0..before.len {
+    for i in 0..before.len() {
         let place = s.muted.keys_view()[i]
         let same = if place.beat(s.document) is .Some(now) { if before[i] is .Some(was) { was == now } else { false } } else { before[i].is_none() }
         if !same { gone.push(place) }

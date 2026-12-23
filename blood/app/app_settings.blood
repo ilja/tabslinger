@@ -29,7 +29,7 @@ priv fn theme_choice_named(name: str) -> Option<kit.ThemeChoice> {
 }
 
 @derive(Eq)
-pub struct AppSettings {
+pub struct Settings {
     pub theme: kit.ThemeChoice = .System
     pub light_theme: str = kit.DEFAULT_LIGHT_THEME
     pub dark_theme: str = kit.DEFAULT_DARK_THEME
@@ -53,11 +53,11 @@ pub struct AppSettings {
 }
 
 /// The stored settings; a missing or unknown value takes its default.
-pub fn AppSettings.load(prefs: Prefs) -> AppSettings {
-    let d = AppSettings {}
+pub fn Settings.load(prefs: Prefs) -> Settings {
+    let d = Settings {}
     let paper = d.paper
     if prefs.text("paper") is .Some(name) { for known in score_pdf.PAPERS { if known.label() == name { paper = known } } }
-    AppSettings {
+    Settings {
         theme: if prefs.text("theme") is .Some(name) { theme_choice_named(name) ?? d.theme } else { d.theme }
         light_theme: prefs.text("light_theme") ?? d.light_theme.clone()
         dark_theme: prefs.text("dark_theme") ?? d.dark_theme.clone()
@@ -73,7 +73,7 @@ pub fn AppSettings.load(prefs: Prefs) -> AppSettings {
     }
 }
 
-pub fn AppSettings.save(s: AppSettings, mut prefs: Prefs) needs { std.sys.Fs } {
+pub fn Settings.save(s: Settings, mut prefs: Prefs) needs { std.sys.Fs } {
     prefs.put("theme", text_value(theme_label(s.theme).ascii_lower_str()))
     prefs.put("light_theme", text_value(s.light_theme))
     prefs.put("dark_theme", text_value(s.dark_theme))

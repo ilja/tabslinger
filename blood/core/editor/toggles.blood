@@ -123,7 +123,7 @@ fn EditorSession.press_toggle(mut s: EditorSession, toggle: Toggle) -> KeyEffect
 }
 
 fn EditorSession.apply_commands(mut s: EditorSession, label: str, commands: [Command]) -> KeyEffect fails { EditError } {
-    if commands.len == 0 { return .Nothing }
+    if commands.len() == 0 { return .Nothing }
     let outcome = s.apply_step(label, commands)?
     s.normalize_cursor()
     if outcome.changed { .Edited(move outcome) } else { .Nothing }
@@ -204,7 +204,7 @@ priv fn EditorSession.accent_cycle(s: EditorSession) -> Vec<Command> {
 
 /// The value every item has, or None when they differ or there is none.
 priv fn shared_value<T, V: std.Eq>(items: [T], value: T -> V) -> Option<V> {
-    if items.len == 0 { return .None }
+    if items.len() == 0 { return .None }
     let first = value(items[0])
     for item in items { if value(item) != first { return .None } }
     .Some(first)

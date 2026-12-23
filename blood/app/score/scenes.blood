@@ -8,20 +8,20 @@ pub const SCENES: [str; 22] = [
 ]
 
 /// The state of scene `name`; none for an unknown one.
-pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn scene_state(name: str) -> Option<State> needs { std.sys.Fs, std.tasks.Tasks } {
     .Some(match name {
-        "sample" => AppState.with_song(core.sample_song())
-        "long" => AppState.with_song(core.long_sample_song(300))
-        "techniques" => AppState.with_song(core.technique_song())
+        "sample" => State.with_song(core.sample_song())
+        "long" => State.with_song(core.long_sample_song(300))
+        "techniques" => State.with_song(core.technique_song())
         "editing" => {
-            let s = AppState.with_song(core.sample_song())
+            let s = State.with_song(core.sample_song())
             s.place_cursor(core.Cursor { bar: 5, pos: core.Fraction.new(1, 4), string: 2 })
             s
         }
         "dark" => dark_scene(core.sample_song())
         "light" => themed_scene(core.sample_song(), .Light)
-        "blank" => AppState.blank()
-        "long-title" => AppState.with_song(long_title_song())
+        "blank" => State.blank()
+        "long-title" => State.with_song(long_title_song())
         "tracks" => {
             let s = dark_scene(tracks_song())
             s.show_popup(.Tracks)
@@ -58,24 +58,24 @@ pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.
     })
 }
 
-priv fn themed_scene(move song: core.Song, theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
-    let s = AppState.with_song(move song)
+priv fn themed_scene(move song: core.Song, theme: kit.ThemeChoice) -> State needs { std.tasks.Tasks } {
+    let s = State.with_song(move song)
     s.settings.theme = theme
     s.rebuild_appearance()
     s
 }
 
 /// A picture is taken as on a light system, so the scene chooses dark.
-priv fn dark_scene(move song: core.Song) -> AppState needs { std.tasks.Tasks } { themed_scene(move song, .Dark) }
+priv fn dark_scene(move song: core.Song) -> State needs { std.tasks.Tasks } { themed_scene(move song, .Dark) }
 
-priv fn popup_scene(popup: Popup) -> AppState needs { std.tasks.Tasks } {
+priv fn popup_scene(popup: Popup) -> State needs { std.tasks.Tasks } {
     let s = dark_scene(core.sample_song())
     s.show_popup(popup)
     s
 }
 
 /// Runs commands that the scene's song takes.
-fn AppState.scene_edit(mut s: AppState, label: str, commands: [core.Command]) {
+fn State.scene_edit(mut s: State, label: str, commands: [core.Command]) {
     try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply_all(.User, label, commands)? })? })? } catch { error => {
         s.report_until_a_key("$error")
         return
@@ -86,7 +86,7 @@ fn AppState.scene_edit(mut s: AppState, label: str, commands: [core.Command]) {
 priv fn at_beat(bar: u32, voice: u32, pos: core.Fraction) -> core.BeatPosition { core.BeatPosition { bar, voice, pos } }
 
 /// A long dark song in four sections with the cursor in the second.
-priv fn sectioned_scene(bars: u64) -> AppState needs { std.tasks.Tasks } {
+priv fn sectioned_scene(bars: u64) -> State needs { std.tasks.Tasks } {
     let song = core.long_sample_song(bars)
     for master in mut song.bars { master.section = .None }
     let names: [str; 4] = ["Intro", "Verse", "Chorus", "Outro"]
@@ -113,7 +113,7 @@ priv fn tracks_song() -> core.Song {
 
 /// Voices on: a half and a quarter note in voice 2 of bar 5, and the cursor in voice 1 on its third
 /// beat.
-priv fn voices_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn voices_scene() -> State needs { std.tasks.Tasks } {
     let s = dark_scene(core.sample_song())
     let commands: Vec<core.Command> = [
         .SetVoicesEnabled(core.SetVoicesEnabled { enabled: true }),
@@ -143,7 +143,7 @@ priv fn long_title_song() -> core.Song {
 }
 
 /// Twelve tracks, the cursor on the last.
-priv fn many_tracks_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn many_tracks_scene() -> State needs { std.tasks.Tasks } {
     let song = core.sample_song()
     for number in 2..=12u64 {
         let track = song.tracks[0].clone()
@@ -157,7 +157,7 @@ priv fn many_tracks_scene() -> AppState needs { std.tasks.Tasks } {
 }
 
 /// The rhythm guitar in drop D, the second of two tracks, with its power chords.
-priv fn track_two_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn track_two_scene() -> State needs { std.tasks.Tasks } {
     let song = core.sample_song()
     let rhythm = song.tracks[0].clone()
     rhythm.name = "Rhythm guitar"
@@ -177,7 +177,7 @@ priv fn track_two_scene() -> AppState needs { std.tasks.Tasks } {
 }
 
 /// A chord no hand covers, and the list of playability notes open.
-priv fn playability_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn playability_scene() -> State needs { std.tasks.Tasks } {
     let s = dark_scene(core.sample_song())
     let at = at_beat(1, 1, core.ZERO)
     let commands: Vec<core.Command> = [
@@ -190,8 +190,8 @@ priv fn playability_scene() -> AppState needs { std.tasks.Tasks } {
 }
 
 /// The sample with one edit and a request for a new song.
-priv fn unsaved_scene() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
-    let s = AppState.with_song(core.sample_song())
+priv fn unsaved_scene() -> State needs { std.sys.Fs, std.tasks.Tasks } {
+    let s = State.with_song(core.sample_song())
     s.press_key(.Digit(3))
     let tx = Tx {}
     s.request(.NewSong, mut tx)
@@ -200,7 +200,7 @@ priv fn unsaved_scene() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
 
 /// The song with loop and metronome on, in the middle of its second bar: a bar and a half at 96
 /// BPM.
-priv fn playing_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn playing_scene(theme: kit.ThemeChoice) -> State needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     s.settings.looping = true
     s.settings.metronome = true

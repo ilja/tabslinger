@@ -155,7 +155,7 @@ fn Voice.take_events(mut v: Voice, mut fresh: Voice, frame: u64) {
 priv fn Voice.release_changed(mut v: Voice, new: [Cue]) {
     for i in 0..STRINGS {
         let held = held_note(v.cues, v.next_cue, i)
-        if held.is_some() && held != held_note(new, new.len, i) { v.strings[i].apply(.Release, Variation {}) }
+        if held.is_some() && held != held_note(new, new.len(), i) { v.strings[i].apply(.Release, Variation {}) }
     }
 }
 
@@ -165,7 +165,7 @@ priv fn Voice.silence_changed(mut v: Voice, new: [Cue], from: u64) {
     let passed = cues_before(v.cues, v.clock)
     for i in 0..STRINGS {
         let played = passed > 0 && v.cues[passed - 1].played[i] > from
-        if played || held_note(v.cues, from, i) != held_note(new, new.len, i) { v.strings[i].clear() }
+        if played || held_note(v.cues, from, i) != held_note(new, new.len(), i) { v.strings[i].clear() }
     }
 }
 
@@ -256,10 +256,10 @@ priv fn Voice.place_pickup(mut v: Voice, string: u64, clock: u64) {
 
 /// Writes the next samples of the amp into `out`, and into `room` the share of each that the
 /// sound sends to the room.
-fn Voice.render(mut v: Voice, mut out: [f64], mut room: [f64]) requires room.len == out.len {
+fn Voice.render(mut v: Voice, mut out: [f64], mut room: [f64]) requires room.len() == out.len() {
     v.resume()
     let oversample = v.rate.oversample
-    let left = out.len * oversample
+    let left = out.len() * oversample
     let written: u64 = 0
     while left > 0 {
         let len = v.begin_chunk(left)
@@ -296,7 +296,7 @@ priv fn Voice.begin_chunk(mut v: Voice, most: u64) -> u64 {
 }
 
 priv fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
-    let len = out.len
+    let len = out.len()
     let start = v.clock
     v.clock += len
     if !v.any_awake() {
@@ -332,7 +332,7 @@ priv fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
 @inline(never)
 priv fn Voice.sound_excited(mut v: Voice, awake: [bool; 6], excited: [bool; 6], mut out: [f64]) {
     let excitations: [Excitation; 6] = [Excitation {}, Excitation {}, Excitation {}, Excitation {}, Excitation {}, Excitation {}]
-    for sample in 0..out.len {
+    for sample in 0..out.len() {
         for i in 0..STRINGS { if excited[i] { v.strings[i].excite(sample, mut v.noise, mut excitations[i]) } }
     }
     for i in 0..STRINGS { if awake[i] { v.strings[i].sound(excitations[i], mut out) } }

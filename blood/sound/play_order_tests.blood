@@ -4,8 +4,8 @@ namespace sound
 /// Bars written as words: `|:` and `:|` or `:|3` repeat, digits are endings, and signs go by their
 /// command names.
 priv fn signed_song(bars: [str]) -> core.Song {
-    let song = song_of([[] for _ in 0..bars.len])
-    for i in 0..bars.len { for word in bars[i].split(" ") { mark_bar(mut song.bars[i], word) } }
+    let song = song_of([[] for _ in 0..bars.len()])
+    for i in 0..bars.len() { for word in bars[i].split(" ") { mark_bar(mut song.bars[i], word) } }
     song
 }
 
@@ -109,8 +109,8 @@ test "passes after a jump are told apart" {
 
 /// One of `words`, or nothing `skipped` times as often as each.
 priv fn drawn_word(mut t: std.Tape, words: [str], skipped: u64) -> str {
-    let index = t.pick(words.len + skipped)
-    if index < words.len { words[index].clone() } else { "" }
+    let index = t.pick(words.len() + skipped)
+    if index < words.len() { words[index].clone() } else { "" }
 }
 
 /// A passage is played at most 16 times before the one jump, and every bar once after it.

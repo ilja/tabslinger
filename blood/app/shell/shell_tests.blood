@@ -3,7 +3,7 @@ namespace app
 
 test "zoom clicks step the zoom and the score follows at once" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         let fitted = b.rect("frame/middle/score/page/systems/title-block").w
         b.click("frame/top-bar/parts/zoom/zoom-out")
         assert b.r.state.settings.zoom == Zoom.nearest(90)
@@ -16,7 +16,7 @@ test "zoom clicks step the zoom and the score follows at once" {
 
 test "metronome and count-in stand side by side" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         let metronome = b.rect("frame/top-bar/parts/transport/metronome")
         let gap = b.rect("frame/top-bar/parts/transport/count-in").x - metronome.right()
         assert gap >= 0.0 && gap <= kit.SPACE_4
@@ -27,7 +27,7 @@ test "metronome and count-in stand side by side" {
 
 test "an error shows for four seconds or until something works" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("delete-track")
         assert b.shows("A song keeps at least one track")
         b.pass(3.0)
@@ -42,7 +42,7 @@ test "an error shows for four seconds or until something works" {
 
 test "the frame fits the smallest window" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.sized(AppState.blank(), MIN_WINDOW_SIZE)
+        let b = Bench.sized(State.blank(), MIN_WINDOW_SIZE)
         assert b.rect("frame/tool-bar/parts/double").right() <= 960.0
         assert b.rect("frame/top-bar/parts/zoom/zoom-in").right() <= 960.0
         let status = b.rect("frame/status-bar")
@@ -52,7 +52,7 @@ test "the frame fits the smallest window" {
 
 test "the keys stay with the song after a click on the frame" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.click("frame/top-bar/parts/transport/metronome")
         assert b.scene.focused().is_none()
         b.key("Space")
@@ -62,7 +62,7 @@ test "the keys stay with the song after a click on the frame" {
 
 test "the question mark and the status bar show the key sheet" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.input(.Key { key: .Char('?'), mods: ui.Mods { shift: true } })
         assert b.r.state.popup == .Some(.Keys)
         assert b.rect("keys/panel").bottom() <= 900.0
@@ -79,7 +79,7 @@ test "the question mark and the status bar show the key sheet" {
 
 test "a zoomed score follows the cursor sideways" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let s = AppState.with_song(core.sample_song())
+        let s = State.with_song(core.sample_song())
         s.set_zoom(Zoom.nearest(200))
         for bar in [3u64, 0, 7, 4] {
             s.place_cursor(core.Cursor { bar, string: 3 })
@@ -95,21 +95,21 @@ test "a zoomed score follows the cursor sideways" {
 
 test "the string keys switch is remembered" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let (state, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (state, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         let b = Bench.of(move state)
         b.run("settings")
         b.click("settings/panel/body/Typing/controls/strings")
         assert b.r.state.settings.string_keys
         b.key("Esc")
         assert !b.r.state.has_dialog()
-        let (relaunched, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (relaunched, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         assert relaunched.settings.string_keys
     }
 }
 
 test "space presses the switch that has the keys and does not play" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("settings")
         let before = b.r.state.settings.clone()
         for _ in 0..12u64 {
@@ -125,7 +125,7 @@ test "space presses the switch that has the keys and does not play" {
 
 test "a stretch is counted, and its note takes the cursor there" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         assert !b.has("frame/status-bar/parts/status-playability")
         let at = core.BeatPosition { bar: 1, pos: core.ZERO }
         let notes: Vec<core.NoteInput> = [core.NoteInput { string: 1, fret: .Number(1) }, core.NoteInput { string: 2, fret: .Number(12) }]
@@ -145,7 +145,7 @@ test "a theme file is imported and shown, and is there after a relaunch" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         std.sys.Fs.make_dir_all("/downloads")?
         std.sys.write_text("/downloads/ink.json", "{\"name\":\"Ink\",\"dark\":{\"bg\":\"#000000\",\"fg\":\"#ffffff\"}}")?
-        let (state, _) = AppState.launch(Prefs.open("/data/prefs.json"), .Some("/data/themes"))
+        let (state, _) = State.launch(Prefs.open("/data/prefs.json"), .Some("/data/themes"))
         let b = Bench.of(move state)
         b.run("settings")
         ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/downloads/ink.json"]))
@@ -153,7 +153,7 @@ test "a theme file is imported and shown, and is there after a relaunch" {
         assert b.shows("Imported Ink")
         assert b.r.state.settings.dark_theme == "Ink" && b.r.state.settings.theme == .Dark
         assert b.r.state.appearance.kit().c.bg_base == kit.BLACK
-        let (relaunched, faults) = AppState.launch(Prefs.open("/data/prefs.json"), .Some("/data/themes"))
+        let (relaunched, faults) = State.launch(Prefs.open("/data/prefs.json"), .Some("/data/themes"))
         assert faults.is_empty()
         assert relaunched.appearance.kit().c.bg_base == kit.BLACK
 
@@ -165,7 +165,7 @@ test "a theme file is imported and shown, and is there after a relaunch" {
 
 test "without a data folder a theme cannot be imported" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("settings")
         b.click("settings/panel/body/Custom theme/import")
         assert b.shows("Themes cannot be imported without a data folder")
@@ -175,7 +175,7 @@ test "without a data folder a theme cannot be imported" {
 
 test "the arrows choose a theme from the open list" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("settings")
         b.click("settings/panel/body/Dark theme/select")
         assert b.has("themes")
@@ -189,7 +189,7 @@ test "the arrows choose a theme from the open list" {
 
 test "a tooltip shows after a rest on a button" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         let r = b.rect("frame/top-bar/parts/transport/loop")
         b.input(.Move { x: r.x + 5.0, y: r.y + 5.0 })
         assert !b.has("help")
@@ -200,7 +200,7 @@ test "a tooltip shows after a rest on a button" {
 
 test "swing and signs go on the cursor's bar and come off again" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         for id in ["sign-fine", "sign-segno", "swing-eighths"] { b.run(id) }
         assert b.r.state.bar_course() == BarCourse { swing: .Eighths, start_sign: .Some(.Segno), end_sign: .Some(.Fine) }
         b.run("sign-to-coda")
@@ -213,7 +213,7 @@ test "swing and signs go on the cursor's bar and come off again" {
 
 test "a warm frame allocates nothing" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.long_sample_song(60)))
+        let b = Bench.of(State.with_song(core.long_sample_song(60)))
         for _ in 0..4u64 {
             b.scene.invalidate()
             b.step()

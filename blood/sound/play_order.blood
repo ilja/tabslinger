@@ -41,11 +41,11 @@ priv struct Passage {
 /// plays at most `17 * n`.
 pub fn play_order(song: core.Song) -> Vec<PlayedBar> {
     let bars: [core.MasterBar] = song.bars
-    let order: Vec<PlayedBar> = Vec.with_capacity<PlayedBar>(bars.len)
+    let order: Vec<PlayedBar> = Vec.with_capacity<PlayedBar>(bars.len())
     let passage = Passage { start: 0 }
     let jumped: Option<core.Until> = .None
     let index: u64 = 0
-    while index < bars.len && order.len() < MAX_PLAYED_BARS {
+    while index < bars.len() && order.len() < MAX_PLAYED_BARS {
         let in_ending = !bars[index].ending.is_empty()
         let new_start = bars[index].repeat_start && index != passage.start
         if new_start || (passage.closed && !in_ending) { passage = Passage { start: index } }
@@ -109,7 +109,7 @@ priv fn last_number(ending: core.Endings) -> u64 {
 
 /// True when the endings right after a repeat sign, from bar `from` on, hold a pass after `pass`.
 priv fn ending_waits(bars: [core.MasterBar], from: u64, pass: u64) -> bool {
-    for i in from..bars.len {
+    for i in from..bars.len() {
         if bars[i].ending.is_empty() || bars[i].repeat_start { return false }
         if last_number(bars[i].ending) > pass { return true }
     }

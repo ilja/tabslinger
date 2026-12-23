@@ -64,7 +64,7 @@ fn Export.stretch(e: Export, most: u64) -> u64 {
 /// Writes the next samples into `block`, left and right in turn, and returns how many; 0 when the
 /// song is over.
 pub fn Export.render(mut e: Export, mut block: [f32]) -> u64 {
-    let count = block.len / 2
+    let count = block.len() / 2
     let done: u64 = 0
     while done < count {
         let len = e.stretch(count - done)
@@ -78,7 +78,7 @@ pub fn Export.render(mut e: Export, mut block: [f32]) -> u64 {
 /// `Export.render` with the tracks side by side, which pays for blocks of some thousand samples.
 /// The samples are the same.
 pub fn Export.render_side_by_side(mut e: Export, mut block: [f32]) -> u64 needs { std.tasks.Tasks } {
-    let count = block.len / 2
+    let count = block.len() / 2
     let done: u64 = 0
     while done < count {
         let len = e.stretch(count - done)

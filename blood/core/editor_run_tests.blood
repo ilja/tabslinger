@@ -129,10 +129,10 @@ priv fn apply_to_session(mut s: EditorSession, author: Author, commands: [Comman
     outcome_text(outcome, s.document().song())
 }
 
-priv fn word_number(words: [str], index: u64) -> u64 { if index < words.len { std.num.parse_u64(words[index]) ?? 0 } else { 0 } }
+priv fn word_number(words: [str], index: u64) -> u64 { if index < words.len() { std.num.parse_u64(words[index]) ?? 0 } else { 0 } }
 
 /// A string by number; None for "-".
-priv fn word_string(words: [str], index: u64) -> Option<u8> { if index < words.len { parse_small(words[index]) } else { .None } }
+priv fn word_string(words: [str], index: u64) -> Option<u8> { if index < words.len() { parse_small(words[index]) } else { .None } }
 
 /// One step of a run: does `what` and gives its result.
 priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.test.Asserts } {

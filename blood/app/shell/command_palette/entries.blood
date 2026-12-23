@@ -29,7 +29,7 @@ pub struct CommandEntry {
 pub fn command_matches(entries: [CommandEntry], query: str, recent: [str], bars: u64) -> Vec<CommandEntry> {
     let labels: Vec<str> = [entry.label.clone() for entry in entries]
     let used: Vec<u64> = []
-    for id in recent { for i in 0..entries.len { if entries[i].id == id { used.push(i) } } }
+    for id in recent { for i in 0..entries.len() { if entries[i].id == id { used.push(i) } } }
     let found: Vec<CommandEntry> = []
     if typed_bar(query) is .Some(number) && number >= 1 && number <= bars {
         found.push(CommandEntry { id: "bar:$number", label: "Go to bar $number", choice: .Bar(number - 1) })
@@ -38,7 +38,7 @@ pub fn command_matches(entries: [CommandEntry], query: str, recent: [str], bars:
     found
 }
 
-pub fn AppState.command_entries(s: AppState) -> Vec<CommandEntry> needs { std.sys.Fs } {
+pub fn State.command_entries(s: State) -> Vec<CommandEntry> needs { std.sys.Fs } {
     let facts: view Facts = s.facts()
     let platform = Platform.current()
     let entries: Vec<CommandEntry> = []
@@ -53,8 +53,8 @@ pub fn AppState.command_entries(s: AppState) -> Vec<CommandEntry> needs { std.sy
         entries.push(CommandEntry { id: "section:${section.name}", label: "Go to ${section.letter} ${section.name}", choice: .Bar(span.bars.start) })
     }
     let tracks = s.song().tracks.view_of()
-    if tracks.len > 1 {
-        for i in 0..tracks.len { entries.push(CommandEntry { id: "track:${tracks[i].name}", label: "Go to track ${tracks[i].name}", choice: .Track(i) }) }
+    if tracks.len() > 1 {
+        for i in 0..tracks.len() { entries.push(CommandEntry { id: "track:${tracks[i].name}", label: "Go to track ${tracks[i].name}", choice: .Track(i) }) }
     }
     for choice in THEME_CHOICES {
         let label = "Appearance: ${theme_label(choice)}"

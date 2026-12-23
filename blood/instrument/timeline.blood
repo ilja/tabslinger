@@ -150,7 +150,7 @@ priv fn cues_of(events: TrackEvents, seed: u64, timing_spread: f64, rate: f64) -
 /// How many of `cues` take effect before internal sample `clock`.
 priv fn cues_before(cues: [Cue], clock: u64) -> u64 {
     let low: u64 = 0
-    let high = cues.len
+    let high = cues.len()
     while low < high {
         let middle = low + (high - low) / 2
         if cues[middle].at < clock { low = middle + 1 } else { high = middle }

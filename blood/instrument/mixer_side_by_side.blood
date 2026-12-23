@@ -29,7 +29,7 @@ pub fn Mixer.render_side_by_side(mut m: Mixer, mut out: [f32]) needs { std.tasks
     let heard: u64 = 0
     for channel in m.channels { if !channel.gain.is_silent() { heard += channel.takes.len() } }
     if heard < 2 || !m.is_steady() { return m.render(mut out) }
-    let count = out.len / 2
+    let count = out.len() / 2
     let done: u64 = 0
     while done < count {
         let len = std.num.min(count - done, STRETCH)
@@ -39,7 +39,7 @@ pub fn Mixer.render_side_by_side(mut m: Mixer, mut out: [f32]) needs { std.tasks
 }
 
 priv fn Mixer.render_stretch(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } {
-    let len = out.len / 2
+    let len = out.len() / 2
     let desks = m.take_out(len)
     std.tasks.par_for_chunks_mut(mut desks, 1) { _, mut desks => desks[0].render() }
     for desk in mut desks { if m.channels[desk.channel].doubled_send is .Some(send) { for share in mut desk.room { share = send } } }
@@ -79,7 +79,7 @@ fn Desk.render(mut d: Desk) {
 
 /// Adds the desks up in the order of their takes.
 priv fn Mixer.mix_desks(mut m: Mixer, desks: [Desk], mut out: [f32]) {
-    let len = out.len / 2
+    let len = out.len() / 2
     let _ = m.transport.span(len)
     let left: [f64; 256] = [0.0; 256]
     let right: [f64; 256] = [0.0; 256]

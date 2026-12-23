@@ -9,7 +9,7 @@ priv struct BeforeKey { place: core.Cursor, notes: Vec<core.Note> }
 pub struct HeardNote { midi: u8, string: u8, sound: core.TrackSound }
 
 /// Call before a key press; none when the key types no note to hear.
-fn AppState.listen_for(s: AppState, key: core.EditorKey) -> Option<BeforeKey> {
+fn State.listen_for(s: State, key: core.EditorKey) -> Option<BeforeKey> {
     let types = key is .Digit(_) || (s.settings.string_keys && key.moves_string())
     if !s.settings.sound_typing || !types { return .None }
     let place = s.open.session().cursor()
@@ -17,7 +17,7 @@ fn AppState.listen_for(s: AppState, key: core.EditorKey) -> Option<BeforeKey> {
 }
 
 /// Call after the press: hands the player the note that the key put there.
-fn AppState.hear(mut s: AppState, before: Option<BeforeKey>) {
+fn State.hear(mut s: State, before: Option<BeforeKey>) {
     let .Some(key) = before else { return }
     let .Some(note) = s.open.session().typed_note(key.place, key.notes) else { return }
     let song: view core.Song = s.song()
@@ -30,7 +30,7 @@ fn AppState.hear(mut s: AppState, before: Option<BeforeKey>) {
 priv const TYPED_VELOCITY: f64 = 0.75
 
 /// Sounds the note that was typed last, in the sound its track has there.
-fn AppState.sound_typed_note(mut s: AppState) {
+fn State.sound_typed_note(mut s: State) {
     // The window opens the speakers first.
     if s.player.typed is .None || s.player.transport.needs_speakers() { return }
     let .Some(note) = std.mem.replace(mut s.player.typed, .None) else { return }

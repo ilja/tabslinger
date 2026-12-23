@@ -5,7 +5,7 @@ priv fn Bench.setup(b: Bench) -> Option<mcp.SetupChoice> { if b.r.state.dialog i
 
 test "the palette and the settings open it, and the settings open in its place" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.choose("connect an")
         assert b.setup() == .Some(.Prompt) && b.r.state.popup is .None
         b.key("Esc")
@@ -22,7 +22,7 @@ test "the palette and the settings open it, and the settings open in its place" 
 test "no other dialog gives way to it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for id in ["song-settings", "export-audio", "export-pdf"] {
-            let b = Bench.of(AppState.blank())
+            let b = Bench.of(State.blank())
             b.run(id)
             b.run("connect-agent")
             assert b.is_open() && b.setup() is .None
@@ -32,7 +32,7 @@ test "no other dialog gives way to it" {
 
 test "arrows choose, and Copy puts that text on the clipboard" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.r.state.program.path = "/Applications/Tab Slinger.app/tabslinger"
         b.run("connect-agent")
         b.key("→")
@@ -49,7 +49,7 @@ test "arrows choose, and Copy puts that text on the clipboard" {
 
 test "the switch is the setting, and keys stay out of the song" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("connect-agent")
         b.type_text("3")
         b.click("connect-agent/panel/body/allow")
@@ -61,7 +61,7 @@ test "the switch is the setting, and keys stay out of the song" {
 
 test "the status follows the agents, and says why none can connect" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("connect-agent")
         assert b.shows("No agent is connected yet.")
         b.r.state.agents.clients = ["Codex", "", "Claude", "Codex"]
@@ -75,7 +75,7 @@ test "the status follows the agents, and says why none can connect" {
 
 test "tab goes through it from the choices to Done and round again" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("connect-agent")
         let names = b.tab_round()
         assert names.len() == 4
@@ -87,7 +87,7 @@ test "a replaced executable keeps its path, and a path that will not last is tol
     assert shown_path("/usr/bin/tabslinger (deleted)") == "/usr/bin/tabslinger"
     assert shown_path("/opt/a (deleted)/tabslinger") == "/opt/a (deleted)/tabslinger"
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("connect-agent")
         assert !b.shows("TabSlinger runs from")
         b.r.state.program.path = "/src/target/release/tabslinger"

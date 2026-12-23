@@ -153,9 +153,9 @@ priv fn shared_signs(bar: core.Bar, prepared: PreparedBar) -> Vec<Room> {
 
 /// Give every column its rhythm step.
 priv fn space_columns(mut columns: [Column]) {
-    for i in 0..columns.len {
+    for i in 0..columns.len() {
         // The ink of the next column, if there is one.
-        let (mask, left, lead): (f64, f64, f64) = if i + 1 < columns.len { (columns[i + 1].mask, columns[i + 1].left, columns[i + 1].lead) } else { (0.0, 0.0, 0.0) }
+        let (mask, left, lead): (f64, f64, f64) = if i + 1 < columns.len() { (columns[i + 1].mask, columns[i + 1].left, columns[i + 1].lead) } else { (0.0, 0.0, 0.0) }
         let mask_floor = (columns[i].mask + mask) / 2.0 + 0.6
         let ink_floor = columns[i].right + left + 0.4
         // Numbers of two voices on one string reach further than the heads above them.

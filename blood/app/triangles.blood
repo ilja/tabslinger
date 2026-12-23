@@ -10,8 +10,8 @@ priv fn turn(a: engrave.Point, b: engrave.Point, c: engrave.Point) -> f64 { (b.x
 
 priv fn outline_turn(points: [engrave.Point]) -> f64 {
     let sum: f64 = 0.0
-    for i in 0..points.len {
-        let next = points[(i + 1) % points.len]
+    for i in 0..points.len() {
+        let next = points[(i + 1) % points.len()]
         sum += points[i].x * next.y - next.x * points[i].y
     }
     sum
@@ -19,7 +19,7 @@ priv fn outline_turn(points: [engrave.Point]) -> f64 {
 
 /// True when `corner` of the outline can be cut off: it points out and no other point is in it.
 priv fn is_ear(points: [engrave.Point], left: [u64], corner: u64, way: f64) -> bool {
-    let n = left.len
+    let n = left.len()
     let a = left[(corner + n - 1) % n]
     let b = left[corner]
     let c = left[(corner + 1) % n]
@@ -40,7 +40,7 @@ priv fn is_ear(points: [engrave.Point], left: [u64], corner: u64, way: f64) -> b
 priv fn on_outline(a: u64, b: u64, count: u64) -> bool { (a + 1) % count == b || (b + 1) % count == a }
 
 pub fn triangles(points: [engrave.Point]) -> Vec<Triangle> {
-    let count = points.len
+    let count = points.len()
     if count < 3 { return [] }
     let cut: Vec<Triangle> = Vec.with_capacity(count - 2)
     let way: f64 = if outline_turn(points) >= 0.0 { 1.0 } else { -1.0 }

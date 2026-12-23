@@ -19,7 +19,7 @@ pub enum Popup {
 priv struct Renaming { document: core.DocumentId, track: core.TrackId, before: str }
 
 /// Shows `popup` over the frame, unless a dialog holds the window.
-pub fn AppState.show_popup(mut s: AppState, popup: Popup) {
+pub fn State.show_popup(mut s: State, popup: Popup) {
     if s.has_modal() { return }
     s.leave_lens_or_report()
     s.renaming = .None
@@ -28,7 +28,7 @@ pub fn AppState.show_popup(mut s: AppState, popup: Popup) {
 }
 
 /// Closes the popup; a name typed in it is taken.
-pub fn AppState.close_popup(mut s: AppState) {
+pub fn State.close_popup(mut s: State) {
     s.commit_rename()
     s.popup = .None
 }

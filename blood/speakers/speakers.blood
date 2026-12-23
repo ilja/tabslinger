@@ -5,7 +5,7 @@
 /// says so.
 namespace speakers
 
-shareable extern service SpeakersSys {
+shareable extern service Sys {
     fn open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: u32, mut rate: u32, mut fault: [u8]) -> u64 = "ts_speakers_open"
     fn start(speakers: u64, context: u64) = "ts_speakers_start"
     fn rest(speakers: u64) = "ts_speakers_rest"
@@ -41,10 +41,10 @@ priv fn failure_text(code: i32) -> str {
 /// Opens the default device at its own rate; nothing plays before `start`. `render` writes the next
 /// samples, left and right in turn: a `@c_fn` that finds its state by the number it is given. `frames` asks for a
 /// buffer of that size; without it the device keeps its own.
-pub fn Speakers.open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: Option<u32>) -> Speakers needs { SpeakersSys } fails { Fault } {
+pub fn Speakers.open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: Option<u32>) -> Speakers needs { Sys } fails { Fault } {
     let rate: u32 = 0
     let fault: [u8; 128] = [0; 128]
-    let handle = SpeakersSys.open(render, frames ?? 0, mut rate, mut fault)
+    let handle = Sys.open(render, frames ?? 0, mut rate, mut fault)
     if handle == 0 {
         let len: u64 = 0
         while len < 128 && fault[len] != 0 { len += 1 }
@@ -54,41 +54,41 @@ pub fn Speakers.open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: Opti
 }
 
 /// Plays what the render function gives for `context`; `failure` tells when it cannot.
-pub fn Speakers.start(s: Speakers, context: u64) needs { SpeakersSys } { SpeakersSys.start(s.handle, context) }
+pub fn Speakers.start(s: Speakers, context: u64) needs { Sys } { Sys.start(s.handle, context) }
 
 /// Pauses the device, and with it the callbacks and what keeps the computer awake. Only for when
 /// silence plays, so that stopping and starting again cannot click.
-pub fn Speakers.rest(s: Speakers) needs { SpeakersSys } { SpeakersSys.rest(s.handle) }
+pub fn Speakers.rest(s: Speakers) needs { Sys } { Sys.rest(s.handle) }
 
 /// Stops the sound. The render function is not running any more after this.
-pub fn Speakers.close(move s: Speakers) needs { SpeakersSys } {
+pub fn Speakers.close(move s: Speakers) needs { Sys } {
     let Speakers { handle, .. } = move s
-    SpeakersSys.close(handle)
+    Sys.close(handle)
 }
 
 /// Seconds a rendered sample takes to be heard.
-pub fn Speakers.latency(s: Speakers) -> f64 needs { SpeakersSys } { SpeakersSys.latency(s.handle).to_f64() / 1e9 }
+pub fn Speakers.latency(s: Speakers) -> f64 needs { Sys } { Sys.latency(s.handle).to_f64() / 1e9 }
 
 /// Why the device stopped working. Going to another device is no failure, and happens here: call this
 /// now and then while it plays.
-pub fn Speakers.failure(s: Speakers) -> Option<str> needs { SpeakersSys } {
-    let code = SpeakersSys.check(s.handle)
+pub fn Speakers.failure(s: Speakers) -> Option<str> needs { Sys } {
+    let code = Sys.check(s.handle)
     if code == 0 { .None } else { .Some(failure_text(code)) }
 }
 
 /// How many callbacks there were, and the longest time one took in nanoseconds.
-pub fn Speakers.calls(s: Speakers) -> (u64, u64) needs { SpeakersSys } {
+pub fn Speakers.calls(s: Speakers) -> (u64, u64) needs { Sys } {
     let longest: u64 = 0
-    let count = SpeakersSys.calls(s.handle, mut longest)
+    let count = Sys.calls(s.handle, mut longest)
     (count, longest)
 }
 
 /// Calls `render` for `blocks` blocks of `frames` samples on a thread of the system, as a device
 /// would, but without one and without waiting. Answers the nanoseconds of each block; fewer than
 /// `blocks` when `render` trapped.
-pub fn drive(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, context: u64, frames: u32, blocks: u64) -> Vec<u64> needs { SpeakersSys } {
+pub fn drive(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, context: u64, frames: u32, blocks: u64) -> Vec<u64> needs { Sys } {
     let took: Vec<u64> = [0 for _ in 0..blocks]
-    let done = SpeakersSys.drive(render, context, frames, mut took)
+    let done = Sys.drive(render, context, frames, mut took)
     took.truncate(done)
     took
 }

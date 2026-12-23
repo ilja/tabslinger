@@ -17,7 +17,7 @@ fn PartIds.new(count: u64) -> PartIds { PartIds { ids: [i for i in 0..count], ne
 
 /// `origins` gives each part's index before an edit; None is a new part.
 fn PartIds.follow(mut p: PartIds, origins: [Option<u64>]) {
-    let ids: Vec<u64> = Vec.with_capacity<u64>(origins.len)
+    let ids: Vec<u64> = Vec.with_capacity<u64>(origins.len())
     for origin in origins {
         if origin is .Some(index) { ids.push(p.ids[index]) } else {
             ids.push(p.next)

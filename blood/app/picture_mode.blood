@@ -6,7 +6,7 @@ priv const DEVICE_FRAME: f64 = 1.0 / 60.0
 /// A window that is never shown, and what runs in it. Time passes only frame by frame.
 struct Offscreen { running: Running, window: ui.Window, scene: ui.Scene<Msg> }
 
-fn Offscreen.open(move state: AppState, found: Resources, size: ui.Size, retina: bool) -> Option<Offscreen>
+fn Offscreen.open(move state: State, found: Resources, size: ui.Size, retina: bool) -> Option<Offscreen>
     needs { kit.Native, std.sys.Fs, ui.WindowHost }
 {
     let theme = state.appearance.window_theme()
@@ -70,7 +70,7 @@ fn Offscreen.send(mut o: Offscreen, move msg: Msg) needs { std.sys.Fs, std.tasks
 }
 
 /// Writes a picture of `state`; false when there is no window, font or file for it.
-priv fn snap(move state: AppState, found: Resources, size: ui.Size, retina: bool, path: str) -> bool
+priv fn snap(move state: State, found: Resources, size: ui.Size, retina: bool, path: str) -> bool
     needs { kit.Native, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let .Some(opened) = Offscreen.open(move state, found, size, retina) else { return false }

@@ -1,7 +1,7 @@
 /// What a frame and an edit cost, without a GPU: `blood bench -k app`.
 namespace app
 
-priv fn bench_state() -> AppState { provide { std.tasks.Tasks.Deterministic } { AppState.with_song(core.long_sample_song(300)) } }
+priv fn bench_state() -> State { provide { std.tasks.Tasks.Deterministic } { State.with_song(core.long_sample_song(300)) } }
 
 /// A frame that is drawn anew while nothing in it changed.
 pub fn bench_warm_frame(mut b: std.perf.Bencher) -> u64 {
@@ -80,7 +80,7 @@ pub fn bench_rank_commands(mut b: std.perf.Bencher) -> u64 {
 }
 
 /// The bend lens open in the long song.
-priv fn bench_lens() -> AppState {
+priv fn bench_lens() -> State {
     let state = bench_state()
     state.place_cursor(core.Cursor { bar: 5, pos: core.Fraction.new(1, 4), string: 2 })
     state.open_lens(.Bend)
@@ -123,7 +123,7 @@ priv fn bench_order(tracks: u64, bars: u64) -> PlaybackOrder {
     let song = core.long_sample_song(bars)
     let track = song.tracks[0].clone()
     song.tracks = [track.clone() for _ in 0..tracks]
-    let state = provide { std.tasks.Tasks.Deterministic } { AppState.with_song(move song) }
+    let state = provide { std.tasks.Tasks.Deterministic } { State.with_song(move song) }
     state.take_line(Line.silent())
     state.playback_order(0)
 }
@@ -149,7 +149,7 @@ pub fn bench_order_playback_of_8_tracks(mut b: std.perf.Bencher) -> u64 {
     let song = core.long_sample_song(300)
     let track = song.tracks[0].clone()
     song.tracks = [track.clone() for _ in 0..8u64]
-    let state = provide { std.tasks.Tasks.Deterministic } { AppState.with_song(move song) }
+    let state = provide { std.tasks.Tasks.Deterministic } { State.with_song(move song) }
     state.take_line(Line.silent())
     let bars: u64 = 0
     while b.step() { bars += state.playback_order(0).bars.len() }

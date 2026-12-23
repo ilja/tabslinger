@@ -22,7 +22,7 @@ priv fn play(script: str) -> str {
 
 test "every session gets the replies of the Rust bridge" {
     assert std.json.encode(INSTRUCTIONS) == GOLDEN_INSTRUCTIONS[0]
-    for i in 0..GOLDEN_SESSIONS.len {
+    for i in 0..GOLDEN_SESSIONS.len() {
         std.test.assert_eq(GOLDEN_SESSIONS[i], play(GOLDEN_SESSIONS[i]).replace(GOLDEN_INSTRUCTIONS[0], "0"), GOLDEN_REPLIES[i])
     }
 }
@@ -105,7 +105,7 @@ test "a reply shows its text apart, and older clients get no structure that is n
 test "hostile lines never stop the session" {
     verify.property(seed: 11, trials: 300) { mut t =>
         let session = if t.draw<bool>() { started() } else { Session.new(server_info(), no_tools()) }
-        let script = GOLDEN_SESSIONS[t.pick(GOLDEN_SESSIONS.len)]
+        let script = GOLDEN_SESSIONS[t.pick(GOLDEN_SESSIONS.len())]
         let line = std.bytes.of_str(script)
         for _ in 0..t.uint_span(0, 6) {
             let at = t.pick(line.len())

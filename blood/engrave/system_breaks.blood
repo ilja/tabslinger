@@ -16,13 +16,13 @@ priv struct SystemFit { width: f64, overfull: bool, factor: f64 }
 
 /// Split bars into greedy systems, each as long as fits the content width. A bar wider than
 /// the content width forms a system by itself. `naturals` and `keys` have one entry per bar.
-priv fn split_systems(naturals: [f64], keys: [KeyRoom], content_width: f64) -> Vec<BarRange> requires naturals.len == keys.len {
+priv fn split_systems(naturals: [f64], keys: [KeyRoom], content_width: f64) -> Vec<BarRange> requires naturals.len() == keys.len() {
     let systems: Vec<BarRange> = []
     let start: u64 = 0
-    while start < naturals.len {
+    while start < naturals.len() {
         let used = naturals[start]
         let end = start + 1
-        while end < naturals.len {
+        while end < naturals.len() {
             let next = used + naturals[end] + keys[end].inline
             if keys[start].opening + next > content_width + FIT_EPSILON { break }
             used = next
@@ -36,7 +36,7 @@ priv fn split_systems(naturals: [f64], keys: [KeyRoom], content_width: f64) -> V
 
 /// Width, overflow flag and shared step factor of the system of bars `range`.
 priv fn justify(range: BarRange, spacings: [BarSpacing], keys: [KeyRoom], content_width: f64) -> SystemFit
-    requires range.start < range.end && range.end <= spacings.len && range.end <= keys.len
+    requires range.start < range.end && range.end <= spacings.len() && range.end <= keys.len()
 {
     let natural_sum: f64 = 0.0
     for i in range.start..range.end { natural_sum += spacings[i].natural() }
@@ -45,7 +45,7 @@ priv fn justify(range: BarRange, spacings: [BarSpacing], keys: [KeyRoom], conten
     let reserve = keys[range.start].opening
     let total = reserve + changes + natural_sum
     let overfull = total > content_width + FIT_EPSILON
-    if range.end == spacings.len || overfull { return SystemFit { width: total, overfull, factor: 1.0 } }
+    if range.end == spacings.len() || overfull { return SystemFit { width: total, overfull, factor: 1.0 } }
     let fixed_sum: f64 = 0.0
     let step_sum: f64 = 0.0
     for i in range.start..range.end {

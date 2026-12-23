@@ -178,7 +178,7 @@ priv fn line_bounds(from: engrave.Point, to: engrave.Point, thickness: f64) -> e
 
 priv fn polygon(points: [engrave.Point], place: Place) -> pdf.Path {
     let path = pdf.Path.new()
-    for i in 0..points.len {
+    for i in 0..points.len() {
         let at = place.point(points[i])
         if i == 0 { path.move_to(at.x, at.y) } else { path.line_to(at.x, at.y) }
     }

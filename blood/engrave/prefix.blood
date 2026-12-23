@@ -76,7 +76,7 @@ priv fn bar_prefix(bars: [core.MasterBar], bar: u64) -> f64 {
 
 /// Key signs from pen position `x`.
 priv fn push_key_signs(x: f64, signs: [KeySign], mut out: Vec<DrawItem>) {
-    for i in 0..signs.len {
+    for i in 0..signs.len() {
         out.push(.Glyph {
             origin: Point { x: x + KEY_STEP * i.to_f64(), y: T + signs[i].step / 2.0 }, codepoint: signs[i].codepoint, em: EM, address: .None
         })

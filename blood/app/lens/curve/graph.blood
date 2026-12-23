@@ -34,7 +34,7 @@ priv const CURVE_WIDTH: f32 = 2.2
 /// Pieces the area under a bent line is filled in: all lines share the triangles of one canvas.
 priv const AREA_PIECES: u64 = 60
 
-priv fn draw_curve_graph(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_curve_graph(s: State, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let scale = s.lens.curve_scale(d)
     let axis = core.TimeAxis.of(d.targets(), s.song())
     let curve = d.curve()
@@ -198,14 +198,14 @@ priv fn paint_curve(mut c: ui.canvas.Ctx, curve: core.CurveDraft, scale: PitchSc
     let floor = scale.y(0)
     let shade = glaze(pen.chrome.inset_well, accent, 0.16)
     let bent: u64 = 0
-    for i in 1..marks.len { if !CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i])).straight { bent += 1 } }
-    let pieces = (AREA_PIECES - marks.len) / std.num.max(bent, 1u64)
-    for i in 1..marks.len {
+    for i in 1..marks.len() { if !CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i])).straight { bent += 1 } }
+    let pieces = (AREA_PIECES - marks.len()) / std.num.max(bent, 1u64)
+    for i in 1..marks.len() {
         let line = CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i]))
         paint_area(mut c, line, if line.straight { 1 } else { pieces }, floor, shade)
     }
     let stroke = ui.canvas.StrokeStyle { width: CURVE_WIDTH, ink: accent, caps: ui.CAP_ROUND }
-    for i in 1..marks.len {
+    for i in 1..marks.len() {
         let line = CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i]))
         if line.straight { c.line(line.from, line.to, stroke) } else { c.cubic_bezier(line.from, line.first, line.second, line.to, stroke) }
     }
@@ -243,7 +243,7 @@ priv fn fill_piece(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, p: ui
 priv fn paint_curve_points(curve: core.CurveDraft, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
     let chrome = pen.chrome
     let marks = curve.points()
-    for i in 0..marks.len {
+    for i in 0..marks.len() {
         if i == curve.selected() { continue }
         let at = scale.place(marks[i])
         paint_dot(mut v, at, POINT_RADIUS + 1.0, chrome.accent)
@@ -271,7 +271,7 @@ priv fn paint_dot(mut v: ui.View<Msg>, at: ui.canvas.Pt, radius: f32, ink: ui.Co
 /// A named, unpainted box over each point, for assistive technology.
 priv fn draw_point_names(tab: core.CurveTab, curve: core.CurveDraft, scale: PitchScale, mut v: ui.View<Msg>) {
     let marks = curve.points()
-    for i in 0..marks.len {
+    for i in 0..marks.len() {
         let at = scale.place(marks[i])
         let room = ui.Insets { left: at.x - POINT_RADIUS, top: at.y - POINT_RADIUS, right: 0.0, bottom: 0.0 }
         v.stack_at("curve-point", i, ui.Box { w: .Fill, h: .Fill, pad: room }) { mut v =>

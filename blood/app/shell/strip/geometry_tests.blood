@@ -14,9 +14,9 @@ test "bars share the width and long songs get narrow ones" {
 test "narrow bars keep fewer ticks from all over the bar" {
     let bars = core.overview(core.sample_song(), 0)
     let ticks = bars[0].ticks.view_of()
-    assert ticks.len == 8
-    assert StripBars.new(4, 1200.0).tick_room(ticks.len) == 8
-    let shown = StripBars.new(150, 1200.0).tick_room(ticks.len)
+    assert ticks.len() == 8
+    assert StripBars.new(4, 1200.0).tick_room(ticks.len()) == 8
+    let shown = StripBars.new(150, 1200.0).tick_room(ticks.len())
     assert shown == 4
     for i in 0..shown {
         let tick = thinned_tick(ticks, i, shown)

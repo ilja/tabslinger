@@ -3,7 +3,7 @@
 namespace app
 
 /// Opens a dialog, or the system's panel for a print. A dialog that is up keeps the window, but Connect an Agent takes the place of Settings.
-pub fn AppState.open_dialog(mut s: AppState, kind: DraftDialog) {
+pub fn State.open_dialog(mut s: State, kind: DraftDialog) {
     if kind == .ConnectAgent && !s.dialog.is_open() && !s.files.blocks_keys() { s.settings_dialog = SettingsDialogState {} }
     if s.has_modal() { return }
     s.leave_lens_or_report()
@@ -28,17 +28,17 @@ pub fn AppState.open_dialog(mut s: AppState, kind: DraftDialog) {
 }
 
 /// Gives the keys to `id` as a dialog opens. The ring around them shows from the first Tab on.
-fn AppState.focus_first(mut s: AppState, id: ui.Id) {
+fn State.focus_first(mut s: State, id: ui.Id) {
     s.shows_ring = false
     s.wants_keys = .Some(id)
 }
 
 /// One of these dialogs holds the window.
-fn AppState.has_draft_dialog(s: AppState) -> bool { s.dialog.is_open() }
+fn State.has_draft_dialog(s: State) -> bool { s.dialog.is_open() }
 
 /// Keeps the settings that are open on their track or bar after the song changed under them, and
 /// closes them when that is gone.
-fn AppState.follow_dialog(mut s: AppState) {
+fn State.follow_dialog(mut s: State) {
     if !(s.dialog is .Settings(_)) { return }
     let document = s.open.id().number()
     let track = s.open.session().cursor().track
@@ -56,4 +56,4 @@ fn AppState.follow_dialog(mut s: AppState) {
     if !kept { s.report_until_a_key("The settings closed: what they were for is gone.") }
 }
 
-priv fn draw_draft_dialog(s: AppState, mut v: ui.View<Msg>) { dialog_view(s, mut v) }
+priv fn draw_draft_dialog(s: State, mut v: ui.View<Msg>) { dialog_view(s, mut v) }

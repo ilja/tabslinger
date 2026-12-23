@@ -12,7 +12,7 @@ priv fn Bench.moves_window_at(b: Bench, path: str) -> bool {
 
 test "the window moves by the bare top bar and by none of its controls" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         let bar = "frame/top-bar/parts"
         // Stop is off while nothing plays, and must not zoom the window either.
         for control in ["return-to-start", "stop", "play-pause", "loop", "metronome", "count-in", "volume/slider"] {
@@ -27,7 +27,7 @@ test "the window moves by the bare top bar and by none of its controls" {
 
 test "a tooltip leaves the press to its control, and goes away for it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         let loop_button = "frame/top-bar/parts/transport/loop"
         let r = b.rect(loop_button)
         b.input(.Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
@@ -45,7 +45,7 @@ test "a tooltip leaves the press to its control, and goes away for it" {
 
 test "the name of the app takes the place of the window's buttons in full screen" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         let logo = "frame/top-bar/parts/name/logo"
         let beside_buttons = b.rect(logo).x
         b.send(.FullScreen { on: true })

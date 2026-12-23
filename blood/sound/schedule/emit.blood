@@ -50,7 +50,7 @@ priv fn add_damps(mut out: instrument.TrackEvents, tones: [Tone], picks: [u64], 
     for end in fade_ends {
         let at = end.at - DAMP_LEAD_S
         if at <= zero { continue }
-        while picked < picks.len && tones[picks[picked]].start < at { picked += 1 }
+        while picked < picks.len() && tones[picks[picked]].start < at { picked += 1 }
         if picked > 0 && !outlasts(tones[picks[picked - 1]], end) {
             out.events.push(instrument.Event { at: at - zero, string, kind: .Damp })
         }
@@ -59,7 +59,7 @@ priv fn add_damps(mut out: instrument.TrackEvents, tones: [Tone], picks: [u64], 
 
 /// When the first fade out over `tone` stops it.
 priv fn damped_at(tone: Tone, fade_ends: [FadeEnd]) -> f64 {
-    for i in fade_ends.partition_point({ end => end.at - DAMP_LEAD_S <= tone.start })..fade_ends.len {
+    for i in fade_ends.partition_point({ end => end.at - DAMP_LEAD_S <= tone.start })..fade_ends.len() {
         if !outlasts(tone, fade_ends[i]) { return fade_ends[i].at - DAMP_LEAD_S }
     }
     std.f64.INFINITY

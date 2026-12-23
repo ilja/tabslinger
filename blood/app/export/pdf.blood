@@ -20,16 +20,16 @@ impl std.Show for NoPdf {
 }
 
 /// The shown track on the paper of the settings.
-fn AppState.pdf_order(s: AppState, path: str) -> PdfOrder {
+fn State.pdf_order(s: State, path: str) -> PdfOrder {
     PdfOrder { song: s.song().to_owned(), track: s.open.session().cursor().track, name: s.open.name(), paper: s.settings.paper, path: path.clone() }
 }
 
 /// The dialog's button: ask where, then write.
-fn AppState.ask_export_file(mut s: AppState, title: str, extension: str) {
+fn State.ask_export_file(mut s: State, title: str, extension: str) {
     s.dialog_asks.push(.ExportPanel { title: title.clone(), name: export.suggested_name(s.open.name(), extension), extension: extension.clone() })
 }
 
-fn AppState.export_file_chosen(mut s: AppState, move file: Chosen) needs { std.sys.Fs } {
+fn State.export_file_chosen(mut s: State, move file: Chosen) needs { std.sys.Fs } {
     let chosen = match move file {
         .File(path) => move path
         .Cancelled => return
@@ -40,17 +40,17 @@ fn AppState.export_file_chosen(mut s: AppState, move file: Chosen) needs { std.s
     // Another song was opened behind the panel, or a file is being written.
     if s.open.id().number() != d.asked_for || d.writing is .Some(_) { return }
     let path = export.chosen_path(chosen, "pdf") catch { error => return s.report("$error") }
-    s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new(path.clone())) })
+    s.dialog = .Pdf(PdfDialog { writing: .Some(export.Job.new(path.clone())) })
     s.dialog_asks.push(.WritePdf { order: s.pdf_order(path) })
 }
 
 /// The thread got on, or ended.
-fn AppState.export_got(mut s: AppState, look: ExportLook) {
+fn State.export_got(mut s: State, look: ExportLook) {
     let .Pdf(d) = s.dialog else { return }
     let .Some(job) = d.writing else { return }
     let path = job.path.clone()
     let .Some(outcome) = look.outcome else {
-        s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new(move path)), progress: look.progress })
+        s.dialog = .Pdf(PdfDialog { writing: .Some(export.Job.new(move path)), progress: look.progress })
         return
     }
     s.close_dialog()

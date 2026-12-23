@@ -45,12 +45,12 @@ priv fn track_tones(track: core.Track, voices: [Vec<Strike>]) -> Tones {
     let open: [f64; 6] = [0.0; 6]
     for i in 0..instrument.STRINGS { open[i] = tuning.open_midi[i].to_f64() }
     let nowhere: [Option<LeftString>; 6] = [.None; 6]
-    let hands = Hands { open, left: [nowhere for _ in 0..voices.len] }
+    let hands = Hands { open, left: [nowhere for _ in 0..voices.len()] }
 
     let count: u64 = 0
     for strikes in voices { count += strikes.len() }
     let order: Vec<StrikeRef> = Vec.with_capacity<StrikeRef>(count)
-    for voice in 0..voices.len {
+    for voice in 0..voices.len() {
         for index in 0..voices[voice].len() { order.push(StrikeRef { start: voices[voice][index].start, voice, index }) }
     }
     // Stable, so the first voice comes first of one time.
@@ -76,7 +76,7 @@ fn Stroke.delay_of(k: Stroke, strike: Strike, track: core.Track, string: u8) -> 
 
 fn Hands.strike(mut h: Hands, track: core.Track, strikes: [Strike], which: StrikeRef, strokes: [Stroke], ring_until: f64) {
     let strike = strikes[which.index]
-    for number in 0..strokes.len {
+    for number in 0..strokes.len() {
         let stroke = strokes[number]
         for i in 0..stroke.count {
             let note = strike.note(track, stroke.order[i])
@@ -88,7 +88,7 @@ fn Hands.strike(mut h: Hands, track: core.Track, strikes: [Strike], which: Strik
                 strike: which.index
                 stroke
                 first: number == 0
-                last: number + 1 == strokes.len
+                last: number + 1 == strokes.len()
                 at
                 from
                 ring_until
@@ -267,9 +267,9 @@ priv fn Tones.heard_tones(a: Tones) -> Vec<Vec<HeardTone>> {
 priv fn voice_ring_ends(track: core.Track, strikes: [Strike]) -> Vec<f64> {
     let next: f64 = 0.0
     for strike in strikes { next = next.max(strike.end) }
-    let ends: Vec<f64> = Vec.filled(strikes.len, 0.0)
-    for back in 0..strikes.len {
-        let i = strikes.len - 1 - back
+    let ends: Vec<f64> = Vec.filled(strikes.len(), 0.0)
+    for back in 0..strikes.len() {
+        let i = strikes.len() - 1 - back
         ends[i] = next
         if strikes[i].grace.is_none() && !strikes[i].rings(track) { next = strikes[i].start }
     }

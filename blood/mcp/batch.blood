@@ -65,7 +65,7 @@ priv enum StepWork { Edit(core.Command), Read(ReadStep) }
 /// Runs `steps` in order; on a refusal the song is as before.
 priv fn run_steps(mut doc: core.Document, steps: [BatchStep], mut reads: Vec<str>) -> core.Plan fails { ToolRefusal } {
     let plan = doc.plan()
-    for i in 0..steps.len {
+    for i in 0..steps.len() {
         let work = try { read_step(steps[i].value)? } catch { refusal => {
             doc.drop_plan(move plan)
             fail failed_step(move refusal, i + 1, step_tool(steps[i].value))

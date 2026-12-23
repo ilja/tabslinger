@@ -60,7 +60,7 @@ priv struct LedgerLayout { left: f64, right: f64, y: f64 }
 /// Places heads that are sorted by step and string. Heads of one step and alteration share a
 /// place; a place a step or less from the one before it goes to the other side of the stem.
 priv fn place_heads(mut heads: [HeadLayout], direction: Direction, whole: bool) {
-    let count = heads.len
+    let count = heads.len()
     let before: Option<HeadPlace> = .None
     for n in 0..count {
         let i = if direction == .Up { count - 1 - n } else { n }
@@ -151,7 +151,7 @@ priv fn layout_accidentals(mut heads: [HeadLayout]) {
     if printed == 0 { return }
     let gap = if printed == 1 && last == .Natural { LONE_NATURAL_GAP } else { ACCIDENTAL_GAP }
     let signs: Vec<PackedSign> = Vec.with_capacity(printed)
-    for i in 0..heads.len {
+    for i in 0..heads.len() {
         let .Some(sign) = heads[i].printed else { continue }
         let base_right = leftmost - gap
         if nearest_ledger_left(heads, heads[i].step) is .Some(left) { base_right = std.f64.min(base_right, left - LEDGER_CLEARANCE) }
@@ -205,12 +205,12 @@ priv struct DotStyle { dots: u8, below: bool = false }
 /// The dots of the heads of one column, all in one set of columns right of the outermost
 /// head or `extra_right`. A dot on a line moves to the space above, or below for a voice
 /// that writes down; a taken space sends it further down. `styles` has one entry per head.
-priv fn layout_dots(mut heads: [HeadLayout], styles: [DotStyle], extra_right: Option<f64>) requires heads.len == styles.len {
+priv fn layout_dots(mut heads: [HeadLayout], styles: [DotStyle], extra_right: Option<f64>) requires heads.len() == styles.len() {
     if styles.all({ style => style.dots == 0 }) { return }
     let rightmost = extra_right ?? std.f64.NEG_INFINITY
     for head in heads { rightmost = std.f64.max(rightmost, head.right()) }
     let rows: Vec<f64> = []
-    for i in 0..heads.len {
+    for i in 0..heads.len() {
         if styles[i].dots == 0 { continue }
         let row = shared_dot_row(heads, styles, i) ?? free_dot_row(mut rows, heads[i], styles[i].below)
         heads[i].dots = Dots.new(rightmost + DOT_GAP, styles[i].dots, row)

@@ -7,7 +7,7 @@ priv fn rake_hints() -> Vec<(str, str)> { [("D U", "Direction"), ("1–5 ← →
 
 priv fn rake_words(d: core.RakeDraft) -> str { "${strum_word(d.direction())}, ${d.strings()} ${if d.strings() == 1 { "string" } else { "strings" }}" }
 
-priv fn draw_rake(s: AppState, d: core.RakeDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_rake(s: State, d: core.RakeDraft, pen: LensPen, mut v: ui.View<Msg>) {
     lens_column(mut v, kit.SPACE_4) { mut v =>
         named_row(pen, mut v, "ways", "Direction", LENS_ROW_LABEL, LENS_ROW) { mut v =>
             draw_rake_way(s, d, .Down, "D", "Down", "from the low strings", pen, mut v)
@@ -24,7 +24,7 @@ priv fn draw_rake(s: AppState, d: core.RakeDraft, pen: LensPen, mut v: ui.View<M
     }
 }
 
-priv fn draw_rake_way(s: AppState, d: core.RakeDraft, direction: core.Strum, key: str, name: str, detail: str, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_rake_way(s: State, d: core.RakeDraft, direction: core.Strum, key: str, name: str, detail: str, pen: LensPen, mut v: ui.View<Msg>) {
     let current = d.direction() == direction
     let blocked = d.room(direction) == 0
     let help = if blocked { "No string beside the note on that side" } else { "Comes $detail" }

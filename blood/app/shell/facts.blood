@@ -76,12 +76,12 @@ priv fn Facts.stamp(mut f: Facts) {
     f.techniques_stamp = techniques
 }
 
-pub fn AppState.facts(s: AppState) -> view Facts { s.said }
+pub fn State.facts(s: State) -> view Facts { s.said }
 
-pub fn AppState.readout(s: AppState) -> view core.CursorReadout { s.said.readout }
+pub fn State.readout(s: State) -> view core.CursorReadout { s.said.readout }
 
 /// How the technique that `key` sets stands on the note or the selection.
-fn AppState.technique_of(s: AppState, key: core.EditorKey) -> core.TechniqueStatus {
+fn State.technique_of(s: State, key: core.EditorKey) -> core.TechniqueStatus {
     for i in 0..ACTIONS.len() { if ACTIONS[i].run == .Key(key) { return s.said.techniques[i] } }
     core.TechniqueStatus {}
 }

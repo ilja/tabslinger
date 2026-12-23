@@ -4,7 +4,7 @@ namespace instrument
 /// `run_loops` for one polarisation: the line gives a sample, which goes through the lowpass, the
 /// gain and the allpasses one after the other, takes the drive and goes back into the line.
 priv fn ref_run_loops(mut g: Waveguide, drive: [f64], mut out: [f64]) {
-    for i in 0..out.len {
+    for i in 0..out.len() {
         let back: [f64; 1] = [0.0]
         g.returning(mut back)
         g.lowpass = g.pole.fma(g.lowpass, (1.0 - g.pole) * back[0])

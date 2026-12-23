@@ -33,7 +33,7 @@ priv fn draw_grace(d: core.GraceDraft, pen: LensPen, mut v: ui.View<Msg>) {
                     v.row_ix(string.to_u64(), ui.Box { w: .Hug, h: points(GRACE_CELL.h), align: .Center }) { mut v => kit.mono_text(mut v, "name", "$string", 9.5, 400, muted) }
                 }
             }
-            for index in 0..d.slots().len { draw_grace_column(d, index, pen, mut v) }
+            for index in 0..d.slots().len() { draw_grace_column(d, index, pen, mut v) }
             draw_add_grace(d, pen, mut v)
             draw_grace_target(d, pen, mut v)
         }
@@ -107,7 +107,7 @@ priv fn draw_grace_fret(slot: core.GraceSlot, selected: bool, pen: LensPen, mut 
 /// Adds a note after a written one.
 priv fn draw_add_grace(d: core.GraceDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let slots = d.slots()
-    let written = slots[slots.len - 1].fret.is_some()
+    let written = slots[slots.len() - 1].fret.is_some()
     v.row("add-room", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: kit.SPACE_4, top: GRACE_HEAD, right: kit.SPACE_4, bottom: 0.0 } }) { mut v =>
         let spec = kit.BarButtonSpec { w: points(GRACE_CELL.w - kit.SPACE_16), h: GRACE_TAB - GRACE_HEAD, disabled: !written }
         kit.bar_button(mut v, "add", "Add a grace note", spec, pen.k, lens_pick(.AddGrace)) { mut v =>

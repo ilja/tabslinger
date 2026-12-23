@@ -16,19 +16,19 @@ namespace pdf
 pub struct Metadata { pub title: str = "", pub creator: str = "", pub authors: Vec<str> = [] }
 
 /// The bytes of a file, and where its objects start.
-struct PdfFile { out: std.bytes.Bytes, starts: Vec<u64> }
+struct File { out: std.bytes.Bytes, starts: Vec<u64> }
 
 /// Starts object `number`, from 1 to the length of `starts`.
-fn PdfFile.begin(mut file: PdfFile, number: u64) {
+fn File.begin(mut file: File, number: u64) {
     file.starts[number - 1] = file.out.len()
     file.out.push_u64(number)
     file.out.push_str(" 0 obj\n")
 }
 
-fn PdfFile.end(mut file: PdfFile) { file.out.push_str("\nendobj\n") }
+fn File.end(mut file: File) { file.out.push_str("\nendobj\n") }
 
 /// A stream that is compressed already; `about` is what its dictionary says besides.
-fn PdfFile.stream(mut file: PdfFile, number: u64, about: str, data: Vec<u8>) {
+fn File.stream(mut file: File, number: u64, about: str, data: Vec<u8>) {
     file.begin(number)
     file.out.push_str("<<${about}/Filter/FlateDecode/Length ${data.len()}>>stream\n")
     file.out.push_bytes(data)
@@ -78,7 +78,7 @@ pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadF
         if !glyphs.all.is_empty() { used.push((face, move glyphs)) }
     }
     let objects = first_font - 1 + FONT_OBJECTS * used.len()
-    let file = PdfFile { out: std.bytes.Bytes.with_capacity(size), starts: Vec.filled(objects, 0) }
+    let file = File { out: std.bytes.Bytes.with_capacity(size), starts: Vec.filled(objects, 0) }
     file.out.push_str("%PDF-1.7\n%")
     // Bytes that are no text, so that programs which copy the file leave it alone.
     file.out.push_bytes(b"\xE2\xE3\xCF\xD3\n")
@@ -121,7 +121,7 @@ pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadF
     file.out.into_vec()
 }
 
-priv fn PdfFile.write_about(mut file: PdfFile, about: Metadata) {
+priv fn File.write_about(mut file: File, about: Metadata) {
     file.begin(ABOUT)
     file.out.push_str("<<")
     if !about.title.is_empty() {
@@ -141,7 +141,7 @@ priv fn PdfFile.write_about(mut file: PdfFile, about: Metadata) {
 }
 
 /// The table of where the objects start, and the number that tells this file from others.
-priv fn PdfFile.write_end(mut file: PdfFile) {
+priv fn File.write_end(mut file: File) {
     let start = file.out.len()
     let hash = std.hash.xxh64(file.out, 0)
     let again = std.hash.xxh64(file.out, 1)

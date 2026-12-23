@@ -4,9 +4,9 @@ namespace engrave
 /// Each mark is on about one note or beat in six, so that they combine a few.
 priv fn rare(mut t: std.Tape) -> bool { t.pick(100) < 16 }
 
-priv fn one_of<T: std.Copy>(mut t: std.Tape, values: [T]) -> T requires values.len > 0 { values[t.pick(values.len)] }
+priv fn one_of<T: std.Copy>(mut t: std.Tape, values: [T]) -> T requires values.len() > 0 { values[t.pick(values.len())] }
 
-priv fn rarely<T: std.Copy>(mut t: std.Tape, values: [T]) -> Option<T> requires values.len > 0 {
+priv fn rarely<T: std.Copy>(mut t: std.Tape, values: [T]) -> Option<T> requires values.len() > 0 {
     if rare(mut t) { .Some(one_of(mut t, values)) } else { .None }
 }
 

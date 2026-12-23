@@ -212,7 +212,7 @@ priv fn paint_strokes(pen: SystemPen, system: engrave.SystemLayout, from: u64, m
 }
 
 /// Draws system `index` in the open group, which is as large as the system.
-priv fn draw_system(s: AppState, pen: SystemPen, index: u64, size: ui.Size, mut v: ui.View<Msg>) {
+priv fn draw_system(s: State, pen: SystemPen, index: u64, size: ui.Size, mut v: ui.View<Msg>) {
     let system: view engrave.SystemLayout = s.score.layout.systems[index]
     let m = s.measures
     paint_boxes(pen, m, system, mut v)
@@ -254,6 +254,6 @@ priv fn beat_onset(bar: core.Bar, column: engrave.BeatColumn) -> Option<f64> {
     if column.voice >= bar.voices.len() { return .None }
     let at = core.ZERO
     let beats = bar.voices[column.voice].beats.view_of()
-    for i in 0..std.num.min(column.beat, beats.len) { at = at.add(beats[i].duration.length()) }
+    for i in 0..std.num.min(column.beat, beats.len()) { at = at.add(beats[i].duration.length()) }
     .Some(at.to_f64())
 }

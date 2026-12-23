@@ -86,8 +86,8 @@ fn Waveguide.returning(g: Waveguide, mut out: [f64]) {
     g.line.read(g.tap, 0, mut out)
     if g.touch > 0.0 {
         let node: [f64; 32] = [0.0; 32]
-        g.line.read(g.node_tap, 0, mut node[0..out.len])
-        for i in 0..out.len { out[i] += g.touch * 0.5 * (node[i] - out[i]) }
+        g.line.read(g.node_tap, 0, mut node[0..out.len()])
+        for i in 0..out.len() { out[i] += g.touch * 0.5 * (node[i] - out[i]) }
     }
 }
 
@@ -112,8 +112,8 @@ priv fn Waveguide.set_loss(mut g: Waveguide, f0: f64, decay: Decay, at: LoopPitc
 /// What `tap` hears while the newest samples arrived.
 @inline
 fn Waveguide.heard(g: Waveguide, tap: Tap, mut out: [f64]) {
-    if out.len == 0 { return }
-    g.line.read(tap, out.len - 1, mut out)
+    if out.len() == 0 { return }
+    g.line.read(tap, out.len() - 1, mut out)
 }
 
 fn Waveguide.clear(mut g: Waveguide) {

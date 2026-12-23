@@ -20,7 +20,7 @@ pub fn tsc_song_tracks(h: u64) -> u64 { std.hot.with_box<SongCell, u64>(h) { c =
 
 /// `bar, num, den`, or nothing for none.
 priv fn place_of(row: [i64]) -> Option<sound.SongPos> {
-    if row.len != 3 { return .None }
+    if row.len() != 3 { return .None }
     .Some(sound.SongPos { bar: row[0].to_u64(), pos: core.Fraction.new(row[1], std.num.max(row[2], 1).to_u64()) })
 }
 
@@ -51,7 +51,7 @@ pub fn tsc_events_free(h: u64) -> bool { std.hot.try_box_drop<EventsCell>(h) }
 /// How many events, sound changes, volume points and wah points there are.
 @export("tsc_events_counts")
 pub fn tsc_events_counts(h: u64, mut out: [u64]) {
-    if out.len < 4 { return }
+    if out.len() < 4 { return }
     let counts = std.hot.with_box<EventsCell, [u64; 4]>(h) { c =>
         [c.track.events.len(), c.track.sounds.len(), c.track.volume.len(), c.track.wah.len()]
     }
@@ -63,7 +63,7 @@ pub fn tsc_events_counts(h: u64, mut out: [u64]) {
 @export("tsc_events_rows")
 pub fn tsc_events_rows(h: u64, mut out: [f64]) {
     let rows = std.hot.with_box<EventsCell, Vec<f64>>(h) { c => rows_of(c.track) }
-    if rows.len() == out.len { for i in 0..out.len { out[i] = rows[i] } }
+    if rows.len() == out.len() { for i in 0..out.len() { out[i] = rows[i] } }
 }
 
 priv fn flag(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }

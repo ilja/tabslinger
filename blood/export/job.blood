@@ -11,17 +11,17 @@ pub enum Outcome {
 }
 
 /// The running export, or the last one, as the window knows it.
-pub struct ExportJob { path: str, priv outcome: Option<Outcome> = .None }
+pub struct Job { path: str, priv outcome: Option<Outcome> = .None }
 
-pub fn ExportJob.new(move path: str) -> ExportJob { ExportJob { path } }
+pub fn Job.new(move path: str) -> Job { Job { path } }
 
 /// None while it runs.
-pub fn ExportJob.outcome(job: ExportJob) -> Option<Outcome> { job.outcome.clone() }
+pub fn Job.outcome(job: Job) -> Option<Outcome> { job.outcome.clone() }
 
-pub fn ExportJob.is_running(job: ExportJob) -> bool { job.outcome.is_none() }
+pub fn Job.is_running(job: Job) -> bool { job.outcome.is_none() }
 
 /// Takes the outcome of the thread; true when it just arrived.
-pub fn ExportJob.finish(mut job: ExportJob, move outcome: Outcome) -> bool {
+pub fn Job.finish(mut job: Job, move outcome: Outcome) -> bool {
     if !job.is_running() { return false }
     job.outcome = .Some(move outcome)
     true

@@ -35,9 +35,9 @@ impl std.Show for CurveError {
 struct CurvePoints { points: [CurvePoint; 12] = [CurvePoint { time: 0, quarter_tones: 0 }; 12], len: u8 = 0 }
 
 fn CurvePoints.new(points: [CurvePoint], lowest: i8, highest: i8) -> CurvePoints fails { CurveError } {
-    if points.len < 2 || points.len > MAX_CURVE_POINTS { fail .PointCount }
-    if points[0].time != 0 || points[points.len - 1].time != CURVE_END { fail .Ends }
-    for i in 1..points.len {
+    if points.len() < 2 || points.len() > MAX_CURVE_POINTS { fail .PointCount }
+    if points[0].time != 0 || points[points.len() - 1].time != CURVE_END { fail .Ends }
+    for i in 1..points.len() {
         if points[i].time < points[i - 1].time { fail .Order }
         if i >= 2 && points[i].time == points[i - 2].time { fail .Order }
     }
@@ -46,9 +46,9 @@ fn CurvePoints.new(points: [CurvePoint], lowest: i8, highest: i8) -> CurvePoints
 }
 
 /// `points` already follow the rules.
-fn CurvePoints.of(points: [CurvePoint]) -> CurvePoints requires points.len <= 12 {
-    let curve = CurvePoints { len: points.len.to_u8() }
-    for i in 0..points.len { curve.points[i] = points[i] }
+fn CurvePoints.of(points: [CurvePoint]) -> CurvePoints requires points.len() <= 12 {
+    let curve = CurvePoints { len: points.len().to_u8() }
+    for i in 0..points.len() { curve.points[i] = points[i] }
     curve
 }
 

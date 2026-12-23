@@ -6,7 +6,7 @@ priv const FILE_DIALOG_WIDTH: f32 = 440.0
 /// The button that has the keys when the question opens.
 priv fn unsaved_save_id() -> ui.Id { kit.dialog_button_id(ui.key("root"), "unsaved", "save") }
 
-priv fn draw_unsaved_question(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_unsaved_question(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let spec = kit.DialogSpec { width: FILE_DIALOG_WIDTH, alert: true }
@@ -19,7 +19,7 @@ priv fn draw_unsaved_question(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_file_error(s: AppState, error: FileError, mut v: ui.View<Msg>) {
+priv fn draw_file_error(s: State, error: FileError, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let spec = kit.DialogSpec { width: FILE_DIALOG_WIDTH, alert: true }
     kit.dialog(mut v, "file-error", error.title, error.reason, spec, k, .DismissFileError, .Some(.DismissFileError), { mut _v => }) { mut v =>

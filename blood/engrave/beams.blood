@@ -190,7 +190,7 @@ priv fn unit_at(start: core.Fraction, unit: core.Fraction) -> i64 {
 priv fn innermost(tuplets: [core.TupletGroup], beat: u64) -> Option<u64> {
     let found: Option<u64> = .None
     let level: u64 = 0
-    for i in 0..tuplets.len {
+    for i in 0..tuplets.len() {
         if !beats_of(tuplets[i]).contains(beat) || tuplets[i].level < level { continue }
         found = .Some(i)
         level = tuplets[i].level
@@ -218,7 +218,7 @@ priv fn plan_tuplet(
 
 priv fn reach_of(reach: [StepReach], beats: BeatRange) -> StepReach {
     let all = StepReach {}
-    for i in beats.first..std.num.min(beats.end, reach.len) { all.include(reach[i]) }
+    for i in beats.first..std.num.min(beats.end, reach.len()) { all.include(reach[i]) }
     all
 }
 

@@ -28,12 +28,12 @@ priv const FRAME_RADIUS: f32 = 3.0
 priv const GRIP_WIDTH: f32 = 6.0
 priv const GRIP_HEIGHT: f32 = 20.0
 
-fn AppState.track_block_width(s: AppState) -> f32 { if s.is_compact() { COMPACT_TRACK_BLOCK_WIDTH } else { TRACK_BLOCK_WIDTH } }
+fn State.track_block_width(s: State) -> f32 { if s.is_compact() { COMPACT_TRACK_BLOCK_WIDTH } else { TRACK_BLOCK_WIDTH } }
 
 /// The width of all bars of the strip together.
-fn AppState.map_width(s: AppState) -> f32 { std.f32.max(s.window.w - s.track_block_width() - MAP_GAP - MAP_END, 1.0) }
+fn State.map_width(s: State) -> f32 { std.f32.max(s.window.w - s.track_block_width() - MAP_GAP - MAP_END, 1.0) }
 
-priv fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_strip(s: State, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.strip)
     let width = s.map_width()
@@ -67,7 +67,7 @@ priv fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The pointer over the strip.
-priv fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
+priv fn on_strip_input(s: State, width: f32, mut v: ui.View<Msg>) {
     let drags = s.drags_strip()
     v.on_input { move e =>
         let x = e.x - MAP_GAP
@@ -81,7 +81,7 @@ priv fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_track_block(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let index = s.open.session().cursor().track
     let song: view core.Song = s.song()
     let track: view core.Track = song.tracks[index]
@@ -112,14 +112,14 @@ priv fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut 
 priv fn frame_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, line: (size * 1.3).ceil(), face: kit.sans_face(weight) } }
 
 /// What the track block says.
-fn AppState.track_stamp(s: AppState) -> Stamp {
+fn State.track_stamp(s: State) -> Stamp {
     let song: view core.Song = s.song()
     let index = s.open.session().cursor().track
     s.frame_stamp().with(index).with_text(song.tracks[index].name).with_text(song.tracks[index].instrument).with_flag(s.is_compact())
 }
 
 /// The notes of the bars of one piece of the strip.
-priv fn draw_strip_piece(s: AppState, bars: StripBars, piece: u64, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_strip_piece(s: State, bars: StripBars, piece: u64, k: kit.Kit, mut v: ui.View<Msg>) {
     let from = piece * STRIP_PIECE
     v.stack_at("notes", piece, ui.Box.fill()) { mut v =>
         paint_ticks(s.strip.bars().view_of(), bars, from, from + STRIP_PIECE, ui.Color.over_srgb(k.ground, k.c.text_muted, 0.55), mut v)
@@ -127,16 +127,16 @@ priv fn draw_strip_piece(s: AppState, bars: StripBars, piece: u64, k: kit.Kit, m
 }
 
 /// The barlines and the sections, which no note changes.
-priv fn draw_strip_lines(s: AppState, bars: StripBars, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_strip_lines(s: State, bars: StripBars, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let overview = s.strip.bars().view_of()
     let spans = section_spans(overview)
     v.stack("strip-map", ui.Box.fill()) { mut v =>
         let line = k.shown(k.c.border_base)
         let next: u64 = 0
-        for bar in 0..overview.len + 1 {
+        for bar in 0..overview.len() + 1 {
             let starts = next < spans.len() && spans[next].bars.start == bar
             if starts { next += 1 }
-            if starts || bars.has_barlines() || bar == overview.len {
+            if starts || bars.has_barlines() || bar == overview.len() {
                 let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(MAP_GAP + bars.x(bar), NOTES_TOP - 1.0, 1.0, NOTES_BOTTOM - NOTES_TOP), fill: line })
             }
         }
@@ -162,9 +162,9 @@ priv fn draw_strip_lines(s: AppState, bars: StripBars, k: kit.Kit, chrome: kit.C
 /// One dash per note of the bars from `from` to `to`, higher for higher notes.
 priv fn paint_ticks(overview: [core.OverviewBar], bars: StripBars, from: u64, to: u64, ink: ui.Color, mut v: ui.View<Msg>) {
     let room = NOTES_BOTTOM - NOTES_TOP - TICK_HEIGHT
-    for bar in from..std.num.min(to, overview.len) {
+    for bar in from..std.num.min(to, overview.len()) {
         let ticks = overview[bar].ticks.view_of()
-        let shown = bars.tick_room(ticks.len)
+        let shown = bars.tick_room(ticks.len())
         for i in 0..shown {
             let tick = thinned_tick(ticks, i, shown)
             let x = MAP_GAP + bars.x(bar) + 1.0 + tick.x * std.f32.max(bars.bar_width - 2.0, 0.0)
@@ -176,7 +176,7 @@ priv fn paint_ticks(overview: [core.OverviewBar], bars: StripBars, from: u64, to
 }
 
 /// The window with its notes lit: its frame, filled while its bars loop, with a grip on each edge.
-priv fn draw_window(s: AppState, bars: StripBars, window: engrave.BarRange, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_window(s: State, bars: StripBars, window: engrave.BarRange, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     if bar_count(window) == 0 { return }
     let link = chrome.link
     v.stack("strip-window", ui.Box.fill()) { mut v =>

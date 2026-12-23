@@ -51,7 +51,7 @@ pub fn tsc_player_render(h: u64, mut out: [f32]) -> u64 {
 /// command; and the frame.
 @export("tsc_player_status")
 pub fn tsc_player_status(h: u64, mut out: [u64]) {
-    if out.len < 3 { return }
+    if out.len() < 3 { return }
     let status = std.hot.with_box<Sides, sound.Status>(h) { s => s.remote.status() }
     out[0] = match status.state { .Stopped => 0, .Paused => 1, .CountingIn => 2, .Playing => 3 }
     out[1] = status.serial
@@ -162,9 +162,9 @@ pub fn tsc_export_render(h: u64, side_by_side: bool, mut out: [f32]) -> u64 {
 @export("tsc_wav")
 pub fn tsc_wav(deep: bool, sample_rate: u32, samples: [f32], mut out: [u8]) -> u64 {
     let depth: sound.BitDepth = if deep { .TwentyFour } else { .Sixteen }
-    let bytes = sound.wav_header(depth, sample_rate, samples.len / 2)
+    let bytes = sound.wav_header(depth, sample_rate, samples.len() / 2)
     sound.wav_samples(depth, samples, mut bytes)
-    let count = std.num.min(bytes.len(), out.len)
+    let count = std.num.min(bytes.len(), out.len())
     let written = bytes.view_of()
     for i in 0..count { out[i] = written[i] }
     bytes.len()

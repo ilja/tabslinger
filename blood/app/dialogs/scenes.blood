@@ -9,7 +9,7 @@ pub const DIALOG_SCENES: [str; 10] = [
 priv const LIGHT_TWIN: str = "-light"
 
 /// The state of the dialog scene `name`, or the light twin of any scene; none for an unknown one.
-priv fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn dialog_scene(name: str) -> Option<State> needs { std.sys.Fs, std.tasks.Tasks } {
     if name.ends_with(LIGHT_TWIN) {
         let .Some(found) = scene_state(name[0..name.len() - LIGHT_TWIN.len()]) else { return .None }
         let s = move found
@@ -39,7 +39,7 @@ priv fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.task
             f.error = "${core.InvalidEntry.Note { string: 5 }}"
         }
     }
-    if name == "export-pdf-writing" { s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new("/songs/Night Signal.pdf")), progress: 0.4 }) }
+    if name == "export-pdf-writing" { s.dialog = .Pdf(PdfDialog { writing: .Some(export.Job.new("/songs/Night Signal.pdf")), progress: 0.4 }) }
     if name == "retune-report" {
         let at = core.NotePosition { beat: at_beat(1, 1, core.ZERO), string: 6 }
         let later_on = core.NotePosition { beat: at_beat(3, 1, core.ZERO), string: 6 }

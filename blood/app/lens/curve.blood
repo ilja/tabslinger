@@ -126,7 +126,7 @@ priv fn curve_words(d: core.CurveLensDraft, song: core.Song) -> (str, str) {
     (place, core.curve_path(d.tab(), curve.points(), d.targets(), song))
 }
 
-priv fn draw_curve(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_curve(s: State, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { w: .Fill, h: points(CURVE_HEIGHT), gap: CURVE_COLUMN_GAP, pad: ui.Insets { left: 0.0, top: CURVE_HALF_STEP, right: 0.0, bottom: 0.0 } }) { mut v =>
         draw_curve_graph(s, d, pen, mut v)
         draw_curve_presets(d, pen, mut v)

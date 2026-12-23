@@ -213,7 +213,7 @@ pub struct BeatPlace { bar: u64, beat: u64 }
 /// has no note on the string.
 pub fn next_note(bars: [Bar], bar: u64, voice: u64, beat: u64, string: u8) -> Option<BeatPlace> {
     let first = beat + 1
-    for index in bar..bars.len {
+    for index in bar..bars.len() {
         // A bar without beats is a rest.
         if voice >= bars[index].voices.len() || bars[index].voices[voice].beats.is_empty() {
             if index == bar { continue } else { return .None }

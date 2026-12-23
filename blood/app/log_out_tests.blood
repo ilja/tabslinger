@@ -257,10 +257,10 @@ impl verify.Named<EndAct> for EndModel {
 }
 
 /// The window's state behind the model.
-struct EndTable { s: AppState, w: EndWorld, tempo: u16 = 100, drift: str = "" }
+struct EndTable { s: State, w: EndWorld, tempo: u16 = 100, drift: str = "" }
 
 priv fn EndTable.of() -> EndTable {
-    let table = EndTable { s: provide { std.tasks.Tasks.Deterministic } { AppState.with_song(first_song().whole()) }, w: EndWorld {} }
+    let table = EndTable { s: provide { std.tasks.Tasks.Deterministic } { State.with_song(first_song().whole()) }, w: EndWorld {} }
     table.start_over()
     table
 }

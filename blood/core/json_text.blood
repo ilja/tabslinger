@@ -22,7 +22,7 @@ priv fn json_flag(on: bool) -> Option<bool> { if on { .Some(true) } else { .None
 /// Reads one value out of the middle of a text: lone surrogate escapes are refused, as in Rust.
 /// Add the offset it stops at to `at`.
 priv fn pull_at(bytes: [u8], at: u64) -> std.json.Pull {
-    std.json.Pull.with_surrogates(bytes[std.num.min(at, bytes.len)..bytes.len], .Reject)
+    std.json.Pull.with_surrogates(bytes[std.num.min(at, bytes.len())..bytes.len()], .Reject)
 }
 
 /// `bad` of a text that starts at `start` of the whole one.

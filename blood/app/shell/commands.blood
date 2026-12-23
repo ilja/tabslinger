@@ -10,7 +10,7 @@ pub struct StatusError { message: str, until: f64 }
 
 /// Runs an action from a menu, a button or a key. It closes the popup first; a dialog keeps the
 /// song to itself.
-pub fn AppState.run_action(mut s: AppState, run: Run, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.run_action(mut s: State, run: Run, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     // Its own key and item close the command palette again.
     if run is .Call(.CommandPalette) { return s.toggle_commands(mut tx) }
     s.close_popup()
@@ -29,7 +29,7 @@ pub fn AppState.run_action(mut s: AppState, run: Run, mut tx: Tx) needs { std.sy
 /// Presses one editing key, as the keyboard and the toolbar do: keeps the cursor in view and shows
 /// what went wrong. An open lens is left first; its own key only applies and closes it, and undo and
 /// redo drop its draft.
-pub fn AppState.press_key(mut s: AppState, key: core.EditorKey) {
+pub fn State.press_key(mut s: State, key: core.EditorKey) {
     let open_lens = s.lens_kind()
     let closes = if open_lens is .Some(kind) { key == .Lens(kind) } else { false }
     let refused = s.end_lens(if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave })
@@ -43,7 +43,7 @@ pub fn AppState.press_key(mut s: AppState, key: core.EditorKey) {
 }
 
 /// The key as the editor takes it, and the lens it opens.
-priv fn AppState.press_editor_key(mut s: AppState, key: core.EditorKey) {
+priv fn State.press_editor_key(mut s: State, key: core.EditorKey) {
     let effect = try { s.open.edit_session({ mut session => session.press(key)? })? } catch { error => return s.report("$error") }
     s.refresh_score()
     if effect is .OpenLens { lens, .. } { return s.open_lens(lens) }
@@ -53,7 +53,7 @@ priv fn AppState.press_editor_key(mut s: AppState, key: core.EditorKey) {
     if key is .Lens(_) && s.technique_of(key).blocked is .Some(reason) { s.report("$reason") }
 }
 
-fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.call(mut s: State, call: Call, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     let track = s.open.session().cursor().track
     match call {
         .NewSong => s.request(.NewSong, mut tx)
@@ -121,7 +121,7 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
     }
 }
 
-fn AppState.set_volume(mut s: AppState, volume: u8) needs { std.sys.Fs } {
+fn State.set_volume(mut s: State, volume: u8) needs { std.sys.Fs } {
     let held = std.num.min(volume, 100u8)
     if held == s.settings.volume { return }
     s.settings.volume = held
@@ -129,24 +129,24 @@ fn AppState.set_volume(mut s: AppState, volume: u8) needs { std.sys.Fs } {
 }
 
 /// Shows the score at `zoom` and remembers it.
-pub fn AppState.set_zoom(mut s: AppState, zoom: Zoom) needs { std.sys.Fs } {
+pub fn State.set_zoom(mut s: State, zoom: Zoom) needs { std.sys.Fs } {
     s.settings.zoom = zoom
     s.keep_settings()
     s.score.scroll = s.score_place().held(s.score.scroll)
 }
 
 /// Shows `message` in the status bar for a while.
-pub fn AppState.report(mut s: AppState, message: str) {
+pub fn State.report(mut s: State, message: str) {
     s.status_error = .Some(StatusError { message: message.clone(), until: s.now + STATUS_ERROR_SECONDS })
 }
 
 /// Shows `message` until a key.
-fn AppState.report_until_a_key(mut s: AppState, message: str) {
+fn State.report_until_a_key(mut s: State, message: str) {
     s.status_error = .Some(StatusError { message: message.clone(), until: std.f64.INFINITY })
 }
 
 /// Scrolls the score so that the cursor shows.
-pub fn AppState.reveal_cursor(mut s: AppState) {
+pub fn State.reveal_cursor(mut s: State) {
     let kept = s.score.scroll
     s.score.reveal_cursor(s.score_place())
     let to = s.score.scroll
@@ -155,20 +155,20 @@ pub fn AppState.reveal_cursor(mut s: AppState) {
 }
 
 /// Leaves an open lens, then puts the cursor at `cursor`.
-pub fn AppState.place_cursor(mut s: AppState, cursor: core.Cursor) {
+pub fn State.place_cursor(mut s: State, cursor: core.Cursor) {
     s.leave_lens_or_report()
     s.open.edit_session({ mut session => session.set_cursor(cursor) })
     s.refresh_score()
 }
 
 /// Scrolls the score to the system of `bar`; the cursor stays.
-pub fn AppState.scroll_to_bar(mut s: AppState, bar: u64) {
+pub fn State.scroll_to_bar(mut s: State, bar: u64) {
     let y = s.score.offset_of_bar(s.score_place(), bar, kit.SPACE_12)
     s.scroll_score(ScoreScroll { y, ..s.score.scroll }, false)
 }
 
 /// Puts the cursor at the start of `bar` and shows it.
-pub fn AppState.go_to_bar(mut s: AppState, bar: u64) {
+pub fn State.go_to_bar(mut s: State, bar: u64) {
     s.place_cursor(core.Cursor { bar, pos: core.ZERO, ..s.open.session().cursor() })
     s.scroll_to_bar(bar)
 }

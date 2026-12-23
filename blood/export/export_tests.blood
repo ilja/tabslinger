@@ -57,7 +57,7 @@ test "a file that cannot take its name is removed" {
 }
 
 test "an export ends once" {
-    let job = ExportJob.new("/x/song.wav")
+    let job = Job.new("/x/song.wav")
     assert job.is_running() && job.outcome().is_none()
     assert job.finish(.Cancelled) && !job.finish(.Done(1.0))
     assert !job.is_running() && job.outcome() == .Some(.Cancelled)

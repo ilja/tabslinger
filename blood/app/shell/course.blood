@@ -23,7 +23,7 @@ pub fn BarCourse.holds(b: BarCourse, mark: CourseMark) -> bool {
     }
 }
 
-pub fn AppState.bar_course(s: AppState) -> BarCourse {
+pub fn State.bar_course(s: State) -> BarCourse {
     let song: view core.Song = s.song()
     let bar = s.open.session().cursor().bar
     if bar >= song.bars.len() { return BarCourse {} }
@@ -31,7 +31,7 @@ pub fn AppState.bar_course(s: AppState) -> BarCourse {
 }
 
 /// Puts `mark` on the cursor's bar as one undo step; a refusal shows in the status bar.
-pub fn AppState.mark_course(mut s: AppState, mark: CourseMark) {
+pub fn State.mark_course(mut s: State, mark: CourseMark) {
     let bar = s.open.session().cursor().bar.to_u32() + 1
     let command: core.Command = match mark {
         .Swing(swing) => .SetSwing(core.SetSwing { bar, swing })

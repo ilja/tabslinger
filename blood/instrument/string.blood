@@ -241,10 +241,10 @@ priv fn GuitarString.singing(s: GuitarString) -> bool { s.hands.held && s.hands.
 /// string.
 @inline
 priv fn at_pickup(first: [f64], second: [f64], back_first: [f64], back_second: [f64], direct: [f64], mut heard: [f64])
-    requires first.len == heard.len && second.len == heard.len && back_first.len == heard.len
-        && back_second.len == heard.len && direct.len == heard.len
+    requires first.len() == heard.len() && second.len() == heard.len() && back_first.len() == heard.len()
+        && back_second.len() == heard.len() && direct.len() == heard.len()
 {
-    for i in 0..heard.len {
+    for i in 0..heard.len() {
         heard[i] += first[i] + second[i] - back_first[i] - SECOND_PICKUP * back_second[i] + direct[i]
     }
 }
@@ -258,7 +258,7 @@ priv fn any_loud(xs: [f64]) -> bool {
 
 /// Adds the samples at the pickup to `heard`, at most `CHUNK` of them.
 fn GuitarString.sound(mut s: GuitarString, excitation: Excitation, mut heard: [f64]) {
-    let len = heard.len
+    let len = heard.len()
     let passing = Pair {}
     run_loops(mut s.loops, excitation.drive, mut passing, len)
     // The pickup sits part way along the string and hears its movement there.

@@ -92,17 +92,17 @@ priv fn control_points(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<in
 /// `points` counted from `zero`, with those before it gathered into one at zero.
 priv fn shifted_points(points: [instrument.ControlPoint], zero: f64) -> Vec<instrument.ControlPoint> {
     let first = points.partition_point({ point => point.at <= zero })
-    let shifted: Vec<instrument.ControlPoint> = Vec.with_capacity<instrument.ControlPoint>(points.len - first + 1)
+    let shifted: Vec<instrument.ControlPoint> = Vec.with_capacity<instrument.ControlPoint>(points.len() - first + 1)
     if first > 0 {
         let from = points[first - 1]
         let value = from.value
-        if first < points.len && value is .Some(start) {
+        if first < points.len() && value is .Some(start) {
             if points[first].value is .Some(target) {
                 value = .Some(start + (target - start) * (zero - from.at) / (points[first].at - from.at))
             }
         }
         shifted.push(instrument.ControlPoint { at: 0.0, value })
     }
-    for i in first..points.len { shifted.push(instrument.ControlPoint { at: points[i].at - zero, value: points[i].value }) }
+    for i in first..points.len() { shifted.push(instrument.ControlPoint { at: points[i].at - zero, value: points[i].value }) }
     shifted
 }

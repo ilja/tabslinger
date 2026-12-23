@@ -25,7 +25,7 @@ priv struct NoteOrder { count: u64 = 0, at: [u8; 6] = [0; 6] }
 
 fn PlacedBeat.order(b: PlacedBeat) -> NoteOrder {
     let notes: [core.Note] = b.data.notes
-    let order = NoteOrder { count: std.num.min(notes.len, 6) }
+    let order = NoteOrder { count: std.num.min(notes.len(), 6) }
     for i in 0..order.count {
         let slot = i
         while slot > 0 && notes[order.at[slot - 1].to_u64()].string > notes[i].string {
@@ -103,7 +103,7 @@ struct System {
 
 /// How many beats this voice has in bar `bar`; none past the end of the track.
 fn System.beat_count(s: System, bar: u64) -> u64 {
-    if bar >= s.bars.len || s.voice >= s.bars[bar].voices.len() { 0 } else { s.bars[bar].voices[s.voice].beats.len() }
+    if bar >= s.bars.len() || s.voice >= s.bars[bar].voices.len() { 0 } else { s.bars[bar].voices[s.voice].beats.len() }
 }
 
 /// The first beat of this voice after the system, when it is on the very next bar.
@@ -117,13 +117,13 @@ fn System.beat_after(s: System) -> Option<view core.Beat> {
 fn System.beat_before(s: System) -> Option<view core.Beat> {
     if s.range.start == 0 || s.beat_count(s.range.start - 1) == 0 { return .None }
     let beats: [core.Beat] = s.bars[s.range.start - 1].voices[s.voice].beats
-    .Some(beats[beats.len - 1])
+    .Some(beats[beats.len() - 1])
 }
 
 /// The place among this voice's beats of beat `beat` of bar `bar`.
 fn System.find(s: System, bar: u64, beat: u64) -> Option<u64> {
-    for i in 0..s.beats.len {
-        if s.beats[i].bar == bar { return if i + beat < s.beats.len && s.beats[i + beat].bar == bar { .Some(i + beat) } else { .None } }
+    for i in 0..s.beats.len() {
+        if s.beats[i].bar == bar { return if i + beat < s.beats.len() && s.beats[i + beat].bar == bar { .Some(i + beat) } else { .None } }
     }
     .None
 }
@@ -174,7 +174,7 @@ priv fn is_plain(beat: core.Beat) -> bool {
 priv const NO_MARKS: core.BeatMarks = core.BeatMarks {}
 
 priv fn draw_techniques(system: System, links: [Link], mut ink: TechniqueInk) {
-    let marked: Vec<u64> = [i for i in 0..system.beats.len if !is_plain(system.beats[i].data)]
+    let marked: Vec<u64> = [i for i in 0..system.beats.len() if !is_plain(system.beats[i].data)]
     draw_slurs(system, links, mut ink)
     draw_slides(system, links, marked, mut ink)
     for i in marked {

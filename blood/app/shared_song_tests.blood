@@ -1,5 +1,5 @@
 /// The app held to `SharedWorld`: an agent's calls between any two inputs of a person who has a lens, a
-/// dialog, a name, a number or a selection in hand. The calls go through `AppState.agent_call`, the
+/// dialog, a name, a number or a selection in hand. The calls go through `State.agent_call`, the
 /// inputs through what the window calls, and after each the song, what is open, what the person is told
 /// and the reply have to be what the model says.
 namespace app
@@ -24,7 +24,7 @@ priv enum SharedFault {
 }
 
 struct SharedTable {
-    s: AppState
+    s: State
     w: SharedWorld
     plan: SharedPlan
     fault: SharedFault = .None
@@ -78,7 +78,7 @@ priv fn tiny_of(song: core.Song) -> TinySong {
 }
 
 priv fn SharedTable.of(plan: SharedPlan, fault: SharedFault) -> SharedTable {
-    let table = SharedTable { s: provide { std.tasks.Tasks.Deterministic } { AppState.with_song(first_song().whole()) }, w: plan.start(), plan, fault }
+    let table = SharedTable { s: provide { std.tasks.Tasks.Deterministic } { State.with_song(first_song().whole()) }, w: plan.start(), plan, fault }
     table.start_over()
     table
 }

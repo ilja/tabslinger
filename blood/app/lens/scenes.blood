@@ -9,7 +9,7 @@ pub const LENS_SCENES: [str; 27] = [
 ]
 
 /// The state of lens scene `name`; none for an unknown one.
-pub fn lens_scene(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
+pub fn lens_scene(name: str) -> Option<State> needs { std.tasks.Tasks } {
     let light = name.ends_with("-lens-light")
     let word = if light { name[0..name.len() - 11].clone() } else if name.starts_with("lens-") { name[5..name.len()].clone() } else { return .None }
     // Most stand on the bent half note of bar 6.

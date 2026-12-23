@@ -44,9 +44,9 @@ pub const MAX_TUPLET_DEPTH: u64 = 3
 
 /// None when there are more than three levels or their product leaves the time grid.
 pub fn Tuplets.new(levels: [Tuplet]) -> Option<Tuplets> {
-    if levels.len > MAX_TUPLET_DEPTH { return .None }
+    if levels.len() > MAX_TUPLET_DEPTH { return .None }
     let tuplets = Tuplets {}
-    for i in 0..levels.len { tuplets.levels[i] = .Some(levels[i]) }
+    for i in 0..levels.len() { tuplets.levels[i] = .Some(levels[i]) }
     if tuplets.ratio().divides_tuplet_grid() { .Some(tuplets) } else { .None }
 }
 
@@ -187,7 +187,7 @@ priv fn close_group(beats: [Beat], first: u64, level: u64, mut groups: Vec<Tuple
     let written = ZERO
     let shortest = beats[first].duration.base
     let end = first
-    while end < beats.len && beats[end].duration.tuplets.outer(level + 1) == shared {
+    while end < beats.len() && beats[end].duration.tuplets.outer(level + 1) == shared {
         let next = if beats[end].duration.tuplets.at(level + 1).is_some() {
             close_group(beats, end, level + 1, mut groups)
         } else {

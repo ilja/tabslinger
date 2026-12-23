@@ -154,8 +154,8 @@ fn EditorSession.selected_bars(s: EditorSession) -> Option<SelectedBars> {
     let .Some(selection) = s.selection else { return .None }
     if s.cursor.track >= s.document.song.tracks.len() { return .None }
     let bars = s.document.song.tracks[s.cursor.track].bars.view_of()
-    let end = std.num.min(selection.range().1.bar + 1, bars.len)
-    .Some(SelectedBars { count: bars.len, bars: bars[0..end].to_vec() })
+    let end = std.num.min(selection.range().1.bar + 1, bars.len())
+    .Some(SelectedBars { count: bars.len(), bars: bars[0..end].to_vec() })
 }
 
 /// After an edit that may have added or taken bars: drops a selection whose bar numbers now name
@@ -170,8 +170,8 @@ fn EditorSession.follow_bars(mut s: EditorSession, before: Option<SelectedBars>)
 priv fn EditorSession.has_other_bars(s: EditorSession, before: SelectedBars) -> bool {
     if s.cursor.track >= s.document.song.tracks.len() { return true }
     let bars = s.document.song.tracks[s.cursor.track].bars.view_of()
-    if bars.len == before.count { return false }
-    if bars.len < before.bars.len() { return true }
+    if bars.len() == before.count { return false }
+    if bars.len() < before.bars.len() { return true }
     for i in 0..before.bars.len() { if bars[i] != before.bars[i] { return true } }
     false
 }

@@ -68,7 +68,7 @@ priv fn script_number(words: Vec<str>, at: u64) -> f32 fails { std.Malformed } {
     if number.is_finite() { number } else { fail std.Malformed { at } }
 }
 
-priv fn play_script(move state: AppState, found: Resources, options: Options) -> u8 needs { AppHost } {
+priv fn play_script(move state: State, found: Resources, options: Options) -> u8 needs { AppHost } {
     let text = std.sys.Fs.read_text(options.script) catch {
         std.sys.IoError { .. } | std.Malformed { .. } => return refuse("cannot read ${options.script}")
     }
@@ -145,13 +145,13 @@ priv fn Offscreen.time_frame(mut o: Offscreen, start: u64, allocations: u64, mut
 }
 
 /// Shows the playhead at a place, without a song that plays.
-priv fn AppState.set_playhead(mut s: AppState, at: Playhead) {
+priv fn State.set_playhead(mut s: State, at: Playhead) {
     s.player.playhead = .Some(at)
     s.score.playhead = .Some(at)
 }
 
 /// Times of the frames a player and a typist cause, on `state`.
-priv fn measure(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
+priv fn measure(move state: State, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
     let song = state.song().clone()
     let bars = song.bars.len()
     let text = core.encode_song(song)

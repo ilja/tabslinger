@@ -92,16 +92,16 @@ pub struct BarSpan { bar: u64, left: f64, right: f64 }
 /// on the later systems.
 priv fn push_endings(masters: [core.MasterBar], spans: [BarSpan], mut marks: Vec<Mark>) {
     let start: u64 = 0
-    while start < spans.len {
+    while start < spans.len() {
         let first = spans[start]
         let numbers = masters[first.bar].ending
         let end = start + 1
-        while end < spans.len && masters[spans[end].bar].ending == numbers { end += 1 }
+        while end < spans.len() && masters[spans[end].bar].ending == numbers { end += 1 }
         let last = spans[end - 1]
         start = end
         if numbers.is_empty() { continue }
         let from_before = first.bar > 0 && masters[first.bar - 1].ending == numbers
-        let goes_on = last.bar + 1 < masters.len && masters[last.bar + 1].ending == numbers
+        let goes_on = last.bar + 1 < masters.len() && masters[last.bar + 1].ending == numbers
         let (left, right) = (first.left + BRACKET_INSET, last.right - BRACKET_INSET)
         let label = ending_label(numbers)
         marks.push(Mark {

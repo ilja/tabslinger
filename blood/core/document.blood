@@ -133,7 +133,7 @@ pub fn Document.apply_all(mut d: Document, author: Author, label: str, commands:
     let patch = Patch {}
     let applied = Applied {}
     let tracks: Vec<u32> = []
-    for index in 0..commands.len {
+    for index in 0..commands.len() {
         let one = try { execute_onto(mut d.song, mut patch, commands[index])? } catch { error => {
             patch.swap(mut d.song)
             fail StepError { index, tool: commands[index].tool(), error }

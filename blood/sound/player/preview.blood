@@ -62,12 +62,12 @@ fn Preview.sound_note(mut p: Preview, written: instrument.AmpSound, string: u64,
 /// Adds the note to `out`, at most one engine block.
 fn Preview.add(mut p: Preview, mut out: [f32]) {
     if p.ringing == 0 || p.guitars.is_empty() { return }
-    let len = out.len / 2
+    let len = out.len() / 2
     let note: [f32; 512] = [0.0f32; 512]
-    p.guitars.slot[0].clean.render(mut note[0..out.len])
-    for i in 0..out.len { out[i] += note[i] }
-    p.guitars.slot[0].distorted.render(mut note[0..out.len])
-    for i in 0..out.len { out[i] += note[i] }
+    p.guitars.slot[0].clean.render(mut note[0..out.len()])
+    for i in 0..out.len() { out[i] += note[i] }
+    p.guitars.slot[0].distorted.render(mut note[0..out.len()])
+    for i in 0..out.len() { out[i] += note[i] }
     if p.held > 0 && p.held <= len { p.guitars.slot[0].release() }
     p.held = p.held.saturating_sub(len)
     p.ringing = p.ringing.saturating_sub(len)

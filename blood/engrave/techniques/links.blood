@@ -24,10 +24,10 @@ priv fn note_links(bars: [core.Bar]) -> Vec<Link> {
     let voices: u64 = 0
     for bar in bars { voices = std.num.max(voices, bar.voices.len()) }
     for voice in 0..std.num.min(voices, core.MAX_VOICES) {
-        for bar in 0..bars.len {
+        for bar in 0..bars.len() {
             if voice >= bars[bar].voices.len() { continue }
             let beats: [core.Beat] = bars[bar].voices[voice].beats
-            for beat in 0..beats.len {
+            for beat in 0..beats.len() {
                 for note in beats[beat].notes {
                     if !note.marks.legato && note.marks.slide_out.is_none() { continue }
                     if link_from(bars, voice, bar, beat, note) is .Some(link) { links.push(link) }

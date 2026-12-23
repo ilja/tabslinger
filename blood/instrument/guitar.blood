@@ -40,7 +40,7 @@ pub fn Guitar.seek(mut g: Guitar, seconds: f64) {
 pub fn Guitar.render(mut g: Guitar, mut out: [f32]) {
     let dry: [f64; 256] = [0.0; 256]
     let sends: [f64; 256] = [0.0; 256]
-    let count = out.len / 2
+    let count = out.len() / 2
     let done: u64 = 0
     while done < count {
         let span = g.transport.span(std.num.min(count - done, BLOCK))

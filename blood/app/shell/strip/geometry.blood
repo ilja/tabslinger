@@ -37,8 +37,8 @@ fn StripBars.tick_room(b: StripBars, count: u64) -> u64 { std.num.min(count, std
 /// Tick `index` of the `shown` that stand for all `ticks`, spread evenly over the bar. A tick that
 /// stands for dropped ones is as long as they were together.
 priv fn thinned_tick(ticks: [core.OverviewTick], index: u64, shown: u64) -> core.OverviewTick {
-    let tick = ticks[index * ticks.len / shown]
-    let least: f32 = if shown < ticks.len { 1.0 / shown.to_f32() } else { 0.0 }
+    let tick = ticks[index * ticks.len() / shown]
+    let least: f32 = if shown < ticks.len() { 1.0 / shown.to_f32() } else { 0.0 }
     core.OverviewTick { width: std.f32.max(tick.width, least), ..tick }
 }
 
@@ -113,7 +113,7 @@ pub struct SectionSpan { bars: engrave.BarRange }
 
 pub fn section_spans(overview: [core.OverviewBar]) -> Vec<SectionSpan> {
     let spans: Vec<SectionSpan> = []
-    for bar in 0..overview.len {
+    for bar in 0..overview.len() {
         if overview[bar].section is .Some(_) { spans.push(SectionSpan { bars: engrave.BarRange { start: bar, end: bar } }) }
         if !spans.is_empty() { spans[spans.len() - 1].bars.end = bar + 1 }
     }

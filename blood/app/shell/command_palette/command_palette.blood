@@ -20,11 +20,11 @@ pub struct CommandSearch {
 priv fn query_field_id() -> ui.Id { ui.key("root").child("commands").child("panel").child("body").child("query") }
 
 /// Opens the palette, or closes it again.
-fn AppState.toggle_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
+fn State.toggle_commands(mut s: State, mut tx: Tx) needs { std.sys.Fs } {
     if s.popup == .Some(.Commands) { s.close_popup() } else { s.show_commands(mut tx) }
 }
 
-fn AppState.show_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
+fn State.show_commands(mut s: State, mut tx: Tx) needs { std.sys.Fs } {
     s.show_popup(.Commands)
     if s.popup != .Some(.Commands) { return }
     s.commands = CommandSearch { entries: s.command_entries() }
@@ -33,7 +33,7 @@ fn AppState.show_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
 }
 
 /// Lists what the query names now.
-fn AppState.search_commands(mut s: AppState) {
+fn State.search_commands(mut s: State) {
     let used = s.prefs.texts(USED_COMMANDS_KEY)
     let bars = s.song().bars.len()
     s.commands.found = command_matches(s.commands.entries, s.commands.query.value, used, bars)
@@ -42,7 +42,7 @@ fn AppState.search_commands(mut s: AppState) {
 }
 
 /// Chooses the line after or before the chosen one and keeps it in view.
-fn AppState.move_command(mut s: AppState, down: bool) {
+fn State.move_command(mut s: State, down: bool) {
     let count = s.commands.found.len()
     let next = if down { std.num.min(s.commands.selected + 1, count.saturating_sub(1)) } else { s.commands.selected.saturating_sub(1) }
     s.commands.selected = next
@@ -51,7 +51,7 @@ fn AppState.move_command(mut s: AppState, down: bool) {
 }
 
 /// Closes the palette and runs a line; a blocked one only says why.
-fn AppState.run_command(mut s: AppState, line: Option<u64>, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.run_command(mut s: State, line: Option<u64>, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     let index = line ?? s.commands.selected
     if s.popup != .Some(.Commands) || index >= s.commands.found.len() { return }
     let entry = s.commands.found[index].clone()
@@ -75,14 +75,14 @@ fn AppState.run_command(mut s: AppState, line: Option<u64>, mut tx: Tx) needs { 
     }
 }
 
-priv fn AppState.remember_command(mut s: AppState, id: str) needs { std.sys.Fs } {
+priv fn State.remember_command(mut s: State, id: str) needs { std.sys.Fs } {
     let used: Vec<str> = [id.clone()]
     for known in s.prefs.texts(USED_COMMANDS_KEY) { if known != id && used.len() < USED_COMMANDS { used.push(known.clone()) } }
     s.prefs.put_texts(USED_COMMANDS_KEY, used)
     s.prefs.save()
 }
 
-priv fn draw_command_palette(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_command_palette(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let count = s.commands.found.len()
@@ -106,7 +106,7 @@ priv fn draw_command_palette(s: AppState, mut v: ui.View<Msg>) {
     }) { mut _v => }
 }
 
-priv fn draw_command(s: AppState, line: u64, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_command(s: State, line: u64, k: kit.Kit, mut v: ui.View<Msg>) {
     let entry: view CommandEntry = s.commands.found[line]
     let chrome = s.appearance.chrome()
     let chosen = line == s.commands.selected

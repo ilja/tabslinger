@@ -52,7 +52,7 @@ fn ReplyFields.finish(move f: ReplyFields) -> str {
 
 /// The compact JSON `text`, which was encoded here, with the keys of each object in order.
 priv fn sorted_keys(text: [u8]) -> str {
-    let out = std.bytes.Bytes.with_capacity(text.len)
+    let out = std.bytes.Bytes.with_capacity(text.len())
     let at: u64 = 0
     put_sorted(text, mut at, mut out)
     out.into_str_lossy()
@@ -131,5 +131,5 @@ priv fn skip_plain(text: [u8], mut at: u64) {
         at += 1
         return
     }
-    while at < text.len && text[at] != ',' && text[at] != '}' && text[at] != ']' { at += 1 }
+    while at < text.len() && text[at] != ',' && text[at] != '}' && text[at] != ']' { at += 1 }
 }

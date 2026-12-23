@@ -16,7 +16,7 @@ priv fn slide_block(d: core.SlideDraft) -> Option<core.TechniqueBlock> {
 
 priv fn slide_height(d: core.SlideDraft) -> f32 { kit.SPACE_8 + CHOICE_TILE + (if slide_block(d).is_some() { kit.SPACE_4 + LENS_NOTE_LINE } else { 0.0 }) }
 
-priv fn draw_slide(s: AppState, d: core.SlideDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_slide(s: State, d: core.SlideDraft, pen: LensPen, mut v: ui.View<Msg>) {
     lens_column(mut v, kit.SPACE_4) { mut v =>
         v.row("tiles", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
             for i in 0..core.SLIDE_CHOICES.len() { draw_slide_tile(s, d, i, pen, mut v) }
@@ -25,7 +25,7 @@ priv fn draw_slide(s: AppState, d: core.SlideDraft, pen: LensPen, mut v: ui.View
     }
 }
 
-priv fn draw_slide_tile(s: AppState, d: core.SlideDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_slide_tile(s: State, d: core.SlideDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
     let choice = core.SLIDE_CHOICES[index]
     let current = d.choice() == choice
     let ink = pen.choice_ink(current)

@@ -41,7 +41,7 @@ priv fn draw_hairpins(system: System, shape: core.Hairpin, mut ink: TechniqueInk
 
 priv fn runs(system: System, marked: view core.Beat -> bool) -> Vec<Run> {
     let runs: Vec<Run> = []
-    for i in 0..system.beats.len {
+    for i in 0..system.beats.len() {
         if !marked(system.beats[i].data) { continue }
         let count = runs.len()
         if count > 0 && runs[count - 1].last + 1 == i && system.follows(i) { runs[count - 1].last = i } else { runs.push(Run { first: i, last: i }) }
@@ -155,7 +155,7 @@ priv fn hairpin_mark(system: System, run: Run, shape: core.Hairpin) -> Mark {
     let last = system.beats[run.last]
     let start = if first.data.marks.dynamic is .Some(dynamic) { first.x + dynamic_width(dynamic) / 2.0 + 0.4 } else { first.x - 0.6 }
     let reach = last.end - 1.2
-    if run.goes_on { reach = system.right - BREAK_GAP } else if run.last + 1 < system.beats.len {
+    if run.goes_on { reach = system.right - BREAK_GAP } else if run.last + 1 < system.beats.len() {
         let after = system.beats[run.last + 1]
         if after.data.marks.dynamic is .Some(dynamic) { reach = after.x - dynamic_width(dynamic) / 2.0 - 0.5 }
     }

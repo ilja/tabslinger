@@ -218,13 +218,13 @@ pub fn BarDraft.commands(d: BarDraft, before: BarDraft, bar: u32) -> Vec<Command
 
 /// What to tell the user about notes a retune could not keep at their pitch.
 pub fn unfit_message(unfit: [NotePosition]) -> Option<str> {
-    if unfit.len == 0 { return .None }
+    if unfit.len() == 0 { return .None }
     let bars: Vec<u32> = [note.beat.bar for note in unfit]
     bars.sort()
     bars.dedup()
     let listed = "${if bars.len() == 1 { "bar" } else { "bars" }} ${std.text.join(["${bar}" for bar in bars], ", ")}"
-    if unfit.len == 1 { return .Some("1 note in ${listed} did not fit the new tuning and kept its fret.") }
-    .Some("${unfit.len} notes in ${listed} did not fit the new tuning and kept their frets.")
+    if unfit.len() == 1 { return .Some("1 note in ${listed} did not fit the new tuning and kept its fret.") }
+    .Some("${unfit.len()} notes in ${listed} did not fit the new tuning and kept their frets.")
 }
 
 /// The new text, when it differs.

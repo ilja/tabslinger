@@ -111,7 +111,7 @@ fn ChordHead.bounds(h: ChordHead) -> Bounds {
 priv fn head_boxes(members: [Member], placed: [PlacedMember], heads: [HeadLayout]) -> Vec<Bounds> {
     let boxes: Vec<Bounds> = []
     if members.all({ member => !member.raw.is_rest || member.side.is_none() }) { return boxes }
-    for i in 0..members.len {
+    for i in 0..members.len() {
         for head in heads[placed[i].first..placed[i].end] {
             boxes.push(ChordHead.new(head, is_ghost(members[i].data.notes, head.string), 0).bounds())
         }
@@ -197,7 +197,7 @@ priv fn stem_strokes(stem: ChordStem, heads: [ChordHead]) -> Bounds {
 
 /// The box of the tremolo strokes by a whole note.
 priv fn whole_note_strokes(heads: [ChordHead], writing: Writing) -> Option<Bounds> {
-    if heads.len == 0 { return .None }
+    if heads.len() == 0 { return .None }
     let q = writing.stem_direction.q()
     let outer = heads[0]
     for head in heads { if q * head.y >= q * outer.y { outer = head } }
@@ -269,11 +269,11 @@ priv fn tab_offsets(members: [Member]) -> ([[f64; 6]; 4], f64) {
     let offsets: [[f64; 6]; 4] = [[0.0; 6]; 4]
     let widest: f64 = 0.0
     for member in members { widest = std.f64.max(widest, widest_mask(member.data.notes)) }
-    if members.len < 2 { return (offsets, widest) }
+    if members.len() < 2 { return (offsets, widest) }
     for string in 1..=core.STRING_COUNT {
         // Each voice's beat, the room of its number and of the signs beside it.
         let numbers: Vec<TabNumber> = []
-        for i in 0..members.len {
+        for i in 0..members.len() {
             for note in members[i].data.notes {
                 if note.string == string { numbers.push(TabNumber { member: i, mask: mask_width(note.fret), room: sign_room(note) }) }
             }

@@ -86,7 +86,7 @@ test "signs count with or without shift, digits only without" {
 
 test "a key in a text field, behind a dialog or behind a popup leaves the song alone" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.key("3")
         b.run("rename-track")
         for cap in ["⌘Z", "7", "⌫", "Space"] { b.key(cap) }
@@ -109,7 +109,7 @@ test "a key in a text field, behind a dialog or behind a popup leaves the song a
 
 test "the command key opens and closes the palette, and the keys go back to the song" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.key("3")
         b.key("⌘K")
         assert b.r.state.popup == .Some(.Commands)
@@ -131,7 +131,7 @@ test "the command key opens and closes the palette, and the keys go back to the 
 
 test "a typed note is handed to the player unless it is switched off" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.key("3")
         assert b.r.state.player.typed == .Some(HeardNote { midi: 67, string: 1, sound: .Clean })
         b.r.state.player.typed = .None
@@ -154,7 +154,7 @@ test "a typed note is handed to the player unless it is switched off" {
 test "a string key says nothing about the technique it stands for otherwise" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for cap in ["S", "D", "F", "G", "⇧F"] {
-            let b = Bench.of(AppState.blank())
+            let b = Bench.of(State.blank())
             b.r.state.settings.string_keys = true
             b.r.state.keep_settings()
             b.key("5")
@@ -162,7 +162,7 @@ test "a string key says nothing about the technique it stands for otherwise" {
             assert b.r.state.status_error is .None && b.r.state.open.document().history().len() == 1
         }
         // Without a fret just typed it is the technique again, and says why it cannot be.
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.r.state.settings.string_keys = true
         b.r.state.keep_settings()
         b.key("S")

@@ -145,9 +145,9 @@ priv fn System.slur_head(s: System, note: NoteAt, string: u8) -> Option<SlurHead
 
 /// One slur over a run of notes on one string, from the first head to the last, on the side
 /// away from the stems.
-priv fn draw_staff_slur(system: System, run: [Link], mut ink: TechniqueInk) requires run.len > 0 {
+priv fn draw_staff_slur(system: System, run: [Link], mut ink: TechniqueInk) requires run.len() > 0 {
     let first = run[0].from
-    let last = run[run.len - 1].to
+    let last = run[run.len() - 1].to
     let first_head = system.slur_head(first, first.string)
     let last_head = first_head
     let all_up = if first_head is .Some(head) { head.stem == .Up } else { true }

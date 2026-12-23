@@ -54,8 +54,8 @@ priv fn lay_out_members(
         place_heads(mut heads[first..heads.len()], direction, member.is_whole())
         placed.push(PlacedMember { first, end: heads.len(), direction })
     }
-    if members.len > 1 { step_aside(members, placed, mut heads) }
-    for i in 0..members.len {
+    if members.len() > 1 { step_aside(members, placed, mut heads) }
+    for i in 0..members.len() {
         let member = members[i]
         if member.is_whole() || member.plan.beamed || placed[i].first == placed[i].end { continue }
         placed[i].single = single_stem(
@@ -65,8 +65,8 @@ priv fn lay_out_members(
     layout_accidentals(mut heads)
     layout_shared_dots(members, placed, mut heads)
     let taken = head_boxes(members, placed, heads)
-    let beats: Vec<PreparedBeat> = Vec.with_capacity(members.len)
-    for i in 0..members.len {
+    let beats: Vec<PreparedBeat> = Vec.with_capacity(members.len())
+    for i in 0..members.len() {
         let own = heads[placed[i].first..placed[i].end]
         let beat = if members[i].raw.is_rest { prepared_rest(members[i], mut taken) } else { prepared_notes(members[i], placed[i], own) }
         beat.tab_dx = tab_dx[i]
@@ -104,7 +104,7 @@ priv fn add_column_signs(members: [Member], move beats: Vec<PreparedBeat>, mask:
 priv fn column_left(members: [Member], beats: [PreparedBeat], mask: f64, ghosted: bool) -> f64 {
     let left: f64 = 0.0
     for beat in beats { left = std.f64.max(left, beat.left) }
-    if beats.len < 2 { return left }
+    if beats.len() < 2 { return left }
     // And left of the numbers that stand side by side, with their signs.
     let signs: f64 = 0.0
     for member in members { signs = std.f64.max(signs, extra_room(member.data).before) }
@@ -124,9 +124,9 @@ priv fn column_left(members: [Member], beats: [PreparedBeat], mask: f64, ghosted
 /// Move the heads of the voices that would meet the voices before them.
 priv fn step_aside(members: [Member], placed: [PlacedMember], mut heads: [HeadLayout]) {
     let chords: Vec<Chord> = []
-    for i in 0..members.len {
+    for i in 0..members.len() {
         let own = heads[placed[i].first..placed[i].end]
-        if own.len == 0 { continue }
+        if own.len() == 0 { continue }
         let member = members[i]
         let flags = if member.plan.beamed { 0u64 } else { member.plan.beam_count }
         chords.push(Chord.new(own, member.data.notes, Writing {
@@ -142,7 +142,7 @@ priv fn step_aside(members: [Member], placed: [PlacedMember], mut heads: [HeadLa
     if chords.len() < 2 { return }
     let offsets = chord_offsets(move chords)
     let chord: u64 = 0
-    for i in 0..members.len {
+    for i in 0..members.len() {
         if placed[i].first == placed[i].end { continue }
         for j in placed[i].first..placed[i].end { heads[j].pen_x += offsets[chord] }
         chord += 1
@@ -154,7 +154,7 @@ priv fn layout_shared_dots(members: [Member], placed: [PlacedMember], mut heads:
     if members.all({ member => member.raw.dots == 0 }) { return }
     let flag_right: Option<f64> = .None
     let styles: Vec<DotStyle> = Vec.with_capacity(heads.len())
-    for i in 0..members.len {
+    for i in 0..members.len() {
         if placed[i].single is .Some(single) {
             if single.flag is .Some(flag) {
                 let right = flag.pen_x + flag.ink_width

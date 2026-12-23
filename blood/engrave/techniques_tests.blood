@@ -140,9 +140,9 @@ test "sound marks stand clear of a crowd and show once for two voices" {
 
 /// Whether an edge of the outline crosses the upright line at `x` from `top` to `bottom`.
 priv fn crosses(outline: [Point], x: f64, top: f64, bottom: f64) -> bool {
-    for i in 0..outline.len {
+    for i in 0..outline.len() {
         let from = outline[i]
-        let to = outline[(i + 1) % outline.len]
+        let to = outline[(i + 1) % outline.len()]
         let share = (x - from.x) / (to.x - from.x)
         let y = from.y + (to.y - from.y) * share
         if share >= 0.0 && share <= 1.0 && y > top && y < bottom { return true }

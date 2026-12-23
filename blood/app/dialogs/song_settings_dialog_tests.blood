@@ -319,7 +319,7 @@ test "a field that gets the keys is selected whole, by Tab and by a click" {
 test "the settings fit the smallest window, and scroll to what gets the keys" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for id in ["song-settings", "track-settings", "bar-settings"] {
-            let b = Bench.sized(AppState.with_song(core.sample_song()), MIN_WINDOW_SIZE)
+            let b = Bench.sized(State.with_song(core.sample_song()), MIN_WINDOW_SIZE)
             b.run(id)
             if id == "bar-settings" { b.click_entry("right/repeats/Repeat end", "switch") }
             for button in ["ok", "cancel"] { assert b.rect("song-dialog/panel/footer/$button").bottom() <= 600.0 }

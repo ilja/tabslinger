@@ -85,7 +85,7 @@ priv fn Bench.commands_sent(b: Bench) -> u64 { std.hot.with_box<sound.Remote, u6
 
 priv fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     for track in mut song.tracks { track.mix.muted = true }
-    let b = Bench.of(AppState.with_song(move song))
+    let b = Bench.of(State.with_song(move song))
     b.r.state.player.transport.on_speakers = true
     b
 }
@@ -208,7 +208,7 @@ test "the thread prepares what it is asked for, and ends with the window" {
     provide { AppWindow.Still, PlaybackThread, std.tasks.PoolTasks } {
         scope {
             let preparer = fork { prepare_playbacks() }
-            let state = AppState.with_song(core.sample_song())
+            let state = State.with_song(core.sample_song())
             PlaybackDesk.order(state.order_for_tests())
             let made = loop { if PlaybackDesk.ready() is .Some(song) { break song.number } }
             assert made == 7
@@ -218,7 +218,7 @@ test "the thread prepares what it is asked for, and ends with the window" {
     }
 }
 
-priv fn AppState.order_for_tests(mut s: AppState) -> PlaybackOrder {
+priv fn State.order_for_tests(mut s: State) -> PlaybackOrder {
     s.take_line(Line.silent())
     s.playback_order(7)
 }
@@ -233,8 +233,8 @@ shareable extern service CheckedEntry {
 fn render_within_budget(handle: u64, mut out: [f32]) { render_engine(handle, mut out) }
 
 test "the audio thread asks the heap for nothing, whatever it is told" {
-    provide { std.tasks.Tasks.Deterministic, CheckedEntry, speakers.SpeakersSys } {
-        let s = AppState.with_first_bars(4)
+    provide { std.tasks.Tasks.Deterministic, CheckedEntry, speakers.Sys } {
+        let s = State.with_first_bars(4)
         s.take_line(Line.new(LOWEST_RATE, true))
         let blocks: u64 = 0
         let play = CheckedEntry.render()

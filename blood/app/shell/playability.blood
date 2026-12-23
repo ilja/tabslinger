@@ -34,7 +34,7 @@ priv fn cursor_at_warning(song: core.Song, warning: core.PlayabilityWarning, str
 }
 
 /// Puts the cursor where warning `index` is and shows it.
-fn AppState.go_to_warning(mut s: AppState, index: u64) {
+fn State.go_to_warning(mut s: State, index: u64) {
     if index >= s.playability.warnings.len() { return }
     let cursor = cursor_at_warning(s.song(), s.playability.warnings[index], s.open.session().cursor().string)
     s.close_popup()

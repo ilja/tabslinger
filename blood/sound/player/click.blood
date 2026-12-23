@@ -23,7 +23,7 @@ fn Clicker.strike(mut c: Clicker, accent: bool) {
 
 /// Adds the click to `out`, left and right in turn.
 fn Clicker.add(mut c: Clicker, mut out: [f32]) {
-    for i in 0..out.len / 2 {
+    for i in 0..out.len() / 2 {
         if c.level < CLICK_SILENT { return }
         let y = (c.phase.sin() * c.level).to_f32()
         out[2 * i] += y

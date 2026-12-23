@@ -5,7 +5,7 @@ namespace app
 priv const PAGE_RADIUS: f32 = 3.0
 
 /// What system `index` depends on.
-fn AppState.system_stamp(s: AppState, index: u64, p: f32) -> Stamp {
+fn State.system_stamp(s: State, index: u64, p: f32) -> Stamp {
     let bars = s.score.layout.systems[index].bars
     let stamp = s.frame_stamp().with(s.score.painted_in[index]).with(s.score.active_voice()).with_f32(p)
     if s.score.cursor is .Some(at) && bars.contains(at.bar) { stamp = stamp.with(at.bar).with(at.beat).with((at.string ?? 0).to_u64()) }
@@ -14,7 +14,7 @@ fn AppState.system_stamp(s: AppState, index: u64, p: f32) -> Stamp {
     stamp
 }
 
-priv fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_score_area(s: State, mut v: ui.View<Msg>) {
     let place = s.score_place()
     let size = place.view
     let k = s.appearance.kit()
@@ -49,7 +49,7 @@ priv fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The pointer and the wheel over the score.
-priv fn on_score_input(s: AppState, place: ScorePlace, mut v: ui.View<Msg>) {
+priv fn on_score_input(s: State, place: ScorePlace, mut v: ui.View<Msg>) {
     let size = place.view
     let content = place.scroll_height
     let dragging = s.score.press is .Some(_)
@@ -85,7 +85,7 @@ priv fn draw_paper(place: ScorePlace, left: f32, top: f32, fill: ui.Color, mut v
 priv const SHADOW_STEPS: u64 = 6
 
 /// The title block and the systems in the viewport. Row 0 of the list is the title block.
-priv fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+priv fn draw_systems(s: State, place: ScorePlace, header: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
     let p = place.points_per_space
     let scroll = s.score.scroll.y
     let systems = s.score.layout.systems.view_of()
@@ -93,14 +93,14 @@ priv fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Pal
     let first = s.score.system_at(above)
     let below = above + (place.view.h / p).to_f64()
     let end = first
-    while end < systems.len && systems[end].y < below { end += 1 }
+    while end < systems.len() && systems[end].y < below { end += 1 }
     let titled = scroll < place.paper.y + header
     let from = if titled { 0 } else { first + 1 }
-    let top = if titled { place.paper.y - scroll } else if first < systems.len { place.top_of(systems[first].y) - scroll } else { 0.0 }
+    let top = if titled { place.paper.y - scroll } else if first < systems.len() { place.top_of(systems[first].y) - scroll } else { 0.0 }
     let pen = SystemPen {
         p, paper, active: s.score.active_voice(), cursor: if s.score.cursor is .Some(at) { .Some(item_address(at)) } else { .None }
     }
-    let at = ui.ListAt { first: from, end: end + 1, anchor: from, top, sticky: .None, count: systems.len + 1 }
+    let at = ui.ListAt { first: from, end: end + 1, anchor: from, top, sticky: .None, count: systems.len() + 1 }
     v.list("systems", ui.Box { w: points(place.paper.w), h: .Fill }, at) { mut v =>
         if titled {
             let stamp = s.frame_stamp().with(s.score.revision).with(s.open.id().number()).with_f32(p)
@@ -118,7 +118,7 @@ priv fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Pal
 }
 
 /// A thin line over both staves where the song sounds.
-priv fn draw_playhead(s: AppState, place: ScorePlace, left: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+priv fn draw_playhead(s: State, place: ScorePlace, left: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
     let .Some(at) = s.score.playhead else { return }
     let .Some(index) = s.score.layout.system_of_bar(at.bar) else { return }
     let system: view engrave.SystemLayout = s.score.layout.systems[index]

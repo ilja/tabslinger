@@ -13,7 +13,7 @@ priv const LENGTH_GLYPHS: [u32; 8] = [0xE1D2, 0xE1D3, 0xE1D5, 0xE1D7, 0xE1D9, 0x
 priv const LENGTH_IDS: [str; 8] = ["length-1", "length-2", "length-3", "length-4", "length-5", "length-6", "length-7", "length-8"]
 priv const CHIP_IDS: [str; 6] = ["dot", "tie", "rest", "tuplet", "halve", "double"]
 
-priv fn draw_tool_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
+priv fn draw_tool_bar(s: State, facts: Facts, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.panel)
     let compact = s.is_compact()
@@ -43,7 +43,7 @@ priv fn tight_label(mut v: ui.View<Msg>, key: str, text: str, k: kit.Kit) {
     v.row(key, ui.Box { w: .Hug, h: points(12.0), align: .Center }) { mut v => kit.section_label(mut v, "label", text, k.c.text_muted) }
 }
 
-priv fn length_button(s: AppState, facts: Facts, index: u64, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn length_button(s: State, facts: Facts, index: u64, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let id = LENGTH_IDS[index]
     let entry: view Action = ACTIONS[action_index(id)]
     let current = facts.readout.length_key() == .Some(index.to_u8() + 1)
@@ -65,7 +65,7 @@ priv fn is_lit(id: str, r: core.CursorReadout) -> bool {
 }
 
 /// In a compact window a chip shows its icon and key; its name moves to the tooltip.
-priv fn chip_button(s: AppState, facts: Facts, id: str, compact: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn chip_button(s: State, facts: Facts, id: str, compact: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let index = action_index(id)
     let entry: view Action = ACTIONS[index]
     let lit = is_lit(id, facts.readout)

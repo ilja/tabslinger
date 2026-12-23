@@ -111,7 +111,7 @@ priv fn host_tracks(song: core.Song, numbers: [u32]) -> Vec<u64> fails { ToolRef
     let count = song.tracks.len()
     let tracks: Vec<u64> = []
     for number in numbers { if number >= 1 && number <= count { tracks.push(number.to_u64() - 1) } }
-    if numbers.len == 0 || tracks.len() < numbers.len { fail invalid_arguments("tracks lists track numbers from 1 to ${count}.") }
+    if numbers.len() == 0 || tracks.len() < numbers.len() { fail invalid_arguments("tracks lists track numbers from 1 to ${count}.") }
     tracks.sort()
     tracks.dedup()
     tracks

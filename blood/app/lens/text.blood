@@ -12,7 +12,7 @@ priv fn text_words(d: core.TextDraft) -> str { if d.value() is .Some(text) { tex
 
 priv fn lens_field_id() -> ui.Id { lens_panel_id().child("body").child("field") }
 
-priv fn draw_text_lens(s: AppState, d: core.TextDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_text_lens(s: State, d: core.TextDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let (label, placeholder) = if d.kind() == .ChordName { ("Chord name", "Am7") } else { ("Text", "let it breathe") }
     lens_column(mut v, kit.SPACE_4) { mut v =>
         kit.text_input(mut v, "field", label, placeholder, s.lens.field, kit.TextInputSpec {}, pen.k) { move change => .Lens { by: .Typed { change: move change } } }

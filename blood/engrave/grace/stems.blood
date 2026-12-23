@@ -11,8 +11,8 @@ priv fn grace_flags(length: core.GraceLength) -> u64 { match length { .Sixteenth
 
 /// Stems up with a flag on a lone note and beams on a chain. Returns the stem ends.
 priv fn grace_stems(heads: [GraceHead], centres: [Point], address: Option<ItemAddress>, mut ink: GraceInk) -> Vec<f64> {
-    if heads.len == 0 { return [] }
-    if heads.len == 1 {
+    if heads.len() == 0 { return [] }
+    if heads.len() == 1 {
         let flag = FLAGS_UP[grace_flags(heads[0].note.length) - 1]
         let pen_y = centres[0].y - GRACE_STEM
         let tip = pen_y - std.f64.max(flag.stem_y, 0.0) * GRACE_SCALE
@@ -26,7 +26,7 @@ priv fn grace_stems(heads: [GraceHead], centres: [Point], address: Option<ItemAd
         return [tip]
     }
     let first = centres[0]
-    let last = centres[centres.len - 1]
+    let last = centres[centres.len() - 1]
     let x0 = grace_stem_x(first.x)
     let slope = std.f64.clamp(0.5 * (last.y - first.y), -0.5, 0.5) / (grace_stem_x(last.x) - grace_stem_x(first.x))
     let level = std.f64.INFINITY
@@ -50,13 +50,13 @@ priv fn grace_stem(centre: Point, tip: f64, address: Option<ItemAddress>) -> Dra
 /// The beams of a chain at one depth. A note alone at a depth gets a stub toward its neighbour.
 priv fn grace_beams(heads: [GraceHead], centres: [Point], beam: BeamLine, depth: u64, address: Option<ItemAddress>, mut ink: GraceInk) {
     let start: u64 = 0
-    while start < heads.len {
+    while start < heads.len() {
         if grace_flags(heads[start].note.length) <= depth {
             start += 1
             continue
         }
         let end = start
-        while end + 1 < heads.len && grace_flags(heads[end + 1].note.length) > depth { end += 1 }
+        while end + 1 < heads.len() && grace_flags(heads[end + 1].note.length) > depth { end += 1 }
         let left = grace_stem_x(centres[start].x)
         let right = grace_stem_x(centres[end].x)
         if start == end { if start == 0 { right = left + GRACE_STUB } else { left = right - GRACE_STUB } }

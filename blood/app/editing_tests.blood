@@ -14,7 +14,7 @@ priv fn Bench.has_pill(b: Bench) -> bool {
 
 test "bar one typed key by key is the sample's" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         // A hammer-on from the 7 to the 10 comes after both.
         b.keys("⌃4 ↓ ↓ ↓ ↓ 9 → ↑ 7 → 1 0 ← H → → ↑ 1 0 → ↓ ↓ 1 0 → ↑ 9 → ↑ 8 → ↑ 7")
         assert b.first_bar() == core.sample_song().tracks[0].bars[0]
@@ -27,7 +27,7 @@ test "bar one typed key by key is the sample's" {
 
 test "a note length and a dot from the tool bar change the beat, and the keys stay with the score" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.key("3")
         b.click("frame/tool-bar/parts/length-4")
         assert b.first_bar().voices[0].beats[0].duration == core.Duration.plain(8)
@@ -53,7 +53,7 @@ priv fn tile_path(id: str) -> str {
 
 test "a tile presses its key, and one that cannot apply says why and does nothing" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.key("3")
         b.click(tile_path("Palm mute"))
         assert b.first_note().marks.palm_mute && b.scene.focused().is_none()
@@ -71,7 +71,7 @@ test "a tile presses its key, and one that cannot apply says why and does nothin
 
 test "a failed key shows its error until the next key or for four seconds" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.keys("3 T")
         assert b.shows("Nothing to tie from")
         b.pass(3.0)
@@ -87,7 +87,7 @@ test "a failed key shows its error until the next key or for four seconds" {
 
 test "the arrows keep the cursor in a zoomed viewport" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let s = AppState.with_song(core.sample_song())
+        let s = State.with_song(core.sample_song())
         s.set_zoom(Zoom.nearest(200))
         for key in [core.EditorKey.Right, core.EditorKey.Left] {
             for _ in 0..30u64 {
@@ -103,10 +103,10 @@ test "the arrows keep the cursor in a zoomed viewport" {
 
 test "right after a note in the last bar adds a bar, and command return and delete add, clear and remove" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.keys("→ → → 3 → →")
         assert b.r.state.song().bars.len() == 5 && b.cursor().bar == 4
-        let c = Bench.of(AppState.blank())
+        let c = Bench.of(State.blank())
         c.keys("3 ⌘↩")
         assert c.r.state.song().bars.len() == 5 && c.cursor().bar == 1
         c.key("⇧⌘↩")
@@ -131,7 +131,7 @@ fn Bench.selected(b: Bench) -> Vec<(u64, u64)> { [(at.bar, at.beat) for at in b.
 
 test "a click places the cursor, and a drag selects within and across rows" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         let (x, y) = b.beat_point(0, 2, 3)
         b.click_at(x, y)
         assert b.cursor() == core.Cursor { bar: 0, pos: core.Fraction.new(1, 4), string: 3 }
@@ -149,7 +149,7 @@ test "a click places the cursor, and a drag selects within and across rows" {
 
 test "shift extends the selection by a click and by the arrows, and undo restores what was deleted" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         let before = b.first_bar()
         let (x, y) = b.beat_point(0, 0, 1)
         b.click_at(x, y)
@@ -174,7 +174,7 @@ test "shift extends the selection by a click and by the arrows, and undo restore
 
 test "a fret typed draws only its own system, piece of the strip and words again" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let s = AppState.with_song(core.long_sample_song(80))
+        let s = State.with_song(core.long_sample_song(80))
         s.go_to_bar(50)
         let own = s.score.layout.system_of_bar(50) ?? 0
         s.press_key(.Digit(5))
@@ -189,7 +189,7 @@ test "a fret typed draws only its own system, piece of the strip and words again
 
 priv fn agent_request(tool: str, arguments: str) -> mcp.Request { mcp.Request { tool: tool.clone(), arguments: arguments.clone() } }
 
-priv fn AppState.agent_beat(mut s: AppState, more: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn State.agent_beat(mut s: State, more: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
     let revision = s.open.document().revision()
     s.agent_call(agent_request("write_beat", "{\"document\":\"d1\",\"expected_revision\":$revision,\"bar\":1,\"pos\":\"0\",\"length\":\"1/4\",$more}"))
 }
@@ -198,7 +198,7 @@ priv const THIRD_FRET: str = "\"notes\":[{\"string\":1,\"fret\":3}]"
 
 test "an agent's edit shows with badge and flash, which go away" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         b.r.state.now = 10.0
         assert !b.r.state.agent_call(agent_request("get_outline", "{}")).is_error
         assert b.r.state.marks.badge_until is .None
@@ -217,7 +217,7 @@ test "an agent's edit shows with badge and flash, which go away" {
 
 test "an agent's edit flashes only in the current track, and a rename follows a moved track" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("add-track")
         assert !b.r.state.agent_beat("\"track\":1,$THIRD_FRET").is_error && b.r.state.score.flash.is_empty()
         assert !b.r.state.agent_beat("\"track\":2,$THIRD_FRET").is_error && b.r.state.score.flash == [0u64]
@@ -235,13 +235,13 @@ test "an agent's edit flashes only in the current track, and a rename follows a 
 
 test "with agent edits off an agent only reads, also after a relaunch" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let (state, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (state, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         let b = Bench.of(move state)
         b.run("allow-agent-edits")
         let refused = b.r.state.agent_beat(THIRD_FRET)
         assert refused.is_error && refused.result.contains("agent_edits_disabled")
         assert b.r.state.open.document().revision() == 0 && b.r.state.marks.badge_until is .None
-        let (relaunched, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (relaunched, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         assert !relaunched.allow_agent_edits
     }
 }
@@ -249,7 +249,7 @@ test "with agent edits off an agent only reads, also after a relaunch" {
 test "an agent's new song takes the place of the shown one, and its files are recent songs" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         std.sys.Fs.make_dir_all("/songs")?
-        let b = Bench.of(AppState.with_song(core.long_sample_song(40)))
+        let b = Bench.of(State.with_song(core.long_sample_song(40)))
         b.r.state.go_to_bar(30)
         assert !b.r.state.agent_call(agent_request("new_document", "{\"document\":\"d1\",\"expected_revision\":0}")).is_error
         assert "${b.r.state.open.id()}" == "d2" && b.r.state.shown.id == b.r.state.open.id()
@@ -269,7 +269,7 @@ layer AppWindow.Still: mcp.AppWindow { fn wake() {} }
 // cannot do; `mcp-check/compare.py` runs the loop with real agents.
 test "the window hears who is connected, once" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AppWindow.Still, FakeSpeakers(move fake_device()), mcp.AgentHost.Desk } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         assert !b.r.answer_agents()
         mcp.AgentHost.agents_changed(["An Agent", ""])
         assert b.r.answer_agents() && b.r.state.agents == AgentAccess { clients: ["An Agent", ""] }
@@ -293,12 +293,12 @@ priv layer OneWaitingCall(move answered: std.sync.Mutex<u64>): mcp.AgentDesk, Wa
 
 test "a window that closes takes no more edits of an agent" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), OneWaitingCall(move std.sync.Mutex.new(0u64)) } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.send(.QuitRequested)
         assert b.scene.quit
         b.r.show_agents(mut b.scene)
         assert WaitingAgent.answers() == 0 && !b.r.state.open.is_dirty()
-        let open = Bench.of(AppState.blank())
+        let open = Bench.of(State.blank())
         open.r.show_agents(mut open.scene)
         assert WaitingAgent.answers() == 1 && open.r.state.open.is_dirty()
     }

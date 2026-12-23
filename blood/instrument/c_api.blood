@@ -38,7 +38,7 @@ priv fn harmonic_of(code: f64, node: f64) -> Option<Harmonic> {
 }
 
 /// The kind and values of an event row, from its third number on.
-priv fn kind_of(row: [f64]) -> EventKind requires row.len == 8 {
+priv fn kind_of(row: [f64]) -> EventKind requires row.len() == 8 {
     match row[0].to_u64() {
         0 => .Pick(Pick {
             pitch: row[1]
@@ -59,8 +59,8 @@ priv fn kind_of(row: [f64]) -> EventKind requires row.len == 8 {
 }
 
 priv fn events_of(rows: [f64]) -> Vec<Event> {
-    let events: Vec<Event> = Vec.with_capacity<Event>(rows.len / EVENT_ROW)
-    for i in 0..rows.len / EVENT_ROW {
+    let events: Vec<Event> = Vec.with_capacity<Event>(rows.len() / EVENT_ROW)
+    for i in 0..rows.len() / EVENT_ROW {
         let row = rows[i * EVENT_ROW..(i + 1) * EVENT_ROW]
         events.push(Event { at: row[0], string: row[1].to_u64(), kind: kind_of(row[2..10]) })
     }
@@ -68,16 +68,16 @@ priv fn events_of(rows: [f64]) -> Vec<Event> {
 }
 
 priv fn sounds_of(rows: [f64]) -> Vec<SoundChange> {
-    let sounds: Vec<SoundChange> = Vec.with_capacity<SoundChange>(rows.len / SOUND_ROW)
-    for i in 0..rows.len / SOUND_ROW {
+    let sounds: Vec<SoundChange> = Vec.with_capacity<SoundChange>(rows.len() / SOUND_ROW)
+    for i in 0..rows.len() / SOUND_ROW {
         sounds.push(SoundChange { at: rows[i * SOUND_ROW], sound: sound_of(rows[i * SOUND_ROW + 1]) })
     }
     sounds
 }
 
 priv fn controls_of(rows: [f64]) -> Vec<ControlPoint> {
-    let points: Vec<ControlPoint> = Vec.with_capacity<ControlPoint>(rows.len / CONTROL_ROW)
-    for i in 0..rows.len / CONTROL_ROW {
+    let points: Vec<ControlPoint> = Vec.with_capacity<ControlPoint>(rows.len() / CONTROL_ROW)
+    for i in 0..rows.len() / CONTROL_ROW {
         let row = rows[i * CONTROL_ROW..(i + 1) * CONTROL_ROW]
         points.push(ControlPoint { at: row[0], value: if row[1] == 0.0 { .None } else { .Some(row[2]) } })
     }
@@ -97,7 +97,7 @@ pub fn ts_mixer_new(
 ) -> u64 {
     let mix: Vec<MixTrack> = []
     let (e, s, v, w): (u64, u64, u64, u64) = (0, 0, 0, 0)
-    for i in 0..tracks.len / TRACK_ROW {
+    for i in 0..tracks.len() / TRACK_ROW {
         let row = tracks[i * TRACK_ROW..(i + 1) * TRACK_ROW]
         let e_end = e + row[6].to_u64() * EVENT_ROW
         let s_end = s + row[7].to_u64() * SOUND_ROW

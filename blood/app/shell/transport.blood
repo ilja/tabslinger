@@ -11,7 +11,7 @@ priv const VOLUME_WIDTH: f32 = 54.0
 @derive(Copy, Eq)
 priv enum TransportIcon { SkipBack, Stop, Play, Pause, Repeat, Metronome, CountIn }
 
-priv fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_transport(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let ink = k.c.text_base
     let running = s.player.is_running()
     let compact = s.is_top_bar_compact()
@@ -37,13 +37,13 @@ priv fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v:
     }
 }
 
-priv fn transport_toggle(s: AppState, mut v: ui.View<Msg>, id: str, label: str, icon: TransportIcon, on: bool, k: kit.Kit, chrome: kit.ChromeColors) {
+priv fn transport_toggle(s: State, mut v: ui.View<Msg>, id: str, label: str, icon: TransportIcon, on: bool, k: kit.Kit, chrome: kit.ChromeColors) {
     transport_button(s, mut v, id, label, "", icon, if on { chrome.link } else { k.c.text_muted }, .Some(on), true, k, chrome)
 }
 
 /// The button of the action `id`.
 priv fn transport_button(
-    s: AppState, mut v: ui.View<Msg>, id: str, label: str, keys: str, icon: TransportIcon, ink: ui.Color, on: Option<bool>, enabled: bool,
+    s: State, mut v: ui.View<Msg>, id: str, label: str, keys: str, icon: TransportIcon, ink: ui.Color, on: Option<bool>, enabled: bool,
     k: kit.Kit, chrome: kit.ChromeColors,
 ) {
     let spec = kit.BarButtonSpec {
@@ -66,7 +66,7 @@ priv fn help_text(label: str, keys: str) -> str { if keys.is_empty() { label.clo
 /// A button of the frame with a tooltip.
 @inline
 priv fn helped(
-    s: AppState, mut v: ui.View<Msg>, key: str, label: str, help: str, spec: kit.BarButtonSpec, k: kit.Kit, move msg: Msg,
+    s: State, mut v: ui.View<Msg>, key: str, label: str, help: str, spec: kit.BarButtonSpec, k: kit.Kit, move msg: Msg,
     body: (mut ui.View<Msg>) -> (),
 ) {
     kit.helped_bar_button(mut v, key, label, help, s.help, spec, k, move msg, { move asked => .Help { msg: move asked } }) { mut v => body(mut v) }
@@ -76,7 +76,7 @@ priv fn transport_line(mut v: ui.View<Msg>, key: str, chrome: kit.ChromeColors) 
     v.row(key, ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v => block(mut v, "bar", points(1.0), points(18.0), chrome.strong_border) }
 }
 
-priv fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_counter(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let (counter, tempo): (str, u16) = s.playhead_counter() ?? (s.readout().counter_text(), s.said.tempo)
     v.row("counter-room", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
         let well = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 5.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
@@ -91,7 +91,7 @@ priv fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: u
 }
 
 /// The speed with a step down and up; a press on the number goes back to full speed.
-priv fn draw_speed(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_speed(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let percent = s.player.speed
     let spec = kit.StepperSpec {
         can_down: percent > SLOWEST, can_up: percent < FASTEST

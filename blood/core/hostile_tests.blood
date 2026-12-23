@@ -22,14 +22,14 @@ priv fn value_places(file: str) -> Vec<(u64, u64)> {
     let bytes: [u8] = file
     let places: Vec<(u64, u64)> = []
     let at: u64 = 0
-    while at < bytes.len {
+    while at < bytes.len() {
         let start = std.json.skip_ws(bytes, at)
-        if start >= bytes.len { break }
+        if start >= bytes.len() { break }
         let end = start
         let token = std.json.lex(bytes, mut end)
         let scalar = token is .Number | .Str | .True | .False | .Null
         // A text before a colon is a name.
-        if scalar && !(end < bytes.len && bytes[end] == ':') { places.push((start, end)) }
+        if scalar && !(end < bytes.len() && bytes[end] == ':') { places.push((start, end)) }
         at = std.num.max(end, start + 1)
     }
     places

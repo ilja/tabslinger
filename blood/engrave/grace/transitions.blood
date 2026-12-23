@@ -30,7 +30,7 @@ priv fn grace_target(next: GraceHead, centre: Point) -> GraceTarget {
 
 /// The beat's note on `string`, or its nearest one.
 priv fn main_target(main: [MainNote], string: u8, x: f64) -> Option<GraceTarget> {
-    if main.len == 0 { return .None }
+    if main.len() == 0 { return .None }
     let note = main[0]
     for other in main { if string_distance(other.string, string) < string_distance(note.string, string) { note = other } }
     .Some(GraceTarget {

@@ -68,14 +68,14 @@ fn CleanAmp.new(rate: Rate) -> CleanAmp {
     }
 }
 
-fn CleanAmp.process(mut a: CleanAmp, mut block: [f64]) requires block.len <= CHUNK {
+fn CleanAmp.process(mut a: CleanAmp, mut block: [f64]) requires block.len() <= CHUNK {
     let gains: [f64; 32] = [0.0; 32]
     let compressor = a.compressor
-    for i in 0..block.len { gains[i] = 1.0 / (1.0 + COMPRESSION * compressor.follow(block[i].abs())) }
+    for i in 0..block.len() { gains[i] = 1.0 / (1.0 + COMPRESSION * compressor.follow(block[i].abs())) }
     a.compressor = compressor
     cascade1(mut a.input, mut block)
     let rest = a.rest
-    for i in 0..block.len { block[i] = fast_tanh(block[i] * gains[i] * CLEAN_DRIVE + CLEAN_BIAS) - rest }
+    for i in 0..block.len() { block[i] = fast_tanh(block[i] * gains[i] * CLEAN_DRIVE + CLEAN_BIAS) - rest }
     cascade3(mut a.cabinet[0..3], mut block)
     cascade3(mut a.cabinet[3..6], mut block)
     scale_all(mut block, CLEAN_OUTPUT)
@@ -134,11 +134,11 @@ fn DistortedAmp.new(rate: Rate) -> DistortedAmp {
     }
 }
 
-fn DistortedAmp.process(mut a: DistortedAmp, mut block: [f64]) requires block.len <= CHUNK {
+fn DistortedAmp.process(mut a: DistortedAmp, mut block: [f64]) requires block.len() <= CHUNK {
     let gates: [f64; 32] = [0.0; 32]
     let envelope = a.envelope
     let gate = a.gate
-    for i in 0..block.len {
+    for i in 0..block.len() {
         let level = envelope.follow(block[i].abs())
         let share = level / GATE_THRESHOLD
         let open = if level > GATE_THRESHOLD { 1.0 } else { share * share * share }
@@ -149,7 +149,7 @@ fn DistortedAmp.process(mut a: DistortedAmp, mut block: [f64]) requires block.le
     a.gate = gate
     cascade3(mut a.input, mut block)
     let first_rest = a.first_rest
-    for i in 0..block.len { block[i] = fast_tanh(block[i] * gates[i] * FIRST_GAIN + FIRST_BIAS) - first_rest }
+    for i in 0..block.len() { block[i] = fast_tanh(block[i] * gates[i] * FIRST_GAIN + FIRST_BIAS) - first_rest }
     cascade1(mut a.between[0], mut block)
     let second_rest = a.second_rest
     for y in mut block { y = fast_tanh(y * SECOND_GAIN + SECOND_BIAS) - second_rest }

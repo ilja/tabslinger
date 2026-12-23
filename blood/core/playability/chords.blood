@@ -68,11 +68,11 @@ priv fn check_moment(track: Track, bar: u64, sounding: [HeldNote], place: PlayPl
 /// Reports the clashes that begin at `place`; true when any string is wanted at two frets.
 priv fn has_string_conflict(sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) -> bool {
     let clashed = false
-    for i in 0..sounding.len {
+    for i in 0..sounding.len() {
         let first = sounding[i]
         let .Number(a) = first.fret else { continue }
         if first.tapped { continue }
-        for j in i + 1..sounding.len {
+        for j in i + 1..sounding.len() {
             let second = sounding[j]
             let .Number(b) = second.fret else { continue }
             let string = first.string
@@ -135,7 +135,7 @@ priv fn check_fingers(sounding: [HeldNote], barre: Option<Barre>, place: PlayPla
 /// between them needs a lower fret.
 priv fn fingers_needed(strings: [Option<u8>]) -> u64 {
     let needed: u64 = 0
-    for index in 0..strings.len {
+    for index in 0..strings.len() {
         let fret = strings[index] ?? 0
         if fret == 0 { continue }
         let barred = false

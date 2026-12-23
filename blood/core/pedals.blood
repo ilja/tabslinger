@@ -70,9 +70,9 @@ pub fn PedalLine.in_bar(p: PedalLine, bar: u64) -> Vec<PedalSegment> {
 /// `meters` holds the length of each bar.
 priv fn bar_starts(bars: [Bar], meters: [Fraction]) -> Vec<Fraction> {
     let at = ZERO
-    let starts: Vec<Fraction> = Vec.with_capacity<Fraction>(bars.len + 1)
+    let starts: Vec<Fraction> = Vec.with_capacity<Fraction>(bars.len() + 1)
     starts.push(at)
-    for i in 0..std.num.min(bars.len, meters.len) {
+    for i in 0..std.num.min(bars.len(), meters.len()) {
         let longest = meters[i]
         for voice in bars[i].voices { longest = longest.max(voice.length()) }
         at = at.add(longest)
@@ -89,7 +89,7 @@ priv struct PedalBeat { from: Fraction, to: Fraction, wah: Option<Wah>, swell: O
 /// order, the first voice first.
 priv fn pedal_beats(track: Track, starts: [Fraction], picks: bool) -> Vec<PedalBeat> {
     let all: Vec<PedalBeat> = []
-    for bar in 0..std.num.min(track.bars.len(), starts.len) {
+    for bar in 0..std.num.min(track.bars.len(), starts.len()) {
         for voice in track.bars[bar].voices {
             let from = starts[bar]
             for beat in voice.beats {
@@ -174,8 +174,8 @@ priv fn swell_runs(beats: [PedalBeat]) -> Vec<SwellRun> {
 priv fn add_rest(mut segments: Vec<PedalSegment>, beats: [PedalBeat], mut next: u64, at: Fraction, to: Fraction, down: Option<Fraction>) {
     let up = at
     if down is .Some(since) {
-        while next < beats.len && !(beats[next].picked && beats[next].from >= since) { next += 1 }
-        up = if next < beats.len { beats[next].from.max(at).min(to) } else { to }
+        while next < beats.len() && !(beats[next].picked && beats[next].from >= since) { next += 1 }
+        up = if next < beats.len() { beats[next].from.max(at).min(to) } else { to }
     }
     if up > at { segments.push(segment_holding(at, up, .Some(0.0))) }
     if to > up { segments.push(segment_holding(up, to, .Some(1.0))) }

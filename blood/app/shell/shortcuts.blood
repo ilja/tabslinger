@@ -44,7 +44,7 @@ priv fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
 
 /// Binds the keys of the menu items that the system's menu bar does not press, unless a dialog or a
 /// popup has the keys. The editor's keys and the frame's own come to `press_window_key`.
-priv fn bind_shortcuts(s: AppState, mut v: ui.View<Msg>) {
+priv fn bind_shortcuts(s: State, mut v: ui.View<Msg>) {
     if Platform.current() == .Mac || s.has_dialog() { return }
     for i in 0..ACTIONS.len() {
         let action: view Action = ACTIONS[i]

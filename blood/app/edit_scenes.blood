@@ -7,11 +7,11 @@ pub const EDIT_SCENES: [str; 12] = [
 ]
 
 /// The state of one of `EDIT_SCENES`; none for another name.
-priv fn edit_scene_state(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
+priv fn edit_scene_state(name: str) -> Option<State> needs { std.tasks.Tasks } {
     let theme: kit.ThemeChoice = if name.ends_with("-light") { .Light } else { .Dark }
     .Some(match name {
         "selection" => {
-            let s = AppState.with_song(core.sample_song())
+            let s = State.with_song(core.sample_song())
             let anchor = engrave.SystemHit { bar: 0, voice: 0, beat: 2, string: .None }
             s.point(.Drag { anchor, focus: engrave.SystemHit { bar: 1, voice: 0, beat: 1, string: .None } })
             s
@@ -26,7 +26,7 @@ priv fn edit_scene_state(name: str) -> Option<AppState> needs { std.tasks.Tasks 
     })
 }
 
-priv fn blank_scene_with(theme: kit.ThemeChoice, commands: [core.Command]) -> AppState needs { std.tasks.Tasks } {
+priv fn blank_scene_with(theme: kit.ThemeChoice, commands: [core.Command]) -> State needs { std.tasks.Tasks } {
     let s = themed_scene(core.new_document_song(), theme)
     s.scene_edit("Scene", commands)
     s
@@ -104,7 +104,7 @@ priv fn gesture_commands() -> Vec<core.Command> {
 }
 
 /// Changes of sound among chord names, dynamics and palm mutes, with the switch on distorted.
-priv fn sounds_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn sounds_scene(theme: kit.ThemeChoice) -> State needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     s.settings.listening = .Distorted
     let commands: Vec<core.Command> = [
@@ -123,7 +123,7 @@ priv fn sounds_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks
 }
 
 /// Every sign, both swings and their end, over the sample song made longer.
-priv fn signs_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn signs_scene(theme: kit.ThemeChoice) -> State needs { std.tasks.Tasks } {
     let s = themed_scene(core.long_sample_song(16), theme)
     let commands: Vec<core.Command> = []
     let swings: [(u32, core.Swing); 3] = [(1, .Eighths), (6, .Sixteenths), (9, .Straight)]
@@ -137,7 +137,7 @@ priv fn signs_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks 
 }
 
 /// The sample with a rake on every beat that has room for one, among its other marks.
-priv fn rakes_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn rakes_scene(theme: kit.ThemeChoice) -> State needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     for bar in 0..s.song().bars.len() {
         let song: view core.Song = s.song()
@@ -154,8 +154,8 @@ priv fn rakes_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks 
 }
 
 /// A chord no hand covers in every one of 200 bars, and the list of the notes open.
-priv fn many_warnings_scene() -> AppState needs { std.tasks.Tasks } {
-    let s = AppState.with_song(core.long_sample_song(200))
+priv fn many_warnings_scene() -> State needs { std.tasks.Tasks } {
+    let s = State.with_song(core.long_sample_song(200))
     let commands: Vec<core.Command> = []
     for bar in 1..=200u32 {
         for note in [(1u8, 1u8), (2, 12)] {

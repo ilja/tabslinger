@@ -56,10 +56,10 @@ pub enum DialogAsk {
     Copy { choice: mcp.SetupChoice, text: str }
 }
 
-pub fn AppState.close_dialog(mut s: AppState) { s.dialog = .Closed }
+pub fn State.close_dialog(mut s: State) { s.dialog = .Closed }
 
 /// What a message to a dialog does.
-pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg) needs { std.sys.Fs } {
+pub fn State.update_dialog(mut s: State, move msg: DialogMsg) needs { std.sys.Fs } {
     match move msg {
         .Close => {
             if s.dialog is .Pdf(d) && d.writing is .Some(_) { s.dialog_asks.push(.CancelExport) }
@@ -104,7 +104,7 @@ pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg) needs { std.
 }
 
 /// Return, or the button it stands for.
-priv fn AppState.accept_dialog(mut s: AppState) {
+priv fn State.accept_dialog(mut s: State) {
     match s.dialog {
         .Settings(_) => s.accept_settings()
         .Unfit(_) | .Connect(_) => s.close_dialog()
@@ -121,7 +121,7 @@ priv fn AppState.accept_dialog(mut s: AppState) {
 /// Changes the settings that are open, if any. They are taken out and put back, as a payload cannot be
 /// changed in its place.
 @inline
-fn AppState.change_form(mut s: AppState, change: (mut SettingsForm) -> ()) {
+fn State.change_form(mut s: State, change: (mut SettingsForm) -> ()) {
     match move std.mem.replace(mut s.dialog, .Closed) {
         .Settings(form) => {
             let f = move form
@@ -133,13 +133,13 @@ fn AppState.change_form(mut s: AppState, change: (mut SettingsForm) -> ()) {
 }
 
 /// Takes what was typed in a dialog: a field has to have its text before `ui` goes on.
-fn AppState.type_in_dialog(mut s: AppState, entry: Entry, change: ui.FieldChange) {
+fn State.type_in_dialog(mut s: State, entry: Entry, change: ui.FieldChange) {
     s.change_form() { mut f => { let _ = f.texts[entry.place()].apply_change(change) } }
 }
 
 /// Applies the changed entries as one undo step; the dialog stays open with a message when they
 /// cannot be applied.
-priv fn AppState.accept_settings(mut s: AppState) {
+priv fn State.accept_settings(mut s: State) {
     let applied = s.apply_settings()
     match move applied {
         .Ok(unfit) => {
@@ -152,7 +152,7 @@ priv fn AppState.accept_settings(mut s: AppState) {
 
 /// Runs the commands of the form. Answers what to tell about notes that did not fit, or what is
 /// wrong with an entry.
-priv fn AppState.apply_settings(mut s: AppState) -> Result<Option<str>, str> {
+priv fn State.apply_settings(mut s: State) -> Result<Option<str>, str> {
     let .Settings(form) = s.dialog else { return .Ok(.None) }
     let commands = form.commands() catch { error => return .Err("$error") }
     if commands.is_empty() { return .Ok(.None) }

@@ -117,7 +117,7 @@ test "a key that changes nothing on the score does not engrave it again" {
 test "a warm frame with a lens open allocates nothing" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for name in LENS_SCENES {
-            let b = Bench.of(lens_scene(name) ?? AppState.blank())
+            let b = Bench.of(lens_scene(name) ?? State.blank())
             assert b.has("lens/panel")
             for _ in 0..4u64 { b.redraw() }
             let before = std.perf.heap_allocs()

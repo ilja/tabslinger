@@ -85,7 +85,7 @@ priv enum PlotHit {
 priv fn plot_hit(points: [core.CurvePoint], scale: PitchScale, at: ui.canvas.Pt) -> Option<PlotHit> {
     let nearest: Option<u64> = .None
     let reach = POINT_REACH
-    for i in 0..points.len {
+    for i in 0..points.len() {
         let distance = ui.canvas.Pt.dist(scale.place(points[i]), at)
         // The last of two points at one place is the one drawn on top.
         if distance <= reach {
@@ -94,7 +94,7 @@ priv fn plot_hit(points: [core.CurvePoint], scale: PitchScale, at: ui.canvas.Pt)
         }
     }
     if nearest is .Some(index) { return .Some(.Point(index)) }
-    for i in 1..points.len {
+    for i in 1..points.len() {
         let line = CurveLine.between(scale.place(points[i - 1]), scale.place(points[i]))
         for sample in 0..=LINE_SAMPLES {
             if ui.canvas.Pt.dist(line.at(sample.to_f32() / LINE_SAMPLES.to_f32()), at) > LINE_REACH { continue }

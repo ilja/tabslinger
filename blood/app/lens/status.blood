@@ -18,7 +18,7 @@ fn LensState.status_code(l: LensState) -> u64 {
 priv fn names_selection(draft: core.LensDraft) -> bool { match draft { .Chooser(d) => d.targets().selection, _ => false } }
 
 /// The mode of the window: writing notes, or the open lens.
-priv fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
+priv fn draw_mode(s: State, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
     let (name, fill, ink) = if s.lens.open is .Some(open) {
         (std.text.ascii_upper_str(lens_look(open.draft()).title), chrome.accent, chrome.accent_ink)
     } else { ("NOTE", k.shown(k.c.border_base), k.c.text_base) }
@@ -28,7 +28,7 @@ priv fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Ins
 }
 
 /// The keys of the open lens. A compact bar keeps the first ones beside Enter and Esc.
-priv fn draw_lens_hints(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_lens_hints(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let .Some(open) = s.lens.open else { return }
     let hints = lens_hints(open.draft())
     let shown = if s.is_compact() { std.num.min(COMPACT_LENS_HINTS, hints.len()) } else { hints.len() }

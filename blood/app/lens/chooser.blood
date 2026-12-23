@@ -56,7 +56,7 @@ priv fn chooser_height(d: core.ChooserDraft) -> f32 {
     kit.SPACE_8 + rows.to_f32() * (PATTERN_ROW + kit.SPACE_4) - kit.SPACE_4
 }
 
-priv fn draw_chooser(s: AppState, d: core.ChooserDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_chooser(s: State, d: core.ChooserDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let options = d.options()
     let columns = d.kind().columns()
     lens_column(mut v, kit.SPACE_4) { mut v =>
@@ -70,7 +70,7 @@ priv fn draw_chooser(s: AppState, d: core.ChooserDraft, pen: LensPen, mut v: ui.
     }
 }
 
-priv fn draw_option(s: AppState, d: core.ChooserDraft, index: u64, option: core.ChooserOption, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_option(s: State, d: core.ChooserDraft, index: u64, option: core.ChooserOption, pen: LensPen, mut v: ui.View<Msg>) {
     let current = d.choice() == index
     let ink = pen.choice_ink(current)
     let muted = pen.k.c.text_muted

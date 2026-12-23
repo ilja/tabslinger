@@ -51,11 +51,11 @@ fn DelayLine.new() -> DelayLine { DelayLine { samples: Vec.filled(CAPACITY + MIR
 /// Adds samples.
 @inline
 fn DelayLine.push(mut d: DelayLine, xs: [f64]) {
-    d.written = std.num.min(d.written + xs.len, CAPACITY)
+    d.written = std.num.min(d.written + xs.len(), CAPACITY)
     let first = d.newest + 1
-    if first >= MIRROR && first + xs.len <= CAPACITY {
-        copy_all(xs, mut d.samples[first..first + xs.len])
-        d.newest += xs.len
+    if first >= MIRROR && first + xs.len() <= CAPACITY {
+        copy_all(xs, mut d.samples[first..first + xs.len()])
+        d.newest += xs.len()
         return
     }
     let at = d.newest
@@ -69,13 +69,13 @@ fn DelayLine.push(mut d: DelayLine, xs: [f64]) {
 
 /// A whole chunk goes without a call.
 @inline(always)
-priv fn copy_all(from: [f64], mut to: [f64]) requires to.len == from.len {
-    if from.len == CHUNK { for i in 0..CHUNK { to[i] = from[i] } } else { for i in 0..from.len { to[i] = from[i] } }
+priv fn copy_all(from: [f64], mut to: [f64]) requires to.len() == from.len() {
+    if from.len() == CHUNK { for i in 0..CHUNK { to[i] = from[i] } } else { for i in 0..from.len() { to[i] = from[i] } }
 }
 
 @inline(always)
-priv fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len == out.len + 3 {
-    for i in 0..out.len {
+priv fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len() == out.len() + 3 {
+    for i in 0..out.len() {
         out[i] = tap.w3.fma(window[i], tap.w2.fma(window[i + 1], tap.w1.fma(window[i + 2], tap.w0 * window[i + 3])))
     }
 }
@@ -86,7 +86,7 @@ priv fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len
 @overflow(wrap)
 fn DelayLine.read(d: DelayLine, tap: Tap, behind: u64, mut out: [f64]) {
     // The samples around the taps, oldest first, ages before the newest sample.
-    let count = out.len + 3
+    let count = out.len() + 3
     let oldest = behind + tap.back + 2
     let start = (d.newest - oldest) & DELAY_MASK
     if oldest < d.written {

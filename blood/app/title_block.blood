@@ -6,7 +6,7 @@ priv fn header_face(role: engrave.HeaderRole) -> u8 {
 }
 
 /// Draws the title block in the open group, which is as wide as the paper.
-priv fn draw_title_block(s: AppState, p: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+priv fn draw_title_block(s: State, p: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
     let items = engrave.header_items(s.song(), s.score.track(), s.score.paper_width) { role, text =>
         (v.measure_text(text, ui.Font.sized(role.size().to_f32() * p, header_face(role))) / p).to_f64()
     }

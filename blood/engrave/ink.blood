@@ -18,7 +18,7 @@ priv fn meet(a: Bounds, b: Bounds) -> bool {
 
 /// The boxes of all `items`.
 priv fn ink_of(items: [DrawItem]) -> Vec<Bounds> {
-    let boxes: Vec<Bounds> = Vec.with_capacity(items.len)
+    let boxes: Vec<Bounds> = Vec.with_capacity(items.len())
     push_all_ink(items, mut boxes)
     boxes
 }
@@ -27,9 +27,9 @@ priv fn push_all_ink(items: [DrawItem], mut boxes: Vec<Bounds>) { for item in it
 
 /// The box around all `boxes`.
 priv fn union(boxes: [Bounds]) -> Option<Bounds> {
-    if boxes.len == 0 { return .None }
+    if boxes.len() == 0 { return .None }
     let around = upright(boxes[0])
-    for i in 1..boxes.len {
+    for i in 1..boxes.len() {
         let b = upright(boxes[i])
         around = box_between(
             Point { x: std.f64.min(around.at.x, b.at.x), y: std.f64.min(around.at.y, b.at.y) },
@@ -70,7 +70,7 @@ priv fn push_ink(item: DrawItem, mut boxes: Vec<Bounds>) {
 }
 
 priv fn push_outline(points: [Point], mut boxes: Vec<Bounds>) {
-    for i in 0..points.len { push_edge(points[i], points[if i + 1 == points.len { 0 } else { i + 1 }], 0.0, mut boxes) }
+    for i in 0..points.len() { push_edge(points[i], points[if i + 1 == points.len() { 0 } else { i + 1 }], 0.0, mut boxes) }
 }
 
 /// The most boxes along one edge: far more than a page is wide.

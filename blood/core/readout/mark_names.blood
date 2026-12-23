@@ -62,7 +62,7 @@ priv fn way(direction: Strum) -> str { match direction { .Down => "down", .Up =>
 priv fn bend_name(curve: BendCurve) -> str {
     let points = curve.points()
     let releases = false
-    for i in 1..points.len { if points[i].quarter_tones < points[i - 1].quarter_tones { releases = true } }
+    for i in 1..points.len() { if points[i].quarter_tones < points[i - 1].quarter_tones { releases = true } }
     let bend = if points[0].quarter_tones > 0 { "pre-bend" } else { "bend" }
     if releases { "${bend} and release" } else { bend }
 }

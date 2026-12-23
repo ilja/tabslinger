@@ -19,7 +19,7 @@ pub struct PdfDialog {
     /// The number of the document that the file panel was opened for.
     asked_for: u64 = 0
     /// The file that is written.
-    writing: Option<export.ExportJob> = .None
+    writing: Option<export.Job> = .None
     progress: f64 = 0.0
 }
 
@@ -36,7 +36,7 @@ priv fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: (mut 
     }
 }
 
-priv fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
+priv fn draw_audio_dialog(s: State, d: AudioDialog, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     if s.audio is .Some(audio) { return draw_audio_export(audio, k, mut v) }
@@ -77,7 +77,7 @@ priv fn draw_audio_export(audio: AudioExport, k: kit.Kit, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_pdf_dialog(s: AppState, d: PdfDialog, mut v: ui.View<Msg>) {
+priv fn draw_pdf_dialog(s: State, d: PdfDialog, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let accept: Option<Msg> = if d.writing is .Some(_) { .None } else { .Some(in_dialog(.Accept)) }
@@ -102,7 +102,7 @@ priv fn draw_pdf_dialog(s: AppState, d: PdfDialog, mut v: ui.View<Msg>) {
 }
 
 /// How far a running export is.
-priv fn draw_progress(job: export.ExportJob, progress: f64, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_progress(job: export.Job, progress: f64, k: kit.Kit, mut v: ui.View<Msg>) {
     v.col("progress", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
         let name: str = std.path.file_name(job.path) ?? job.path.clone()
         kit.text_line(mut v, "file", "Writing $name…", frame_style(13.0, 400), k.c.text_base, .Fill)

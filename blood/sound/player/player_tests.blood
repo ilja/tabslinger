@@ -8,7 +8,7 @@ priv fn silent_bar() -> core.Bar { bar_of([rest(1)]) }
 priv fn onsets(samples: [f32]) -> Vec<f64> {
     let found: Vec<f64> = []
     let quiet: u64 = RATE.to_u64()
-    for i in 0..samples.len {
+    for i in 0..samples.len() {
         quiet += 1
         if samples[i].abs() <= 0.02 { continue }
         if quiet > RATE.to_u64() / 2 { found.push(i.to_f64() / RATE.to_f64()) }

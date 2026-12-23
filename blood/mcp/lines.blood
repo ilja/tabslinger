@@ -19,11 +19,11 @@ fn Lines.new() -> Lines { Lines { pending: std.bytes.Bytes.new() } }
 
 /// The next line that ends in `chunk` from `at` on, or none; what is left waits for more.
 fn Lines.next(mut lines: Lines, chunk: [u8], mut at: u64) -> Option<Line> {
-    if at >= chunk.len { return .None }
-    let end = std.bytes.find_byte(chunk, at, chunk.len, '\n')
-    let ends = end < chunk.len
+    if at >= chunk.len() { return .None }
+    let end = std.bytes.find_byte(chunk, at, chunk.len(), '\n')
+    let ends = end < chunk.len()
     lines.add(chunk[at..end], ends)
-    at = if ends { end + 1 } else { chunk.len }
+    at = if ends { end + 1 } else { chunk.len() }
     if !ends { return .None }
     let line = std.mem.replace(mut lines.pending, std.bytes.Bytes.new())
     let too_long = std.mem.replace(mut lines.too_long, false)
@@ -32,13 +32,13 @@ fn Lines.next(mut lines: Lines, chunk: [u8], mut at: u64) -> Option<Line> {
 
 fn Lines.add(mut lines: Lines, piece: [u8], ends: bool) {
     let newline: u64 = if ends { 1 } else { 0 }
-    if !lines.too_long && lines.pending.len() + piece.len + newline <= lines.limit {
+    if !lines.too_long && lines.pending.len() + piece.len() + newline <= lines.limit {
         lines.pending.push_bytes(piece)
         return
     }
     lines.too_long = true
     let room = if lines.pending.len() < KEPT_PREFIX { KEPT_PREFIX - lines.pending.len() } else { 0u64 }
-    lines.pending.push_bytes(piece[0..std.num.min(room, piece.len)])
+    lines.pending.push_bytes(piece[0..std.num.min(room, piece.len())])
     lines.pending.truncate(KEPT_PREFIX)
 }
 
@@ -60,7 +60,7 @@ fn RequestStart.read(mut start: RequestStart, prefix: [u8]) -> bool fails { std.
         let name = std.json.key_str(key)?
         let value = parse_value(pull.read_raw()?)?
         // A number at the end of the prefix may go on after it.
-        if pull.offset() >= prefix.len { return true }
+        if pull.offset() >= prefix.len() { return true }
         match name {
             "id" => {
                 if start.id is .Some(_) { return false }

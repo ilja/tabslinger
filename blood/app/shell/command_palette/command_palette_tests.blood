@@ -9,7 +9,7 @@ fn Bench.choose(mut b: Bench, query: str) needs { BenchHost } {
 
 test "return runs the best match" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.choose("zoom in")
         assert b.r.state.popup is .None
         assert b.r.state.settings.zoom == Zoom.nearest(110)
@@ -23,7 +23,7 @@ test "return runs the best match" {
 
 test "the arrows choose a line and keep it in view" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.sized(AppState.blank(), MIN_WINDOW_SIZE)
+        let b = Bench.sized(State.blank(), MIN_WINDOW_SIZE)
         b.run("command-palette")
         for _ in 0..30u64 { b.key("↓") }
         assert b.r.state.commands.selected == 30
@@ -38,7 +38,7 @@ test "the arrows choose a line and keep it in view" {
 
 test "a typed number goes to that bar and a section name to its start" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.long_sample_song(300)))
+        let b = Bench.of(State.with_song(core.long_sample_song(300)))
         b.choose("212")
         assert b.cursor().bar == 211 && b.r.state.visible_bars().contains(211)
         b.choose("go intro")
@@ -48,7 +48,7 @@ test "a typed number goes to that bar and a section name to its start" {
 
 test "a command that cannot run says why and changes nothing" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.choose("delete track")
         assert b.shows("A song keeps at least one track")
         assert b.r.state.open.document().revision() == 0
@@ -57,7 +57,7 @@ test "a command that cannot run says why and changes nothing" {
 
 test "a theme and a sign from the palette take effect" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.choose("theme nord dark")
         assert b.r.state.settings.dark_theme == "Nord Dark" && b.r.state.appearance.is_dark()
         b.choose("sign: fine")

@@ -30,7 +30,7 @@ pub struct MenuState {
     recent: u64 = 0
 }
 
-pub fn AppState.menu_state(s: AppState) -> MenuState {
+pub fn State.menu_state(s: State) -> MenuState {
     MenuState {
         allow_agent_edits: s.allow_agent_edits
         theme: s.settings.theme
@@ -151,12 +151,12 @@ priv fn menu_item(index: u64, m: MenuState) -> kit.MenuEntry {
 
 priv fn recent_menu(recent: [str]) -> kit.MenuEntry {
     let entries: Vec<kit.MenuEntry> = []
-    for i in 0..recent.len {
+    for i in 0..recent.len() {
         let name: str = std.path.file_name(recent[i]) ?? recent[i].clone()
         entries.push(.Item { item: kit.MenuItem { id: MENU_RECENT + i.to_u32(), title: name } })
     }
-    if recent.len > 0 { entries.push(.Separator) }
-    entries.push(.Item { item: kit.MenuItem { id: MENU_CLEAR_RECENT, title: "Clear Menu", enabled: recent.len > 0 } })
+    if recent.len() > 0 { entries.push(.Separator) }
+    entries.push(.Item { item: kit.MenuItem { id: MENU_CLEAR_RECENT, title: "Clear Menu", enabled: recent.len() > 0 } })
     .Menu { title: "Open Recent", entries: move entries }
 }
 

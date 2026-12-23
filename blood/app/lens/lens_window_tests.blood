@@ -6,7 +6,7 @@ struct LensBench { b: Bench }
 fn LensBench.of(move song: core.Song, cursor: core.Cursor) -> LensBench needs { std.tasks.Tasks } { LensBench.sized(move song, cursor, WINDOW_SIZE) }
 
 fn LensBench.sized(move song: core.Song, cursor: core.Cursor, size: ui.Size) -> LensBench needs { std.tasks.Tasks } {
-    let state = AppState.with_song(move song)
+    let state = State.with_song(move song)
     state.place_cursor(cursor)
     LensBench { b: Bench.sized(move state, size) }
 }
@@ -20,7 +20,7 @@ priv fn slide_note() -> LensBench needs { std.tasks.Tasks } { lens_at(4, core.ZE
 /// The bent half note of bar 6, on string 2.
 priv fn bent_note() -> LensBench needs { std.tasks.Tasks } { lens_at(5, core.Fraction.new(1, 4), 2) }
 
-fn LensBench.state(l: LensBench) -> view AppState { l.b.r.state }
+fn LensBench.state(l: LensBench) -> view State { l.b.r.state }
 
 fn LensBench.input(mut l: LensBench, input: ui.Input) needs { BenchHost } { l.b.input(input) }
 
@@ -303,10 +303,10 @@ test "a dead note gets no bend lens and says why" {
 test "the panel is as high as its place was reckoned with" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for name in LENS_SCENES {
-            let b = Bench.of(lens_scene(name) ?? AppState.blank())
+            let b = Bench.of(lens_scene(name) ?? State.blank())
             let panel = b.rect("lens/panel")
             let height: f32 = -1.0
-            let s: view AppState = b.r.state
+            let s: view State = b.r.state
             if s.lens.open is .Some(open) {
                 let draft: view core.LensDraft = open.draft()
                 height = LENS_TOP + LENS_TITLE + lens_body_height(s.lens, draft, panel.w, mut b.scene.draft) + LENS_BOTTOM

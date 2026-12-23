@@ -18,28 +18,28 @@ pub struct AudioOrder {
 }
 
 /// The running export, or the last one.
-pub struct AudioExport { job: export.ExportJob, progress: f64 = 0.0 }
+pub struct AudioExport { job: export.Job, progress: f64 = 0.0 }
 
 /// What the export asks of the thread that writes.
 pub enum AudioAsk { Write(AudioOrder), Cancel }
 
-fn AppState.exports_audio(s: AppState) -> bool { if s.audio is .Some(audio) { audio.job.is_running() } else { false } }
+fn State.exports_audio(s: State) -> bool { if s.audio is .Some(audio) { audio.job.is_running() } else { false } }
 
 /// The dialog, with the progress of a running export.
-fn AppState.audio_dialog(mut s: AppState) -> DialogState {
+fn State.audio_dialog(mut s: State) -> DialogState {
     if !s.exports_audio() { s.audio = .None }
     .Audio(AudioDialog { selection: s.open.session().selection().is_some(), asked_for: s.open.id().number() })
 }
 
 /// Stops the export that is running, as the user closed its dialog.
-fn AppState.cancel_audio(mut s: AppState) {
+fn State.cancel_audio(mut s: State) {
     if !s.exports_audio() { return }
     let _ = s.audio_got(ExportLook { outcome: .Some(.Cancelled) })
     s.audio_asks.push(.Cancel)
 }
 
 /// Exports what the open dialog says to the file from the panel.
-fn AppState.audio_file_chosen(mut s: AppState, d: AudioDialog, chosen: str) needs { std.sys.Fs } {
+fn State.audio_file_chosen(mut s: State, d: AudioDialog, chosen: str) needs { std.sys.Fs } {
     // Another song was opened behind the panel.
     if s.open.id().number() != d.asked_for { return }
     let path = export.chosen_path(chosen, "wav") catch { error => return s.report("$error") }
@@ -50,7 +50,7 @@ fn AppState.audio_file_chosen(mut s: AppState, d: AudioDialog, chosen: str) need
 }
 
 /// Exports what `d` says to `path`, unless an export is running.
-fn AppState.start_audio_export(mut s: AppState, path: str, d: AudioDialog) -> bool {
+fn State.start_audio_export(mut s: State, path: str, d: AudioDialog) -> bool {
     let start = s.open.session().play_start()
     let from = start_of(0)
     let to: Option<sound.SongPos> = .None
@@ -63,15 +63,15 @@ fn AppState.start_audio_export(mut s: AppState, path: str, d: AudioDialog) -> bo
 }
 
 /// Starts `order` unless an export is running.
-fn AppState.run_audio_export(mut s: AppState, move order: AudioOrder) -> bool {
+fn State.run_audio_export(mut s: State, move order: AudioOrder) -> bool {
     if s.exports_audio() { return false }
-    s.audio = .Some(AudioExport { job: export.ExportJob.new(order.path.clone()) })
+    s.audio = .Some(AudioExport { job: export.Job.new(order.path.clone()) })
     s.audio_asks.push(.Write(move order))
     true
 }
 
 /// The thread got on, or ended. True when it just ended.
-fn AppState.audio_got(mut s: AppState, look: ExportLook) -> bool {
+fn State.audio_got(mut s: State, look: ExportLook) -> bool {
     let .Some(audio) = std.mem.replace(mut s.audio, .None) else { return false }
     let kept = AudioExport { job: audio.job.clone(), progress: if look.outcome is .None { look.progress } else { audio.progress } }
     let ended = if look.outcome is .Some(outcome) { kept.job.finish(outcome.clone()) } else { false }

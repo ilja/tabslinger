@@ -1,7 +1,7 @@
 /// The file actions with files in memory and panels that answer as the test says.
 namespace app
 
-priv fn blank_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.blank()) }
+priv fn blank_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(State.blank()) }
 
 fn Bench.edit(mut b: Bench) {
     b.r.state.edit_note(1, 1, 3)
@@ -226,8 +226,8 @@ test "a panel that fails says so" {
 }
 
 /// A state with a panel up, as when the system's panel lets the window go on.
-priv fn with_open_panel() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
-    let s = AppState.blank()
+priv fn with_open_panel() -> State needs { std.sys.Fs, std.tasks.Tasks } {
+    let s = State.blank()
     let tx = Tx {}
     s.request(.Browse, mut tx)
     assert tx.effects.len() == 1 && tx.effects[0] is .OpenPanel
@@ -273,7 +273,7 @@ test "behind a panel a window closes only when nothing is lost" {
 test "another song behind the save panel is not saved under the name" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.make_dir_all("/songs")?
-        let s = AppState.blank()
+        let s = State.blank()
         let tx = Tx {}
         s.save_as(mut tx)
         s.replace_song(core.sample_song(), .None)
@@ -297,9 +297,9 @@ test "undo and redo keys drive the song's history" {
 test "a launch starts with a new song and the stored recent songs" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         put_song("/songs/a.tabslinger")
-        let (first, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (first, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         first.open_path("/songs/a.tabslinger")
-        let (relaunched, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (relaunched, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         assert relaunched.song() == core.new_document_song()
         assert relaunched.files.recent.existing() == ["/songs/a.tabslinger"]
     }
@@ -309,17 +309,17 @@ test "a launch opens the named song or else the last one" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         put_song("/songs/older.tabslinger")
         put_song("/songs/last.tabslinger")
-        let (first, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (first, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         first.open_path("/songs/older.tabslinger")
         first.open_path("/songs/last.tabslinger")
-        let (second, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (second, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         second.open_first(.None)
         assert second.window_chrome().file == .Some("/songs/last.tabslinger")
-        let (named, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (named, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         named.open_first(.Some("/songs/older.tabslinger"))
         assert named.window_chrome().file == .Some("/songs/older.tabslinger")
         std.sys.Fs.remove("/songs/older.tabslinger")?
-        let (without, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let (without, _) = State.launch(Prefs.open("/data/prefs.json"), .None)
         without.open_first(.None)
         assert without.open.path() is .None && without.files.error is .None
     }
@@ -329,7 +329,7 @@ test "a very long title still gets a recovery copy and a usable file name" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         let song = core.new_document_song()
         song.title = "🎸".repeat(150)
-        let s = AppState.with_song(move song)
+        let s = State.with_song(move song)
         s.files.recovery_dir = .Some("/data")
         s.edit_note(1, 1, 3)
         assert s.write_recovery_copy()

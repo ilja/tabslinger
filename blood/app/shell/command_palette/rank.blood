@@ -31,12 +31,12 @@ pub fn command_score(query: str, label: str) -> Option<i64> {
 /// The best way to place the letters of `word` in `label`.
 priv fn word_score(word: [std.text.Char], label: [std.text.Char]) -> Option<i64> {
     // `best[j]`: the best score with the letters so far, the last of them at `j`.
-    let best: Vec<Option<i64>> = Vec.filled(label.len, .None)
-    for index in 0..word.len {
-        let next: Vec<Option<i64>> = Vec.filled(label.len, .None)
+    let best: Vec<Option<i64>> = Vec.filled(label.len(), .None)
+    for index in 0..word.len() {
+        let next: Vec<Option<i64>> = Vec.filled(label.len(), .None)
         // The best of the earlier letters ending at least two places back.
         let apart: Option<i64> = .None
-        for at in 0..label.len {
+        for at in 0..label.len() {
             if at >= 2 && index > 0 { apart = better(apart, best[at - 2]) }
             if label[at] != word[index] { continue }
             let before: Option<i64> = if index == 0 { .Some(0) } else {
@@ -69,10 +69,10 @@ priv struct Ranked { score: i64, age: u64, index: u64 }
 pub fn rank_commands(query: str, labels: [str], recent: [u64]) -> Vec<u64> {
     let empty = query.trim().is_empty()
     let found: Vec<Ranked> = []
-    for index in 0..labels.len {
+    for index in 0..labels.len() {
         let .Some(score) = command_score(query, labels[index]) else { continue }
-        let age = recent.len
-        for i in 0..recent.len { if recent[i] == index && age == recent.len { age = i } }
+        let age = recent.len()
+        for i in 0..recent.len() { if recent[i] == index && age == recent.len() { age = i } }
         found.push(Ranked { score: if empty { 0 } else { score }, age, index })
     }
     found.sort_by({ (a: Ranked, b: Ranked) -> Ordering =>

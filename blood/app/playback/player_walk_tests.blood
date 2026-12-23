@@ -4,7 +4,7 @@
 namespace app
 
 /// One thing that happens. The draws are few, so that a found order shrinks well.
-priv fn AppState.happen(mut s: AppState, what: u64) needs { DeviceControl, PlaybackDesk, PlaybackOrders, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
+priv fn State.happen(mut s: State, what: u64) needs { DeviceControl, PlaybackDesk, PlaybackOrders, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
     match what {
         0 | 1 => s.toggle_play()
         2 | 3 => s.play_or_pause()
@@ -45,7 +45,7 @@ priv fn AppState.happen(mut s: AppState, what: u64) needs { DeviceControl, Playb
 }
 
 /// The window's loop once, after the device played for `seconds`.
-priv fn AppState.go_round(mut s: AppState, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
+priv fn State.go_round(mut s: State, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
     let _ = s.open_wanted_speakers()
     DeviceControl.render(seconds)
     s.now += seconds
@@ -63,7 +63,7 @@ priv fn walked_song() -> core.Song {
 }
 
 /// Lets everything on its way arrive, and says which rule does not hold then.
-priv fn AppState.settled_fault(mut s: AppState) -> str needs { DeviceControl, PlaybackDesk, PlaybackOrders, SoundOutput } {
+priv fn State.settled_fault(mut s: State) -> str needs { DeviceControl, PlaybackDesk, PlaybackOrders, SoundOutput } {
     for _ in 0..4u64 {
         s.go_round(0.05)
         if PlaybackOrders.next() is .Some(order) { PlaybackOrders.made(PreparedSong { number: order.number, playback: order.prepare() }) }
@@ -87,7 +87,7 @@ priv fn AppState.settled_fault(mut s: AppState) -> str needs { DeviceControl, Pl
 test "the player keeps its rules in random orders of what happens" (seed: u64) {
     verify.property(seed: seed, trials: 1) { mut t =>
         provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
-            let s = AppState.with_song(walked_song())
+            let s = State.with_song(walked_song())
             s.player.transport.on_speakers = true
             let fault: str = ""
             for _ in 0..8u64 {

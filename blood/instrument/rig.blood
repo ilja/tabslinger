@@ -133,7 +133,7 @@ fn Rig.turn_to(mut r: Rig, sound: AmpSound) {
 }
 
 /// Amplifies at most `CHUNK` samples in place, and writes how much of each goes into the room.
-fn Rig.process(mut r: Rig, mut samples: [f64], mut room: [f64]) requires room.len == samples.len {
+fn Rig.process(mut r: Rig, mut samples: [f64], mut room: [f64]) requires room.len() == samples.len() {
     let from = r.heard
     let .Some(done) = r.turning else {
         r.amplify(from, mut samples)
@@ -141,7 +141,7 @@ fn Rig.process(mut r: Rig, mut samples: [f64], mut room: [f64]) requires room.le
         return
     }
     let to = from.other()
-    let len = samples.len
+    let len = samples.len()
     let incoming: [f64; 32] = [0.0; 32]
     let _ = incoming.copy_from(samples)
     r.amplify(from, mut samples)

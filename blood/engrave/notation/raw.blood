@@ -16,7 +16,7 @@ priv struct RawVoice {
 }
 
 priv fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
-    let count = std.num.min(voice.beats.len(), notated.len)
+    let count = std.num.min(voice.beats.len(), notated.len())
     let raw = RawVoice { beats: Vec.with_capacity(count), heads: Vec.with_capacity(count), reach: Vec.with_capacity(count) }
     for i in 0..count {
         let beat = voice.beats[i]

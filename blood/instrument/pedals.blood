@@ -7,7 +7,7 @@ namespace instrument
 priv struct GridPoint { at: u64, value: Option<f64> }
 
 priv fn grid_points(points: [ControlPoint], rate: f64) -> Vec<GridPoint> {
-    let placed: Vec<GridPoint> = Vec.with_capacity<GridPoint>(points.len)
+    let placed: Vec<GridPoint> = Vec.with_capacity<GridPoint>(points.len())
     for point in points {
         let at: u64 = if point.at.is_finite() { (point.at.clamp(0.0, 1e7) * rate).round().to_u64() } else { 0 }
         let value: Option<f64> = .None
@@ -23,7 +23,7 @@ priv fn grid_points(points: [ControlPoint], rate: f64) -> Vec<GridPoint> {
 /// The value at `clock`: a straight line between two points that have one. None before the first.
 priv fn value_at(points: [GridPoint], clock: u64) -> Option<f64> {
     let low: u64 = 0
-    let high = points.len
+    let high = points.len()
     while low < high {
         let middle = low + (high - low) / 2
         if points[middle].at <= clock { low = middle + 1 } else { high = middle }
@@ -31,7 +31,7 @@ priv fn value_at(points: [GridPoint], clock: u64) -> Option<f64> {
     if low == 0 { return .None }
     let from = points[low - 1]
     let .Some(value) = from.value else { return .None }
-    if low == points.len { return .Some(value) }
+    if low == points.len() { return .Some(value) }
     let to = points[low]
     let .Some(target) = to.value else { return .Some(value) }
     let share = (clock - from.at).to_f64() / (to.at - from.at).to_f64()
@@ -147,7 +147,7 @@ fn Pedals.process(mut p: Pedals, mut samples: [f64], clock: u64) {
     if p.unused() { return }
     let wah = p.wah_heard()
     let first = clock % CONTROL_PERIOD
-    for i in 0..samples.len {
+    for i in 0..samples.len() {
         let share = (first + i + 1).to_f64() / CONTROL_PERIOD.to_f64()
         // The knob has an audio taper.
         let turned = p.knob.at(share)

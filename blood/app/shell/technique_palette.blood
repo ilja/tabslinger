@@ -56,7 +56,7 @@ priv fn palette_height() -> f32 {
     height
 }
 
-priv fn draw_technique_palette(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_technique_palette(s: State, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.panel)
     let size = ui.Size { w: s.measures.palette_width - PALETTE_EDGE, h: s.score_size().h }
@@ -104,7 +104,7 @@ priv fn draw_palette_head(readout: core.CursorReadout, k: kit.Kit, chrome: kit.C
 }
 
 /// The tiles, group by group.
-priv fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_palette_groups(s: State, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let width = (s.measures.palette_width - PALETTE_EDGE - 2.0 * kit.SPACE_12 - TILE_GAP) / 2.0
     v.col("groups", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         for g in 0..PALETTE_GROUPS.len() {
@@ -138,7 +138,7 @@ priv fn draw_cursor_card(r: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeCo
 }
 
 /// A tile: lit when the technique is on the note, filled while its lens is open.
-priv fn draw_tile(s: AppState, index: u64, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_tile(s: State, index: u64, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let entry: view Action = ACTIONS[index]
     let status = s.facts().techniques[index]
     let current = if s.lens_kind() is .Some(kind) { entry.run == .Key(.Lens(kind)) } else { false }

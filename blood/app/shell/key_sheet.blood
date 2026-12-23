@@ -66,18 +66,18 @@ fn KeyBlock.rows(b: KeyBlock) -> Vec<(str, str)> {
 }
 
 /// The size of the sheet's body.
-fn AppState.key_sheet_size(s: AppState) -> ui.Size {
+fn State.key_sheet_size(s: State) -> ui.Size {
     let width = std.f32.min(SHEET_WIDTH, s.window.w - SHEET_MARGIN)
     ui.Size { w: width - 2.0 * kit.SPACE_16, h: std.f32.min(SHEET_HEIGHT, s.window.h - SHEET_MARGIN) - SHEET_FRAME }
 }
 
 priv fn column_height(blocks: [KeyBlock]) -> f32 {
     let height: f32 = 0.0
-    for i in 0..blocks.len { height += SHEET_LABEL + kit.SPACE_4 + blocks[i].rows().len().to_f32() * SHEET_ROW + (if i > 0 { kit.SPACE_8 } else { 0.0 }) }
+    for i in 0..blocks.len() { height += SHEET_LABEL + kit.SPACE_4 + blocks[i].rows().len().to_f32() * SHEET_ROW + (if i > 0 { kit.SPACE_8 } else { 0.0 }) }
     height
 }
 
-priv fn draw_key_sheet(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_key_sheet(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let chrome = s.appearance.chrome()

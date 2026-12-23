@@ -93,7 +93,7 @@ priv fn store_loss_memory(memory: simd<f64, 2>, mut loops: [Waveguide; 2]) {
 
 /// `out0` and `out1` hold what returns, and take what passes on.
 priv fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64])
-    requires drive0.len == out0.len && drive1.len == out0.len && out1.len == out0.len
+    requires drive0.len() == out0.len() && drive1.len() == out0.len() && out1.len() == out0.len()
 {
     let c = std.simd.f64x2.splat(loops[0].stiffness)
     let loss = Loss.of(loops)
@@ -102,7 +102,7 @@ priv fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut 
     let s1 = Allpass.of(loops, 1)
     let s2 = Allpass.of(loops, 2)
     let s3 = Allpass.of(loops, 3)
-    for i in 0..out0.len {
+    for i in 0..out0.len() {
         memory = loss.next(memory, std.simd.f64x2.from_array([out0[i], out1[i]]))
         let z = s3.process(c, s2.process(c, s1.process(c, s0.process(c, loss.gain * memory))))
         out0[i] = std.simd.f64x2.lane(z, 0) + drive0[i]
@@ -116,13 +116,13 @@ priv fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut 
 }
 
 priv fn pass_plain(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64])
-    requires drive0.len == out0.len && drive1.len == out0.len && out1.len == out0.len
+    requires drive0.len() == out0.len() && drive1.len() == out0.len() && out1.len() == out0.len()
 {
     let c = std.simd.f64x2.splat(loops[0].stiffness)
     let loss = Loss.of(loops)
     let memory = loss_memory(loops)
     let s0 = Allpass.of(loops, 0)
-    for i in 0..out0.len {
+    for i in 0..out0.len() {
         memory = loss.next(memory, std.simd.f64x2.from_array([out0[i], out1[i]]))
         let z = s0.process(c, loss.gain * memory)
         out0[i] = std.simd.f64x2.lane(z, 0) + drive0[i]

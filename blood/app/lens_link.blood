@@ -3,16 +3,16 @@
 namespace app
 
 /// Opens the lens of `kind` on the cursor's note or the selection, or says why not.
-pub fn AppState.open_lens(mut s: AppState, kind: core.LensKind) {
+pub fn State.open_lens(mut s: State, kind: core.LensKind) {
     app.open_lens(mut s.lens, mut s.open, kind) catch { reason => return s.report("$reason") }
     s.refresh_score()
 }
 
 /// The kind of the open lens.
-pub fn AppState.lens_kind(s: AppState) -> Option<core.LensKind> { s.lens.kind() }
+pub fn State.lens_kind(s: State) -> Option<core.LensKind> { s.lens.kind() }
 
 /// Closes an open lens; answers why the song refused its draft.
-fn AppState.end_lens(mut s: AppState, how: LensClose) -> Option<str> {
+fn State.end_lens(mut s: State, how: LensClose) -> Option<str> {
     if !s.lens.is_open() { return .None }
     let refused = (try close_lens(mut s.lens, mut s.open, how)).err()
     s.refresh_score()
@@ -20,16 +20,16 @@ fn AppState.end_lens(mut s: AppState, how: LensClose) -> Option<str> {
 }
 
 /// Keeps the open lens true to the song, or closes it and says why.
-fn AppState.follow_lens(mut s: AppState) { if s.lens.follow(mut s.open) is .Some(lost) { s.report_until_a_key(lost) } }
+fn State.follow_lens(mut s: State) { if s.lens.follow(mut s.open) is .Some(lost) { s.report_until_a_key(lost) } }
 
 /// Leaves the lens where nothing can show an error at once, as for a press beside it: the error
 /// stays until a key.
-pub fn AppState.leave_lens_or_report(mut s: AppState) {
+pub fn State.leave_lens_or_report(mut s: State) {
     if s.end_lens(.Leave) is .Some(error) { s.report_until_a_key(error) }
 }
 
 /// Does what a control or a key of the open lens says.
-fn AppState.answer_lens(mut s: AppState, move msg: LensMsg) {
+fn State.answer_lens(mut s: State, move msg: LensMsg) {
     if msg is .KeepKeys { return }
     if msg is .Close { how } && how == .Leave { return s.leave_lens_or_report() }
     let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }

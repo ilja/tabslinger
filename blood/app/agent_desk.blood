@@ -18,7 +18,7 @@ layer AppWindow.Posted(host: u64): mcp.AppWindow needs { WindowPost } {
 
 /// Runs one call of an agent on the open document, as its commands and not as keys, and shows what
 /// it changed.
-pub fn AppState.agent_call(mut s: AppState, request: mcp.Request) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.agent_call(mut s: State, request: mcp.Request) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
     let reply = mcp.call_tool(mut s.open, s.allow_agent_edits, request.tool, request.arguments)
     if reply.effect is .Host(asked) {
         let head = mcp.ReplyHead.of(s.open)
@@ -38,7 +38,7 @@ pub fn AppState.agent_call(mut s: AppState, request: mcp.Request) -> mcp.Respons
 }
 
 /// What the agents' playback and export tools do. Nothing here opens a dialog.
-impl mcp.SongPlayer for AppState {
+impl mcp.SongPlayer for State {
     fn play(mut s: Self, bars: mcp.HostBars, looping: Option<bool>, speed: Option<u16>) fails { mcp.NoAudio } {
         if speed is .Some(percent) { s.set_speed(percent) }
         let from = start_of(bars.from)

@@ -3,7 +3,7 @@ namespace instrument
 
 /// `DelayLine.read` of the line that got `all`, the newest last, sample by sample.
 priv fn ref_read(all: [f64], tap: Tap, behind: u64, mut out: [f64]) {
-    for i in 0..out.len {
+    for i in 0..out.len() {
         // How long before the newest sample the tap stands.
         let age = behind + tap.back - i
         out[i] = tap.w3.fma(aged(all, age + 2), tap.w2.fma(aged(all, age + 1), tap.w1.fma(aged(all, age), tap.w0 * aged(all, age - 1))))
@@ -11,7 +11,7 @@ priv fn ref_read(all: [f64], tap: Tap, behind: u64, mut out: [f64]) {
 }
 
 /// The sample `age` before the newest; silence before the first one.
-priv fn aged(all: [f64], age: u64) -> f64 { if age < all.len { all[all.len - 1 - age] } else { 0.0 } }
+priv fn aged(all: [f64], age: u64) -> f64 { if age < all.len() { all[all.len() - 1 - age] } else { 0.0 } }
 
 test "a line reads what a list of all its samples holds" {
     let line = DelayLine.new()

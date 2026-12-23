@@ -46,7 +46,7 @@ priv fn add_grace(mut prepared: PreparedBeat, beat: core.Beat, notated: [core.No
 /// Place the grace notes of a beat whose own ink reaches `main_before` left of its column.
 /// Returns them with the room the whole beat then needs on its left.
 priv fn place_grace(notes: [core.GraceNote], notated: [core.NotatedNote], main_before: f64, inner: Option<f64>) -> (Vec<GraceHead>, f64) {
-    let count = std.num.min(notes.len, notated.len)
+    let count = std.num.min(notes.len(), notated.len())
     let heads: Vec<GraceHead> = Vec.with_capacity(count)
     if count == 0 { return (move heads, 0.0) }
     let right = -(main_before + BEFORE_MAIN)
@@ -129,7 +129,7 @@ priv fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], 
     let ink = GraceInk {}
     let address: Option<ItemAddress> = .Some(beat)
     let centres = [Point { x: x + head.dx, y: step_y(head.step) } for head in heads]
-    for i in 0..heads.len {
+    for i in 0..heads.len() {
         grace_staff_head(heads[i], centres[i], address, mut ink)
         grace_tab_number(heads[i], centres[i].x, address, mut ink)
     }
@@ -141,13 +141,13 @@ priv fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], 
             GRACE_LINE_THICKNESS, .Solid, address,
         ))
     }
-    for i in 0..heads.len {
+    for i in 0..heads.len() {
         let .Some(kind) = heads[i].note.transition else { continue }
-        let target: Option<GraceTarget> = if i + 1 < heads.len { .Some(grace_target(heads[i + 1], centres[i + 1])) } else {
+        let target: Option<GraceTarget> = if i + 1 < heads.len() { .Some(grace_target(heads[i + 1], centres[i + 1])) } else {
             main_target(main, heads[i].note.string.value(), x)
         }
         let .Some(goal) = target else { continue }
-        if i + 1 == heads.len { if heads[i].stop is .Some(stop) { goal = goal.stopped_at(x + stop) } }
+        if i + 1 == heads.len() { if heads[i].stop is .Some(stop) { goal = goal.stopped_at(x + stop) } }
         draw_transition(heads[i], centres[i], kind, goal, address, mut ink)
     }
     ink

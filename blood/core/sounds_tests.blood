@@ -24,12 +24,12 @@ test "a mark holds until the next and the track sound before the first" {
     ] { assert (sounds.at(bar, quarter(n)) == .Distorted) == distorted }
     for bar in 0..12u64 { for n in 0..4i64 { assert song.tracks[0].sound_at(bar, quarter(n)) == sounds.at(bar, quarter(n)) } }
     assert sounds.changes() && !silent_song().tracks[0].sounds().changes()
-    assert sounds.marks(1).len == 1 && sounds.marks(0).len == 0 && sounds.marks(999).len == 0
+    assert sounds.marks(1).len() == 1 && sounds.marks(0).len() == 0 && sounds.marks(999).len() == 0
 }
 
 test "a track without bars has its own sound" {
     let track = Track { name: "", instrument: "", bars: [], mix: Mix { sound: .Distorted } }
-    assert track.sounds().at(0, ZERO) == .Distorted && track.sound_at(3, ZERO) == .Distorted && track.sounds().marks(0).len == 0
+    assert track.sounds().at(0, ZERO) == .Distorted && track.sound_at(3, ZERO) == .Distorted && track.sounds().marks(0).len() == 0
 }
 
 test "every voice follows one sound and the lowest wins a disagreement" {

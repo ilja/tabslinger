@@ -6,9 +6,9 @@ bundle BenchHost = { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
 
 struct Bench { r: Running, scene: ui.Scene<Msg>, window: ui.Window }
 
-fn Bench.of(move state: AppState) -> Bench { Bench.sized(move state, WINDOW_SIZE) }
+fn Bench.of(move state: State) -> Bench { Bench.sized(move state, WINDOW_SIZE) }
 
-fn Bench.sized(move state: AppState, size: ui.Size) -> Bench {
+fn Bench.sized(move state: State, size: ui.Size) -> Bench {
     let b = Bench {
         r: Running.of(move state, provide { NoNative } { kit.NativeWindow.attach(ui.Window.headless(.Dark)) })
         scene: ui.Scene.open<Msg>(4096, size.w, size.h)
@@ -120,8 +120,8 @@ fn Bench.drag(mut b: Bench, from: (f32, f32), to: (f32, f32)) needs { BenchHost 
 fn Bench.shows(b: Bench, text: str) -> bool {
     let bytes = b.scene.slab.v.decl.bytes.view_of()
     let wanted: [u8] = text
-    if wanted.len > bytes.len() { return false }
-    for at in 0..bytes.len() - wanted.len + 1 { if bytes[at..at + wanted.len] == wanted { return true } }
+    if wanted.len() > bytes.len() { return false }
+    for at in 0..bytes.len() - wanted.len() + 1 { if bytes[at..at + wanted.len()] == wanted { return true } }
     false
 }
 
@@ -130,7 +130,7 @@ fn Bench.cursor(b: Bench) -> core.Cursor { b.r.state.open.session().cursor() }
 fn Bench.track_names(b: Bench) -> Vec<str> { [track.name.clone() for track in b.r.state.song().tracks] }
 
 /// One edit of the song, as a step of the user.
-fn AppState.edit_note(mut s: AppState, bar: u32, string: u8, fret: u8) {
+fn State.edit_note(mut s: State, bar: u32, string: u8, fret: u8) {
     let at = core.BeatPosition { track: s.open.session().cursor().track.to_u32() + 1, bar, pos: core.ZERO }
     s.scene_edit("Note", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes: [core.NoteInput { string, fret: .Number(fret) }] })])
 }

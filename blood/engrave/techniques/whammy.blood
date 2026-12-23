@@ -76,8 +76,8 @@ fn WhammyGraph.at(g: WhammyGraph, zero: f64, point: core.CurvePoint) -> Point {
 fn WhammyGraph.paint(g: WhammyGraph, bottom: f64, mut out: Vec<DrawItem>) {
     let zero = bottom - g.below
     let points = g.curve.points()
-    let segments: Vec<Segment> = Vec.with_capacity(points.len)
-    for i in 1..points.len { segments.push(.Line(g.at(zero, points[i]))) }
+    let segments: Vec<Segment> = Vec.with_capacity(points.len())
+    for i in 1..points.len() { segments.push(.Line(g.at(zero, points[i]))) }
     out.push(.Stroke { start: g.at(zero, points[0]), segments: move segments, thickness: WHAMMY_THICKNESS, address: g.address })
     let written: i8 = 0
     for point in points {

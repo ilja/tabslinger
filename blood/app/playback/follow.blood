@@ -15,7 +15,7 @@ priv struct Follow {
 
 /// Every frame: moves a silent engine along, takes the engine's state and place, and scrolls along.
 /// True when something shown changed.
-pub fn AppState.poll_playback(mut s: AppState) -> bool {
+pub fn State.poll_playback(mut s: State) -> bool {
     s.sound_typed_note()
     if s.player.line.is_empty() { return false }
     s.player.line[0].pump(s.now)
@@ -36,7 +36,7 @@ priv fn Player.keep_moved(mut p: Player) {
 }
 
 /// Lets a silent engine play on for `seconds`, for a scene to show.
-fn AppState.play_ahead(mut s: AppState, seconds: f64) {
+fn State.play_ahead(mut s: State, seconds: f64) {
     if s.player.line.is_empty() { return }
     s.player.line[0].pump(0.0)
     s.player.line[0].pump(seconds)
@@ -44,14 +44,14 @@ fn AppState.play_ahead(mut s: AppState, seconds: f64) {
 }
 
 /// Reads the playhead from the engine.
-fn AppState.place_playhead(mut s: AppState) {
+fn State.place_playhead(mut s: State) {
     let read = s.read_playhead()
     // The strings ring on after the last bar.
     s.player.playhead = if read is .Some(at) && at.bar < s.song().bars.len() { read } else { .None }
     s.score.playhead = s.player.playhead
 }
 
-priv fn AppState.read_playhead(s: AppState) -> Option<Playhead> {
+priv fn State.read_playhead(s: State) -> Option<Playhead> {
     let p: view Player = s.player
     if p.state() == .Stopped { return .None }
     let line: view Line = p.line[0]
@@ -64,7 +64,7 @@ priv fn AppState.read_playhead(s: AppState) -> Option<Playhead> {
 }
 
 /// The counter and tempo at the playhead, while there is one.
-fn AppState.playhead_counter(s: AppState) -> Option<(str, u16)> {
+fn State.playhead_counter(s: State) -> Option<(str, u16)> {
     let .Some(at) = s.player.playhead else { return .None }
     let song: view core.Song = s.song()
     if at.bar >= song.bars.len() { return .None }
@@ -72,7 +72,7 @@ fn AppState.playhead_counter(s: AppState) -> Option<(str, u16)> {
 }
 
 /// Scrolls the score to the playhead's system when it comes to another one.
-fn AppState.follow_playhead(mut s: AppState) {
+fn State.follow_playhead(mut s: State) {
     if !s.settings.follow_playhead || s.player.follow.let_go || s.drags_strip() { return }
     let .Some(playhead) = s.player.playhead else { return }
     let .Some(system) = s.score.layout.system_of_bar(playhead.bar) else { return }
@@ -86,7 +86,7 @@ fn AppState.follow_playhead(mut s: AppState) {
 }
 
 /// The user scrolled: the score stays where they put it until play starts again.
-fn AppState.scrolled_by_hand(mut s: AppState) { if s.player.is_running() { s.player.follow.let_go = true } }
+fn State.scrolled_by_hand(mut s: State) { if s.player.is_running() { s.player.follow.let_go = true } }
 
 /// The place in the song that is being heard when the engine is at `rendered`: `latency` behind it,
 /// and not before `from`, where play started. After a jump back past `from` there is no such floor.

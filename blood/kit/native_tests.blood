@@ -49,7 +49,7 @@ priv layer FakeNative(move waiting: std.sync.Mutex<str>): Native {
     fn set_menus(lines: str) -> bool { !lines.is_empty() }
     fn take_file(mut out: [u8]) -> u64 {
         let name = waiting.with() { mut w => w.clone() }
-        if name.len() > out.len { return name.len() }
+        if name.len() > out.len() { return name.len() }
         for i in 0..name.len() { out[i] = name.byte(i) }
         waiting.with() { mut w => w = "" }
         name.len()

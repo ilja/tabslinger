@@ -60,7 +60,7 @@ priv fn with_value(text: str, span: (u64, u64), value: str) -> str { "${text[0..
 test "a file with a wrong value anywhere gets the verdict of Rust" {
     let file = GOLDEN_SMALL_FILE[0]
     let spans = spans_of(file)
-    assert spans.len() == GOLDEN_BROKEN_FILES.len
+    assert spans.len() == GOLDEN_BROKEN_FILES.len()
     let wrong = ""
     for place in 0..spans.len() {
         let verdicts = GOLDEN_BROKEN_FILES[place].split(" ")
@@ -74,7 +74,7 @@ test "a file with a wrong value anywhere gets the verdict of Rust" {
 
 test "odd texts get the verdict of Rust" {
     let wrong = ""
-    for i in 0..GOLDEN_ODD_FILES.len { wrong.push(other_verdict(GOLDEN_ODD_FILES[i], GOLDEN_ODD_VERDICTS[i])) }
+    for i in 0..GOLDEN_ODD_FILES.len() { wrong.push(other_verdict(GOLDEN_ODD_FILES[i], GOLDEN_ODD_VERDICTS[i])) }
     assert wrong == ""
 }
 
@@ -166,7 +166,7 @@ test "files with several wrong values never trap" {
         let text = if t.pick(4) == 0 { GOLDEN_FULL_FILE[0].clone() } else { GOLDEN_SMALL_FILE[0].clone() }
         for _ in 0..=t.pick(3) {
             let spans = spans_of(text)
-            text = with_value(text, spans[t.pick(spans.len())], GOLDEN_HOSTILE_VALUES[t.pick(GOLDEN_HOSTILE_VALUES.len)])
+            text = with_value(text, spans[t.pick(spans.len())], GOLDEN_HOSTILE_VALUES[t.pick(GOLDEN_HOSTILE_VALUES.len())])
         }
         read_if_song(text)
         true

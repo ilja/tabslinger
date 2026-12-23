@@ -14,7 +14,7 @@ fn render_count(context: u64, mut out: [f32]) {
     let before = std.perf.heap_allocs()
     std.hot.with_box_mut<Counter, ()>(context) { mut c =>
         c.calls += 1
-        for i in 0..out.len { out[i] = c.samples[i % c.samples.len()] }
+        for i in 0..out.len() { out[i] = c.samples[i % c.samples.len()] }
     }
     let after = std.perf.heap_allocs()
     std.hot.with_box_mut<Counter, ()>(context) { mut c => c.allocations += after - before }
@@ -32,7 +32,7 @@ fn render_trap(context: u64, mut out: [f32]) {
 priv fn counter() -> u64 { std.hot.box_new_shared(Counter { calls: 0, samples: [0.0, 0.1, 0.2], allocations: 0 }) }
 
 test "a thread of the system calls into Blood without a trip to the heap" {
-    provide { SpeakersSys, TestRender } {
+    provide { Sys, TestRender } {
         let context = counter()
         assert drive(TestRender.count(), context, 256, 100).len() == 100
         let (calls, allocations) = std.hot.with_box<Counter, (u64, u64)>(context) { c => (c.calls, c.allocations) }
@@ -43,7 +43,7 @@ test "a thread of the system calls into Blood without a trip to the heap" {
 }
 
 test "a trap while rendering ends the sound and not the program" {
-    provide { SpeakersSys, TestRender } {
+    provide { Sys, TestRender } {
         assert drive(TestRender.trap(), counter(), 256, 100).len() == 2
         // What else runs in Blood goes on, on this thread and on new ones.
         let context = counter()

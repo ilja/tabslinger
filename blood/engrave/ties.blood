@@ -16,9 +16,9 @@ priv fn tie_items(system: Ties) -> Vec<DrawItem> {
     for bar in system.range.start..system.range.end {
         for voice in system.prepared[bar].voices {
             let beats: [core.Beat] = system.bars[bar].voices[voice.voice].beats
-            for beat in 0..beats.len {
+            for beat in 0..beats.len() {
                 // Only the last beat of the system can lead over its end.
-                let leads_out = bar + 1 == system.range.end && beat + 1 == beats.len
+                let leads_out = bar + 1 == system.range.end && beat + 1 == beats.len()
                 for note in beats[beat].notes {
                     if !note.tied && !leads_out { continue }
                     let address = core.Address { track: 0, bar, voice: voice.voice, beat, string: .Some(note.string) }
@@ -47,9 +47,9 @@ priv fn Ties.tie_into(t: Ties, target: core.Address) -> Option<DrawItem> {
 /// The stub in the source's system when the tied note is on a later system.
 priv fn Ties.stub_from(t: Ties, source: core.Address) -> Option<DrawItem> {
     let target = core.Address { bar: source.bar + 1, beat: 0, ..source }
-    if target.bar >= t.bars.len || target.voice >= t.bars[target.bar].voices.len() { return .None }
+    if target.bar >= t.bars.len() || target.voice >= t.bars[target.bar].voices.len() { return .None }
     let beats: [core.Beat] = t.bars[target.bar].voices[target.voice].beats
-    if beats.len == 0 { return .None }
+    if beats.len() == 0 { return .None }
     let .Some(note) = beats[0].note_on(source.string ?? 0) else { return .None }
     if !note.tied || core.tie_source(t.bars, target) != .Some(source) { return .None }
     let .Some(end) = t.end_of(target) else { return .None }

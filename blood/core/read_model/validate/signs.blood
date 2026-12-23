@@ -16,10 +16,10 @@ priv struct SignUse {
 }
 
 priv fn sign_use(bars: [MasterBar]) -> SignUse {
-    let used = SignUse { led_to: [false for _ in 0..bars.len] }
+    let used = SignUse { led_to: [false for _ in 0..bars.len()] }
     let segno: Option<u64> = .None
     let codas_wanted = false
-    for i in 0..bars.len {
+    for i in 0..bars.len() {
         if bars[i].start_sign == .Some(StartSign.Segno) { segno = .Some(i) }
         // The first Coda after a To Coda; those in between lead to the same one.
         if bars[i].start_sign == .Some(StartSign.Coda) && codas_wanted {
@@ -46,7 +46,7 @@ priv fn sign_warnings(bars: [MasterBar]) -> Vec<SignWarning> {
     if !signs { return [] }
     let used = sign_use(bars)
     let warnings: Vec<SignWarning> = []
-    for index in 0..bars.len {
+    for index in 0..bars.len() {
         let bar = number_of(index)
         if bars[index].start_sign is .Some(sign) {
             if !used.led_to[index] {

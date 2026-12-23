@@ -84,8 +84,8 @@ fn Members.of(n: std.json.Value, what: str, names: [str]) -> Members fails { std
 
 priv fn Members.from_list(items: [std.json.Value], what: str, names: [str]) -> Members {
     let list: Vec<Member> = []
-    for i in 0..std.num.min(items.len, names.len) { list.push(Member { key: names[i].clone(), value: items[i].clone() }) }
-    Members { list, listed: .Some(names.len), given: items.len, what: what.clone() }
+    for i in 0..std.num.min(items.len(), names.len()) { list.push(Member { key: names[i].clone(), value: items[i].clone() }) }
+    Members { list, listed: .Some(names.len()), given: items.len(), what: what.clone() }
 }
 
 /// Refuses a list with more values than the struct has fields.
@@ -123,7 +123,7 @@ priv fn tag_index(n: std.json.Value, tags: [str], nested: bool) -> u64 fails { s
     let .Number(number) = n else { fail invalid_type(n, "variant identifier") }
     if !nested || !is_whole(number.text) || number.text.starts_with("-") { fail invalid_type(n, "variant identifier") }
     let index = parse_signed(number.text) ?? std.i64.MAX
-    if index >= tags.len.to_i64() { fail bad_value(0, "invalid value: ${described(n)}, expected variant index 0 <= i < ${tags.len}") }
+    if index >= tags.len().to_i64() { fail bad_value(0, "invalid value: ${described(n)}, expected variant index 0 <= i < ${tags.len()}") }
     index.to_u64()
 }
 
@@ -280,7 +280,7 @@ priv fn is_escaped(c: u32) -> bool {
     if c < 128 { return c < 32 || c == 127 }
     // How many bounds lie at or before `c`: an odd number inside of a run.
     let low: u64 = 0
-    let high = ESCAPED_CHARS.len
+    let high = ESCAPED_CHARS.len()
     while low < high {
         let middle = (low + high) / 2
         if ESCAPED_CHARS[middle] <= c { low = middle + 1 } else { high = middle }

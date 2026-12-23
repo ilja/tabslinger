@@ -159,7 +159,7 @@ priv fn written_in(tuplets: Tuplets, span: Fraction) -> Option<Vec<Duration>> {
 /// beat of the previous bar when `note.beat == 0`). Ignores `tied`. `bars` is one track.
 pub fn tie_source(bars: [Bar], note: Address) -> Option<Address> {
     let .Some(string) = note.string else { return .None }
-    if note.bar >= bars.len || note.voice >= bars[note.bar].voices.len() { return .None }
+    if note.bar >= bars.len() || note.voice >= bars[note.bar].voices.len() { return .None }
     if note.beat >= bars[note.bar].voices[note.voice].beats.len() { return .None }
     let .Some(target) = bars[note.bar].voices[note.voice].beats[note.beat].note_on(string) else { return .None }
     if target.fret == .Muted { return .None }

@@ -33,7 +33,7 @@ fn Bench.run_asks(mut b: Bench) needs { DialogHost } {
     b.step()
 }
 
-priv fn sample_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.sample_song())) }
+priv fn sample_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(State.with_song(core.sample_song())) }
 
 /// The labels of the undo steps, oldest first.
 fn Bench.steps(b: Bench) -> Vec<str> { [step.label.clone() for step in b.r.state.open.document().history()] }

@@ -73,11 +73,11 @@ priv fn dangling(song: Song, from: u64, to: u64) -> Vec<DanglingTechnique> {
     let found: Vec<DanglingTechnique> = []
     for track in 0..song.tracks.len() {
         let bars: [Bar] = song.tracks[track].bars
-        for bar in from..std.num.min(to, bars.len) {
+        for bar in from..std.num.min(to, bars.len()) {
             for voice in 0..bars[bar].voices.len() {
                 let pos = ZERO
                 let beats: [Beat] = bars[bar].voices[voice].beats
-                for index in 0..beats.len {
+                for index in 0..beats.len() {
                     let at = DanglingTechnique { track: number_of(track), bar: number_of(bar), voice: number_of(voice), pos, string: 0 }
                     for note in beats[index].notes {
                         if note.marks.needs_next_note() && next_note(bars, bar, voice, index, note.string).is_none() {

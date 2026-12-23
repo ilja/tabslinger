@@ -101,7 +101,7 @@ priv const SYMBOLIC: u64 = 4
 priv const ITALIC: u64 = 64
 
 /// Writes the font as `FONT_OBJECTS` objects, the first of which is number `first`.
-fn Font.embed(font: Font, mut file: PdfFile, first: u64, used: UsedGlyphs) fails { BadFont } {
+fn Font.embed(font: Font, mut file: File, first: u64, used: UsedGlyphs) fails { BadFont } {
     let d: [u8] = font.data
     let t = font.tables
     let glyphs = bits_of(used.all)

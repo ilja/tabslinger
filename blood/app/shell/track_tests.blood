@@ -3,7 +3,7 @@ namespace app
 
 test "an added track is current and the chords walk the tracks" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("add-track")
         assert b.track_names().len() == 2 && b.cursor().track == 1
         b.key("⇧⌘↑")
@@ -15,7 +15,7 @@ test "an added track is current and the chords walk the tracks" {
 
 test "moving and deleting the current track keeps a current track, and undo restores it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("add-track")
         let added = b.track_names()
         b.run("track-up")
@@ -33,7 +33,7 @@ test "moving and deleting the current track keeps a current track, and undo rest
 
 test "the track block opens the picker and a row goes to its track" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.sized(AppState.blank(), MIN_WINDOW_SIZE)
+        let b = Bench.sized(State.blank(), MIN_WINDOW_SIZE)
         b.run("add-track")
         b.r.state.go_to_track(0)
         b.redraw()
@@ -50,7 +50,7 @@ priv const FIRST_ROW: str = "tracks/panel/track-rows/view/content/track#0"
 
 test "the picker renames in place and keeps the song's keys to itself" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.click("frame/strip/track-block")
         b.click("$FIRST_ROW/rename")
         // The whole name is selected, so typing replaces it.
@@ -69,7 +69,7 @@ test "the picker renames in place and keeps the song's keys to itself" {
 
 test "escape drops a typed name, and a press beside the picker keeps it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("rename-track")
         b.type_text("Dub")
         b.key("Esc")
@@ -85,7 +85,7 @@ test "escape drops a typed name, and a press beside the picker keeps it" {
 
 test "a rename follows its track when an agent moves it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("add-track")
         let added = b.track_names()[1].clone()
         b.click("frame/strip/track-block")
@@ -100,7 +100,7 @@ test "a rename follows its track when an agent moves it" {
 
 test "mute, solo and volume are steps of their own, a drag of the volume is one" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.click("frame/strip/track-block")
         b.click("$FIRST_ROW/mute")
         b.click("$FIRST_ROW/solo")
@@ -116,7 +116,7 @@ test "mute, solo and volume are steps of their own, a drag of the volume is one"
 
 test "the voice switch shows only with voices on and switches by click and chord" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         let switch = "frame/tool-bar/parts/voice-switch"
         assert !b.has(switch)
         b.run("enable-voices")
@@ -151,7 +151,7 @@ test "switching tracks shows that track with the bar in view" {
             for beat in beats { bass.bars[i].voices[0].beats.push(beat.clone()) }
         }
         song.tracks.push(move bass)
-        let b = Bench.of(AppState.with_song(move song))
+        let b = Bench.of(State.with_song(move song))
         b.r.state.go_to_bar(150)
         assert b.r.state.visible_bars().contains(150)
         for chord in [("⇧⌘↓", 1u64), ("⇧⌘↑", 0u64)] {
@@ -188,7 +188,7 @@ fn Bench.fret(b: Bench, system: u64, voice: u8, nth: u64) -> (f32, f32) {
 
 test "a click on a dimmed note switches to its voice" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         b.run("enable-voices")
         let at = core.BeatPosition { bar: 1, voice: 2, pos: core.ZERO }
         b.r.state.scene_edit("Voice", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(2), notes: [core.NoteInput { string: 6, fret: .Number(7) }] })])
@@ -201,7 +201,7 @@ test "a click on a dimmed note switches to its voice" {
 
 test "a drag over the score selects the beats it passes, also over systems" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         b.drag(b.fret(0, 0, 2), b.fret(1, 0, 1))
         let selected = b.r.state.score.selection.clone()
         assert selected.len() > 10
@@ -218,7 +218,7 @@ test "a drag over the score selects the beats it passes, also over systems" {
 
 test "a press that hardly moves is a click" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         let (x, y) = b.fret(0, 0, 3)
         b.drag((x, y), (x + 3.0, y + 3.0))
         assert b.r.state.score.selection.is_empty()
@@ -228,7 +228,7 @@ test "a press that hardly moves is a click" {
 
 test "an agent's edit flashes the bar only when it is in the current track" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("add-track")
         b.r.state.mark_agent_edit(.Some(.Bars([core.BarRef { track: 0, bar: 0 }])))
         assert b.r.state.score.flash.is_empty()
@@ -239,7 +239,7 @@ test "an agent's edit flashes the bar only when it is in the current track" {
 
 test "the badge and the flash of an agent's edit go away" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let b = Bench.of(State.with_song(core.sample_song()))
         b.r.state.now = 10.0
         b.r.state.mark_agent_edit(.Some(.Bars([core.BarRef { track: 0, bar: 0 }])))
         b.redraw()
@@ -267,7 +267,7 @@ fn Bench.agent_does(mut b: Bench, tool: str, more: str) needs { std.sys.Fs, std.
 
 test "a name nobody typed does not take back the one an agent gave" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("rename-track")
         b.agent_does("set_track", ",\"track\":1,\"name\":\"Lead\"")
         b.key("↩")
@@ -277,13 +277,13 @@ test "a name nobody typed does not take back the one an agent gave" {
 
 test "a name whose track an agent takes away is dropped with a message" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let deleted = Bench.of(AppState.blank())
+        let deleted = Bench.of(State.blank())
         deleted.run("add-track")
         deleted.run("rename-track")
         deleted.type_text("Dub")
         deleted.agent_does("delete_track", ",\"track\":2")
         assert deleted.r.state.renaming is .None && deleted.shows("The new name was dropped: its track is gone.")
-        let replaced = Bench.of(AppState.blank())
+        let replaced = Bench.of(State.blank())
         replaced.run("rename-track")
         replaced.type_text("Dub")
         replaced.agent_does("new_document", "")
@@ -293,7 +293,7 @@ test "a name whose track an agent takes away is dropped with a message" {
 
 test "a volume that is dragged stays with its track when an agent moves it" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.run("add-track")
         b.click("frame/strip/track-block")
         let r = b.rect("$FIRST_ROW/volume")

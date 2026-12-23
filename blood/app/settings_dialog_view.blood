@@ -14,7 +14,7 @@ priv fn setting(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: (mut ui.Vie
     }
 }
 
-priv fn draw_settings(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_settings(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let d: view SettingsDialogState = s.settings_dialog
@@ -51,7 +51,7 @@ priv fn draw_settings(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The select of the light or dark theme, showing the one in use.
-priv fn theme_select(s: AppState, slot: ThemeSlot, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn theme_select(s: State, slot: ThemeSlot, k: kit.Kit, mut v: ui.View<Msg>) {
     let label = if slot == .Dark { "Dark theme" } else { "Light theme" }
     kit.select(mut v, "select", label, s.theme_in_use(slot), s.settings_dialog.popup, kit.SelectSpec { w: points(SETTINGS_SELECT) }, k) { move msg => .PickTheme { slot, msg: move msg } }
 }

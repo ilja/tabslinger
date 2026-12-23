@@ -198,7 +198,7 @@ priv fn keep_staff_signs(mut new: Vec<Beat>, voice: Voice, starts: [Fraction], f
     let pos = from
     let over: u64 = 0
     for i in 0..new.len() {
-        while over + 1 < starts.len && starts[over + 1] <= pos { over += 1 }
+        while over + 1 < starts.len() && starts[over + 1] <= pos { over += 1 }
         if starts[over] <= pos && pos < starts[over].add(voice.beats[over].duration.length()) {
             new[i].marks.take_staff_signs(voice.beats[over].marks)
             // A later piece of the beat goes on with its swell.

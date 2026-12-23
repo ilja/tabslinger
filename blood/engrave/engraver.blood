@@ -99,7 +99,7 @@ fn Engraver.turn_to(mut e: Engraver, page: PageKey) { if e.page != .Some(page) {
 priv struct ChangedBars { changed: Vec<bool>, jobs: Vec<u64> }
 
 fn Engraver.changed_bars(mut e: Engraver, input: PageInput, sections: [Option<SectionMark>]) -> ChangedBars {
-    let count = input.bars.len
+    let count = input.bars.len()
     e.bars.truncate(count)
     e.prepared.truncate(count)
     e.spacings.truncate(count)
@@ -207,13 +207,13 @@ priv fn Engraver.finish_page(mut e: Engraver, input: PageInput, move plan: PageP
 /// The systems the prepared bars wrap into.
 priv fn Engraver.system_keys(e: Engraver, input: PageInput) -> Vec<SystemKey> {
     let content_width = input.page.options.content_width()
-    let rooms: Vec<KeyRoom> = [key_room(key_before(input.masters, i), input.masters[i].key) for i in 0..input.masters.len]
+    let rooms: Vec<KeyRoom> = [key_room(key_before(input.masters, i), input.masters[i].key) for i in 0..input.masters.len()]
     let naturals = [spacing.natural() for spacing in e.spacings]
     let ranges = split_systems(naturals, rooms, content_width)
     let count = ranges.len()
     let keys: Vec<SystemKey> = Vec.with_capacity(count)
     // The system of every bar.
-    let places: Vec<u64> = Vec.with_capacity(input.bars.len)
+    let places: Vec<u64> = Vec.with_capacity(input.bars.len())
     for range in ranges {
         for _ in range.start..range.end { places.push(keys.len()) }
         keys.push(SystemKey { bars: range, fit: justify(range, e.spacings, rooms, content_width), last: keys.len() + 1 == count, links: [] })
@@ -229,7 +229,7 @@ priv fn Engraver.system_keys(e: Engraver, input: PageInput) -> Vec<SystemKey> {
 
 /// The bar before and after reach into a system with ties and lines.
 priv fn touches_change(changed: [bool], bars: BarRange) -> bool {
-    for i in bars.start.saturating_sub(1)..std.num.min(changed.len, bars.end + 1) { if changed[i] { return true } }
+    for i in bars.start.saturating_sub(1)..std.num.min(changed.len(), bars.end + 1) { if changed[i] { return true } }
     false
 }
 

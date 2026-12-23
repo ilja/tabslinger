@@ -44,7 +44,7 @@ fn Voice.end_of(v: Voice, beat: u64) -> Fraction {
 
 /// The first beat at or past `pos` of bar `bar`, of the lowest voice that has one there.
 priv fn first_beat_from(bars: [Bar], bar: u64, pos: Fraction) -> Option<SoundPlace> {
-    for index in bar..bars.len {
+    for index in bar..bars.len() {
         let found: Option<SoundPlace> = .None
         for voice in 0..bars[index].voices.len() {
             let start = ZERO

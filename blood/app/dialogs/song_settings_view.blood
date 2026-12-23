@@ -80,7 +80,7 @@ fn SettingsForm.first_entry(f: SettingsForm) -> Entry {
     }
 }
 
-priv fn draw_settings_form(s: AppState, f: SettingsForm, mut v: ui.View<Msg>) {
+priv fn draw_settings_form(s: State, f: SettingsForm, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let asks_to_keep = f.asks_what_to_keep(s.song())
@@ -234,7 +234,7 @@ priv fn draw_bar_course(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
 }
 
 /// The report after a retune.
-priv fn draw_unfit(s: AppState, report: str, mut v: ui.View<Msg>) {
+priv fn draw_unfit(s: State, report: str, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     kit.dialog(mut v, "retune-report", "Some notes did not fit", report, kit.DialogSpec { width: UNFIT_WIDTH, alert: true }, k, in_dialog(.Close), .Some(in_dialog(.Accept)), { mut _v => }) { mut v =>
         kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, k.on_dialog(), in_dialog(.Accept))

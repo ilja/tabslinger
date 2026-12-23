@@ -25,7 +25,7 @@ pub struct FileError { title: str, reason: str }
 pub fn FileState.blocks_keys(f: FileState) -> bool { f.guard.is_asking() || f.error is .Some(_) }
 
 /// Does `action`, asking about unsaved changes first.
-pub fn AppState.request(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.request(mut s: State, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
     // Leaving the song closes an open lens, so that the question covers it.
     s.leave_lens_or_report()
@@ -42,7 +42,7 @@ pub fn AppState.request(mut s: AppState, move action: core.Pending, mut tx: Tx) 
     }
 }
 
-pub fn AppState.answer_unsaved(mut s: AppState, answer: core.Answer, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.answer_unsaved(mut s: State, answer: core.Answer, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
     match s.files.guard.answer(answer) {
         .Save => s.write_current(mut tx)
@@ -52,11 +52,11 @@ pub fn AppState.answer_unsaved(mut s: AppState, answer: core.Answer, mut tx: Tx)
 }
 
 /// File › Save. While the unsaved question is up it answers that question.
-pub fn AppState.save(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.save(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.guard.is_asking() { s.answer_unsaved(.Save, mut tx) } else if s.files.panel is .None { s.write_current(mut tx) }
 }
 
-pub fn AppState.save_as(mut s: AppState, mut tx: Tx) {
+pub fn State.save_as(mut s: State, mut tx: Tx) {
     if s.files.panel is .Some(_) { return }
     // Saving under another name answers the question too.
     if s.files.guard.is_asking() { let _ = s.files.guard.answer(.Save) }
@@ -64,16 +64,16 @@ pub fn AppState.save_as(mut s: AppState, mut tx: Tx) {
     tx.ask(.SavePanel { name: s.suggested_file_name() })
 }
 
-priv fn AppState.shown_now(s: AppState) -> ShownSong { ShownSong { id: s.open.id(), revision: s.open.document().revision(), track: 0 } }
+priv fn State.shown_now(s: State) -> ShownSong { ShownSong { id: s.open.id(), revision: s.open.document().revision(), track: 0 } }
 
-pub fn AppState.clear_recent(mut s: AppState) needs { std.sys.Fs } { s.files.recent.clear(mut s.prefs) }
+pub fn State.clear_recent(mut s: State) needs { std.sys.Fs } { s.files.recent.clear(mut s.prefs) }
 
-pub fn AppState.remember_file(mut s: AppState, path: str) needs { std.sys.Fs } { s.files.recent.remember(path, mut s.prefs) }
+pub fn State.remember_file(mut s: State, path: str) needs { std.sys.Fs } { s.files.recent.remember(path, mut s.prefs) }
 
-pub fn AppState.dismiss_file_error(mut s: AppState) { s.files.error = .None }
+pub fn State.dismiss_file_error(mut s: State) { s.files.error = .None }
 
 /// Reads `path` into the window. A failure keeps the open song and says why.
-pub fn AppState.open_path(mut s: AppState, path: str) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.open_path(mut s: State, path: str) needs { std.sys.Fs, std.tasks.Tasks } {
     let song = try { core.decode_song(mcp.read_document(path)?)? } catch {
         mcp.FileError.Io(error) => return s.show_file_error("open", path, "${mcp.FileError.Io(error)}")
         mcp.FileError.Refused(reason) => return s.show_file_error("open", path, reason)
@@ -84,12 +84,12 @@ pub fn AppState.open_path(mut s: AppState, path: str) needs { std.sys.Fs, std.ta
 }
 
 /// Opens the song the app was started with, or else the one that was open last.
-pub fn AppState.open_first(mut s: AppState, launch_file: Option<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.open_first(mut s: State, launch_file: Option<str>) needs { std.sys.Fs, std.tasks.Tasks } {
     let found = if launch_file is .Some(_) { launch_file.clone() } else { s.files.recent.newest() }
     if found is .Some(path) { s.open_path(path) }
 }
 
-priv fn AppState.run_pending(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn State.run_pending(mut s: State, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     match move action {
         .NewSong => s.replace_song(core.new_document_song(), .None)
         .Browse => {
@@ -103,7 +103,7 @@ priv fn AppState.run_pending(mut s: AppState, move action: core.Pending, mut tx:
 }
 
 /// The open panel's answer.
-fn AppState.open_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.open_chosen(mut s: State, move file: Chosen, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     let .Some(asked_for) = std.mem.replace(mut s.files.panel, .None) else { return }
     match move file {
         // An agent edited behind the panel: those changes are asked about too.
@@ -115,32 +115,32 @@ fn AppState.open_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { 
 }
 
 /// The save panel's answer.
-fn AppState.save_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.save_chosen(mut s: State, move file: Chosen, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     let .Some(asked_for) = std.mem.replace(mut s.files.panel, .None) else { return }
     let saved = s.write_chosen(asked_for.id, move file)
     s.finish_save(saved, mut tx)
     s.open_waiting(mut tx)
 }
 
-priv fn AppState.open_waiting(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn State.open_waiting(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
     if std.mem.replace(mut s.files.waiting_open, .None) is .Some(path) { s.request(.OpenFile(path.clone()), mut tx) }
 }
 
 /// Saves to the song's file, or asks for one.
-priv fn AppState.write_current(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn State.write_current(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     let known: Option<str> = if s.open.path() is .Some(path) { .Some(path.to_owned()) } else { .None }
     let .Some(path) = known else { return s.save_as(mut tx) }
     let saved = s.write_song(path)
     s.finish_save(saved, mut tx)
 }
 
-fn AppState.finish_save(mut s: AppState, saved: bool, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.finish_save(mut s: State, saved: bool, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.guard.saved(saved) is .Some(action) { s.run_pending(action.clone(), mut tx) }
 }
 
 /// True when the current revision of the song `asked_for` reached the chosen file.
-priv fn AppState.write_chosen(mut s: AppState, asked_for: core.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
+priv fn State.write_chosen(mut s: State, asked_for: core.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
     let chosen = match move file {
         .File(path) => move path
         .Cancelled => return false
@@ -162,7 +162,7 @@ priv fn AppState.write_chosen(mut s: AppState, asked_for: core.DocumentId, move 
     s.write_song(path)
 }
 
-fn AppState.write_song(mut s: AppState, path: str) -> bool needs { std.sys.Fs } {
+fn State.write_song(mut s: State, path: str) -> bool needs { std.sys.Fs } {
     mcp.write_atomic(path, core.encode_song(s.song())) catch {
         error => {
             s.show_file_error("save", path, "$error")
@@ -174,22 +174,22 @@ fn AppState.write_song(mut s: AppState, path: str) -> bool needs { std.sys.Fs } 
     true
 }
 
-fn AppState.show_file_error(mut s: AppState, verb: str, path: str, reason: str) {
+fn State.show_file_error(mut s: State, verb: str, path: str, reason: str) {
     let name: str = std.path.file_name(path) ?? path.clone()
     s.files.error = .Some(FileError { title: "Couldn’t $verb “$name”", reason: reason.clone() })
 }
 
-priv fn AppState.show_panel_error(mut s: AppState, verb: str, reason: str) {
+priv fn State.show_panel_error(mut s: State, verb: str, reason: str) {
     s.files.error = .Some(FileError { title: "Couldn’t $verb the song", reason: reason.clone() })
 }
 
-fn AppState.suggested_file_name(s: AppState) -> str {
+fn State.suggested_file_name(s: State) -> str {
     if s.open.path() is .Some(path) { if (try std.path.file_name(path)) is .Ok(name) { return name.clone() } }
     "${file_stem_for(s.open.name())}$EXTENSION"
 }
 
 /// Keeps a copy of the unsaved song where Open Recent finds it.
-fn AppState.write_recovery_copy(mut s: AppState) -> bool needs { std.sys.Fs } {
+fn State.write_recovery_copy(mut s: State) -> bool needs { std.sys.Fs } {
     let .Some(kept_in) = s.files.recovery_dir else { return false }
     let dir = kept_in.clone()
     let path = unused_recovery_path(dir, file_stem_for(s.open.name()))
@@ -210,11 +210,11 @@ fn AppState.write_recovery_copy(mut s: AppState) -> bool needs { std.sys.Fs } {
 }
 
 /// The close button. Behind a panel the window goes only when nothing is lost.
-fn AppState.close_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } { s.leave(.CloseWindow, mut tx) }
+fn State.close_requested(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } { s.leave(.CloseWindow, mut tx) }
 
 /// Quit. A log-out or restart does not wait for an answer: the unsaved song goes to a recovery copy
 /// instead, with what is in an open lens.
-fn AppState.quit_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.quit_requested(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     s.leave_lens_or_report()
     if std.mem.replace(mut s.files.session_ends, false) && s.open.is_dirty() {
         if s.write_recovery_copy() { tx.ask(.Quit) }
@@ -223,7 +223,7 @@ fn AppState.quit_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.
     s.leave(.Quit, mut tx)
 }
 
-fn AppState.leave(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.leave(mut s: State, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .None { return s.request(move action, mut tx) }
     // Saving leaves a lens open under its panel.
     s.leave_lens_or_report()
@@ -231,12 +231,12 @@ fn AppState.leave(mut s: AppState, move action: core.Pending, mut tx: Tx) needs 
 }
 
 /// The system or a drop gave files: the window holds one song, so the first opens.
-fn AppState.files_opened(mut s: AppState, files: Vec<str>, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.files_opened(mut s: State, files: Vec<str>, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if files.is_empty() { return }
     if s.files.panel is .Some(_) { s.files.waiting_open = .Some(files[0].clone()) } else { s.request(.OpenFile(files[0].clone()), mut tx) }
 }
 
 /// What the window shows about the song: its name, the edited dot and its file.
-pub fn AppState.window_chrome(s: AppState) -> kit.WindowChrome {
+pub fn State.window_chrome(s: State) -> kit.WindowChrome {
     kit.WindowChrome { title: s.open.name(), edited: s.open.is_dirty(), file: if s.open.path() is .Some(path) { .Some(path.to_owned()) } else { .None } }
 }

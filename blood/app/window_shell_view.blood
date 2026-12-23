@@ -1,7 +1,7 @@
 /// The window's root view: the frame around the score page, and what floats over it.
 namespace app
 
-pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+pub fn draw_app(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, k.c.page) }) { mut v =>
         draw_frame(s, mut v)
@@ -24,7 +24,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The bars of the frame are drawn once and shown again until something in them changes.
-priv fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_frame(s: State, mut v: ui.View<Msg>) {
     v.col("frame", ui.Box.fill()) { mut v =>
         let said: view Facts = s.facts()
         let settings = s.settings

@@ -3,7 +3,7 @@ namespace app
 
 /// What runs behind one window.
 pub struct Running {
-    state: AppState
+    state: State
     native: kit.NativeWindow
     /// What the menus and the title bar last showed.
     menus: Option<MenuState> = .None
@@ -37,7 +37,7 @@ pub struct Running {
 @derive(Copy)
 priv struct PressedKey { key: ui.KeyIn, mods: ui.Mods, typing: bool }
 
-pub fn Running.of(move state: AppState, native: kit.NativeWindow) -> Running { Running { state: move state, native: native.clone() } }
+pub fn Running.of(move state: State, native: kit.NativeWindow) -> Running { Running { state: move state, native: native.clone() } }
 
 pub fn draw_running(r: Running, mut v: ui.View<Msg>) { draw_app(r.state, mut v) }
 
@@ -168,7 +168,7 @@ priv fn Running.sync_window(mut r: Running, mut window: ui.Window) needs { kit.N
 }
 
 /// What a press beside the panel on top does: the key of the panel and its message.
-priv fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
+priv fn State.top_panel(s: State) -> Option<(str, Msg)> {
     if s.files.blocks_keys() { return .None }
     // A press beside the open list closes only the list.
     if s.settings_dialog.open { return if s.settings_dialog.popup.menu.open { .None } else { .Some(("settings", .CloseSettings)) } }
@@ -229,7 +229,7 @@ priv fn Running.pass_key(mut r: Running) {
 }
 
 /// The shape of the pointer at a place of the window.
-priv fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
+priv fn State.pointer_shape(s: State, x: f32, y: f32) -> ui.PointerCursor {
     let left = s.track_block_width() + MAP_GAP
     let over = y >= TOP_BAR_HEIGHT && y < TOP_BAR_HEIGHT + STRIP_HEIGHT && x >= left - MAP_GAP
     if s.drags_strip() || (over && !s.has_dialog()) { s.strip_pointer(x - left, s.map_width()) } else { .Default }
@@ -316,7 +316,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
 
 /// Milliseconds the window may sleep while nothing moves: short while a thread writes a file or the
 /// speakers are about to rest, which only the loop looks at.
-fn AppState.idle_wait(s: AppState) -> u64 {
+fn State.idle_wait(s: State) -> u64 {
     let winds_down = s.player.transport.line == .Open && !s.player.transport.resting
     let writes = s.exports_audio() || (s.dialog is .Pdf(d) && d.writing is .Some(_))
     if winds_down || writes { 100 } else { 1_000 }

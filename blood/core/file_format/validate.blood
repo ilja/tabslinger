@@ -20,8 +20,8 @@ priv fn is_too_long(text: str) -> bool { text.len() > MAX_TEXT_CHARS && char_cou
 priv fn too_long(path: str) -> SongFileError { invalid(path, "text is longer than ${MAX_TEXT_CHARS} characters") }
 
 priv fn check_master_bars(bars: [MasterBar]) fails { SongFileError } {
-    if bars.len == 0 || bars.len > MAX_BARS { fail invalid("bars", "a song has 1 to ${MAX_BARS} bars, not ${bars.len}") }
-    for i in 0..bars.len {
+    if bars.len() == 0 || bars.len() > MAX_BARS { fail invalid("bars", "a song has 1 to ${MAX_BARS} bars, not ${bars.len()}") }
+    for i in 0..bars.len() {
         if bars[i].tempo_bpm < MIN_TEMPO || bars[i].tempo_bpm > MAX_TEMPO {
             fail invalid("bars[${i}].tempo_bpm", "tempo must be ${MIN_TEMPO} to ${MAX_TEMPO} bpm")
         }

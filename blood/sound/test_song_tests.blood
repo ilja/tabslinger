@@ -8,8 +8,8 @@ priv const EXACT: f64 = 1e-9
 priv fn near(actual: f64, expected: f64) -> bool { (actual - expected).abs() <= EXACT }
 
 priv fn all_near(actual: [f64], expected: [f64]) -> bool {
-    if actual.len != expected.len { return false }
-    for i in 0..actual.len { if !near(actual[i], expected[i]) { return false } }
+    if actual.len() != expected.len() { return false }
+    for i in 0..actual.len() { if !near(actual[i], expected[i]) { return false } }
     true
 }
 

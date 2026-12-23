@@ -1,7 +1,7 @@
 /// What every message does to the state.
 namespace app
 
-pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn State.update(mut s: State, move msg: Msg, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if msg.is_from_person() { s.files.session_ends = false }
     match move msg {
         .Tick => s.expire()
@@ -76,4 +76,4 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
     }
 }
 
-priv fn AppState.show_score_bar(mut s: AppState) { s.score_bar_until = .Some(s.now + SCROLL_BAR_SECONDS) }
+priv fn State.show_score_bar(mut s: State) { s.score_bar_until = .Some(s.now + SCROLL_BAR_SECONDS) }

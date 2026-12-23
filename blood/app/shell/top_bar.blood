@@ -13,9 +13,9 @@ priv const COMPACT_TOP_BAR_WIDTH: f32 = 1180.0
 /// Below this one the other bars do.
 priv const COMPACT_WIDTH: f32 = 1100.0
 
-fn AppState.is_top_bar_compact(s: AppState) -> bool { s.window.w < COMPACT_TOP_BAR_WIDTH }
+fn State.is_top_bar_compact(s: State) -> bool { s.window.w < COMPACT_TOP_BAR_WIDTH }
 
-fn AppState.is_compact(s: AppState) -> bool { s.window.w < COMPACT_WIDTH }
+fn State.is_compact(s: State) -> bool { s.window.w < COMPACT_WIDTH }
 
 /// Whether the title bar may move the window while the pointer is at `x`, `y`: not over the controls
 /// of the top bar, used or not, nor over what the title bar covers below it.
@@ -32,7 +32,7 @@ priv fn moves_window(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
 /// The message that runs the action `id`.
 priv fn run_msg(id: str) -> Msg { .Run { action: action_index(id) } }
 
-priv fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_top_bar(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit().standing_on(s.appearance.chrome().top_bar)
     let chrome = s.appearance.chrome()
     let start = if std.os.macos() && !s.full_screen { WINDOW_BUTTONS + kit.SPACE_12 } else { kit.SPACE_16 }

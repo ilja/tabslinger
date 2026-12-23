@@ -11,7 +11,7 @@ priv const TRANSPORT: str = "frame/top-bar/parts/transport"
 /// A window whose song plays without a sound, which its engine renders quickly.
 priv fn quiet_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     for track in mut song.tracks { track.mix.muted = true }
-    let b = Bench.of(AppState.with_song(move song))
+    let b = Bench.of(State.with_song(move song))
     b.r.state.take_line(Line.new(LOWEST_RATE, false))
     b
 }
@@ -80,7 +80,7 @@ fn Bench.agent(mut b: Bench, tool: str, arguments: str) -> mcp.Response needs { 
 }
 
 /// An agent plays from `bar`, counted from 0.
-fn AppState.agent_plays(mut s: AppState, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
+fn State.agent_plays(mut s: State, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
 
 test "space plays from the cursor and stops, and the window rests again" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
@@ -105,7 +105,7 @@ test "space plays from the cursor and stops, and the window rests again" {
 
 test "the output rests once quiet and wakes for the next sound" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.tap("3")
         b.wait(1.0)
         // The typed note still sounds.
@@ -367,12 +367,12 @@ test "opening another song stops play" {
 
 test "a typed note is heard unless switched off" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = Bench.of(AppState.blank())
+        let b = Bench.of(State.blank())
         b.tap("3")
         assert b.r.state.player.has_preview_guitars && b.r.state.player.typed is .None && b.doing() == .Stopped
         b.wait(IDLE)
         assert b.output_rests()
-        let silent = Bench.of(AppState.blank())
+        let silent = Bench.of(State.blank())
         silent.r.state.settings.sound_typing = false
         silent.tap("3")
         assert !silent.r.state.player.has_preview_guitars && silent.r.state.player.line.is_empty()
@@ -384,7 +384,7 @@ test "a moving playhead draws only its line, the strip's marks and the counter a
         let b = quiet_bench(core.long_sample_song(28))
         b.tap("Space")
         b.wait(1.0)
-        let s: view AppState = b.r.state
+        let s: view State = b.r.state
         let (systems, frame, tools) = ([s.system_stamp(i, 8.0).value for i in 0..s.score.layout.systems.len()], s.frame_stamp().value, s.facts().tools_stamp.value)
         let before = b.playhead()
         b.frame(DISPLAY_FRAME)
@@ -481,7 +481,7 @@ test "space presses the focused switch of a dialog and does not play" {
             b.tap("Tab")
             b.tap("Space")
             assert !b.r.state.player.is_running()
-            if b.r.state.settings != (AppSettings {}) { return }
+            if b.r.state.settings != (Settings {}) { return }
         }
         assert "no switch took the key" == ""
     }

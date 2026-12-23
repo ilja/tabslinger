@@ -23,7 +23,7 @@ shareable extern service EngineEntry {
     @c_symbol("ts_app_render") fn render() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
 }
 
-pub layer DefaultSpeakers: SoundOutput needs { EngineEntry, speakers.SpeakersSys } {
+pub layer DefaultSpeakers: SoundOutput needs { EngineEntry, speakers.Sys } {
     let open_device: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>> = std.sync.Shared.new_mutex<Option<speakers.Speakers>>(.None)
     defer drop_device(move open_device)
     fn open() -> Result<u32, str> {
@@ -44,22 +44,22 @@ pub layer DefaultSpeakers: SoundOutput needs { EngineEntry, speakers.SpeakersSys
     fn failure() -> Option<str> { std.sync.Shared.with_mutex(open_device, { mut d => if d is .Some(device) { device.failure() } else { .None } }) }
 }
 
-priv fn close_device(move device: Option<speakers.Speakers>) needs { speakers.SpeakersSys } { if move device is .Some(open) { speakers.Speakers.close(move open) } }
+priv fn close_device(move device: Option<speakers.Speakers>) needs { speakers.Sys } { if move device is .Some(open) { speakers.Speakers.close(move open) } }
 
-priv fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>>) needs { speakers.SpeakersSys } {
+priv fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>>) needs { speakers.Sys } {
     std.sync.Shared.release_mutex_with(move held) { move device => close_device(move device) }
 }
 
 /// Opens the speakers when something waits to be heard on them. The first time takes the system over
 /// a tenth of a second, so the window does it once what the user did shows. True when it tried.
-fn AppState.open_wanted_speakers(mut s: AppState) -> bool needs { SoundOutput } {
+fn State.open_wanted_speakers(mut s: State) -> bool needs { SoundOutput } {
     if !s.player.transport.wants_speakers(s.player.typed is .Some(_)) { return false }
     s.open_speakers()
     true
 }
 
 /// Opens the speakers unless they are. What cannot be opened is told by the play that asked for it.
-fn AppState.open_speakers(mut s: AppState) needs { SoundOutput } {
+fn State.open_speakers(mut s: State) needs { SoundOutput } {
     if !s.player.transport.needs_speakers() { return }
     match SoundOutput.open() {
         .Ok(rate) => s.take_line(Line.new(rate, true))
@@ -72,7 +72,7 @@ fn AppState.open_speakers(mut s: AppState) needs { SoundOutput } {
 
 /// Once for each turn of the window's loop: does what the updates asked of the device and of the
 /// thread that prepares songs, and takes what the engine says. True when something shown changed.
-fn AppState.tend_sound(mut s: AppState) -> bool needs { PlaybackDesk, SoundOutput } {
+fn State.tend_sound(mut s: State) -> bool needs { PlaybackDesk, SoundOutput } {
     let starts = s.player.transport.stops_waiting()
     if starts { s.play_from_cursor() }
     if PlaybackDesk.ready() is .Some(prepared) { s.take_prepared(move prepared) }
@@ -86,7 +86,7 @@ fn AppState.tend_sound(mut s: AppState) -> bool needs { PlaybackDesk, SoundOutpu
 }
 
 /// Lets go of a device that stopped working, and says why.
-priv fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutput } {
+priv fn State.lose_failed_speakers(mut s: State) -> bool needs { SoundOutput } {
     if s.player.line.is_empty() || !s.player.line[0].is_device { return false }
     let .Some(reason) = SoundOutput.failure() else { return false }
     s.close_line()
@@ -98,7 +98,7 @@ priv fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutp
 }
 
 /// Starts the device after a command, and pauses it once the line rests.
-priv fn AppState.move_speakers(mut s: AppState) needs { SoundOutput } {
+priv fn State.move_speakers(mut s: State) needs { SoundOutput } {
     if s.player.line.is_empty() || !s.player.line[0].is_device { return }
     s.player.line[0].latency = SoundOutput.latency()
     match s.player.transport.move_device() {
@@ -109,7 +109,7 @@ priv fn AppState.move_speakers(mut s: AppState) needs { SoundOutput } {
 }
 
 /// Lets go of the device and the engine.
-fn AppState.close_line(mut s: AppState) needs { SoundOutput } {
+fn State.close_line(mut s: State) needs { SoundOutput } {
     for line in move std.mem.replace(mut s.player.line, []) {
         if line.is_device { SoundOutput.close() }
         Line.close(move line)

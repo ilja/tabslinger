@@ -139,7 +139,7 @@ priv enum Message {
 
 /// Reads one line, without its newline.
 fn Session.read(mut s: Session, line: [u8]) -> Step {
-    let end = if line.len > 0 && line[line.len - 1] == '\r' { line.len - 1 } else { line.len }
+    let end = if line.len() > 0 && line[line.len() - 1] == '\r' { line.len() - 1 } else { line.len() }
     let start: u64 = if end >= 3 && line[0] == 0xef && line[1] == 0xbb && line[2] == 0xbf { 3 } else { 0 }
     // What is no JSON has no id to answer to, and an answer could go back and forth for ever.
     let value = try { parse_value(line[start..end])? } catch { std.json.Bad { .. } => return .Nothing }

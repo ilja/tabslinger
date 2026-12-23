@@ -69,7 +69,7 @@ pub fn is_wav(path: str) -> bool needs { std.sys.Fs } {
         read_up_to(path, 11, mut start)?
     } catch { std.sys.IoError { .. } => return false }
     let bytes = start.view_of()
-    bytes.len >= 12 && bytes[0..4] == std.bytes.of_str("RIFF") && bytes[8..12] == std.bytes.of_str("WAVE")
+    bytes.len() >= 12 && bytes[0..4] == std.bytes.of_str("RIFF") && bytes[8..12] == std.bytes.of_str("WAVE")
 }
 
 priv const MAX_FILE: u64 = 16 * 1024 * 1024

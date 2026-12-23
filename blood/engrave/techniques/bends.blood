@@ -118,7 +118,7 @@ fn BendArrow.paint(b: BendArrow, with_sizes: bool, mut out: Vec<DrawItem>) {
         out.push(arrow_head(Point { x, y: top }, top + HEAD_OVERLAP > top, b.address))
         if with_sizes { out.push(b.size(x, top, first)) }
     }
-    for i in 1..points.len {
+    for i in 1..points.len() {
         let before = points[i - 1]
         let after = points[i]
         let start = Point {
@@ -140,7 +140,7 @@ fn BendArrow.paint(b: BendArrow, with_sizes: bool, mut out: Vec<DrawItem>) {
 
 /// True when the pitch changes after point `index`.
 priv fn moves_after(points: [core.CurvePoint], index: u64) -> bool {
-    points[index..points.len].any({ point => point.quarter_tones != points[index].quarter_tones })
+    points[index..points.len()].any({ point => point.quarter_tones != points[index].quarter_tones })
 }
 
 fn BendArrow.size(b: BendArrow, x: f64, tip: f64, quarter_tones: i8) -> DrawItem {

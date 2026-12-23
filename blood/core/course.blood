@@ -75,7 +75,7 @@ pub fn SignPlace.word(p: SignPlace) -> str { match p { .Start => "start", .End =
 
 /// The bar a D.S. at the end of bar `jump` goes to: the last Segno at or before it.
 pub fn segno_for(bars: [MasterBar], jump: u64) -> Option<u64> {
-    if jump >= bars.len { return .None }
+    if jump >= bars.len() { return .None }
     let found: Option<u64> = .None
     for i in 0..=jump { if bars[i].start_sign == .Some(StartSign.Segno) { found = .Some(i) } }
     found
@@ -83,7 +83,7 @@ pub fn segno_for(bars: [MasterBar], jump: u64) -> Option<u64> {
 
 /// The bar a To Coda at the end of bar `from` goes to: the first Coda after it.
 pub fn coda_for(bars: [MasterBar], from: u64) -> Option<u64> {
-    for i in from + 1..bars.len { if bars[i].start_sign == .Some(StartSign.Coda) { return .Some(i) } }
+    for i in from + 1..bars.len() { if bars[i].start_sign == .Some(StartSign.Coda) { return .Some(i) } }
     .None
 }
 

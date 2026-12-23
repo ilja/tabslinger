@@ -21,7 +21,7 @@ pub fn SettingsDialogState.show_error(mut d: SettingsDialogState, move error: st
 }
 
 /// The themes one select lists, and the place of the one in use.
-fn AppState.theme_entries(s: AppState, slot: ThemeSlot) -> (Vec<ui.kit.MenuEntry>, Option<u32>) {
+fn State.theme_entries(s: State, slot: ThemeSlot) -> (Vec<ui.kit.MenuEntry>, Option<u32>) {
     let themes = if slot == .Dark { s.themes.dark_themes() } else { s.themes.light_themes() }
     let current = s.theme_in_use(slot)
     let entries: Vec<ui.kit.MenuEntry> = Vec.with_capacity(themes.len())
@@ -34,12 +34,12 @@ fn AppState.theme_entries(s: AppState, slot: ThemeSlot) -> (Vec<ui.kit.MenuEntry
     (move entries, selected)
 }
 
-fn AppState.theme_in_use(s: AppState, slot: ThemeSlot) -> str {
+fn State.theme_in_use(s: State, slot: ThemeSlot) -> str {
     s.themes.resolve(slot == .Dark, s.settings.light_theme, s.settings.dark_theme).name.clone()
 }
 
 /// The list of themes of `slot` was opened, moved in or chosen from.
-fn AppState.pick_theme(mut s: AppState, slot: ThemeSlot, msg: kit.PopupMsg, mut tx: Tx) needs { std.sys.Fs } {
+fn State.pick_theme(mut s: State, slot: ThemeSlot, msg: kit.PopupMsg, mut tx: Tx) needs { std.sys.Fs } {
     let (entries, selected) = s.theme_entries(slot)
     s.settings_dialog.slot = slot
     if s.settings_dialog.popup.update(entries, selected, msg) is .Some(row) {
@@ -52,11 +52,11 @@ fn AppState.pick_theme(mut s: AppState, slot: ThemeSlot, msg: kit.PopupMsg, mut 
 }
 
 /// Asks for a theme file. Without a data folder there is nowhere to keep the theme.
-fn AppState.import_theme(mut s: AppState, mut tx: Tx) {
+fn State.import_theme(mut s: State, mut tx: Tx) {
     if s.themes_dir is .None { s.settings_dialog.show_error("Themes cannot be imported without a data folder") } else { tx.ask(.ThemePanel) }
 }
 
-fn AppState.theme_chosen(mut s: AppState, move file: Chosen) needs { std.sys.Fs } {
+fn State.theme_chosen(mut s: State, move file: Chosen) needs { std.sys.Fs } {
     let .Some(kept_in) = s.themes_dir else { return }
     let dir = kept_in.clone()
     let path = match move file {

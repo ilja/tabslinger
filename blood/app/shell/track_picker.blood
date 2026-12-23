@@ -11,7 +11,7 @@ priv const PICKER_FOOTER: f32 = 1.0 + kit.SPACE_4 + PICKER_BUTTON
 priv fn picker_content(tracks: u64) -> f32 { tracks.to_f32() * PICKER_ROW + tracks.saturating_sub(1).to_f32() * kit.SPACE_4 }
 
 /// The height of what scrolls in the open popup.
-fn AppState.popup_view(s: AppState) -> f32 {
+fn State.popup_view(s: State) -> f32 {
     match s.popup {
         .Some(.Tracks) => std.f32.min(picker_content(s.song().tracks.len()), PICKER_LIST)
         .Some(.Warnings) => WARNINGS_HEIGHT
@@ -26,7 +26,7 @@ priv fn rename_field_id(index: u64) -> ui.Id {
     ui.key("root").child("tracks").child("panel").child("track-rows").child("view").child("content").child("track").index(index).child("choose").child("words").child("name")
 }
 
-priv fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_track_picker(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let chrome = s.appearance.chrome()
@@ -56,7 +56,7 @@ priv fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// `scrolls` keeps the buttons clear of the scroll bar.
-priv fn draw_track_row(s: AppState, index: u64, scrolls: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_track_row(s: State, index: u64, scrolls: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let song: view core.Song = s.song()
     let track: view core.Track = song.tracks[index]
     let current = s.open.session().cursor().track == index
@@ -87,7 +87,7 @@ priv fn draw_track_row(s: AppState, index: u64, scrolls: bool, k: kit.Kit, chrom
 }
 
 /// The check mark of the current track, its name or the field for it, and its tuning.
-priv fn draw_track_words(s: AppState, track: core.Track, current: bool, renaming: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_track_words(s: State, track: core.Track, current: bool, renaming: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     v.row("check", ui.Box { w: points(20.0), h: .Hug }) { mut v => if current { kit.frame_text(mut v, "mark", "✓", 13.0, 700, chrome.link) } }
     v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
         if renaming {
@@ -111,7 +111,7 @@ priv fn picker_text_button(mut v: ui.View<Msg>, key: str, name: str, label: str,
 }
 
 /// M and S: a letter that stays pressed in.
-priv fn picker_toggle(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sign: str, on: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
+priv fn picker_toggle(s: State, mut v: ui.View<Msg>, key: str, name: str, sign: str, on: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
     let spec = kit.BarButtonSpec {
         w: points(PICKER_BUTTON), h: PICKER_BUTTON, checked: .Some(on)
         border: if on { chrome.link } else { chrome.control_border }, fill: if on { chrome.selected_fill } else { ui.Color.clear() }
@@ -122,7 +122,7 @@ priv fn picker_toggle(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sig
 @derive(Copy, Eq)
 priv enum PickerSign { Copies, Up, Down, Cross }
 
-priv fn picker_icon_button(s: AppState, mut v: ui.View<Msg>, key: str, name: str, sign: PickerSign, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
+priv fn picker_icon_button(s: State, mut v: ui.View<Msg>, key: str, name: str, sign: PickerSign, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
     let spec = kit.BarButtonSpec { w: points(PICKER_BUTTON), h: PICKER_BUTTON, border: chrome.control_border, disabled: !enabled }
     helped(s, mut v, key, name, name, spec, k, move msg) { mut v =>
         v.canvas_static("sign", ui.Size { w: 12.0, h: 12.0 }) { mut c => paint_picker_sign(mut c, sign, k.c.text_base) }
