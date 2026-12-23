@@ -1,0 +1,408 @@
+/// Lenses driven in the whole window, with key and pointer events. The document is that of `core`,
+/// beside the state, until the state holds it.
+namespace app
+
+/// Presses an editing key: an open lens is left first; its own key only applies and closes it, and
+/// undo and redo drop its draft.
+fn AppState.press_over_lens(mut s: AppState, mut open: core.OpenDocument, key: core.EditorKey) {
+    s.status_error = .None
+    let closes = if s.lens.kind() is .Some(kind) { key == .Lens(kind) } else { false }
+    let how: LensClose = if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave }
+    close_lens(mut s.lens, mut open, how) catch { error => {
+        s.report("$error")
+        s.show_open(mut open)
+        return
+    } }
+    if !closes {
+        let effect = open.edit_session({ mut session => session.press(key)? }) catch { error => {
+            s.report("$error")
+            s.show_open(mut open)
+            return
+        } }
+        if effect is .OpenLens { lens, .. } { s.open_lens_or_report(mut open, lens) }
+        else if key is .Lens(kind) { s.open_lens_or_report(mut open, kind) }
+    }
+    s.show_open(mut open)
+}
+
+/// Does what a control or a key of the open lens says.
+fn AppState.answer_lens(mut s: AppState, mut open: core.OpenDocument, move msg: LensMsg) {
+    let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }
+    if pressed.is_some() { s.status_error = .None }
+    match lens_message(mut s.lens, mut open, move msg) {
+        .Done => {}
+        .Failed(reason) => s.report(reason)
+        .Unused | .Passed => {
+            // The key of another lens moves on to that one.
+            if pressed is .Some(press) { if lens_of_key(press) is .Some(kind) { s.press_over_lens(mut open, .Lens(kind)) } }
+        }
+    }
+    s.show_open(mut open)
+}
+
+/// The lens that a key opens.
+fn lens_of_key(press: KeyPress) -> Option<core.LensKind> {
+    let plain = press
+    if press.key is .Char(ch) { if ch >= 'A' && ch <= 'Z' { plain.key = .Char(ch + 32) } }
+    for i in 0..ACTIONS.len() {
+        if ACTION_KEYS[i] == .Some(plain) { if ACTIONS[i].run is .Key(.Lens(kind)) { return .Some(core_lens(kind)) } }
+    }
+    .None
+}
+
+fn core_lens(kind: later.LensKind) -> core.LensKind {
+    match kind {
+        .Slide => .Slide, .Bend => .Bend, .Whammy => .Whammy, .Grace => .Grace, .Harmonic => .Harmonic, .Rasgueado => .Rasgueado, .Rake => .Rake
+        .Arpeggio => .Arpeggio, .Scrape => .Scrape, .Swell => .Swell, .Wah => .Wah, .LeftFinger => .LeftFinger, .RightFinger => .RightFinger
+        .Dynamic => .Dynamic, .Sound => .Sound, .Tuplet => .Tuplet, .Barre => .Barre, .Octave => .Octave, .ChordName => .ChordName, .Text => .Text
+    }
+}
+
+struct LensBench { b: Bench, open: core.OpenDocument }
+
+fn LensBench.of(move song: core.Song, cursor: core.Cursor) -> LensBench needs { std.tasks.Tasks } { LensBench.sized(move song, cursor, WINDOW_SIZE) }
+
+fn LensBench.sized(move song: core.Song, cursor: core.Cursor, size: ui.Size) -> LensBench needs { std.tasks.Tasks } {
+    let state = AppState.with_song(song.clone())
+    let open = core.OpenDocument.new(move song)
+    open.edit_session({ mut session => session.set_cursor(cursor) })
+    state.show_open(mut open)
+    LensBench { b: Bench.sized(move state, size), open: move open }
+}
+
+/// The sample song with the cursor on beat `pos` of bar `bar`, from 0.
+fn lens_at(bar: u64, pos: core.Fraction, string: u8) -> LensBench needs { std.tasks.Tasks } { LensBench.of(core.sample_song(), core.Cursor { bar, pos, string }) }
+
+/// The first eighth of bar 5: a note that a slide can lead to the next one from.
+fn slide_note() -> LensBench needs { std.tasks.Tasks } { lens_at(4, core.ZERO, 5) }
+
+/// The bent half note of bar 6, on string 2.
+fn bent_note() -> LensBench needs { std.tasks.Tasks } { lens_at(5, core.Fraction.new(1, 4), 2) }
+
+fn LensBench.state(l: LensBench) -> view AppState { l.b.r.state }
+
+/// One input, as the window's loop hands it on.
+fn LensBench.input(mut l: LensBench, input: ui.Input) needs { BenchHost } {
+    l.b.r.note_input(l.b.scene, input)
+    l.b.scene.input_with(mut l.b.r, input, draw_running) { mut r, move msg, move cmds =>
+        r.take(move msg)
+        move cmds
+    }
+    l.b.r.note_routed(l.b.scene, input)
+    let answered = !l.b.r.inbox.is_empty()
+    let others: Vec<Msg> = []
+    for msg in std.mem.replace(mut l.b.r.inbox, []) {
+        match msg {
+            .Lens { by } => l.b.r.state.answer_lens(mut l.open, by.clone())
+            .Run { action } => if ACTIONS[action].run is .Key(.Lens(kind)) { l.b.r.state.press_over_lens(mut l.open, .Lens(core_lens(kind))) } else { others.push(msg.clone()) }
+            _ => others.push(msg.clone())
+        }
+    }
+    l.b.r.inbox = move others
+    l.b.r.settle(mut l.b.scene)
+    l.settle()
+    // As `Running.handle` does.
+    if answered && l.b.r.by_pointer && !l.state().has_dialog() { l.focus(l.state().lens.keys_id()) }
+}
+
+fn LensBench.focus(mut l: LensBench, id: ui.Id) needs { BenchHost } {
+    l.b.scene.input_with(mut l.b.r, .Focus { id }, draw_running) { mut _r, move _msg, move cmds => move cmds }
+    l.b.redraw()
+}
+
+/// Draws what changed, and gives a new field the keys.
+fn LensBench.settle(mut l: LensBench) needs { BenchHost } {
+    l.b.redraw()
+    if l.b.r.state.lens.take_keys() is .Some(field) { l.focus(field) }
+}
+
+/// Presses a key as its cap shows it. Without a lens it goes to the editor.
+fn LensBench.key(mut l: LensBench, cap: str) needs { BenchHost } {
+    let .Some(press) = key_press(cap, Platform.current()) else {
+        assert cap == "a known key"
+        return
+    }
+    if l.state().lens.is_open() { l.input(.Key { key: press.key, mods: press.mods }) } else if lens_of_key(press) is .Some(kind) { l.edit(.Lens(kind)) }
+}
+
+/// Presses the characters of `keys` one by one.
+fn LensBench.keys(mut l: LensBench, keys: str) needs { BenchHost } {
+    for ch in keys.chars() { l.input(.Key { key: .Char(ch), mods: ui.Mods { shift: ch == ':' } }) }
+}
+
+/// Presses a key of the editor.
+fn LensBench.edit(mut l: LensBench, key: core.EditorKey) needs { BenchHost } {
+    l.b.r.state.press_over_lens(mut l.open, key)
+    l.settle()
+}
+
+fn LensBench.agent(mut l: LensBench, command: core.Command) needs { BenchHost } {
+    let done = (try l.open.edit_session({ mut session => session.edit_document({ mut document => document.apply(.Agent, "Agent", command)? })? })).is_ok()
+    assert done
+    l.b.r.state.show_open(mut l.open)
+    l.settle()
+}
+
+fn LensBench.click_at(mut l: LensBench, x: f32, y: f32) needs { BenchHost } {
+    l.input(.Down { x, y })
+    l.input(.Up { x, y })
+}
+
+/// The path of something on the panel.
+fn on_panel(path: str) -> str { "lens/panel/$path" }
+
+fn LensBench.click(mut l: LensBench, path: str) needs { BenchHost } {
+    let r = l.b.rect(on_panel(path))
+    assert l.b.has(on_panel(path))
+    l.click_at(r.x + r.w * 0.5, r.y + r.h * 0.5)
+}
+
+/// Presses, moves halfway and all the way, and lets go.
+fn LensBench.drag(mut l: LensBench, from: (f32, f32), by: (f32, f32)) needs { BenchHost } {
+    l.input(.Down { x: from.0, y: from.1 })
+    l.input(.Move { x: from.0 + by.0 * 0.5, y: from.1 + by.1 * 0.5 })
+    l.input(.Move { x: from.0 + by.0, y: from.1 + by.1 })
+    l.input(.Up { x: from.0 + by.0, y: from.1 + by.1 })
+}
+
+fn LensBench.kind(l: LensBench) -> Option<core.LensKind> { l.state().lens.kind() }
+
+fn LensBench.revision(l: LensBench) -> u64 { l.open.document().revision() }
+
+fn LensBench.beat(l: LensBench, bar: u64, beat: u64) -> core.Beat { l.open.document().song().tracks[0].bars[bar].voices[0].beats[beat].clone() }
+
+fn LensBench.marks(l: LensBench, bar: u64, beat: u64) -> core.NoteMarks { l.beat(bar, beat).notes[0].marks }
+
+fn LensBench.error(l: LensBench) -> str { if l.state().status_error is .Some(error) { error.message.clone() } else { "" } }
+
+/// The lens is open with its draft on the score only, and Escape leaves no trace.
+fn LensBench.cancels(mut l: LensBench) needs { BenchHost } {
+    assert !l.state().lens.commands.is_empty()
+    assert l.revision() == 0
+    l.key("Esc")
+    assert l.kind() is .None && l.revision() == 0
+    assert l.state().lens.commands.is_empty()
+}
+
+/// The cursor's column in the window, which the lens hangs from.
+fn LensBench.anchor(l: LensBench) -> ui.Rect { l.state().lens_anchor().at }
+
+/// The lens's pointer sits under the middle of the note's column.
+fn LensBench.points_at_note(l: LensBench) -> bool {
+    let arrow = l.b.rect("lens-arrow/sign")
+    let anchor = l.anchor()
+    (arrow.x + arrow.w * 0.5 - anchor.x - anchor.w * 0.5).abs() < 1.0
+}
+
+test "a lens opens beside the note and keeps the song until applied" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        assert l.kind() == .Some(.Slide)
+        let panel = l.b.rect("lens/panel")
+        assert (panel.y - l.anchor().bottom() - 9.0).abs() < 0.6
+        assert l.points_at_note()
+        assert !l.state().lens.commands.is_empty()
+        l.keys("2")
+        assert l.revision() == 0 && l.marks(4, 0).slide_out is .None
+        assert core.encode_song(l.open.document().song()) == core.encode_song(core.sample_song())
+        assert l.b.shows("SLIDE") && l.b.shows("Next type")
+        l.key("Esc")
+        assert !l.b.has("lens/panel") && !l.b.has("lens-arrow/sign")
+        assert l.b.shows("NOTE")
+    }
+}
+
+test "the lens follows a zoomed and scrolled score" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.b.r.state.set_zoom(Zoom.nearest(200))
+        l.b.r.state.reveal_cursor()
+        l.key("S")
+        assert l.points_at_note()
+        let before = l.b.rect("lens/panel")
+        l.b.r.state.scroll_score(ScoreScroll { x: 0.0, y: l.state().score.scroll.y - 40.0 }, true)
+        l.settle()
+        assert (l.b.rect("lens/panel").y - before.y - 40.0).abs() < 0.6
+        assert l.points_at_note()
+    }
+}
+
+test "applying is one step that undo takes back" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.keys("2")
+        l.key("↩")
+        assert l.kind() is .None && l.marks(4, 0).slide_out == .Some(.Legato)
+        let history = l.open.document().history()
+        assert history.len() == 1 && history[0].label == "Slide"
+        l.edit(.Undo)
+        assert l.marks(4, 0).slide_out is .None
+    }
+}
+
+test "undo with a lens open drops its draft" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.key("↩")
+        l.key("S")
+        l.keys("3")
+        l.edit(.Undo)
+        assert l.kind() is .None && l.marks(4, 0).slide_out is .None && l.marks(4, 0).slide_in is .None
+    }
+}
+
+test "an unchanged draft makes no step and Delete removes the slide" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        // The eighth of bar 2 has a legato slide.
+        let l = lens_at(1, core.Fraction.new(1, 2), 3)
+        l.key("S")
+        l.key("↩")
+        assert l.revision() == 0 && l.kind() is .None
+        l.key("S")
+        l.key("⌫")
+        assert l.kind() is .None && l.marks(1, 1).slide_out is .None && l.revision() == 1
+    }
+}
+
+test "the lens takes the keys from the song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.keys("7")
+        l.key("→")
+        l.keys("p.[<")
+        assert l.revision() == 0 && l.kind() == .Some(.Slide)
+        assert l.open.session().cursor().pos == core.ZERO
+    }
+}
+
+test "a press on the panel stays, one on the score, the desk or the palette applies" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let places: [str; 3] = ["paper", "desk", "palette"]
+        for place in places {
+            let l = slide_note()
+            l.key("S")
+            l.keys("1")
+            let panel = l.b.rect("lens/panel")
+            l.click_at(panel.x + 4.0, panel.y + 4.0)
+            assert l.kind() == .Some(.Slide)
+            let score = l.b.rect("frame/middle/score")
+            let palette = l.b.rect("frame/middle/palette")
+            match place {
+                "paper" => l.click_at(score.x + 60.0, score.bottom() - 20.0)
+                "desk" => l.click_at(score.x + 3.0, score.y + score.h * 0.5)
+                _ => l.click_at(palette.x + 3.0, palette.y + palette.h * 0.5)
+            }
+            assert l.kind() is .None && l.revision() == 1
+            assert l.marks(4, 0).slide_out == .Some(.Shift)
+        }
+    }
+}
+
+test "a button of the frame leaves the lens open" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        let r = l.b.rect("frame/top-bar/parts/transport/metronome")
+        l.click_at(r.x + r.w * 0.5, r.y + r.h * 0.5)
+        assert l.state().settings.metronome && l.kind() == .Some(.Slide)
+    }
+}
+
+test "a tile click picks and the close button cancels" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.click("body/tiles/slide-4")
+        assert l.kind() == .Some(.Slide) && l.b.shows("in above")
+        l.click("title/close")
+        assert l.kind() is .None && l.revision() == 0
+    }
+}
+
+test "another lens key applies a changed draft and moves on" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.keys("2g")
+        assert l.kind() == .Some(.Grace) && l.revision() == 1
+        // With Shift the typed letter is a capital.
+        l.input(.Key { key: .Char('F'), mods: ui.Mods { shift: true } })
+        assert l.kind() == .Some(.RightFinger) && l.revision() == 1
+    }
+}
+
+test "an untouched new draft makes no step when left, but Enter applies it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for leave in 0..3u64 {
+            let l = slide_note()
+            l.agent(.DuplicateTrack(core.DuplicateTrack { track: 1 }))
+            l.key("S")
+            assert l.kind() == .Some(.Slide)
+            match leave {
+                0 => l.click_at(60.0, 850.0)
+                1 => l.keys("g")
+                _ => l.edit(.NextTrack)
+            }
+            assert l.kind() != .Some(.Slide) && l.revision() == 1
+        }
+        let l = slide_note()
+        l.key("S")
+        l.key("↩")
+        assert l.revision() == 1
+    }
+}
+
+test "an agent edit keeps the lens and one that removes the note closes it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.keys("2")
+        let at = core.BeatPosition { bar: 2, pos: core.ZERO }
+        l.agent(.SetNote(core.SetNote { at: core.NotePosition { beat: at, string: 2 }, fret: .Number(3) }))
+        assert l.kind() == .Some(.Slide)
+        l.agent(.DeleteNote(core.DeleteNote { at: core.NotePosition { beat: core.BeatPosition { bar: 5, pos: core.ZERO }, string: 5 } }))
+        assert l.kind() is .None && !l.b.has("lens/panel")
+        assert l.error() == "The lens closed: what it was editing is gone."
+    }
+}
+
+test "a dialog covers the lens and leaves its draft" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.b.r.state.settings_dialog.open = true
+        l.settle()
+        assert !l.b.has("lens/panel") && l.kind() == .Some(.Slide)
+        l.b.r.state.settings_dialog.open = false
+        l.settle()
+        assert l.b.has("lens/panel")
+    }
+}
+
+test "a dead note gets no bend lens and says why" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(4, core.Fraction.new(3, 8), 5)
+        l.key("B")
+        assert l.kind() is .None && l.error() == "A dead note takes no bend"
+    }
+}
+
+test "the panel is as high as its place was reckoned with" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for name in LENS_SCENES {
+            let b = Bench.of(lens_scene(name) ?? AppState.blank())
+            let panel = b.rect("lens/panel")
+            let height: f32 = -1.0
+            let s: view AppState = b.r.state
+            if s.lens.open is .Some(open) {
+                let draft: view core.LensDraft = open.draft()
+                height = LENS_TOP + LENS_TITLE + lens_body_height(s.lens, draft, panel.w, mut b.scene.draft) + LENS_BOTTOM
+            }
+            assert (panel.h - height).abs() < 0.01
+        }
+    }
+}

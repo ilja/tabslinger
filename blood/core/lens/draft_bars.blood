@@ -6,21 +6,28 @@ namespace core
 pub struct DraftBars {
     /// Leads from the song of the document to the shown one, and back while that is shown.
     priv patch: Patch
+    /// What the song says to the first command it does not take.
+    refused: Option<CommandError> = .None
 }
 
 /// What `commands` would make of the song, which stays as it is. A command the song no longer
 /// takes is left out, as applying would refuse it.
 pub fn Document.draft_bars(mut d: Document, commands: [Command]) -> DraftBars {
     let patch = Patch {}
+    let refused: Option<CommandError> = .None
     for command in commands {
         let step = Patch {}
-        let taken = (try execute_onto(mut d.song, mut step, command)).is_ok()
+        let taken = true
+        if (try execute_onto(mut d.song, mut step, command)).err() is .Some(error) {
+            taken = false
+            if refused.is_none() { refused = .Some(error) }
+        }
         // No lens moves bars, and a patch takes in only steps that move none.
         if taken && !step.origins.moved { patch.fold(move step) } else { step.swap(mut d.song) }
     }
     patch.settle(d.song)
     patch.swap(mut d.song)
-    DraftBars { patch }
+    DraftBars { patch, refused }
 }
 
 /// Runs `show`, such as the engraver, on the song with the bars of `draft` in their places. The

@@ -1,0 +1,36 @@
+/// The arpeggio lens: which way the chord rolls, and how fast.
+namespace app
+
+const ARPEGGIO_HEIGHT: f32 = kit.SPACE_8 + 2.0 * (LENS_ROW + kit.SPACE_4) + LENS_NOTE_LINE
+
+/// The speeds from slow to fast, with their number key and name.
+const ARPEGGIO_CHOICES: [(core.ArpeggioSpeed, str, str); 3] = [(.Sixteenth, "1", "Slow 1/16"), (.ThirtySecond, "2", "Medium 1/32"), (.SixtyFourth, "3", "Fast 1/64")]
+
+fn arpeggio_look() -> LensLook { LensLook { title: "Arpeggio", cap: "E", width: 460.0 } }
+
+fn arpeggio_hints() -> Vec<(str, str)> { [("D U", "Direction"), ("1–3 ← →", "Speed")] }
+
+fn strum_word(direction: core.Strum) -> str { match direction { .Down => "down", .Up => "up" } }
+
+fn arpeggio_words(d: core.ArpeggioDraft) -> str {
+    let speed = match d.speed() { .Sixteenth => "slow", .ThirtySecond => "medium", .SixtyFourth => "fast" }
+    "${strum_word(d.direction())}, $speed"
+}
+
+fn draw_arpeggio(d: core.ArpeggioDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    lens_column(mut v, kit.SPACE_4) { mut v =>
+        named_row(pen, mut v, "ways", "Direction", LENS_ROW_LABEL, LENS_ROW) { mut v =>
+            let down = d.direction() == .Down
+            choice_tile(pen, mut v, "down", "Down, from the lowest string", LENS_ROW, down, .ArpeggioWay { direction: .Down }) { mut v => draw_key_and_name(pen, mut v, "D", "Down", down) }
+            choice_tile(pen, mut v, "up", "Up, from the highest string", LENS_ROW, !down, .ArpeggioWay { direction: .Up }) { mut v => draw_key_and_name(pen, mut v, "U", "Up", !down) }
+        }
+        named_row(pen, mut v, "speeds", "Per string", LENS_ROW_LABEL, LENS_ROW) { mut v =>
+            for i in 0..ARPEGGIO_CHOICES.len() {
+                let (speed, key, name) = ARPEGGIO_CHOICES[i]
+                let current = d.speed() == speed
+                choice_tile(pen, mut v, "speed-$key", name, LENS_ROW, current, .ArpeggioSpeed { speed }) { mut v => draw_key_and_name(pen, mut v, key, name, current) }
+            }
+        }
+        lens_note(mut v, "note", "Rolls slower than a strum and rings on; the last string starts within the beat.", 10.8, 400, pen.k.c.text_muted)
+    }
+}

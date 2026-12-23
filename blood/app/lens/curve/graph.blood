@@ -1,0 +1,309 @@
+/// The graph itself: grid and labels, the curve and its points, and the strip that names and moves
+/// its stretches.
+namespace app
+
+const GRAPH: ui.Size = ui.Size { w: 336.0, h: 134.0 }
+const GRAPH_HINT_GAP: f32 = 3.0
+/// Room under the plot: the strip of stretches, then the time labels.
+const CURVE_STRIP_TOP: f32 = 99.0
+const CURVE_STRIP: f32 = 16.0
+const CURVE_STRIP_RADIUS: f32 = 4.0
+const CURVE_STRIP_INSET: f32 = 1.5
+const STRETCH_TEXT: f32 = 9.5
+const STRETCH_GAP: f32 = 5.0
+const STRETCH_ARROWS: f32 = 10.0
+/// Room a stretch's grips take at each end.
+const STRETCH_GRIP: f32 = 8.0
+const CURVE_TICK_TOP: f32 = 117.0
+const CURVE_TICK: f32 = 4.0
+const CURVE_AXIS_MIDDLE: f32 = 127.5
+const PITCH_LABEL_WIDTH: f32 = 29.0
+const POINT_RADIUS: f32 = 4.6
+const SELECTED_RADIUS: f32 = 5.8
+const HALO_RADIUS: f32 = 11.0
+const POINT_ARROW_REACH: f32 = 19.5
+const POINT_ARROW_LENGTH: f32 = 5.0
+const POINT_ARROW_HALF: f32 = 3.2
+const VALUE_CHIP: f32 = 20.0
+const VALUE_CHIP_CHARACTER: f32 = 6.0
+const VALUE_CHIP_PADDING: f32 = 10.0
+const VALUE_CHIP_REACH: f32 = 24.0
+/// The chip may reach into the gap beside the graph.
+const VALUE_CHIP_OVERHANG: f32 = 12.0
+const CURVE_WIDTH: f32 = 2.2
+/// Pieces the area under a bent line is filled in: all lines share the triangles of one canvas.
+const AREA_PIECES: u64 = 60
+
+fn draw_curve_graph(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let scale = s.lens.curve_scale(d)
+    let axis = core.TimeAxis.of(d.targets(), s.song())
+    let curve = d.curve()
+    v.col("graph-column", ui.Box { w: points(GRAPH.w), h: .Hug, gap: GRAPH_HINT_GAP }) { mut v =>
+        v.stack("graph", ui.Box { w: points(GRAPH.w), h: points(GRAPH.h) }) { mut v =>
+            paint_curve_backdrop(d.tab(), axis, scale, pen, mut v)
+            let stretches = curve_stretches(d, mut v)
+            for stretch in stretches { paint_stretch(stretch, pen, mut v) }
+            paint_curve_labels(s.measures, d.tab(), axis, scale, pen, mut v)
+            for stretch in stretches {
+                if stretch.name_at is .Some(left) { paint_label(s.measures, mut v, stretch.name, left, CURVE_STRIP_TOP + CURVE_STRIP * 0.5, 0.0, STRETCH_TEXT, kit.FACE_SANS_SEMIBOLD, pen.k.c.text_base) }
+            }
+            v.canvas_static("stretches", GRAPH) { mut c => for stretch in stretches { paint_stretch_arrows(mut c, stretch, pen.chrome.accent_text) } }
+            draw_drag_ground(mut v, "curve-graph", 0.0, CURVE_STRIP_TOP, false)
+            draw_drag_ground(mut v, "curve-strip", CURVE_STRIP_TOP, CURVE_STRIP, true)
+            draw_point_names(d.tab(), curve, scale, mut v)
+            v.canvas_static("curve", GRAPH) { mut c => paint_curve(mut c, curve, scale, pen) }
+            v.stack("points", ui.Box.fill()) { mut v =>
+                v.decorative()
+                paint_curve_points(curve, scale, pen, mut v)
+            }
+            if s.lens.gesture is .Some(_) { draw_value_chip(s.measures, d.tab(), curve, axis, scale, pen, mut v) }
+        }
+        draw_drag_hint(pen, mut v)
+    }
+}
+
+/// Takes the pointer on a part of the graph, from `top` on. The pointer goes on being told where it
+/// is on the graph after it left the part.
+fn draw_drag_ground(mut v: ui.View<Msg>, key: str, top: f32, height: f32, strip: bool) {
+    v.col("$key-room", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.rect(key, ui.Box { w: .Fill, h: points(height), style: fill_style(mut v, ui.Color.clear()) })
+        v.on_drag { e =>
+            let (x, y) = (e.x - e.rect.x, e.y - e.rect.y + top)
+            .Some(.Lens { by: .Graph { drag: match e.kind {
+                .Start => if strip { .PressStrip { x } } else { .PressGraph { x, y } }
+                .Move => .Move { x, y, dx: e.dx }
+                .End => .Release { cancelled: false }
+                .Cancel => .Release { cancelled: true }
+            } } })
+        }
+    }
+}
+
+/// Words on one line with their middle at `y`: from `x` on, centred on it, or up to it, as `share`
+/// 0, a half or 1 of their width lies left of `x`.
+fn paint_label(m: WindowMeasures, mut v: ui.View<Msg>, text: str, x: f32, y: f32, share: f32, size: f32, face: u8, ink: ui.Color) {
+    let width = v.measure_text(text, ui.Font.sized(size, face))
+    paint_words(m, mut v, text, x - width * share, y + m.middles[face.to_u64()] * size, size, face, ink, false)
+}
+
+fn paint_mark(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius })
+}
+
+/// The plot's ground and grid, and the ticks under it.
+fn paint_curve_backdrop(tab: core.CurveTab, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+    let strong = pen.chrome.strong_border
+    let faint = pen.k.over(pen.k.c.border_base, pen.chrome.inset_well)
+    paint_mark(mut v, PLOT_LEFT, PLOT_TOP, PLOT_WIDTH, PLOT_HEIGHT, pen.chrome.inset_well, 0.0)
+    let whole: i64 = if tab == .Bend { 4 } else { 0 }
+    for pitch in scale.low..=scale.high {
+        if pitch % scale.grid_step() != 0 { continue }
+        paint_mark(mut v, PLOT_LEFT, scale.y(pitch) - 0.5, PLOT_WIDTH, 1.0, if pitch == 0 || pitch == whole { strong } else { faint }, 0.0)
+    }
+    let marks = axis.marks()
+    for step in 0..=12u64 {
+        let on_beat = marks.find_index({ mark => (mark.time - step.to_f64()).abs() < 0.5 }).is_some()
+        paint_mark(mut v, plot_x(step.to_f32()) - 0.5, PLOT_TOP, 1.0, PLOT_HEIGHT, if on_beat { strong } else { faint }, 0.0)
+    }
+    for mark in marks { paint_mark(mut v, plot_x(mark.time.to_f32()) - 0.5, CURVE_TICK_TOP, 1.0, CURVE_TICK, strong, 0.0) }
+}
+
+fn paint_curve_labels(m: WindowMeasures, tab: core.CurveTab, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+    let muted = pen.k.c.text_muted
+    for pitch in scale.low..=scale.high {
+        if pitch % scale.grid_step() != 0 { continue }
+        let full = tab == .Bend && pitch == 4
+        let (face, ink) = if full { (kit.FACE_SANS_SEMIBOLD, pen.k.c.text_base) } else { (kit.FACE_SANS_MEDIUM, muted) }
+        paint_label(m, mut v, core.pitch_label(tab, pitch.to_i8()), PITCH_LABEL_WIDTH, scale.y(pitch), 1.0, 9.5, face, ink)
+    }
+    let marks = axis.marks()
+    let last = marks.len() - 1
+    // A long note names every other beat.
+    let every: u64 = if marks.len() > 5 { 2 } else { 1 }
+    for index in 0..marks.len() {
+        // The label beside the end makes way for it when only every other one shows.
+        if index != last && (index % every != 0 || (every > 1 && index + 1 == last)) { continue }
+        // The first label starts at its tick, the last ends there, the others are centred.
+        let share: f32 = if index == 0 { 0.0 } else if index == last { 1.0 } else { 0.5 }
+        paint_label(m, mut v, marks[index].label, plot_x(marks[index].time.to_f32()), CURVE_AXIS_MIDDLE, share, 9.0, kit.FACE_MONO_MEDIUM, muted)
+    }
+}
+
+/// One stretch as the strip shows it.
+struct CurveStretch {
+    left: f32
+    width: f32
+    name: str
+    /// Where the name starts and the arrows' middle, centred together; the arrows stand alone when
+    /// the name does not fit.
+    name_at: Option<f32> = .None
+    arrows_at: f32
+}
+
+fn curve_stretches(d: core.CurveLensDraft, mut v: ui.View<Msg>) -> Vec<CurveStretch> {
+    let found: Vec<CurveStretch> = []
+    let curve = d.curve()
+    for segment in curve.segments() {
+        let left = plot_x(segment.from.time.to_f32()) + CURVE_STRIP_INSET
+        let width = plot_x(segment.to.time.to_f32()) - CURVE_STRIP_INSET - left
+        let name = match segment.kind {
+            .Hold => "hold"
+            .Rise => if d.tab() == .Bend { "bend" } else { "return" }
+            .Fall => if d.tab() == .Bend { "release" } else { "dive" }
+        }
+        let group = v.measure_text(name, ui.Font.sized(STRETCH_TEXT, kit.FACE_SANS_SEMIBOLD)) + STRETCH_GAP + STRETCH_ARROWS
+        let stretch = CurveStretch { left, width, name, arrows_at: left + width * 0.5 }
+        if group + 2.0 * STRETCH_GRIP <= width {
+            let start = left + (width - group) * 0.5
+            stretch.name_at = .Some(start)
+            stretch.arrows_at = start + group - STRETCH_ARROWS * 0.5
+        }
+        found.push(move stretch)
+    }
+    found
+}
+
+fn CurveStretch.has_marks(s: CurveStretch) -> bool { s.width >= STRETCH_ARROWS + 2.0 * STRETCH_GRIP }
+
+/// One stretch's bar and the grips at its ends.
+fn paint_stretch(s: CurveStretch, pen: LensPen, mut v: ui.View<Msg>) {
+    let edge = ui.Color.over_srgb(pen.chrome.panel, pen.chrome.accent, 0.45)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect.new(s.left, CURVE_STRIP_TOP, s.width, CURVE_STRIP), fill: pen.chrome.control_fill, radius: CURVE_STRIP_RADIUS, border_w: 1.0, border_color: edge
+    })
+    if !s.has_marks() { return }
+    let middle = CURVE_STRIP_TOP + CURVE_STRIP * 0.5
+    for x in [s.left + 5.0, s.left + s.width - 5.0] {
+        for y in [middle - 3.0, middle, middle + 3.0] { paint_mark(mut v, x - 1.0, y - 1.0, 2.0, 2.0, pen.chrome.accent_text, 1.0) }
+    }
+}
+
+/// The arrows that say a stretch moves.
+fn paint_stretch_arrows(mut c: ui.canvas.Ctx, s: CurveStretch, ink: ui.Color) {
+    if !s.has_marks() { return }
+    let y = CURVE_STRIP_TOP + CURVE_STRIP * 0.5
+    let start = s.arrows_at - STRETCH_ARROWS * 0.5
+    let end = s.arrows_at + STRETCH_ARROWS * 0.5
+    icon_line(mut c, start, y, end, y, 1.2, ink)
+    for way in [-3.0f32, 3.0] {
+        icon_line(mut c, start, y, start + 3.0, y + way, 1.2, ink)
+        icon_line(mut c, end, y, end - 3.0, y + way, 1.2, ink)
+    }
+}
+
+/// The curve over its shaded area, and the guide to the selected point.
+fn paint_curve(mut c: ui.canvas.Ctx, curve: core.CurveDraft, scale: PitchScale, pen: LensPen) {
+    let accent = pen.chrome.accent
+    let marks = curve.points()
+    let floor = scale.y(0)
+    let shade = glaze(pen.chrome.inset_well, accent, 0.16)
+    let bent: u64 = 0
+    for i in 1..marks.len { if !CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i])).straight { bent += 1 } }
+    let pieces = (AREA_PIECES - marks.len) / std.num.max(bent, 1u64)
+    for i in 1..marks.len {
+        let line = CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i]))
+        paint_area(mut c, line, if line.straight { 1 } else { pieces }, floor, shade)
+    }
+    let stroke = ui.canvas.StrokeStyle { width: CURVE_WIDTH, ink: accent, caps: ui.CAP_ROUND }
+    for i in 1..marks.len {
+        let line = CurveLine.between(scale.place(marks[i - 1]), scale.place(marks[i]))
+        if line.straight { c.line(line.from, line.to, stroke) } else { c.cubic_bezier(line.from, line.first, line.second, line.to, stroke) }
+    }
+    let selected = scale.place(marks[curve.selected()])
+    let dashes = ui.canvas.StrokeStyle { width: 1.0, ink: glaze(pen.chrome.inset_well, accent, 0.8), dash_period: 5.0, dash_duty: 0.4, caps: ui.CAP_DASH }
+    c.line(selected, ui.canvas.Pt.new(selected.x, PLOT_TOP + PLOT_HEIGHT + 6.0), dashes)
+}
+
+/// Fills between a line and the resting pitch at `floor`.
+fn paint_area(mut c: ui.canvas.Ctx, line: CurveLine, pieces: u64, floor: f32, ink: ui.Color) {
+    let from = line.from
+    for i in 1..=pieces {
+        let to = if i == pieces { line.to } else { line.at(i.to_f32() / pieces.to_f32()) }
+        let (a, b) = (ui.canvas.Pt.new(from.x, floor), ui.canvas.Pt.new(to.x, floor))
+        // A line through the resting pitch has a triangle on each side of it.
+        if (from.y - floor) * (to.y - floor) < 0.0 {
+            let cross = ui.canvas.Pt.new(from.x + (to.x - from.x) * (floor - from.y) / (to.y - from.y), floor)
+            fill_piece(mut c, from, cross, a, ink)
+            fill_piece(mut c, to, cross, b, ink)
+        } else {
+            fill_piece(mut c, from, to, b, ink)
+            fill_piece(mut c, from, b, a, ink)
+        }
+        from = to
+    }
+}
+
+/// The edges of the area have no soft rim: they would show where two pieces meet.
+fn fill_piece(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, p: ui.canvas.Pt, ink: ui.Color) {
+    if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() < 0.0001 { return }
+    c.tri_solid(a, b, p, ink, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA)
+}
+
+/// The points; the selected one has a halo and the four arrows of where it can go.
+fn paint_curve_points(curve: core.CurveDraft, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+    let chrome = pen.chrome
+    let marks = curve.points()
+    for i in 0..marks.len {
+        if i == curve.selected() { continue }
+        let at = scale.place(marks[i])
+        paint_dot(mut v, at, POINT_RADIUS + 1.0, chrome.accent)
+        paint_dot(mut v, at, POINT_RADIUS - 1.0, chrome.panel)
+    }
+    let at = scale.place(marks[curve.selected()])
+    paint_dot(mut v, at, HALO_RADIUS, glaze(chrome.inset_well, chrome.accent, 0.25))
+    paint_dot(mut v, at, SELECTED_RADIUS + 0.9, chrome.accent_weak)
+    paint_dot(mut v, at, SELECTED_RADIUS - 0.9, chrome.accent)
+    let base = POINT_ARROW_REACH - POINT_ARROW_LENGTH
+    let ways: [(f32, f32); 4] = [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)]
+    for way in ways {
+        let (dx, dy) = way
+        v.tri(ui.engine.tri_solid(
+            at.x + dx * POINT_ARROW_REACH, at.y + dy * POINT_ARROW_REACH
+            at.x + dx * base + dy * POINT_ARROW_HALF, at.y + dy * base + dx * POINT_ARROW_HALF
+            at.x + dx * base - dy * POINT_ARROW_HALF, at.y + dy * base - dx * POINT_ARROW_HALF
+            chrome.accent_weak, 1.0, ui.engine.NO_CLIP, 0
+        ))
+    }
+}
+
+fn paint_dot(mut v: ui.View<Msg>, at: ui.canvas.Pt, radius: f32, ink: ui.Color) { paint_mark(mut v, at.x - radius, at.y - radius, radius * 2.0, radius * 2.0, ink, radius) }
+
+/// A named, unpainted box over each point, for assistive technology.
+fn draw_point_names(tab: core.CurveTab, curve: core.CurveDraft, scale: PitchScale, mut v: ui.View<Msg>) {
+    let marks = curve.points()
+    for i in 0..marks.len {
+        let at = scale.place(marks[i])
+        let room = ui.Insets { left: at.x - POINT_RADIUS, top: at.y - POINT_RADIUS, right: 0.0, bottom: 0.0 }
+        v.stack_at("curve-point", i, ui.Box { w: .Fill, h: .Fill, pad: room }) { mut v =>
+            v.rect("mark", ui.Box.fixed(POINT_RADIUS * 2.0, POINT_RADIUS * 2.0))
+            v.describe(0, "Point ${i + 1}: ${core.pitch_label(tab, marks[i].quarter_tones)} at step ${marks[i].time}")
+        }
+    }
+}
+
+/// While a point is held, its pitch and beat beside it.
+fn draw_value_chip(m: WindowMeasures, tab: core.CurveTab, curve: core.CurveDraft, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+    let chrome = pen.chrome
+    let point = curve.points()[curve.selected()]
+    let at = scale.place(point)
+    let text = "${core.pitch_label(tab, point.quarter_tones)} · ${axis.beat_text(point.time.to_f64())}"
+    let width = core.char_count(text).to_f32() * VALUE_CHIP_CHARACTER + VALUE_CHIP_PADDING
+    let left = if at.x + VALUE_CHIP_REACH + width <= GRAPH.w + VALUE_CHIP_OVERHANG { at.x + VALUE_CHIP_REACH } else { at.x - VALUE_CHIP_REACH - width }
+    v.stack("curve-chip", ui.Box.fill()) { mut v =>
+        let edge = ui.Color.over_srgb(chrome.status_bar, chrome.accent, 0.7)
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(left, at.y - VALUE_CHIP * 0.5, width, VALUE_CHIP), fill: chrome.status_bar, radius: CURVE_STRIP_RADIUS, border_w: 1.0, border_color: edge
+        })
+        paint_label(m, mut v, text, left + width * 0.5, at.y, 0.5, 10.0, kit.FACE_MONO_MEDIUM, pen.k.c.text_base)
+    }
+}
+
+fn draw_drag_hint(pen: LensPen, mut v: ui.View<Msg>) {
+    let (strong, muted) = (pen.k.c.text_base, pen.k.c.text_muted)
+    v.row("hint", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        kit.text_line(mut v, "point", "Drag a point", note_style(LENS_NOTE, 600), strong, .Hug)
+        kit.text_line(mut v, "moves", " for pitch and time. ", note_style(LENS_NOTE, 400), muted, .Hug)
+        kit.text_line(mut v, "bar", "Drag a bar", note_style(LENS_NOTE, 600), strong, .Hug)
+        kit.text_line(mut v, "shifts", " to move that part.", note_style(LENS_NOTE, 400), muted, .Hug)
+    }
+}

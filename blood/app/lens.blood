@@ -1,0 +1,344 @@
+/// Lenses: the small editors that open next to the cursor note.
+///
+/// A lens is a draft from `core` with the controls that change it. While it is open the score shows
+/// the song with the draft's commands laid over it; the document, its history, saving and the agent
+/// only ever see the song itself. Applying runs the commands as one history step.
+///
+/// The window holds one `LensState`, and hands it what happens: `open_lens` for the key or the tile
+/// of a technique, `lens_key` for a key while a lens is open, `lens_message` for what its controls
+/// say, `close_lens` when the user goes elsewhere. `LensState.follow` comes after each change of the
+/// song, and `LensState.engrave` puts the draft on the score. `lens_view` draws the panel.
+///
+/// To add a lens: its draft in `core/lens/`, one file here with its body and height, and its arms in
+/// `draw_lens_body`, `lens_body_height`, `lens_words` and `LensKind.look`.
+namespace app
+
+pub struct LensState {
+    priv open: Option<core.OpenLens> = .None
+    /// The text of the lens's field, while it has one.
+    pub field: ui.TextField = ui.TextField {}
+    /// The field is new and has to get the keys.
+    priv wants_keys: bool = false
+    /// The pointer that holds a point or a stretch of the curve graph.
+    priv gesture: Option<CurveGesture> = .None
+    /// What puts the draft into the song, and the bars as it would leave them.
+    priv commands: Vec<core.Command> = []
+    priv bars: Option<core.DraftBars> = .None
+    /// The revision of the document that `bars` belongs to.
+    priv seen: u64 = 0
+    /// Goes up when the score has to show something else, and when the panel has.
+    priv preview: u64 = 0
+    priv changes: u64 = 0
+}
+
+/// How a lens closes.
+@derive(Copy, Eq)
+pub enum LensClose {
+    /// Put the draft into the song as one step.
+    Apply
+    /// The user went elsewhere: an untouched new draft is dropped, any other one goes in.
+    Leave
+    /// Leave the song as it is.
+    Cancel
+    /// Take the technique off the song.
+    Remove
+}
+
+/// What became of a key or a message.
+@derive(Eq)
+pub enum LensAnswer {
+    Done
+    /// The lens closed and the song did not take the draft: show why.
+    Failed(str)
+    /// A key the lens has no use for. If it opens a lens it does so, as `press_key` would; any other
+    /// key does nothing while this one is open.
+    Unused
+    /// Not for the lens: a shortcut, or typing in its field.
+    Passed
+}
+
+pub fn LensState.is_open(l: LensState) -> bool { l.open is .Some(_) }
+
+/// The kind of the open lens. A bend lens can turn into a whammy lens.
+pub fn LensState.kind(l: LensState) -> Option<core.LensKind> {
+    let .Some(open) = l.open else { return .None }
+    .Some(shown_kind(open.kind(), open.draft()))
+}
+
+/// A match on `open.draft()` itself would copy the draft; one on a parameter does not.
+fn shown_kind(kind: core.LensKind, draft: core.LensDraft) -> core.LensKind {
+    match draft {
+        .Curve(d) => if d.tab() == .Bend { .Bend } else { .Whammy }
+        _ => kind
+    }
+}
+
+/// Differs when the score has to show another draft, or none.
+pub fn LensState.preview(l: LensState) -> u64 { l.preview }
+
+/// The lens has a field, so that typing is not for its draft.
+pub fn LensState.has_field(l: LensState) -> bool { if l.open is .Some(open) { open.draft() is .Text(_) } else { false } }
+
+/// What has the keys while no dialog is up: the field of the lens, or nothing.
+pub fn LensState.keys_id(l: LensState) -> ui.Id { if l.has_field() { lens_field_id() } else { ui.NO_KEY } }
+
+/// The field to give the keys to, once after it opened.
+pub fn LensState.take_keys(mut l: LensState) -> Option<ui.Id> {
+    if !l.wants_keys { return .None }
+    l.wants_keys = false
+    .Some(lens_field_id())
+}
+
+/// Opens the lens of `kind` on the cursor note or the selection.
+pub fn open_lens(mut l: LensState, mut open: core.OpenDocument, kind: core.LensKind) fails { core.LensRefusal } {
+    let lens = core.OpenLens.open(mut open, kind)?
+    l.gesture = .None
+    l.open = .Some(move lens)
+    l.fill_field()
+    l.redraft(mut open)
+}
+
+/// Closes the lens. It is closed also when the song does not take the draft.
+pub fn close_lens(mut l: LensState, mut open: core.OpenDocument, how: LensClose) fails { core.StepError } {
+    let .Some(lens) = std.mem.replace(mut l.open, Option<core.OpenLens>.None) else { return }
+    l.clear()
+    let edit = match how {
+        .Apply => lens.applied()
+        .Leave => lens.left()
+        .Cancel => return
+        .Remove => lens.removed()
+    }
+    let _ = open.edit_session({ mut session => session.apply_lens(edit)? })?
+}
+
+/// Closes the lens and says what went wrong.
+fn LensState.finish(mut l: LensState, mut open: core.OpenDocument, how: LensClose) -> LensAnswer {
+    close_lens(mut l, mut open, how) catch { error => return .Failed("$error") }
+    .Done
+}
+
+/// Forgets what belonged to the lens that closed.
+fn LensState.clear(mut l: LensState) {
+    l.open = .None
+    l.gesture = .None
+    l.wants_keys = false
+    l.bars = .None
+    l.changes += 1
+    if !l.commands.is_empty() { l.preview += 1 }
+    l.commands.clear()
+}
+
+/// Gives a lens with a field its text, selected, and the keys.
+fn LensState.fill_field(mut l: LensState) {
+    let .Some(lens) = l.open else { return }
+    let .Text(draft) = lens.draft() else { return }
+    let text = draft.text().to_owned()
+    l.field = ui.TextField {}
+    l.field.set(text)
+    l.field.select_all()
+    l.wants_keys = true
+}
+
+/// Brings the preview up to date after the draft or the song under it changed.
+fn LensState.redraft(mut l: LensState, mut open: core.OpenDocument) {
+    let .Some(lens) = l.open else { return }
+    l.changes += 1
+    let commands = lens.draft().commands()
+    let revision = open.document().revision()
+    if commands == l.commands && revision == l.seen { return }
+    l.seen = revision
+    l.preview += 1
+    l.bars = if commands.is_empty() { .None } else { .Some(open.edit_session({ mut session => session.draft_bars(commands) })) }
+    l.commands = move commands
+}
+
+/// Keeps the lens true to a song that changed under it: follows its note, closes it when that is
+/// gone, else starts an untouched draft again from the song. Answers what to tell the user.
+pub fn LensState.follow(mut l: LensState, mut open: core.OpenDocument) -> Option<str> {
+    let .Some(lens) = std.mem.replace(mut l.open, Option<core.OpenLens>.None) else { return .None }
+    match lens.follow(open) {
+        .Same => {
+            l.open = .Some(move lens)
+            if l.seen != open.document().revision() { l.redraft(mut open) }
+            .None
+        }
+        .Reopened => {
+            l.open = .Some(move lens)
+            l.gesture = .None
+            l.fill_field()
+            l.redraft(mut open)
+            .None
+        }
+        .OtherDocument => {
+            l.clear()
+            .None
+        }
+        .Lost => {
+            l.clear()
+            .Some("The lens closed: what it was editing is gone.")
+        }
+    }
+}
+
+/// Engraves track `track` as the open draft would leave it, or as it is without one.
+pub fn LensState.engrave(mut l: LensState, mut open: core.OpenDocument, mut score: ScoreView, track: u64) {
+    let .Some(bars) = std.mem.replace(mut l.bars, Option<core.DraftBars>.None) else {
+        score.engrave(open.document().song(), track)
+        return
+    }
+    open.edit_session({ mut session => session.with_draft(mut bars, { song => score.engrave(song, track) }) })
+    l.bars = .Some(move bars)
+}
+
+/// What the controls of a lens say.
+pub enum LensMsg {
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Close { how: LensClose }
+    /// A press on the panel took the keys from the field: it gets them back.
+    KeepKeys
+    /// The window has put the change into the field already.
+    Typed { change: ui.FieldChange }
+    Pick { pick: LensPick }
+    Graph { drag: CurveDrag }
+}
+
+/// A choice on the panel of a lens.
+@derive(Copy, Eq)
+pub enum LensPick {
+    /// The place of an option of a chooser.
+    Option { index: u64 }
+    Slide { choice: core.SlideChoice }
+    Harmonic { kind: core.HarmonicKind }
+    TouchFret { kind: core.HarmonicKind, up: bool }
+    GraceCell { index: u64, string: u8 }
+    AddGrace
+    IntoNext { transition: core.GraceTransition }
+    GraceLength { length: core.GraceLength }
+    OnBeat
+    Tuplet { n: u8 }
+    ArpeggioWay { direction: core.Strum }
+    ArpeggioSpeed { speed: core.ArpeggioSpeed }
+    BarreFret { fret: u8 }
+    BarreHalf { half: bool }
+    RakeWay { direction: core.Strum }
+    RakeStrings { count: u8 }
+    CurveTab { tab: core.CurveTab }
+    Preset { index: u64 }
+}
+
+/// Does what a control of the lens asks.
+pub fn lens_message(mut l: LensState, mut open: core.OpenDocument, move msg: LensMsg) -> LensAnswer {
+    if !l.is_open() { return .Done }
+    match move msg {
+        .Key { key, mods } => return lens_key(mut l, mut open, key, mods)
+        .Close { how } => return l.finish(mut open, how)
+        .KeepKeys => return .Done
+        .Typed { .. } => {
+            let text = l.field.value.clone()
+            l.change({ mut draft => { if draft is .Text(words) {
+                let typed = words.clone()
+                typed.set_text(text)
+                draft = .Text(move typed)
+            } } })
+        }
+        .Pick { pick } => l.change({ mut draft => draft = pick.into(draft) })
+        .Graph { drag } => l.drag_curve(drag)
+    }
+    l.redraft(mut open)
+    .Done
+}
+
+fn LensState.change(mut l: LensState, change: (mut core.LensDraft) -> ()) {
+    let .Some(lens) = std.mem.replace(mut l.open, Option<core.OpenLens>.None) else { return }
+    let draft = lens.draft().to_owned()
+    change(mut draft)
+    lens.set_draft(move draft)
+    l.open = .Some(move lens)
+}
+
+/// `draft` after the pick; the same when the pick belongs to another lens.
+fn LensPick.into(pick: LensPick, draft: core.LensDraft) -> core.LensDraft {
+    match draft {
+        .Chooser(before) => {
+            let next = before.clone()
+            if pick is .Option { index } { next.pick(index) }
+            .Chooser(move next)
+        }
+        .Slide(before) => {
+            let next = before.clone()
+            if pick is .Slide { choice } { next.pick(choice) }
+            .Slide(move next)
+        }
+        .Harmonic(before) => {
+            let next = before.clone()
+            match pick {
+                .Harmonic { kind } => next.pick(kind)
+                .TouchFret { kind, up } => {
+                    next.pick(kind)
+                    next.step(up)
+                }
+                _ => {}
+            }
+            .Harmonic(move next)
+        }
+        .Grace(before) => {
+            let next = before.clone()
+            match pick {
+                .GraceCell { index, string } => next.select(index, string)
+                .AddGrace => next.add_slot()
+                .IntoNext { transition } => next.set_transition(transition)
+                .GraceLength { length } => next.set_length(length)
+                .OnBeat => next.toggle_on_beat()
+                _ => {}
+            }
+            .Grace(move next)
+        }
+        .Tuplet(before) => {
+            let next = before.clone()
+            if pick is .Tuplet { n } { next.pick(n) }
+            .Tuplet(move next)
+        }
+        .Arpeggio(before) => {
+            let next = before.clone()
+            match pick {
+                .ArpeggioWay { direction } => next.pick_direction(direction)
+                .ArpeggioSpeed { speed } => next.pick_speed(speed)
+                _ => {}
+            }
+            .Arpeggio(move next)
+        }
+        .Barre(before) => {
+            let next = before.clone()
+            match pick {
+                .BarreFret { fret } => { let _ = next.pick_fret(fret) }
+                .BarreHalf { half } => next.pick_half(half)
+                _ => {}
+            }
+            .Barre(move next)
+        }
+        .Rake(before) => {
+            let next = before.clone()
+            match pick {
+                .RakeWay { direction } => { let _ = next.pick_direction(direction) }
+                .RakeStrings { count } => { let _ = next.pick_strings(count) }
+                _ => {}
+            }
+            .Rake(move next)
+        }
+        .Curve(before) => {
+            let next = before.clone()
+            match pick {
+                .CurveTab { tab } => next.switch(tab)
+                .Preset { index } => next.use_preset(index)
+                _ => {}
+            }
+            .Curve(move next)
+        }
+        .Text(_) | .None => draft.clone()
+    }
+}
+
+/// A message for a control of the lens.
+fn lens_pick(pick: LensPick) -> Msg { .Lens { by: .Pick { pick } } }
+
+fn lens_close(how: LensClose) -> Msg { .Lens { by: .Close { how } } }

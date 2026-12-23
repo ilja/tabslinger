@@ -140,5 +140,7 @@ test "a draft leaves out what the song refuses, and what changes nothing" {
     let bars = doc.draft_bars(commands)
     assert bars.changed() == [BarRef { track: 0, bar: 1 }] && doc.song() == sample_song()
     assert doc.with_draft(mut bars, { song => beat_text(song.tracks[0].bars[1].voices[0].beats[0]) }) == "length 1/2 notes 2:8 3:9 4:3 5:3"
-    assert doc.draft_bars([]).changed().is_empty()
+    let first = (try doc.apply(.User, "", commands[1])).err()
+    assert first.is_some() && bars.refused == first
+    assert doc.draft_bars([]).changed().is_empty() && doc.draft_bars([]).refused.is_none()
 }

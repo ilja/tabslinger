@@ -201,9 +201,11 @@ test "typed text is trimmed and cut, and emptying it clears the mark" {
     }
     assert draft.commands().is_empty()
     draft.set_text("  Am7 ")
+    assert draft.typed_chars() == 3
     assert half_note_after(draft.commands()).ends_with("beat{chord \"Am7\"}")
     draft.set_text(std.text.repeat("é", 80))
     assert if draft.value() is .Some(text) { char_count(text.as_str()) == 64 } else { false }
+    assert draft.typed_chars() == 80
     draft.set_text("   ")
     assert draft.commands().is_empty() && !draft.edited()
 }

@@ -1,0 +1,106 @@
+/// The one-row choosers: left and right hand fingering, dynamic and sound as tiles, and the
+/// rasgueado patterns as a grid.
+namespace app
+
+const CHOICE_TILE: f32 = 66.0
+const PATTERN_ROW: f32 = 26.0
+const PATTERN_NAME: f32 = 42.0
+const CHOICE_GLYPH: ui.Size = ui.Size { w: 48.0, h: 22.0 }
+
+fn chooser_look(d: core.ChooserDraft) -> LensLook {
+    match d.kind() {
+        .LeftFinger => LensLook { title: "Left hand", cap: "F", width: 400.0 }
+        .RightFinger => LensLook { title: "Right hand", cap: "⇧F", width: 400.0 }
+        .Rasgueado => LensLook { title: "Rasgueado", cap: "⇧U", width: 470.0 }
+        .Dynamic => LensLook { title: "Dynamic", cap: "D", width: 500.0 }
+        .Sound => LensLook { title: if d.targets().selection { "Sound of the selection" } else { "Sound from here" }, cap: "C", width: 360.0 }
+        .Octave => LensLook { title: "Octave sign", cap: "⇧O", width: 420.0 }
+        .Scrape => LensLook { title: "Pick scrape", cap: "⇧P", width: 400.0 }
+        .Swell => LensLook { title: "Volume swell", cap: "⇧V", width: 420.0 }
+        .Wah => LensLook { title: "Wah from here", cap: "⇧W", width: 450.0 }
+    }
+}
+
+fn chooser_hints(d: core.ChooserDraft) -> Vec<(str, str)> {
+    let (keys, what) = match d.kind() {
+        .LeftFinger => ("T 1–4", "Finger")
+        .RightFinger => ("p i m a c", "Finger")
+        .Rasgueado => ("1–9 a–i", "Pattern")
+        .Dynamic => ("1–8", "Loudness")
+        .Sound => ("1–3", "Sound")
+        .Octave => ("1–5", "Sign")
+        .Scrape => ("D U N", "Way")
+        .Swell => ("1–4", "Swell")
+        .Wah => ("O C X N", "Pedal")
+    }
+    [(keys, what), (if d.kind() == .Rasgueado { "← → ↑ ↓" } else { "← →" }, "Choose")]
+}
+
+fn chooser_words(d: core.ChooserDraft, song: core.Song) -> (str, str) {
+    let options = d.options()
+    let chosen: view core.ChooserOption = options[d.choice()]
+    let place = if d.kind() is .LeftFinger | .RightFinger { core.note_place(d.targets()) } else { core.beat_place(d.targets(), song) }
+    let detail = match d.kind() {
+        .LeftFinger | .RightFinger => std.text.ascii_lower_str(chosen.name)
+        .Rasgueado => "${chosen.label} ${std.text.ascii_lower_str(chosen.name)}"
+        .Dynamic | .Octave => chosen.label.clone()
+        .Sound | .Scrape | .Swell => std.text.ascii_lower_str(chosen.label)
+        .Wah => chosen.name.clone()
+    }
+    (place, detail)
+}
+
+fn chooser_height(d: core.ChooserDraft) -> f32 {
+    if d.kind() != .Rasgueado { return kit.SPACE_8 + CHOICE_TILE }
+    let rows = (d.kind().option_count() + d.kind().columns() - 1) / d.kind().columns()
+    kit.SPACE_8 + rows.to_f32() * (PATTERN_ROW + kit.SPACE_4) - kit.SPACE_4
+}
+
+fn draw_chooser(s: AppState, d: core.ChooserDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let options = d.options()
+    let columns = d.kind().columns()
+    lens_column(mut v, kit.SPACE_4) { mut v =>
+        let first: u64 = 0
+        while first < options.len() {
+            v.row_at("row", first / columns, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
+                for index in first..std.num.min(first + columns, options.len()) { draw_option(s, d, index, options[index], pen, mut v) }
+            }
+            first += columns
+        }
+    }
+}
+
+fn draw_option(s: AppState, d: core.ChooserDraft, index: u64, option: core.ChooserOption, pen: LensPen, mut v: ui.View<Msg>) {
+    let current = d.choice() == index
+    let ink = pen.choice_ink(current)
+    let muted = pen.k.c.text_muted
+    // The right hand's letters stay small.
+    let cap = if option.key == 't' { "T" } else { std.text.from_scalar(option.key) }
+    let caps = kit.KeyCapColors.of(pen.chrome)
+    let name = "${option.label} ${option.name}"
+    let key = "choice-${std.text.from_scalar(option.key)}"
+    if d.kind() == .Rasgueado {
+        kit.bar_button(mut v, key, name, pen.choice_spec(PATTERN_ROW, current), pen.k, lens_pick(.Option { index })) { mut v =>
+            v.row("face", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_8, align: .Center, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
+                kit.key_cap(mut v, "cap", cap, caps)
+                kit.text_line(mut v, "label", option.label, frame_style(12.0, 700), ink, points(PATTERN_NAME))
+                kit.text_line(mut v, "name", option.name, note_style(11.0, 400), muted, .Fill)
+            }
+        }
+        return
+    }
+    choice_tile(pen, mut v, key, name, CHOICE_TILE, current, .Option { index }) { mut v =>
+        v.col("column", ui.Box { w: .Hug, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
+            if option.value is .Dynamic(level) { glyph_box(s.measures, mut v, "glyph", dynamic_glyph(level), CHOICE_GLYPH, 22.0, 15.0, ink) } else {
+                v.row("big", ui.Box { w: .Hug, h: points(CHOICE_GLYPH.h), align: .Center }) { mut v => kit.frame_text(mut v, "label", option.label, 17.0, 700, ink) }
+                kit.text_line(mut v, "name", option.name, note_style(LENS_NOTE, 400), muted, .Hug)
+            }
+            kit.key_cap(mut v, "cap", cap, caps)
+        }
+    }
+}
+
+/// The SMuFL glyph of a dynamic.
+fn dynamic_glyph(level: core.Dynamic) -> u32 {
+    match level { .Ppp => 0xe52a, .Pp => 0xe52b, .P => 0xe520, .Mp => 0xe52c, .Mf => 0xe52d, .F => 0xe522, .Ff => 0xe52f, .Fff => 0xe530 }
+}

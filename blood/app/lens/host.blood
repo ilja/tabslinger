@@ -1,0 +1,24 @@
+/// The lens in a window whose state does not hold the document of `core` yet.
+///
+/// Until core has it: when `AppState.open` is a `core.OpenDocument`, `refresh_score` calls
+/// `LensState.follow`, and `LensState.engrave` when `LensState.preview` differs, as `show_open` does
+/// here, and this file goes. `press_over_lens` and `answer_lens` in `lens_window_tests.blood` show
+/// what `press_key` and the update of `Msg.Lens` do.
+namespace app
+
+/// Shows the song of `open` with the draft of the lens over it: what `refresh_score` will do.
+fn AppState.show_open(mut s: AppState, mut open: core.OpenDocument) {
+    if s.lens.follow(mut open) is .Some(lost) { s.report_until_a_key(lost) }
+    let c = open.session().cursor()
+    let song = open.document().song().to_owned()
+    if song != s.song() { s.open.session = later.EditorSession.new(core.Document.new(move song)) }
+    s.open.session.set_cursor(later.Cursor { track: c.track, bar: c.bar, voice: c.voice, pos: c.pos, string: c.string })
+    s.refresh_score()
+    s.lens.engrave(mut open, mut s.score, c.track)
+    s.score.cursor = .Some(open.session().cursor_address())
+    s.score.selection = open.session().selected_beats()
+}
+
+fn AppState.open_lens_or_report(mut s: AppState, mut open: core.OpenDocument, kind: core.LensKind) {
+    open_lens(mut s.lens, mut open, kind) catch { reason => s.report("$reason") }
+}

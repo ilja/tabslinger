@@ -30,6 +30,7 @@ pub fn draw_running(r: Running, mut v: ui.View<Msg>) { draw_app(r.state, mut v) 
 fn Running.take(mut r: Running, move msg: Msg) {
     if msg is .NameEdited { change } { let _ = r.state.track_name.apply_change(change) }
     if msg is .QueryEdited { change } { let _ = r.state.commands.query.apply_change(change) }
+    if msg is .Lens { by: .Typed { change } } { let _ = r.state.lens.field.apply_change(change) }
     r.inbox.push(move msg)
 }
 
@@ -76,7 +77,8 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
         }
     }
     // A press on the frame leaves the keys with the song.
-    if r.by_pointer && !r.state.has_dialog() { r.outbox.push(.Focus { key: ui.NO_KEY }) }
+    if r.by_pointer && !r.state.has_dialog() { r.outbox.push(.Focus { key: r.state.lens.keys_id() }) }
+    if r.state.lens.take_keys() is .Some(field) { r.outbox.push(.Focus { key: field }) }
     if r.state.next_deadline() is .Some(due) {
         let sooner = if r.tick_at is .Some(at) { due < at } else { true }
         if sooner {
@@ -161,6 +163,15 @@ fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
     }
 }
 
+/// Looks at an input after the scene had it.
+fn Running.note_routed(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
+    if r.state.leaves_lens(scene, input) { r.inbox.push(lens_close(.Leave)) }
+    // `handle` gives the keys back to what has them while the lens is open.
+    if input is .Down { .. } && r.inbox.is_empty() && !r.state.has_dialog() && r.state.lens.has_field() && scene.focused() != lens_field_id() {
+        r.inbox.push(.Lens { by: .KeepKeys })
+    }
+}
+
 /// The shape of the pointer at a place of the window.
 fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
     let left = s.track_block_width() + MAP_GAP
@@ -205,8 +216,10 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
                 if native_msg(event) is .Some(msg) { r.inbox.push(msg.clone()) }
             } else {
                 r.by_pointer = false
-                if events[i].input(r.pointer_x, r.pointer_y) is .Some(input) && is_pointer_event(events[i]) { r.note_input(scene, input) }
+                let pointer: Option<ui.Input> = if is_pointer_event(events[i]) { events[i].input(r.pointer_x, r.pointer_y) } else { .None }
+                if pointer is .Some(input) { r.note_input(scene, input) }
                 if !route(mut r, window, mut scene, events[i]) { return }
+                if pointer is .Some(input) { r.note_routed(scene, input) }
             }
             r.settle(mut scene)
         }
