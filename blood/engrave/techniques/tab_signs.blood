@@ -44,7 +44,7 @@ priv fn second_fret(note: core.Note) -> Option<str> {
     match harmonic {
         .Artificial { touch } => {
             let .Number(fret) = note.fret else { return .None }
-            .Some("<${fret.to_u64() + touch.value().to_u64()}>")
+            .Some("<${fret.to_u64() + touch.to_u64()}>")
         }
         .Tapped { fret } => .Some("<${fret}>")
         .Natural | .Pinch | .Semi | .Feedback => .None

@@ -5,7 +5,7 @@ priv fn raked(strings: [u8], direction: Strum, count: u8) -> Beat {
     Beat {
         duration: Duration.plain(4)
         notes: [fretted(string, 5) for string in strings]
-        marks: BeatMarks { rake: .Some(Rake { direction, strings: RakeStrings.new(count) ?? RakeStrings {} }) }
+        marks: BeatMarks { rake: .Some(Rake { direction, strings: RakeStrings.check(count) ?? DEFAULT_RAKE_STRINGS }) }
     }
 }
 

@@ -82,7 +82,7 @@ test "a voice without beats takes its first one at the start" {
 test "signs that every voice shares belong to no voice" {
     let song = song_of([bar_of_voices([[single(1, 1, 5)], [single(1, 6, 3)]])])
     song.bars[0].repeat_start = true
-    song.bars[0].repeat_end = core.PlayCount.new(2)
+    song.bars[0].repeat_end = .Some(2)
     let items = laid_out(song).systems[0].items.clone()
     // Meter digits and repeat dots.
     let shared = glyphs_between(items, 0xE080, 0xE089)
@@ -111,8 +111,8 @@ test "two voices that hammer on one string at once write one letter" {
 
 test "grace notes of two voices at one instant do not cross" {
     for transition in [core.GraceTransition.Legato, core.GraceTransition.Slide, core.GraceTransition.Bend] {
-        let first = with_marks(single(4, 2, 7), core.BeatMarks { grace: [grace_note(2, 5, .Some(transition))?] })
-        let second = with_marks(single(4, 2, 4), core.BeatMarks { grace: [grace_note(2, 2, .Some(transition))?] })
+        let first = with_marks(single(4, 2, 7), core.BeatMarks { grace: [grace_note(2, 5, .Some(transition))] })
+        let second = with_marks(single(4, 2, 4), core.BeatMarks { grace: [grace_note(2, 2, .Some(transition))] })
         let layout = voices_layout([[move first], [move second]])
         for class in [MarkClass.Grace, MarkClass.GraceTab] {
             // What one voice draws ends before the other's starts, so no line runs through.
@@ -124,7 +124,7 @@ test "grace notes of two voices at one instant do not cross" {
 
 test "grace notes stay clear of numbers that stand side by side" {
     let graced = with_marks(single(2, 1, 0), core.BeatMarks {
-        strum: .Some(.Down), grace: [grace_note(6, 7, .None)?, grace_note(1, 0, .None)?]
+        strum: .Some(.Down), grace: [grace_note(6, 7, .None), grace_note(1, 0, .None)]
     })
     let numbers = texts_of(voices_layout([[single(2, 6, 10)], [single(2, 6, 10), move graced]]).systems[0].items, .Fret)
     let right: f64 = 0.0

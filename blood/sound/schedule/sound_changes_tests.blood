@@ -32,7 +32,7 @@ test "grace notes take their beat's sound" {
     let song = halves(1)
     assert play(song).sounds.is_empty()
     mark_sound(mut song, 0, 1, .Distorted)
-    song.tracks[0].bars[0].voices[0].beats[1].marks.grace.push(grace_note(3, .Number(3), .ThirtySecond, .None)?)
+    song.tracks[0].bars[0].voices[0].beats[1].marks.grace.push(grace_note(3, .Number(3), .ThirtySecond, .None))
     let events = play(song)
     let at = events.sounds[0].at
     assert events.sounds.len() == 1 && at < 1.0 && events.events.view_of().any({ event => near(event.at, at) })

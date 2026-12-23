@@ -144,7 +144,7 @@ priv fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], 
     for i in 0..heads.len() {
         let .Some(kind) = heads[i].note.transition else { continue }
         let target: Option<GraceTarget> = if i + 1 < heads.len() { .Some(grace_target(heads[i + 1], centres[i + 1])) } else {
-            main_target(main, heads[i].note.string.value(), x)
+            main_target(main, heads[i].note.string, x)
         }
         let .Some(goal) = target else { continue }
         if i + 1 == heads.len() { if heads[i].stop is .Some(stop) { goal = goal.stopped_at(x + stop) } }
@@ -179,7 +179,7 @@ priv fn grace_staff_head(head: GraceHead, centre: Point, address: Option<ItemAdd
 }
 
 priv fn grace_tab_number(head: GraceHead, x: f64, address: Option<ItemAddress>, mut ink: GraceInk) {
-    let y = string_y(head.note.string.value())
+    let y = string_y(head.note.string)
     let width = mask_width(head.note.fret) * TAB_SCALE
     let height = MASK_HEIGHT * TAB_SCALE
     ink.masks.push(.Rect { at: Point { x: x - width / 2.0, y: y - height / 2.0 }, width, height, address })

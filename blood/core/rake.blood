@@ -10,7 +10,7 @@ pub struct Rake {
     /// higher-sounding ones.
     direction: Strum
     /// Default 3. With fewer strings beside the note, those are raked.
-    strings: RakeStrings = RakeStrings {}
+    strings: RakeStrings = DEFAULT_RAKE_STRINGS
 }
 
 /// The strings beside the outermost of `notes` on the side `direction` comes from, at most
@@ -44,5 +44,5 @@ pub fn Beat.raked_strings(b: Beat) -> Vec<u8> {
     if b.marks.strum.is_some() || b.marks.rasgueado.is_some() || b.marks.arpeggio.is_some() { return [] }
     if b.marks.pick_stroke.is_some() || !b.marks.grace.is_empty() { return [] }
     for note in b.notes { if note.marks.pick_scrape.is_some() { return [] } }
-    beside(b.notes, rake.direction, rake.strings.value())
+    beside(b.notes, rake.direction, rake.strings)
 }

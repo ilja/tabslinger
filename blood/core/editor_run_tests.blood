@@ -282,7 +282,7 @@ priv fn settings_result(kind: str, value: str) -> str {
         }
         return song_draft_text(draft, before)
     }
-    song.bars[1].repeat_end = PlayCount.new(4)
+    song.bars[1].repeat_end = .Some(4)
     for bar in 1..3u64 { song.bars[bar].ending = Endings.new([1, 3]) ?? Endings {} }
     let before = BarDraft.of(song, 1)
     let draft = before.clone()

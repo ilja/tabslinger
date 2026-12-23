@@ -50,7 +50,7 @@ priv fn dialog_scene(name: str) -> Option<State> needs { std.sys.Fs, std.tasks.T
 
 /// Repeat signs and a first ending on the cursor's bar.
 priv fn repeat_commands() -> Vec<core.Command> {
-    let commands: Vec<core.Command> = [.SetRepeat(core.SetRepeat { bar: 1, start: .Some(true), end: .Some(.Some(true)), count: core.PlayCount.new(3) })]
+    let commands: Vec<core.Command> = [.SetRepeat(core.SetRepeat { bar: 1, start: .Some(true), end: .Some(.Some(true)), count: .Some(3) })]
     if core.Endings.new([1, 2]) is .Some(numbers) { commands.push(.SetEnding(core.SetEnding { bar: 1, last_bar: .None, numbers })) }
     commands
 }

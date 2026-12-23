@@ -54,10 +54,13 @@ priv fn mute_depth(note: core.Note) -> f64 { if note.marks.palm_mute { PALM_MUTE
 
 /// The harmonic of a note on fret `fret`.
 priv fn sounding_harmonic(written: core.Harmonic, fret: u8) -> Option<instrument.Harmonic> {
-    let above = match written {
+    let above: u8 = match written {
         .Natural => fret
-        .Artificial { touch } => touch.value()
-        .Tapped { fret: tapped } => if tapped.value() > fret { tapped.value() - fret } else { 0u8 }
+        .Artificial { touch } => {
+            let semitones: u8 = touch
+            semitones
+        }
+        .Tapped { fret: tapped } => if tapped > fret { tapped - fret } else { 0u8 }
         .Pinch => return .Some(.Pinch)
         .Semi => return .Some(.Semi)
         .Feedback => return .Some(.Feedback)

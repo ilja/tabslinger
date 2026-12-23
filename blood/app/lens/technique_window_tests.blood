@@ -11,9 +11,7 @@ test "a harmonic is picked and its touch fret stepped" {
         l.click("body/harmonic#4/down")
         l.key("←")
         l.key("↩")
-        let harmonic = l.marks(5, 1).harmonic
-        let fret: u8 = if harmonic is .Some(.Tapped(at)) { at.value() } else { 0 }
-        assert fret == 20
+        assert l.marks(5, 1).harmonic == .Some(.Tapped(20))
     }
 }
 
@@ -44,8 +42,8 @@ test "grace notes are typed, chained and applied as one step" {
         assert l.revision() == 1
         let marks = l.beat(5, 1).marks
         assert marks.grace.len() == 2 && marks.grace_on_beat
-        assert marks.grace[0].string.value() == 2 && marks.grace[0].fret == .Number(8) && marks.grace[0].transition == .Some(.Legato)
-        assert marks.grace[1].string.value() == 3 && marks.grace[1].fret == .Number(12) && marks.grace[1].transition is .None
+        assert marks.grace[0].string == 2 && marks.grace[0].fret == .Number(8) && marks.grace[0].transition == .Some(.Legato)
+        assert marks.grace[1].string == 3 && marks.grace[1].fret == .Number(12) && marks.grace[1].transition is .None
     }
 }
 
@@ -172,7 +170,7 @@ test "a rake is chosen by key and pointer and applied as one step" {
         l.key("⇧X")
         assert l.kind() is .None && l.revision() == 1
         let rake = l.beat(5, 1).marks.rake
-        assert (if rake is .Some(put) { put.direction == .Down && put.strings.value() == 2 } else { false })
+        assert (if rake is .Some(put) { put.direction == .Down && put.strings == 2 } else { false })
         l.key("⇧X")
         l.key("⇧⌫")
         assert l.beat(5, 1).marks.rake is .None

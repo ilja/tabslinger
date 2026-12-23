@@ -239,6 +239,6 @@ priv fn parse_tempo(text: str) -> u16 fails { InvalidEntry } {
     bpm.to_u16()
 }
 
-priv fn parse_volume(text: str) -> Volume fails { InvalidEntry } { Volume.new((typed_number(text, 100) ?? fail .Volume).to_u8()) ?? fail .Volume }
+priv fn parse_volume(text: str) -> Volume fails { InvalidEntry } { Volume.check((typed_number(text, 100) ?? fail .Volume).to_u8()) ?? fail .Volume }
 
 priv fn parse_capo(text: str) -> u8 fails { InvalidEntry } { (typed_number(text, MAX_CAPO.to_u64()) ?? fail .Capo).to_u8() }

@@ -61,10 +61,12 @@ priv fn json_problem(bad: std.json.Bad, source: str) -> str {
     let from = std.json.skip_ws(bytes, bad.at)
     let to = from
     let _ = std.json.lex(bytes, mut to)
+    let shown = if to - from > MAX_SHOWN_BYTES { "a long value" } else { std.bytes.to_str(bytes[from..to]) ?? "a value" }
+    if bad.found is .Number && refused_by_rule(bad.expected, shown) is .Some(refusal) { return refusal }
     let found = match bad.found {
         .Open => "an object"
         .OpenList => "a list"
-        _ => if to - from > MAX_SHOWN_BYTES { "a long value" } else { std.bytes.to_str(bytes[from..to]) ?? "a value" }
+        _ => move shown
     }
     let wanted = match bad.expected {
         "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" => "a whole number"

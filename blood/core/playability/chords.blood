@@ -87,12 +87,13 @@ priv fn has_string_conflict(sounding: [HeldNote], place: PlayPlace, mut report: 
 }
 
 priv fn check_stretch(track: Track, sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
+    // The hand of a barre stays on its fret.
     let low: u8 = 255
     let high: u8 = 0
-    // The hand of a barre stays on its fret.
     if barre is .Some(held) {
-        low = held.fret.value()
-        high = low
+        let fret: u8 = held.fret
+        low = fret
+        high = fret
     }
     for held in sounding {
         // Open, muted and tapped notes take no fretting finger.
@@ -123,7 +124,7 @@ priv fn check_fingers(sounding: [HeldNote], barre: Option<Barre>, place: PlayPla
     // The barring finger counts once, however many strings it holds.
     if barre is .Some(held) {
         needed = 1
-        for i in 0..6 { if held.covers(i.to_u8() + 1) && strings[i] == .Some(held.fret.value()) { strings[i] = .None } }
+        for i in 0..6 { if held.covers(i.to_u8() + 1) && strings[i] == .Some(held.fret) { strings[i] = .None } }
     }
     needed += fingers_needed(strings)
     if needed > available {

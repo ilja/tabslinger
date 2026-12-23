@@ -15,7 +15,6 @@ priv const STRUMS: [core.Strum; 2] = [.Down, .Up]
 priv const HIGH_FRET: u8 = 19
 
 priv fn random_note_marks(mut t: std.Tape) -> core.NoteMarks {
-    let high = core.FretNumber.new(HIGH_FRET)
     let marks = core.NoteMarks {
         palm_mute: rare(mut t), let_ring: rare(mut t), ghost: rare(mut t), staccato: rare(mut t)
     }
@@ -28,11 +27,8 @@ priv fn random_note_marks(mut t: std.Tape) -> core.NoteMarks {
     marks.left_finger = rarely<core.LeftFinger>(mut t, [.Thumb, .Index, .Little])
     marks.right_finger = rarely<core.RightFinger>(mut t, [.P, .A])
     marks.bend = rarely<core.BendCurve>(mut t, [core.BendCurve.full(), core.BendCurve.bend_release(), core.BendCurve.pre_bend_release()])
-    if high is .Some(fret) { marks.trill = rarely<core.Trill>(mut t, [core.Trill { fret }]) }
-    let harmonics: Vec<core.Harmonic> = [.Natural, .Pinch, .Feedback]
-    if high is .Some(fret) { harmonics.push(.Tapped(fret)) }
-    if core.Touch.new(12) is .Some(touch) { harmonics.push(.Artificial(touch)) }
-    marks.harmonic = rarely<core.Harmonic>(mut t, harmonics)
+    marks.trill = rarely<core.Trill>(mut t, [core.Trill { fret: HIGH_FRET }])
+    marks.harmonic = rarely<core.Harmonic>(mut t, [.Natural, .Pinch, .Feedback, .Tapped(HIGH_FRET), .Artificial(core.OCTAVE_TOUCH)])
     marks
 }
 
@@ -58,7 +54,7 @@ priv fn random_notes(mut t: std.Tape) -> Vec<core.Note> {
 priv fn random_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
     let grace: Vec<core.GraceNote> = []
     for _ in 0..t.pick(3) {
-        let .Some(string) = core.StringNumber.new(t.pick(6).to_u8() + 1) else { continue }
+        let .Some(string) = core.StringNumber.check(t.pick(6).to_u8() + 1) else { continue }
         grace.push(core.GraceNote {
             string
             fret: .Number(t.pick(25).to_u8())
@@ -72,8 +68,7 @@ priv fn random_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
 priv fn random_barre(mut t: std.Tape) -> Option<core.Barre> {
     if !rare(mut t) { return .None }
     let half = t.bool()
-    let .Some(fret) = core.BarreFret.new(if half { HIGH_FRET } else { 3 }) else { return .None }
-    .Some(core.Barre { fret, half })
+    .Some(core.Barre { fret: if half { HIGH_FRET } else { 3 }, half })
 }
 
 priv fn random_beat_marks(mut t: std.Tape) -> core.BeatMarks {
@@ -97,7 +92,7 @@ priv fn random_beat_marks(mut t: std.Tape) -> core.BeatMarks {
     }
     if rare(mut t) { marks.chord_name = core.MarkText.new(if t.bool() { "F#m7b5" } else { "C" }) }
     if rare(mut t) { marks.text = core.MarkText.new(if t.bool() { "let the strings ring out here" } else { "rit." }) }
-    let rake = core.RakeStrings.new(t.pick(5).to_u8() + 1)
+    let rake = core.RakeStrings.check(t.pick(5).to_u8() + 1)
     if rare(mut t) {
         if rake is .Some(strings) { marks.rake = .Some(core.Rake { direction: one_of(mut t, STRUMS), strings }) }
         marks.strum = .None
@@ -140,7 +135,7 @@ priv fn random_master(mut t: std.Tape) -> core.MasterBar {
         start_sign: rarely<core.StartSign>(mut t, [.Segno, .Coda])
         end_sign: rarely<core.EndSign>(mut t, [.ToCoda, .Fine, .DsAlCoda])
     }
-    if rare(mut t) { master.repeat_end = core.PlayCount.new(if t.bool() { 5 } else { 2 }) }
+    if rare(mut t) { master.repeat_end = core.PlayCount.check(if t.bool() { 5 } else { 2 }) }
     match t.pick(6) {
         0 => master.ending = endings([1, 2, 3])
         1 => master.ending = endings([4])

@@ -28,7 +28,7 @@ test "a refused value is described with what was found and where" {
 
 test "a value is read out of the middle of a list" {
     let barres = std.json.decode<Vec<Barre>>("[ {\"fret\":1} , {\"half\":true,\"fret\":2}]")?
-    assert barres.len() == 2 && barres[1].half && barres[1].fret.value() == 2
+    assert barres.len() == 2 && barres[1].half && barres[1].fret == 2
     // The place of an error counts from the start of the whole text.
     assert words_of<Vec<Barre>>("[{\"fret\":1},{\"half\":3}]") == "expected true or false, found 3 at line 1 column 21"
 }

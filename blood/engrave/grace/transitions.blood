@@ -23,7 +23,7 @@ priv fn grace_target(next: GraceHead, centre: Point) -> GraceTarget {
         head: centre
         head_left: centre.x - GRACE_HALF_HEAD - grace_sign_room(next.accidental)
         slur_y: centre.y + 0.75
-        number: Point { x: centre.x, y: string_y(next.note.string.value()) }
+        number: Point { x: centre.x, y: string_y(next.note.string) }
         number_left: centre.x - mask_width(next.note.fret) * TAB_SCALE / 2.0
     }
 }
@@ -47,7 +47,7 @@ priv fn string_distance(a: u8, b: u8) -> u8 { if a > b { a - b } else { b - a } 
 priv fn draw_transition(
     head: GraceHead, centre: Point, kind: core.GraceTransition, target: GraceTarget, address: Option<ItemAddress>, mut ink: GraceInk,
 ) {
-    let y = string_y(head.note.string.value())
+    let y = string_y(head.note.string)
     let start = centre.x + mask_width(head.note.fret) * TAB_SCALE / 2.0
     match kind {
         .Slide => {

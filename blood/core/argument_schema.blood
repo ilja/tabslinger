@@ -9,7 +9,8 @@ priv fn write_text_schema(mut shape: schema.Shape, pattern: str, description: st
     shape.set_text("description", description)
 }
 
-priv fn write_range_schema(mut shape: schema.Shape, low: u8, high: u8) {
+priv fn write_range_schema<T: Bounded>(mut shape: schema.Shape) {
+    let (low, high) = bounds_of<T>()
     shape.set_text("type", "integer")
     shape.set("minimum", "${low}")
     shape.set("maximum", "${high}")
@@ -116,42 +117,42 @@ impl schema.JsonSchema for WhammyCurve {
 
 impl schema.JsonSchema for Volume {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 0, 100) }
-    fn example() -> Self { Volume {} }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<Volume>(mut shape) }
+    fn example() -> Self { 80 }
 }
 
 impl schema.JsonSchema for PlayCount {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 2, 16) }
-    fn example() -> Self { PlayCount { value: 2 } }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<PlayCount>(mut shape) }
+    fn example() -> Self { 2 }
 }
 
 impl schema.JsonSchema for RakeStrings {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 1, 5) }
-    fn example() -> Self { RakeStrings {} }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<RakeStrings>(mut shape) }
+    fn example() -> Self { DEFAULT_RAKE_STRINGS }
 }
 
 impl schema.JsonSchema for BarreFret {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 1, 24) }
-    fn example() -> Self { FIRST_FRET }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<BarreFret>(mut shape) }
+    fn example() -> Self { 1 }
 }
 
 impl schema.JsonSchema for StringNumber {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 1, 6) }
-    fn example() -> Self { StringNumber { value: 1 } }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<StringNumber>(mut shape) }
+    fn example() -> Self { 1 }
 }
 
 impl schema.JsonSchema for FretNumber {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 0, 24) }
-    fn example() -> Self { FretNumber { value: 0 } }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<FretNumber>(mut shape) }
+    fn example() -> Self { 0 }
 }
 
 impl schema.JsonSchema for Touch {
     fn schema_name() -> str { "" }
-    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema(mut shape, 1, 24) }
-    fn example() -> Self { Touch {} }
+    fn write_schema(mut _definitions: schema.Definitions, mut shape: schema.Shape) { write_range_schema<Touch>(mut shape) }
+    fn example() -> Self { OCTAVE_TOUCH }
 }

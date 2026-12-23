@@ -53,7 +53,7 @@ test "the draft of a later track reads and changes that track" {
     mixed.sound = .Distorted
     mixed.double_take = true
     mixed.volume = " 65"
-    let mix = MixChange { sound: .Some(.Distorted), double_take: .Some(true), volume: Volume.new(65) }
+    let mix = MixChange { sound: .Some(.Distorted), double_take: .Some(true), volume: .Some(65) }
     assert mixed.commands(before)? == [Command.SetTrack(SetTrack { track: 2, mix })]
 }
 
@@ -104,7 +104,7 @@ test "repeats and endings go into their commands" {
     let draft = before.clone()
     draft.repeats = RepeatDraft { start: true, end: true, times: "3", ending: "1, 2", ending_last_bar: "4" }
     assert draft.commands(before, 3)? == [
-        Command.SetRepeat(SetRepeat { bar: 3, start: .Some(true), end: .Some(.Some(true)), count: PlayCount.new(3) })
+        Command.SetRepeat(SetRepeat { bar: 3, start: .Some(true), end: .Some(.Some(true)), count: .Some(3) })
         .SetEnding(SetEnding { bar: 3, last_bar: .Some(4), numbers: Endings.new([1, 2]) ?? Endings {} })
     ]
 }
@@ -112,7 +112,7 @@ test "repeats and endings go into their commands" {
 test "a shorter or removed ending clears the bars it leaves" {
     let song = sample_song()
     for bar in 2..5u64 { song.bars[bar].ending = Endings.new([1]) ?? Endings {} }
-    song.bars[2].repeat_end = PlayCount.new(4)
+    song.bars[2].repeat_end = .Some(4)
     let before = BarDraft.of(song, 2)
     assert before.repeats == RepeatDraft { start: false, end: true, times: "4", ending: "1", ending_last_bar: "5" }
     let shorter = before.clone()

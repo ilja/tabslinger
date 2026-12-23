@@ -1,8 +1,8 @@
 /// The bars for tuplets, grace notes, the signs by notes, words over the staff and repeats.
 namespace core
 
-priv fn grace(string: u8, fret: u8, transition: Option<GraceTransition>) -> GraceNote {
-    GraceNote { string: StringNumber { value: string }, fret: .Number(fret), transition }
+priv fn grace(string: StringNumber, fret: u8, transition: Option<GraceTransition>) -> GraceNote {
+    GraceNote { string, fret: .Number(fret), transition }
 }
 
 priv fn graces_bar() -> Bar {
@@ -59,7 +59,7 @@ priv fn repeat_signs(mut bars: Vec<MasterBar>) requires bars.len() >= 3 {
     let last = bars.len() - 1
     bars[last - 2].repeat_start = true
     bars[last - 1].ending = Endings.new([1, 2]) ?? Endings {}
-    bars[last - 1].repeat_end = PlayCount.new(3)
+    bars[last - 1].repeat_end = .Some(3)
     bars[last].ending = Endings.new([3]) ?? Endings {}
 }
 

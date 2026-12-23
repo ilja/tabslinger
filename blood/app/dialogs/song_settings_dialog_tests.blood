@@ -207,7 +207,7 @@ test "repeats and endings set in bar settings are one undo step" {
         b.key("↩")
         assert !b.is_open() && b.steps() == ["Bar settings"]
         let bars: view Vec<core.MasterBar> = b.r.state.song().bars
-        assert bars[0].repeat_start && bars[0].repeat_end == core.PlayCount.new(3)
+        assert bars[0].repeat_start && bars[0].repeat_end == .Some(3)
         assert bars[0].ending.numbers() == [1u8, 2] && bars[1].ending.numbers() == [1u8, 2] && bars[2].ending.is_empty()
     }
 }

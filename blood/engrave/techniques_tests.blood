@@ -36,7 +36,7 @@ test "each mark of a note stacks at its beat" {
         (core.NoteMarks { harmonic: .Some(.Pinch) }, .Harmonic, "P.H."),
         (core.NoteMarks { attack: .Some(.Tap) }, .Attack, "T"),
         (core.NoteMarks { right_finger: .Some(.M) }, .Finger, "m"),
-        (core.NoteMarks { trill: .Some(core.Trill { fret: core.FretNumber.new(11) ?? fail NotFound {} }) }, .Trill, "(11)"),
+        (core.NoteMarks { trill: .Some(core.Trill { fret: 11 }) }, .Trill, "(11)"),
     ]
     for case in cases {
         let layout = marked_layout("-x--", case.0, core.BeatMarks {})
@@ -266,7 +266,7 @@ test "an octave sign writes the staff away and spans its beats" {
 }
 
 test "a barre reads its fret over the tab" {
-    let barre = core.Barre { fret: core.BarreFret.new(7) ?? fail NotFound {}, half: true }
+    let barre = core.Barre { fret: 7, half: true }
     let marks: Vec<core.BeatMarks> = [core.BeatMarks { barre: .Some(barre) } for _ in 0..4]
     let layout = high_layout(marks)
     assert boxes_of(layout, .Barre).len() == 1 && words_of(layout, [TextRole.BoldItalic]) == ["½C VII"]

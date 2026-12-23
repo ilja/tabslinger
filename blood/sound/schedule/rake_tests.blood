@@ -44,8 +44,8 @@ test "play from a raked beat starts with the rake" {
 }
 
 test "a grace note before the beat where play starts sounds before it" {
-    let first = play(one_bar([graced(3, .None, false)?]))
-    let second = schedule(one_bar([beat(4, [(2, 1)]), graced(3, .None, false)?]), 0, ScheduleOptions { from: at_quarter(0, 1) })
+    let first = play(one_bar([graced(3, .None, false)]))
+    let second = schedule(one_bar([beat(4, [(2, 1)]), graced(3, .None, false)]), 0, ScheduleOptions { from: at_quarter(0, 1) })
     for events in [move first, move second] {
         let released = releases(events)
         assert all_near(pick_times(events), [0.0, 2.0 / 32.0]) && near(released[released.len() - 1], 2.0 / 32.0 + 0.5)
@@ -54,11 +54,10 @@ test "a grace note before the beat where play starts sounds before it" {
 
 test "the beat before stops picking where the rake starts" {
     let chord: [(u8, u8); 3] = [(4, 2), (5, 2), (6, 0)]
-    let .Some(fourth) = core.FretNumber.new(4) else { return assert false }
     let befores: Vec<core.Beat> = [
         marked(beat(4, chord)) { mut marks => marks.tremolo = .Some(.ThirtySecond) },
         marked(beat(4, chord)) { mut marks => marks.rasgueado = .Some(.Eami) },
-        with(beat(4, chord)) { mut marks => marks.trill = .Some(core.Trill { fret: fourth, speed: .ThirtySecond }) },
+        with(beat(4, chord)) { mut marks => marks.trill = .Some(core.Trill { fret: 4, speed: .ThirtySecond }) },
     ]
     for before in befores {
         for event in play(one_bar([before.clone(), raked(beat(4, [(3, 5)]), .Down, 3)])).events {
@@ -72,7 +71,7 @@ test "the beat before stops picking where the rake starts" {
 test "a rake sounds on every pass of a repeat and after a jump" {
     let song = rest_then_rake(.Down)
     song.bars[0].repeat_start = true
-    song.bars[0].repeat_end = core.PlayCount.new(2)
+    song.bars[0].repeat_end = .Some(2)
     let times = pick_times(play(song))
     assert times.len() == 8 && near(times[3], 0.5) && near(times[7], 2.5) && near(times[4], 2.5 - RAKE_OF_THREE)
 

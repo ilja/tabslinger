@@ -23,7 +23,7 @@ test "the position names the sounding bar through a repeat and a tempo change" {
     song.bars[0].tempo_bpm = 400
     song.bars[1].tempo_bpm = 200
     song.bars[1].repeat_start = true
-    song.bars[1].repeat_end = core.PlayCount.new(2)
+    song.bars[1].repeat_end = .Some(2)
     let (remote, engine) = link(RATE)
     remote.send(.Load(playback_of(song)))
     remote.send(play_from(0.0))

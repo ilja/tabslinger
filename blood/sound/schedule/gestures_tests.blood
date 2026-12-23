@@ -43,7 +43,7 @@ test "the pedal and the knob follow the written place over repeats and from the 
     let note = beat(4, [(1, 0)])
     let song = one_bar([note.clone(), pedalled(note.clone(), .Open), swelled(note.clone(), .In), pedalled(note.clone(), .Off)])
     song.bars[0].repeat_start = true
-    song.bars[0].repeat_end = core.PlayCount.new(2)
+    song.bars[0].repeat_end = .Some(2)
     let wah = play(song).wah
     let openings: Vec<f64> = []
     for i in 1..wah.len() { if wah[i - 1].value.is_none() && wah[i].value == .Some(1.0) { openings.push(wah[i].at) } }
@@ -64,7 +64,7 @@ priv fn damps(events: instrument.TrackEvents) -> Vec<f64> { [event.at for event 
 test "a fade out stops the strings before the knob returns at each repeat" {
     let song = one_bar([beat(4, [(1, 0)]), swelled(beat(4, [(6, 3)]), .Out)])
     song.bars[0].repeat_start = true
-    song.bars[0].repeat_end = core.PlayCount.new(2)
+    song.bars[0].repeat_end = .Some(2)
     let events = play(song)
     let low = damps(instrument.TrackEvents { events: on_string(events, 6) })
     assert low.len() == 2 && low[0] < 1.0 - 0.012 && low[1] < 3.0 - 0.012

@@ -28,7 +28,7 @@ test "a fermata holds its beat longer and moves everything after" {
 
 test "a time leads back to its bar, position and pass" {
     let song = song_of([[], []])
-    song.bars[1].repeat_end = core.PlayCount.new(2)
+    song.bars[1].repeat_end = .Some(2)
     let map = TimeMap.new(song, Speed {})
     let .Some(place) = map.at(5.0) else { return assert false }
     assert (place.played, place.bar) == (2, 0) && near(place.pos, 0.5)

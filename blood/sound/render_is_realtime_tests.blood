@@ -7,7 +7,7 @@ priv fn render_without_memory(mut engine: Engine, mut block: [f32], times: u64) 
 
 test "the engine takes every command without memory" {
     let song = core.sample_song()
-    song.tracks[0].bars[1].voices[0].beats[0].marks.grace = [grace_note(1, .Number(3), .ThirtySecond, .None)?]
+    song.tracks[0].bars[1].voices[0].beats[0].marks.grace = [grace_note(1, .Number(3), .ThirtySecond, .None)]
     let edited = song.clone()
     edited.tracks[0].bars[1] = edited.tracks[0].bars[0].clone()
     let distorted = song.clone()
@@ -35,6 +35,7 @@ test "the engine takes every command without memory" {
         render_without_memory(mut engine, mut block, 6)
         render_without_memory(mut engine, mut block[0..0], 1)
     }
+    assert remote.status().state == .Playing
     close_both(move remote, move engine)
 }
 

@@ -83,9 +83,9 @@ priv fn harmonics_bar() -> Bar {
     let natural = NoteMarks { harmonic: .Some(.Natural) }
     one_voice([
         one(8, 3, 12, natural),
-        one(8, 3, 5, NoteMarks { harmonic: .Some(.Artificial(Touch {})) }),
+        one(8, 3, 5, NoteMarks { harmonic: .Some(.Artificial(OCTAVE_TOUCH)) }),
         one(8, 3, 7, NoteMarks { harmonic: .Some(.Pinch) }),
-        one(8, 3, 5, NoteMarks { harmonic: .Some(.Tapped(FretNumber { value: 17 })) }),
+        one(8, 3, 5, NoteMarks { harmonic: .Some(.Tapped(17)) }),
         one(8, 2, 7, NoteMarks { harmonic: .Some(.Semi) }),
         one(8, 2, 7, NoteMarks { harmonic: .Some(.Feedback) }),
         chord(4, [Note { string: 1, fret: .Number(7), marks: natural }, Note { string: 2, fret: .Number(7), marks: natural }]),
@@ -99,7 +99,7 @@ priv fn attacks_bar() -> Bar {
         one(8, 6, 5, slap),
         one(8, 4, 7, NoteMarks { attack: .Some(.Pop) }),
         one(8, 6, 5, slap),
-        one(2, 2, 5, NoteMarks { trill: .Some(Trill { fret: FretNumber { value: 7 } }) }),
+        one(2, 2, 5, NoteMarks { trill: .Some(Trill { fret: 7 }) }),
     ])
 }
 

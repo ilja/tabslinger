@@ -191,7 +191,7 @@ test "typed digits set the barre's fret, and h makes it half" {
     assert draft.barre().label() == "½C X"
     for typed in "12f".chars() { assert draft.press(.Char(typed)) }
     assert draft.barre().label() == "C XII" && half_note_after(draft.commands()).ends_with("beat{barre 12}")
-    assert draft.press(.Char('3')) && draft.barre().fret.value() == 3 && draft.press(.Char('h')) && draft.barre().half
+    assert draft.press(.Char('3')) && draft.barre().fret == 3 && draft.press(.Char('h')) && draft.barre().half
 }
 
 test "typed text is trimmed and cut, and emptying it clears the mark" {

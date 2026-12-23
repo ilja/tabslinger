@@ -116,7 +116,7 @@ priv fn hostile_draw_master_bar(mut t: std.Tape) -> MasterBar {
     MasterBar {
         meter: METERS[t.pick(5)], key: Key.new(t.pick(15).to_i8() - 7, if t.bool() { .Major } else { .Minor }) ?? C_MAJOR
         tempo_bpm: t.uint_span(MIN_TEMPO.to_u64(), MAX_TEMPO.to_u64()).to_u16(), section: if t.bool() { .Some(draw_text(mut t)) } else { .None }
-        repeat_start: t.bool(), repeat_end: PlayCount.new(t.pick(18).to_u8()), ending: Endings.new([t.uint_span(1, 8).to_u8()]) ?? Endings {}
+        repeat_start: t.bool(), repeat_end: PlayCount.check(t.pick(18).to_u8()), ending: Endings.new([t.uint_span(1, 8).to_u8()]) ?? Endings {}
         swing: SWINGS[t.pick(3)], start_sign: [Option<StartSign>.None, .Some(.Segno), .Some(.Coda)][t.pick(3)]
         end_sign: [Option<EndSign>.None, .Some(.ToCoda), .Some(.Fine), .Some(.Dc), .Some(.DsAlCoda)][t.pick(5)]
     }
@@ -137,7 +137,7 @@ test "a song of any content saves and loads as it was" {
             // One that would push the top fret past MIDI is no capo.
             track.capo = if track.tuning.fits_capo(capo) { capo } else { 0 }
             track.mix = Mix {
-                sound: if t.bool() { .Clean } else { .Distorted }, double_take: t.bool(), volume: Volume.new(t.pick(101).to_u8()) ?? Volume {}
+                sound: if t.bool() { .Clean } else { .Distorted }, double_take: t.bool(), volume: Volume.check(t.pick(101).to_u8()) ?? DEFAULT_VOLUME
                 muted: t.bool(), solo: t.bool()
             }
         }

@@ -43,7 +43,7 @@ pub struct HarmonicDraft {
     /// The user picked or stepped a value.
     priv picked: bool = false
     /// Semitones above the fret, for an artificial harmonic.
-    priv touch: Touch = Touch {}
+    priv touch: Touch = OCTAVE_TOUCH
     /// The fret a tapped harmonic is tapped at.
     priv tapped: FretNumber
     /// The fret of the shown note.
@@ -55,7 +55,7 @@ pub fn HarmonicDraft.open(move targets: LensTargets) -> Option<HarmonicDraft> {
     if targets.notes.find_index({ note => note.pitched() }).is_none() { return .None }
     let .Some(shown) = targets.note() else { return .None }
     let fret = if shown.note.fret is .Number(number) { number } else { 0u8 }
-    let .Some(tapped) = FretNumber.new(std.num.min(fret + OCTAVE_FRETS, HIGHEST_TOUCH)) else { return .None }
+    let .Some(tapped) = FretNumber.check(std.num.min(fret + OCTAVE_FRETS, HIGHEST_TOUCH)) else { return .None }
     let draft = HarmonicDraft { targets, written: shown.note.marks.harmonic.is_some(), tapped, fret }
     if shown.note.marks.harmonic is .Some(harmonic) {
         draft.kind = harmonic.kind()
@@ -76,14 +76,14 @@ pub fn HarmonicDraft.pick(mut d: HarmonicDraft, kind: HarmonicKind) {
 
 /// The fret that is touched or tapped, for the kinds that have one.
 pub fn HarmonicDraft.touch_fret(d: HarmonicDraft, kind: HarmonicKind) -> Option<u8> {
-    match kind { .Artificial => .Some(d.fret + d.touch.value()), .Tapped => .Some(d.tapped.value()), _ => .None }
+    match kind { .Artificial => .Some(d.fret + d.touch), .Tapped => .Some(d.tapped), _ => .None }
 }
 
 /// The stepper beside an artificial or tapped harmonic.
 pub fn HarmonicDraft.step(mut d: HarmonicDraft, up: bool) {
     if d.kind.has_fret() { d.picked = true }
-    if d.kind == .Artificial { d.touch = Touch.new(if up { d.touch.value() + 1 } else { d.touch.value() - 1 }) ?? d.touch }
-    if d.kind == .Tapped { d.tapped = FretNumber.new(if up { d.tapped.value() + 1 } else { std.num.max(d.tapped.value(), 1) - 1 }) ?? d.tapped }
+    if d.kind == .Artificial { d.touch = Touch.check(if up { d.touch + 1 } else { d.touch - 1 }) ?? d.touch }
+    if d.kind == .Tapped && (up || d.tapped > 0) { d.tapped = FretNumber.check(if up { d.tapped + 1 } else { d.tapped - 1 }) ?? d.tapped }
 }
 
 fn HarmonicDraft.harmonic(d: HarmonicDraft) -> Harmonic {

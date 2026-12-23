@@ -62,11 +62,8 @@ priv fn beat_sign_commands() -> Vec<core.Command> {
         }
     }
     for step in 0..8i64 { commands.push(put_technique(scene_at(1, step, 8), .None, .PickStroke(if step % 2 == 0 { .Down } else { .Up }))) }
-    let seventh = core.BarreFret.new(7)
-    if seventh is .Some(fret) {
-        commands.push(put_mark(scene_at(2, 0, 8), range_to(2, 7, 8), .Barre { fret, half: false }))
-        commands.push(put_mark(scene_at(3, 0, 8), range_to(3, 3, 8), .Barre { fret, half: true }))
-    }
+    commands.push(put_mark(scene_at(2, 0, 8), range_to(2, 7, 8), .Barre { fret: 7, half: false }))
+    commands.push(put_mark(scene_at(3, 0, 8), range_to(3, 3, 8), .Barre { fret: 7, half: true }))
     commands.push(put_mark(scene_at(3, 4, 8), range_to(3, 7, 8), .Octave(.Up8)))
     commands.push(put_mark(scene_at(4, 0, 8), range_to(4, 7, 8), .Octave(.Down8)))
     commands.push(put_mark(scene_at(5, 0, 8), range_to(5, 3, 8), .Octave(.Up15)))

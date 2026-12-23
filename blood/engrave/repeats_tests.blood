@@ -15,7 +15,7 @@ priv fn repeat_dots(layout: ScoreLayout) -> u64 {
 test "a repeat has dots on both staves and leaves the bars their spans" {
     let song = repeated_song(3)
     song.bars[1].repeat_start = true
-    song.bars[1].repeat_end = core.PlayCount.new(2)
+    song.bars[1].repeat_end = .Some(2)
     let layout = laid_out(song)
     // Two dots a stave, at the start and at the end.
     assert repeat_dots(layout) == 8 && words_of(layout, [TextRole.Tempo]).is_empty()
@@ -25,7 +25,7 @@ test "a repeat has dots on both staves and leaves the bars their spans" {
 
 test "an end and a start share one thick line" {
     let song = repeated_song(2)
-    song.bars[0].repeat_end = core.PlayCount.new(2)
+    song.bars[0].repeat_end = .Some(2)
     song.bars[1].repeat_start = true
     let layout = laid_out(song)
     // One over each stave.
@@ -35,14 +35,14 @@ test "an end and a start share one thick line" {
 
 test "a passage played more than twice says how often" {
     let song = repeated_song(1)
-    song.bars[0].repeat_end = core.PlayCount.new(4)
+    song.bars[0].repeat_end = .Some(4)
     assert words_of(laid_out(song), [TextRole.Tempo]) == ["\u{d7}4"]
 }
 
 test "an ending over a system break is named again and closes only at its end" {
     let song = repeated_song(8)
     for i in 1..6u64 { song.bars[i].ending = endings([1, 2, 3]) }
-    song.bars[5].repeat_end = core.PlayCount.new(3)
+    song.bars[5].repeat_end = .Some(3)
     let layout = laid_out(song)
     assert layout.systems.len() == 3
     assert words_of(layout, [TextRole.Tempo]) == ["1.\u{2013}3.", "\u{d7}3", "(1.\u{2013}3.)"]

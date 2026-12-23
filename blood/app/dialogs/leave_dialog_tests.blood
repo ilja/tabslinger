@@ -183,7 +183,7 @@ test "each wrong entry is left out of the copy alone" {
             b.r.state.write_entry(.Section, "Verse")
             b.r.state.write_entry(entry, text)
             let bar = b.log_out().bars[0]
-            assert bar.section == .Some("Verse") && bar.repeat_end == core.PlayCount.new(2) && bar.meter == core.sample_song().bars[0].meter
+            assert bar.section == .Some("Verse") && bar.repeat_end == .Some(2) && bar.meter == core.sample_song().bars[0].meter
             // The ending goes with its wrong number, and with a last bar that the song does not have.
             assert bar.ending.is_empty() == (entry == .Ending || text == "99" && entry == .EndingLastBar)
         }
