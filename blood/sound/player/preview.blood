@@ -26,7 +26,7 @@ fn PreviewGuitars.release(mut g: PreviewGuitars) {
 
 struct Preview {
     /// Empty before the first note.
-    guitars: Box<PreviewGuitars>
+    guitars: Vec<PreviewGuitars>
     listening: Option<instrument.AmpSound> = .None
     /// Samples a note is held for, and then rings.
     hold: u64
@@ -37,23 +37,23 @@ struct Preview {
 }
 
 fn Preview.new(rate: f64) -> Preview {
-    Preview { guitars: empty_box(), hold: (HELD_SECONDS * rate).round().to_u64(), ring: (RING_SECONDS * rate).round().to_u64() }
+    Preview { guitars: [], hold: (HELD_SECONDS * rate).round().to_u64(), ring: (RING_SECONDS * rate).round().to_u64() }
 }
 
 fn Preview.is_silent(p: Preview) -> bool { p.ringing == 0 }
 
 /// Puts `guitars` in place of the ones there, and returns those.
-fn Preview.change_guitars(mut p: Preview, move guitars: Box<PreviewGuitars>) -> Box<PreviewGuitars> {
+fn Preview.change_guitars(mut p: Preview, move guitars: Vec<PreviewGuitars>) -> Vec<PreviewGuitars> {
     std.mem.replace(mut p.guitars, move guitars)
 }
 
 /// Sounds one note in `written`, or in what the user listens in.
 fn Preview.sound_note(mut p: Preview, written: instrument.AmpSound, string: u64, pick: instrument.Pick) {
     if p.guitars.is_empty() { return }
-    p.guitars.slot[0].release()
+    p.guitars[0].release()
     match p.listening ?? written {
-        .Clean => p.guitars.slot[0].clean.play(string, .Pick(pick))
-        .Distorted => p.guitars.slot[0].distorted.play(string, .Pick(pick))
+        .Clean => p.guitars[0].clean.play(string, .Pick(pick))
+        .Distorted => p.guitars[0].distorted.play(string, .Pick(pick))
     }
     p.held = p.hold
     p.ringing = p.hold + p.ring
@@ -64,11 +64,11 @@ fn Preview.add(mut p: Preview, mut out: [f32]) {
     if p.ringing == 0 || p.guitars.is_empty() { return }
     let len = out.len() / 2
     let note: [f32; 512] = [0.0f32; 512]
-    p.guitars.slot[0].clean.render(mut note[0..out.len()])
+    p.guitars[0].clean.render(mut note[0..out.len()])
     for i in 0..out.len() { out[i] += note[i] }
-    p.guitars.slot[0].distorted.render(mut note[0..out.len()])
+    p.guitars[0].distorted.render(mut note[0..out.len()])
     for i in 0..out.len() { out[i] += note[i] }
-    if p.held > 0 && p.held <= len { p.guitars.slot[0].release() }
+    if p.held > 0 && p.held <= len { p.guitars[0].release() }
     p.held = p.held.saturating_sub(len)
     p.ringing = p.ringing.saturating_sub(len)
 }

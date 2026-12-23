@@ -47,5 +47,5 @@ test "songs without tracks, voices or beats are played" {
     assert picks(play(empty)).is_empty() && near(TimeMap.new(empty, 100).total(), 24.6)
     empty.tracks.clear()
     let playback = playback_of(empty)
-    assert near(playback.view().timeline.total(), 24.6)
+    assert near(playback[0].timeline.total(), 24.6)
 }

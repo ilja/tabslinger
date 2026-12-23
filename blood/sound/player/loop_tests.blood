@@ -48,8 +48,8 @@ test "a loop over bars with a jump between them plays the jump every time" {
     song.bars[1].end_sign = .Some(.Ds)
     // Bars 1 to 3, played as 1 2 1 2 3.
     let playback = ranged_playback(song, bars_range(0, 2))
-    assert near(playback.view().start, playback.view().timeline.map.seconds(0, core.ZERO))
-    assert near(playback.view().end, playback.view().timeline.map.seconds(5, core.ZERO))
+    assert near(playback[0].start, playback[0].timeline.map.seconds(0, core.ZERO))
+    assert near(playback[0].end, playback[0].timeline.map.seconds(5, core.ZERO))
 }
 
 test "every picked place sounds when play starts there" {

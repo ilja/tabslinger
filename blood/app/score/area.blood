@@ -105,13 +105,13 @@ priv fn draw_systems(s: State, place: ScorePlace, header: f32, paper: kit.Palett
     v.list("systems", ui.Box { w: points(place.paper.w), h: .Fill }, at) { mut v =>
         if titled {
             let stamp = s.frame_stamp().with(s.score.revision).with(s.open.id().number()).with_f32(p)
-            v.memo("title", stamp.value) { mut v =>
+            remembered(mut v, "title", stamp.value) { mut v =>
                 v.stack("title-block", ui.Box { w: points(place.paper.w), h: points(header) }) { mut v => draw_title_block(s, p, paper, mut v) }
             }
         }
         for index in first..end {
             let size = ui.Size { w: place.paper.w, h: systems[index].height.to_f32() * p }
-            v.memo_prefixed("system", index, s.system_stamp(index, p).value) { mut v =>
+            remembered_at(mut v, "system", index, s.system_stamp(index, p).value) { mut v =>
                 v.stack_at("system", index, ui.Box { w: points(size.w), h: points(size.h) }) { mut v => draw_system(s, pen, index, size, mut v) }
             }
         }

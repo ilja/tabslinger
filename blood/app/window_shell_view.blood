@@ -30,17 +30,17 @@ priv fn draw_frame(s: State, mut v: ui.View<Msg>) {
         let settings = s.settings
         let bar = s.frame_stamp().with(said.counter_stamp.value).with(s.player.speed.to_u64()).with(play_code(s.player)).with(settings.zoom.percent().to_u64()).with(settings.volume.to_u64())
             .with_flag(s.looping()).with_flag(settings.metronome).with_flag(settings.count_in).with_flag(s.full_screen)
-        v.memo("top", bar.value) { mut v => draw_top_bar(s, mut v) }
+        remembered(mut v, "top", bar.value) { mut v => draw_top_bar(s, mut v) }
         draw_strip(s, mut v)
-        v.memo("tools", s.frame_stamp().with(said.tools_stamp.value).value) { mut v => draw_tool_bar(s, said, mut v) }
+        remembered(mut v, "tools", s.frame_stamp().with(said.tools_stamp.value).value) { mut v => draw_tool_bar(s, said, mut v) }
         v.row("middle", ui.Box { w: .Fill, h: points(s.score_size().h) }) { mut v =>
             draw_score_area(s, mut v)
             let palette = s.frame_stamp().with(said.note_stamp.value).with(said.techniques_stamp.value).with_f32(s.palette_scroll.offset).with(lens_code(s.lens_kind()))
-            v.memo("techniques", palette.value) { mut v => draw_technique_palette(s, mut v) }
+            remembered(mut v, "techniques", palette.value) { mut v => draw_technique_palette(s, mut v) }
         }
         let status = s.frame_stamp().with(said.position_stamp.value).with(s.playability.warnings.len()).with_text(if s.status_error is .Some(error) { error.message } else { "" })
             .with(s.lens.status_code())
-        v.memo("status", status.value) { mut v => draw_status_bar(s, said, mut v) }
+        remembered(mut v, "status", status.value) { mut v => draw_status_bar(s, said, mut v) }
     }
 }
 

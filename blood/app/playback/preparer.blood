@@ -20,7 +20,7 @@ pub struct PlaybackOrder {
 }
 
 /// A song that is ready, and the number of its order.
-pub struct PreparedSong { number: u64, playback: Box<sound.Playback> }
+pub struct PreparedSong { number: u64, playback: Vec<sound.Playback> }
 
 /// Under a millisecond of work, in beats of all tracks: the benches of `prepare` give 0.76 ms for 1,700
 /// beats on one track and 0.91 ms for 1,440 on 32.
@@ -36,7 +36,7 @@ priv fn is_slow_to_prepare(song: core.Song) -> bool {
     false
 }
 
-fn PlaybackOrder.prepare(order: PlaybackOrder) -> Box<sound.Playback> {
+fn PlaybackOrder.prepare(order: PlaybackOrder) -> Vec<sound.Playback> {
     sound.Playback.new(sound.PlaybackSource {
         song: order.song, document: order.document, tracks: order.tracks.clone(), voices: order.voices.clone(), bars: order.bars.clone()
         speed: order.speed, range: order.range, seed: SEED

@@ -70,9 +70,9 @@ priv fn draw_technique_palette(s: State, mut v: ui.View<Msg>) {
             v.list("view", ui.Box.fill(), ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - offset, sticky: .None, count: 1 }) { mut v =>
                 v.col("content", ui.Box { w: .Fill, h: points(content), pad: ui.Insets { left: kit.SPACE_12 - PALETTE_EDGE, top: PALETTE_TOP, right: kit.SPACE_12, bottom: 0.0 } }) { mut v =>
                     // The next note says something else, and mostly takes the same techniques.
-                    v.memo("note", s.frame_stamp().with(s.facts().note_stamp.value).value) { mut v => draw_palette_head(s.readout(), k, chrome, mut v) }
+                    remembered(mut v, "note", s.frame_stamp().with(s.facts().note_stamp.value).value) { mut v => draw_palette_head(s.readout(), k, chrome, mut v) }
                     let tiles = s.frame_stamp().with(s.facts().techniques_stamp.value).with(lens_code(s.lens_kind()))
-                    v.memo("tiles", tiles.value) { mut v => draw_palette_groups(s, k, chrome, mut v) }
+                    remembered(mut v, "tiles", tiles.value) { mut v => draw_palette_groups(s, k, chrome, mut v) }
                 }
             }
             if offset + size.h < content { fade(mut v, "fade", chrome.panel, false) }

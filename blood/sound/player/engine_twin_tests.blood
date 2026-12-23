@@ -178,7 +178,7 @@ priv fn twin_tracks() -> [core.TrackId; 2] {
 }
 
 /// A song of bars of two seconds, longer than all that a path renders.
-priv fn twin_playback(song: SentSong, track: core.TrackId) -> Box<Playback> {
+priv fn twin_playback(song: SentSong, track: core.TrackId) -> Vec<Playback> {
     let document = core.Document.new(quarters(TWIN_BARS + TWIN_EDITS))
     let bars = TWIN_BARS + song.revision
     let written = quarters(bars)
@@ -210,7 +210,7 @@ fn TwinnedEngine.close(t: TwinnedEngine) {
 
 /// The name of the track on the deck, or the other one.
 fn TwinnedEngine.track(t: TwinnedEngine, same: bool) -> core.TrackId {
-    let first = std.hot.with_box<Engine, bool>(t.engine) { e => e.deck.is_empty() || e.deck.slot[0].tracks[0] == t.tracks[0] }
+    let first = std.hot.with_box<Engine, bool>(t.engine) { e => e.deck.is_empty() || e.deck[0].tracks[0] == t.tracks[0] }
     if first == same { t.tracks[0] } else { t.tracks[1] }
 }
 
@@ -257,15 +257,15 @@ fn TwinnedEngine.seconds(t: TwinnedEngine, bar: u64) -> f64 {
 fn Engine.twin(e: Engine) -> EngineTwin {
     let twin = EngineTwin { state: e.state, deck: sent_song_of(e.deck), next: sent_song_of(e.next), sounds: e.gate.now > 0.0 }
     if e.state == .Stopped || e.deck.is_empty() { return twin }
-    let at = if e.state == .Paused { e.paused_at } else { e.seconds(std.num.max(e.deck.slot[0].mixer.frame(), e.leading_to)) }
+    let at = if e.state == .Paused { e.paused_at } else { e.seconds(std.num.max(e.deck[0].mixer.frame(), e.leading_to)) }
     // The first sample of a bar can lie just before it.
-    if e.deck.slot[0].timeline.map.at(at + 0.001) is .Some(place) { twin.bar = place.bar }
+    if e.deck[0].timeline.map.at(at + 0.001) is .Some(place) { twin.bar = place.bar }
     twin
 }
 
-priv fn sent_song_of(playback: Box<Playback>) -> Option<SentSong> {
+priv fn sent_song_of(playback: Vec<Playback>) -> Option<SentSong> {
     if playback.is_empty() { return .None }
-    .Some(SentSong { document: playback.slot[0].document, revision: playback.slot[0].timeline.bar_ids.len() - TWIN_BARS, part: .WholeSong })
+    .Some(SentSong { document: playback[0].document, revision: playback[0].timeline.bar_ids.len() - TWIN_BARS, part: .WholeSong })
 }
 
 test "the engine does to its state, song and place what the model of it says" {

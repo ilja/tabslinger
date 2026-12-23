@@ -1,6 +1,6 @@
 # Language
 
-TabSlinger is written in [Blood](https://blood-lang.org), version 0.0.20. Load the `blood` skill before you read or write `.blood` files. The last Rust version is at the git tag `rust-final`.
+TabSlinger is written in [Blood](https://blood-lang.org), version 0.0.21. Load the `blood` skill before you read or write `.blood` files. The last Rust version is at the git tag `rust-final`.
 
 # Architecture
 

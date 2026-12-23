@@ -53,7 +53,7 @@ priv fn Remote.ends_with_a_song(r: Remote) -> bool { if r.backlog.back() is .Som
 pub fn Remote.send(mut r: Remote, move command: Command) {
     r.serial = (r.serial + 1) % SERIALS
     if command is .Load(playback) {
-        r.loads.push(LoadedSong { serial: r.serial, timeline: playback.view().timeline.clone() })
+        r.loads.push(LoadedSong { serial: r.serial, timeline: playback[0].timeline.clone() })
         // A newer song replaces one that never left.
         if r.ends_with_a_song() { let _ = r.backlog.pop_back() }
     }

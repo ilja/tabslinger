@@ -39,7 +39,7 @@ priv fn draw_strip(s: State, mut v: ui.View<Msg>) {
     let width = s.map_width()
     v.row("strip", ui.Box { w: .Fill, h: points(STRIP_HEIGHT), style: fill_style(mut v, chrome.strip) }) { mut v =>
         let block_stamp = s.track_stamp().with_flag(s.popup == .Some(.Tracks))
-        v.memo("track-block", block_stamp.value) { mut v => draw_track_block(s, k, chrome, mut v) }
+        remembered(mut v, "track-block", block_stamp.value) { mut v => draw_track_block(s, k, chrome, mut v) }
         v.stack("strip-area", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.describe(0, "Song overview")
             touch_ground(mut v)
@@ -47,12 +47,12 @@ priv fn draw_strip(s: State, mut v: ui.View<Msg>) {
             let bars = StripBars.new(s.strip.bars().len(), width)
             let picture = s.frame_stamp().with(s.strip.version).with_f32(width)
             for piece in 0..s.strip.pieces.len() {
-                v.memo_prefixed("notes", piece, picture.with(s.strip.pieces[piece]).value) { mut v => draw_strip_piece(s, bars, piece, k, mut v) }
+                remembered_at(mut v, "notes", piece, picture.with(s.strip.pieces[piece]).value) { mut v => draw_strip_piece(s, bars, piece, k, mut v) }
             }
-            v.memo("song", picture.value) { mut v => draw_strip_lines(s, bars, k, chrome, mut v) }
+            remembered(mut v, "song", picture.value) { mut v => draw_strip_lines(s, bars, k, chrome, mut v) }
             let window = s.window_bars()
             let lit = s.frame_stamp().with(s.strip.version).with(s.strip.edits).with_f32(width).with(window.start).with(window.end).with_flag(s.settings.looping)
-            v.memo("window", lit.value) { mut v => draw_window(s, bars, window, k, chrome, mut v) }
+            remembered(mut v, "window", lit.value) { mut v => draw_window(s, bars, window, k, chrome, mut v) }
             v.stack("marks", ui.Box.fill()) { mut v =>
                 let x = MAP_GAP + s.strip_cursor(bars)
                 v.tri(ui.engine.tri_solid(x - CURSOR_HEAD, 0.0, x + CURSOR_HEAD, 0.0, x, CURSOR_HEAD, chrome.accent, 1.0, ui.engine.NO_CLIP, 0))

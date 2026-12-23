@@ -244,7 +244,7 @@ test "a loop strikes its downbeat once and on time" {
 
 /// The bars of `open` from `first` to before `end`, made ready. Without the track's name its guitars
 /// cannot go on, so the song before has to fade.
-priv fn part_playback(open: core.Document, first: u64, end: u64, named: bool) -> Box<Playback> requires first < end {
+priv fn part_playback(open: core.Document, first: u64, end: u64, named: bool) -> Vec<Playback> requires first < end {
     let song = quarters(end - first)
     let source = source_of(open, song, .None)
     source.bars = [id for i in first..end if open.bar_id(i) is .Some(id)]

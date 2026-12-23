@@ -39,7 +39,7 @@ pub struct Playback {
     priv loop_lead: f64
 }
 
-pub fn Playback.new(move source: PlaybackSource, sample_rate: u32) -> Box<Playback> {
+pub fn Playback.new(move source: PlaybackSource, sample_rate: u32) -> Vec<Playback> {
     let song: view core.Song = source.song
     let timeline = Timeline.new(song, source.bars.clone(), source.speed)
     let map: view TimeMap = timeline.map
@@ -60,7 +60,7 @@ pub fn Playback.new(move source: PlaybackSource, sample_rate: u32) -> Box<Playba
     let room = (end - last_pick).max(0.0) * RAKE_MAX_SHARE
     let loop_lead = lead_in_at(lead_ins, start).min(room)
     let mixer = instrument.Mixer.new(parts, source.seed, sample_rate)
-    Box.new(Playback { document: source.document, tracks: source.tracks.clone(), mixer, start, end, lead_ins, loop_lead, timeline })
+    [Playback { document: source.document, tracks: source.tracks.clone(), mixer, start, end, lead_ins, loop_lead, timeline }]
 }
 
 /// The events of a track with its settings; muted and solo only `in_mix`.

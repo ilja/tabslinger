@@ -32,9 +32,9 @@ pub linear struct Engine {
     priv rate: f64
     priv serial: u64
     /// The song that plays; empty before the first.
-    priv deck: Box<Playback>
+    priv deck: Vec<Playback>
     /// A playback that waits for the sounding one to fade; empty without one.
-    priv next: Box<Playback>
+    priv next: Vec<Playback>
     priv state: PlayState
     priv counting: Counting
     /// Where pause stopped.
@@ -57,8 +57,8 @@ fn Engine.new(move wire: Shared<Wire>, sample_rate: u32) -> Engine {
         wire
         rate
         serial: 0
-        deck: empty_box()
-        next: empty_box()
+        deck: []
+        next: []
         state: .Stopped
         counting: Counting { count: CountIn { beats: 0, beat: 0.0 } }
         paused_at: 0.0
@@ -99,7 +99,7 @@ pub fn Engine.render(mut e: Engine, mut out: [f32]) {
 }
 
 fn Engine.publish(e: Engine) {
-    let frame = if e.state == .Paused { e.frames(e.paused_at) } else if e.deck.is_empty() { 0 } else { e.deck.slot[0].mixer.frame() }
+    let frame = if e.state == .Paused { e.frames(e.paused_at) } else if e.deck.is_empty() { 0 } else { e.deck[0].mixer.frame() }
     if e.state != .Stopped { frame = std.num.max(frame, e.leading_to) }
     let word = Status { state: e.state, serial: e.serial, frame }.pack()
     e.wire.with({ wire => wire.status.store(word, .Release) })
@@ -122,7 +122,7 @@ priv fn Engine.retire(e: Engine, move retired: Retired) {
 fn Engine.take(mut e: Engine, move command: Command) {
     match move command {
         .Load(playback) => {
-            playback.slot[0].mixer.set_listening(e.listening)
+            playback[0].mixer.set_listening(e.listening)
             let waiting = std.mem.replace(mut e.next, move playback)
             if !waiting.is_empty() { e.retire(.Playback(move waiting)) }
             e.settle()
@@ -155,8 +155,8 @@ fn Engine.set_volume(mut e: Engine, volume: core.Volume) {
 
 fn Engine.listen(mut e: Engine, sound: Option<instrument.AmpSound>) {
     e.listening = sound
-    if !e.deck.is_empty() { e.deck.slot[0].mixer.set_listening(sound) }
-    if !e.next.is_empty() { e.next.slot[0].mixer.set_listening(sound) }
+    if !e.deck.is_empty() { e.deck[0].mixer.set_listening(sound) }
+    if !e.next.is_empty() { e.next[0].mixer.set_listening(sound) }
     // Takes effect from the next note.
     e.preview.listening = sound
 }
@@ -174,17 +174,17 @@ fn Engine.settle(mut e: Engine) {
     std.mem.swap(mut e.deck, mut e.next)
     // Now `next` is the one before, until it goes back to the app.
     if e.next.is_empty() { return }
-    if e.next.slot[0].document != e.deck.slot[0].document { e.state = .Stopped }
+    if e.next[0].document != e.deck[0].document { e.state = .Stopped }
     match e.state {
         .Stopped => {}
         .Paused => {
-            if relocate(e.next.slot[0].timeline, e.deck.slot[0].timeline, e.paused_at) is .Some(seconds) { e.paused_at = seconds } else { e.state = .Stopped }
+            if relocate(e.next[0].timeline, e.deck[0].timeline, e.paused_at) is .Some(seconds) { e.paused_at = seconds } else { e.state = .Stopped }
         }
         .CountingIn | .Playing => {
-            let now = e.seconds(e.next.slot[0].mixer.frame())
-            if relocate(e.next.slot[0].timeline, e.deck.slot[0].timeline, now) is .Some(seconds) {
-                let carried = e.deck.slot[0].carried_from(e.next.slot[0])
-                e.deck.slot[0].mixer.take_over(mut e.next.slot[0].mixer, carried, seconds)
+            let now = e.seconds(e.next[0].mixer.frame())
+            if relocate(e.next[0].timeline, e.deck[0].timeline, now) is .Some(seconds) {
+                let carried = e.deck[0].carried_from(e.next[0])
+                e.deck[0].mixer.take_over(mut e.next[0].mixer, carried, seconds)
                 e.gate.head_for(1.0)
             } else {
                 e.state = .Stopped
@@ -193,17 +193,17 @@ fn Engine.settle(mut e: Engine) {
     }
     if e.state == .Stopped { e.gate.set(0.0) }
     e.leading_to = 0
-    e.retire(.Playback(std.mem.replace(mut e.next, empty_box())))
+    e.retire(.Playback(std.mem.replace(mut e.next, [])))
 }
 
 /// True when the waiting playback can take over from the sounding one without a fade.
 fn Engine.goes_on(e: Engine) -> bool {
-    if e.deck.is_empty() || !e.state.is_running() || e.deck.slot[0].document != e.next.slot[0].document { return false }
+    if e.deck.is_empty() || !e.state.is_running() || e.deck[0].document != e.next[0].document { return false }
     // Without a place to go on from, the song stops, and what sounds has to fade.
-    let now = e.seconds(e.deck.slot[0].mixer.frame())
-    if relocate(e.deck.slot[0].timeline, e.next.slot[0].timeline, now) is .None { return false }
-    let carried = e.next.slot[0].carried_from(e.deck.slot[0])
-    e.next.slot[0].mixer.is_seamless_after(e.deck.slot[0].mixer, carried)
+    let now = e.seconds(e.deck[0].mixer.frame())
+    if relocate(e.deck[0].timeline, e.next[0].timeline, now) is .None { return false }
+    let carried = e.next[0].carried_from(e.deck[0])
+    e.next[0].mixer.is_seamless_after(e.deck[0].mixer, carried)
 }
 
 /// Puts a waiting playback on the deck and stops, without waiting for the old sound to fade.
@@ -216,11 +216,11 @@ priv fn Engine.settle_at_once(mut e: Engine) {
 
 fn Engine.play(mut e: Engine, from: f64, count_in: bool) {
     e.settle_at_once()
-    let lead_in = if e.deck.is_empty() { 0.0 } else { lead_in_at(e.deck.slot[0].lead_ins, from) }
+    let lead_in = if e.deck.is_empty() { 0.0 } else { lead_in_at(e.deck[0].lead_ins, from) }
     e.start(from - lead_in)
     e.leading_to = e.frames(from)
     if e.deck.is_empty() || !count_in { return }
-    if e.deck.slot[0].timeline.count_in(from) is .Some(count) {
+    if e.deck[0].timeline.count_in(from) is .Some(count) {
         e.counting = Counting { count, early: e.frames(lead_in) }
         e.state = .CountingIn
     }
@@ -229,14 +229,14 @@ fn Engine.play(mut e: Engine, from: f64, count_in: bool) {
 /// Plays from `from` at full strength, so that the first note keeps its attack.
 fn Engine.start(mut e: Engine, from: f64) {
     if e.deck.is_empty() { return }
-    if e.gate.now == 0.0 { e.deck.slot[0].mixer.restart(from) } else { e.deck.slot[0].mixer.seek(from) }
+    if e.gate.now == 0.0 { e.deck[0].mixer.restart(from) } else { e.deck[0].mixer.seek(from) }
     e.gate.set(1.0)
     e.state = .Playing
 }
 
 priv fn Engine.pause(mut e: Engine) {
     if !e.state.is_running() || e.deck.is_empty() { return }
-    e.paused_at = e.seconds(e.deck.slot[0].mixer.frame())
+    e.paused_at = e.seconds(e.deck[0].mixer.frame())
     e.state = .Paused
     e.gate.head_for(0.0)
 }
@@ -260,7 +260,7 @@ fn Engine.seek(mut e: Engine, seconds: f64) {
         e.settle_at_once()
         e.state = .Paused
     }
-    if e.state == .Paused { e.paused_at = seconds } else if e.state.is_running() && !e.deck.is_empty() { e.deck.slot[0].mixer.seek(seconds) }
+    if e.state == .Paused { e.paused_at = seconds } else if e.state.is_running() && !e.deck.is_empty() { e.deck[0].mixer.seek(seconds) }
 }
 
 priv fn Engine.render_block(mut e: Engine, mut out: [f32]) {
@@ -291,7 +291,7 @@ priv fn Engine.render_part(mut e: Engine, mut out: [f32]) -> u64 {
 /// The tail of a song that stopped. Returns how many samples of `out` it did.
 priv fn Engine.fade_part(mut e: Engine, mut out: [f32]) -> u64 {
     if e.gate.now > 0.0 && !e.deck.is_empty() {
-        e.deck.slot[0].mixer.render(mut out)
+        e.deck[0].mixer.render(mut out)
         for i in 0..out.len() / 2 {
             let gain = e.gate.next().to_f32()
             out[2 * i] *= gain
@@ -324,7 +324,7 @@ priv fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
         e.state = .Stopped
         return 0
     }
-    let deck: view Playback = e.deck.slot[0]
+    let deck: view Playback = e.deck[0]
     let (start, end) = (deck.start, deck.end)
     let frame = deck.mixer.frame()
     let loops = e.looping && end - start >= SHORTEST_LOOP
@@ -338,7 +338,7 @@ priv fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
     }
     if frame >= last || (!loops && frame >= e.frames(end) && deck.mixer.is_finished()) {
         if loops {
-            e.deck.slot[0].mixer.seek(start - loop_lead)
+            e.deck[0].mixer.seek(start - loop_lead)
             e.leading_to = e.frames(start)
         } else {
             e.stop()
@@ -351,7 +351,7 @@ priv fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
     len = if fading > 0 { std.num.min(len, fading) } else { e.strike_click(frame, len) }
 
     let song: [f32; 512] = [0.0f32; 512]
-    e.deck.slot[0].mixer.render(mut song[0..2 * len])
+    e.deck[0].mixer.render(mut song[0..2 * len])
     for i in 0..len {
         let gain = e.gate.next().to_f32()
         out[2 * i] += song[2 * i] * gain
@@ -363,7 +363,7 @@ priv fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
 
 /// Strikes the click on `frame`, and returns `len` cut short of the next one.
 priv fn Engine.strike_click(mut e: Engine, frame: u64, len: u64) -> u64 {
-    let clicks = e.deck.slot[0].timeline.clicks()
+    let clicks = e.deck[0].timeline.clicks()
     let next = clicks.partition_point({ click => e.frames(click.at) < frame })
     if next == clicks.len() { return len }
     let click = clicks[next]

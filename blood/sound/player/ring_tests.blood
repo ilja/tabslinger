@@ -172,7 +172,7 @@ test "the app and the engine agree in every order of their steps" (seed: u64) {
                     if remote.has_taken(status, newest) && newest > 0 && engine.next.is_empty() {
                         // The song on the deck is the one whose timeline the app reads.
                         let .Some(timeline) = remote.timeline(status) else { break }
-                        good = good && timeline.total() == engine.deck.slot[0].timeline.total()
+                        good = good && timeline.total() == engine.deck[0].timeline.total()
                     }
                 }
             }

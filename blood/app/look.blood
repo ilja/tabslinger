@@ -41,6 +41,24 @@ fn WindowMeasures.snap(m: WindowMeasures, points: f32) -> f32 { (points * m.scal
 /// higher than 2.2 sizes is set as a paragraph from its top.
 priv const LINE_BOX: f32 = 2.15
 
+/// Draws `body` again only when `stamp` is another than last time, else what it drew then.
+@inline
+priv fn remembered(mut v: ui.View<Msg>, key: str, stamp: u64, body: (mut ui.View<Msg>) -> ()) {
+    if move v.begin_memo(key, stamp) is .Some(group) {
+        body(mut v)
+        v.end_memo(move group)
+    }
+}
+
+/// The same for one of several, by its number.
+@inline
+priv fn remembered_at(mut v: ui.View<Msg>, key: str, index: u64, stamp: u64, body: (mut ui.View<Msg>) -> ()) {
+    if move v.begin_memo_prefixed(key, index, stamp) is .Some(group) {
+        body(mut v)
+        v.end_memo(move group)
+    }
+}
+
 /// Paints `value` in the open group with its baseline at `baseline`, from `x` on or centred on it.
 priv fn paint_words(m: WindowMeasures, mut v: ui.View<Msg>, value: str, x: f32, baseline: f32, size: f32, face: u8, ink: ui.Color, centred: bool) {
     // Room for the widest letters: the shell centres the text by its own width.

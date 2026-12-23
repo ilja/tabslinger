@@ -22,7 +22,7 @@ pub fn bench_prepare_300_bars(mut b: std.perf.Bencher) -> u64 {
     let count: u64 = 0
     while b.step() {
         let playback = Playback.new(PlaybackSource { song, document: 1, tracks: [], bars: [], seed: 1 }, 48_000)
-        count = playback.view().timeline.clicks.len()
+        count = playback[0].timeline.clicks.len()
     }
     count
 }

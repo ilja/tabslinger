@@ -119,7 +119,7 @@ test "agents over the socket and a user at the keys edit one song, one after ano
             std.tasks.Task.join_ok(move serving)
             (authors, first, second)
         }
-        server.close()
+        close_in_memory(move server)
         assert first == 12 && second == 12 && count_of(authors, 'a') == 24 && count_of(authors, 'u') >= 9
         assert authors.contains("aua") && WindowCount.wakes() >= 24 && LinkControl.open_sockets() == 0
     }

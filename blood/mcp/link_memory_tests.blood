@@ -158,3 +158,9 @@ priv fn stop(token: std.tasks.CancelToken) needs { LinkControl, std.tasks.Tasks 
 priv fn server_in_memory() -> SocketServer needs { Link } fails { std.sys.IoError } {
     SocketServer { listener: Listener { fd: std.os.into_raw(Link.listen(PATH)?) }, path: PATH }
 }
+
+/// Closes such a server, without the removal of its file by `SocketServer.close`.
+priv fn close_in_memory(move server: SocketServer) needs { Link } {
+    let SocketServer { listener, .. } = move server
+    Link.close(std.os.from_raw(listener.fd))
+}

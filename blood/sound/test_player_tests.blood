@@ -17,9 +17,9 @@ priv fn source_of(open: core.Document, song: core.Song, range: Option<PlayRange>
 }
 
 /// `song` on its own, made ready.
-priv fn playback_of(song: core.Song) -> Box<Playback> { ranged_playback(song, .None) }
+priv fn playback_of(song: core.Song) -> Vec<Playback> { ranged_playback(song, .None) }
 
-priv fn ranged_playback(song: core.Song, range: Option<PlayRange>) -> Box<Playback> {
+priv fn ranged_playback(song: core.Song, range: Option<PlayRange>) -> Vec<Playback> {
     Playback.new(source_of(core.Document.new(song.clone()), song, range), RATE)
 }
 
@@ -53,6 +53,6 @@ priv fn test_pick(pitch: f64) -> instrument.Pick {
 }
 
 priv fn preview_note(sound: instrument.AmpSound, fresh: bool) -> Command {
-    let guitars: Option<Box<PreviewGuitars>> = if fresh { .Some(Box.new(PreviewGuitars.new(RATE))) } else { .None }
+    let guitars: Option<Vec<PreviewGuitars>> = if fresh { .Some([PreviewGuitars.new(RATE)]) } else { .None }
     .Preview { guitars, sound, string: 0, pick: test_pick(64.0) }
 }

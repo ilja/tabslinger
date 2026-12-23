@@ -99,7 +99,7 @@ pub fn lens_view(s: State, mut v: ui.View<Msg>) {
             // A field keeps its caret itself.
             if s.lens.has_field() { draw_lens(s, draft, look, pen, mut v) } else {
                 let stamp = s.frame_stamp().with(s.lens.changes)
-                v.memo("content", stamp.value) { mut v => draw_lens(s, draft, look, pen, mut v) }
+                remembered(mut v, "content", stamp.value) { mut v => draw_lens(s, draft, look, pen, mut v) }
             }
         }
     }

@@ -72,7 +72,7 @@ test "a client is heard by an app that starts late, and until it leaves" {
                         stop(token)
                         std.tasks.Task.join_ok(move task)
                     }
-                    server.close()
+                    close_in_memory(move server)
                     .Ok(())
                 }
             }

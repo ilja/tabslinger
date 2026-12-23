@@ -50,7 +50,7 @@ test "a call is answered, and nobody is there once the server closed" {
             stop(std.tasks.scope_token())
             std.tasks.Task.join_ok(move task)
         }
-        server.close()
+        close_in_memory(move server)
         assert LinkControl.open_sockets() == 0
         assert outcome(get_outline(), SHORT) == "not running"
     }
@@ -93,7 +93,7 @@ test "a request that is none is told what is wrong" {
             stop(std.tasks.scope_token())
             std.tasks.Task.join_ok(move task)
         }
-        server.close()
+        close_in_memory(move server)
         assert LinkControl.open_sockets() == 0
     }
 }
@@ -144,7 +144,7 @@ test "a full server lets a call wait until another ends" {
             stop(std.tasks.scope_token())
             std.tasks.Task.join_ok(move task)
         }
-        server.close()
+        close_in_memory(move server)
         assert LinkControl.open_sockets() == 0
     }
 }
@@ -170,7 +170,7 @@ test "connected agents take no call places, and closed connections free theirs" 
             stop(std.tasks.scope_token())
             std.tasks.Task.join_ok(move task)
         }
-        server.close()
+        close_in_memory(move server)
         assert LinkControl.open_sockets() == 0
     }
 }
