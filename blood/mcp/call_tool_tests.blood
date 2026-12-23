@@ -155,3 +155,20 @@ test "keys of a reply are in order at every depth" {
     let text = r#"{"b":[{"d":1,"c":"\"}{"},2,[]],"a":{"z":{},"y":null},"aa":-1.5}"#
     assert sorted_keys(text) == r#"{"a":{"y":null,"z":{}},"aa":-1.5,"b":[{"c":"\"}{","d":1},2,[]]}"#
 }
+
+test "get_cursor tells the new bar numbers of the user's places after an agent moved bars" {
+    let open = sample_document()
+    open.edit_session({ mut session => session.select_range(session.cursor_at(3, 1, .None), session.cursor_at(4, 0, .None)) })
+    let before = reads(mut open, "get_cursor", "{}")
+    assert member(before, "cursor").contains("\"bar\":5,") && member(before, "selection").contains("\"from\":{\"bar\":4,")
+    for tool in ["insert_bars", "undo", "redo"] {
+        assert !guarded(mut open, tool, if tool == "insert_bars" { "\"bar\":1,\"count\":2" } else { "" }).is_error
+        let bar = if tool == "undo" { 4 } else { 6u64 }
+        let now = reads(mut open, "get_cursor", "{}")
+        assert member(now, "cursor").contains("\"bar\":${bar + 1},") && member(now, "on_beat") == "true"
+        assert member(now, "selection").contains("\"from\":{\"bar\":${bar},") && member(now, "selection").contains("\"to\":{\"bar\":${bar + 1},")
+    }
+    // A dry run moves nothing.
+    let _ = guarded(mut open, "batch", r#""dry_run":true,"steps":[{"tool":"insert_bars","bar":1,"count":2}]"#)
+    assert member(reads(mut open, "get_cursor", "{}"), "cursor").contains("\"bar\":7,")
+}

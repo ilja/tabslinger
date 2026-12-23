@@ -156,7 +156,8 @@ pub fn EditorSession.new(move document: Document) -> EditorSession {
     session
 }
 
-/// Run `f` on the document (agent calls), end any digit run, keep the cursor valid.
+/// Run `f` on the document (agent calls), end any digit run, keep the cursor and the selection on
+/// their bars.
 pub fn EditorSession.edit_document<T>(mut s: EditorSession, f: (mut Document) -> T fails E) -> T fails E {
     s.digit = .None
     let before = s.watched_parts()
@@ -180,12 +181,12 @@ pub fn EditorSession.try_document<T>(mut s: EditorSession, f: (mut Document) -> 
 
 /// What an edit of any kind may have moved or changed under the session.
 priv struct WatchedParts {
-    bars: Option<SelectedBars>
+    bars: HeldBars
     /// The beat under each remembered fret.
     muted: Vec<Option<Beat>>
 }
 
-priv fn EditorSession.watched_parts(s: EditorSession) -> WatchedParts { WatchedParts { bars: s.selected_bars(), muted: s.muted_beats() } }
+priv fn EditorSession.watched_parts(s: EditorSession) -> WatchedParts { WatchedParts { bars: s.held_bars(), muted: s.muted_beats() } }
 
 priv fn follow_document(mut s: EditorSession, before: WatchedParts) {
     s.forget_changed_mutes(before.muted)
@@ -265,18 +266,10 @@ priv fn EditorSession.move_to_string(mut s: EditorSession, string: u8) -> KeyEff
 }
 
 priv fn EditorSession.step_history(mut s: EditorSession, redo: bool) -> KeyEffect fails { EditError } {
-    // Only a step that adds or takes bars can leave the selection on other bars than it was.
-    let bars = if s.document.step_changes_bar_count(redo) { s.selected_bars() } else { Option<SelectedBars>.None }
+    let bars = s.held_bars()
     let outcome = (if redo { s.document.redo()? } else { s.document.undo()? }) catch { e => fail EditError.History(e) }
     s.follow_bars(bars)
     .Edited(move outcome)
-}
-
-/// True when undo, or `redo`, goes over a step that added or removed bars.
-priv fn Document.step_changes_bar_count(d: Document, redo: bool) -> bool {
-    if redo && !d.can_redo() || !redo && !d.can_undo() { return false }
-    let patch = d.steps[if redo { d.applied } else { d.applied - 1 }].patch
-    patch.origins.bars.len() != patch.origins.bars_before
 }
 
 /// After an edit: the cursor stays with its track and goes to a place that exists there, and

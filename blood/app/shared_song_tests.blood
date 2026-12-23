@@ -21,6 +21,8 @@ priv enum SharedFault {
     SavesDraft
     /// A lens writes where its beat stood when it opened.
     WritesByNumber
+    /// The cursor stays at the number of its bar when an agent moves that.
+    StandsByNumber
 }
 
 struct SharedTable {
@@ -218,7 +220,11 @@ fn SharedTable.take(mut t: SharedTable, act: SharedAct) {
             std.sys.write_text(OTHER_FILE, core.encode_song(other_song().whole()))?
         }
         assert_ready(ready.is_ok(), mut t.drift)
-        if act.is_agent() { reply = t.call(act) } else {
+        if act.is_agent() {
+            let stood = t.s.open.session().cursor()
+            reply = t.call(act)
+            if t.fault == .StandsByNumber && reply == .Changed { t.s.place_cursor(stood) }
+        } else {
             t.plant_before(act)
             t.do_it(act)
         }
@@ -393,6 +399,6 @@ test "a long day of an agent and a person leaves what the model says" (seed: u64
 test "the search finds an app that loses sight of the other one" {
     for (fault, plan) in [
         (SharedFault.MissesEdits, SharedPlan.Lens), (.MissesEdits, .TrackForm), (.MissesEdits, .BarForm), (.TrustsLateCalls, .Typing), (.KeepsQuiet, .Rename)
-        (.SavesDraft, .Lens), (.WritesByNumber, .Lens)
+        (.SavesDraft, .Lens), (.WritesByNumber, .Lens), (.StandsByNumber, .Typing)
     ] { try_plan(plan, fault).assert_violated() }
 }

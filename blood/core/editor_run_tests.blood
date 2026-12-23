@@ -163,19 +163,40 @@ priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.tes
     ""
 }
 
-/// Runs `golden` and says where it first comes out otherwise.
-priv fn check_key_run(index: u64, golden: str) needs { std.test.Asserts } {
+/// The one exception to Rust, by choice: when an agent, undo or redo adds or takes bars, the cursor and
+/// the selection stay with their bars, and in Rust with the numbers of those. After such a step this
+/// puts them where `golden` has them, so that all else of it is compared, and so are the steps after it.
+priv fn stand_as_in_rust(mut s: EditorSession, golden: str) {
+    let parts = golden.split("|")
+    let at = parts[0].split(" ")
+    let cursor = Cursor { track: word_number(at, 0), bar: word_number(at, 1), voice: word_number(at, 2), pos: Fraction.parse(at[3]) ?? ZERO, string: word_string(at, 4) ?? 1 }
+    s.set_cursor(cursor)
+    if parts[1] == "-" { return }
+    let anchor = parts[1].split("-")[0].split(" ")
+    s.select_range(Cursor { bar: word_number(anchor, 0), pos: Fraction.parse(anchor[1]) ?? ZERO, ..cursor }, cursor)
+}
+
+/// Runs `golden` and says where it first comes out otherwise. Counts the steps that put the cursor
+/// elsewhere than Rust by choice.
+priv fn check_key_run(index: u64, golden: str, mut elsewhere: u64) needs { std.test.Asserts } {
     let song = golden_run_song(index)
     let start = song_hash(song)
     let s = EditorSession.new(Document.new(move song))
     for line in golden.split("\n") {
         let part = line.split("\t")
+        let bars = s.document().bar_ids_between(0, std.u64.MAX)
         let result = if part[0] == "end" {
             while key_refusal(mut s, .Undo).is_empty() {}
             song_hash(s.document().song())
         } else { run_session_step(mut s, part[0]) }
         if part[0] == "end" { assert result == start }
         let state = session_state_text(mut s)
+        let by_choice = part[0] is "key Undo" | "key Redo" | "end" || part[0].starts_with("agent ")
+        if state != part[2] && by_choice && s.document().bar_ids_between(0, std.u64.MAX) != bars {
+            stand_as_in_rust(mut s, part[2])
+            state = session_state_text(mut s)
+            elsewhere += 1
+        }
         if result != part[1] || state != part[2] {
             std.test.fail_msg("run ${index}: ${part[0]}\ngives ${result}  ${state}\nnot   ${part[1]}  ${part[2]}")
             return
@@ -183,12 +204,19 @@ priv fn check_key_run(index: u64, golden: str) needs { std.test.Asserts } {
     }
 }
 
+priv fn check_key_runs(from: u64, to: u64) needs { std.test.Asserts } {
+    let elsewhere: u64 = 0
+    for i in from..to { check_key_run(i, GOLDEN_KEY_RUNS[i], mut elsewhere) }
+    // The runs reach the exception.
+    assert elsewhere > 0
+}
+
 // In parts, so that they run side by side.
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 1" { for i in 0..100u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
+test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 1" { check_key_runs(0, 100) }
 
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 2" { for i in 100..200u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
+test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 2" { check_key_runs(100, 200) }
 
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 3" { for i in 200..300u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
+test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 3" { check_key_runs(200, 300) }
 
 /// All a draft says of itself.
 priv fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
