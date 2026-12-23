@@ -1,0 +1,79 @@
+/// Whole checks and approvals of scenes that lie in a file system in memory.
+namespace pictures
+
+priv const TEST_OUT: str = "/out"
+
+priv fn draw(name: str, picture: image.Image) needs { std.sys.Fs } { std.sys.Fs.write(drawn_path(TEST_OUT, name), image.bmp_encode(picture) ?? []) ?? () }
+
+/// Compares `scenes` and answers "state name" for each, as the page gets them.
+priv fn states(scenes: Vec<str>, approved: Approved) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let results: Vec<SceneResult> = []
+    for result in move compare_all(scenes, approved, TEST_OUT) { if move result is .Ok(r) { results.push(move r) } }
+    keep_new(TEST_OUT, "a Mac", scenes, results)?
+    ["${r.state.word()} ${r.name}" for r in results]
+}
+
+/// The app draws "row" as approved, "edge" one point higher, and "added"; "light" and "plain" are gone.
+priv fn draw_and_check() -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    std.sys.Fs.make_dir_all("/out/drawn")?
+    draw("row", sketch(3, 4, 5))
+    draw("edge", sketch(20, 14, 4))
+    draw("added", sketch(1, 1, 1))
+    states(["row", "edge", "added"], pack(four_pictures(), "a Mac")?)?
+}
+
+test "a scene is as approved, changed, new or gone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        assert draw_and_check()? == ["same row", "changed edge", "new added", "gone plain", "gone light"]
+        let kept = [entry.name.clone() for entry in std.sys.Fs.list("/out/new")?]
+        kept.sort()
+        assert kept == ["added.webp", "edge.webp", "scenes.json"]
+    }
+}
+
+test "a scene without a picture is an error, not a pass" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { assert compare_all(["row"], Approved {}, TEST_OUT)[0] is .Err("row") }
+}
+
+priv fn approved_names(machine: str, names: Vec<str>) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let seen = SeenScenes { machine: machine.clone(), scenes: ["row", "edge", "added"] }
+    let pictures = approved_pictures(pack(four_pictures(), "a Mac")?, seen, TEST_OUT, names) catch {
+        Refused { why } => return why
+        _ => ?
+    }
+    std.text.join([p.name.clone() for p in pictures], " ")
+}
+
+test "an approval takes all of the last check, or only what it names" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let _ = draw_and_check()?
+        assert approved_names("a Mac", [])? == "row edge added"
+        assert approved_names("a Mac", ["added"])? == "row edge added plain light"
+        assert approved_names("a Mac", ["plain"])? == "row edge light"
+        assert approved_names("a Mac", ["nothing"])? == "there is no scene nothing"
+        assert approved_names("another", ["added"])?.starts_with("the others were approved on a Mac")
+        assert approved_names("another", [])? == "row edge added"
+    }
+}
+
+test "what differs fails the check, but not on another machine" {
+    let on_a_mac = Run { machine: "a Mac", done_in: "", page: "" }
+    provide { std.sys.Stdio.Null } {
+        assert report([], "a Mac", on_a_mac)? == 0
+        assert report(["  changed row"], "a Mac", on_a_mac)? == 1
+        assert report(["  new row"], "", on_a_mac)? == 1
+        assert report(["  changed row"], "a Mac", Run { machine: "another", ..on_a_mac })? == 0
+    }
+}
+
+test "the page holds the results and every picture it shows" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let approved = pack(four_pictures(), "a </script> Mac")?
+        let changed = compare_scene("row", sketch(4, 4, 5), .Some(sketch(3, 4, 5)))?
+        let page = page_text("[__DATA__]", "a Mac", [changed], approved)
+        assert !page.contains("</script>")
+        let data = std.json.decode<PageData>(page[1..page.len() - 1])?
+        assert data.scenes[0].state == "changed" && data.scenes[0].on == "plain" && data.scenes[0].place == [3u32, 4, 6, 1]
+        assert data.files.keys() == ["approved/plain", "approved/row", "approved/light", "approved/edge", "difference/row", "new/row"]
+    }
+}

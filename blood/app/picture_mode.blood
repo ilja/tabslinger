@@ -38,18 +38,32 @@ fn Offscreen.frame(mut o: Offscreen) -> bool needs { ui.WindowHost } {
 
 /// Makes a frame of this moment.
 fn Offscreen.draw(mut o: Offscreen) -> bool needs { ui.WindowHost } {
-    let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
-    o.running.paint_colors(mut o.window, mut o.scene)
+    let kind = o.make()
     let _ = o.window.present_offscreen(mut o.scene, kind, false)
     !(kind is .Idle)
 }
 
-/// Frames of this moment until the texts are measured and nothing moves.
+/// Makes a frame that the GPU does not get yet.
+priv fn Offscreen.make(mut o: Offscreen) -> ui.engine.FrameKind needs { ui.WindowHost } {
+    let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
+    o.running.paint_colors(mut o.window, mut o.scene)
+    kind
+}
+
+/// Makes frames of this moment until the texts are measured and nothing moves. The GPU gets none of
+/// them, as waiting for it takes most of the time: `draw_rested` shows the last.
 fn Offscreen.rest(mut o: Offscreen) needs { ui.WindowHost } {
     for _ in 0..4u64 {
         o.scene.invalidate()
-        let _ = o.draw()
+        let _ = o.make()
     }
+}
+
+/// Draws the window at rest, for a picture of it.
+fn Offscreen.draw_rested(mut o: Offscreen) needs { ui.WindowHost } {
+    o.rest()
+    o.scene.invalidate()
+    let _ = o.draw()
 }
 
 fn Offscreen.input(mut o: Offscreen, input: ui.Input) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
@@ -76,11 +90,100 @@ priv fn snap(move state: State, found: Resources, size: ui.Size, retina: bool, p
     let .Some(opened) = Offscreen.open(move state, found, size, retina) else { return false }
     let o = move opened
     defer o.close()
+    o.pose()
+    o.window.screenshot(path)
+}
+
+/// Draws the scene at rest, with the keys where they are when it opens.
+priv fn Offscreen.pose(mut o: Offscreen) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost } {
     o.rest()
     if o.running.state.lens.take_keys() is .Some(field) {
         o.input(.Focus { id: field })
         o.rest()
     }
     o.focus_dialog()
-    o.window.screenshot(path)
+    o.draw_rested()
+}
+
+/// Puts another state in the window, which keeps its fonts and pictures.
+priv fn Offscreen.show(mut o: Offscreen, move state: State, size: ui.Size) {
+    let measures = o.running.state.measures.clone()
+    o.running = Running.of(move state, o.running.native)
+    o.running.state.measures = move measures
+    o.running.state.resize(size)
+    o.scene.close()
+    o.scene = ui.Scene.open<Msg>(4096, size.w, size.h)
+}
+
+priv const BMP_HEADER: u64 = 54
+
+/// The pixels of the last frame as a BMP file, which costs no packing; none when there is no frame.
+priv fn Offscreen.bitmap(mut o: Offscreen) -> Option<Vec<u8>> needs { ui.WindowHost } {
+    let size = o.window.pixel_size()
+    let bytes = size.w.to_u64() * size.h.to_u64() * 4
+    if bytes == 0 { return .None }
+    let file: Vec<u8> = Vec.filled(BMP_HEADER + bytes, 0)
+    let head = file.slice_mut(0, BMP_HEADER)
+    head[0] = 'B'
+    head[1] = 'M'
+    std.bytes.store_u32_le_slice(mut head, 2, (BMP_HEADER + bytes).to_u32())
+    std.bytes.store_u32_le_slice(mut head, 10, BMP_HEADER.to_u32())
+    std.bytes.store_u32_le_slice(mut head, 14, 40)
+    std.bytes.store_u32_le_slice(mut head, 18, size.w)
+    // A height below zero has the first row on top, as the frame has.
+    std.bytes.store_u32_le_slice(mut head, 22, 0u32.wrapping_sub(size.h))
+    std.bytes.store_u16_le_slice(mut head, 26, 1)
+    std.bytes.store_u16_le_slice(mut head, 28, 32)
+    std.bytes.store_u32_le_slice(mut head, 34, bytes.to_u32())
+    let pixels = file.slice_mut(BMP_HEADER, BMP_HEADER + bytes)
+    if o.window.read_pixels(mut pixels) == bytes { .Some(move file) } else { .None }
+}
+
+/// Tasks that write pictures; a file of five megabytes takes longer to write than to draw.
+priv const PICTURE_WRITERS: u64 = 8
+
+priv struct ScenePicture { path: str, file: Vec<u8> }
+
+/// Writes a picture of every scene into the folder `dir`, NAME.bmp. One window draws them all, since
+/// the fonts cost more than a scene. False when a picture is missing.
+priv fn snap_all(found: Resources, size: ui.Size, retina: bool, dir: str) -> bool
+    needs { kit.Native, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+{
+    let .Some(opened) = Offscreen.open(State.blank(), found, size, retina) else { return false }
+    let o = move opened
+    defer o.close()
+    let pictures = std.sync.Channel.new<ScenePicture>(PICTURE_WRITERS)
+    let complete = true
+    scope {
+        let writers: Vec<std.tasks.Task<bool, std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..PICTURE_WRITERS { writers.push_linear(fork { write_pictures(pictures) }) }
+        for name in scene_names() {
+            let drawn = o.draw_scene(name, size)
+            if move drawn is .Some(file) {
+                complete = pictures.send(ScenePicture { path: std.path.join(dir, "$name.bmp"), file: move file }) is .Ok(_) && complete
+            } else { complete = false }
+        }
+        pictures.close()
+        for writer in move writers { complete = std.tasks.Task.join_ok(move writer) && complete }
+    }
+    std.sync.Channel.release(move pictures)
+    complete
+}
+
+priv fn Offscreen.draw_scene(mut o: Offscreen, name: str, size: ui.Size) -> Option<Vec<u8>>
+    needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+{
+    let .Some(state) = scene_state(name) else { return .None }
+    o.show(move state, size)
+    o.pose()
+    o.bitmap()
+}
+
+/// Writes what comes until no more does. False when a file cannot be written.
+priv fn write_pictures(pictures: std.sync.Channel<ScenePicture>) -> bool needs { std.sys.Fs } {
+    let written = true
+    while (try pictures.recv()).ok() is .Some(picture) {
+        std.sys.Fs.write(picture.path, picture.file) catch { std.sys.IoError { .. } => { written = false } }
+    }
+    written
 }

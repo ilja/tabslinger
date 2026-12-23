@@ -1,0 +1,41 @@
+/// Small pictures of one colour, with some pixels of another, and their comparison.
+namespace pictures
+
+/// A dark picture of 24 by 16 with one grey row of `length` pixels at `x`, `y`.
+priv fn sketch(x: u64, y: u64, length: u64) -> image.Image {
+    let p = image.Image { w: 24, h: 16, pixels: [if i % 4 == 3 { 255u8 } else { 20u8 } for i in 0..24u64 * 16 * 4] }
+    for at in x..x + length { for i in 0..3u64 { p.pixels[(y * 24 + at) * 4 + i] = 200 } }
+    p
+}
+
+test "equal pictures do not differ" { assert difference_of(sketch(3, 4, 5), sketch(3, 4, 5)) is .None }
+
+test "one step of one colour in one pixel is found, with its place" {
+    let changed = sketch(3, 4, 5)
+    changed.pixels[(7 * 24 + 9) * 4] = 21
+    let .Some(d) = difference_of(sketch(3, 4, 5), changed) else { fail std.NotFound {} }
+    assert d.pixels == 1 && d.strongest == 1
+    assert d.place == .Some(image.Rect { x: 9, y: 7, w: 1, h: 1 })
+}
+
+test "a shift by one point differs where the row was and where it is" {
+    let .Some(d) = difference_of(sketch(3, 4, 5), sketch(3, 5, 5)) else { fail std.NotFound {} }
+    assert d.pixels == 10 && d.place == .Some(image.Rect { x: 3, y: 4, w: 5, h: 2 })
+}
+
+test "a picture of another size differs as a whole" {
+    let small = image.Image { w: 2, h: 1, pixels: [0, 0, 0, 255, 0, 0, 0, 255] }
+    let .Some(d) = difference_of(sketch(0, 0, 0), small) else { fail std.NotFound {} }
+    assert d.pixels == 2 && d.place is .None
+}
+
+test "the marks lie on the pixels that differ" {
+    let marks = marked(sketch(3, 4, 5), sketch(4, 4, 5))
+    let places = [at for at in 0..24u64 * 16 if marks.pixels[at * 4 + 3] != 0]
+    assert places == [4u64 * 24 + 3, 4 * 24 + 8]
+}
+
+test "a dimmed light window is no dark one" {
+    assert is_dark(sketch(0, 0, 24))
+    assert !is_dark(image.Image { w: 1, h: 1, pixels: [150, 150, 150, 255] })
+}

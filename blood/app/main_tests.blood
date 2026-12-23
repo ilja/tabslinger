@@ -1,0 +1,11 @@
+/// The command line.
+namespace app
+
+test "a song and the flags of Finder open the window, and an unknown flag does not" {
+    let opened = read_options(["-psn_0_12345", "/songs/a.tabslinger"])
+    assert opened.file == .Some("/songs/a.tabslinger") && opened.fault == "" && !opened.is_offscreen()
+    assert read_options(["--snap-everything", "/tmp"]).fault == "there is no flag --snap-everything"
+    assert read_options(["--snap"]).fault == "--snap needs a value"
+    let taken = read_options(["--snap", "/tmp/a.png", "--scale", "1"])
+    assert taken.snap == "/tmp/a.png" && !taken.retina && taken.is_offscreen()
+}
