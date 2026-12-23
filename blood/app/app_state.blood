@@ -289,6 +289,7 @@ fn AppState.replace_song(mut s: AppState, move song: core.Song, move path: Optio
 fn AppState.show_replaced_song(mut s: AppState) needs { std.tasks.Tasks } {
     s.marks = AgentMarks {}
     s.stop_playback()
+    s.volume_drag = .None
     s.follow_lens()
     // A whole song is engraved on all cores.
     s.score = ScoreView.open(s.open.document().song(), 0)

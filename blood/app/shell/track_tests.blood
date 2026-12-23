@@ -290,3 +290,19 @@ test "a name whose track an agent takes away is dropped with a message" {
         assert replaced.shows("The new name was dropped") && replaced.track_names() == ["Guitar"]
     }
 }
+
+test "a volume that is dragged stays with its track when an agent moves it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("add-track")
+        b.click("frame/strip/track-block")
+        let r = b.rect("$FIRST_ROW/volume")
+        b.input(.Down { x: r.x + r.w * 0.8, y: r.y + 12.0 })
+        b.input(.Move { x: r.x + r.w * 0.5, y: r.y + 12.0 })
+        b.agent_does("move_track", ",\"track\":1,\"to\":2")
+        b.input(.Move { x: r.x + r.w * 0.3, y: r.y + 12.0 })
+        b.input(.Up { x: r.x + r.w * 0.3, y: r.y + 12.0 })
+        let tracks: view Vec<core.Track> = b.r.state.song().tracks
+        assert tracks[1].name == "Guitar" && tracks[1].mix.volume.value() < 40 && tracks[0].mix.volume.value() == 80
+    }
+}

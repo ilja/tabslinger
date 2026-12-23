@@ -76,7 +76,7 @@ priv fn draw_track_row(s: AppState, index: u64, scrolls: bool, k: kit.Kit, chrom
         }
         picker_toggle(s, mut v, "mute", "Mute", "M", track.mix.muted, on, chrome, .Track { index, ask: .Mute })
         picker_toggle(s, mut v, "solo", "Solo", "S", track.mix.solo, on, chrome, .Track { index, ask: .Solo })
-        let volume = if s.volume_drag is .Some(drag) && drag.track == index { drag.volume } else { track.mix.volume.value() }
+        let volume = if s.volume_drag is .Some(drag) && s.open.document().track_id(index) == .Some(drag.track) { drag.volume } else { track.mix.volume.value() }
         kit.slider(mut v, "volume", "Volume of ${track.name}", volume.to_f32(), "$volume%", kit.SliderSpec { width: 70.0 }, on) { change => .Track { index, ask: .Volume(change) } }
         picker_text_button(mut v, "rename", "Rename", "Rename", true, on, chrome, .Track { index, ask: .Rename })
         picker_icon_button(s, mut v, "duplicate", "Duplicate track", .Copies, count < core.MAX_TRACKS, on, chrome, .Track { index, ask: .Duplicate })
