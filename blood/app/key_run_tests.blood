@@ -45,7 +45,7 @@ priv fn State.press_run_key(mut s: State, press: KeyPress) needs { std.sys.Fs, s
 }
 
 /// Every step but a key.
-priv fn State.run_key_step(mut s: State, words: [str]) needs { std.sys.Fs, std.tasks.Tasks } {
+fn State.run_key_step(mut s: State, words: [str]) needs { std.sys.Fs, std.tasks.Tasks } {
     match words[0] {
         "click" => {
             let hit = script_hit(s, words, 1, .Some(word_at(words, 3).to_u8()))

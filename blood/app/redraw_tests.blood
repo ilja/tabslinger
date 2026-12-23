@@ -1,0 +1,91 @@
+/// The window keeps the parts that did not change from frame to frame. Whatever happened, it has to look
+/// like a window whose every part is drawn anew.
+namespace app
+
+priv fn numbers(values: [f32]) -> str { std.text.join(["$value" for value in values], ",") }
+
+priv fn ink_numbers(ink: simd<f16, 4>) -> str { std.text.join(["${value.to_f32()}" for value in ink.to_array()], ",") }
+
+/// What a frame puts on the screen, a line for each mark in the order of drawing.
+priv fn frame_marks(scene: ui.Scene<Msg>, window: ui.Window) -> Vec<str> {
+    let fb: view ui.engine.FrameBuffers = window.core.fb
+    let bytes: view Vec<u8> = scene.slab.v.decl.bytes
+    let marks: Vec<str> = []
+    for q in fb.quads { marks.push("box ${numbers(q.rect.to_array())} ${ink_numbers(q.fill)} ${ink_numbers(q.second_ink)}") }
+    for r in fb.runs {
+        let from = r.byte_off.to_u64()
+        marks.push("text ${numbers(r.rect.to_array())} ${std.text.join(["$part" for part in r.rgba], ",")} ${std.text.from_utf8_slice(bytes[from..from + r.byte_len.to_u64()]) ?? "?"}")
+    }
+    for s in fb.strokes { marks.push("line ${numbers(s.ctrl.to_array())} ${numbers(s.end_w.to_array())} ${ink_numbers(s.ink)}") }
+    for t in fb.tris { marks.push("shape ${numbers(t.a.to_array())} ${numbers(t.b.to_array())} ${numbers(t.c.to_array())} ${ink_numbers(t.ink_a)}") }
+    marks
+}
+
+/// The first mark that is other when every kept part is drawn again; empty when none is.
+priv fn Bench.stale_mark(mut b: Bench) -> str {
+    b.redraw()
+    let shown = frame_marks(b.scene, b.window)
+    // Every kept part has this number in its stamp.
+    b.r.state.look += 1
+    b.redraw()
+    let fresh = frame_marks(b.scene, b.window)
+    for i in 0..std.num.min(shown.len(), fresh.len()) { if shown[i] != fresh[i] { return "shown ${shown[i]}\nfresh ${fresh[i]}" } }
+    if shown.len() == fresh.len() { "" } else { "${shown.len()} marks shown, ${fresh.len()} drawn anew" }
+}
+
+test "a new song and an opened one leave nothing of the song before on the screen" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        put_song("/songs/a.tabslinger")
+        let b = Bench.of(State.with_song(core.technique_song()))
+        assert b.stale_mark() == ""
+        b.run("file-new")
+        assert b.stale_mark() == ""
+        b.send(.FilesOpened { files: ["/songs/a.tabslinger"] })
+        assert b.r.state.song().title == "Night Signal" && b.stale_mark() == ""
+    }
+}
+
+/// Runs every action of the menus and keys one after the other on `song`, but those that end the window.
+priv fn stale_after_actions(move song: core.Song, bar: u64) -> str needs { BenchHost } {
+    let b = Bench.of(State.with_song(move song))
+    b.r.state.go_to_bar(bar)
+    for i in 0..ACTIONS.len() {
+        let id: str = ACTIONS[i].id.clone()
+        if id == "quit" || id.contains("close") { continue }
+        b.run(id)
+        let stale = b.stale_mark()
+        if !stale.is_empty() { return "after $id: $stale" }
+        // Leaves what it opened, and lets the clocks run out.
+        b.key("Esc")
+        b.pass(5.0)
+        let left = b.stale_mark()
+        if !left.is_empty() { return "after leaving $id: $left" }
+    }
+    ""
+}
+
+test "every action leaves the window as one drawn anew" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        assert stale_after_actions(core.technique_song(), 3) == ""
+        assert stale_after_actions(core.sample_song(), 0) == ""
+    }
+}
+
+test "runs of keys, clicks and agents leave the window as one drawn anew" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for run in 0..8u64 {
+            let b = Bench.of(State.with_song(key_run_song(run)))
+            for line in GOLDEN_KEY_RUNS[run].split("\n") {
+                let what = line.split("\t")[0].clone()
+                if what == "saved" { continue }
+                let words = what.split(" ")
+                if words[0] == "key" {
+                    let press = script_key(words[1])
+                    b.input(.Key { key: press.key, mods: press.mods })
+                } else { b.r.state.run_key_step(words) }
+                let stale = b.stale_mark()
+                assert "$what: $stale" == "$what: "
+            }
+        }
+    }
+}

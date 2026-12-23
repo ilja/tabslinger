@@ -7,7 +7,8 @@ priv const PAGE_RADIUS: f32 = 3.0
 /// What system `index` depends on.
 fn State.system_stamp(s: State, index: u64, p: f32) -> Stamp {
     let bars = s.score.layout.systems[index].bars
-    let stamp = s.frame_stamp().with(s.score.painted_in[index]).with(s.score.active_voice()).with_f32(p)
+    // The count of paintings starts anew with each song.
+    let stamp = s.frame_stamp().with(s.open.id().number()).with(s.score.painted_in[index]).with(s.score.active_voice()).with_f32(p)
     if s.score.cursor is .Some(at) && bars.contains(at.bar) { stamp = stamp.with(at.bar).with(at.beat).with((at.string ?? 0).to_u64()) }
     for at in s.score.selection { if bars.contains(at.bar) { stamp = stamp.with(at.bar).with(at.beat) } }
     for bar in s.score.flash { if bars.contains(bar) { stamp = stamp.with(bar) } }
