@@ -39,7 +39,6 @@ priv fn hit_now(held: Option<HeldHit>, document: core.Document) -> Option<engrav
 }
 
 /// A press on the score that is not let go.
-@derive(Copy)
 priv struct ScorePress {
     /// What a click there means.
     click: Option<HeldHit>
@@ -107,15 +106,15 @@ fn ScoreView.point(mut s: ScoreView, move_of: ScorePointer, place: ScorePlace, o
         .Move { x, y } => {
             let .Some(press) = s.press else { return .None }
             if !press.dragged && (x - press.x).abs() <= DRAG_SLOP && (y - press.y).abs() <= DRAG_SLOP { return .None }
-            s.press = .Some(ScorePress { dragged: true, ..press })
-            let .Some(anchor) = hit_now(press.anchor, open.document()) else { return .None }
+            let held = press.anchor
+            s.press = .Some(ScorePress { dragged: true, ..press.clone() })
+            let .Some(anchor) = hit_now(held, open.document()) else { return .None }
             // A range stays in the voice it starts in.
             let .Some(focus) = s.drag_hit(place.page_point(x, y, s.scroll), .Some(anchor.voice), false) else { return .None }
             .Some(.Drag { anchor, focus })
         }
         .Up { cancelled, .. } => {
-            let .Some(press) = s.press else { return .None }
-            s.press = .None
+            let .Some(press) = std.mem.replace(mut s.press, .None) else { return .None }
             if cancelled || press.dragged { return .None }
             let .Some(hit) = hit_now(press.click, open.document()) else { return .None }
             .Some(if press.shift { .Extend(hit) } else { .Click(hit) })

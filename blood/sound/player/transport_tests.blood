@@ -220,7 +220,7 @@ fn PlayWorld.jump(mut w: PlayWorld, bar: u64) {
     w.carry_out(w.t.jump(w.answer(), w.bar_now(bar)))
 }
 
-fn PlayWorld.sync(mut w: PlayWorld, m: PlayModel, slow: bool, bars_left: bool) {
+priv fn PlayWorld.sync(mut w: PlayWorld, m: PlayModel, slow: bool, bars_left: bool) {
     match w.t.song_change(w.answer(), w.version(), bars_left || m.fault == .WidensToTheSong) {
         .None => {}
         .OtherSong | .NothingLeft => w.carry_out(w.t.stop(w.loops))
