@@ -165,8 +165,10 @@ fn Engine.listen(mut e: Engine, sound: Option<instrument.AmpSound>) {
 /// its guitars can go on, else after a fade.
 fn Engine.settle(mut e: Engine) {
     if e.next.is_empty() { return }
-    if e.gate.now != 0.0 && !e.goes_on() {
-        e.gate.head_for(0.0)
+    // While it counts only the clicks sound.
+    if e.gate.now != 0.0 && e.state != .CountingIn && !e.goes_on() {
+        // Once: a fade that starts anew with every block hardly ends.
+        if e.gate.target != 0.0 { e.gate.head_for(0.0) }
         return
     }
     std.mem.swap(mut e.deck, mut e.next)
@@ -189,6 +191,7 @@ fn Engine.settle(mut e: Engine) {
             }
         }
     }
+    if e.state == .Stopped { e.gate.set(0.0) }
     e.leading_to = 0
     e.retire(.Playback(std.mem.replace(mut e.next, empty_box())))
 }
@@ -196,17 +199,23 @@ fn Engine.settle(mut e: Engine) {
 /// True when the waiting playback can take over from the sounding one without a fade.
 fn Engine.goes_on(e: Engine) -> bool {
     if e.deck.is_empty() || !e.state.is_running() || e.deck.slot[0].document != e.next.slot[0].document { return false }
+    // Without a place to go on from, the song stops, and what sounds has to fade.
+    let now = e.seconds(e.deck.slot[0].mixer.frame())
+    if relocate(e.deck.slot[0].timeline, e.next.slot[0].timeline, now) is .None { return false }
     let carried = e.next.slot[0].carried_from(e.deck.slot[0])
     e.next.slot[0].mixer.is_seamless_after(e.deck.slot[0].mixer, carried)
 }
 
+/// Puts a waiting playback on the deck and stops, without waiting for the old sound to fade.
+priv fn Engine.settle_at_once(mut e: Engine) {
+    if e.next.is_empty() { return }
+    e.state = .Stopped
+    e.gate.set(0.0)
+    e.settle()
+}
+
 fn Engine.play(mut e: Engine, from: f64, count_in: bool) {
-    // A new start does not wait for the old sound to fade.
-    if !e.next.is_empty() {
-        e.state = .Stopped
-        e.gate.set(0.0)
-        e.settle()
-    }
+    e.settle_at_once()
     let lead_in = if e.deck.is_empty() { 0.0 } else { lead_in_at(e.deck.slot[0].lead_ins, from) }
     e.start(from - lead_in)
     e.leading_to = e.frames(from)
@@ -239,6 +248,18 @@ fn Engine.stop(mut e: Engine) {
 
 fn Engine.seek(mut e: Engine, seconds: f64) {
     e.leading_to = 0
+    // The place is one of the song that waits, which so does not wait for the old sound to fade.
+    if !e.next.is_empty() && e.state.is_running() {
+        let state = e.state
+        e.settle_at_once()
+        e.start(seconds)
+        e.state = state
+        return
+    }
+    if !e.next.is_empty() && e.state == .Paused {
+        e.settle_at_once()
+        e.state = .Paused
+    }
     if e.state == .Paused { e.paused_at = seconds } else if e.state.is_running() && !e.deck.is_empty() { e.deck.slot[0].mixer.seek(seconds) }
 }
 

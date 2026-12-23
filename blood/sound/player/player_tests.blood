@@ -241,3 +241,70 @@ test "a loop strikes its downbeat once and on time" {
         close_both(move remote, move engine)
     }
 }
+
+/// The bars of `open` from `first` to before `end`, made ready. Without the track's name its guitars
+/// cannot go on, so the song before has to fade.
+priv fn part_playback(open: core.Document, first: u64, end: u64, named: bool) -> Box<Playback> requires first < end {
+    let song = quarters(end - first)
+    let source = source_of(open, song, .None)
+    source.bars = [id for i in first..end if open.bar_id(i) is .Some(id)]
+    if !named { source.tracks = [] }
+    Playback.new(move source, RATE)
+}
+
+test "an edit that has to fade is heard a moment later" {
+    let open = core.Document.new(quarters(4))
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(part_playback(open, 0, 4, true)))
+    remote.send(play_from(0.0))
+    let _ = rendered(mut engine, 0.1, 512)
+    remote.send(.Load(part_playback(open, 0, 4, false)))
+    let _ = rendered(mut engine, 0.05, 128)
+    assert engine.next.is_empty() && loudest(rendered(mut engine, 0.9, 512)) > 0.05
+    close_both(move remote, move engine)
+}
+
+test "an edit during the count is there on the first beat" {
+    let open = core.Document.new(quarters(4))
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(part_playback(open, 0, 4, true)))
+    remote.send(.Play { from: 0.0, count_in: true })
+    let _ = rendered(mut engine, 0.1, 512)
+    remote.send(.Load(part_playback(open, 0, 4, false)))
+    let _ = rendered(mut engine, 0.1, 512)
+    assert remote.status().state == .CountingIn && engine.next.is_empty()
+    close_both(move remote, move engine)
+}
+
+test "an edit that takes all bars from the playhead on away ends the sound" {
+    let open = core.Document.new(quarters(4))
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(part_playback(open, 0, 4, true)))
+    let .Some(times) = remote.newest() else { return assert false }
+    remote.send(play_from(times.seconds_of(SongPos { bar: 3 })))
+    let _ = rendered(mut engine, 0.1, 512)
+    remote.send(.Load(part_playback(open, 0, 3, true)))
+    let _ = rendered(mut engine, 0.05, 512)
+    assert remote.status().state == .Stopped && loudest(rendered(mut engine, 1.0, 512)) == 0.0
+    close_both(move remote, move engine)
+}
+
+test "a jump counts in the song sent last, also before that sounds" {
+    let open = core.Document.new(quarters(6))
+    for pauses in [false, true] {
+        let (remote, engine) = link(RATE)
+        remote.send(.Load(part_playback(open, 2, 6, true)))
+        remote.send(play_from(0.0))
+        let _ = rendered(mut engine, 0.1, 512)
+        if pauses { remote.send(.Pause) }
+        // Two bars come before the others, and the first of those is the third now.
+        remote.send(.Load(part_playback(open, 0, 6, false)))
+        let .Some(times) = remote.newest() else { return assert false }
+        let to = times.seconds_of(SongPos { bar: 2 })
+        remote.send(.Seek(to))
+        let _ = rendered(mut engine, 0.1, 512)
+        assert reported_seconds(remote) >= to - 0.001 && reported_seconds(remote) < to + 0.11
+        assert remote.status().state == (if pauses { PlayState.Paused } else { PlayState.Playing })
+        close_both(move remote, move engine)
+    }
+}

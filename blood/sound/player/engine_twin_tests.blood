@@ -1,0 +1,278 @@
+/// The engine without its sound: what its commands do to its state, its song and its place. The model
+/// of the transport stands on it, so the real engine has to do the same on every path.
+namespace sound
+
+/// A song as it was sent: an edit puts a bar before all others, so that a place is only right in
+/// the song it was meant for.
+@derive(Copy, Eq, Hash)
+struct SentSong { document: u64, revision: u64, part: PlayedPart }
+
+/// The commands that matter here. A place counts the bars of the newest song sent.
+@derive(Copy, Eq, Hash)
+enum SentCommand { Load(SentSong), Play { from: u64, count_in: bool }, Resume, Pause, Stop, Seek(u64) }
+
+/// `Engine`, without its sound.
+@derive(Copy, Eq, Hash)
+struct EngineTwin {
+    state: PlayState = .Stopped
+    deck: Option<SentSong> = .None
+    /// It waits for the sound of the one before to fade.
+    next: Option<SentSong> = .None
+    /// The song sounds, or fades.
+    sounds: bool = false
+    looping: bool = false
+    bar: u64 = 0
+    note: bool = false
+}
+
+/// `goes_on`: a song can take over from the one that sounds without a fade.
+fn EngineTwin.take(mut e: EngineTwin, command: SentCommand, goes_on: bool) {
+    match command {
+        .Load(song) => {
+            e.next = .Some(song)
+            let same = if e.deck is .Some(old) { old.document == song.document } else { false }
+            if !e.sounds || e.state == .CountingIn || (goes_on && same && e.state == .Playing) { e.settle() }
+        }
+        .Play { from, count_in } => {
+            if e.next is .Some(_) { e.settle_stopped() }
+            e.start(from)
+            if count_in && e.state == .Playing { e.state = .CountingIn }
+        }
+        .Resume => { if e.state == .Paused { e.start(e.bar) } }
+        .Pause => { if e.state.is_running() { e.state = .Paused } }
+        .Stop => e.state = .Stopped
+        .Seek(bar) => {
+            if e.next is .Some(_) && e.state != .Stopped {
+                let state = e.state
+                e.settle_stopped()
+                e.sounds = state.is_running()
+                e.state = state
+            }
+            if e.state != .Stopped { e.bar = bar }
+        }
+    }
+}
+
+fn EngineTwin.start(mut e: EngineTwin, bar: u64) {
+    if e.deck is .None { return }
+    e.bar = bar
+    e.sounds = true
+    e.state = .Playing
+}
+
+fn EngineTwin.settle_stopped(mut e: EngineTwin) {
+    e.state = .Stopped
+    e.sounds = false
+    e.settle()
+}
+
+fn EngineTwin.settle(mut e: EngineTwin) {
+    let .Some(song) = e.next else { return }
+    let before = e.deck
+    e.deck = .Some(song)
+    e.next = .None
+    let .Some(old) = before else { return }
+    if old.document != song.document { e.state = .Stopped }
+    if e.state != .Stopped { e.bar = e.bar + song.revision - old.revision }
+    e.sounds = e.state.is_running()
+}
+
+fn EngineTwin.fades_nothing(e: EngineTwin) -> bool { !e.sounds || (e.next is .None && e.state.is_running()) }
+
+/// The sound that was to fade did.
+fn EngineTwin.fade(mut e: EngineTwin) {
+    if e.fades_nothing() { return }
+    e.sounds = false
+    e.settle()
+}
+
+/// The engine and the song sent last, whose bars the next place counts.
+@derive(Copy, Eq, Hash)
+priv struct TwinWorld { engine: EngineTwin = EngineTwin {}, sent: Option<SentSong> = .None }
+
+@derive(Copy, Eq, Hash)
+priv enum TwinAct {
+    /// An edit puts a bar before the others; `goes_on` when the guitars of the song before can play it.
+    Edit { goes_on: bool }
+    OtherSong, Play, CountIn, Pause, Resume, Stop, Seek, Fades
+}
+
+@derive(Copy)
+priv struct TwinModel {}
+
+/// Edits of one song. After the last, an edit sends the same bars again.
+priv const TWIN_EDITS: u64 = 1
+/// The bar that play starts in, and the one it is moved to, in a song without edits.
+priv const TWIN_START: u64 = 0
+priv const TWIN_TARGET: u64 = 2
+
+fn TwinWorld.edited(w: TwinWorld) -> SentSong {
+    let .Some(sent) = w.sent else { return SentSong { document: 1, revision: 0, part: .WholeSong } }
+    SentSong { revision: std.num.min(sent.revision + 1, TWIN_EDITS), ..sent }
+}
+
+fn TwinWorld.other(w: TwinWorld) -> SentSong {
+    SentSong { document: if w.sent is .Some(sent) { 3 - sent.document } else { 1 }, revision: 0, part: .WholeSong }
+}
+
+fn TwinWorld.bar(w: TwinWorld, bar: u64) -> u64 { bar + (if w.sent is .Some(sent) { sent.revision } else { 0 }) }
+
+fn TwinWorld.command(w: TwinWorld, act: TwinAct) -> Option<SentCommand> {
+    .Some(match act {
+        .Edit { .. } => .Load(w.edited())
+        .OtherSong => .Load(w.other())
+        .Play => .Play { from: w.bar(TWIN_START), count_in: false }
+        .CountIn => .Play { from: w.bar(TWIN_START), count_in: true }
+        .Pause => .Pause
+        .Resume => .Resume
+        .Stop => .Stop
+        .Seek => .Seek(w.bar(TWIN_TARGET))
+        .Fades => return .None
+    })
+}
+
+impl verify.Model<TwinWorld, TwinAct> for TwinModel {
+    fn init(_m: Self, mut out: Vec<TwinWorld>) { out.push(TwinWorld {}) }
+    fn actions(_m: Self, w: TwinWorld, mut out: Vec<TwinAct>) {
+        out.append_copy([TwinAct.Edit { goes_on: false }, .Edit { goes_on: true }, .OtherSong, .Play, .CountIn, .Pause, .Resume, .Stop, .Seek])
+        if !w.engine.fades_nothing() { out.push(.Fades) }
+    }
+    fn step(_m: Self, before: TwinWorld, act: TwinAct) -> Option<TwinWorld> {
+        let w = before
+        if w.command(act) is .Some(command) {
+            w.engine.take(command, act == .Edit { goes_on: true })
+            if command is .Load(song) { w.sent = .Some(song) }
+        } else { w.engine.fade() }
+        // Where a stopped engine stands counts for nothing.
+        if w.engine.state == .Stopped { w.engine.bar = 0 }
+        .Some(w)
+    }
+}
+
+impl verify.Named<TwinAct> for TwinModel {
+    fn action_name(_m: Self, a: TwinAct) -> str {
+        match a {
+            .Edit { goes_on } => if goes_on { "edit that goes on" } else { "edit that fades" }
+            .OtherSong => "other song", .Play => "play", .CountIn => "count in", .Pause => "pause", .Resume => "resume", .Stop => "stop"
+            .Seek => "seek", .Fades => "fade"
+        }
+    }
+}
+
+/// The real engine, behind handles as the app keeps it.
+priv struct TwinnedEngine { remote: u64 = 0, engine: u64 = 0, sent: Option<SentSong> = .None, tracks: [core.TrackId; 2] }
+
+/// The bars of a song without edits. An edited one has more of the bars that `document` starts with.
+priv const TWIN_BARS: u64 = 4
+
+/// More samples than a fade takes, with a block after it, in which the next song takes over.
+priv const FADE_FRAMES: u64 = 600
+
+/// Two names for the track: with another one than before, the song before has to fade.
+priv fn twin_tracks() -> [core.TrackId; 2] {
+    let two = core.sample_song()
+    two.tracks.push(two.tracks[0].clone())
+    let open = core.Document.new(move two)
+    let ids = [id for i in 0..2u64 if open.track_id(i) is .Some(id)]
+    [ids[0], ids[1]]
+}
+
+/// A song of bars of two seconds, longer than all that a path renders.
+priv fn twin_playback(song: SentSong, track: core.TrackId) -> Box<Playback> {
+    let document = core.Document.new(quarters(TWIN_BARS + TWIN_EDITS))
+    let bars = TWIN_BARS + song.revision
+    let written = quarters(bars)
+    let source = source_of(document, written, .None)
+    source.document = song.document
+    source.bars = [id for i in 0..bars if document.bar_id(TWIN_EDITS - song.revision + i) is .Some(id)]
+    source.tracks = [track]
+    Playback.new(move source, RATE)
+}
+
+fn TwinnedEngine.send(t: TwinnedEngine, move command: Command) {
+    let remote = std.hot.box_take<Remote>(t.remote)
+    remote.send(move command)
+    std.hot.box_put(t.remote, move remote)
+    t.render(0)
+}
+
+fn TwinnedEngine.render(t: TwinnedEngine, frames: u64) {
+    let engine = std.hot.box_take<Engine>(t.engine)
+    let out: Vec<f32> = Vec.filled(2 * frames, 0.0f32)
+    engine.render(mut out)
+    std.hot.box_put(t.engine, move engine)
+}
+
+fn TwinnedEngine.close(t: TwinnedEngine) {
+    if move std.hot.try_box_into_inner<Engine>(t.engine) is .Some(engine) { engine.close() }
+    if move std.hot.try_box_into_inner<Remote>(t.remote) is .Some(remote) { remote.close() }
+}
+
+/// The name of the track on the deck, or the other one.
+fn TwinnedEngine.track(t: TwinnedEngine, same: bool) -> core.TrackId {
+    let first = std.hot.with_box<Engine, bool>(t.engine) { e => e.deck.is_empty() || e.deck.slot[0].tracks[0] == t.tracks[0] }
+    if first == same { t.tracks[0] } else { t.tracks[1] }
+}
+
+impl verify.Sut<TwinWorld, TwinAct> for TwinnedEngine {
+    fn reset(mut t: Self) {
+        t.close()
+        let (remote, engine) = link(RATE)
+        t = TwinnedEngine { tracks: t.tracks }
+        match move std.hot.try_box_new_shared(move remote) {
+            .Ok(handle) => t.remote = handle
+            .Err(back) => back.close()
+        }
+        match move std.hot.try_box_new_shared(move engine) {
+            .Ok(handle) => t.engine = handle
+            .Err(back) => back.close()
+        }
+    }
+    fn apply(mut t: Self, act: TwinAct) fails { verify.Refused } {
+        let world = TwinWorld { sent: t.sent }
+        let .Some(command) = world.command(act) else { return t.render(FADE_FRAMES) }
+        match command {
+            .Load(song) => {
+                t.send(.Load(twin_playback(song, t.track(act == .Edit { goes_on: true }))))
+                t.sent = .Some(song)
+            }
+            .Play { from, count_in } => t.send(.Play { from: t.seconds(from), count_in })
+            .Pause => t.send(.Pause)
+            .Resume => t.send(.Resume)
+            .Stop => t.send(.Stop)
+            .Seek(bar) => t.send(.Seek(t.seconds(bar)))
+        }
+    }
+    fn observe(t: Self) -> TwinWorld {
+        let engine = std.hot.with_box<Engine, EngineTwin>(t.engine) { e => e.twin() }
+        TwinWorld { sent: t.sent, engine }
+    }
+}
+
+/// When `bar` starts in the song sent last.
+fn TwinnedEngine.seconds(t: TwinnedEngine, bar: u64) -> f64 {
+    std.hot.with_box<Remote, f64>(t.remote) { r => if r.newest() is .Some(times) { times.seconds_of(SongPos { bar }) } else { 0.0 } }
+}
+
+fn Engine.twin(e: Engine) -> EngineTwin {
+    let twin = EngineTwin { state: e.state, deck: sent_song_of(e.deck), next: sent_song_of(e.next), sounds: e.gate.now > 0.0 }
+    if e.state == .Stopped || e.deck.is_empty() { return twin }
+    let at = if e.state == .Paused { e.paused_at } else { e.seconds(std.num.max(e.deck.slot[0].mixer.frame(), e.leading_to)) }
+    // The first sample of a bar can lie just before it.
+    if e.deck.slot[0].timeline.map.at(at + 0.001) is .Some(place) { twin.bar = place.bar }
+    twin
+}
+
+priv fn sent_song_of(playback: Box<Playback>) -> Option<SentSong> {
+    if playback.is_empty() { return .None }
+    .Some(SentSong { document: playback.slot[0].document, revision: playback.slot[0].timeline.bar_ids.len() - TWIN_BARS, part: .WholeSong })
+}
+
+test "the engine does to its state, song and place what the model of it says" {
+    let spec = verify.spec<TwinModel, TwinWorld, TwinAct>(TwinModel {})
+    let space = spec.explore(.{ name: "engine", deadlock: true })
+    let engine = TwinnedEngine { tracks: twin_tracks() }
+    spec.conform(space, mut engine, .{ name: "engine" })
+    engine.close()
+    assert space.states_len() > 50
+}
