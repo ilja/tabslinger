@@ -1,0 +1,97 @@
+/// A song made ready to play: every track scheduled and its guitars built. Making one allocates;
+/// playing it does not.
+namespace sound
+
+/// What a playback is made of.
+pub struct PlaybackSource {
+    song: view core.Song
+    /// Which open document this is; a sounding song is only carried on within one.
+    document: u64
+    /// The id of each track of the song.
+    tracks: Vec<core.TrackId>
+    /// The id of each bar of the song.
+    bars: Vec<core.BarId>
+    speed: Speed = Speed {}
+    /// What repeats when looping and where play ends: from a place to another, None for the end of
+    /// the song. The whole song without it.
+    range: Option<PlayRange> = .None
+    seed: u64
+}
+
+/// A part of the song: from a place to another, or to the end.
+@derive(Copy, Eq)
+pub struct PlayRange { from: SongPos = SongPos {}, to: Option<SongPos> = .None }
+
+pub struct Playback {
+    priv document: u64
+    priv tracks: Vec<core.TrackId>
+    priv timeline: Timeline
+    priv mixer: instrument.Mixer
+    /// Seconds where the range starts and ends.
+    priv start: f64
+    priv end: f64
+    /// The beats that are led into.
+    priv lead_ins: Vec<LeadIn>
+    /// How much earlier than written a loop jumps and lands, so that the lead-in of its first beat
+    /// sounds at the end of the pass before.
+    priv loop_lead: f64
+}
+
+pub fn Playback.new(move source: PlaybackSource, sample_rate: u32) -> Box<Playback> {
+    let song: view core.Song = source.song
+    let timeline = Timeline.new(song, source.bars.clone(), source.speed)
+    let map: view TimeMap = timeline.map
+    let (start, end) = if source.range is .Some(range) { map.span(range.from, range.to) } else { (0.0f64, map.total()) }
+    // Nothing past the range sounds, not even what leads into the beat that follows it.
+    let span = Span { zero: 0.0, start: map.span(SongPos {}, .None).0, end }
+    let parts: Vec<instrument.MixTrack> = []
+    let lead_ins: Vec<LeadIn> = []
+    let last_pick = start
+    for i in 0..std.num.min(song.tracks.len(), instrument.MAX_TRACKS) {
+        let (events, leads) = schedule_span(song, i, map, span)
+        lead_ins.append_copy(leads)
+        for event in events.events { if event.kind is .Pick { .. } | .Scrape { .. } { last_pick = last_pick.max(event.at) } }
+        parts.push(mix_track(move events, song.tracks[i].mix, true))
+    }
+    // How much of the end of a loop may give way, as a rake takes from the beat before: a part of
+    // the time after the last pick.
+    let room = (end - last_pick).max(0.0) * RAKE_MAX_SHARE
+    let loop_lead = lead_in_at(lead_ins, start).min(room)
+    let mixer = instrument.Mixer.new(parts, source.seed, sample_rate)
+    Box.new(Playback { document: source.document, tracks: source.tracks.clone(), mixer, start, end, lead_ins, loop_lead, timeline })
+}
+
+/// The events of a track with its settings; muted and solo only `in_mix`.
+fn mix_track(move events: instrument.TrackEvents, mix: core.Mix, in_mix: bool) -> instrument.MixTrack {
+    instrument.MixTrack {
+        events
+        sound: amp_sound(mix.sound)
+        double_take: mix.double_take
+        volume: mix.volume.value().to_u64()
+        mute: in_mix && mix.muted
+        solo: in_mix && mix.solo
+    }
+}
+
+/// How much before the beat at `seconds` the sound starts when play starts there.
+fn lead_in_at(lead_ins: [LeadIn], seconds: f64) -> f64 {
+    let longest: f64 = 0.0
+    for lead in lead_ins { if (lead.beat - seconds).abs() < SAME_TIME_S { longest = longest.max(lead.seconds) } }
+    longest
+}
+
+pub fn Playback.timeline(p: Playback) -> view Timeline { p.timeline }
+
+/// For each of this playback's tracks, where `old` has it, or -1.
+fn Playback.carried_from(p: Playback, old: Playback) -> [i32; 32] {
+    let carried: [i32; 32] = [-1; 32]
+    for i in 0..std.num.min(p.tracks.len(), instrument.MAX_TRACKS) {
+        for j in 0..std.num.min(old.tracks.len(), instrument.MAX_TRACKS) {
+            if old.tracks[j] == p.tracks[i] {
+                carried[i] = j.to_i32()
+                break
+            }
+        }
+    }
+    carried
+}

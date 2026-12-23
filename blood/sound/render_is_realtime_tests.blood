@@ -1,0 +1,16 @@
+/// Rendering is safe on an audio thread: no memory is taken or given back, whatever arrives.
+namespace sound
+
+/// A trap here names the allocation.
+@budget(max_heap_allocs: 0)
+fn render_without_memory(mut engine: Engine, mut block: [f32], times: u64) { for _ in 0..times { engine.render(mut block) } }
+
+test "a play takes no memory" {
+    let (remote, engine) = link(RATE)
+    let block: Vec<f32> = Vec.filled(1024, 0.0f32)
+    remote.send(.Load(playback_of(core.sample_song())))
+    render_without_memory(mut engine, mut block, 1)
+    remote.send(play_from(1.0))
+    render_without_memory(mut engine, mut block, 1)
+    close_both(move remote, move engine)
+}

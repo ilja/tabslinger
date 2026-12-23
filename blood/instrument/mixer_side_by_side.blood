@@ -1,0 +1,102 @@
+/// Rendering a mix for a file: the takes render side by side, and the samples are those of
+/// `Mixer.render` to the last bit. It allocates and waits, so it is not for an audio thread.
+namespace instrument
+
+/// Samples each take renders before they are mixed.
+const STRETCH: u64 = 32 * BLOCK
+
+/// A take taken out of its channel for a stretch, with room for what it plays.
+struct Desk {
+    channel: u64
+    take: TakeInMix
+    /// The samples of the amp, then the share of each that goes into the room.
+    dry: Vec<f64>
+    room: Vec<f64>
+}
+
+/// True while every sample needs nothing but the takes: no jump waits and no gain moves.
+fn Mixer.is_steady(m: Mixer) -> bool {
+    if m.transport.leaving.is_some() || m.transport.arriving > 0 { return false }
+    for channel in m.channels { if channel.gain.now != channel.gain.target { return false } }
+    true
+}
+
+/// `Mixer.render`, on every core there is work for.
+pub fn Mixer.render_side_by_side(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } {
+    let heard: u64 = 0
+    for channel in m.channels { if !channel.gain.is_silent() { heard += channel.takes.len() } }
+    if heard < 2 || !m.is_steady() { return m.render(mut out) }
+    let count = out.len / 2
+    let done: u64 = 0
+    while done < count {
+        let len = std.num.min(count - done, STRETCH)
+        m.render_stretch(mut out[2 * done..2 * (done + len)])
+        done += len
+    }
+}
+
+fn Mixer.render_stretch(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } {
+    let len = out.len / 2
+    let desks = m.take_out(len)
+    std.tasks.par_for_chunks_mut(mut desks, 1) { _, mut desks => desks[0].render() }
+    m.mix_desks(desks, mut out)
+    for desk in move desks {
+        let Desk { channel, take, .. } = move desk
+        m.channels[channel].takes.push(move take)
+    }
+}
+
+/// Moves the takes that are heard to desks; time passes for the others.
+fn Mixer.take_out(mut m: Mixer, len: u64) -> Vec<Desk> {
+    let desks: Vec<Desk> = Vec.with_capacity<Desk>(MAX_TAKES)
+    for i in 0..m.channels.len() {
+        if m.channels[i].gain.is_silent() {
+            for take in mut m.channels[i].takes { take.voice.skip(len) }
+            continue
+        }
+        let first = desks.len()
+        while m.channels[i].takes.try_pop() is .Some(take) {
+            desks.insert(first, Desk { channel: i, take, dry: Vec.filled(len, 0.0), room: Vec.filled(len, 0.0) }) ?? ()
+        }
+    }
+    desks
+}
+
+/// In the blocks of `Mixer.render`, as a string sounds a last bit different in others.
+fn Desk.render(mut d: Desk) {
+    let len = d.dry.len()
+    let done: u64 = 0
+    while done < len {
+        let to = std.num.min(done + BLOCK, len)
+        d.take.voice.render(mut d.dry[done..to], mut d.room[done..to])
+        done = to
+    }
+}
+
+/// Adds the desks up in the order of their takes.
+fn Mixer.mix_desks(mut m: Mixer, desks: [Desk], mut out: [f32]) {
+    let len = out.len / 2
+    let _ = m.transport.span(len)
+    let left: [f64; 256] = [0.0; 256]
+    let right: [f64; 256] = [0.0; 256]
+    let sent: [f64; 256] = [0.0; 256]
+    let done: u64 = 0
+    while done < len {
+        let count = std.num.min(len - done, BLOCK)
+        left.fill(0.0)
+        right.fill(0.0)
+        sent.fill(0.0)
+        for desk in desks {
+            let channel: view Channel = m.channels[desk.channel]
+            let gain = channel.gain.now
+            for i in 0..count {
+                let y = desk.dry[done + i] * gain
+                left[i] += y * desk.take.left
+                right[i] += y * desk.take.right
+                sent[i] += y * (channel.doubled_send ?? desk.room[done + i])
+            }
+        }
+        m.finish_block(left[0..count], right[0..count], sent[0..count], mut out[2 * done..2 * (done + count)])
+        done += count
+    }
+}

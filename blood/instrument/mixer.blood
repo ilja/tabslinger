@@ -144,6 +144,9 @@ pub fn Mixer.frame(m: Mixer) -> u64 { m.transport.frame() }
 /// Seconds of the next sample.
 pub fn Mixer.position(m: Mixer) -> f64 { m.frame().to_f64() / m.rate.output }
 
+/// How many samples from now start before `seconds`.
+pub fn Mixer.samples_until(m: Mixer, seconds: f64) -> u64 { (seconds * m.rate.output).to_u64().saturating_sub(m.frame()) }
+
 /// The samples of fade out left before a jump. Until then `frame` names where the jump goes.
 pub fn Mixer.fading_out(m: Mixer) -> u64 { m.transport.fading_out() }
 
@@ -213,7 +216,14 @@ fn Mixer.render_span(mut m: Mixer, mut out: [f32]) {
             }
         }
     }
-    for i in 0..len {
+    m.finish_block(left[0..len], right[0..len], sent[0..len], mut out)
+}
+
+/// The room around the mix, the fade around a jump and the limiter.
+fn Mixer.finish_block(mut m: Mixer, left: [f64], right: [f64], sent: [f64], mut out: [f32])
+    requires right.len == left.len && sent.len == left.len && out.len == 2 * left.len
+{
+    for i in 0..left.len {
         let (reflected_left, reflected_right) = m.room.process(sent[i])
         let gain = m.transport.advance()
         out[2 * i] = limited((left[i] + reflected_left) * gain)

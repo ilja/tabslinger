@@ -1,0 +1,354 @@
+/// The audio side: takes commands, renders the song, the clicks and typed notes, and says where it
+/// is. `Engine.render` never allocates, locks, frees or waits.
+namespace sound
+
+/// Samples worked at a time.
+const ENGINE_BLOCK: u64 = 256
+/// Seconds in which the song fades when it stops, pauses or changes its guitars.
+const GATE_SECONDS: f64 = 0.012
+/// The mix fades for this long before a jump, so a loop starts that early.
+const JUMP_SECONDS: f64 = 0.005
+const VOLUME_SECONDS: f64 = 0.02
+/// Ranges shorter than this do not loop.
+const SHORTEST_LOOP: f64 = 0.05
+/// Times are held within this, so that no count of samples leaves its range.
+const LONGEST_SECONDS: f64 = 1e7
+/// No device is slower; it keeps every length of the engine over a sample.
+const LOWEST_RATE: u32 = 8_000
+
+/// The bar of clicks before play.
+@derive(Copy)
+struct Counting {
+    count: CountIn
+    /// Samples since the count started.
+    done: u64 = 0
+    /// Samples the last count is cut short, for a lead-in onto the downbeat.
+    early: u64 = 0
+}
+
+/// Renders what a `Remote` asks for. Whoever renders last closes it, off the audio thread.
+pub linear struct Engine {
+    priv wire: Shared<Wire>
+    priv rate: f64
+    priv serial: u64
+    /// The song that plays; empty before the first.
+    priv deck: Box<Playback>
+    /// A playback that waits for the sounding one to fade; empty without one.
+    priv next: Box<Playback>
+    priv state: PlayState
+    priv counting: Counting
+    /// Where pause stopped.
+    priv paused_at: f64
+    /// The frame of the beat a lead-in runs up to. Until then the position is reported there.
+    priv leading_to: u64
+    /// 1 while the song plays, falling to 0 once it stops.
+    priv gate: instrument.Ramp
+    priv volume: instrument.Ramp
+    priv looping: bool
+    priv metronome: bool
+    priv listening: Option<instrument.AmpSound>
+    priv click: Clicker
+    priv preview: Preview
+}
+
+fn Engine.new(move wire: Shared<Wire>, sample_rate: u32) -> Engine {
+    let rate = std.num.max(sample_rate, LOWEST_RATE).to_f64()
+    Engine {
+        wire
+        rate
+        serial: 0
+        deck: empty_box()
+        next: empty_box()
+        state: .Stopped
+        counting: Counting { count: CountIn { beats: 0, beat: 0.0 } }
+        paused_at: 0.0
+        leading_to: 0
+        gate: instrument.Ramp.new(0.0, (GATE_SECONDS * rate).to_u64())
+        volume: instrument.Ramp.new(1.0, (VOLUME_SECONDS * rate).to_u64())
+        looping: false
+        metronome: false
+        listening: .None
+        click: Clicker.new(rate)
+        preview: Preview.new(rate)
+    }
+}
+
+pub fn Engine.close(move e: Engine) {
+    let Engine { wire, .. } = move e
+    wire.release_with { move wire => wire.close() }
+}
+
+/// Takes the commands that wait and writes the next samples, left and right in turn.
+pub fn Engine.render(mut e: Engine, mut out: [f32]) {
+    while e.wire.with({ wire => wire.commands.filled_slot() }) is .Some(slot) {
+        let taken = slot.exchange(.None)
+        e.wire.with({ wire => wire.commands.slot_emptied() })
+        let .Some(NumberedCommand { serial, command }) = move taken else { break }
+        e.serial = serial
+        e.take(move command)
+    }
+    let count = out.len / 2
+    let done: u64 = 0
+    while done < count {
+        let len = std.num.min(count - done, ENGINE_BLOCK)
+        e.render_block(mut out[2 * done..2 * (done + len)])
+        done += len
+    }
+    if count == 0 { e.settle() }
+    e.publish()
+}
+
+fn Engine.publish(e: Engine) {
+    let frame = if e.state == .Paused { e.frames(e.paused_at) } else if e.deck.is_empty() { 0 } else { e.deck.slot[0].mixer.frame() }
+    if e.state != .Stopped { frame = std.num.max(frame, e.leading_to) }
+    let word = Status { state: e.state, serial: e.serial, frame }.pack()
+    e.wire.with({ wire => wire.status.store(word, .Release) })
+}
+
+fn Engine.frames(e: Engine, seconds: f64) -> u64 {
+    if seconds > 0.0 { (seconds.min(LONGEST_SECONDS) * e.rate).round().to_u64() } else { 0 }
+}
+
+fn Engine.seconds(e: Engine, frames: u64) -> f64 { frames.to_f64() / e.rate }
+
+/// Frees nothing here: what is done with goes back to the app. The app takes these back before it
+/// sends each command, so there is always room.
+fn Engine.retire(e: Engine, move retired: Retired) {
+    let .Some(slot) = e.wire.with({ wire => wire.retired.free_slot() }) else { return }
+    let _ = slot.exchange(.Some(retired))
+    e.wire.with({ wire => wire.retired.slot_filled() })
+}
+
+fn Engine.take(mut e: Engine, move command: Command) {
+    match move command {
+        .Load(playback) => {
+            playback.slot[0].mixer.set_listening(e.listening)
+            let waiting = std.mem.replace(mut e.next, move playback)
+            if !waiting.is_empty() { e.retire(.Playback(move waiting)) }
+            e.settle()
+        }
+        .Play { from, count_in } => e.play(from, count_in)
+        .Resume => { if e.state == .Paused { e.start(e.paused_at) } }
+        .Pause => e.pause()
+        .Stop => e.stop()
+        .Seek(seconds) => e.seek(seconds)
+        .Loop(looping) => { e.looping = looping }
+        .Metronome(metronome) => { e.metronome = metronome }
+        .Volume(volume) => e.set_volume(volume)
+        .Listen(sound) => e.listen(sound)
+        .Preview { guitars, sound, string, pick } => {
+            if move guitars is .Some(fresh) {
+                let old = e.preview.change_guitars(move fresh)
+                if !old.is_empty() { e.retire(.Guitars(move old)) }
+            }
+            e.preview.sound_note(sound, string, pick)
+        }
+    }
+}
+
+/// Moves to `volume` without a step in what sounds, or takes it at once in silence.
+fn Engine.set_volume(mut e: Engine, volume: u8) {
+    let gain = std.num.min(volume, 100).to_f64() / 100.0
+    let silent = !e.state.is_running() && e.gate.now == 0.0 && e.preview.is_silent()
+    if silent { e.volume.set(gain * gain) } else { e.volume.head_for(gain * gain) }
+}
+
+fn Engine.listen(mut e: Engine, sound: Option<instrument.AmpSound>) {
+    e.listening = sound
+    if !e.deck.is_empty() { e.deck.slot[0].mixer.set_listening(sound) }
+    if !e.next.is_empty() { e.next.slot[0].mixer.set_listening(sound) }
+    // Takes effect from the next note.
+    e.preview.listening = sound
+}
+
+/// Puts a waiting playback on the deck as soon as that is safe: at once while nothing sounds or all
+/// its guitars can go on, else after a fade.
+fn Engine.settle(mut e: Engine) {
+    if e.next.is_empty() { return }
+    if e.gate.now != 0.0 && !e.goes_on() {
+        e.gate.head_for(0.0)
+        return
+    }
+    std.mem.swap(mut e.deck, mut e.next)
+    // Now `next` is the one before, until it goes back to the app.
+    if e.next.is_empty() { return }
+    if e.next.slot[0].document != e.deck.slot[0].document { e.state = .Stopped }
+    match e.state {
+        .Stopped => {}
+        .Paused => {
+            if relocate(e.next.slot[0].timeline, e.deck.slot[0].timeline, e.paused_at) is .Some(seconds) { e.paused_at = seconds } else { e.state = .Stopped }
+        }
+        .CountingIn | .Playing => {
+            let now = e.seconds(e.next.slot[0].mixer.frame())
+            if relocate(e.next.slot[0].timeline, e.deck.slot[0].timeline, now) is .Some(seconds) {
+                let carried = e.deck.slot[0].carried_from(e.next.slot[0])
+                e.deck.slot[0].mixer.take_over(mut e.next.slot[0].mixer, carried, seconds)
+                e.gate.head_for(1.0)
+            } else {
+                e.state = .Stopped
+            }
+        }
+    }
+    e.leading_to = 0
+    e.retire(.Playback(std.mem.replace(mut e.next, empty_box())))
+}
+
+/// True when the waiting playback can take over from the sounding one without a fade.
+fn Engine.goes_on(e: Engine) -> bool {
+    if e.deck.is_empty() || !e.state.is_running() || e.deck.slot[0].document != e.next.slot[0].document { return false }
+    let carried = e.next.slot[0].carried_from(e.deck.slot[0])
+    e.next.slot[0].mixer.is_seamless_after(e.deck.slot[0].mixer, carried)
+}
+
+fn Engine.play(mut e: Engine, from: f64, count_in: bool) {
+    // A new start does not wait for the old sound to fade.
+    if !e.next.is_empty() {
+        e.state = .Stopped
+        e.gate.set(0.0)
+        e.settle()
+    }
+    let lead_in = if e.deck.is_empty() { 0.0 } else { lead_in_at(e.deck.slot[0].lead_ins, from) }
+    e.start(from - lead_in)
+    e.leading_to = e.frames(from)
+    if e.deck.is_empty() || !count_in { return }
+    if e.deck.slot[0].timeline.count_in(from) is .Some(count) {
+        e.counting = Counting { count, early: e.frames(lead_in) }
+        e.state = .CountingIn
+    }
+}
+
+/// Plays from `from` at full strength, so that the first note keeps its attack.
+fn Engine.start(mut e: Engine, from: f64) {
+    if e.deck.is_empty() { return }
+    if e.gate.now == 0.0 { e.deck.slot[0].mixer.restart(from) } else { e.deck.slot[0].mixer.seek(from) }
+    e.gate.set(1.0)
+    e.state = .Playing
+}
+
+fn Engine.pause(mut e: Engine) {
+    if !e.state.is_running() || e.deck.is_empty() { return }
+    e.paused_at = e.seconds(e.deck.slot[0].mixer.frame())
+    e.state = .Paused
+    e.gate.head_for(0.0)
+}
+
+fn Engine.stop(mut e: Engine) {
+    e.state = .Stopped
+    e.gate.head_for(0.0)
+}
+
+fn Engine.seek(mut e: Engine, seconds: f64) {
+    e.leading_to = 0
+    if e.state == .Paused { e.paused_at = seconds } else if e.state.is_running() && !e.deck.is_empty() { e.deck.slot[0].mixer.seek(seconds) }
+}
+
+fn Engine.render_block(mut e: Engine, mut out: [f32]) {
+    out.fill(0.0)
+    let len = out.len
+    let done: u64 = 0
+    while done < len {
+        e.settle()
+        done += 2 * e.render_part(mut out[done..len])
+    }
+    e.preview.add(mut out)
+    for i in 0..out.len / 2 {
+        let volume = e.volume.next().to_f32()
+        out[2 * i] = instrument.limited((out[2 * i] * volume).to_f64())
+        out[2 * i + 1] = instrument.limited((out[2 * i + 1] * volume).to_f64())
+    }
+}
+
+/// Renders the start of `out`, up to where what plays may change. Returns how many samples it did.
+fn Engine.render_part(mut e: Engine, mut out: [f32]) -> u64 {
+    match e.state {
+        .Playing => e.play_part(mut out)
+        .CountingIn => e.count_part(mut out)
+        .Stopped | .Paused => e.fade_part(mut out)
+    }
+}
+
+/// The tail of a song that stopped. Returns how many samples of `out` it did.
+fn Engine.fade_part(mut e: Engine, mut out: [f32]) -> u64 {
+    if e.gate.now > 0.0 && !e.deck.is_empty() {
+        e.deck.slot[0].mixer.render(mut out)
+        for i in 0..out.len / 2 {
+            let gain = e.gate.next().to_f32()
+            out[2 * i] *= gain
+            out[2 * i + 1] *= gain
+        }
+    } else {
+        e.gate.set(0.0)
+    }
+    e.click.add(mut out)
+    out.len / 2
+}
+
+fn Engine.count_part(mut e: Engine, mut out: [f32]) -> u64 {
+    let beat = std.num.max(e.frames(e.counting.count.beat), 1)
+    let done = e.counting.done
+    let whole = (beat * e.counting.count.beats.to_u64()).saturating_sub(e.counting.early)
+    if done >= whole {
+        e.state = .Playing
+        return 0
+    }
+    if done % beat == 0 { e.click.strike(done == 0) }
+    let len = std.num.min(out.len / 2, std.num.min(beat - done % beat, whole - done))
+    e.click.add(mut out[0..2 * len])
+    e.counting.done += len
+    len
+}
+
+fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
+    if e.deck.is_empty() {
+        e.state = .Stopped
+        return 0
+    }
+    let deck: view Playback = e.deck.slot[0]
+    let (start, end) = (deck.start, deck.end)
+    let frame = deck.mixer.frame()
+    let loops = e.looping && end - start >= SHORTEST_LOOP
+    // A loop is the range, moved earlier by the lead-in of its first beat.
+    let loop_lead = if loops { deck.loop_lead } else { 0.0 }
+    // At the end of the song the strings ring out; an end inside it cuts them.
+    let last = if loops || end < deck.timeline.total() {
+        e.frames(end - loop_lead).saturating_sub(e.frames(JUMP_SECONDS))
+    } else {
+        std.u64.MAX
+    }
+    if frame >= last || (!loops && frame >= e.frames(end) && deck.mixer.is_finished()) {
+        if loops {
+            e.deck.slot[0].mixer.seek(start - loop_lead)
+            e.leading_to = e.frames(start)
+        } else {
+            e.stop()
+        }
+        return 0
+    }
+    let len = std.num.min(out.len / 2, last - frame)
+    let fading = deck.mixer.fading_out()
+    // The clicks of the jump's target wait until the jump is made.
+    len = if fading > 0 { std.num.min(len, fading) } else { e.strike_click(frame, len) }
+
+    let song: [f32; 512] = [0.0f32; 512]
+    e.deck.slot[0].mixer.render(mut song[0..2 * len])
+    for i in 0..len {
+        let gain = e.gate.next().to_f32()
+        out[2 * i] += song[2 * i] * gain
+        out[2 * i + 1] += song[2 * i + 1] * gain
+    }
+    e.click.add(mut out[0..2 * len])
+    len
+}
+
+/// Strikes the click on `frame`, and returns `len` cut short of the next one.
+fn Engine.strike_click(mut e: Engine, frame: u64, len: u64) -> u64 {
+    let clicks = e.deck.slot[0].timeline.clicks()
+    let next = clicks.partition_point({ click => e.frames(click.at) < frame })
+    if next == clicks.len { return len }
+    let click = clicks[next]
+    let at = e.frames(click.at)
+    if at != frame { return std.num.min(len, at - frame) }
+    let until = if next + 1 < clicks.len { std.num.max(e.frames(clicks[next + 1].at) - frame, 1) } else { len }
+    if e.metronome { e.click.strike(click.accent) }
+    std.num.min(len, until)
+}

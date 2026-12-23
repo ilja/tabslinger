@@ -1,7 +1,9 @@
 //! The guitar ported to Blood, behind the interface of the Rust one it is compared with.
 
+mod player;
 mod schedule;
 
+pub use player::{BloodExport, BloodPlayer, Range, Simple, blood_wav};
 pub use schedule::{BloodSong, EventRows, event_rows};
 
 use std::ffi::{CStr, c_char};
@@ -68,6 +70,8 @@ mod ffi {
         pub safe fn ts_heap_allocs() -> u64;
         pub safe fn blood_last_trap_code() -> i32;
         pub safe fn blood_last_trap_msg() -> *const c_char;
+        pub safe fn sound_check_last_trap_code() -> i32;
+        pub safe fn sound_check_last_trap_msg() -> *const c_char;
     }
 }
 
@@ -78,10 +82,19 @@ pub(crate) fn untrapped<T>(result: T) -> T {
 }
 
 pub(crate) fn check_trap() {
-    if ffi::blood_last_trap_code() != 0 {
-        // SAFETY: the message is a C string of the library that lives until the next trap.
-        let message = unsafe { CStr::from_ptr(ffi::blood_last_trap_msg()) };
-        panic!("Blood trapped: {}", message.to_string_lossy());
+    let traps = [
+        (ffi::blood_last_trap_code(), ffi::blood_last_trap_msg()),
+        (
+            ffi::sound_check_last_trap_code(),
+            ffi::sound_check_last_trap_msg(),
+        ),
+    ];
+    for (code, message) in traps {
+        if code != 0 {
+            // SAFETY: the message is a C string of its library that lives until the next trap.
+            let message = unsafe { CStr::from_ptr(message) };
+            panic!("Blood trapped: {}", message.to_string_lossy());
+        }
     }
 }
 
