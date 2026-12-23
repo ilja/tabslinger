@@ -7,6 +7,13 @@ pub const SCENES: [str; 22] = [
     "voices", "track-two", "strip", "strip-long", "playing", "playing-dark", "keys", "editing", "commands",
 ]
 
+/// Every scene there is.
+priv fn scene_names() -> Vec<str> {
+    let names: Vec<str> = []
+    for list in [SCENES[..], EDIT_SCENES[..], LENS_SCENES[..], DIALOG_SCENES[..]] { for name in list { names.push(name.clone()) } }
+    names
+}
+
 /// The state of scene `name`; none for an unknown one.
 pub fn scene_state(name: str) -> Option<State> needs { std.sys.Fs, std.tasks.Tasks } {
     .Some(match name {

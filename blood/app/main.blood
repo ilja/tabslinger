@@ -3,6 +3,7 @@
 ///     tabslinger [FILE]
 ///     tabslinger mcp
 ///     tabslinger --snap OUT.png --scene NAME [--scale 1|2] [--size WxH]
+///     tabslinger --snap-all DIR [--scale 1|2] [--size WxH]
 ///     tabslinger --script FILE [--out PREFIX] [--scene NAME] [--scale 1|2] [--size WxH]
 ///     tabslinger --measure [--scene NAME] [--size WxH]
 ///     tabslinger --measure-sound
@@ -18,6 +19,7 @@ namespace app
 
 struct Options {
     snap: str = ""
+    snap_all: str = ""
     script: str = ""
     out: str = "frame"
     scene: str = "sample"
@@ -33,7 +35,7 @@ struct Options {
     fault: str = ""
 }
 
-fn Options.is_offscreen(o: Options) -> bool { o.measure || o.serve || !o.snap.is_empty() || !o.script.is_empty() }
+fn Options.is_offscreen(o: Options) -> bool { o.measure || o.serve || !o.snap.is_empty() || !o.snap_all.is_empty() || !o.script.is_empty() }
 
 priv fn read_options(args: [str]) -> Options {
     let o = Options {}
@@ -48,7 +50,7 @@ priv fn read_options(args: [str]) -> Options {
             "--serve" => { o.serve = true }
             "--list-scenes" => { o.list_scenes = true }
             "--version" => { o.version = true }
-            "--snap" | "--script" | "--out" | "--scene" | "--scale" | "--size" => {
+            "--snap" | "--snap-all" | "--script" | "--out" | "--scene" | "--scale" | "--size" => {
                 if at >= args.len() {
                     o.fault = "$name needs a value"
                     return o
@@ -66,6 +68,7 @@ priv fn read_options(args: [str]) -> Options {
 fn Options.take(mut o: Options, name: str, value: str) {
     match name {
         "--snap" => { o.snap = value.clone() }
+        "--snap-all" => { o.snap_all = value.clone() }
         "--script" => { o.script = value.clone() }
         "--out" => { o.out = value.clone() }
         "--scene" => { o.scene = value.clone() }
@@ -96,7 +99,7 @@ priv fn run() -> u8 needs { AppHost } {
         std.sys.Process.ignore_sigpipe()
         return mcp.run_bridge()
     }
-    if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in EDIT_SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}\n${std.text.join([name.clone() for name in DIALOG_SCENES], "\n")}") }
+    if options.list_scenes { return say(std.text.join(scene_names(), "\n")) }
     if options.measure_sound { return measure_sound() }
     let resources = find_resources()
     if options.version { return say("tabslinger ${version_text(if resources is .Some(found) { read_commit(found) } else { "unknown" })}") }
@@ -115,6 +118,9 @@ priv fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
 }
 
 priv fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
+    if !options.snap_all.is_empty() {
+        return if snap_all(found, options.size, options.retina, options.snap_all) { 0 } else { refuse("not every scene has a picture in ${options.snap_all}") }
+    }
     let .Some(named) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
     let state = move named
     state.program = ProgramInfo.read(found)
