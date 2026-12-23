@@ -1,0 +1,390 @@
+/// The end of the session among everything else that can take the song away: questions, panels, files
+/// from the Finder, a full disk and a log-out that another app stops. `EndWorld` says what each step has
+/// to leave, and the file actions of the app have to do the same along every path.
+namespace app
+
+priv const END_FILE: str = "/songs/a.tabslinger"
+priv const FINDER_FILE: str = "/songs/b.tabslinger"
+priv const RECOVERED: str = "/data/Recovered"
+
+/// The song on screen. A new one has no beat for a lens.
+@derive(Copy, Eq, Hash)
+priv enum EndSong { InFile, New, NewInFile }
+
+@derive(Copy, Eq, Hash)
+priv enum EndLeave { New, Browse, Open, Close, Quit }
+
+@derive(Copy, Eq, Hash)
+priv enum EndPanel {
+    Closed
+    Save
+    /// `edited` when the song changed behind it, `given_up` when the person answered before it that the
+    /// changes so far can go.
+    Open { edited: bool, given_up: bool }
+}
+
+/// How far a log-out is. The app hears that it begins and never that it stopped.
+@derive(Copy, Eq, Hash)
+priv enum LogOut {
+    No
+    Begun
+    /// Begun, and the person worked on in the app before the system came to quit it.
+    WorkedOn
+    /// Another app stopped it, and nobody touched this one since.
+    Stopped
+}
+
+@derive(Copy, Eq, Hash)
+struct EndWorld {
+    song: EndSong = .InFile
+    dirty: bool = false
+    /// A lens with a text that is in no song yet.
+    draft: bool = false
+    /// The question that is up, and the save that an answer waits for.
+    asks: Option<EndLeave> = .None
+    saves: Option<EndLeave> = .None
+    panel: EndPanel = .Closed
+    /// A file from the Finder waits for the panel.
+    waits: bool = false
+    log_out: LogOut = .No
+    gone: bool = false
+    /// The person was at work since a log-out stopped, and the app still takes it to be on.
+    misled: bool = false
+    /// Work went that is in no file and that no answer gave up.
+    lost: bool = false
+    /// An ordinary quit of a person at work went without the question.
+    unasked: bool = false
+    /// What the app does otherwise; the model never sets it.
+    drift: bool = false
+}
+
+@derive(Copy, Eq, Hash)
+enum EndAct {
+    AgentEdits, Type, Save { full: bool }, Leave(EndLeave), Answer { answer: core.Answer, full: bool }
+    PanelFile { full: bool }, PanelCancelled
+    FinderFile
+    LogOutBegins, LogOutStops
+    /// The system quits the app.
+    SystemQuits { full: bool }
+}
+
+@derive(Copy, Eq)
+priv enum EndFault {
+    None
+    /// The copy is made without the draft of the lens.
+    ForgetsDraft
+    /// A log-out counts until the next quit, whatever comes between.
+    TrustsOldLogOut
+    /// The app quits also when the copy could not be written.
+    TrustsFailedCopy
+}
+
+/// `fault` breaks the rules of the model itself, to show that its checks see it.
+@derive(Copy)
+priv struct EndModel { fault: EndFault = .None }
+
+fn EndWorld.commit_draft(mut w: EndWorld) {
+    if w.draft { w.edit() }
+    w.draft = false
+}
+
+fn EndWorld.edit(mut w: EndWorld) {
+    w.dirty = true
+    if w.panel is .Open { given_up, .. } { w.panel = .Open { edited: true, given_up } }
+}
+
+/// The song goes. `safe` when an answer or a copy takes care of the changes.
+fn EndWorld.go(mut w: EndWorld, to: EndLeave, safe: bool) {
+    if to is .Browse {
+        w.panel = .Open { edited: false, given_up: safe }
+        return
+    }
+    if w.draft || (w.dirty && !safe) { w.lost = true }
+    w.dirty = false
+    w.draft = false
+    match to {
+        .New => w.song = .New
+        .Open => w.song = .InFile
+        _ => w.gone = true
+    }
+}
+
+fn EndWorld.leave(mut w: EndWorld, to: EndLeave) {
+    w.commit_draft()
+    if w.dirty { w.asks = .Some(to) } else { w.go(to, false) }
+}
+
+/// The song was written, or it was not.
+fn EndWorld.saved(mut w: EndWorld, done: bool) {
+    if done {
+        w.dirty = false
+        if w.song == .New { w.song = .NewInFile }
+    }
+    if std.mem.replace(mut w.saves, .None) is .Some(to) && done { w.go(to, false) }
+}
+
+fn EndWorld.save(mut w: EndWorld, full: bool) { if w.song == .New { w.panel = .Save } else { w.saved(!full) } }
+
+fn EndWorld.panel_closes(mut w: EndWorld, chosen: bool, full: bool) {
+    let panel = std.mem.replace(mut w.panel, .Closed)
+    if panel == .Save { w.saved(chosen && !full) }
+    if panel is .Open { edited, given_up } { if chosen { if edited { w.leave(.Open) } else { w.go(.Open, given_up) } } }
+    if w.waits && w.panel == .Closed {
+        w.waits = false
+        // On its way out the app opens nothing.
+        if !w.gone { w.leave(.Open) }
+    }
+}
+
+/// The quit of the system, or of the person while the app still takes the log-out to be on: the changes
+/// go to a copy. Without a place for that the app stays.
+fn EndWorld.quit_with_copy(mut w: EndWorld, full: bool, m: EndModel) {
+    if m.fault != .ForgetsDraft { w.commit_draft() }
+    if w.dirty && full && m.fault != .TrustsFailedCopy { return }
+    w.go(.Quit, !full)
+}
+
+fn EndWorld.take(mut w: EndWorld, act: EndAct, m: EndModel) {
+    let believes = w.log_out is .Begun | .Stopped
+    let at_work = act is .Type | .Save { .. } | .Leave(_) | .Answer { .. } | .FinderFile
+    if act == .Leave(.Quit) && believes {
+        // Once the person was at work here, a quit asks as always.
+        w.unasked = w.misled && (w.dirty || w.draft)
+        // The app cannot tell this quit from that of the system: it is as safe, but does not ask.
+        w.log_out = .No
+        return w.quit_with_copy(false, m)
+    }
+    if at_work && m.fault == .TrustsOldLogOut { w.misled = w.log_out == .Stopped } else if at_work { w.log_out = match w.log_out { .No | .Stopped => .No, .Begun | .WorkedOn => .WorkedOn } }
+    match act {
+        .AgentEdits => w.edit()
+        .Type => w.draft = true
+        .Save { full } => w.save(full)
+        .Leave(to) => {
+            if w.panel != .Closed {
+                w.commit_draft()
+                // Behind a panel there is no question: the app goes when nothing is lost, else it stays.
+                if !w.dirty { w.go(to, false) }
+            } else { w.leave(to) }
+        }
+        .Answer { answer, full } => {
+            let .Some(to) = std.mem.replace(mut w.asks, .None) else { return }
+            match answer {
+                .Save => {
+                    w.saves = .Some(to)
+                    w.save(full)
+                }
+                .Discard => w.go(to, true)
+                .Cancel => {}
+            }
+        }
+        .PanelFile { full } => w.panel_closes(true, full)
+        .PanelCancelled => w.panel_closes(false, false)
+        .FinderFile => if w.panel != .Closed { w.waits = true } else { w.leave(.Open) }
+        .LogOutBegins => w.log_out = .Begun
+        .LogOutStops => w.log_out = if w.log_out == .Begun { LogOut.Stopped } else { .No }
+        .SystemQuits { full } => {
+            // It was refused, or the app is gone: the log-out is over.
+            w.log_out = .No
+            if believes { w.quit_with_copy(full, m) } else if w.panel != .Closed {
+                w.commit_draft()
+                if !w.dirty { w.go(.Quit, false) }
+            } else { w.leave(.Quit) }
+        }
+    }
+}
+
+impl verify.Model<EndWorld, EndAct> for EndModel {
+    fn init(_m: Self, mut out: Vec<EndWorld>) { out.push(EndWorld {}) }
+    fn actions(_m: Self, w: EndWorld, mut out: Vec<EndAct>) {
+        if w.gone { return }
+        out.append_copy([EndAct.AgentEdits, .FinderFile, .Leave(.Quit), .Leave(.Close)])
+        if w.log_out is .Begun | .WorkedOn { out.append_copy([EndAct.LogOutStops, .SystemQuits { full: false }, .SystemQuits { full: true }]) } else { out.push(.LogOutBegins) }
+        if w.panel != .Closed { return out.append_copy([EndAct.PanelFile { full: false }, .PanelFile { full: true }, .PanelCancelled]) }
+        if w.asks is .Some(_) {
+            return out.append_copy([
+                EndAct.Answer { answer: .Save, full: false }, .Answer { answer: .Save, full: true }, .Answer { answer: .Discard, full: false }, .Answer { answer: .Cancel, full: false }
+            ])
+        }
+        out.append_copy([EndAct.Save { full: false }, .Save { full: true }, .Leave(.New), .Leave(.Browse)])
+        if w.song == .InFile && !w.draft { out.push(.Type) }
+    }
+    fn step(m: Self, before: EndWorld, act: EndAct) -> Option<EndWorld> {
+        let w = before
+        w.take(act, m)
+        .Some(w)
+    }
+    fn check(m: Self, w: EndWorld, mut broken: Vec<verify.FailureId>) {
+        if w.lost { broken.push(verify.FailureId.invariant("song", .Custom("lost"))) }
+        if w.unasked { broken.push(verify.FailureId.invariant("quit", .Custom("without the question"))) }
+        // Nothing hangs: from everywhere the person gets out.
+        let out = w
+        if !out.gone && out.panel != .Closed { out.take(.PanelCancelled, m) }
+        for _ in 0..2u64 {
+            if !out.gone && out.asks is .Some(_) { out.take(.Answer { answer: .Discard, full: false }, m) }
+            if !out.gone && out.panel != .Closed { out.take(.PanelCancelled, m) }
+            if !out.gone { out.take(.Leave(.Quit), m) }
+        }
+        if !out.gone { broken.push(verify.FailureId.invariant("quit", .Custom("hangs"))) }
+    }
+}
+
+fn EndLeave.name(to: EndLeave) -> str { match to { .New => "new song", .Browse => "open", .Open => "open the file", .Close => "close the window", .Quit => "quit" } }
+
+priv fn on_full(what: str, full: bool) -> str { if full { "$what on a full disk" } else { what.clone() } }
+
+fn EndAct.name(a: EndAct) -> str {
+    match a {
+        .AgentEdits => "agent edits"
+        .Type => "type in a lens"
+        .Save { full } => on_full("save", full)
+        .Leave(to) => to.name()
+        .Answer { answer, full } => match answer { .Save => on_full("answer save", full), .Discard => "answer discard", .Cancel => "answer cancel" }
+        .PanelFile { full } => on_full("choose a file", full)
+        .PanelCancelled => "cancel the panel"
+        .FinderFile => "a file from the finder"
+        .LogOutBegins => "log-out begins"
+        .LogOutStops => "log-out stops"
+        .SystemQuits { full } => on_full("the system quits", full)
+    }
+}
+
+impl verify.Named<EndAct> for EndModel {
+    fn action_name(_m: Self, a: EndAct) -> str { a.name() }
+}
+
+/// The window's state behind the model.
+struct EndTable { s: AppState, w: EndWorld, tempo: u16 = 100, drift: str = "" }
+
+priv fn EndTable.of() -> EndTable {
+    let table = EndTable { s: provide { std.tasks.Tasks.Deterministic } { AppState.with_song(first_song().whole()) }, w: EndWorld {} }
+    table.start_over()
+    table
+}
+
+fn EndTable.start_over(mut t: EndTable) {
+    t.s.open = core.OpenDocument.new(first_song().whole())
+    let _ = t.s.open.mark_saved(END_FILE.clone())
+    t.s.lens = LensState {}
+    t.s.files = FileState { recovery_dir: .Some(RECOVERED) }
+    provide { std.tasks.Tasks.Deterministic } { t.s.show_replaced_song() }
+    t.w = EndWorld {}
+    t.drift = t.differs()
+}
+
+fn EndTable.do_it(mut t: EndTable, act: EndAct, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    match act {
+        .AgentEdits => {
+            // Never the tempo of the songs, 120.
+            t.tempo = 130 + (t.tempo + 1) % 200
+            let guard = "\"document\":\"${t.s.open.id()}\",\"expected_revision\":${t.s.open.document().revision()}"
+            if t.s.agent_call(mcp.Request { tool: "set_tempo", arguments: "{$guard,\"bpm\":${t.tempo}}" }).is_error { t.drift = "the agent was refused" }
+        }
+        .Type => {
+            t.s.press_key(.Lens(.Text))
+            let change = ui.FieldChange { operation: .Commit, selection: ui.FieldSelection { anchor: 0, caret: t.s.lens.field.value.len() }, text: "R${t.s.open.document().revision()}" }
+            let _ = t.s.lens.field.apply_change(change)
+            t.s.update(.Lens { by: .Typed { change } }, mut tx)
+        }
+        .Save { .. } => t.s.update(run_msg("file-save"), mut tx)
+        .Leave(to) => match to {
+            .New => t.s.update(run_msg("file-new"), mut tx)
+            .Browse => t.s.update(run_msg("file-open"), mut tx)
+            .Open => {}
+            .Close => t.s.update(.CloseRequested, mut tx)
+            .Quit => t.s.update(.QuitRequested, mut tx)
+        }
+        .Answer { answer, .. } => t.s.update(.AnswerUnsaved { answer }, mut tx)
+        .PanelFile { .. } => {
+            let path: str = if t.w.panel == .Save { END_FILE } else { FINDER_FILE }
+            t.s.update(if t.w.panel == .Save { Msg.SaveChosen { file: .File(path) } } else { .OpenChosen { file: .File(path) } }, mut tx)
+        }
+        .PanelCancelled => t.s.update(if t.w.panel == .Save { Msg.SaveChosen { file: .Cancelled } } else { .OpenChosen { file: .Cancelled } }, mut tx)
+        .FinderFile => t.s.update(.FilesOpened { files: [FINDER_FILE.clone()] }, mut tx)
+        .LogOutBegins => t.s.update(.SessionEnds, mut tx)
+        .LogOutStops => {}
+        .SystemQuits { .. } => t.s.update(.QuitRequested, mut tx)
+    }
+}
+
+/// Writes nothing on a full disk.
+fn EndAct.is_on_full(a: EndAct) -> bool {
+    match a { .Save { full } | .Answer { full, .. } | .PanelFile { full } | .SystemQuits { full } => full, _ => false }
+}
+
+fn EndTable.take(mut t: EndTable, act: EndAct) {
+    let tx = Tx {}
+    // A message of a step before was read and dismissed.
+    t.s.files.error = .None
+    let work = t.w.dirty || t.w.draft
+    let was = t.w
+    t.w.take(act, EndModel {})
+    let copy: str = ""
+    let ready = provide { std.sim.SimDisk, std.sys.SimFs, std.tasks.Tasks.Deterministic } {
+        let ready = try {
+            std.sys.Fs.make_dir_all("/songs")?
+            std.sys.write_text(FINDER_FILE, core.encode_song(other_song().whole()))?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if act.is_on_full() { set_disk(10, 0) }
+        t.w = was
+        t.do_it(act, mut tx)
+        t.w.take(act, EndModel {})
+        copy = read_song("$RECOVERED/S (recovered).tabslinger")
+        ready
+    }
+    if !ready { t.drift = "no files" }
+    let gone = false
+    for effect in tx.effects { if effect is .Quit | .CloseWindow { gone = true } }
+    if gone != t.w.gone { t.drift = if gone { "went" } else { "stayed" } }
+    // What the system takes away is whole in the copy, with what was typed in the lens.
+    if gone && work && act is .SystemQuits { .. } && was.log_out == .Begun && was.song == .InFile {
+        if copy != core.encode_song(t.s.song()) || (was.draft && !copy.contains("\"R")) { t.drift = "the copy is not the song" }
+    }
+    // A write that failed is told.
+    if act.is_on_full() && t.s.files.error is .None && t.w.dirty && t.w.asks is .None && t.w.panel == .Closed && was.panel == .Closed { t.drift = "a failure is not told" }
+    if t.drift.is_empty() && !t.w.gone { t.drift = t.differs() }
+}
+
+priv fn pending_of(to: EndLeave) -> core.Pending { match to { .New => .NewSong, .Browse => .Browse, .Open => .OpenFile(FINDER_FILE), .Close => .CloseWindow, .Quit => .Quit } }
+
+fn EndTable.differs(t: EndTable) -> str {
+    if t.s.open.is_dirty() != t.w.dirty { return "the unsaved changes" }
+    if t.s.lens.is_open() != t.w.draft { return "the lens" }
+    if t.s.open.path().is_some() == (t.w.song == .New) { return "the file" }
+    let guard = if t.w.asks is .Some(to) { core.UnsavedGuard.Asking(pending_of(to)) } else if t.w.saves is .Some(to) { core.UnsavedGuard.Saving(pending_of(to)) } else { core.UnsavedGuard.Idle }
+    if t.s.files.guard != guard { return "the question" }
+    if t.s.files.panel is .Some(_) != (t.w.panel != .Closed) { return "the panel" }
+    if t.s.files.waiting_open is .Some(_) != t.w.waits { return "the file that waits" }
+    if t.s.files.session_ends != (t.w.log_out is .Begun | .Stopped) { return "the log-out" }
+    ""
+}
+
+impl verify.Sut<EndWorld, EndAct> for EndTable {
+    fn reset(mut t: Self) { t.start_over() }
+    fn apply(mut t: Self, act: EndAct) fails { verify.Refused } { t.take(act) }
+    fn observe(t: Self) -> EndWorld { EndWorld { drift: !t.drift.is_empty(), ..t.w } }
+}
+
+test "no order of log-outs, questions, panels and files loses a song or hangs" {
+    let spec = verify.spec<EndModel, EndWorld, EndAct>(EndModel {})
+    let explored = spec.try_explore(.{ name: "log_out", deadlock: false })
+    explored.verdict.assert_proved()
+    let table = EndTable.of()
+    let proof = spec.try_conform(explored.space, mut table, .{ name: "log_out" })
+    if proof is .Violated { witness, .. } && witness is .Edge { steps, .. } {
+        table.start_over()
+        let story: str = ""
+        for act in steps {
+            table.take(act)
+            story.push("${act.name()}; ")
+        }
+        let _ = dbg("$story=> ${table.drift}")
+    }
+    proof.assert_proved()
+}
+
+test "the search finds a log-out that loses a song or does not ask" {
+    for fault in [EndFault.ForgetsDraft, .TrustsOldLogOut, .TrustsFailedCopy] {
+        verify.spec<EndModel, EndWorld, EndAct>(EndModel { fault }).try_explore(.{ name: "log_out", deadlock: false }).verdict.assert_violated()
+    }
+}
