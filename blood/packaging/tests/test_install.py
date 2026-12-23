@@ -41,7 +41,7 @@ class MacOSInstallTests(unittest.TestCase):
     def installed_executable(self):
         return self.applications / "TabSlinger.app/Contents/MacOS/TabSlinger"
 
-    def test_installs_and_replaces_with_recoverable_backup(self):
+    def test_installs_and_replaces_without_keeping_the_previous_app(self):
         first = self.install()
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual(self.installed_executable().read_text(), "new build")
@@ -50,9 +50,7 @@ class MacOSInstallTests(unittest.TestCase):
         second = self.install()
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(self.installed_executable().read_text(), "new build")
-        backups = list(self.applications.glob(".tabslinger-backup.*/TabSlinger.app/Contents/MacOS/TabSlinger"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_text(), "prior build")
+        self.assertEqual([path.name for path in self.applications.iterdir()], ["TabSlinger.app"])
 
     def test_failed_build_preserves_existing_app(self):
         self.install()

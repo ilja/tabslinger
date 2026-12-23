@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the app and puts it in the Applications folder. The app before it is kept beside it.
+# Builds the app and puts it in the Applications folder. The app before it is put back if that fails,
+# and deleted if not.
 #
 #     blood/packaging/install.sh
 set -eu
@@ -50,8 +51,12 @@ cleanup() {
     mv "$backup/TabSlinger.app" "$destination" || echo "Restore the previous app from $backup" >&2
   fi
   rm -rf "$stage"
-  if [ -n "$backup" ] && [ "$installed" != yes ]; then
-    rmdir "$backup" 2>/dev/null || true
+  if [ -n "$backup" ]; then
+    if [ "$installed" = yes ]; then
+      rm -rf "$backup"
+    else
+      rmdir "$backup" 2>/dev/null || true
+    fi
   fi
 }
 trap cleanup EXIT
@@ -85,6 +90,3 @@ new_moved=yes
 codesign --verify --deep --strict "$destination"
 installed=yes
 printf 'Installed: %s\n' "$destination"
-if [ "$old_moved" = yes ]; then
-  printf 'Previous app: %s\n' "$backup/TabSlinger.app"
-fi
