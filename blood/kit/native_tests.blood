@@ -36,6 +36,7 @@ test "events of the system are told from those of the window" {
     assert event(EV_NATIVE_APPEARANCE, 0, 1) == .Some(.Appearance { dark: true })
     assert event(EV_NATIVE_FILES, 0, 0) == .Some(.FilesOpened)
     assert event(EV_NATIVE_SESSION, 0, 0) == .Some(.SessionEnds)
+    assert event(EV_NATIVE_FULL, 0, 1) == .Some(.FullScreen { on: true })
     assert event(ui.engine.EV_QUIT, ui.QUIT_APP, 0) == .Some(.Quit)
     assert event(ui.engine.EV_QUIT, 0, 0) == .Some(.CloseWindow)
     assert event(ui.engine.EV_KEY, 0, 7) is .None

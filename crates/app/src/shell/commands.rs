@@ -95,6 +95,8 @@ impl AppState {
         let effect = self.press(key).map_err(|error| error.to_string())?;
         match (key, effect) {
             (_, KeyEffect::OpenLens { lens, .. }) => self.open_lens(lens),
+            // A string key moved the typed fret, and is no technique then.
+            (_, KeyEffect::Edited(_)) => Ok(()),
             (EditorKey::Lens(_), _) => {
                 let targets = LensTargets::of(self.open.session());
                 match technique_status(key, &targets).blocked {

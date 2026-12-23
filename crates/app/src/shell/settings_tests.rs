@@ -66,6 +66,7 @@ fn the_string_keys_switch_makes_ten_f_fret_ten_on_string_four() {
 
     keys(&mut rt, &[text("1"), text("0"), text("f")]);
     assert_eq!(notes(&rt), [(4, Fret::Number(10))]);
+    assert!(rt.state.status_error.is_none());
 
     let relaunched = AppState::launch(rt.state.prefs, None);
     assert!(relaunched.open.session().string_keys());

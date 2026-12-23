@@ -66,6 +66,7 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
         .QuitRequested => s.quit_requested(mut tx)
         .SessionEnds => s.files.session_ends = true
         .SystemAppearance { dark } => s.observe_system_dark(dark)
+        .FullScreen { on } => s.full_screen = on
         .OpenRecent { index } => {
             let recent = s.files.recent.existing()
             if index < recent.len() { s.request(.OpenFile(recent[index].clone()), mut tx) }

@@ -47,8 +47,9 @@ fn AppState.press_editor_key(mut s: AppState, key: core.EditorKey) {
     let effect = try { s.open.edit_session({ mut session => session.press(key)? })? } catch { error => return s.report("$error") }
     s.refresh_score()
     if effect is .OpenLens { lens, .. } { return s.open_lens(lens) }
-    // The key of a technique that the note does not take says why. As in Rust it does so too where the
-    // key has just moved a typed fret to its string.
+    // A string key moved the typed fret, and is no technique then.
+    if effect is .Edited(_) { return }
+    // The key of a technique that the note does not take says why.
     if key is .Lens(_) && s.technique_of(key).blocked is .Some(reason) { s.report("$reason") }
 }
 

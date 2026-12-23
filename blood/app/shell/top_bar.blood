@@ -35,7 +35,7 @@ fn run_msg(id: str) -> Msg { .Run { action: action_index(id) } }
 fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit().standing_on(s.appearance.chrome().top_bar)
     let chrome = s.appearance.chrome()
-    let start = if std.os.macos() { WINDOW_BUTTONS + kit.SPACE_12 } else { kit.SPACE_16 }
+    let start = if std.os.macos() && !s.full_screen { WINDOW_BUTTONS + kit.SPACE_12 } else { kit.SPACE_16 }
     v.col("top-bar", ui.Box { w: .Fill, h: points(TOP_BAR_HEIGHT), style: fill_style(mut v, chrome.top_bar) }) { mut v =>
         v.row("parts", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_12, align: .Center, pad: left_right(start, kit.SPACE_16) }) { mut v =>
             v.row("name", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>

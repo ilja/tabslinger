@@ -42,3 +42,16 @@ test "a tooltip leaves the press to its control, and goes away for it" {
         assert !b.r.state.looping()
     }
 }
+
+test "the name of the app takes the place of the window's buttons in full screen" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let logo = "frame/top-bar/parts/name/logo"
+        let beside_buttons = b.rect(logo).x
+        b.send(.FullScreen { on: true })
+        assert b.rect(logo).x == kit.SPACE_16
+        b.send(.FullScreen { on: false })
+        assert b.rect(logo).x == beside_buttons
+        assert !std.os.macos() || beside_buttons > WINDOW_BUTTONS
+    }
+}

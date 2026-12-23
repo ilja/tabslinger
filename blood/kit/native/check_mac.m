@@ -132,6 +132,10 @@ int main(int count, char **args) {
         ts_kit_set_movable(1, 1);
         CHECK(g_window.movable);
         NSApplicationPresentationOptions full = NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideMenuBar;
+        [NSNotificationCenter.defaultCenter postNotificationName:NSWindowWillEnterFullScreenNotification object:g_window];
+        CHECK(g_kind == TS_EV_FULL && g_a == 1);
+        [NSNotificationCenter.defaultCenter postNotificationName:NSWindowWillExitFullScreenNotification object:g_window];
+        CHECK(g_kind == TS_EV_FULL && g_a == 0);
         CHECK([delegate window:g_window willUseFullScreenPresentationOptions:full] == (full | NSApplicationPresentationAutoHideToolbar));
 
         int before = g_posts;

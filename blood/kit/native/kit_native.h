@@ -9,6 +9,7 @@
 #define TS_EV_APPEARANCE 0x5402u  // a: 1 when the system turned dark
 #define TS_EV_FILES      0x5403u  // files wait: take them with ts_kit_take_file
 #define TS_EV_SESSION    0x5404u  // the system logs out or shuts down
+#define TS_EV_FULL       0x5405u  // a: 1 as the window goes full screen, 0 as it comes back
 
 // Flags of a menu item.
 #define TS_ITEM_DISABLED   1u

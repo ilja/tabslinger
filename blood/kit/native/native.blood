@@ -264,12 +264,15 @@ pub enum NativeEvent {
     Quit
     /// The system logs out or shuts down. `Quit` follows.
     SessionEnds
+    /// The window goes full screen, where it has no buttons of its own, or comes back.
+    FullScreen { on: bool }
 }
 
 const EV_NATIVE_MENU: u32 = 0x5401
 const EV_NATIVE_APPEARANCE: u32 = 0x5402
 const EV_NATIVE_FILES: u32 = 0x5403
 const EV_NATIVE_SESSION: u32 = 0x5404
+const EV_NATIVE_FULL: u32 = 0x5405
 
 /// The event of this file in `ev`; `.None` is one for `ui`.
 pub fn native_event(ev: ui.engine.HostEvent) -> Option<NativeEvent> {
@@ -277,6 +280,7 @@ pub fn native_event(ev: ui.engine.HostEvent) -> Option<NativeEvent> {
     if ev.kind == EV_NATIVE_APPEARANCE { return .Some(.Appearance { dark: ev.a != 0 }) }
     if ev.kind == EV_NATIVE_FILES { return .Some(.FilesOpened) }
     if ev.kind == EV_NATIVE_SESSION { return .Some(.SessionEnds) }
+    if ev.kind == EV_NATIVE_FULL { return .Some(.FullScreen { on: ev.a != 0 }) }
     if ev.kind == ui.engine.EV_QUIT { return .Some(if ev.mods & ui.QUIT_APP != 0 { .Quit } else { .CloseWindow }) }
     .None
 }

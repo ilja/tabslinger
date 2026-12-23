@@ -199,6 +199,8 @@ uint64_t ts_kit_take_file(uint8_t *out, uint64_t cap) {
 }
 - (void)willLaunch:(NSNotification *)note { (void)note; [self listenForDocuments]; }
 - (void)willPowerOff:(NSNotification *)note { (void)note; post(TS_EV_SESSION, 0); }
+- (void)entersFullScreen:(NSNotification *)note { (void)note; post(TS_EV_FULL, 1); }
+- (void)leavesFullScreen:(NSNotification *)note { (void)note; post(TS_EV_FULL, 0); }
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     (void)path; (void)object; (void)change; (void)context;
     post(TS_EV_APPEARANCE, ts_kit_system_is_dark());
@@ -255,6 +257,13 @@ static void hide_toolbar_in_full_screen(NSWindow *window) {
     window.delegate = kept;
 }
 
+// Told as the change begins, so that the window is drawn for it while it grows or shrinks.
+static void tell_full_screen(NSWindow *window) {
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:g_listener selector:@selector(entersFullScreen:) name:NSWindowWillEnterFullScreenNotification object:window];
+    [center addObserver:g_listener selector:@selector(leavesFullScreen:) name:NSWindowWillExitFullScreenNotification object:window];
+}
+
 // MARK: Appearance and window
 
 uint32_t ts_kit_system_is_dark(void) {
@@ -287,6 +296,7 @@ void ts_kit_attach(uint64_t host) {
         if (window) {
             accept_drops(window);
             hide_toolbar_in_full_screen(window);
+            tell_full_screen(window);
         }
         if (g_files.count > 0) post(TS_EV_FILES, 0);
     }
