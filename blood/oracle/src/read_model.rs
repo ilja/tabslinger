@@ -1,7 +1,6 @@
 //! What agents and the window read of a song: views, texts, warnings, readouts, sounds and pedals.
 
 use std::fmt::Display;
-use std::path::Path;
 use std::{fs, io};
 
 use serde_json::{Value, json};
@@ -14,7 +13,7 @@ use tabslinger_core::{
 use crate::commands::run_document;
 use crate::random::Random;
 use crate::song_text::{hash, json as text};
-use crate::writer::Golden;
+use crate::writer::{Golden, blood_dir};
 
 /// How many of the runs of `commands` end in a song that is read here.
 const SONGS: u64 = 120;
@@ -292,8 +291,7 @@ fn write_escaped_chars() -> io::Result<()> {
         bounds.len(),
         lines.concat()
     );
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
-    fs::write(directory.join("../core/escaped_chars.blood"), source)
+    fs::write(blood_dir().join("core/escaped_chars.blood"), source)
 }
 
 pub fn write() -> io::Result<()> {

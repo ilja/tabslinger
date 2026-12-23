@@ -1,8 +1,16 @@
 //! Blood source with constants.
 
 use std::fmt::Write;
-use std::path::Path;
-use std::{fs, io};
+use std::path::{Path, PathBuf};
+use std::{env, fs, io};
+
+/// The `blood` directory, or the one that `ORACLE_OUT` names: `blood/check.sh` compares the two.
+pub fn blood_dir() -> PathBuf {
+    env::var_os("ORACLE_OUT").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join(".."),
+        PathBuf::from,
+    )
+}
 
 /// A `.blood` file of golden constants.
 pub struct Golden {
@@ -28,7 +36,7 @@ impl Golden {
 
     /// Writes `path`, which counts from the `blood` directory.
     pub fn save(&self, path: &str) -> io::Result<()> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
+        let path = blood_dir().join(path);
         fs::create_dir_all(path.parent().expect("a file in a directory"))?;
         fs::write(path, &self.source)
     }
