@@ -1,0 +1,58 @@
+/// Printing: the print panel of the system with the pages of a PDF.
+namespace kit
+
+@derive(Copy, Eq)
+pub enum PrintOutcome {
+    Submitted
+    /// The panel was closed without printing.
+    Cancelled
+    /// There is no printing here.
+    Unsupported
+}
+
+@derive(Eq)
+pub enum PrintError { Invalid(str), Failed(str) }
+
+impl std.Show for PrintError {
+    fn show(e: Self, mut s: str) {
+        match e {
+            .Invalid(reason) => s.push("invalid print input: $reason")
+            .Failed(reason) => s.push("print failed: $reason")
+        }
+    }
+}
+
+/// `kit_native.h`.
+pub extern service PrintSys {
+    fn print_pdf(pdf: [u8], name: [u8], width: f64, height: f64) -> u32 = "ts_kit_print_pdf"
+}
+
+/// The print panel. The app provides `LivePrinter`, a test a layer of its own.
+pub service Printer {
+    /// Answers as `ts_kit_print_pdf` does. It returns when the panel is closed.
+    fn print_pdf(pdf: [u8], name: str, width: f64, height: f64) -> u32
+}
+
+pub layer LivePrinter: Printer needs { PrintSys } {
+    fn print_pdf(pdf: [u8], name: str, width: f64, height: f64) -> u32 { PrintSys.print_pdf(pdf, name, width, height) }
+}
+
+/// The name of a print job: on one line, and never empty.
+fn job_name(document: str) -> str {
+    let line: str = ""
+    for c in document.chars() { if c >= 0x20 && !(c >= 0x7f && c < 0xa0) { line.push_scalar(c) } }
+    let name = line.trim()
+    if name.is_empty() { "Document" } else { name }
+}
+
+/// Shows the print panel for `pdf`, whose pages are `width` by `height` points. Only the main thread
+/// can call it.
+pub fn print_pdf(pdf: [u8], document: str, width: f64, height: f64) -> PrintOutcome needs { Printer } fails { PrintError } {
+    match Printer.print_pdf(pdf, job_name(document), width, height) {
+        0 => .Submitted
+        1 => .Cancelled
+        3 => fail .Invalid("PDFKit could not parse PDF document")
+        4 => fail .Failed("NSPrintOperation creation returned nil")
+        _ => .Unsupported
+    }
+}

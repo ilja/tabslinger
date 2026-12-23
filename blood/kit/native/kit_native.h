@@ -37,4 +37,15 @@ uint32_t ts_kit_system_is_dark(void);
 void ts_kit_set_file(uint64_t host, const uint8_t *path, uint64_t len);
 void ts_kit_set_edited(uint64_t host, uint32_t edited);
 
+// What became of a print.
+#define TS_PRINT_SUBMITTED   0u
+#define TS_PRINT_CANCELLED   1u
+#define TS_PRINT_UNSUPPORTED 2u
+#define TS_PRINT_UNREADABLE  3u
+#define TS_PRINT_FAILED      4u
+
+// Shows the print panel for a PDF on paper of `width` by `height` points, and returns when it is
+// closed. Off the main thread there is no printing.
+uint32_t ts_kit_print_pdf(const uint8_t *pdf, uint64_t len, const uint8_t *name, uint64_t name_len, double width, double height);
+
 #endif
