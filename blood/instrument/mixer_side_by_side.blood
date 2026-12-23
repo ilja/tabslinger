@@ -39,6 +39,7 @@ fn Mixer.render_stretch(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } 
     let len = out.len / 2
     let desks = m.take_out(len)
     std.tasks.par_for_chunks_mut(mut desks, 1) { _, mut desks => desks[0].render() }
+    for desk in mut desks { if m.channels[desk.channel].doubled_send is .Some(send) { for share in mut desk.room { share = send } } }
     m.mix_desks(desks, mut out)
     for desk in move desks {
         let Desk { channel, take, .. } = move desk
@@ -93,7 +94,7 @@ fn Mixer.mix_desks(mut m: Mixer, desks: [Desk], mut out: [f32]) {
                 let y = desk.dry[done + i] * gain
                 left[i] += y * desk.take.left
                 right[i] += y * desk.take.right
-                sent[i] += y * (channel.doubled_send ?? desk.room[done + i])
+                sent[i] += y * desk.room[done + i]
             }
         }
         m.finish_block(left[0..count], right[0..count], sent[0..count], mut out[2 * done..2 * (done + count)])
