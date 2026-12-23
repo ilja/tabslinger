@@ -1,9 +1,9 @@
 /// Bars and time: adding, deleting, clearing and shifting.
 namespace core
 
-fn bar_count_of(s: EditorSession) -> u64 { s.document().song().bars.len() }
+priv fn bar_count_of(s: EditorSession) -> u64 { s.document().song().bars.len() }
 
-fn bar_of_track(s: EditorSession, bar: u64) -> Bar { s.document().song().tracks[0].bars[bar].clone() }
+priv fn bar_of_track(s: EditorSession, bar: u64) -> Bar { s.document().song().tracks[0].bars[bar].clone() }
 
 test "right after the last beat of the full last bar appends a bar" {
     let s = sample_session()
@@ -47,7 +47,7 @@ test "insert bar before and after add an empty bar and move to it" {
 }
 
 /// The sample with a selection from bar 2 to bar 3.
-fn two_bars_selected() -> EditorSession {
+priv fn two_bars_selected() -> EditorSession {
     let s = sample_session()
     s.select_range(s.cursor_at(1, 1, .None), s.cursor_at(2, 0, .None))
     s

@@ -32,7 +32,7 @@ pub fn parse_script(text: str) -> Vec<ScriptStep> fails { ScriptError } {
     steps
 }
 
-fn parse_step(line: str) -> ScriptStep fails { std.Malformed } {
+priv fn parse_step(line: str) -> ScriptStep fails { std.Malformed } {
     let space = line.find(" ") ?? line.len()
     let name = line[0..space].clone()
     let rest = line[space..line.len()].trim()
@@ -62,13 +62,13 @@ fn parse_step(line: str) -> ScriptStep fails { std.Malformed } {
     }
 }
 
-fn script_number(words: Vec<str>, at: u64) -> f32 fails { std.Malformed } {
+priv fn script_number(words: Vec<str>, at: u64) -> f32 fails { std.Malformed } {
     if at >= words.len() { fail std.Malformed { at } }
     let number = std.num.parse_f64(words[at])?.to_f32()
     if number.is_finite() { number } else { fail std.Malformed { at } }
 }
 
-fn play_script(move state: AppState, found: Resources, options: Options) -> u8 needs { AppHost } {
+priv fn play_script(move state: AppState, found: Resources, options: Options) -> u8 needs { AppHost } {
     let text = std.sys.Fs.read_text(options.script) catch {
         std.sys.IoError { .. } | std.Malformed { .. } => return refuse("cannot read ${options.script}")
     }
@@ -101,15 +101,15 @@ fn play_script(move state: AppState, found: Resources, options: Options) -> u8 n
 
 /// The times of one kind of frame, in nanoseconds: the update with the drawing list, and what the
 /// GPU does with it.
-struct Times { name: str, made: Vec<u64> = [], drawn: Vec<u64> = [], allocations: u64 = 0 }
+priv struct Times { name: str, made: Vec<u64> = [], drawn: Vec<u64> = [], allocations: u64 = 0 }
 
-fn millis(ns: u64) -> str {
+priv fn millis(ns: u64) -> str {
     let hundredths = (ns + 5_000) / 10_000
     let rest = hundredths % 100
     "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest"
 }
 
-fn spread(times: Vec<u64>) -> str {
+priv fn spread(times: Vec<u64>) -> str {
     if times.is_empty() { return "none" }
     let ns = times.clone()
     ns.sort()
@@ -118,7 +118,7 @@ fn spread(times: Vec<u64>) -> str {
 }
 
 /// One frame offscreen that something changed: `msg` goes in, the frame is made and drawn.
-fn Offscreen.timed(mut o: Offscreen, move msg: Option<Msg>, mut times: Times) needs { AppHost } {
+priv fn Offscreen.timed(mut o: Offscreen, move msg: Option<Msg>, mut times: Times) needs { AppHost } {
     let allocations = std.perf.heap_allocs()
     let start = std.perf.now_ns()
     if move msg is .Some(sent) { o.send(move sent) }
@@ -126,14 +126,14 @@ fn Offscreen.timed(mut o: Offscreen, move msg: Option<Msg>, mut times: Times) ne
 }
 
 /// The same for a key, as the window gets it.
-fn Offscreen.timed_key(mut o: Offscreen, key: ui.KeyIn, mods: ui.Mods, mut times: Times) needs { AppHost } {
+priv fn Offscreen.timed_key(mut o: Offscreen, key: ui.KeyIn, mods: ui.Mods, mut times: Times) needs { AppHost } {
     let allocations = std.perf.heap_allocs()
     let start = std.perf.now_ns()
     o.input(.Key { key, mods })
     o.time_frame(start, allocations, mut times)
 }
 
-fn Offscreen.time_frame(mut o: Offscreen, start: u64, allocations: u64, mut times: Times) needs { AppHost } {
+priv fn Offscreen.time_frame(mut o: Offscreen, start: u64, allocations: u64, mut times: Times) needs { AppHost } {
     o.scene.invalidate()
     o.running.state.now += DEVICE_FRAME
     let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
@@ -145,13 +145,13 @@ fn Offscreen.time_frame(mut o: Offscreen, start: u64, allocations: u64, mut time
 }
 
 /// Shows the playhead at a place, without a song that plays.
-fn AppState.set_playhead(mut s: AppState, at: Playhead) {
+priv fn AppState.set_playhead(mut s: AppState, at: Playhead) {
     s.player.playhead = .Some(at)
     s.score.playhead = .Some(at)
 }
 
 /// Times of the frames a player and a typist cause, on `state`.
-fn measure(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
+priv fn measure(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
     let song = state.song().clone()
     let bars = song.bars.len()
     let text = core.encode_song(song)

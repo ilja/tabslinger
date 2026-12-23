@@ -1,13 +1,13 @@
 /// The barre lens: the fret the finger lies on, and full or half.
 namespace app
 
-const BARRE_STEP_WIDTH: f32 = 44.0
+priv const BARRE_STEP_WIDTH: f32 = 44.0
 
-fn barre_look() -> LensLook { LensLook { title: "Barre", cap: "⇧B", width: 360.0 } }
+priv fn barre_look() -> LensLook { LensLook { title: "Barre", cap: "⇧B", width: 360.0 } }
 
-fn barre_hints() -> Vec<(str, str)> { [("0–9 ← →", "Fret"), ("F H", "Full or half")] }
+priv fn barre_hints() -> Vec<(str, str)> { [("0–9 ← →", "Fret"), ("F H", "Full or half")] }
 
-fn draw_barre(d: core.BarreDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_barre(d: core.BarreDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let barre = d.barre()
     let fret = barre.fret.value()
     lens_column(mut v, kit.SPACE_4) { mut v =>
@@ -23,7 +23,7 @@ fn draw_barre(d: core.BarreDraft, pen: LensPen, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_barre_step(pen: LensPen, mut v: ui.View<Msg>, key: str, name: str, sign: str, fret: u8) {
+priv fn draw_barre_step(pen: LensPen, mut v: ui.View<Msg>, key: str, name: str, sign: str, fret: u8) {
     let spec = kit.BarButtonSpec { w: points(BARRE_STEP_WIDTH), h: LENS_ROW, fill: pen.choice_fill(false), border: pen.choice_border(false) }
     kit.bar_button(mut v, key, name, spec, pen.k, lens_pick(.BarreFret { fret })) { mut v =>
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.frame_text(mut v, "sign", sign, 14.0, 600, pen.k.c.text_base) }

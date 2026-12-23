@@ -1,14 +1,14 @@
 /// Exports on a disk that fails or loses power.
 namespace export
 
-fn write_whole_part(path: str, text: str) -> Outcome needs { std.sys.Fs } {
+priv fn write_whole_part(path: str, text: str) -> Outcome needs { std.sys.Fs } {
     write_whole(path) { temp =>
         try { mcp.write_synced(temp, text)? } catch { error => return failure(error) }
         .Done(1.0)
     }
 }
 
-layer ExportCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
+priv layer ExportCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
     fn setup() fails { std.sys.IoError } {
         std.sys.Fs.make_dir_all("/x")?
         std.sys.Fs.write_durable("/x/song.pdf", "old", .Stable)?

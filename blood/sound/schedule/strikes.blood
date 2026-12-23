@@ -31,7 +31,7 @@ struct Strike {
 
 /// How a note connects into the next one on its string.
 @derive(Copy, Eq)
-enum Lead { Hammer, ShiftSlide, LegatoSlide, Bend }
+priv enum Lead { Hammer, ShiftSlide, LegatoSlide, Bend }
 
 /// Its beat, lent by `track`: a view kept straight from three lists deep loses its lender.
 fn Strike.beat_in(s: Strike, track: core.Track) -> view core.Beat {
@@ -64,14 +64,14 @@ fn Strike.lead(s: Strike, note: core.Note) -> Option<Lead> {
 }
 
 /// The strikes of `track` that start within `span`, voice by voice.
-fn track_strikes(track: core.Track, map: TimeMap, span: Span) -> Vec<Vec<Strike>> {
+priv fn track_strikes(track: core.Track, map: TimeMap, span: Span) -> Vec<Vec<Strike>> {
     let loudness = Loudness.of(track)
     let voices: u64 = 0
     for bar in track.bars { voices = std.num.max(voices, bar.voices.len()) }
     [voice_strikes(track, voice, map, span, loudness) for voice in 0..voices]
 }
 
-fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, loudness: Loudness) -> Vec<Strike> {
+priv fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, loudness: Loudness) -> Vec<Strike> {
     let count: u64 = 0
     for bar in map.played { if voice < track.bars[bar.bar].voices.len() { count += track.bars[bar.bar].voices[voice].beats.len() } }
     let strikes: Vec<Strike> = Vec.with_capacity<Strike>(count)
@@ -117,7 +117,7 @@ fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, loudne
 /// Add `strike` of `beat` after its grace notes. Grace notes before the beat shorten the strike
 /// before them. With nothing before, they use the `room` seconds the sound starts ahead of the
 /// beat. On the beat, or without that room, they delay the beat.
-fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Beat, room: f64) {
+priv fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Beat, room: f64) {
     if beat.marks.grace.is_empty() {
         strikes.push(strike)
         return
@@ -160,7 +160,7 @@ fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Beat, ro
 /// Add `strike` after the muted picks of its rake across `strings`. They take time from the strike
 /// before them, which keeps its first part and stops picking there, and never start before the
 /// sound does.
-fn push_with_rake(mut strikes: Vec<Strike>, strike: Strike, strings: [u8], play_from: f64) {
+priv fn push_with_rake(mut strikes: Vec<Strike>, strike: Strike, strings: [u8], play_from: f64) {
     let before = strikes.len()
     let floor = play_from
     if before > 0 {

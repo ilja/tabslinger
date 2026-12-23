@@ -2,14 +2,14 @@
 namespace sound
 
 /// `bars` bars of two half notes, each bar two seconds long.
-fn halves(bars: u64) -> core.Song { song_of([[beat(2, [(4, 5)]), beat(2, [(3, 5)])] for _ in 0..bars]) }
+priv fn halves(bars: u64) -> core.Song { song_of([[beat(2, [(4, 5)]), beat(2, [(3, 5)])] for _ in 0..bars]) }
 
-fn mark_sound(mut song: core.Song, bar: u64, beat: u64, sound: core.TrackSound) {
+priv fn mark_sound(mut song: core.Song, bar: u64, beat: u64, sound: core.TrackSound) {
     song.tracks[0].bars[bar].voices[0].beats[beat].marks.sound = .Some(sound)
 }
 
-fn change_times(events: instrument.TrackEvents) -> Vec<f64> { [change.at for change in events.sounds] }
-fn turns_distorted(events: instrument.TrackEvents) -> Vec<bool> { [change.sound == .Distorted for change in events.sounds] }
+priv fn change_times(events: instrument.TrackEvents) -> Vec<f64> { [change.at for change in events.sounds] }
+priv fn turns_distorted(events: instrument.TrackEvents) -> Vec<bool> { [change.sound == .Distorted for change in events.sounds] }
 
 test "repeats and endings play each bar in the sound written there" {
     // Bar 1, then bar 2 (ending 1) and back, then bar 3 (ending 2).

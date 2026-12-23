@@ -2,17 +2,17 @@
 namespace app
 
 /// Actions that start a new group of items in their menu.
-const AFTER_SEPARATOR: [str; 16] = [
+priv const AFTER_SEPARATOR: [str; 16] = [
     "swing-straight", "delete", "hear-as-written", "insert-time", "bar-settings", "file-save", "export-audio", "print", "quit", "exit",
     "previous-track", "loop", "faster", "volume-up", "track-settings", "follow-playhead",
 ]
 
 /// The ids of the items: an action's place in `ACTIONS`, or one of these and a number after it.
-const MENU_RECENT: u32 = 1000
-const MENU_CLEAR_RECENT: u32 = 1999
-const MENU_APPEARANCE: u32 = 2000
+priv const MENU_RECENT: u32 = 1000
+priv const MENU_CLEAR_RECENT: u32 = 1999
+priv const MENU_APPEARANCE: u32 = 2000
 /// Items that only show the key a text field takes.
-const MENU_NOTHING: u32 = 9999
+priv const MENU_NOTHING: u32 = 9999
 
 /// What the menus show as checked or dimmed.
 @derive(Copy, Eq)
@@ -46,7 +46,7 @@ pub fn AppState.menu_state(s: AppState) -> MenuState {
 }
 
 /// The checkmark of an action.
-fn MenuState.checks(m: MenuState, action: Action) -> bool {
+priv fn MenuState.checks(m: MenuState, action: Action) -> bool {
     match action.run {
         .Course(mark) => m.bar.holds(mark)
         .Call(.ToggleAgentEdits) => m.allow_agent_edits
@@ -71,12 +71,12 @@ pub fn menu_entries(platform: Platform, m: MenuState, recent: [str]) -> Vec<kit.
     menus
 }
 
-fn system_item(title: str, shortcut: str, role: kit.MenuRole) -> kit.MenuEntry {
+priv fn system_item(title: str, shortcut: str, role: kit.MenuRole) -> kit.MenuEntry {
     .Item { item: kit.MenuItem { id: MENU_NOTHING, title: title.clone(), shortcut: shortcut.clone(), role, keys_first: role is .Cut | .Copy | .Paste } }
 }
 
 /// The Mac's application menu has Settings and About. Elsewhere they are in Edit and Help.
-fn application_menu(m: MenuState) -> Vec<kit.MenuEntry> {
+priv fn application_menu(m: MenuState) -> Vec<kit.MenuEntry> {
     [
         menu_item(action_index("about"), m), .Separator, menu_item(action_index("settings"), m), .Separator,
         system_item("Hide TabSlinger", "⌘H", .Hide), system_item("Hide Others", "⌥⌘H", .HideOthers), system_item("Show All", "", .ShowAll), .Separator,
@@ -84,14 +84,14 @@ fn application_menu(m: MenuState) -> Vec<kit.MenuEntry> {
     ]
 }
 
-fn window_menu() -> Vec<kit.MenuEntry> {
+priv fn window_menu() -> Vec<kit.MenuEntry> {
     [
         system_item("Minimize", "⌘M", .Minimize), system_item("Zoom", "", .Zoom), system_item("Enter Full Screen", "⌃⌘F", .FullScreen), .Separator,
         system_item("Close Window", "⌘W", .CloseWindow),
     ]
 }
 
-fn entries_of(platform: Platform, menu: Menu, m: MenuState, recent: [str]) -> Vec<kit.MenuEntry> {
+priv fn entries_of(platform: Platform, menu: Menu, m: MenuState, recent: [str]) -> Vec<kit.MenuEntry> {
     let entries: Vec<kit.MenuEntry> = []
     if menu == .View { entries.push(appearance_menu(m.theme)) }
     let open: Option<Group> = .None
@@ -124,12 +124,12 @@ fn entries_of(platform: Platform, menu: Menu, m: MenuState, recent: [str]) -> Ve
     entries
 }
 
-fn close_submenu(mut entries: Vec<kit.MenuEntry>, open: Option<Group>, mut inner: Vec<kit.MenuEntry>) {
+priv fn close_submenu(mut entries: Vec<kit.MenuEntry>, open: Option<Group>, mut inner: Vec<kit.MenuEntry>) {
     let .Some(group) = open else { return }
     entries.push(.Menu { title: group.submenu(), entries: std.mem.replace(mut inner, []) })
 }
 
-fn menu_item(index: u64, m: MenuState) -> kit.MenuEntry {
+priv fn menu_item(index: u64, m: MenuState) -> kit.MenuEntry {
     let action: view Action = ACTIONS[index]
     let role: kit.MenuRole = match action.run { .Key(.Undo) => .Undo, .Key(.Redo) => .Redo, .Key(.SelectAll) => .SelectAll, _ => .App }
     let keys_first = action.run is .Key(_)
@@ -149,7 +149,7 @@ fn menu_item(index: u64, m: MenuState) -> kit.MenuEntry {
     }
 }
 
-fn recent_menu(recent: [str]) -> kit.MenuEntry {
+priv fn recent_menu(recent: [str]) -> kit.MenuEntry {
     let entries: Vec<kit.MenuEntry> = []
     for i in 0..recent.len {
         let name: str = std.path.file_name(recent[i]) ?? recent[i].clone()
@@ -160,7 +160,7 @@ fn recent_menu(recent: [str]) -> kit.MenuEntry {
     .Menu { title: "Open Recent", entries: move entries }
 }
 
-fn appearance_menu(current: kit.ThemeChoice) -> kit.MenuEntry {
+priv fn appearance_menu(current: kit.ThemeChoice) -> kit.MenuEntry {
     let entries: Vec<kit.MenuEntry> = []
     for choice in THEME_CHOICES {
         let id = MENU_APPEARANCE + choice_index(choice).to_u32()

@@ -2,14 +2,14 @@
 /// engine renders as the frame clock moves and the samples go nowhere.
 namespace app
 
-const SILENT_RATE: u32 = 48_000
+priv const SILENT_RATE: u32 = 48_000
 /// Samples a silent engine renders at a time.
-const SILENT_BLOCK: u64 = 512
+priv const SILENT_BLOCK: u64 = 512
 /// Most seconds a silent engine catches up at once.
-const LONGEST_STEP: f64 = 60.0
+priv const LONGEST_STEP: f64 = 60.0
 /// Seconds with nothing to sound after which the output rests, so that the computer can sleep.
 /// Longer than a typed note rings.
-const REST_AFTER: f64 = 5.0
+priv const REST_AFTER: f64 = 5.0
 
 pub struct Line {
     /// The handle of the remote. It and the engine are closed by hand, which a field of the state could
@@ -79,7 +79,7 @@ fn Line.has_taken(line: Line, number: u64) -> bool { std.hot.with_box<sound.Remo
 @c_fn("ts_app_render")
 fn render_on_audio_thread(handle: u64, mut out: [f32]) { render_engine(handle, mut out) }
 
-fn render_engine(handle: u64, mut out: [f32]) {
+priv fn render_engine(handle: u64, mut out: [f32]) {
     let engine = std.hot.box_take<sound.Engine>(handle)
     engine.render(mut out)
     std.hot.box_put(handle, move engine)
@@ -102,7 +102,7 @@ fn Line.send(mut line: Line, move command: sound.Command) -> u64 {
 }
 
 /// Renders the next `frames` samples of the engine behind `handle` to nowhere.
-fn render_away(handle: u64, frames: u64) {
+priv fn render_away(handle: u64, frames: u64) {
     let block: [f32; 1024] = [0.0; 1024]
     if frames == 0 { return render_engine(handle, mut block[0..0]) }
     let left = frames

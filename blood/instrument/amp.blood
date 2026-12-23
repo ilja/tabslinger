@@ -1,26 +1,26 @@
 /// The amplifiers and their speakers.
 namespace instrument
 
-const CLEAN_INPUT_HIGHPASS: (f64, f64) = (70.0, 0.7)
-const COMPRESSOR_RISE: f64 = 0.0006
-const COMPRESSOR_FALL: f64 = 0.00002
-const COMPRESSION: f64 = 2.2
-const CLEAN_DRIVE: f64 = 1.5
-const CLEAN_BIAS: f64 = 0.08
-const CLEAN_OUTPUT: f64 = 0.9
+priv const CLEAN_INPUT_HIGHPASS: (f64, f64) = (70.0, 0.7)
+priv const COMPRESSOR_RISE: f64 = 0.0006
+priv const COMPRESSOR_FALL: f64 = 0.00002
+priv const COMPRESSION: f64 = 2.2
+priv const CLEAN_DRIVE: f64 = 1.5
+priv const CLEAN_BIAS: f64 = 0.08
+priv const CLEAN_OUTPUT: f64 = 0.9
 
-const ENVELOPE_RISE: f64 = 0.002
-const ENVELOPE_FALL: f64 = 0.00006
+priv const ENVELOPE_RISE: f64 = 0.002
+priv const ENVELOPE_FALL: f64 = 0.00006
 /// The gate closes below this input level, with the third power of what is left of it.
-const GATE_THRESHOLD: f64 = 0.012
-const GATE_SPEED: f64 = 0.0008
+priv const GATE_THRESHOLD: f64 = 0.012
+priv const GATE_SPEED: f64 = 0.0008
 /// Gain and bias of the three stages of the distorted amp.
-const FIRST_GAIN: f64 = 7.0
-const FIRST_BIAS: f64 = 0.2
-const SECOND_GAIN: f64 = 3.2
-const SECOND_BIAS: f64 = -0.25
-const THIRD_GAIN: f64 = 1.6
-const DISTORTED_OUTPUT: f64 = 0.6
+priv const FIRST_GAIN: f64 = 7.0
+priv const FIRST_BIAS: f64 = 0.2
+priv const SECOND_GAIN: f64 = 3.2
+priv const SECOND_BIAS: f64 = -0.25
+priv const THIRD_GAIN: f64 = 1.6
+priv const DISTORTED_OUTPUT: f64 = 0.6
 
 /// How fast a level follower rises and falls, as shares per sample.
 @derive(Copy)
@@ -38,7 +38,7 @@ fn Follower.follow(mut f: Follower, level: f64) -> f64 {
 }
 
 @inline(always)
-fn scale_all(mut block: [f64], gain: f64) {
+priv fn scale_all(mut block: [f64], gain: f64) {
     for y in mut block { y = y * gain }
 }
 

@@ -1,6 +1,6 @@
 namespace mcp
 
-fn char_count(text: str) -> u64 {
+priv fn char_count(text: str) -> u64 {
     let count: u64 = 0
     for _ in text.chars() { count += 1 }
     count
@@ -26,7 +26,7 @@ test "the list of agents has a limit and forgets those that leave" {
 }
 
 /// How often a bridge asks an app in ten seconds, when the app answers `reply` and hangs up.
-fn times_asked(reply: str) -> u64 needs { Link, LinkControl, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn times_asked(reply: str) -> u64 needs { Link, LinkControl, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = Link.listen(PATH)?
     defer Link.close(move listener)
     let asked = std.sync.Atomic.new<u64>(0)

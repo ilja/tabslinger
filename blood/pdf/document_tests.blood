@@ -1,12 +1,12 @@
 /// The file: its structure, what a page says, and that the small fonts in it are whole.
 namespace pdf
 
-const RED: Color = Color { red: 255, green: 0, blue: 0 }
-const BLACK: Color = Color { red: 0, green: 0, blue: 0 }
+priv const RED: Color = Color { red: 255, green: 0, blue: 0 }
+priv const BLACK: Color = Color { red: 0, green: 0, blue: 0 }
 
-fn index_in(d: [u8], from: u64, words: str) -> u64 { std.bytes.find(d, std.num.min(from, d.len()), d.len(), words) }
+priv fn index_in(d: [u8], from: u64, words: str) -> u64 { std.bytes.find(d, std.num.min(from, d.len()), d.len(), words) }
 
-fn number_in(d: [u8], at: u64) -> u64 {
+priv fn number_in(d: [u8], at: u64) -> u64 {
     let value: u64 = 0
     let i = at
     while u8_at(d, i) >= 0x30 && u8_at(d, i) <= 0x39 {
@@ -17,7 +17,7 @@ fn number_in(d: [u8], at: u64) -> u64 {
 }
 
 /// Where each object starts, as the table at the end says it.
-fn object_starts(file: [u8]) -> Vec<u64> {
+priv fn object_starts(file: [u8]) -> Vec<u64> {
     let table = number_in(file, index_in(file, file.len() - 40, "startxref\n") + 10)
     let count = number_in(file, table + 7)
     let rows = index_in(file, table + 5, "\n") + 1
@@ -25,13 +25,13 @@ fn object_starts(file: [u8]) -> Vec<u64> {
 }
 
 /// Object `number` without its stream.
-fn object(file: [u8], number: u64) -> str {
+priv fn object(file: [u8], number: u64) -> str {
     let start = object_starts(file)[number - 1]
     let end = std.num.min(index_in(file, start, "endobj"), index_in(file, start, "stream\n"))
     std.text.from_utf8_lossy(file[start..end])
 }
 
-fn stream(file: [u8], number: u64) -> Vec<u8> fails { std.compress.deflate.Error } {
+priv fn stream(file: [u8], number: u64) -> Vec<u8> fails { std.compress.deflate.Error } {
     let start = object_starts(file)[number - 1]
     let length = number_in(file, index_in(file, start, "/Length ") + 8)
     let data = index_in(file, start, "stream\n") + 7
@@ -39,22 +39,22 @@ fn stream(file: [u8], number: u64) -> Vec<u8> fails { std.compress.deflate.Error
 }
 
 /// What stands between `from` and `to` in object `number`.
-fn between(text: str, from: str, to: str) -> str {
+priv fn between(text: str, from: str, to: str) -> str {
     let start = (text.find(from) ?? text.len()) + from.len()
     if start > text.len() { return "" }
     text[start..text.find_from(to, start) ?? text.len()].clone()
 }
 
-fn blank_page() -> Page { Page.new(200.0, 100.0) ?? blank_page() }
+priv fn blank_page() -> Page { Page.new(200.0, 100.0) ?? blank_page() }
 
-fn file_of(fonts: Fonts, move page: Page) -> Vec<u8> fails { BadFont } {
+priv fn file_of(fonts: Fonts, move page: Page) -> Vec<u8> fails { BadFont } {
     let document = Document.new(Metadata { title: "Riff (1) é", creator: "TabSlinger", authors: ["A\\B"] })
     document.push(page.finish())
     document.finish(fonts)?
 }
 
 /// What a page with the text says.
-fn text_page(fonts: Fonts, style: Style, text: str) -> str fails { std.Malformed } {
+priv fn text_page(fonts: Fonts, style: Style, text: str) -> str fails { std.Malformed } {
     let page = blank_page()
     for run in fonts.shape(style, text) { page.draw_run(fonts, run, At.new(10.0, 20.5), 12.0, BLACK) }
     page.content.to_str()?
@@ -143,7 +143,7 @@ test "text is glyphs with the steps between them" {
 }
 
 /// Two glyphs with the step that their pair asks for.
-fn shown_pair(font: Font, first: u32, second: u32) -> str {
+priv fn shown_pair(font: Font, first: u32, second: u32) -> str {
     let kerned = font.shape("AV", false)
     let step = font.pdf_width(first) - kerned[0].advance.to_f64() * 1000.0
     let out = std.bytes.Bytes.new()
@@ -177,7 +177,7 @@ test "the text of glyphs can be found again" {
 }
 
 /// Where the tables of a font file lie, by their place in `TABLE_TAGS`.
-fn spans_of(file: [u8]) -> [Span; 18] fails { BadFont } {
+priv fn spans_of(file: [u8]) -> [Span; 18] fails { BadFont } {
     let copy: Vec<u8> = []
     let spans = copy_tables(file, 0, mut copy)?
     // The spans count in the copy; the same tables lie in the file.
@@ -213,7 +213,7 @@ test "a TrueType font in the file has the outlines of its glyphs and of their pa
 }
 
 /// The glyph numbers that the font lists, and the lengths of its shared pieces.
-fn cff_shown(d: [u8]) -> str fails { BadFont } {
+priv fn cff_shown(d: [u8]) -> str fails { BadFont } {
     let cff = Cff.read(d)?
     let dict = CffIndex.read(d, CffIndex.read(d, 4)?.end)?.item(d, 0)?
     let at = dict.at
@@ -228,7 +228,7 @@ fn cff_shown(d: [u8]) -> str fails { BadFont } {
     "${std.text.join(numbers, " ")}|${std.text.join(shared, " ")}|${std.text.join(own, "/")}|${std.text.join(fonts, " ")}"
 }
 
-fn cff_of(file: Vec<u8>, letters: str) -> Vec<u8> fails { BadFont } {
+priv fn cff_of(file: Vec<u8>, letters: str) -> Vec<u8> fails { BadFont } {
     let font = Font.parse(file, 0)?
     let used: Vec<u64> = []
     for letter in letters.chars() { set_bit(mut used, (font.glyph(letter) ?? 0).to_u64()) }

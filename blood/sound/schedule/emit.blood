@@ -2,11 +2,11 @@
 namespace sound
 
 /// Lists that `add_tone` fills for each tone anew.
-struct EmitScratch { within: Vec<TimedKind> = [], offsets: OffsetScratch = OffsetScratch {} }
+priv struct EmitScratch { within: Vec<TimedKind> = [], offsets: OffsetScratch = OffsetScratch {} }
 
 /// The events of `tones` in time order, counted from the zero of `span`. `fade_ends` are, in
 /// order, where a fade out has turned the volume knob down.
-fn tone_events(move all: Tones, fade_ends: [FadeEnd], span: Span) -> instrument.TrackEvents {
+priv fn tone_events(move all: Tones, fade_ends: [FadeEnd], span: Span) -> instrument.TrackEvents {
     let strings = all.tones_by_string()
     let out = instrument.TrackEvents {}
     out.events.reserve(2 * all.tones.len())
@@ -31,7 +31,7 @@ fn tone_events(move all: Tones, fade_ends: [FadeEnd], span: Span) -> instrument.
 
 /// The tones of each string by index, in the order of their picks. Of two tones written at one
 /// time the later voice keeps the string.
-fn Tones.tones_by_string(a: Tones) -> Vec<Vec<u64>> {
+priv fn Tones.tones_by_string(a: Tones) -> Vec<Vec<u64>> {
     let strings: Vec<Vec<u64>> = [[] for _ in 0..instrument.STRINGS]
     for i in 0..a.tones.len() { strings[a.tones[i].string].push(i) }
     for string in mut strings {
@@ -45,7 +45,7 @@ fn Tones.tones_by_string(a: Tones) -> Vec<Vec<u64>> {
 
 /// Stop string `string` before the knob comes back up, so that nothing faded out is heard again.
 /// `picks` are its tones in the order of their picks.
-fn add_damps(mut out: instrument.TrackEvents, tones: [Tone], picks: [u64], string: u64, fade_ends: [FadeEnd], zero: f64) {
+priv fn add_damps(mut out: instrument.TrackEvents, tones: [Tone], picks: [u64], string: u64, fade_ends: [FadeEnd], zero: f64) {
     let picked: u64 = 0
     for end in fade_ends {
         let at = end.at - DAMP_LEAD_S
@@ -58,7 +58,7 @@ fn add_damps(mut out: instrument.TrackEvents, tones: [Tone], picks: [u64], strin
 }
 
 /// When the first fade out over `tone` stops it.
-fn damped_at(tone: Tone, fade_ends: [FadeEnd]) -> f64 {
+priv fn damped_at(tone: Tone, fade_ends: [FadeEnd]) -> f64 {
     for i in fade_ends.partition_point({ end => end.at - DAMP_LEAD_S <= tone.start })..fade_ends.len {
         if !outlasts(tone, fade_ends[i]) { return fade_ends[i].at - DAMP_LEAD_S }
     }
@@ -67,12 +67,12 @@ fn damped_at(tone: Tone, fade_ends: [FadeEnd]) -> f64 {
 
 /// True when `tone` keeps sounding past `end`: it hammers or slides on out of the fade, or it is
 /// held into a fade in.
-fn outlasts(tone: Tone, end: FadeEnd) -> bool {
+priv fn outlasts(tone: Tone, end: FadeEnd) -> bool {
     tone.plays_on_past(end.at) || (end.fade_in_follows && tone.end > end.at + SAME_TIME_S)
 }
 
 /// Adds the events of `tone`, which ends before `limit`, with times counted from `zero`.
-fn add_tone(mut out: instrument.TrackEvents, tone: Tone, points: PullPoints, limit: f64, zero: f64, mut room: EmitScratch) {
+priv fn add_tone(mut out: instrument.TrackEvents, tone: Tone, points: PullPoints, limit: f64, zero: f64, mut room: EmitScratch) {
     let start = tone.start
     let end = tone.end.min(limit)
     let first: instrument.EventKind = if tone.scrape is .Some(direction) {
@@ -94,6 +94,6 @@ fn add_tone(mut out: instrument.TrackEvents, tone: Tone, points: PullPoints, lim
 }
 
 @inline
-fn add_event(mut out: instrument.TrackEvents, string: u64, at: f64, kind: instrument.EventKind) {
+priv fn add_event(mut out: instrument.TrackEvents, string: u64, at: f64, kind: instrument.EventKind) {
     out.events.push(instrument.Event { at: at.max(0.0), string, kind })
 }

@@ -1,16 +1,16 @@
 /// Keys: signatures, spelling and text.
 namespace core
 
-const LETTER_ORDER: [Letter; 7] = [.C, .D, .E, .F, .G, .A, .B]
+priv const LETTER_ORDER: [Letter; 7] = [.C, .D, .E, .F, .G, .A, .B]
 
 /// "F#4", with "n" for a natural sign.
-fn pitch_text(p: WrittenPitch) -> str {
+priv fn pitch_text(p: WrittenPitch) -> str {
     let letters: [str; 7] = ["C", "D", "E", "F", "G", "A", "B"]
     let sign = match p.alteration { .DoubleFlat => "bb", .Flat => "b", .Natural => "n", .Sharp => "#", .DoubleSharp => "##" }
     "${letters[p.letter.index()]}${sign}${p.octave}"
 }
 
-fn every_key() -> Vec<Key> {
+priv fn every_key() -> Vec<Key> {
     let keys: Vec<Key> = []
     for i in 0..15 { for mode in [Mode.Major, Mode.Minor] { keys.push(Key { fifths: i.to_i8() - 7, mode }) } }
     keys

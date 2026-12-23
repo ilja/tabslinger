@@ -1,24 +1,24 @@
 /// The transport driven without a device: the silent engine advances with the clock of the window.
 namespace app
 
-const DISPLAY_FRAME: f64 = 1.0 / 60.0
+priv const DISPLAY_FRAME: f64 = 1.0 / 60.0
 /// A bar of the sample song: 4/4 at 96 BPM.
-const BAR: f64 = 2.5
+priv const BAR: f64 = 2.5
 /// Longer than the output stays open with nothing to sound.
-const IDLE: f64 = 6.0
-const TRANSPORT: str = "frame/top-bar/parts/transport"
+priv const IDLE: f64 = 6.0
+priv const TRANSPORT: str = "frame/top-bar/parts/transport"
 
 /// A window whose song plays without a sound, which its engine renders quickly.
-fn quiet_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
+priv fn quiet_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     for track in mut song.tracks { track.mix.muted = true }
     let b = Bench.of(AppState.with_song(move song))
     b.r.state.take_line(Line.new(LOWEST_RATE, false))
     b
 }
 
-fn quiet_sample() -> Bench needs { std.tasks.Tasks } { quiet_bench(core.sample_song()) }
+priv fn quiet_sample() -> Bench needs { std.tasks.Tasks } { quiet_bench(core.sample_song()) }
 
-const LOWEST_RATE: u32 = 22_050
+priv const LOWEST_RATE: u32 = 22_050
 
 /// One frame of the window after `seconds`.
 fn Bench.frame(mut b: Bench, seconds: f64) {
@@ -46,21 +46,21 @@ fn Bench.press(mut b: Bench, button: str) needs { BenchHost } {
 
 fn Bench.doing(b: Bench) -> sound.PlayState { b.r.state.player.state() }
 
-fn Bench.output_rests(b: Bench) -> bool { !b.r.state.player.line.is_empty() && b.r.state.player.line[0].resting }
+priv fn Bench.output_rests(b: Bench) -> bool { !b.r.state.player.line.is_empty() && b.r.state.player.line[0].resting }
 
 /// Where the song stands; far away when it does not play.
 fn Bench.playhead(b: Bench) -> Playhead { b.r.state.player.playhead ?? Playhead { bar: 1_000_000, pos: 0.0 } }
 
 /// The strip `bar` bars from its left, in a song of any length, and `beside` points beside that.
-fn Bench.on_strip(b: Bench, bar: f32, beside: f32) -> (f32, f32) {
+priv fn Bench.on_strip(b: Bench, bar: f32, beside: f32) -> (f32, f32) {
     let area = b.rect(STRIP_AREA)
     (area.x + MAP_GAP + b.r.state.map_width() * bar / b.r.state.song().bars.len().to_f32() + beside, area.y + 24.0)
 }
 
-fn bars(start: u64, end: u64) -> engrave.BarRange { engrave.BarRange { start, end } }
+priv fn bars(start: u64, end: u64) -> engrave.BarRange { engrave.BarRange { start, end } }
 
 /// Drags the edges of the strip's window until it frames `wanted`.
-fn Bench.loop_bars(mut b: Bench, wanted: engrave.BarRange) needs { BenchHost } {
+priv fn Bench.loop_bars(mut b: Bench, wanted: engrave.BarRange) needs { BenchHost } {
     let now = b.r.state.window_bars()
     // From just outside each edge, clear of a mark on it.
     for (from, to, beside) in [(now.end, wanted.end, 4.0f32), (now.start, wanted.start, -4.0f32)] {
@@ -80,7 +80,7 @@ fn Bench.agent(mut b: Bench, tool: str, arguments: str) -> mcp.Response needs { 
 }
 
 /// An agent plays from `bar`, counted from 0.
-fn AppState.agent_plays(mut s: AppState, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
+priv fn AppState.agent_plays(mut s: AppState, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
 
 test "space plays from the cursor and stops, and the window rests again" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {

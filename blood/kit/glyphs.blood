@@ -6,17 +6,17 @@ namespace kit
 pub enum Glyph { Check, CheckSmall, ChevronDown, ChevronUp, Close, Plus, Minus, Search }
 
 @derive(Copy)
-struct Segment { x0: f32, y0: f32, x1: f32, y1: f32 }
+priv struct Segment { x0: f32, y0: f32, x1: f32, y1: f32 }
 
-const CHECK: [Segment; 2] = [Segment { x0: 4.0, y0: 9.572, x1: 6.703, y1: 11.802 }, Segment { x0: 6.703, y0: 11.802, x1: 12.0, y1: 4.667 }]
-const CHECK_SMALL: [Segment; 2] = [Segment { x0: 3.536, y0: 8.179, x1: 6.393, y1: 11.75 }, Segment { x0: 6.393, y0: 11.75, x1: 12.464, y1: 4.25 }]
-const CHEVRON_DOWN: [Segment; 2] = [Segment { x0: 5.0, y0: 6.5, x1: 8.0, y1: 9.5 }, Segment { x0: 8.0, y0: 9.5, x1: 11.0, y1: 6.5 }]
-const CHEVRON_UP: [Segment; 2] = [Segment { x0: 5.0, y0: 9.5, x1: 8.0, y1: 6.5 }, Segment { x0: 8.0, y0: 6.5, x1: 11.0, y1: 9.5 }]
-const CLOSE: [Segment; 2] = [Segment { x0: 4.25, y0: 11.75, x1: 11.75, y1: 4.25 }, Segment { x0: 4.25, y0: 4.25, x1: 11.75, y1: 11.75 }]
-const PLUS: [Segment; 2] = [Segment { x0: 8.0, y0: 3.5, x1: 8.0, y1: 12.5 }, Segment { x0: 3.5, y0: 8.0, x1: 12.5, y1: 8.0 }]
-const MINUS: [Segment; 1] = [Segment { x0: 3.5, y0: 8.0, x1: 12.5, y1: 8.0 }]
+priv const CHECK: [Segment; 2] = [Segment { x0: 4.0, y0: 9.572, x1: 6.703, y1: 11.802 }, Segment { x0: 6.703, y0: 11.802, x1: 12.0, y1: 4.667 }]
+priv const CHECK_SMALL: [Segment; 2] = [Segment { x0: 3.536, y0: 8.179, x1: 6.393, y1: 11.75 }, Segment { x0: 6.393, y0: 11.75, x1: 12.464, y1: 4.25 }]
+priv const CHEVRON_DOWN: [Segment; 2] = [Segment { x0: 5.0, y0: 6.5, x1: 8.0, y1: 9.5 }, Segment { x0: 8.0, y0: 9.5, x1: 11.0, y1: 6.5 }]
+priv const CHEVRON_UP: [Segment; 2] = [Segment { x0: 5.0, y0: 9.5, x1: 8.0, y1: 6.5 }, Segment { x0: 8.0, y0: 6.5, x1: 11.0, y1: 9.5 }]
+priv const CLOSE: [Segment; 2] = [Segment { x0: 4.25, y0: 11.75, x1: 11.75, y1: 4.25 }, Segment { x0: 4.25, y0: 4.25, x1: 11.75, y1: 11.75 }]
+priv const PLUS: [Segment; 2] = [Segment { x0: 8.0, y0: 3.5, x1: 8.0, y1: 12.5 }, Segment { x0: 3.5, y0: 8.0, x1: 12.5, y1: 8.0 }]
+priv const MINUS: [Segment; 1] = [Segment { x0: 3.5, y0: 8.0, x1: 12.5, y1: 8.0 }]
 /// The handle, then the ring in sixteen parts.
-const SEARCH: [Segment; 17] = [
+priv const SEARCH: [Segment; 17] = [
     Segment { x0: 14.0, y0: 14.0, x1: 10.345, y1: 10.345 },
     Segment { x0: 11.778, y0: 6.889, x1: 11.406, y1: 8.760 },
     Segment { x0: 11.406, y0: 8.760, x1: 10.346, y1: 10.346 },
@@ -37,7 +37,7 @@ const SEARCH: [Segment; 17] = [
 ]
 
 /// Draws `glyph` in a square of `size` points.
-fn draw_glyph<Msg>(mut v: ui.View<Msg>, key: str, glyph: Glyph, size: f32, ink: ui.Color) {
+priv fn draw_glyph<Msg>(mut v: ui.View<Msg>, key: str, glyph: Glyph, size: f32, ink: ui.Color) {
     v.row(key, ui.Box.fixed(size, size)) { mut v =>
         v.decorative()
         let scale = size / 16.0
@@ -57,7 +57,7 @@ fn draw_glyph<Msg>(mut v: ui.View<Msg>, key: str, glyph: Glyph, size: f32, ink: 
 
 /// Each segment is a bar of `width` units that ends half a width past its points, so that two that
 /// meet leave no notch.
-fn stroke_segments<Msg>(mut v: ui.View<Msg>, segments: [Segment], scale: f32, width: f32, ink: ui.Color) {
+priv fn stroke_segments<Msg>(mut v: ui.View<Msg>, segments: [Segment], scale: f32, width: f32, ink: ui.Color) {
     for s in segments {
         let dx = s.x1 - s.x0
         let dy = s.y1 - s.y0

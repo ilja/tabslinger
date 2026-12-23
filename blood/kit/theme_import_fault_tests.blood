@@ -1,9 +1,9 @@
 /// An import on a disk that loses power.
 namespace kit
 
-const FAULT_THEME: str = "{\"name\":\"Night\",\"dark\":{\"bg\":\"#101010\",\"fg\":\"#eeeeee\"}}"
+priv const FAULT_THEME: str = "{\"name\":\"Night\",\"dark\":{\"bg\":\"#101010\",\"fg\":\"#eeeeee\"}}"
 
-layer ThemeCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
+priv layer ThemeCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
     fn setup() fails { std.sys.IoError } { std.sys.Fs.make_dir_all("/themes")? }
     fn run() fails { std.sys.IoError } {
         write_theme_file("/themes", "night.json", FAULT_THEME) catch { ThemeError { .. } => fail std.sys.IoError { kind: .Invalid, path: "/themes" } }

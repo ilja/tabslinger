@@ -3,7 +3,7 @@
 namespace core
 
 /// Ticks of a whole note in the transport counter: 960 to a quarter.
-const TICKS_PER_WHOLE: u64 = 3840
+priv const TICKS_PER_WHOLE: u64 = 3840
 
 /// The cursor's place and what is there, ready to print. Bar and beat count from 1.
 @derive(Eq)
@@ -31,7 +31,7 @@ pub struct CursorReadout {
 }
 
 /// How many whole `1/unit` lie in `f`.
-fn units_in(f: Fraction, unit: u64) -> u64 {
+priv fn units_in(f: Fraction, unit: u64) -> u64 {
     if f <= ZERO { return 0 }
     // The part below 1 times a `unit` that divides the time grid stays in 64 bits.
     let part = Fraction { num: f.num % f.den.to_i64(), den: f.den }.mul(Fraction { num: unit.to_i64(), den: 1 })
@@ -84,7 +84,7 @@ pub fn counter_at(bar: u64, pos: f64, meter: TimeSignature) -> str requires mete
 }
 
 /// "006.02.000".
-fn counter(bar: u64, beat: u64, tick: u64) -> str {
+priv fn counter(bar: u64, beat: u64, tick: u64) -> str {
     "${if bar < 100 { "0" } else { "" }}${if bar < 10 { "0" } else { "" }}${bar}.${if beat < 10 { "0" } else { "" }}${beat}.${if tick < 100 { "0" } else { "" }}${if tick < 10 { "0" } else { "" }}${tick}"
 }
 
@@ -117,7 +117,7 @@ pub fn CursorReadout.note_place(r: CursorReadout) -> str {
     if note.fret is .Number(fret) { ", string ${r.string}, fret ${fret}" } else { ", string ${r.string}" }
 }
 
-const DOT_WORDS: [str; 4] = ["", "dotted ", "double-dotted ", "triple-dotted "]
+priv const DOT_WORDS: [str; 4] = ["", "dotted ", "double-dotted ", "triple-dotted "]
 
 /// "Half note", "Dotted eighth note", "Eighth note triplet".
 pub fn CursorReadout.value_text(r: CursorReadout) -> str {
@@ -170,10 +170,10 @@ pub fn CursorReadout.can_halve(r: CursorReadout) -> bool { (r.length_key() ?? 8)
 /// Doubling still gives a note value.
 pub fn CursorReadout.can_double(r: CursorReadout) -> bool { (r.length_key() ?? 1) > 1 }
 
-const LETTER_NAMES: [str; 7] = ["C", "D", "E", "F", "G", "A", "B"]
+priv const LETTER_NAMES: [str; 7] = ["C", "D", "E", "F", "G", "A", "B"]
 
 /// Guitar notation is written an octave above what sounds; this names what sounds.
-fn sounding_name(written: WrittenPitch) -> str {
+priv fn sounding_name(written: WrittenPitch) -> str {
     let sign = match written.alteration { .DoubleFlat => "𝄫", .Flat => "♭", .Natural => "", .Sharp => "♯", .DoubleSharp => "𝄪" }
     "${LETTER_NAMES[written.letter.index()]}${sign}${written.octave.to_i64() - 1}"
 }

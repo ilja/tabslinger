@@ -1,9 +1,9 @@
 /// The segmented control, and tabs, which are segments over a page.
 namespace kit
 
-const SEGMENTS_HEIGHT: f32 = 28.0
-const SEGMENT_PAD: f32 = 12.0
-const SEGMENTS_WIDTH: f32 = 232.0
+priv const SEGMENTS_HEIGHT: f32 = 28.0
+priv const SEGMENT_PAD: f32 = 12.0
+priv const SEGMENTS_WIDTH: f32 = 232.0
 
 /// How wide a segmented control is.
 @derive(Copy)
@@ -19,7 +19,7 @@ pub struct SegmentsSpec {
     pub state: State = .Rest
 }
 
-fn segments_width<Msg>(mut v: ui.View<Msg>, labels: [str], width: SegmentsWidth) -> f32 {
+priv fn segments_width<Msg>(mut v: ui.View<Msg>, labels: [str], width: SegmentsWidth) -> f32 {
     match width {
         .Points { pt } => if pt > 0.0 && std.f32.is_finite(pt) { pt } else { SEGMENTS_WIDTH }
         .Fit => {

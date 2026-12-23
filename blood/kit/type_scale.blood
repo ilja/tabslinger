@@ -19,7 +19,7 @@ pub fn load_faces(mut window: ui.Window, dir: str) -> bool needs { ui.WindowHost
 }
 
 /// Menlo has two weights, so its regular one stands in for the medium.
-fn load_mono(mut window: ui.Window, dir: str) -> bool needs { ui.WindowHost } {
+priv fn load_mono(mut window: ui.Window, dir: str) -> bool needs { ui.WindowHost } {
     if std.os.macos() && window.font(FACE_MONO, ".AppleSystemUIFontMonospaced", 0) {
         return window.font(FACE_MONO_MEDIUM, ".AppleSystemUIFontMonospaced", 1)
             && window.font(FACE_MONO_BOLD, ".AppleSystemUIFontMonospaced", 3)

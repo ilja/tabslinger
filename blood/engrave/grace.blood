@@ -3,28 +3,28 @@
 namespace engrave
 
 /// The size of grace notes beside full ones.
-const GRACE_SCALE: f64 = 0.66
-const GRACE_EM: f64 = EM * GRACE_SCALE
-const GRACE_HALF_HEAD: f64 = 1.18 * GRACE_SCALE / 2.0
-const GRACE_STEM_THICKNESS: f64 = 0.1
+priv const GRACE_SCALE: f64 = 0.66
+priv const GRACE_EM: f64 = EM * GRACE_SCALE
+priv const GRACE_HALF_HEAD: f64 = 1.18 * GRACE_SCALE / 2.0
+priv const GRACE_STEM_THICKNESS: f64 = 0.1
 /// Room between the last grace note and the beat.
-const BEFORE_MAIN: f64 = 0.7
+priv const BEFORE_MAIN: f64 = 0.7
 /// Room between two grace notes.
-const BETWEEN_GRACE: f64 = 0.55
+priv const BETWEEN_GRACE: f64 = 0.55
 /// Extra room for a slide line or a bend arrow.
-const LINE_ROOM: f64 = 0.9
+priv const LINE_ROOM: f64 = 0.9
 /// Room for a line that stops short of another voice's grace notes, and its gap to them.
-const STOPPED_ROOM: f64 = 0.9
-const STOPPED_GAP: f64 = 0.15
+priv const STOPPED_ROOM: f64 = 0.9
+priv const STOPPED_GAP: f64 = 0.15
 /// How far a lone flag reaches past its head.
-const FLAG_OVERHANG: f64 = 0.45
-const GRACE_ACCIDENTAL_GAP: f64 = 0.15
-const GRACE_LINE_THICKNESS: f64 = 0.13
-const TAB_SCALE: f64 = 0.72
+priv const FLAG_OVERHANG: f64 = 0.45
+priv const GRACE_ACCIDENTAL_GAP: f64 = 0.15
+priv const GRACE_LINE_THICKNESS: f64 = 0.13
+priv const TAB_SCALE: f64 = 0.72
 
 /// One grace note as it is drawn, `dx` from its beat's column to the centre of its head.
 @derive(Copy, Eq)
-struct GraceHead {
+priv struct GraceHead {
     note: core.GraceNote
     step: i64
     accidental: Option<Glyph>
@@ -35,7 +35,7 @@ struct GraceHead {
 
 /// Give `prepared` the grace notes of `beat`, spelled as `notated`. `inner` is the room of
 /// another voice's grace notes, which stand between these and the column.
-fn add_grace(mut prepared: PreparedBeat, beat: core.Beat, notated: [core.NotatedNote], inner: Option<f64>) {
+priv fn add_grace(mut prepared: PreparedBeat, beat: core.Beat, notated: [core.NotatedNote], inner: Option<f64>) {
     if beat.marks.grace.is_empty() { return }
     let before = std.f64.max(prepared.left, widest_mask(beat.notes) / 2.0 + extra_room(beat).before)
     let (heads, room) = place_grace(beat.marks.grace, notated, before, inner)
@@ -45,7 +45,7 @@ fn add_grace(mut prepared: PreparedBeat, beat: core.Beat, notated: [core.Notated
 
 /// Place the grace notes of a beat whose own ink reaches `main_before` left of its column.
 /// Returns them with the room the whole beat then needs on its left.
-fn place_grace(notes: [core.GraceNote], notated: [core.NotatedNote], main_before: f64, inner: Option<f64>) -> (Vec<GraceHead>, f64) {
+priv fn place_grace(notes: [core.GraceNote], notated: [core.NotatedNote], main_before: f64, inner: Option<f64>) -> (Vec<GraceHead>, f64) {
     let count = std.num.min(notes.len, notated.len)
     let heads: Vec<GraceHead> = Vec.with_capacity(count)
     if count == 0 { return (move heads, 0.0) }
@@ -76,7 +76,7 @@ fn place_grace(notes: [core.GraceNote], notated: [core.NotatedNote], main_before
 }
 
 /// The room of a small accidental with its gap.
-fn grace_sign_room(accidental: Option<Glyph>) -> f64 {
+priv fn grace_sign_room(accidental: Option<Glyph>) -> f64 {
     if accidental is .Some(glyph) { glyph.ink_width * GRACE_SCALE + GRACE_ACCIDENTAL_GAP } else { 0.0 }
 }
 
@@ -114,7 +114,7 @@ fn GraceInk.tab_boxes(ink: GraceInk) -> Vec<Bounds> {
 
 /// The note of the beat that the last grace note leads to.
 @derive(Copy)
-struct MainNote {
+priv struct MainNote {
     string: u8
     head: Point
     head_left: f64
@@ -125,7 +125,7 @@ struct MainNote {
 
 /// Draw the grace notes of a beat whose column is at `x` and whose notes are `main`. Before the
 /// beat they are slashed, on it they are not.
-fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], beat: ItemAddress) -> GraceInk {
+priv fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], beat: ItemAddress) -> GraceInk {
     let ink = GraceInk {}
     let address: Option<ItemAddress> = .Some(beat)
     let centres = [Point { x: x + head.dx, y: step_y(head.step) } for head in heads]
@@ -153,9 +153,9 @@ fn draw_grace(heads: [GraceHead], on_beat: bool, x: f64, main: [MainNote], beat:
     ink
 }
 
-fn grace_stem_x(centre: f64) -> f64 { centre + GRACE_HALF_HEAD - GRACE_STEM_THICKNESS / 2.0 }
+priv fn grace_stem_x(centre: f64) -> f64 { centre + GRACE_HALF_HEAD - GRACE_STEM_THICKNESS / 2.0 }
 
-fn grace_staff_head(head: GraceHead, centre: Point, address: Option<ItemAddress>, mut ink: GraceInk) {
+priv fn grace_staff_head(head: GraceHead, centre: Point, address: Option<ItemAddress>, mut ink: GraceInk) {
     let levels = ledger_levels(head.step)
     let reach = GRACE_HALF_HEAD + LEGER_LINE_EXTENSION * GRACE_SCALE
     // From the staff outward.
@@ -178,7 +178,7 @@ fn grace_staff_head(head: GraceHead, centre: Point, address: Option<ItemAddress>
     }
 }
 
-fn grace_tab_number(head: GraceHead, x: f64, address: Option<ItemAddress>, mut ink: GraceInk) {
+priv fn grace_tab_number(head: GraceHead, x: f64, address: Option<ItemAddress>, mut ink: GraceInk) {
     let y = string_y(head.note.string.value())
     let width = mask_width(head.note.fret) * TAB_SCALE
     let height = MASK_HEIGHT * TAB_SCALE

@@ -4,12 +4,12 @@ namespace core
 
 /// A beat of a track, with where it starts.
 @derive(Copy)
-struct SoundPlace { bar: u64, pos: Fraction, voice: u64, beat: u64 }
+priv struct SoundPlace { bar: u64, pos: Fraction, voice: u64, beat: u64 }
 
 /// Mark `sound` from the beat at `from` through beat `last` of its voice. None takes the marks
 /// of the range away. Either way the marks of every voice inside go, and the first beat after
 /// the range keeps the sound it had.
-fn set_sound_range(mut song: Song, mut patch: Patch, from: BeatTarget, last: BeatPlace, sound: Option<TrackSound>) {
+priv fn set_sound_range(mut song: Song, mut patch: Patch, from: BeatTarget, last: BeatPlace, sound: Option<TrackSound>) {
     let track = from.track
     let end = song.tracks[track].bars[last.bar].voices[from.voice].end_of(last.beat)
     let after = first_beat_from(song.tracks[track].bars, last.bar, end)
@@ -43,7 +43,7 @@ fn Voice.end_of(v: Voice, beat: u64) -> Fraction {
 }
 
 /// The first beat at or past `pos` of bar `bar`, of the lowest voice that has one there.
-fn first_beat_from(bars: [Bar], bar: u64, pos: Fraction) -> Option<SoundPlace> {
+priv fn first_beat_from(bars: [Bar], bar: u64, pos: Fraction) -> Option<SoundPlace> {
     for index in bar..bars.len {
         let found: Option<SoundPlace> = .None
         for voice in 0..bars[index].voices.len() {

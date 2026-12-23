@@ -20,7 +20,7 @@ pub struct CountIn {
 
 /// A bar by its id: where it is in the song, and when it is played first.
 @derive(Copy)
-struct KnownBar { id: u64, bar: u64, first_played: Option<u64> }
+priv struct KnownBar { id: u64, bar: u64, first_played: Option<u64> }
 
 pub struct Timeline {
     priv map: TimeMap
@@ -73,7 +73,7 @@ pub fn Timeline.count_in(t: Timeline, seconds: f64) -> Option<CountIn> {
 /// next one they do, and the end of the song when there is none.
 pub fn Timeline.seconds_of(t: Timeline, pos: SongPos) -> f64 { t.map.span(pos, .None).0 }
 
-fn Timeline.known_bar(t: Timeline, id: core.BarId) -> Option<KnownBar> {
+priv fn Timeline.known_bar(t: Timeline, id: core.BarId) -> Option<KnownBar> {
     let place = t.known.view_of().partition_point({ bar => bar.id < id.id })
     if place < t.known.len() && t.known[place].id == id.id { .Some(t.known[place]) } else { .None }
 }

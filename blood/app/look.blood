@@ -39,17 +39,17 @@ fn WindowMeasures.snap(m: WindowMeasures, points: f32) -> f32 { (points * m.scal
 
 /// Height of a text box against the size of its text. A glyph is cut off at its box, and a box
 /// higher than 2.2 sizes is set as a paragraph from its top.
-const LINE_BOX: f32 = 2.15
+priv const LINE_BOX: f32 = 2.15
 
 /// Paints `value` in the open group with its baseline at `baseline`, from `x` on or centred on it.
-fn paint_words(m: WindowMeasures, mut v: ui.View<Msg>, value: str, x: f32, baseline: f32, size: f32, face: u8, ink: ui.Color, centred: bool) {
+priv fn paint_words(m: WindowMeasures, mut v: ui.View<Msg>, value: str, x: f32, baseline: f32, size: f32, face: u8, ink: ui.Color, centred: bool) {
     // Room for the widest letters: the shell centres the text by its own width.
     let width = (value.len().to_f32() + 1.0) * size
     paint_words_in(m, mut v, value, x - (if centred { width * 0.5 } else { 0.0 }), baseline, width, size, face, ink, if centred { .Center } else { .Left })
 }
 
 /// The same in a box `width` wide; what is longer ends in an ellipsis.
-fn paint_words_in(
+priv fn paint_words_in(
     m: WindowMeasures, mut v: ui.View<Msg>, value: str, x: f32, baseline: f32, width: f32, size: f32, face: u8, ink: ui.Color, align: ui.TextAlign,
 ) {
     let height = size * LINE_BOX
@@ -58,31 +58,31 @@ fn paint_words_in(
 }
 
 /// A Bravura glyph centred across a box, with its baseline `baseline` points down.
-fn glyph_box(m: WindowMeasures, mut v: ui.View<Msg>, key: str, codepoint: u32, size: ui.Size, em: f32, baseline: f32, ink: ui.Color) {
+priv fn glyph_box(m: WindowMeasures, mut v: ui.View<Msg>, key: str, codepoint: u32, size: ui.Size, em: f32, baseline: f32, ink: ui.Color) {
     v.stack(key, ui.Box.fixed(size.w, size.h)) { mut v =>
         paint_words(m, mut v, engrave.glyph_text(codepoint), size.w * 0.5, baseline, em, FACE_MUSIC, ink, true)
     }
 }
 
 /// A line across the open column, one point high.
-fn hline(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+priv fn hline(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ink) }) })
 }
 
 /// Declares a clear ground over the open stack that takes the pointer; `on_input` follows. It comes
 /// first in its stack: a handler put on what holds memo groups makes `ui` place all of them again.
-fn touch_ground(mut v: ui.View<Msg>) { v.rect("touch", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, ui.Color.clear()) }) }
+priv fn touch_ground(mut v: ui.View<Msg>) { v.rect("touch", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, ui.Color.clear()) }) }
 
 /// A box of one colour.
-fn block(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, fill: ui.Color) {
+priv fn block(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, fill: ui.Color) {
     v.rect(key, ui.Box { w, h, style: v.style(ui.Style { bg: .Some(fill) }) })
 }
 
-fn points(pt: f32) -> ui.Sizing { .Fixed { pt } }
+priv fn points(pt: f32) -> ui.Sizing { .Fixed { pt } }
 
-fn fill_style(mut v: ui.View<Msg>, fill: ui.Color) -> ui.StyleId { v.style(ui.Style { bg: .Some(fill), pad: ui.Insets.zero() }) }
+priv fn fill_style(mut v: ui.View<Msg>, fill: ui.Color) -> ui.StyleId { v.style(ui.Style { bg: .Some(fill), pad: ui.Insets.zero() }) }
 
-fn left_right(left: f32, right: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right, bottom: 0.0 } }
+priv fn left_right(left: f32, right: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right, bottom: 0.0 } }
 
 /// A number that differs when any of what was put in differs.
 @derive(Copy)

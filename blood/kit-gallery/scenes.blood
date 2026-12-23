@@ -4,7 +4,7 @@ namespace kit_gallery
 @derive(Copy, Eq)
 enum Scene { Controls, Floating, Settings, SongSettings, Unsaved, Typing, Focus }
 
-const SCENES: [Scene; 7] = [.Controls, .Floating, .Settings, .SongSettings, .Unsaved, .Typing, .Focus]
+priv const SCENES: [Scene; 7] = [.Controls, .Floating, .Settings, .SongSettings, .Unsaved, .Typing, .Focus]
 
 fn Scene.name(s: Scene) -> str {
     match s {
@@ -29,7 +29,7 @@ fn Scene.tabs(s: Scene) -> u64 {
 
 /// The pictures do not answer to anything.
 @derive(Copy)
-enum Msg { Nothing }
+priv enum Msg { Nothing }
 
 struct App {
     scene: Scene
@@ -43,7 +43,7 @@ struct App {
     toasts: Vec<ui.kit.ToastItem>
 }
 
-fn field_with(text: str) -> ui.TextField {
+priv fn field_with(text: str) -> ui.TextField {
     let f = ui.TextField {}
     f.set(text)
     f
@@ -74,7 +74,7 @@ fn App.new(scene: Scene, theme: view kit.NamedTheme) -> App {
     }
 }
 
-fn draw(app: App, mut v: ui.View<Msg>) {
+priv fn draw(app: App, mut v: ui.View<Msg>) {
     let ground = v.style(ui.Style { bg: .Some(app.k.c.bg_base) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
         match app.scene {
@@ -87,15 +87,15 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     }
 }
 
-const STATES: [kit.State; 4] = [.Rest, .Hover, .Pressed, .Disabled]
-const STATE_NAMES: [str; 4] = ["Rest", "Hover", "Pressed", "Disabled"]
-const VARIANTS: [kit.ButtonVariant; 6] = [.Neutral, .Contrast, .Outline, .Ghost, .GhostMuted, .Danger]
-const VARIANT_NAMES: [str; 6] = ["Neutral", "Contrast", "Outline", "Ghost", "Ghost muted", "Danger"]
-const APPEARANCES: [str; 3] = ["Light", "Dark", "System"]
-const SOUNDS: [str; 2] = ["Clean", "Distorted"]
-const PAGES: [str; 3] = ["Song", "Tracks", "Agents"]
+priv const STATES: [kit.State; 4] = [.Rest, .Hover, .Pressed, .Disabled]
+priv const STATE_NAMES: [str; 4] = ["Rest", "Hover", "Pressed", "Disabled"]
+priv const VARIANTS: [kit.ButtonVariant; 6] = [.Neutral, .Contrast, .Outline, .Ghost, .GhostMuted, .Danger]
+priv const VARIANT_NAMES: [str; 6] = ["Neutral", "Contrast", "Outline", "Ghost", "Ghost muted", "Danger"]
+priv const APPEARANCES: [str; 3] = ["Light", "Dark", "System"]
+priv const SOUNDS: [str; 2] = ["Clean", "Distorted"]
+priv const PAGES: [str; 3] = ["Song", "Tracks", "Agents"]
 
-fn controls(app: App, mut v: ui.View<Msg>) {
+priv fn controls(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let page = v.style(ui.Style { pad: ui.Insets.all(kit.SPACE_24) })
     v.col("page", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_16, style: page }) { mut v =>
@@ -133,7 +133,7 @@ fn controls(app: App, mut v: ui.View<Msg>) {
 }
 
 /// The controls that are on or off, and the slider, in state `i`.
-fn toggles(k: kit.Kit, i: u64, mut v: ui.View<Msg>) {
+priv fn toggles(k: kit.Kit, i: u64, mut v: ui.View<Msg>) {
     let spec = kit.ToggleSpec { state: STATES[i] }
     v.row("toggles-$i", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_24, align: .Center }) { mut v =>
         kit.text_line(mut v, "state", STATE_NAMES[i], kit.TYPE_UI, k.c.text_muted, .Fixed { pt: 68.0 })
@@ -146,7 +146,7 @@ fn toggles(k: kit.Kit, i: u64, mut v: ui.View<Msg>) {
     }
 }
 
-fn fields(app: App, mut v: ui.View<Msg>) {
+priv fn fields(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let width: ui.Sizing = .Fixed { pt: 180.0 }
     v.row("title", ui.Box { w: width, h: .Hug }) { mut v =>
@@ -179,7 +179,7 @@ fn fields(app: App, mut v: ui.View<Msg>) {
     }
 }
 
-fn frame_parts(app: App, mut v: ui.View<Msg>) {
+priv fn frame_parts(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let chrome = app.chrome
     let caps = kit.KeyCapColors.of(chrome)
@@ -198,13 +198,13 @@ fn frame_parts(app: App, mut v: ui.View<Msg>) {
     kit.agent_badge(mut v, "badge", k)
 }
 
-const TUNINGS: [str; 9] = ["Standard", "Drop D", "DADGAD", "Open G", "Open D", "Open E", "Half step down", "Full step down", "Other"]
+priv const TUNINGS: [str; 9] = ["Standard", "Drop D", "DADGAD", "Open G", "Open D", "Open E", "Half step down", "Full step down", "Other"]
 
-fn action(label: str, shortcut: str, disabled: bool, destructive: bool) -> ui.kit.MenuEntry {
+priv fn action(label: str, shortcut: str, disabled: bool, destructive: bool) -> ui.kit.MenuEntry {
     .Action { id: label.clone(), label: label.clone(), shortcut: shortcut.clone(), disabled, destructive }
 }
 
-fn floating(app: App, mut v: ui.View<Msg>) {
+priv fn floating(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let list = kit.PopupState.new()
     let _ = list.update(app.tunings, .Some(1), .Toggle { owner: ui.key("tuning"), anchor: ui.Rect.new(40.0, 60.0, 260.0, 28.0) })
@@ -224,11 +224,11 @@ fn floating(app: App, mut v: ui.View<Msg>) {
     kit.toasts(mut v, "toasts", app.toasts, k) { _id => .Nothing }
 }
 
-const ROW_LABEL: f32 = 120.0
+priv const ROW_LABEL: f32 = 120.0
 
 /// A row of the settings: a name and what sets it.
 @inline
-fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: |mut ui.View<Msg>| -> ()) {
+priv fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: |mut ui.View<Msg>| -> ()) {
     v.row(key, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
         kit.text_line(mut v, "name", name, kit.TYPE_UI, app.k.c.text_muted, .Fixed { pt: ROW_LABEL })
         control(mut v)
@@ -236,7 +236,7 @@ fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: |mut ui.
 }
 
 /// `settings_dialog.rs` as the scene "settings" shows it.
-fn settings(app: App, mut v: ui.View<Msg>) {
+priv fn settings(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let on = k.on_dialog()
     kit.dialog(mut v, "settings", "Settings", "", kit.DialogSpec { width: 440.0, footer: false }, k, .Nothing, .None, { mut v =>
@@ -271,7 +271,7 @@ fn settings(app: App, mut v: ui.View<Msg>) {
     }) { mut _v => }
 }
 
-fn song_settings(app: App, mut v: ui.View<Msg>) {
+priv fn song_settings(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let on = k.on_dialog()
     kit.dialog(mut v, "song", "Song Settings", "", kit.DialogSpec { width: 720.0 }, k, .Nothing, .Some(.Nothing), { mut v =>
@@ -306,7 +306,7 @@ fn song_settings(app: App, mut v: ui.View<Msg>) {
 }
 
 /// `unsaved_prompt.rs`.
-fn unsaved(app: App, mut v: ui.View<Msg>) {
+priv fn unsaved(app: App, mut v: ui.View<Msg>) {
     let on = app.k.on_dialog()
     let spec = kit.DialogSpec { width: 440.0, alert: true }
     kit.dialog(mut v, "unsaved", "Save changes to “Night Signal”?", "Your changes are lost if you don’t save them.", spec, app.k, .Nothing, .Some(.Nothing), { mut _v => }) { mut v =>

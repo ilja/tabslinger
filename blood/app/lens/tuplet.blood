@@ -2,25 +2,25 @@
 /// it starts on.
 namespace app
 
-const TUPLET_FIELD: ui.Size = ui.Size { w: 92.0, h: 34.0 }
-const TUPLET_TILE: f32 = 46.0
+priv const TUPLET_FIELD: ui.Size = ui.Size { w: 92.0, h: 34.0 }
+priv const TUPLET_TILE: f32 = 46.0
 
-fn tuplet_look() -> LensLook { LensLook { title: "Tuplet", cap: "/", width: 400.0 } }
+priv fn tuplet_look() -> LensLook { LensLook { title: "Tuplet", cap: "/", width: 400.0 } }
 
-fn tuplet_hints() -> Vec<(str, str)> { [("3 5 6 7 9", "Common"), (":", "Any n:m"), ("← →", "Choose")] }
+priv fn tuplet_hints() -> Vec<(str, str)> { [("3 5 6 7 9", "Common"), (":", "Any n:m"), ("← →", "Choose")] }
 
-fn tuplet_words(d: core.TupletDraft) -> str { if d.choice() is .Some(tuplet) { "$tuplet" } else { "…" } }
+priv fn tuplet_words(d: core.TupletDraft) -> str { if d.choice() is .Some(tuplet) { "$tuplet" } else { "…" } }
 
 /// Why the song would not take the open draft.
 fn LensState.refusal(l: LensState) -> Option<core.CommandError> { if l.bars is .Some(bars) { bars.refused } else { .None } }
 
-fn tuplet_height(refused: Option<core.CommandError>, width: f32, mut v: ui.View<Msg>) -> f32 {
+priv fn tuplet_height(refused: Option<core.CommandError>, width: f32, mut v: ui.View<Msg>) -> f32 {
     let height = kit.SPACE_8 + TUPLET_TILE + kit.SPACE_8 + TUPLET_FIELD.h
     let .Some(error) = refused else { return height }
     height + kit.SPACE_8 + LENS_NOTE_LINE * note_lines(mut v, "$error", 500, width - 2.0 * kit.SPACE_12)
 }
 
-fn draw_tuplet(d: core.TupletDraft, refused: Option<core.CommandError>, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_tuplet(d: core.TupletDraft, refused: Option<core.CommandError>, pen: LensPen, mut v: ui.View<Msg>) {
     let base = pen.k.c.text_base
     lens_column(mut v, kit.SPACE_8) { mut v =>
         v.row("tiles", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
@@ -53,7 +53,7 @@ fn draw_tuplet(d: core.TupletDraft, refused: Option<core.CommandError>, pen: Len
 }
 
 /// Where the beat stands now, and that another tuplet goes inside.
-fn tuplet_nesting(d: core.TupletDraft) -> str {
+priv fn tuplet_nesting(d: core.TupletDraft) -> str {
     let .Some(target) = d.targets().beat() else { return "Not in a tuplet yet" }
     let tuplets = target.beat.duration.tuplets
     if tuplets.is_empty() { return "Not in a tuplet yet" }

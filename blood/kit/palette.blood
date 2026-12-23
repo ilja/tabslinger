@@ -95,7 +95,7 @@ pub struct Palette {
 
 /// Rune's own tokens for one appearance.
 @derive(Copy)
-struct NeutralTokens {
+priv struct NeutralTokens {
     bg: ui.Color
     card: ui.Color
     card_border: ui.Color
@@ -110,7 +110,7 @@ struct NeutralTokens {
     press: ui.Color
 }
 
-fn neutral_tokens(dark: bool) -> NeutralTokens {
+priv fn neutral_tokens(dark: bool) -> NeutralTokens {
     if dark {
         return NeutralTokens {
             bg: oklch(0.185, 0.004, 265.0)
@@ -144,7 +144,7 @@ fn neutral_tokens(dark: bool) -> NeutralTokens {
 }
 
 /// The colours of a status role with hue `h`.
-fn neutral_state(dark: bool, h: f32) -> StateColors {
+priv fn neutral_state(dark: bool, h: f32) -> StateColors {
     let ink = oklch(if dark { 0.75 } else { 0.5 }, 0.15, h)
     StateColors {
         bg: oklcha(if dark { 0.3 } else { 0.95 }, 0.04, h, 1.0)
@@ -154,7 +154,7 @@ fn neutral_state(dark: bool, h: f32) -> StateColors {
     }
 }
 
-fn faded(c: ui.Color, a: f32) -> ui.Color { ui.Color { a, ..c } }
+priv fn faded(c: ui.Color, a: f32) -> ui.Color { ui.Color { a, ..c } }
 
 /// The plain palette without a brand.
 fn Palette.neutral(dark: bool) -> Palette {
@@ -234,31 +234,31 @@ fn Palette.neutral(dark: bool) -> Palette {
 
 /// Three opaque theme colours from which `Palette.of_seed` derives the others.
 @derive(Copy)
-struct PaletteSeed { bg: ui.Color, fg: ui.Color, accent: ui.Color }
+priv struct PaletteSeed { bg: ui.Color, fg: ui.Color, accent: ui.Color }
 
 /// Steps of OKLab lightness away from the ground for `layer_01` to `layer_04`.
-const DARK_LAYERS: [f32; 4] = [0.04, 0.07, 0.10, 0.13]
-const LIGHT_LAYERS: [f32; 4] = [0.02, 0.045, 0.065, 0.10]
+priv const DARK_LAYERS: [f32; 4] = [0.04, 0.07, 0.10, 0.13]
+priv const LIGHT_LAYERS: [f32; 4] = [0.02, 0.045, 0.065, 0.10]
 /// Dark surfaces step from at least this lightness, about #0a0a0a: steps from black do not show.
-const DARK_FLOOR: f32 = 0.145
+priv const DARK_FLOOR: f32 = 0.145
 
 /// Surfaces step away from a ground at its lightness and one tint.
 @derive(Copy)
-struct Lift { base: f32, sign: f32, a: f32, b: f32 }
+priv struct Lift { base: f32, sign: f32, a: f32, b: f32 }
 
-fn Lift.by(l: Lift, dl: f32) -> ui.Color {
+priv fn Lift.by(l: Lift, dl: f32) -> ui.Color {
     from_oklab(Oklab { l: ui.clamp01(l.base + l.sign * dl), a: l.a, b: l.b, alpha: 1.0 })
 }
 
 /// Text dimmed along OKLab lightness, held to `minimum` contrast on the ground and `layer`.
-fn secondary(seed: PaletteSeed, lift: Lift, layer: ui.Color, amount: f32, minimum: f32) -> ui.Color {
+priv fn secondary(seed: PaletteSeed, lift: Lift, layer: ui.Color, amount: f32, minimum: f32) -> ui.Color {
     let lb = to_oklab(seed.bg).l
     let lf = to_oklab(seed.fg).l
     let candidate = from_oklab(Oklab { l: lb + (lf - lb) * amount, a: lift.a, b: lift.b, alpha: 1.0 })
     legible_on_all(candidate, [seed.bg, seed.bg, layer], minimum)
 }
 
-fn tinted_state(surface: ui.Color, role: StateColors) -> StateColors {
+priv fn tinted_state(surface: ui.Color, role: StateColors) -> StateColors {
     StateColors { bg: mix_oklab(surface, role.fg, 0.12), border: mix_oklab(surface, role.fg, 0.35), ..role }
 }
 

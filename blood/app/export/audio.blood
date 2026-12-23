@@ -2,9 +2,9 @@
 /// thread of its own, as a long song takes a while and a PDF does not wait for it.
 namespace app
 
-const EXPORT_RATE: u32 = 48_000
+priv const EXPORT_RATE: u32 = 48_000
 /// Samples rendered at a time: enough for the tracks to render side by side.
-const EXPORT_BLOCK: u64 = 16_384
+priv const EXPORT_BLOCK: u64 = 16_384
 
 /// What to write where. Bars count from 0.
 pub struct AudioOrder {
@@ -115,7 +115,7 @@ pub shareable service AudioOrders {
     fn ended(outcome: export.Outcome)
 }
 
-fn new_audio_board() -> std.sync.Shared<std.sync.Mutex<ExportBoard<AudioOrder>>> { std.sync.Shared.new_mutex<ExportBoard<AudioOrder>>(ExportBoard<AudioOrder> {}) }
+priv fn new_audio_board() -> std.sync.Shared<std.sync.Mutex<ExportBoard<AudioOrder>>> { std.sync.Shared.new_mutex<ExportBoard<AudioOrder>>(ExportBoard<AudioOrder> {}) }
 
 pub layer AudioThread: AudioDesk, AudioOrders {
     let board: std.sync.Shared<std.sync.Mutex<ExportBoard<AudioOrder>>> = new_audio_board()
@@ -150,12 +150,12 @@ pub layer AudioThread: AudioDesk, AudioOrders {
 pub fn run_audio_exports() needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } { while AudioOrders.next() is .Some(order) { AudioOrders.ended(export_order(order)) } }
 
 /// Writes the file of `order`, which takes its name once it is whole.
-fn export_order(order: AudioOrder) -> export.Outcome needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } {
+priv fn export_order(order: AudioOrder) -> export.Outcome needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } {
     export.write_whole(order.path) { temp => try { write_wav(order.clone(), temp)? } catch { error => export.failure(error) } }
 }
 
 /// Renders into the file `path`, unless it is stopped on the way.
-fn write_wav(move order: AudioOrder, path: str) -> export.Outcome needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn write_wav(move order: AudioOrder, path: str) -> export.Outcome needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let depth = order.depth
     let source = sound.ExportSource { song: order.song, tracks: order.tracks, from: order.from, to: order.to, seed: SEED, sample_rate: EXPORT_RATE }
     let song = sound.Export.new(source)

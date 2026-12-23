@@ -2,7 +2,7 @@
 namespace sound
 
 /// Times closer than this are one moment.
-const SAME_TIME_S: f64 = 1e-9
+priv const SAME_TIME_S: f64 = 1e-9
 
 /// How fast the song plays: 1 is as written, 0.5 half as fast. Pitch stays.
 @derive(Copy, Eq)
@@ -33,11 +33,11 @@ pub struct Place {
 /// A place in a bar where the pace changes: the sounding position, and its seconds from the
 /// start of the bar.
 @derive(Copy)
-struct PacePoint { pos: core.Fraction, at: f64 }
+priv struct PacePoint { pos: core.Fraction, at: f64 }
 
 /// The time inside one written bar, the same each time it is played.
 @derive(Copy)
-struct BarShape {
+priv struct BarShape {
     length: core.Fraction
     /// Seconds of a whole note outside a fermata.
     whole: f64
@@ -83,7 +83,7 @@ pub fn TimeMap.new(song: core.Song, speed: Speed) -> TimeMap {
 
 /// A beat under a fermata.
 @derive(Copy)
-struct HeldTime { from: core.Fraction, to: core.Fraction }
+priv struct HeldTime { from: core.Fraction, to: core.Fraction }
 
 /// Bar `index`: as long as its meter or its longest voice, held under fermatas. `held` is room to
 /// work in.
@@ -113,7 +113,7 @@ fn TimeMap.add_bar(mut m: TimeMap, song: core.Song, index: u64, speed: Speed, mu
 }
 
 /// Goes on to `pos` at the pace of the bar, or slower under a fermata.
-fn TimeMap.add_pace(mut m: TimeMap, pos: core.Fraction, whole: f64, fermata: bool) {
+priv fn TimeMap.add_pace(mut m: TimeMap, pos: core.Fraction, whole: f64, fermata: bool) {
     let before = m.points[m.points.len() - 1]
     let stretch = if fermata { FERMATA_STRETCH } else { 1.0 }
     m.points.push(PacePoint { pos, at: before.at + pos.sub(before.pos).to_f64() * whole * stretch })
@@ -121,7 +121,7 @@ fn TimeMap.add_pace(mut m: TimeMap, pos: core.Fraction, whole: f64, fermata: boo
 
 /// The points of a bar with fermatas: at every place where one starts or ends, in any voice.
 @cold
-fn TimeMap.add_held(mut m: TimeMap, length: core.Fraction, whole: f64, mut held: Vec<HeldTime>) {
+priv fn TimeMap.add_held(mut m: TimeMap, length: core.Fraction, whole: f64, mut held: Vec<HeldTime>) {
     let edges: Vec<core.Fraction> = Vec.with_capacity<core.Fraction>(2 * held.len() + 1)
     for beat in held {
         edges.push(beat.from)
@@ -155,7 +155,7 @@ fn TimeMap.shape(m: TimeMap, played: u64) -> BarShape { m.shapes[m.played[played
 
 /// The first of the pace points of `s`, or of those after it, that lies past the place `is_before`
 /// accepts, held so that one lies before it.
-fn TimeMap.pace_after(m: TimeMap, s: BarShape, is_before: PacePoint -> bool) -> u64 {
+priv fn TimeMap.pace_after(m: TimeMap, s: BarShape, is_before: PacePoint -> bool) -> u64 {
     let passed = m.points[s.first..s.end].partition_point({ point => is_before(point) })
     s.first + std.num.clamp(passed, 1, s.end - s.first - 1)
 }
@@ -170,7 +170,7 @@ fn TimeMap.seconds_at(m: TimeMap, s: BarShape, pos: core.Fraction) -> f64 {
 }
 
 /// `TimeMap.seconds_at` for a position between two written ones.
-fn TimeMap.seconds_at_f64(m: TimeMap, s: BarShape, pos: f64) -> f64 {
+priv fn TimeMap.seconds_at_f64(m: TimeMap, s: BarShape, pos: f64) -> f64 {
     let held = pos.clamp(0.0, s.length.to_f64())
     let sounding = if s.swing is .Some(grid) { grid.sounding_f64(held) } else { held }
     let next = m.pace_after(s) { point => point.pos.to_f64() < sounding }
@@ -179,7 +179,7 @@ fn TimeMap.seconds_at_f64(m: TimeMap, s: BarShape, pos: f64) -> f64 {
 }
 
 /// The written position that sounds `seconds` after the bar start.
-fn TimeMap.pos_at(m: TimeMap, s: BarShape, seconds: f64) -> f64 {
+priv fn TimeMap.pos_at(m: TimeMap, s: BarShape, seconds: f64) -> f64 {
     let next = m.pace_after(s) { point => point.at <= seconds }
     let (from, to) = (m.points[next - 1], m.points[next])
     let pos = from.pos.to_f64() + to.pos.sub(from.pos).to_f64() * ((seconds - from.at) / (to.at - from.at))
@@ -211,7 +211,7 @@ pub fn TimeMap.at(m: TimeMap, seconds: f64) -> Option<Place> {
 pub fn TimeMap.first_played(m: TimeMap, bar: u64) -> Option<u64> { m.played_from(0, bar) }
 
 /// The first played bar at or after `from` that plays bar `bar`.
-fn TimeMap.played_from(m: TimeMap, from: u64, bar: u64) -> Option<u64> {
+priv fn TimeMap.played_from(m: TimeMap, from: u64, bar: u64) -> Option<u64> {
     for i in from..m.played.len() { if m.played[i].bar == bar { return .Some(i) } }
     .None
 }
@@ -254,7 +254,7 @@ fn TimeMap.voice_times(m: TimeMap, played: u64, voice: core.Voice) -> VoiceTimes
 }
 
 /// The pair as written that `pos` is in.
-fn VoiceTimes.written_pair(t: VoiceTimes, grid: SwingGrid, pos: core.Fraction) -> Option<u64> {
+priv fn VoiceTimes.written_pair(t: VoiceTimes, grid: SwingGrid, pos: core.Fraction) -> Option<u64> {
     let .Some(pair) = grid.pair_of(pos) else { return .None }
     if has_pair(t.as_written, pair) { .Some(pair) } else { .None }
 }

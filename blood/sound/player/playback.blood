@@ -62,7 +62,7 @@ pub fn Playback.new(move source: PlaybackSource, sample_rate: u32) -> Box<Playba
 }
 
 /// The events of a track with its settings; muted and solo only `in_mix`.
-fn mix_track(move events: instrument.TrackEvents, mix: core.Mix, in_mix: bool) -> instrument.MixTrack {
+priv fn mix_track(move events: instrument.TrackEvents, mix: core.Mix, in_mix: bool) -> instrument.MixTrack {
     instrument.MixTrack {
         events
         sound: amp_sound(mix.sound)
@@ -74,7 +74,7 @@ fn mix_track(move events: instrument.TrackEvents, mix: core.Mix, in_mix: bool) -
 }
 
 /// How much before the beat at `seconds` the sound starts when play starts there.
-fn lead_in_at(lead_ins: [LeadIn], seconds: f64) -> f64 {
+priv fn lead_in_at(lead_ins: [LeadIn], seconds: f64) -> f64 {
     let longest: f64 = 0.0
     for lead in lead_ins { if (lead.beat - seconds).abs() < SAME_TIME_S { longest = longest.max(lead.seconds) } }
     longest

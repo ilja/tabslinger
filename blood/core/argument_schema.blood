@@ -3,13 +3,13 @@
 namespace core
 
 /// The schema of a value written as text that `pattern` describes.
-fn write_text_schema(mut shape: schema.Shape, pattern: str, description: str) {
+priv fn write_text_schema(mut shape: schema.Shape, pattern: str, description: str) {
     shape.set_text("type", "string")
     shape.set_text("pattern", pattern)
     shape.set_text("description", description)
 }
 
-fn write_range_schema(mut shape: schema.Shape, low: u8, high: u8) {
+priv fn write_range_schema(mut shape: schema.Shape, low: u8, high: u8) {
     shape.set_text("type", "integer")
     shape.set("minimum", "${low}")
     shape.set("maximum", "${high}")
@@ -94,7 +94,7 @@ impl schema.JsonSchema for Endings {
     fn example() -> Self { Endings {} }
 }
 
-fn write_curve_schema(mut shape: schema.Shape, lowest: i8, highest: i8) {
+priv fn write_curve_schema(mut shape: schema.Shape, lowest: i8, highest: i8) {
     shape.set_text("type", "array")
     shape.set("minItems", "2")
     shape.set("maxItems", "${MAX_CURVE_POINTS}")

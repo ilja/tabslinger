@@ -3,22 +3,22 @@
 ///     kit-gallery FONT_DIR OUT_DIR
 namespace kit_gallery
 
-const WIDTH: f32 = 1440.0
-const HEIGHT: f32 = 900.0
+priv const WIDTH: f32 = 1440.0
+priv const HEIGHT: f32 = 900.0
 
 /// Frames made before their allocations are counted, and the frames that are counted.
-const WARM_UP: u64 = 5
-const COUNTED: u64 = 20
+priv const WARM_UP: u64 = 5
+priv const COUNTED: u64 = 20
 
 /// One frame that is drawn anew, as when something in it changed.
-fn frame(app: App, mut scene: ui.Scene<Msg>, mut window: ui.Window) needs { ui.WindowHost } {
+priv fn frame(app: App, mut scene: ui.Scene<Msg>, mut window: ui.Window) needs { ui.WindowHost } {
     scene.invalidate()
     let kind = scene.step_host_with(app, mut window, draw)
     kit.paint_own_colors(mut window, app.k, true)
     let _ = window.present_offscreen(mut scene, kind, false)
 }
 
-fn picture(which: Scene, theme: view kit.NamedTheme, scale: ui.BackingScale, fonts: str, path: str) -> bool needs { std.sys.Stdio, ui.WindowHost } {
+priv fn picture(which: Scene, theme: view kit.NamedTheme, scale: ui.BackingScale, fonts: str, path: str) -> bool needs { std.sys.Stdio, ui.WindowHost } {
     let tone: ui.tokens.Theme = if theme.is_dark() { .Dark } else { .Light }
     let window = ui.Window.open(WIDTH, HEIGHT, "TabSlinger kit", tone, .Headless { scale })
     if !window.is_open() { return false }
@@ -40,7 +40,7 @@ fn picture(which: Scene, theme: view kit.NamedTheme, scale: ui.BackingScale, fon
     window.screenshot(path)
 }
 
-fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost } {
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, ui.WindowHost } {
     let args = std.os.args()
     if args.len() != 2 {
         std.sys.Stdio.eprintln("usage: FONT_DIR OUT_DIR")

@@ -27,7 +27,7 @@ fn SwingGrid.of(swing: core.Swing, meter: core.TimeSignature, length: core.Fract
 }
 
 /// How many whole pairs lie before `pos`; 0 for a place before the bar.
-fn pairs_before(pos: core.Fraction, per_whole: u64) -> u64 {
+priv fn pairs_before(pos: core.Fraction, per_whole: u64) -> u64 {
     if pos.num <= 0 { return 0 }
     let num = pos.num.to_u64()
     (num / pos.den).saturating_mul(per_whole).saturating_add((num % pos.den).saturating_mul(per_whole) / pos.den)
@@ -45,8 +45,8 @@ fn SwingGrid.start_of(g: SwingGrid, pair: u64) -> core.Fraction requires g.per_w
     core.Fraction.new(pair.to_i64(), g.per_whole)
 }
 
-const LONG: core.Fraction = core.Fraction { num: 4, den: 3 }
-const SHORT: core.Fraction = core.Fraction { num: 2, den: 3 }
+priv const LONG: core.Fraction = core.Fraction { num: 4, den: 3 }
+priv const SHORT: core.Fraction = core.Fraction { num: 2, den: 3 }
 
 /// Where the written position `pos` sounds.
 fn SwingGrid.sounding(g: SwingGrid, pos: core.Fraction) -> core.Fraction requires g.per_whole > 0 {
@@ -58,7 +58,7 @@ fn SwingGrid.sounding(g: SwingGrid, pos: core.Fraction) -> core.Fraction require
 }
 
 /// Where the pair that `pos` is in starts, and half its length; None outside the swung pairs.
-fn SwingGrid.pair_around(g: SwingGrid, pos: f64) -> Option<(f64, f64)> {
+priv fn SwingGrid.pair_around(g: SwingGrid, pos: f64) -> Option<(f64, f64)> {
     let pair = 1.0 / g.per_whole.to_f64()
     let index = (pos / pair).floor()
     if index < 0.0 || index >= g.pairs.to_f64() { .None } else { .Some((index * pair, pair / 2.0)) }
@@ -81,7 +81,7 @@ fn SwingGrid.written_f64(g: SwingGrid, pos: f64) -> f64 {
 
 /// Swung pairs in a row, from the first to the one after the last.
 @derive(Copy)
-struct PairRun { from: u64, to: u64 }
+priv struct PairRun { from: u64, to: u64 }
 
 /// The pairs in which `voice` has a tuplet, in order; it plays those as written.
 fn SwingGrid.tuplet_pairs(g: SwingGrid, voice: core.Voice) -> Vec<PairRun> requires g.per_whole > 0 {
@@ -103,13 +103,13 @@ fn SwingGrid.tuplet_pairs(g: SwingGrid, voice: core.Voice) -> Vec<PairRun> requi
     runs
 }
 
-fn has_pair(runs: [PairRun], pair: u64) -> bool {
+priv fn has_pair(runs: [PairRun], pair: u64) -> bool {
     let next = runs.partition_point({ run => run.to <= pair })
     next < runs.len && runs[next].from <= pair
 }
 
 /// `a / b` as a float: that of its lowest terms, which may need 128 bits.
-fn quotient(a: core.Fraction, b: core.Fraction) -> f64 {
+priv fn quotient(a: core.Fraction, b: core.Fraction) -> f64 {
     if a.num <= 0 || b.num <= 0 { return a.to_f64() / b.to_f64() }
     // Cancelled crosswise the products are in lowest terms.
     let (num, over) = cancelled(a.num.to_u64(), b.num.to_u64())
@@ -118,7 +118,7 @@ fn quotient(a: core.Fraction, b: core.Fraction) -> f64 {
 }
 
 /// `a / b` in lowest terms.
-fn cancelled(a: u64, b: u64) -> (u64, u64) {
+priv fn cancelled(a: u64, b: u64) -> (u64, u64) {
     let x = a
     let y = b
     while y != 0 {
@@ -130,7 +130,7 @@ fn cancelled(a: u64, b: u64) -> (u64, u64) {
 }
 
 /// The nearest float to a number of 128 bits.
-fn wide_f64(n: std.u64.Wide) -> f64 {
+priv fn wide_f64(n: std.u64.Wide) -> f64 {
     if n.hi == 0 { return n.lo.to_f64() }
     let shift = n.hi.leading_zeros()
     let top = if shift == 0 { n.hi } else { (n.hi << shift) | (n.lo >> (64 - shift)) }

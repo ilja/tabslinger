@@ -1,26 +1,26 @@
 /// Every key, by group, on one sheet (`?`).
 namespace app
 
-const SHEET_WIDTH: f32 = 1040.0
-const SHEET_HEIGHT: f32 = 600.0
+priv const SHEET_WIDTH: f32 = 1040.0
+priv const SHEET_HEIGHT: f32 = 600.0
 /// Room kept around the sheet in a small window.
-const SHEET_MARGIN: f32 = 48.0
+priv const SHEET_MARGIN: f32 = 48.0
 /// Below this sheet width the four columns become two.
-const FOUR_COLUMNS: f32 = 900.0
+priv const FOUR_COLUMNS: f32 = 900.0
 /// The narrowest column of keys, and the least room between a key and its meaning.
-const CAP_WIDTH: f32 = 74.0
-const CAP_GAP: f32 = kit.SPACE_4
-const SHEET_ROW: f32 = 21.0
-const SHEET_LABEL: f32 = 13.0
+priv const CAP_WIDTH: f32 = 74.0
+priv const CAP_GAP: f32 = kit.SPACE_4
+priv const SHEET_ROW: f32 = 21.0
+priv const SHEET_LABEL: f32 = 13.0
 /// The header of the dialog and the padding under its body.
-const SHEET_FRAME: f32 = 48.0 + 16.0
+priv const SHEET_FRAME: f32 = 48.0 + 16.0
 
 /// One block of the sheet: a heading, keys that are not actions of their own or that one line says
 /// for many, then the actions of its groups that have a key.
 struct KeyBlock { name: str, listed: Vec<(str, str)> = [], groups: Vec<Group> = [] }
 
 /// The blocks in their four columns.
-fn key_columns() -> Vec<Vec<KeyBlock>> {
+priv fn key_columns() -> Vec<Vec<KeyBlock>> {
     [
         [
             KeyBlock { name: "File", groups: [.File] },
@@ -71,13 +71,13 @@ fn AppState.key_sheet_size(s: AppState) -> ui.Size {
     ui.Size { w: width - 2.0 * kit.SPACE_16, h: std.f32.min(SHEET_HEIGHT, s.window.h - SHEET_MARGIN) - SHEET_FRAME }
 }
 
-fn column_height(blocks: [KeyBlock]) -> f32 {
+priv fn column_height(blocks: [KeyBlock]) -> f32 {
     let height: f32 = 0.0
     for i in 0..blocks.len { height += SHEET_LABEL + kit.SPACE_4 + blocks[i].rows().len().to_f32() * SHEET_ROW + (if i > 0 { kit.SPACE_8 } else { 0.0 }) }
     height
 }
 
-fn draw_key_sheet(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_key_sheet(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let chrome = s.appearance.chrome()
@@ -104,7 +104,7 @@ fn draw_key_sheet(s: AppState, mut v: ui.View<Msg>) {
     }) { mut _v => }
 }
 
-fn draw_key_column(blocks: [KeyBlock], k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_key_column(blocks: [KeyBlock], k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let widest = CAP_WIDTH
     for block in blocks { for row in block.rows() { widest = std.f32.max(widest, (kit.key_cap_width(mut v, row.0) + CAP_GAP - kit.SPACE_8).ceil()) } }
     for block in blocks {

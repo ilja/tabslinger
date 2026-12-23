@@ -51,7 +51,7 @@ pub struct ArgumentAttrs {
 }
 
 /// One member of an object, or an element of a list that stands for a struct.
-struct Member { key: str, value: std.json.Value }
+pub struct Member { key: str, value: std.json.Value }
 
 /// The members of an object in the order of their keys, each key once.
 pub struct Members {
@@ -82,7 +82,7 @@ fn Members.of(n: std.json.Value, what: str, names: [str]) -> Members fails { std
     Members.from_list(items.view_of(), what, names)
 }
 
-fn Members.from_list(items: [std.json.Value], what: str, names: [str]) -> Members {
+priv fn Members.from_list(items: [std.json.Value], what: str, names: [str]) -> Members {
     let list: Vec<Member> = []
     for i in 0..std.num.min(items.len, names.len) { list.push(Member { key: names[i].clone(), value: items[i].clone() }) }
     Members { list, listed: .Some(names.len), given: items.len, what: what.clone() }
@@ -118,7 +118,7 @@ pub fn read_tagged<T: Argument>(n: std.json.Value, what: str, tag: str, tags: [s
 }
 
 /// Which of `tags` the value `n` names.
-fn tag_index(n: std.json.Value, tags: [str], nested: bool) -> u64 fails { std.json.Bad } {
+priv fn tag_index(n: std.json.Value, tags: [str], nested: bool) -> u64 fails { std.json.Bad } {
     if n is .Str(name) { return word_of(name, tags)? }
     let .Number(number) = n else { fail invalid_type(n, "variant identifier") }
     if !nested || !is_whole(number.text) || number.text.starts_with("-") { fail invalid_type(n, "variant identifier") }
@@ -128,9 +128,9 @@ fn tag_index(n: std.json.Value, tags: [str], nested: bool) -> u64 fails { std.js
 }
 
 /// True when `a` sorts before `b`, byte by byte.
-fn comes_before(a: [u8], b: [u8]) -> bool { std.slice.cmp(a, b) is .Less }
+priv fn comes_before(a: [u8], b: [u8]) -> bool { std.slice.cmp(a, b) is .Less }
 
-fn counted(count: u64, word: str) -> str { "${count} ${word}${if count == 1 { "" } else { "s" }}" }
+priv fn counted(count: u64, word: str) -> str { "${count} ${word}${if count == 1 { "" } else { "s" }}" }
 
 fn Members.find(m: Members, name: str) -> Option<view std.json.Value> from { m } {
     for i in 0..m.list.len() { if m.list[i].key == name { return .Some(m.list[i].value) } }
@@ -193,14 +193,14 @@ pub fn given_member<T: Argument>(m: Members, name: str) -> Option<T> from {} fai
 
 pub fn flattened_member<T: Argument>(m: Members) -> T from {} fails { std.json.Bad } { Argument.read_members<T>(m)? }
 
-fn missing_member(name: str) -> std.json.Bad { bad_value(0, "missing field `${name}`") }
+priv fn missing_member(name: str) -> std.json.Bad { bad_value(0, "missing field `${name}`") }
 
-fn unknown_variant(name: str, names: [str]) -> std.json.Bad {
+priv fn unknown_variant(name: str, names: [str]) -> std.json.Bad {
     bad_value(0, "unknown variant `${name}`, expected ${one_of(names)}")
 }
 
 /// "`a`", "`a` or `b`", or "one of `a`, `b`, `c`".
-fn one_of(names: [str]) -> str {
+priv fn one_of(names: [str]) -> str {
     let quoted = ["`${name}`" for name in names]
     match quoted.len() {
         0 => "there are no variants"
@@ -225,7 +225,7 @@ pub fn read_word(n: std.json.Value, names: [str]) -> u64 fails { std.json.Bad } 
     }
 }
 
-fn word_of(word: str, names: [str]) -> u64 fails { std.json.Bad } {
+priv fn word_of(word: str, names: [str]) -> u64 fails { std.json.Bad } {
     for i in 0..names.len() { if names[i] == word { return i } }
     fail unknown_variant(word, names)
 }
@@ -239,7 +239,7 @@ pub fn word<T: std.Json>(x: T) -> str { std.json.decode<str>(std.json.encode(x))
 pub fn write_word<T: std.Json>(x: T, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
 
 /// Reads a value whose own JSON refuses it in the right words.
-fn read_own<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
+priv fn read_own<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
     try { std.json.decode<T>(std.json.encode(n))? } catch {
         std.json.Bad { expected, found: .Other, .. } => fail bad_value(0, expected)
         std.json.Bad { expected, .. } => fail invalid_type(n, expected)
@@ -247,9 +247,9 @@ fn read_own<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } 
 }
 
 /// "invalid type: string "x", expected u32".
-fn invalid_type(n: std.json.Value, expected: str) -> std.json.Bad { bad_value(0, "invalid type: ${described(n)}, expected ${expected}") }
+priv fn invalid_type(n: std.json.Value, expected: str) -> std.json.Bad { bad_value(0, "invalid type: ${described(n)}, expected ${expected}") }
 
-fn described(n: std.json.Value) -> str {
+priv fn described(n: std.json.Value) -> str {
     match n {
         .Null => "null"
         .Bool(on) => "boolean `${on}`"
@@ -261,14 +261,14 @@ fn described(n: std.json.Value) -> str {
 }
 
 /// True for a number serde keeps as an integer.
-fn is_whole(number: str) -> bool {
+priv fn is_whole(number: str) -> bool {
     if number.starts_with("-") { return parse_signed(number).is_some() && number != "-0" }
     let _ = std.num.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => return false }
     true
 }
 
 /// A float as Rust writes it: "1.5", "1000.0".
-fn decimal(number: str) -> str {
+priv fn decimal(number: str) -> str {
     let value = std.num.parse_f64(number) catch { std.Malformed { .. } => return number.clone() }
     let text = std.json.encode(value)
     if !text.contains(".") && !text.contains("e") { text.push(".0") }
@@ -276,7 +276,7 @@ fn decimal(number: str) -> str {
 }
 
 /// True for a character without a shape of its own, and for one that changes the one before.
-fn is_escaped(c: u32) -> bool {
+priv fn is_escaped(c: u32) -> bool {
     if c < 128 { return c < 32 || c == 127 }
     // How many bounds lie at or before `c`: an odd number inside of a run.
     let low: u64 = 0
@@ -301,7 +301,7 @@ pub fn debug_text(text: str) -> str {
 }
 
 /// A whole number from `low` to `high`, which `kind` names in a refusal.
-fn read_whole_number(n: std.json.Value, low: i64, high: i64, kind: str) -> i64 fails { std.json.Bad } {
+priv fn read_whole_number(n: std.json.Value, low: i64, high: i64, kind: str) -> i64 fails { std.json.Bad } {
     let .Number(number) = n else { fail invalid_type(n, kind) }
     if !is_whole(number.text) { fail invalid_type(n, kind) }
     let value = parse_signed(number.text) ?? fail bad_value(0, "invalid value: ${described(n)}, expected ${kind}")
@@ -427,7 +427,7 @@ impl Argument for Tuning {
 }
 
 /// Reads a number that a type bounds further: first as the number, then by the type.
-fn read_small<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
+priv fn read_small<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
     let _ = Argument.read<u8>(n)?
     read_own<T>(n)?
 }
@@ -477,7 +477,7 @@ impl Argument for Endings {
     fn write(x: Self, mut w: JsonWriter) { w.raw(std.json.encode(x)) }
 }
 
-fn read_points(n: std.json.Value, lowest: i8, highest: i8) -> CurvePoints fails { std.json.Bad } {
+priv fn read_points(n: std.json.Value, lowest: i8, highest: i8) -> CurvePoints fails { std.json.Bad } {
     let points = Argument.read<Vec<CurvePoint>>(n)?
     try { CurvePoints.new(points, lowest, highest)? } catch { e => fail bad_value(0, "${e}") }
 }
@@ -531,13 +531,13 @@ pub fn JsonWriter.optional<T: Argument>(mut w: JsonWriter, name: str, x: T) {
 pub fn JsonWriter.flattened<T: Argument>(mut w: JsonWriter, x: T) { Argument.write_members<T>(x, mut w) }
 
 /// The value `text` holds, for the `std.Json` of an argument type.
-fn argument_from_json<T: Argument>(bytes: [u8], mut at: u64) -> T from {} fails { std.json.Bad } {
+priv fn argument_from_json<T: Argument>(bytes: [u8], mut at: u64) -> T from {} fails { std.json.Bad } {
     let start = std.json.skip_ws(bytes, at)
     let value: std.json.Value = std.Json.from_json(bytes, mut at)?
     try { Argument.read<T>(value)? } catch { std.json.Bad { expected, .. } => fail bad_value(start, expected) }
 }
 
-fn argument_to_json<T: Argument>(x: T, mut out: [u8], mut at: u64) {
+priv fn argument_to_json<T: Argument>(x: T, mut out: [u8], mut at: u64) {
     let w = JsonWriter {}
     Argument.write<T>(x, mut w)
     std.json.put(mut out, mut at, w.text)

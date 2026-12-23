@@ -4,7 +4,7 @@ namespace mcp
 
 linear struct Running { number: u64, task: std.tasks.Task<(), std.tasks.NoError> }
 
-fn join_running(mut running: Vec<Running>, number: u64) needs { std.tasks.Tasks } {
+priv fn join_running(mut running: Vec<Running>, number: u64) needs { std.tasks.Tasks } {
     for i in 0..running.len() {
         if running[i].number != number { continue }
         if move (try running.swap_remove(i)) is .Ok(done) { done.join() }

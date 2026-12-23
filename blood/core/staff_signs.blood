@@ -15,7 +15,7 @@ pub struct Barre {
 /// `Barre` as JSON writes it.
 @derive(Copy, std.Json)
 @std.Json(deny_unknown_fields)
-struct BarreJson {
+priv struct BarreJson {
     fret: BarreFret
     @std.Json(omit_empty: true) half: Option<bool> = .None
 }
@@ -37,7 +37,7 @@ impl std.Json for Barre {
     fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a barre") }
 }
 
-fn read_barre(mut p: std.json.Pull) -> Barre fails { std.json.Bad } {
+priv fn read_barre(mut p: std.json.Pull) -> Barre fails { std.json.Bad } {
     let fret: Option<BarreFret> = .None
     let half = false
     p.enter_object()?
@@ -74,12 +74,12 @@ pub fn Barre.suggested(beats: [view Beat]) -> Barre {
     Barre { fret: BarreFret.new(lowest) ?? FIRST_FRET, half }
 }
 
-const FIRST_FRET: BarreFret = BarreFret { value: 1 }
+priv const FIRST_FRET: BarreFret = BarreFret { value: 1 }
 
-const ROMAN_UNITS: [str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"]
+priv const ROMAN_UNITS: [str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"]
 
 /// A fret number, 1 to 24, as barre marks write it.
-fn roman(number: u8) -> str {
+priv fn roman(number: u8) -> str {
     let text = ""
     for _ in 0..number / 10 { text.push("X") }
     text.push(ROMAN_UNITS[(number % 10).to_u64()])
@@ -106,7 +106,7 @@ pub fn Ottava.name(o: Ottava) -> str { match o { .Up8 => "8va", .Down8 => "8vb",
 pub fn Ottava.is_above(o: Ottava) -> bool { o is .Up8 | .Up15 }
 
 /// The beat of `voice` whose time holds `pos`.
-fn Voice.sounding_at(v: Voice, pos: Fraction) -> Option<u64> {
+priv fn Voice.sounding_at(v: Voice, pos: Fraction) -> Option<u64> {
     let start = ZERO
     for i in 0..v.beats.len() {
         let end = start.add(v.beats[i].duration.length())

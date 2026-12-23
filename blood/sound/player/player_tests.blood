@@ -2,10 +2,10 @@
 /// plays.
 namespace sound
 
-fn silent_bar() -> core.Bar { bar_of([rest(1)]) }
+priv fn silent_bar() -> core.Bar { bar_of([rest(1)]) }
 
 /// Where sound starts after at least half a second of near silence, in seconds.
-fn onsets(samples: [f32]) -> Vec<f64> {
+priv fn onsets(samples: [f32]) -> Vec<f64> {
     let found: Vec<f64> = []
     let quiet: u64 = RATE.to_u64()
     for i in 0..samples.len {
@@ -54,7 +54,7 @@ test "the position counts the samples rendered and pause holds it" {
 }
 
 /// A play with clicks and a count, in blocks of `block`.
-fn counted_take(block: u64) -> Vec<f32> requires block > 0 {
+priv fn counted_take(block: u64) -> Vec<f32> requires block > 0 {
     let (remote, engine) = link(RATE)
     remote.send(.Metronome(true))
     let song = core.sample_song()
@@ -124,7 +124,7 @@ test "play stops by itself after the last note has rung out" {
 }
 
 /// One second from 1.5 s on, with `edited` loaded half way.
-fn swapped_take(song: core.Song, edited: Option<core.Song>) -> Vec<f32> needs { std.test.Asserts } {
+priv fn swapped_take(song: core.Song, edited: Option<core.Song>) -> Vec<f32> needs { std.test.Asserts } {
     let open = core.Document.new(song.clone())
     let (remote, engine) = link(RATE)
     remote.send(.Load(Playback.new(source_of(open, song, .None), RATE)))
@@ -157,7 +157,7 @@ test "an edit ahead of the playhead leaves the sound as it was, and one under it
     }
 }
 
-fn timeline_without(open: core.Document, skipped: Option<u64>, speed: Speed) -> Timeline {
+priv fn timeline_without(open: core.Document, skipped: Option<u64>, speed: Speed) -> Timeline {
     let song = quarters(if skipped.is_some() { 3 } else { 4 })
     Timeline.new(song, [id for i in 0..4u64 if skipped != .Some(i) && open.bar_id(i) is .Some(id)], speed)
 }

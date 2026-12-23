@@ -66,7 +66,7 @@ pub fn LensState.kind(l: LensState) -> Option<core.LensKind> {
 }
 
 /// A match on `open.draft()` itself would copy the draft; one on a parameter does not.
-fn shown_kind(kind: core.LensKind, draft: core.LensDraft) -> core.LensKind {
+priv fn shown_kind(kind: core.LensKind, draft: core.LensDraft) -> core.LensKind {
     match draft {
         .Curve(d) => if d.tab() == .Bend { .Bend } else { .Whammy }
         _ => kind
@@ -129,7 +129,7 @@ fn LensState.clear(mut l: LensState) {
 }
 
 /// Gives a lens with a field its text, selected, and the keys.
-fn LensState.fill_field(mut l: LensState) {
+priv fn LensState.fill_field(mut l: LensState) {
     let .Some(lens) = l.open else { return }
     let .Text(draft) = lens.draft() else { return }
     let text = draft.text().to_owned()
@@ -248,7 +248,7 @@ pub fn lens_message(mut l: LensState, mut open: core.OpenDocument, move msg: Len
     .Done
 }
 
-fn LensState.change(mut l: LensState, change: (mut core.LensDraft) -> ()) {
+priv fn LensState.change(mut l: LensState, change: (mut core.LensDraft) -> ()) {
     let .Some(lens) = std.mem.replace(mut l.open, Option<core.OpenLens>.None) else { return }
     let draft = lens.draft().to_owned()
     change(mut draft)
@@ -257,7 +257,7 @@ fn LensState.change(mut l: LensState, change: (mut core.LensDraft) -> ()) {
 }
 
 /// `draft` after the pick; the same when the pick belongs to another lens.
-fn LensPick.into(pick: LensPick, draft: core.LensDraft) -> core.LensDraft {
+priv fn LensPick.into(pick: LensPick, draft: core.LensDraft) -> core.LensDraft {
     match draft {
         .Chooser(before) => {
             let next = before.clone()
@@ -339,6 +339,6 @@ fn LensPick.into(pick: LensPick, draft: core.LensDraft) -> core.LensDraft {
 }
 
 /// A message for a control of the lens.
-fn lens_pick(pick: LensPick) -> Msg { .Lens { by: .Pick { pick } } }
+priv fn lens_pick(pick: LensPick) -> Msg { .Lens { by: .Pick { pick } } }
 
-fn lens_close(how: LensClose) -> Msg { .Lens { by: .Close { how } } }
+priv fn lens_close(how: LensClose) -> Msg { .Lens { by: .Close { how } } }

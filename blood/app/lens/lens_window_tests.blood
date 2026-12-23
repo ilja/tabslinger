@@ -12,13 +12,13 @@ fn LensBench.sized(move song: core.Song, cursor: core.Cursor, size: ui.Size) -> 
 }
 
 /// The sample song with the cursor on beat `pos` of bar `bar`, from 0.
-fn lens_at(bar: u64, pos: core.Fraction, string: u8) -> LensBench needs { std.tasks.Tasks } { LensBench.of(core.sample_song(), core.Cursor { bar, pos, string }) }
+priv fn lens_at(bar: u64, pos: core.Fraction, string: u8) -> LensBench needs { std.tasks.Tasks } { LensBench.of(core.sample_song(), core.Cursor { bar, pos, string }) }
 
 /// The first eighth of bar 5: a note that a slide can lead to the next one from.
-fn slide_note() -> LensBench needs { std.tasks.Tasks } { lens_at(4, core.ZERO, 5) }
+priv fn slide_note() -> LensBench needs { std.tasks.Tasks } { lens_at(4, core.ZERO, 5) }
 
 /// The bent half note of bar 6, on string 2.
-fn bent_note() -> LensBench needs { std.tasks.Tasks } { lens_at(5, core.Fraction.new(1, 4), 2) }
+priv fn bent_note() -> LensBench needs { std.tasks.Tasks } { lens_at(5, core.Fraction.new(1, 4), 2) }
 
 fn LensBench.state(l: LensBench) -> view AppState { l.b.r.state }
 
@@ -58,7 +58,7 @@ fn LensBench.click_at(mut l: LensBench, x: f32, y: f32) needs { BenchHost } {
 }
 
 /// The path of something on the panel.
-fn on_panel(path: str) -> str { "lens/panel/$path" }
+priv fn on_panel(path: str) -> str { "lens/panel/$path" }
 
 fn LensBench.click(mut l: LensBench, path: str) needs { BenchHost } {
     let r = l.b.rect(on_panel(path))
@@ -97,7 +97,7 @@ fn LensBench.cancels(mut l: LensBench) needs { BenchHost } {
 fn LensBench.anchor(l: LensBench) -> ui.Rect { l.state().lens_anchor().at }
 
 /// The lens's pointer sits under the middle of the note's column.
-fn LensBench.points_at_note(l: LensBench) -> bool {
+priv fn LensBench.points_at_note(l: LensBench) -> bool {
     let arrow = l.b.rect("lens-arrow/sign")
     let anchor = l.anchor()
     (arrow.x + arrow.w * 0.5 - anchor.x - anchor.w * 0.5).abs() < 1.0

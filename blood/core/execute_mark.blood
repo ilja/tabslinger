@@ -6,14 +6,14 @@ enum MarkChange { Put(Mark), Take(MarkKind) }
 
 fn MarkChange.kind(c: MarkChange) -> MarkKind { match c { .Put(mark) => mark.kind(), .Take(kind) => kind } }
 
-fn execute_set_mark(mut song: Song, mut patch: Patch, command: SetMark) -> Applied fails { CommandError } {
+priv fn execute_set_mark(mut song: Song, mut patch: Patch, command: SetMark) -> Applied fails { CommandError } {
     if command.to is .Some(to) {
         if command.mark is .Sound(sound) { return set_sound_over(mut song, mut patch, command.at, to, .Some(sound))? }
     }
     change_marks(mut song, mut patch, command.at, command.to, .Put(command.mark.clone()))?
 }
 
-fn execute_clear_mark(mut song: Song, mut patch: Patch, command: ClearMark) -> Applied fails { CommandError } {
+priv fn execute_clear_mark(mut song: Song, mut patch: Patch, command: ClearMark) -> Applied fails { CommandError } {
     if command.to is .Some(to) {
         if command.kind == .Sound { return set_sound_over(mut song, mut patch, command.at, to, .None)? }
     }
@@ -21,7 +21,7 @@ fn execute_clear_mark(mut song: Song, mut patch: Patch, command: ClearMark) -> A
 }
 
 /// A sound mark with `to` covers that range only; without it, it holds from its beat on.
-fn set_sound_over(mut song: Song, mut patch: Patch, at: BeatPosition, to: RangeEnd, sound: Option<TrackSound>) -> Applied fails { CommandError } {
+priv fn set_sound_over(mut song: Song, mut patch: Patch, at: BeatPosition, to: RangeEnd, sound: Option<TrackSound>) -> Applied fails { CommandError } {
     let target = resolve_beat(song, at)?
     let beats = range_beats(song, target, .Some(to))?
     set_sound_range(mut song, mut patch, target, beats[beats.len() - 1], sound)
@@ -29,7 +29,7 @@ fn set_sound_over(mut song: Song, mut patch: Patch, at: BeatPosition, to: RangeE
 }
 
 /// `is_later` is true for the beats after the first of a range.
-fn put_mark(mut marks: BeatMarks, mark: Mark, is_later: bool) {
+priv fn put_mark(mut marks: BeatMarks, mark: Mark, is_later: bool) {
     match mark {
         .Dynamic(level) => { marks.dynamic = .Some(level) }
         .Hairpin(direction) => { marks.hairpin = .Some(direction) }
@@ -48,7 +48,7 @@ fn put_mark(mut marks: BeatMarks, mark: Mark, is_later: bool) {
     }
 }
 
-fn take_mark(mut marks: BeatMarks, kind: MarkKind) {
+priv fn take_mark(mut marks: BeatMarks, kind: MarkKind) {
     match kind {
         .Dynamic => { marks.dynamic = .None }
         .Hairpin => { marks.hairpin = .None }
@@ -67,7 +67,7 @@ fn take_mark(mut marks: BeatMarks, kind: MarkKind) {
 }
 
 /// Make `change` on the beat at `at`, or on every beat up to `to` for a mark that runs over beats.
-fn change_marks(mut song: Song, mut patch: Patch, at: BeatPosition, to: Option<RangeEnd>, change: MarkChange) -> Applied fails { CommandError } {
+priv fn change_marks(mut song: Song, mut patch: Patch, at: BeatPosition, to: Option<RangeEnd>, change: MarkChange) -> Applied fails { CommandError } {
     let target = resolve_beat(song, at)?
     let kind = change.kind()
     if to.is_some() && !(kind is .Hairpin | .Barre | .Octave | .Swell) { fail .RangeNotAllowed }
@@ -87,7 +87,7 @@ fn change_marks(mut song: Song, mut patch: Patch, at: BeatPosition, to: Option<R
 
 /// The other voices give up a sound or wah mark at the same instant that no longer says what
 /// the beat says, so that two never disagree. A cleared mark takes them all.
-fn settle_held(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
+priv fn settle_held(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
     if bar.voices.len() < 2 { return }
     let pos = bar.voices[voice].start_of(beat)
     let sound = bar.voices[voice].beats[beat].marks.sound
@@ -105,7 +105,7 @@ fn Voice.start_of(v: Voice, beat: u64) -> Fraction { if beat == 0 { ZERO } else 
 
 /// The other voices give up a barre, octave sign or swell over the same time that no longer
 /// says what the beat says, as one guitar has one. A cleared one takes them all.
-fn settle_staff_sign(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
+priv fn settle_staff_sign(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
     if bar.voices.len() < 2 { return }
     let start = bar.voices[voice].start_of(beat)
     let end = bar.voices[voice].end_of(beat)
@@ -126,9 +126,9 @@ fn settle_staff_sign(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
     }
 }
 
-const TWICE: PlayCount = PlayCount { value: 2 }
+priv const TWICE: PlayCount = PlayCount { value: 2 }
 
-fn execute_set_repeat(mut song: Song, mut patch: Patch, command: SetRepeat) -> Applied fails { CommandError } {
+priv fn execute_set_repeat(mut song: Song, mut patch: Patch, command: SetRepeat) -> Applied fails { CommandError } {
     let bar = bar_index(song, command.bar)?
     patch.save_master(song, bar)
     if command.start is .Some(start) { song.bars[bar].repeat_start = start }
@@ -144,7 +144,7 @@ fn execute_set_repeat(mut song: Song, mut patch: Patch, command: SetRepeat) -> A
     Applied {}
 }
 
-fn execute_set_ending(mut song: Song, mut patch: Patch, command: SetEnding) -> Applied fails { CommandError } {
+priv fn execute_set_ending(mut song: Song, mut patch: Patch, command: SetEnding) -> Applied fails { CommandError } {
     let last = command.last_bar ?? command.bar
     let bars = song.bars.len()
     if command.bar < 1 || command.bar > last || last.to_u64() > bars { fail .InvalidBarRange { first: command.bar, last, bars } }

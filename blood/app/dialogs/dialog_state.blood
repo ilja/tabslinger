@@ -43,7 +43,7 @@ pub enum DialogMsg {
     Printed { problem: str }
 }
 
-fn in_dialog(move msg: DialogMsg) -> Msg { .Dialog { msg: move msg } }
+priv fn in_dialog(move msg: DialogMsg) -> Msg { .Dialog { msg: move msg } }
 
 /// What the dialogs ask of the window, the system or the thread that writes files.
 pub enum DialogAsk {
@@ -104,7 +104,7 @@ pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg) needs { std.
 }
 
 /// Return, or the button it stands for.
-fn AppState.accept_dialog(mut s: AppState) {
+priv fn AppState.accept_dialog(mut s: AppState) {
     match s.dialog {
         .Settings(_) => s.accept_settings()
         .Unfit(_) | .Connect(_) => s.close_dialog()
@@ -139,7 +139,7 @@ fn AppState.type_in_dialog(mut s: AppState, entry: Entry, change: ui.FieldChange
 
 /// Applies the changed entries as one undo step; the dialog stays open with a message when they
 /// cannot be applied.
-fn AppState.accept_settings(mut s: AppState) {
+priv fn AppState.accept_settings(mut s: AppState) {
     let applied = s.apply_settings()
     match move applied {
         .Ok(unfit) => {
@@ -152,7 +152,7 @@ fn AppState.accept_settings(mut s: AppState) {
 
 /// Runs the commands of the form. Answers what to tell about notes that did not fit, or what is
 /// wrong with an entry.
-fn AppState.apply_settings(mut s: AppState) -> std.Result<Option<str>, str> {
+priv fn AppState.apply_settings(mut s: AppState) -> std.Result<Option<str>, str> {
     let .Settings(form) = s.dialog else { return .Ok(.None) }
     let commands = form.commands() catch { error => return .Err("$error") }
     if commands.is_empty() { return .Ok(.None) }

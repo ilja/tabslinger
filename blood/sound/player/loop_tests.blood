@@ -3,7 +3,7 @@
 namespace sound
 
 /// Plays `song` from `from`, round `range` if there is one.
-fn ranged_take(song: core.Song, range: Option<PlayRange>, from: f64, seconds: f64) -> Vec<f32> {
+priv fn ranged_take(song: core.Song, range: Option<PlayRange>, from: f64, seconds: f64) -> Vec<f32> {
     let (remote, engine) = link(RATE)
     remote.send(.Load(ranged_playback(song, range)))
     remote.send(.Loop(range.is_some()))
@@ -13,7 +13,7 @@ fn ranged_take(song: core.Song, range: Option<PlayRange>, from: f64, seconds: f6
     out
 }
 
-fn bars_range(from: u64, to: u64) -> Option<PlayRange> {
+priv fn bars_range(from: u64, to: u64) -> Option<PlayRange> {
     .Some(PlayRange { from: SongPos { bar: from }, to: .Some(SongPos { bar: to, pos: core.Fraction.new(1024, 1) }) })
 }
 
@@ -71,7 +71,7 @@ test "every picked place sounds when play starts there" {
 }
 
 /// A rest, then a bar that starts on a raked note.
-fn raked_second_bar() -> core.Song { song_of([[rest(1)], [raked(beat(4, [(3, 9)]), .Down, 3), rest(4), rest(2)]]) }
+priv fn raked_second_bar() -> core.Song { song_of([[rest(1)], [raked(beat(4, [(3, 9)]), .Down, 3), rest(4), rest(2)]]) }
 
 test "a range that ends before a raked beat plays none of its rake" {
     let bars = [beat(4, [(3, 5)]), raked(beat(4, [(3, 5)]), .Down, 3), graced(5, .None, false)?]

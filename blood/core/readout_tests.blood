@@ -1,11 +1,11 @@
 /// What the window says about places of the sample song.
 namespace core
 
-fn readout_at(song: Song, bar: u64, pos: Fraction, string: u8) -> CursorReadout {
+priv fn readout_at(song: Song, bar: u64, pos: Fraction, string: u8) -> CursorReadout {
     cursor_readout(song, Cursor { track: 0, bar, voice: 0, pos, string }, NoteValue.plain(8))
 }
 
-fn read_sample(bar: u64, pos: str, string: u8) -> CursorReadout { readout_at(sample_song(), bar, Fraction.parse(pos) ?? ZERO, string) }
+priv fn read_sample(bar: u64, pos: str, string: u8) -> CursorReadout { readout_at(sample_song(), bar, Fraction.parse(pos) ?? ZERO, string) }
 
 test "a fretted note reads its place, pitch and value" {
     let r = read_sample(5, "1/4", 2)

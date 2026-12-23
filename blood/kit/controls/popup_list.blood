@@ -2,14 +2,14 @@
 /// the keys are on.
 namespace kit
 
-const POPUP_ROW: f32 = 28.0
-const POPUP_GAP: f32 = 2.0
-const POPUP_PAD: f32 = 4.0
-const POPUP_RULE: f32 = 9.0
-const POPUP_SIDE: f32 = 12.0
-const POPUP_MARK: f32 = 16.0
+priv const POPUP_ROW: f32 = 28.0
+priv const POPUP_GAP: f32 = 2.0
+priv const POPUP_PAD: f32 = 4.0
+priv const POPUP_RULE: f32 = 9.0
+priv const POPUP_SIDE: f32 = 12.0
+priv const POPUP_MARK: f32 = 16.0
 /// Six rows and three quarters of the next, so that a longer list looks like one that scrolls.
-const POPUP_HEIGHT: f32 = 214.0
+priv const POPUP_HEIGHT: f32 = 214.0
 
 /// Which list is open, where, and on which row the keys are. One state serves all lists that are
 /// not open together: `owner` is the control that opened it.
@@ -47,10 +47,10 @@ pub enum PopupMsg {
 
 pub fn PopupState.is_open(s: PopupState, owner: ui.Id) -> bool { s.menu.open && s.owner == owner }
 
-fn popup_row_height(entry: ui.kit.MenuEntry) -> f32 { if entry is .Separator { POPUP_RULE } else { POPUP_ROW } }
+priv fn popup_row_height(entry: ui.kit.MenuEntry) -> f32 { if entry is .Separator { POPUP_RULE } else { POPUP_ROW } }
 
 /// The height of all rows with their padding.
-fn popup_height(entries: [ui.kit.MenuEntry]) -> f32 {
+priv fn popup_height(entries: [ui.kit.MenuEntry]) -> f32 {
     let height = 2.0 * POPUP_PAD
     for i in 0..entries.len() { height += popup_row_height(entries[i]) + (if i > 0 { POPUP_GAP } else { 0.0 }) }
     height

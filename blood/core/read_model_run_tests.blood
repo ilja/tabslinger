@@ -3,7 +3,7 @@
 namespace core
 
 /// Bar numbers of what is read, and whether the range goes to the end.
-fn read_ranges(bars: u32) -> Vec<(u32, Option<u32>)> {
+priv fn read_ranges(bars: u32) -> Vec<(u32, Option<u32>)> {
     let ranges: Vec<(u32, Option<u32>)> = []
     for bar in 1..=bars { ranges.push((bar, .Some(bar))) }
     for bar in 1..bars { ranges.push((bar, .Some(bar + 1))) }
@@ -11,7 +11,7 @@ fn read_ranges(bars: u32) -> Vec<(u32, Option<u32>)> {
     ranges
 }
 
-fn add_readouts(mut h: LineHash, song: Song) {
+priv fn add_readouts(mut h: LineHash, song: Song) {
     for track in 0..song.tracks.len() { for bar in 0..song.tracks[track].bars.len() {
         for voice in 0..song.tracks[track].bars[bar].voices.len() {
             let places = song.tracks[track].bars[bar].voices[voice].starts()
@@ -24,11 +24,11 @@ fn add_readouts(mut h: LineHash, song: Song) {
     } }
 }
 
-fn segment_line(segments: Vec<PedalSegment>) -> str {
+priv fn segment_line(segments: Vec<PedalSegment>) -> str {
     std.text.join(["${s.from} ${s.to} ${std.json.encode(s.start)} ${std.json.encode(s.end)}" for s in segments], ",")
 }
 
-fn add_controls(mut h: LineHash, song: Song) needs { std.test.Asserts } {
+priv fn add_controls(mut h: LineHash, song: Song) needs { std.test.Asserts } {
     let meters = meter_lengths(song)
     for track in song.tracks {
         let sounds = track.sounds()
@@ -48,7 +48,7 @@ fn add_controls(mut h: LineHash, song: Song) needs { std.test.Asserts } {
 }
 
 /// "outline text json validate readout controls", a hash each, as the oracle writes them.
-fn view_hashes(song: Song) -> str needs { std.test.Asserts } {
+priv fn view_hashes(song: Song) -> str needs { std.test.Asserts } {
     let outlines = LineHash {}
     outlines.add(std.json.encode(outline(song)))
     let texts = LineHash {}
@@ -68,7 +68,7 @@ fn view_hashes(song: Song) -> str needs { std.test.Asserts } {
     std.text.join([outlines.text(), texts.text(), jsons.text(), checks.text(), readouts.text(), controls.text()], " ")
 }
 
-fn check_read(song: Song, golden: [str]) needs { std.test.Asserts } {
+priv fn check_read(song: Song, golden: [str]) needs { std.test.Asserts } {
     std.test.assert_eq("the text of the bars", try { bars_text(bars_view(song, 1, 1, .None)?) } catch { e => "${e}" }, golden[0])
     std.test.assert_eq("the bars in JSON", try { bars_view(song, 1, 1, .None)?.json() } catch { e => "${e}" }, golden[1])
     std.test.assert_eq("the outline", std.json.encode(outline(song)), golden[2])
@@ -87,7 +87,7 @@ test "any bars of the fixed songs read as in Rust" {
 }
 
 /// The song that run `index` of `GOLDEN_RUNS` ends in.
-fn song_after_run(index: u64) -> Song needs { std.test.Asserts } {
+priv fn song_after_run(index: u64) -> Song needs { std.test.Asserts } {
     let song = match index % 3 { 0 => sample_song(), 1 => technique_song(), _ => new_document_song() }
     let doc = Document.new(move song)
     for line in GOLDEN_RUNS[index].split("\n") {
@@ -98,7 +98,7 @@ fn song_after_run(index: u64) -> Song needs { std.test.Asserts } {
 }
 
 /// Checks the songs of every fourth run from `first` on.
-fn check_run_views(first: u64) needs { std.test.Asserts } {
+priv fn check_run_views(first: u64) needs { std.test.Asserts } {
     for i in 0..GOLDEN_RUN_VIEWS.len() / 4 {
         let index = first + 4 * i
         let views = view_hashes(song_after_run(index))

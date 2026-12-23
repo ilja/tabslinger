@@ -4,9 +4,9 @@ namespace engrave
 /// `first_head` up to `end_head` are the heads of the beat among those of its voice; a rest has
 /// none.
 @derive(Copy)
-struct RawBeat { graphics: u64, dots: u8, first_head: u64, end_head: u64, is_rest: bool }
+priv struct RawBeat { graphics: u64, dots: u8, first_head: u64, end_head: u64, is_rest: bool }
 
-struct RawVoice {
+priv struct RawVoice {
     side: Option<Direction> = .None
     beats: Vec<RawBeat>
     /// The heads of all beats, those of one beat by step and string.
@@ -15,7 +15,7 @@ struct RawVoice {
     plans: Vec<BeatBeam> = []
 }
 
-fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
+priv fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
     let count = std.num.min(voice.beats.len(), notated.len)
     let raw = RawVoice { beats: Vec.with_capacity(count), heads: Vec.with_capacity(count), reach: Vec.with_capacity(count) }
     for i in 0..count {
@@ -36,7 +36,7 @@ fn raw_voice(voice: core.Voice, notated: [core.BeatNotation]) -> RawVoice {
 }
 
 /// Adds `head` among the heads from `first` on, which stay sorted by step and string.
-fn insert_head(mut heads: Vec<HeadLayout>, first: u64, head: HeadLayout) {
+priv fn insert_head(mut heads: Vec<HeadLayout>, first: u64, head: HeadLayout) {
     heads.push(head)
     let at = heads.len() - 1
     while at > first && comes_before(head, heads[at - 1]) {
@@ -46,9 +46,9 @@ fn insert_head(mut heads: Vec<HeadLayout>, first: u64, head: HeadLayout) {
     heads[at] = head
 }
 
-fn comes_before(a: HeadLayout, b: HeadLayout) -> bool { a.step < b.step || (a.step == b.step && a.string < b.string) }
+priv fn comes_before(a: HeadLayout, b: HeadLayout) -> bool { a.step < b.step || (a.step == b.step && a.string < b.string) }
 
-fn raw_head(note: core.NotatedNote, graphics: u64, harmonic: bool) -> HeadLayout {
+priv fn raw_head(note: core.NotatedNote, graphics: u64, harmonic: bool) -> HeadLayout {
     let .Some(pitch) = note.pitch else { return HeadLayout { string: note.string, step: MUTED_STEP, glyph: .Cross } }
     let glyph: Notehead = match graphics {
         0 => if harmonic { .DiamondWhole } else { .Whole }

@@ -3,7 +3,7 @@ namespace engrave
 
 /// Paper masks and fret text for one beat, from the highest string down, centred on `x` and moved
 /// aside for other voices.
-fn emit_numbers(beat: core.Beat, prepared: PreparedBeat, address: ItemAddress, x: f64, mut layers: Layers) {
+priv fn emit_numbers(beat: core.Beat, prepared: PreparedBeat, address: ItemAddress, x: f64, mut layers: Layers) {
     let last: u8 = 0
     for _ in 0..beat.notes.len() {
         // A chord has few notes: the next string is found faster than the notes are sorted.
@@ -19,7 +19,7 @@ fn emit_numbers(beat: core.Beat, prepared: PreparedBeat, address: ItemAddress, x
     }
 }
 
-fn emit_number(note: core.Note, x: f64, address: ItemAddress, mut layers: Layers) {
+priv fn emit_number(note: core.Note, x: f64, address: ItemAddress, mut layers: Layers) {
     let y = string_y(note.string)
     let width = mask_width(note.fret)
     layers.ink.masks.push(.Rect {

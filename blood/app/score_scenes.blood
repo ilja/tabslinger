@@ -58,7 +58,7 @@ pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.
     })
 }
 
-fn themed_scene(move song: core.Song, theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn themed_scene(move song: core.Song, theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
     let s = AppState.with_song(move song)
     s.settings.theme = theme
     s.rebuild_appearance()
@@ -66,9 +66,9 @@ fn themed_scene(move song: core.Song, theme: kit.ThemeChoice) -> AppState needs 
 }
 
 /// A picture is taken as on a light system, so the scene chooses dark.
-fn dark_scene(move song: core.Song) -> AppState needs { std.tasks.Tasks } { themed_scene(move song, .Dark) }
+priv fn dark_scene(move song: core.Song) -> AppState needs { std.tasks.Tasks } { themed_scene(move song, .Dark) }
 
-fn popup_scene(popup: Popup) -> AppState needs { std.tasks.Tasks } {
+priv fn popup_scene(popup: Popup) -> AppState needs { std.tasks.Tasks } {
     let s = dark_scene(core.sample_song())
     s.show_popup(popup)
     s
@@ -83,10 +83,10 @@ fn AppState.scene_edit(mut s: AppState, label: str, commands: [core.Command]) {
     s.refresh_score()
 }
 
-fn at_beat(bar: u32, voice: u32, pos: core.Fraction) -> core.BeatPosition { core.BeatPosition { bar, voice, pos } }
+priv fn at_beat(bar: u32, voice: u32, pos: core.Fraction) -> core.BeatPosition { core.BeatPosition { bar, voice, pos } }
 
 /// A long dark song in four sections with the cursor in the second.
-fn sectioned_scene(bars: u64) -> AppState needs { std.tasks.Tasks } {
+priv fn sectioned_scene(bars: u64) -> AppState needs { std.tasks.Tasks } {
     let song = core.long_sample_song(bars)
     for master in mut song.bars { master.section = .None }
     let names: [str; 4] = ["Intro", "Verse", "Chorus", "Outro"]
@@ -98,7 +98,7 @@ fn sectioned_scene(bars: u64) -> AppState needs { std.tasks.Tasks } {
 }
 
 /// The sample with a rhythm guitar and a bass beside its lead.
-fn tracks_song() -> core.Song {
+priv fn tracks_song() -> core.Song {
     let song = core.sample_song()
     let others: [(str, str, str); 2] = [("Rhythm guitar", "Overdrive", "drop_d"), ("Baritone", "", "standard")]
     for other in others {
@@ -113,7 +113,7 @@ fn tracks_song() -> core.Song {
 
 /// Voices on: a half and a quarter note in voice 2 of bar 5, and the cursor in voice 1 on its third
 /// beat.
-fn voices_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn voices_scene() -> AppState needs { std.tasks.Tasks } {
     let s = dark_scene(core.sample_song())
     let commands: Vec<core.Command> = [
         .SetVoicesEnabled(core.SetVoicesEnabled { enabled: true }),
@@ -125,7 +125,7 @@ fn voices_scene() -> AppState needs { std.tasks.Tasks } {
     s
 }
 
-fn second_voice(pos: core.Fraction, value: u64, fret: u8) -> core.Command {
+priv fn second_voice(pos: core.Fraction, value: u64, fret: u8) -> core.Command {
     .WriteBeat(core.WriteBeat {
         at: at_beat(5, 2, pos)
         value: if value > 0 { core.NoteValue.plain(value) } else { core.NoteValue.plain(4) }
@@ -134,7 +134,7 @@ fn second_voice(pos: core.Fraction, value: u64, fret: u8) -> core.Command {
 }
 
 /// The sample with names far longer than their places.
-fn long_title_song() -> core.Song {
+priv fn long_title_song() -> core.Song {
     let song = core.sample_song()
     song.title = "Night Signal and the Very Long Road Home Through the Mountains, Part Two"
     song.subtitle = "A study for lead guitar with an equally long explanation of itself, written to see where the words go"
@@ -143,7 +143,7 @@ fn long_title_song() -> core.Song {
 }
 
 /// Twelve tracks, the cursor on the last.
-fn many_tracks_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn many_tracks_scene() -> AppState needs { std.tasks.Tasks } {
     let song = core.sample_song()
     for number in 2..=12u64 {
         let track = song.tracks[0].clone()
@@ -157,7 +157,7 @@ fn many_tracks_scene() -> AppState needs { std.tasks.Tasks } {
 }
 
 /// The rhythm guitar in drop D, the second of two tracks, with its power chords.
-fn track_two_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn track_two_scene() -> AppState needs { std.tasks.Tasks } {
     let song = core.sample_song()
     let rhythm = song.tracks[0].clone()
     rhythm.name = "Rhythm guitar"
@@ -177,7 +177,7 @@ fn track_two_scene() -> AppState needs { std.tasks.Tasks } {
 }
 
 /// A chord no hand covers, and the list of playability notes open.
-fn playability_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn playability_scene() -> AppState needs { std.tasks.Tasks } {
     let s = dark_scene(core.sample_song())
     let at = at_beat(1, 1, core.ZERO)
     let commands: Vec<core.Command> = [
@@ -190,7 +190,7 @@ fn playability_scene() -> AppState needs { std.tasks.Tasks } {
 }
 
 /// The sample with one edit and a request for a new song.
-fn unsaved_scene() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn unsaved_scene() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
     let s = AppState.with_song(core.sample_song())
     s.press_key(.Digit(3))
     let tx = Tx {}
@@ -200,7 +200,7 @@ fn unsaved_scene() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
 
 /// The song with loop and metronome on, in the middle of its second bar: a bar and a half at 96
 /// BPM.
-fn playing_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn playing_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     s.settings.looping = true
     s.settings.metronome = true

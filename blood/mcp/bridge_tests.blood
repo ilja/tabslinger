@@ -1,7 +1,7 @@
 /// The whole bridge with a client, an app and sockets in memory.
 namespace mcp
 
-struct Talk { input: Vec<u8> = [], ended: bool = false, output: Vec<u8> = [], errors: str = "" }
+priv struct Talk { input: Vec<u8> = [], ended: bool = false, output: Vec<u8> = [], errors: str = "" }
 
 /// The other end of stdin and stdout.
 shareable service Client {
@@ -41,7 +41,7 @@ layer Client.Memory: std.sys.Stdio, Client {
     fn errors() -> str { std.sync.Shared.with_mutex(talk, { mut t => t.errors.clone() }) }
 }
 
-layer TwoTools: ToolTable {
+priv layer TwoTools: ToolTable {
     fn tools() -> Vec<ToolDef> { [ToolDef { name: name.clone(), description: "", kind: .Read, schema: "{}" } for name in ["get_outline", "hold", "bars"]] }
 }
 
@@ -54,17 +54,17 @@ layer Socket.Set: std.sys.Env {
     fn hostname() -> str fails { std.sys.IoError } { "" }
 }
 
-const HELLO: str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","title":"An Agent","version":"1"}}}"#
-const READY: str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+priv const HELLO: str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","title":"An Agent","version":"1"}}}"#
+priv const READY: str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
 
-fn say_call(id: u64, tool: str) needs { Client } {
+priv fn say_call(id: u64, tool: str) needs { Client } {
     Client.say("{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"tools/call\",\"params\":{\"name\":\"${tool}\"}}")
 }
 
-fn pause(ms: u64) { std.tasks.fiber_sleep(ms * 1_000_000) }
+priv fn pause(ms: u64) { std.tasks.fiber_sleep(ms * 1_000_000) }
 
 /// The ids of the replies in the order they came.
-fn reply_ids() -> str needs { Client } {
+priv fn reply_ids() -> str needs { Client } {
     let ids: Vec<str> = []
     for line in Client.heard().split("\n") {
         if line == "" { continue }
@@ -75,7 +75,7 @@ fn reply_ids() -> str needs { Client } {
 }
 
 /// Returns the clients that the app heard of meanwhile.
-fn cancel_a_call() -> str needs { Client, HostControl, LinkControl } {
+priv fn cancel_a_call() -> str needs { Client, HostControl, LinkControl } {
     Client.say(HELLO)
     Client.say(READY)
     say_call(1, "hold")
@@ -96,12 +96,12 @@ fn cancel_a_call() -> str needs { Client, HostControl, LinkControl } {
 
 /// The connection that names the client ends when its task is cancelled; sockets in memory do not
 /// notice that.
-fn end_presence() needs { LinkControl } {
+priv fn end_presence() needs { LinkControl } {
     pause(100)
     LinkControl.shut_down()
 }
 
-fn leave_during_a_call() needs { Client, HostControl, LinkControl } {
+priv fn leave_during_a_call() needs { Client, HostControl, LinkControl } {
     Client.say(HELLO)
     say_call(1, "hold")
     say_call(2, "hold")
@@ -112,7 +112,7 @@ fn leave_during_a_call() needs { Client, HostControl, LinkControl } {
     end_presence()
 }
 
-fn call_without_an_app() needs { Client } {
+priv fn call_without_an_app() needs { Client } {
     Client.say(HELLO)
     say_call(1, "get_outline")
     pause(50)

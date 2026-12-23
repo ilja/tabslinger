@@ -41,7 +41,7 @@ fn EditorSession.press_dead(mut s: EditorSession) -> KeyEffect fails { EditError
     effect
 }
 
-fn EditorSession.write_muted(mut s: EditorSession) -> KeyEffect fails { EditError } {
+priv fn EditorSession.write_muted(mut s: EditorSession) -> KeyEffect fails { EditError } {
     if s.selection.is_some() { return .Nothing }
     let at = s.cursor.note_position()
     let command = if s.beat_index().is_some() { Command.SetNote(SetNote { at, fret: .Muted }) } else {
@@ -54,7 +54,7 @@ fn EditorSession.write_muted(mut s: EditorSession) -> KeyEffect fails { EditErro
 }
 
 /// The fret the note at `at` had before X muted it, else the open string.
-fn EditorSession.muted_fret(s: EditorSession, at: NotePosition) -> u8 {
+priv fn EditorSession.muted_fret(s: EditorSession, at: NotePosition) -> u8 {
     let .Some(place) = MutedPlace.of(s.document, at) else { return 0 }
     s.muted.lookup(place) ?? 0
 }

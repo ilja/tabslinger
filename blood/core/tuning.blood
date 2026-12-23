@@ -32,7 +32,7 @@ pub fn Tuning.sounding_midi(t: Tuning, note: Note) -> Option<u8> {
     if midi <= 127 { .Some(midi) } else { .None }
 }
 
-const PITCH_CLASSES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+priv const PITCH_CLASSES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 /// "C-1" (0) to "G9" (127), sharps: 64 -> "E4", 38 -> "D2", 61 -> "C#4".
 pub fn pitch_name(midi: u8) -> str { "${PITCH_CLASSES[(midi % 12).to_u64()]}${(midi / 12).to_i64() - 1}" }
@@ -62,7 +62,7 @@ pub fn parse_pitch_name(text: str) -> Option<u8> {
 pub struct TuningPreset { id: str, label: str, tuning: Tuning }
 
 /// A preset from its open pitches, listed from string 1 (highest) to string 6.
-fn preset(id: str, label: str, open_midi: [u8; 6]) -> TuningPreset {
+priv fn preset(id: str, label: str, open_midi: [u8; 6]) -> TuningPreset {
     TuningPreset { id: id.clone(), label: label.clone(), tuning: Tuning { open_midi } }
 }
 
@@ -99,7 +99,7 @@ pub fn Tuning.label(t: Tuning) -> str {
     found.label.clone()
 }
 
-fn unknown_preset(id: str) -> str {
+priv fn unknown_preset(id: str) -> str {
     let text = "unknown tuning preset ${id}; presets are "
     for i in 0..12 {
         if i > 0 { text.push(", ") }
@@ -129,7 +129,7 @@ impl std.Json for Tuning {
     fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a tuning") }
 }
 
-fn read_tuning(mut p: std.json.Pull) -> Tuning fails { std.json.Bad } {
+priv fn read_tuning(mut p: std.json.Pull) -> Tuning fails { std.json.Bad } {
     let start = p.offset()
     let kind = p.peek_kind()?
     if kind is .Str {

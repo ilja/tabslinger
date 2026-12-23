@@ -1,8 +1,8 @@
 namespace app
 
-const RANKED: [str; 6] = ["Tremolo pick", "Palm mute", "Bar Settings…", "Bend…", "Go to B Verse", "Delete Track"]
+priv const RANKED: [str; 6] = ["Tremolo pick", "Palm mute", "Bar Settings…", "Bend…", "Go to B Verse", "Delete Track"]
 
-fn ranked(query: str, recent: [u64]) -> str { std.text.join([RANKED[i].clone() for i in rank_commands(query, RANKED, recent)], ", ") }
+priv fn ranked(query: str, recent: [u64]) -> str { std.text.join([RANKED[i].clone() for i in rank_commands(query, RANKED, recent)], ", ") }
 
 test "letters at the start of words rank first" {
     assert ranked("pm", []) == "Palm mute"

@@ -2,10 +2,10 @@
 namespace app
 
 /// A time step is 24 points wide and a quarter tone 14 high.
-const DRAG_STEP: f32 = 24.0
-const DRAG_QUARTER: f32 = 14.0
+priv const DRAG_STEP: f32 = 24.0
+priv const DRAG_QUARTER: f32 = 14.0
 
-fn curve_shape(points: [core.CurvePoint]) -> Vec<(i64, i64)> { [(point.time.to_i64(), point.quarter_tones.to_i64()) for point in points] }
+priv fn curve_shape(points: [core.CurvePoint]) -> Vec<(i64, i64)> { [(point.time.to_i64(), point.quarter_tones.to_i64()) for point in points] }
 
 /// The bend of the bent note in the song.
 fn LensBench.bend(l: LensBench) -> Vec<(i64, i64)> { if l.marks(5, 1).bend is .Some(bend) { curve_shape(bend.points()) } else { [] } }
@@ -24,7 +24,7 @@ fn LensBench.point(l: LensBench, index: u64) -> (f32, f32) {
     (r.x + r.w * 0.5, r.y + r.h * 0.5)
 }
 
-const CURVE_CHIP: str = "body/graph-column/graph/curve-chip"
+priv const CURVE_CHIP: str = "body/graph-column/graph/curve-chip"
 
 test "dragging a bend point snaps it to the grid" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {

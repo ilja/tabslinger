@@ -4,7 +4,7 @@ namespace mcp
 
 /// The object `text` as the Rust app has it: the keys of each object in order, and of a repeated
 /// key the last value.
-fn read_arguments(text: str) -> std.json.Value fails { std.json.Bad } {
+priv fn read_arguments(text: str) -> std.json.Value fails { std.json.Bad } {
     let value = parse_value(text)?
     let ordered = value_text(value)
     if ordered == text { value } else { std.json.Value.parse(ordered)? }
@@ -12,27 +12,27 @@ fn read_arguments(text: str) -> std.json.Value fails { std.json.Bad } {
 
 /// `arguments`, which `read_arguments` gave, as the arguments of a tool; a refusal has the words
 /// of serde.
-fn parse_arguments<T: core.Argument>(arguments: std.json.Value) -> T from {} fails { ToolRefusal } {
+priv fn parse_arguments<T: core.Argument>(arguments: std.json.Value) -> T from {} fails { ToolRefusal } {
     try { core.Argument.read<T>(arguments)? } catch { std.json.Bad { expected, .. } => fail invalid_arguments(expected) }
 }
 
 /// What a batch step says on its own tool's behalf.
-const STEP_KEY: str = "tool"
+priv const STEP_KEY: str = "tool"
 /// The batch's own arguments, which its steps do without.
-const GUARD_KEYS: [str; 2] = ["document", "expected_revision"]
+priv const GUARD_KEYS: [str; 2] = ["document", "expected_revision"]
 /// Batch steps are checked one by one, each against its own tool.
-const STEPS_KEY: str = "steps"
+priv const STEPS_KEY: str = "steps"
 
 /// The message for arguments of a tool call that `tool` does not have.
-fn unknown_in_call(tool: ToolDef, arguments: std.json.Value) -> Option<str> {
+priv fn unknown_in_call(tool: ToolDef, arguments: std.json.Value) -> Option<str> {
     unknown(tool, arguments, if tool.name == "batch" { STEPS_KEY } else { "" }, [])
 }
 
 /// The same for a batch step, which carries its tool name and no document.
-fn unknown_in_step(tool: ToolDef, step: std.json.Value) -> Option<str> { unknown(tool, step, STEP_KEY, GUARD_KEYS) }
+priv fn unknown_in_step(tool: ToolDef, step: std.json.Value) -> Option<str> { unknown(tool, step, STEP_KEY, GUARD_KEYS) }
 
 /// The keys of one object that its schema does not name.
-struct UnknownKeys {
+priv struct UnknownKeys {
     /// Where the object is, such as "notes[0]"; empty for the arguments themselves.
     path: str
     keys: Vec<str>
@@ -41,7 +41,7 @@ struct UnknownKeys {
 
 /// `allowed` is a key of the arguments that is not looked at, `not_here` the ones of the schema
 /// that are missing here.
-fn unknown(tool: ToolDef, arguments: std.json.Value, allowed: str, not_here: [str]) -> Option<str> {
+priv fn unknown(tool: ToolDef, arguments: std.json.Value, allowed: str, not_here: [str]) -> Option<str> {
     // The compiler made the schema: it is JSON.
     let root = std.json.Value.parse(tool.schema) catch { std.json.Bad { .. } => return .None }
     let search = SchemaSearch { root, allowed, not_here }
@@ -64,9 +64,9 @@ struct SchemaSearch {
 
 /// One of the shapes a value may have.
 @derive(Copy)
-struct ObjectShape { shape: view std.json.Value }
+priv struct ObjectShape { shape: view std.json.Value }
 
-fn is_one_of(key: str, keys: [str]) -> bool {
+priv fn is_one_of(key: str, keys: [str]) -> bool {
     for other in keys { if other == key { return true } }
     false
 }
@@ -123,7 +123,7 @@ fn SchemaSearch.names(s: SchemaSearch, properties: std.json.Value, key: str, pat
 }
 
 /// The name under `$$defs` that `shape` refers to; empty for none.
-fn referred_name(shape: std.json.Value) -> str {
+priv fn referred_name(shape: std.json.Value) -> str {
     let place = ""
     if shape.get_view("$$ref") is .Some(.Str(given)) { place = given.clone() }
     let prefix: u64 = "#/$$defs/".len()
@@ -133,7 +133,7 @@ fn referred_name(shape: std.json.Value) -> str {
 }
 
 /// Adds `shape` with its references followed and its alternatives taken apart.
-fn SchemaSearch.add_shapes(s: SchemaSearch, shape: view std.json.Value, mut into: Vec<ObjectShape>) from { s, shape } {
+priv fn SchemaSearch.add_shapes(s: SchemaSearch, shape: view std.json.Value, mut into: Vec<ObjectShape>) from { s, shape } {
     let referred = referred_name(shape)
     if referred != "" {
         if s.root.get_view("$$defs") is .Some(definitions) {
@@ -152,7 +152,7 @@ fn SchemaSearch.add_shapes(s: SchemaSearch, shape: view std.json.Value, mut into
 
 /// The one object shape `object` is meant to have, told apart by its constant keys such as
 /// "type".
-fn only_fitting(shapes: [ObjectShape], object: std.json.Value) -> Option<u64> {
+priv fn only_fitting(shapes: [ObjectShape], object: std.json.Value) -> Option<u64> {
     let fitting: Option<u64> = .None
     for i in 0..shapes.len {
         if !fits(shapes[i].shape, object) { continue }
@@ -162,7 +162,7 @@ fn only_fitting(shapes: [ObjectShape], object: std.json.Value) -> Option<u64> {
     fitting
 }
 
-fn fits(shape: std.json.Value, object: std.json.Value) -> bool {
+priv fn fits(shape: std.json.Value, object: std.json.Value) -> bool {
     let .Some(.Object { keys, values }) = shape.get_view("properties") else { return false }
     for i in 0..keys.len() {
         let .Some(.Str(constant)) = values.get(i).get_view("const") else { continue }
@@ -172,6 +172,6 @@ fn fits(shape: std.json.Value, object: std.json.Value) -> bool {
     true
 }
 
-fn SchemaSearch.add_each_shape(s: SchemaSearch, choices: view std.json.Value, mut into: Vec<ObjectShape>) from { s, choices } {
+priv fn SchemaSearch.add_each_shape(s: SchemaSearch, choices: view std.json.Value, mut into: Vec<ObjectShape>) from { s, choices } {
     if choices is .List(items) { for i in 0..items.len() { s.add_shapes(items.get(i), mut into) } }
 }

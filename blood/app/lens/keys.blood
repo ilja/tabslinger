@@ -21,7 +21,7 @@ pub fn lens_key(mut l: LensState, mut open: core.OpenDocument, key: ui.KeyIn, mo
     if asked == .Delete { l.finish(mut open, .Remove) } else { .Unused }
 }
 
-fn lens_key_of(key: ui.KeyIn, shift: bool) -> Option<core.LensKey> {
+priv fn lens_key_of(key: ui.KeyIn, shift: bool) -> Option<core.LensKey> {
     .Some(match key {
         .Left => if shift { .ShiftLeft } else { .Left }
         .Right => if shift { .ShiftRight } else { .Right }
@@ -34,15 +34,15 @@ fn lens_key_of(key: ui.KeyIn, shift: bool) -> Option<core.LensKey> {
     })
 }
 
-const NAMED_LENS_KEYS: [ui.KeyIn; 9] = [.Left, .Right, .Up, .Down, .Tab, .Delete, .Backspace, .Enter, .Escape]
+priv const NAMED_LENS_KEYS: [ui.KeyIn; 9] = [.Left, .Right, .Up, .Down, .Tab, .Delete, .Backspace, .Enter, .Escape]
 
 /// The characters of a keyboard: `!` to `~`.
-const FIRST_TYPED_KEY: u32 = 33
-const LAST_TYPED_KEY: u32 = 126
+priv const FIRST_TYPED_KEY: u32 = 33
+priv const LAST_TYPED_KEY: u32 = 126
 
 /// Binds what `lens_key` takes in the open panel, which comes before the keys of the window. Space
 /// plays and `?` shows the keys also while a lens is open.
-fn bind_lens_keys(l: LensState, mut v: ui.View<Msg>) {
+priv fn bind_lens_keys(l: LensState, mut v: ui.View<Msg>) {
     let typing = l.has_field()
     for shift in [false, true] {
         let mods = ui.Mods { shift }

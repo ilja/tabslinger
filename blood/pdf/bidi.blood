@@ -3,45 +3,45 @@
 namespace pdf
 
 @derive(Copy, Eq)
-enum BidiClass {
+priv enum BidiClass {
     L, R, AL, EN, ES, ET, AN, CS, NSM, BN, B, S, WS, ON
     LRE, LRO, RLE, RLO, PDF, LRI, RLI, FSI, PDI
 }
 
-const BIDI_CLASSES: [BidiClass; 23] = [
+priv const BIDI_CLASSES: [BidiClass; 23] = [
     .L, .R, .AL, .EN, .ES, .ET, .AN, .CS, .NSM, .BN, .B, .S, .WS, .ON,
     .LRE, .LRO, .RLE, .RLO, .PDF, .LRI, .RLI, .FSI, .PDI,
 ]
 
-fn bidi_class(character: u32) -> BidiClass {
+priv fn bidi_class(character: u32) -> BidiClass {
     let value = run_value(BIDI_CLASS_RUNS, character).to_u64()
     if value < BIDI_CLASSES.len() { BIDI_CLASSES[value] } else { .L }
 }
 
 /// The deepest level that text may nest to.
-const MAX_LEVEL: u8 = 125
+priv const MAX_LEVEL: u8 = 125
 /// Brackets open at once that are looked at.
-const MAX_BRACKETS: u64 = 63
+priv const MAX_BRACKETS: u64 = 63
 
-fn direction_of(level: u8) -> BidiClass { if level & 1 == 1 { .R } else { .L } }
+priv fn direction_of(level: u8) -> BidiClass { if level & 1 == 1 { .R } else { .L } }
 
-fn BidiClass.is_isolate_start(c: BidiClass) -> bool { c is .LRI | .RLI | .FSI }
+priv fn BidiClass.is_isolate_start(c: BidiClass) -> bool { c is .LRI | .RLI | .FSI }
 
 /// Characters that rule X9 takes out: they are kept, and passed over.
-fn BidiClass.is_removed(c: BidiClass) -> bool { c is .LRE | .LRO | .RLE | .RLO | .PDF | .BN }
+priv fn BidiClass.is_removed(c: BidiClass) -> bool { c is .LRE | .LRO | .RLE | .RLO | .PDF | .BN }
 
 /// Neutral characters and isolates.
-fn BidiClass.is_neutral(c: BidiClass) -> bool { c is .B | .S | .WS | .ON | .LRI | .RLI | .FSI | .PDI }
+priv fn BidiClass.is_neutral(c: BidiClass) -> bool { c is .B | .S | .WS | .ON | .LRI | .RLI | .FSI | .PDI }
 
 /// Part of a line that is read in one direction, as bytes of the text.
 @derive(Copy, Eq)
 pub struct VisualRun { pub from: u64, pub to: u64, pub backwards: bool }
 
 @derive(Copy)
-struct BidiChar { at: u64, character: u32, original: BidiClass, class: BidiClass, level: u8 = 0 }
+priv struct BidiChar { at: u64, character: u32, original: BidiClass, class: BidiClass, level: u8 = 0 }
 
 /// P2, P3 and X5c: the level of the line, and what each FSI stands for.
-fn read_classes(text: str, mut line: Vec<BidiChar>) -> u8 {
+priv fn read_classes(text: str, mut line: Vec<BidiChar>) -> u8 {
     let level: Option<u8> = .None
     let isolates: Vec<u64> = []
     let at: u64 = 0
@@ -73,14 +73,14 @@ fn read_classes(text: str, mut line: Vec<BidiChar>) -> u8 {
 }
 
 @derive(Copy, Eq)
-enum Forced { No, Left, Right, Isolate }
+priv enum Forced { No, Left, Right, Isolate }
 
 /// An entry of the stack of nested directions.
 @derive(Copy)
-struct Nesting { level: u8, forced: Forced }
+priv struct Nesting { level: u8, forced: Forced }
 
 /// Gives `c` the class that an override around it forces.
-fn BidiChar.force(mut c: BidiChar, forced: Forced) {
+priv fn BidiChar.force(mut c: BidiChar, forced: Forced) {
     match forced {
         .Left => { c.class = .L }
         .Right => { c.class = .R }
@@ -89,7 +89,7 @@ fn BidiChar.force(mut c: BidiChar, forced: Forced) {
 }
 
 /// X1 to X8: the level of each character by the controls around it.
-fn nest(mut line: Vec<BidiChar>, base: u8) {
+priv fn nest(mut line: Vec<BidiChar>, base: u8) {
     let stack: Vec<Nesting> = [Nesting { level: base, forced: .No }]
     let lost_isolates: u64 = 0
     let lost_embeddings: u64 = 0
@@ -149,10 +149,10 @@ fn nest(mut line: Vec<BidiChar>, base: u8) {
 
 /// Characters that are resolved together, by index: runs of one level, with the text of an
 /// isolate between them left out. `before` and `after` stand for what is around them.
-struct Sequence { chars: Vec<u64>, before: BidiClass, after: BidiClass }
+priv struct Sequence { chars: Vec<u64>, before: BidiClass, after: BidiClass }
 
 /// BD13 and X10.
-fn sequences(line: Vec<BidiChar>, base: u8) -> Vec<Sequence> {
+priv fn sequences(line: Vec<BidiChar>, base: u8) -> Vec<Sequence> {
     let done: Vec<Vec<u64>> = []
     let open: Vec<Vec<u64>> = []
     let from: u64 = 0
@@ -177,7 +177,7 @@ fn sequences(line: Vec<BidiChar>, base: u8) -> Vec<Sequence> {
     found
 }
 
-fn bounded(line: Vec<BidiChar>, base: u8, move chars: Vec<u64>) -> Sequence {
+priv fn bounded(line: Vec<BidiChar>, base: u8, move chars: Vec<u64>) -> Sequence {
     let first = chars[0]
     let last = chars[chars.len() - 1]
     let level = line[(for i in chars { if !line[i].original.is_removed() { break i } } else { first })].level
@@ -218,7 +218,7 @@ fn bounded(line: Vec<BidiChar>, base: u8, move chars: Vec<u64>) -> Sequence {
 }
 
 /// W1 to W7: marks, numbers and what belongs to them.
-fn resolve_weak(mut line: Vec<BidiChar>, s: Sequence) {
+priv fn resolve_weak(mut line: Vec<BidiChar>, s: Sequence) {
     // The class before this character for W1, W4 and W5: each rule sees the work of others only
     // as far as the order of the rules says.
     let before_w1 = s.before
@@ -302,10 +302,10 @@ fn resolve_weak(mut line: Vec<BidiChar>, s: Sequence) {
 
 /// Brackets that belong together, as places in the sequence.
 @derive(Copy)
-struct BracketPair { open: u64, close: u64 }
+priv struct BracketPair { open: u64, close: u64 }
 
 /// BD16.
-fn bracket_pairs(line: Vec<BidiChar>, s: Sequence) -> Vec<BracketPair> {
+priv fn bracket_pairs(line: Vec<BidiChar>, s: Sequence) -> Vec<BracketPair> {
     let pairs: Vec<BracketPair> = []
     // The bracket that stands for the pair, and its place.
     let open: Vec<(u32, u64)> = []
@@ -335,10 +335,10 @@ fn bracket_pairs(line: Vec<BidiChar>, s: Sequence) -> Vec<BracketPair> {
 }
 
 /// The direction in which a number counts for its neighbours: right.
-fn BidiClass.as_strong(c: BidiClass) -> BidiClass { if c is .EN | .AN { .R } else { c } }
+priv fn BidiClass.as_strong(c: BidiClass) -> BidiClass { if c is .EN | .AN { .R } else { c } }
 
 /// N0 for one pair of brackets.
-fn resolve_brackets(mut line: Vec<BidiChar>, s: Sequence, pair: BracketPair, own: BidiClass) {
+priv fn resolve_brackets(mut line: Vec<BidiChar>, s: Sequence, pair: BracketPair, own: BidiClass) {
     let has_own = false
     let has_other = false
     for k in pair.open + 1..pair.close {
@@ -380,7 +380,7 @@ fn resolve_brackets(mut line: Vec<BidiChar>, s: Sequence, pair: BracketPair, own
 }
 
 /// N0 to N2: brackets, spaces and signs.
-fn resolve_neutral(mut line: Vec<BidiChar>, s: Sequence) {
+priv fn resolve_neutral(mut line: Vec<BidiChar>, s: Sequence) {
     let own = direction_of(line[s.chars[0]].level)
     for pair in bracket_pairs(line, s) { resolve_brackets(mut line, s, pair, own) }
     let previous = s.before
@@ -405,7 +405,7 @@ fn resolve_neutral(mut line: Vec<BidiChar>, s: Sequence) {
 }
 
 /// L1: spaces and separators at the end have the direction of the line.
-fn reset_spaces(mut line: Vec<BidiChar>, base: u8) {
+priv fn reset_spaces(mut line: Vec<BidiChar>, base: u8) {
     let from: Option<u64> = .Some(0)
     let previous = base
     for i in 0..line.len() {
@@ -461,7 +461,7 @@ pub fn visual_runs(text: str) -> Vec<VisualRun> {
 }
 
 /// L2.
-fn reordered(line: Vec<BidiChar>, end: u64) -> Vec<VisualRun> {
+priv fn reordered(line: Vec<BidiChar>, end: u64) -> Vec<VisualRun> {
     let runs: Vec<VisualRun> = []
     let levels: Vec<u8> = []
     let highest: u8 = 0

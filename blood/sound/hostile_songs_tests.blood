@@ -2,7 +2,7 @@
 namespace sound
 
 /// A song file of one track whose bars all hold these voices.
-fn song_file(meter: str, bars: u64, swing: str, voices: str) -> str {
+priv fn song_file(meter: str, bars: u64, swing: str, voices: str) -> str {
     let masters = [
         "{\"meter\":\"${meter}\",\"key\":{\"fifths\":0,\"mode\":\"major\"},\"tempo_bpm\":${if i % 2 == 0 { 20u64 } else { 400u64 }},\"swing\":\"${swing}\"}" for i in 0..bars
     ]
@@ -11,9 +11,9 @@ fn song_file(meter: str, bars: u64, swing: str, voices: str) -> str {
 }
 
 /// `count` times the `beats`, as one voice.
-fn voice_file(count: u64, beats: str) -> str { "{\"beats\":[${std.text.join([beats.clone() for _ in 0..count], ",")}]}" }
+priv fn voice_file(count: u64, beats: str) -> str { "{\"beats\":[${std.text.join([beats.clone() for _ in 0..count], ",")}]}" }
 
-fn is_scheduled(text: str) -> bool fails { core.SongFileError } {
+priv fn is_scheduled(text: str) -> bool fails { core.SongFileError } {
     let song = core.decode_song(text)?
     let map = TimeMap.new(song, Speed {})
     for i in 0..40u64 {
@@ -31,7 +31,7 @@ fn is_scheduled(text: str) -> bool fails { core.SongFileError } {
     events.end.is_finite() && part.end.is_finite()
 }
 
-const EVERY_MARK: str = "\"marks\":{\"fermata\":true,\"hairpin\":\"crescendo\",\"dynamic\":\"p\",\"swell\":\"both\",\"wah\":\"open\",\"sound\":\"distorted\",\"grace\":[{\"string\":1,\"fret\":3}]}"
+priv const EVERY_MARK: str = "\"marks\":{\"fermata\":true,\"hairpin\":\"crescendo\",\"dynamic\":\"p\",\"swell\":\"both\",\"wah\":\"open\",\"sound\":\"distorted\",\"grace\":[{\"string\":1,\"fret\":3}]}"
 
 test "lengths on the finest grids and far past the bar are scheduled" {
     let fine = voice_file(30, "{\"duration\":\"1/899\"},{\"duration\":\"32/1\",${EVERY_MARK}},{\"duration\":\"1/667\",\"notes\":[{\"string\":1,\"fret\":0}],${EVERY_MARK}}")

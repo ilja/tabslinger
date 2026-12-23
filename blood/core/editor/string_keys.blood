@@ -30,7 +30,7 @@ fn EditorSession.press_string_key(mut s: EditorSession, key: EditorKey) -> Optio
 pub fn EditorKey.moves_string(k: EditorKey) -> bool { string_of_key(k).is_some() }
 
 /// The string a key stands for after a fret number, and whether the cursor then advances.
-fn string_of_key(key: EditorKey) -> Option<(u8, bool)> {
+priv fn string_of_key(key: EditorKey) -> Option<(u8, bool)> {
     match key {
         .Toggle(.Attack(.Tap)) => .Some((1, true))
         .Lens(.Slide) => .Some((2, true))

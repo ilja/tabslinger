@@ -27,8 +27,8 @@ pub fn Key.fifths(k: Key) -> i8 { k.fifths }
 pub fn Key.mode(k: Key) -> Mode { k.mode }
 
 /// From seven flats to seven sharps.
-const MAJOR_TONICS: [str; 15] = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"]
-const MINOR_TONICS: [str; 15] = ["A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]
+priv const MAJOR_TONICS: [str; 15] = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"]
+priv const MINOR_TONICS: [str; 15] = ["A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]
 
 /// Display name, e.g. "E minor" or "D♭ major".
 pub fn Key.label(k: Key) -> str {
@@ -38,7 +38,7 @@ pub fn Key.label(k: Key) -> str {
 
 /// Where each letter, from C, comes in the order of sharps F C G D A E B. Flats come in the
 /// opposite order.
-const SHARP_PLACE: [i8; 7] = [1, 3, 5, 0, 2, 4, 6]
+priv const SHARP_PLACE: [i8; 7] = [1, 3, 5, 0, 2, 4, 6]
 
 /// The signature's alteration for this letter in any octave.
 pub fn Key.alteration(k: Key, letter: Letter) -> Accidental {
@@ -47,8 +47,8 @@ pub fn Key.alteration(k: Key, letter: Letter) -> Accidental {
 }
 
 /// The letters by fifths, from C.
-const FIFTHS_LETTERS: [Letter; 7] = [.C, .G, .D, .A, .E, .B, .F]
-const FIFTHS_OFFSETS: [i64; 7] = [14, 15, 16, 17, 18, 19, 13]
+priv const FIFTHS_LETTERS: [Letter; 7] = [.C, .G, .D, .A, .E, .B, .F]
+priv const FIFTHS_OFFSETS: [i64; 7] = [14, 15, 16, 17, 18, 19, 13]
 
 /// Spells a sounding MIDI pitch one octave higher for guitar notation.
 pub fn Key.spell(k: Key, midi: u8) -> WrittenPitch {

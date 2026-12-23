@@ -2,29 +2,29 @@
 /// ones.
 namespace app
 
-const HARMONIC_ROW: f32 = 26.0
-const HARMONIC_GAP: f32 = 1.0
-const HARMONIC_HEIGHT: f32 = kit.SPACE_8 + 6.0 * HARMONIC_ROW + 5.0 * HARMONIC_GAP
-const HARMONIC_LABEL: f32 = 40.0
-const TOUCH_BUTTON: f32 = 20.0
-const TOUCH_WIDTH: f32 = 46.0
+priv const HARMONIC_ROW: f32 = 26.0
+priv const HARMONIC_GAP: f32 = 1.0
+priv const HARMONIC_HEIGHT: f32 = kit.SPACE_8 + 6.0 * HARMONIC_ROW + 5.0 * HARMONIC_GAP
+priv const HARMONIC_LABEL: f32 = 40.0
+priv const TOUCH_BUTTON: f32 = 20.0
+priv const TOUCH_WIDTH: f32 = 46.0
 
-fn harmonic_look() -> LensLook { LensLook { title: "Harmonic", cap: "N", width: 380.0 } }
+priv fn harmonic_look() -> LensLook { LensLook { title: "Harmonic", cap: "N", width: 380.0 } }
 
-fn harmonic_hints() -> Vec<(str, str)> { [("1–6", "Kind"), ("↑ ↓", "Choose"), ("← →", "Touch fret")] }
+priv fn harmonic_hints() -> Vec<(str, str)> { [("1–6", "Kind"), ("↑ ↓", "Choose"), ("← →", "Touch fret")] }
 
-fn harmonic_words(d: core.HarmonicDraft) -> str {
+priv fn harmonic_words(d: core.HarmonicDraft) -> str {
     let label = d.kind().names().0
     if d.touch_fret(d.kind()) is .Some(fret) { "$label $fret" } else { label }
 }
 
-fn draw_harmonic(d: core.HarmonicDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_harmonic(d: core.HarmonicDraft, pen: LensPen, mut v: ui.View<Msg>) {
     lens_column(mut v, HARMONIC_GAP) { mut v =>
         for i in 0..core.HARMONIC_KINDS.len() { draw_harmonic_row(d, core.HARMONIC_KINDS[i], i + 1, pen, mut v) }
     }
 }
 
-fn draw_harmonic_row(d: core.HarmonicDraft, kind: core.HarmonicKind, number: u64, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_harmonic_row(d: core.HarmonicDraft, kind: core.HarmonicKind, number: u64, pen: LensPen, mut v: ui.View<Msg>) {
     let current = d.kind() == kind
     let (label, name) = kind.names()
     let ground = if current { pen.chrome.selected_fill } else { ui.Color.clear() }
@@ -47,7 +47,7 @@ fn draw_harmonic_row(d: core.HarmonicDraft, kind: core.HarmonicKind, number: u64
     }
 }
 
-fn draw_touch_step(kind: core.HarmonicKind, up: bool, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_touch_step(kind: core.HarmonicKind, up: bool, pen: LensPen, mut v: ui.View<Msg>) {
     let (key, name, sign) = if up { ("up", "Touch fret up", "+") } else { ("down", "Touch fret down", "−") }
     let spec = kit.BarButtonSpec {
         w: points(TOUCH_BUTTON), h: TOUCH_BUTTON, radius: kit.SPACE_4, fill: pen.chrome.control_fill, border: pen.chrome.control_border

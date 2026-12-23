@@ -2,12 +2,12 @@
 namespace engrave
 
 /// Room between two pills.
-const PILL_GAP: f64 = 0.75
+priv const PILL_GAP: f64 = 0.75
 
 /// Adds the pills of one bar, one per voice with beats that does not fill it exactly, after its
 /// number at `number_x`, and returns where the last one ends. A voice without beats rests for the
 /// whole bar and needs none. A voice is named when the bar does not show the first voice alone.
-fn push_pills(bar: u64, number_x: f64, prepared: PreparedBar, meter: core.TimeSignature, mut out: Vec<DrawItem>) -> Option<f64> {
+priv fn push_pills(bar: u64, number_x: f64, prepared: PreparedBar, meter: core.TimeSignature, mut out: Vec<DrawItem>) -> Option<f64> {
     let named = prepared.voices.len() != 1 || prepared.voices[0].voice != 0
     let full = meter.length()
     let x = number_x + 2.0 + 0.875 * ("${bar + 1}".len().to_f64() - 1.0)

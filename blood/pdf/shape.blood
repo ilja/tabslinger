@@ -9,24 +9,24 @@ namespace pdf
 @derive(Copy)
 pub struct PlacedGlyph { pub id: u32, pub advance: f32, pub x: f32, pub y: f32, pub from: u64, pub to: u64 }
 
-const NUMERATOR: u32 = 2
-const DENOMINATOR: u32 = 4
-const FRACTION: u32 = 8
+priv const NUMERATOR: u32 = 2
+priv const DENOMINATOR: u32 = 4
+priv const FRACTION: u32 = 8
 /// Glyphs whose character has a mirror image that the font lacks as a character.
-const UNMIRRORED: u32 = 16
-const ISOLATED: u32 = 32
-const FINAL: u32 = 64
-const MEDIAL: u32 = 128
-const INITIAL: u32 = 256
+priv const UNMIRRORED: u32 = 16
+priv const ISOLATED: u32 = 32
+priv const FINAL: u32 = 64
+priv const MEDIAL: u32 = 128
+priv const INITIAL: u32 = 256
 
-const TAG_KERN: u64 = 0x6b65726e
-const TAG_MARK: u64 = 0x6d61726b
-const TAG_FRAC: u64 = 0x66726163
-const TAG_NUMR: u64 = 0x6e756d72
-const TAG_DNOM: u64 = 0x646e6f6d
+priv const TAG_KERN: u64 = 0x6b65726e
+priv const TAG_MARK: u64 = 0x6d61726b
+priv const TAG_FRAC: u64 = 0x66726163
+priv const TAG_NUMR: u64 = 0x6e756d72
+priv const TAG_DNOM: u64 = 0x646e6f6d
 
 /// The features that are on for every script.
-const FEATURES: [Feature; 21] = [
+priv const FEATURES: [Feature; 21] = [
     Feature { tag: 0x7276726e, stage: 0 } // rvrn
     Feature { tag: 0x63636d70 } // ccmp
     Feature { tag: 0x6c6f636c } // locl
@@ -51,14 +51,14 @@ const FEATURES: [Feature; 21] = [
 ]
 
 /// The ones for text from right to left, in place of the last three.
-const BACKWARDS_FEATURES: [Feature; 2] = [
+priv const BACKWARDS_FEATURES: [Feature; 2] = [
     Feature { tag: 0x72746c61 } // rtla
     Feature { tag: 0x72746c6d, mask: UNMIRRORED } // rtlm
 ]
 
 /// Arabic takes its features in this order, the forms of a letter before the ligatures. There a
 /// zero width joiner keeps letters apart as well.
-const ARABIC_FEATURES: [Feature; 10] = [
+priv const ARABIC_FEATURES: [Feature; 10] = [
     Feature { tag: 0x63636d70, stage: 2, skips_zwj: false } // ccmp
     Feature { tag: 0x6c6f636c, stage: 2, skips_zwj: false } // locl
     Feature { tag: 0x69736f6c, stage: 3, mask: ISOLATED, skips_zwj: false } // isol
@@ -71,7 +71,7 @@ const ARABIC_FEATURES: [Feature; 10] = [
     Feature { tag: 0x636c6967, stage: 9, skips_zwj: false } // clig
 ]
 
-fn features_for(script: Script, backwards: bool) -> Vec<Feature> {
+priv fn features_for(script: Script, backwards: bool) -> Vec<Feature> {
     let found: Vec<Feature> = Vec.with_capacity(40)
     if script == .Arabic {
         for feature in ARABIC_FEATURES { found.push(feature) }
@@ -90,7 +90,7 @@ fn features_for(script: Script, backwards: bool) -> Vec<Feature> {
 }
 
 /// The script of the first letter that has one.
-fn first_script(text: str) -> Script {
+priv fn first_script(text: str) -> Script {
     for character in text.chars() {
         let script = script_of(character)
         if script != .None { return script }
@@ -99,7 +99,7 @@ fn first_script(text: str) -> Script {
 }
 
 /// Whether the text is written from right to left; none where the script does not say it.
-fn Script.is_backwards(script: Script) -> Option<bool> {
+priv fn Script.is_backwards(script: Script) -> Option<bool> {
     match script {
         .None | .Unlisted => .None
         .Hebrew | .Arabic => .Some(true)
@@ -136,7 +136,7 @@ pub fn Font.shape(font: Font, text: str, backwards: bool) -> Vec<PlacedGlyph> {
 }
 
 /// What a font does for a script and a direction, found once when the font is read.
-struct Plan {
+priv struct Plan {
     substitutions: Vec<Step>
     positions: Vec<Step>
     has_fractions: bool
@@ -161,7 +161,7 @@ fn Script.index(script: Script) -> u64 {
 
 /// Which rules a plan is made of: two scripts for which this is equal share a plan.
 @derive(Copy, Eq)
-struct PlanKey { substitutions: u64, positions: u64, is_arabic: bool, is_placed: bool, backwards: bool }
+priv struct PlanKey { substitutions: u64, positions: u64, is_arabic: bool, is_placed: bool, backwards: bool }
 
 fn Plans.read(d: [u8], substitutions: LayoutTable, positions: LayoutTable, has_positions: bool) -> Plans {
     let plans = Plans { all: [], by_script: [] }
@@ -204,7 +204,7 @@ fn Plans.read(d: [u8], substitutions: LayoutTable, positions: LayoutTable, has_p
     plans
 }
 
-fn Shaping.shape_glyphs(mut s: Shaping, font: Font, script: Script, backwards: bool) {
+priv fn Shaping.shape_glyphs(mut s: Shaping, font: Font, script: Script, backwards: bool) {
     let d: [u8] = font.data
     let plan = font.plans.of(script, backwards)
     s.normalize(font, script == .Hebrew && !plan.has_mark_rules)
@@ -243,7 +243,7 @@ fn Shaping.shape_glyphs(mut s: Shaping, font: Font, script: Script, backwards: b
 }
 
 /// Letters with their marks, flags and emoji sequences count as one piece of text.
-fn Shaping.join_graphemes(mut s: Shaping) {
+priv fn Shaping.join_graphemes(mut s: Shaping) {
     let start: u64 = 0
     for i in 1..s.glyphs.len() {
         let c = s.glyphs[i].character
@@ -262,13 +262,13 @@ fn Shaping.join_graphemes(mut s: Shaping) {
     s.merge_clusters(start, s.glyphs.len())
 }
 
-fn is_flag_half(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
+priv fn is_flag_half(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
 
-fn is_emoji(c: u32) -> bool { c >= 0x2600 && c <= 0x27BF || c >= 0x1F000 && c <= 0x1FAFF }
+priv fn is_emoji(c: u32) -> bool { c >= 0x2600 && c <= 0x27BF || c >= 0x1F000 && c <= 0x1FAFF }
 
 /// Rules work in the direction of the script: a run that is read the other way is turned around.
 /// Numbers go from left to right in every script.
-fn Shaping.turn_to_script(mut s: Shaping, script: Script) {
+priv fn Shaping.turn_to_script(mut s: Shaping, script: Script) {
     let .Some(is_backwards) = script.is_backwards() else { return }
     if is_backwards != s.is_forward { return }
     if is_backwards {
@@ -292,7 +292,7 @@ fn Shaping.turn_to_script(mut s: Shaping, script: Script) {
 }
 
 /// Text read from right to left shows brackets the other way around.
-fn Shaping.mirror(mut s: Shaping, font: Font) {
+priv fn Shaping.mirror(mut s: Shaping, font: Font) {
     for g in mut s.glyphs {
         if mirrored(g.character) is .Some(other) && font.glyph(other).is_some() { g.character = other } else { g.mask |= UNMIRRORED }
     }
@@ -323,15 +323,15 @@ fn Shaping.normalize(mut s: Shaping, font: Font, joins_points: bool) {
     s.compose_marks(font, joins_points)
 }
 
-fn is_selector(c: u32) -> bool { c >= 0xFE00 && c <= 0xFE0F || c >= 0xE0100 && c <= 0xE01EF }
+priv fn is_selector(c: u32) -> bool { c >= 0xFE00 && c <= 0xFE0F || c >= 0xE0100 && c <= 0xE01EF }
 
-fn has_selector(glyphs: [Glyph]) -> bool { for g in glyphs { if is_selector(g.character) { break true } } else { false } }
+priv fn has_selector(glyphs: [Glyph]) -> bool { for g in glyphs { if is_selector(g.character) { break true } } else { false } }
 
-fn append_glyph(font: Font, g: Glyph, mut out: Vec<Glyph>) { out.push(Glyph { id: font.glyph(g.character) ?? 0, ..g }) }
+priv fn append_glyph(font: Font, g: Glyph, mut out: Vec<Glyph>) { out.push(Glyph { id: font.glyph(g.character) ?? 0, ..g }) }
 
 /// Appends the glyph of a character, or those of its parts. With `whole` only a character that
 /// the font lacks is taken apart.
-fn append_character(font: Font, g: Glyph, whole: bool, mut out: Vec<Glyph>) {
+priv fn append_character(font: Font, g: Glyph, whole: bool, mut out: Vec<Glyph>) {
     let found = font.glyph(g.character)
     if (!whole || found.is_none()) && append_parts(font, g, g.character, whole, mut out) { return }
     if found is .Some(id) {
@@ -350,7 +350,7 @@ fn append_character(font: Font, g: Glyph, whole: bool, mut out: Vec<Glyph>) {
 }
 
 /// Appends the parts of `character` when the font has them all.
-fn append_parts(font: Font, g: Glyph, character: u32, whole: bool, mut out: Vec<Glyph>) -> bool {
+priv fn append_parts(font: Font, g: Glyph, character: u32, whole: bool, mut out: Vec<Glyph>) -> bool {
     let .Some(parts) = decomposed(character) else { return false }
     let second: Option<u32> = if parts.1 == 0 { .None } else { font.glyph(parts.1) }
     if parts.1 != 0 && second.is_none() { return false }
@@ -363,16 +363,16 @@ fn append_parts(font: Font, g: Glyph, character: u32, whole: bool, mut out: Vec<
     true
 }
 
-fn append_part(g: Glyph, character: u32, id: u32, mut out: Vec<Glyph>) {
+priv fn append_part(g: Glyph, character: u32, id: u32, mut out: Vec<Glyph>) {
     let part = Glyph { id, ..g }
     part.describe(character)
     out.push(part)
 }
 
 /// Marks of one letter in the order in which fonts expect them.
-const LONGEST_MARKS: u64 = 32
+priv const LONGEST_MARKS: u64 = 32
 
-fn Shaping.sort_marks(mut s: Shaping) {
+priv fn Shaping.sort_marks(mut s: Shaping) {
     let from: u64 = 0
     while from < s.glyphs.len() {
         let to = from
@@ -402,7 +402,7 @@ fn Shaping.sort_marks(mut s: Shaping) {
     }
 }
 
-fn Shaping.compose_marks(mut s: Shaping, font: Font, joins_points: bool) {
+priv fn Shaping.compose_marks(mut s: Shaping, font: Font, joins_points: bool) {
     let letter: u64 = 0
     let i: u64 = 1
     while i < s.glyphs.len() {
@@ -427,14 +427,14 @@ fn Shaping.compose_marks(mut s: Shaping, font: Font, joins_points: bool) {
 }
 
 /// Hebrew letters with a dagesh, from alef on; 0 for those that have none.
-const DAGESH_FORMS: [u32; 27] = [
+priv const DAGESH_FORMS: [u32; 27] = [
     0xFB30, 0xFB31, 0xFB32, 0xFB33, 0xFB34, 0xFB35, 0xFB36, 0, 0xFB38, 0xFB39, 0xFB3A, 0xFB3B, 0xFB3C, 0,
     0xFB3E, 0, 0xFB40, 0xFB41, 0, 0xFB43, 0xFB44, 0, 0xFB46, 0xFB47, 0xFB48, 0xFB49, 0xFB4A,
 ]
 
 /// Pointed Hebrew letters that Unicode leaves apart, for fonts that cannot place the points.
 /// `rustybuzz` makes the Yiddish double yod out of one yod with a patah; here it stays a yod.
-fn composed_hebrew(letter: u32, point: u32) -> Option<u32> {
+priv fn composed_hebrew(letter: u32, point: u32) -> Option<u32> {
     let found: u32 = match (letter, point) {
         (0x05D9, 0x05B4) => 0xFB1D
         (0x05F2, 0x05B7) => 0xFB1F
@@ -456,7 +456,7 @@ fn composed_hebrew(letter: u32, point: u32) -> Option<u32> {
 }
 
 /// Spaces that a font may lack are as wide as Unicode describes them.
-fn space_width_of(character: u32) -> Option<SpaceWidth> {
+priv fn space_width_of(character: u32) -> Option<SpaceWidth> {
     .Some(match character {
         0x20 | 0xA0 => .Own
         0x2001 | 0x2003 | 0x3000 => .Share { parts: 1 }
@@ -474,7 +474,7 @@ fn space_width_of(character: u32) -> Option<SpaceWidth> {
     })
 }
 
-fn Font.space_width(font: Font, space: SpaceWidth, own: i64) -> i64 {
+priv fn Font.space_width(font: Font, space: SpaceWidth, own: i64) -> i64 {
     let em = font.units_per_em.to_i64()
     match space {
         .Own => own
@@ -490,7 +490,7 @@ fn Font.space_width(font: Font, space: SpaceWidth, own: i64) -> i64 {
 }
 
 /// Digits around a fraction slash become a fraction.
-fn Shaping.mark_fractions(mut s: Shaping) {
+priv fn Shaping.mark_fractions(mut s: Shaping) {
     let before = FRACTION | (if s.is_forward { NUMERATOR } else { DENOMINATOR })
     let after = FRACTION | (if s.is_forward { DENOMINATOR } else { NUMERATOR })
     let i: u64 = 0
@@ -512,7 +512,7 @@ fn Shaping.mark_fractions(mut s: Shaping) {
 
 /// How the letters from U+0600 on join: D on both sides, R with the one before only, U not at
 /// all; T is passed over, and x is when it is a mark.
-const JOINING: [str; 8] = [
+priv const JOINING: [str; 8] = [
     "UUUUUUxxUxxUxxxxxxxxxxxxxxxxxxxxDURRRRDRDRDDDDDRRRRDDDDDDDDDDDDDDDDDDDDDRDDxxxxxxxxxxxxxxxxxxxxxxxxx"
     "xxxxxxxxxxDDxRRRURRRDDDDDDDDDDDDDDDDRRRRRRRRRRRRRRRRRRDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDRDDRRRRR"
     "RRRRDRDRDDRRxRxxxxxxxUxxxxxxxxxxxxxxxxRRxxxxxxxxxxDDDxxDxxxxxxxxxxxxxxxTRxDDDRRRRRDDDDRDDDDDDDDDRDRD"
@@ -523,7 +523,7 @@ const JOINING: [str; 8] = [
     "DDDDDDDDDDDDDxxxxxxxxxxxxxxxxxxxxxxxxxU",
 ]
 
-fn joining_of(g: Glyph) -> u8 {
+priv fn joining_of(g: Glyph) -> u8 {
     let c = g.character
     if c == ZWJ { return 'D' }
     let kind: u8 = 'x'
@@ -537,7 +537,7 @@ fn joining_of(g: Glyph) -> u8 {
 }
 
 /// Gives each Arabic letter the mask of the form that its neighbours ask for.
-fn Shaping.join_arabic(mut s: Shaping) {
+priv fn Shaping.join_arabic(mut s: Shaping) {
     // The last letter, whether it joins the next one, and whether it is joined to the one before.
     let last: Option<u64> = .None
     let is_open = false
@@ -560,7 +560,7 @@ priv fn form_of(joined_before: bool, joined_after: bool) -> u32 {
 
 /// The ink of a glyph around its origin.
 @derive(Copy)
-struct Ink { left: i64, top: i64, width: i64, height: i64 }
+priv struct Ink { left: i64, top: i64, width: i64, height: i64 }
 
 /// None for a font whose outlines are not in the table glyf: their size is not written down.
 fn Font.ink(font: Font, glyph: u32) -> Option<Ink> {
@@ -575,7 +575,7 @@ fn Font.ink(font: Font, glyph: u32) -> Option<Ink> {
 }
 
 /// Places marks by the ink of the letters, for a font without rules for it.
-fn Shaping.place_marks(mut s: Shaping, font: Font) {
+priv fn Shaping.place_marks(mut s: Shaping, font: Font) {
     let base: u64 = 0
     while base < s.glyphs.len() {
         let end = base + 1
@@ -587,9 +587,9 @@ fn Shaping.place_marks(mut s: Shaping, font: Font) {
 
 /// Above, below or beside the letter, as the class of the mark says.
 @derive(Copy, Eq)
-enum MarkSide { Above, Below, Other }
+priv enum MarkSide { Above, Below, Other }
 
-fn Shaping.place_marks_on(mut s: Shaping, font: Font, base: u64, end: u64) {
+priv fn Shaping.place_marks_on(mut s: Shaping, font: Font, base: u64, end: u64) {
     let letter = s.glyphs[base]
     let .Some(ink) = font.ink(letter.id) else {
         for i in base + 1..end {
@@ -652,7 +652,7 @@ fn Shaping.place_marks_on(mut s: Shaping, font: Font, base: u64, end: u64) {
 }
 
 /// The class of a mark by the side of the letter on which it stands.
-fn fallback_class(g: Glyph) -> u8 {
+priv fn fallback_class(g: Glyph) -> u8 {
     let class = g.mark_class
     if class >= 200 { return class }
     match class {
@@ -667,7 +667,7 @@ fn fallback_class(g: Glyph) -> u8 {
 }
 
 /// Characters that show nothing become spaces without width.
-fn Shaping.hide_ignorables(mut s: Shaping, font: Font) {
+priv fn Shaping.hide_ignorables(mut s: Shaping, font: Font) {
     if font.glyph(' ') is .Some(space) {
         for g in mut s.glyphs { if g.is_ignorable() { g.id = space } }
     } else { s.glyphs.retain { g => !g.is_ignorable() } }

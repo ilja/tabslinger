@@ -2,10 +2,10 @@
 /// for, so that it can be searched and copied.
 namespace pdf
 
-const TAG_LENGTH: u64 = 6
+priv const TAG_LENGTH: u64 = 6
 
 /// What all pages together use of a face.
-fn merged(pages: Vec<FinishedPage>, face: u64) -> UsedGlyphs {
+priv fn merged(pages: Vec<FinishedPage>, face: u64) -> UsedGlyphs {
     let found = UsedGlyphs {}
     for page in pages {
         if face >= page.used.len() { continue }
@@ -18,13 +18,13 @@ fn merged(pages: Vec<FinishedPage>, face: u64) -> UsedGlyphs {
     found
 }
 
-fn merge_bits(mut into: Vec<u64>, bits: Vec<u64>) {
+priv fn merge_bits(mut into: Vec<u64>, bits: Vec<u64>) {
     while into.len() < bits.len() { into.push(0) }
     for i in 0..bits.len() { into[i] |= bits[i] }
 }
 
 /// The name of a font of which only some glyphs are there: six letters of its own come first.
-fn subset_name(font: Font, glyphs: Vec<u64>) -> str {
+priv fn subset_name(font: Font, glyphs: Vec<u64>) -> str {
     let key = std.bytes.Bytes.new()
     key.push_str(font.name)
     for glyph in glyphs { key.push_u16_le(glyph.to_u16()) }
@@ -38,7 +38,7 @@ fn subset_name(font: Font, glyphs: Vec<u64>) -> str {
 }
 
 /// The widths of the glyphs, in groups of neighbours.
-fn widths(font: Font, glyphs: Vec<u64>) -> std.bytes.Bytes {
+priv fn widths(font: Font, glyphs: Vec<u64>) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     out.push_byte('[')
     for i in 0..glyphs.len() {
@@ -54,10 +54,10 @@ fn widths(font: Font, glyphs: Vec<u64>) -> std.bytes.Bytes {
     out
 }
 
-const LONGEST_LIST: u64 = 100
+priv const LONGEST_LIST: u64 = 100
 
 /// The map from glyphs to text.
-fn text_map(font: Font, glyphs: Vec<u64>, used: UsedGlyphs) -> std.bytes.Bytes {
+priv fn text_map(font: Font, glyphs: Vec<u64>, used: UsedGlyphs) -> std.bytes.Bytes {
     let lines = std.bytes.Bytes.new()
     let entries: Vec<str> = []
     for glyph in glyphs {
@@ -96,9 +96,9 @@ fn text_map(font: Font, glyphs: Vec<u64>, used: UsedGlyphs) -> std.bytes.Bytes {
 }
 
 // Bits of what a font looks like.
-const FIXED_PITCH: u64 = 1
-const SYMBOLIC: u64 = 4
-const ITALIC: u64 = 64
+priv const FIXED_PITCH: u64 = 1
+priv const SYMBOLIC: u64 = 4
+priv const ITALIC: u64 = 64
 
 /// Writes the font as `FONT_OBJECTS` objects, the first of which is number `first`.
 fn Font.embed(font: Font, mut file: PdfFile, first: u64, used: UsedGlyphs) fails { BadFont } {
@@ -156,4 +156,4 @@ fn Font.embed(font: Font, mut file: PdfFile, first: u64, used: UsedGlyphs) fails
 }
 
 /// How many objects a font is.
-const FONT_OBJECTS: u64 = 5
+priv const FONT_OBJECTS: u64 = 5

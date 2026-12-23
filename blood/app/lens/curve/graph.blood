@@ -2,39 +2,39 @@
 /// its stretches.
 namespace app
 
-const GRAPH: ui.Size = ui.Size { w: 336.0, h: 134.0 }
-const GRAPH_HINT_GAP: f32 = 3.0
+priv const GRAPH: ui.Size = ui.Size { w: 336.0, h: 134.0 }
+priv const GRAPH_HINT_GAP: f32 = 3.0
 /// Room under the plot: the strip of stretches, then the time labels.
-const CURVE_STRIP_TOP: f32 = 99.0
-const CURVE_STRIP: f32 = 16.0
-const CURVE_STRIP_RADIUS: f32 = 4.0
-const CURVE_STRIP_INSET: f32 = 1.5
-const STRETCH_TEXT: f32 = 9.5
-const STRETCH_GAP: f32 = 5.0
-const STRETCH_ARROWS: f32 = 10.0
+priv const CURVE_STRIP_TOP: f32 = 99.0
+priv const CURVE_STRIP: f32 = 16.0
+priv const CURVE_STRIP_RADIUS: f32 = 4.0
+priv const CURVE_STRIP_INSET: f32 = 1.5
+priv const STRETCH_TEXT: f32 = 9.5
+priv const STRETCH_GAP: f32 = 5.0
+priv const STRETCH_ARROWS: f32 = 10.0
 /// Room a stretch's grips take at each end.
-const STRETCH_GRIP: f32 = 8.0
-const CURVE_TICK_TOP: f32 = 117.0
-const CURVE_TICK: f32 = 4.0
-const CURVE_AXIS_MIDDLE: f32 = 127.5
-const PITCH_LABEL_WIDTH: f32 = 29.0
-const POINT_RADIUS: f32 = 4.6
-const SELECTED_RADIUS: f32 = 5.8
-const HALO_RADIUS: f32 = 11.0
-const POINT_ARROW_REACH: f32 = 19.5
-const POINT_ARROW_LENGTH: f32 = 5.0
-const POINT_ARROW_HALF: f32 = 3.2
-const VALUE_CHIP: f32 = 20.0
-const VALUE_CHIP_CHARACTER: f32 = 6.0
-const VALUE_CHIP_PADDING: f32 = 10.0
-const VALUE_CHIP_REACH: f32 = 24.0
+priv const STRETCH_GRIP: f32 = 8.0
+priv const CURVE_TICK_TOP: f32 = 117.0
+priv const CURVE_TICK: f32 = 4.0
+priv const CURVE_AXIS_MIDDLE: f32 = 127.5
+priv const PITCH_LABEL_WIDTH: f32 = 29.0
+priv const POINT_RADIUS: f32 = 4.6
+priv const SELECTED_RADIUS: f32 = 5.8
+priv const HALO_RADIUS: f32 = 11.0
+priv const POINT_ARROW_REACH: f32 = 19.5
+priv const POINT_ARROW_LENGTH: f32 = 5.0
+priv const POINT_ARROW_HALF: f32 = 3.2
+priv const VALUE_CHIP: f32 = 20.0
+priv const VALUE_CHIP_CHARACTER: f32 = 6.0
+priv const VALUE_CHIP_PADDING: f32 = 10.0
+priv const VALUE_CHIP_REACH: f32 = 24.0
 /// The chip may reach into the gap beside the graph.
-const VALUE_CHIP_OVERHANG: f32 = 12.0
-const CURVE_WIDTH: f32 = 2.2
+priv const VALUE_CHIP_OVERHANG: f32 = 12.0
+priv const CURVE_WIDTH: f32 = 2.2
 /// Pieces the area under a bent line is filled in: all lines share the triangles of one canvas.
-const AREA_PIECES: u64 = 60
+priv const AREA_PIECES: u64 = 60
 
-fn draw_curve_graph(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_curve_graph(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let scale = s.lens.curve_scale(d)
     let axis = core.TimeAxis.of(d.targets(), s.song())
     let curve = d.curve()
@@ -64,7 +64,7 @@ fn draw_curve_graph(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui
 
 /// Takes the pointer on a part of the graph, from `top` on. The pointer goes on being told where it
 /// is on the graph after it left the part.
-fn draw_drag_ground(mut v: ui.View<Msg>, key: str, top: f32, height: f32, strip: bool) {
+priv fn draw_drag_ground(mut v: ui.View<Msg>, key: str, top: f32, height: f32, strip: bool) {
     v.col("$key-room", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.rect(key, ui.Box { w: .Fill, h: points(height), style: fill_style(mut v, ui.Color.clear()) })
         v.on_drag { e =>
@@ -81,17 +81,17 @@ fn draw_drag_ground(mut v: ui.View<Msg>, key: str, top: f32, height: f32, strip:
 
 /// Words on one line with their middle at `y`: from `x` on, centred on it, or up to it, as `share`
 /// 0, a half or 1 of their width lies left of `x`.
-fn paint_label(m: WindowMeasures, mut v: ui.View<Msg>, text: str, x: f32, y: f32, share: f32, size: f32, face: u8, ink: ui.Color) {
+priv fn paint_label(m: WindowMeasures, mut v: ui.View<Msg>, text: str, x: f32, y: f32, share: f32, size: f32, face: u8, ink: ui.Color) {
     let width = v.measure_text(text, ui.Font.sized(size, face))
     paint_words(m, mut v, text, x - width * share, y + m.middles[face.to_u64()] * size, size, face, ink, false)
 }
 
-fn paint_mark(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32) {
+priv fn paint_mark(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius })
 }
 
 /// The plot's ground and grid, and the ticks under it.
-fn paint_curve_backdrop(tab: core.CurveTab, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn paint_curve_backdrop(tab: core.CurveTab, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
     let strong = pen.chrome.strong_border
     let faint = pen.k.over(pen.k.c.border_base, pen.chrome.inset_well)
     paint_mark(mut v, PLOT_LEFT, PLOT_TOP, PLOT_WIDTH, PLOT_HEIGHT, pen.chrome.inset_well, 0.0)
@@ -108,7 +108,7 @@ fn paint_curve_backdrop(tab: core.CurveTab, axis: core.TimeAxis, scale: PitchSca
     for mark in marks { paint_mark(mut v, plot_x(mark.time.to_f32()) - 0.5, CURVE_TICK_TOP, 1.0, CURVE_TICK, strong, 0.0) }
 }
 
-fn paint_curve_labels(m: WindowMeasures, tab: core.CurveTab, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn paint_curve_labels(m: WindowMeasures, tab: core.CurveTab, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
     let muted = pen.k.c.text_muted
     for pitch in scale.low..=scale.high {
         if pitch % scale.grid_step() != 0 { continue }
@@ -130,7 +130,7 @@ fn paint_curve_labels(m: WindowMeasures, tab: core.CurveTab, axis: core.TimeAxis
 }
 
 /// One stretch as the strip shows it.
-struct CurveStretch {
+priv struct CurveStretch {
     left: f32
     width: f32
     name: str
@@ -140,7 +140,7 @@ struct CurveStretch {
     arrows_at: f32
 }
 
-fn curve_stretches(d: core.CurveLensDraft, mut v: ui.View<Msg>) -> Vec<CurveStretch> {
+priv fn curve_stretches(d: core.CurveLensDraft, mut v: ui.View<Msg>) -> Vec<CurveStretch> {
     let found: Vec<CurveStretch> = []
     let curve = d.curve()
     for segment in curve.segments() {
@@ -163,10 +163,10 @@ fn curve_stretches(d: core.CurveLensDraft, mut v: ui.View<Msg>) -> Vec<CurveStre
     found
 }
 
-fn CurveStretch.has_marks(s: CurveStretch) -> bool { s.width >= STRETCH_ARROWS + 2.0 * STRETCH_GRIP }
+priv fn CurveStretch.has_marks(s: CurveStretch) -> bool { s.width >= STRETCH_ARROWS + 2.0 * STRETCH_GRIP }
 
 /// One stretch's bar and the grips at its ends.
-fn paint_stretch(s: CurveStretch, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn paint_stretch(s: CurveStretch, pen: LensPen, mut v: ui.View<Msg>) {
     let edge = ui.Color.over_srgb(pen.chrome.panel, pen.chrome.accent, 0.45)
     let _ = v.paint_rect(ui.PaintRect {
         at: ui.Rect.new(s.left, CURVE_STRIP_TOP, s.width, CURVE_STRIP), fill: pen.chrome.control_fill, radius: CURVE_STRIP_RADIUS, border_w: 1.0, border_color: edge
@@ -179,7 +179,7 @@ fn paint_stretch(s: CurveStretch, pen: LensPen, mut v: ui.View<Msg>) {
 }
 
 /// The arrows that say a stretch moves.
-fn paint_stretch_arrows(mut c: ui.canvas.Ctx, s: CurveStretch, ink: ui.Color) {
+priv fn paint_stretch_arrows(mut c: ui.canvas.Ctx, s: CurveStretch, ink: ui.Color) {
     if !s.has_marks() { return }
     let y = CURVE_STRIP_TOP + CURVE_STRIP * 0.5
     let start = s.arrows_at - STRETCH_ARROWS * 0.5
@@ -192,7 +192,7 @@ fn paint_stretch_arrows(mut c: ui.canvas.Ctx, s: CurveStretch, ink: ui.Color) {
 }
 
 /// The curve over its shaded area, and the guide to the selected point.
-fn paint_curve(mut c: ui.canvas.Ctx, curve: core.CurveDraft, scale: PitchScale, pen: LensPen) {
+priv fn paint_curve(mut c: ui.canvas.Ctx, curve: core.CurveDraft, scale: PitchScale, pen: LensPen) {
     let accent = pen.chrome.accent
     let marks = curve.points()
     let floor = scale.y(0)
@@ -215,7 +215,7 @@ fn paint_curve(mut c: ui.canvas.Ctx, curve: core.CurveDraft, scale: PitchScale, 
 }
 
 /// Fills between a line and the resting pitch at `floor`.
-fn paint_area(mut c: ui.canvas.Ctx, line: CurveLine, pieces: u64, floor: f32, ink: ui.Color) {
+priv fn paint_area(mut c: ui.canvas.Ctx, line: CurveLine, pieces: u64, floor: f32, ink: ui.Color) {
     let from = line.from
     for i in 1..=pieces {
         let to = if i == pieces { line.to } else { line.at(i.to_f32() / pieces.to_f32()) }
@@ -234,13 +234,13 @@ fn paint_area(mut c: ui.canvas.Ctx, line: CurveLine, pieces: u64, floor: f32, in
 }
 
 /// The edges of the area have no soft rim: they would show where two pieces meet.
-fn fill_piece(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, p: ui.canvas.Pt, ink: ui.Color) {
+priv fn fill_piece(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, p: ui.canvas.Pt, ink: ui.Color) {
     if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() < 0.0001 { return }
     c.tri_solid(a, b, p, ink, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA)
 }
 
 /// The points; the selected one has a halo and the four arrows of where it can go.
-fn paint_curve_points(curve: core.CurveDraft, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn paint_curve_points(curve: core.CurveDraft, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
     let chrome = pen.chrome
     let marks = curve.points()
     for i in 0..marks.len {
@@ -266,10 +266,10 @@ fn paint_curve_points(curve: core.CurveDraft, scale: PitchScale, pen: LensPen, m
     }
 }
 
-fn paint_dot(mut v: ui.View<Msg>, at: ui.canvas.Pt, radius: f32, ink: ui.Color) { paint_mark(mut v, at.x - radius, at.y - radius, radius * 2.0, radius * 2.0, ink, radius) }
+priv fn paint_dot(mut v: ui.View<Msg>, at: ui.canvas.Pt, radius: f32, ink: ui.Color) { paint_mark(mut v, at.x - radius, at.y - radius, radius * 2.0, radius * 2.0, ink, radius) }
 
 /// A named, unpainted box over each point, for assistive technology.
-fn draw_point_names(tab: core.CurveTab, curve: core.CurveDraft, scale: PitchScale, mut v: ui.View<Msg>) {
+priv fn draw_point_names(tab: core.CurveTab, curve: core.CurveDraft, scale: PitchScale, mut v: ui.View<Msg>) {
     let marks = curve.points()
     for i in 0..marks.len {
         let at = scale.place(marks[i])
@@ -282,7 +282,7 @@ fn draw_point_names(tab: core.CurveTab, curve: core.CurveDraft, scale: PitchScal
 }
 
 /// While a point is held, its pitch and beat beside it.
-fn draw_value_chip(m: WindowMeasures, tab: core.CurveTab, curve: core.CurveDraft, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_value_chip(m: WindowMeasures, tab: core.CurveTab, curve: core.CurveDraft, axis: core.TimeAxis, scale: PitchScale, pen: LensPen, mut v: ui.View<Msg>) {
     let chrome = pen.chrome
     let point = curve.points()[curve.selected()]
     let at = scale.place(point)
@@ -298,7 +298,7 @@ fn draw_value_chip(m: WindowMeasures, tab: core.CurveTab, curve: core.CurveDraft
     }
 }
 
-fn draw_drag_hint(pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_drag_hint(pen: LensPen, mut v: ui.View<Msg>) {
     let (strong, muted) = (pen.k.c.text_base, pen.k.c.text_muted)
     v.row("hint", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         kit.text_line(mut v, "point", "Drag a point", note_style(LENS_NOTE, 600), strong, .Hug)

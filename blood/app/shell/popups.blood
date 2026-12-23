@@ -4,13 +4,13 @@ namespace app
 /// The version, as `Cargo.toml` has it until the Rust app goes.
 pub const VERSION: str = mcp.APP_VERSION
 
-const ABOUT_WIDTH: f32 = 360.0
-const WARNINGS_WIDTH: f32 = 440.0
-const WARNINGS_HEIGHT: f32 = 280.0
-const WARNING_LINE: f32 = 15.0
+priv const ABOUT_WIDTH: f32 = 360.0
+priv const WARNINGS_WIDTH: f32 = 440.0
+priv const WARNINGS_HEIGHT: f32 = 280.0
+priv const WARNING_LINE: f32 = 15.0
 
 /// The About box: the logo, the app's version and the commit it was built from.
-fn draw_about(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_about(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     kit.dialog(mut v, "about", "About TabSlinger", "", kit.DialogSpec { width: ABOUT_WIDTH, alert: true }, k, .ClosePopup, .Some(.ClosePopup), { mut v =>
@@ -26,7 +26,7 @@ fn draw_about(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The list of playability notes, over the button in the status bar that opens it.
-fn draw_warnings(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_warnings(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let count = s.playability.warnings.len()
@@ -59,7 +59,7 @@ fn draw_warnings(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_warning(s: AppState, index: u64, height: f32, text_width: f32, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_warning(s: AppState, index: u64, height: f32, text_width: f32, k: kit.Kit, mut v: ui.View<Msg>) {
     let warning: view core.PlayabilityWarning = s.playability.warnings[index]
     let place = warning_place(s.song(), warning)
     v.row_at("warning", index, ui.Box { w: .Fill, h: points(height) }) { mut v =>

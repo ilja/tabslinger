@@ -4,12 +4,12 @@ namespace sound
 
 /// Semitones at a time.
 @derive(Copy)
-struct PullPoint { at: f64, semitones: f64 }
+priv struct PullPoint { at: f64, semitones: f64 }
 
 /// Points joined by straight lines, one or more. Two points at one time are a jump. The points lie
 /// in one list for the whole track.
 @derive(Copy)
-struct PullLine {
+priv struct PullLine {
     first: u64
     end: u64
     /// Semitones the whole line lies higher than its points.
@@ -70,7 +70,7 @@ fn PullPoints.value(p: PullPoints, line: PullLine, at: f64) -> f64 {
 }
 
 /// The value of `line` at `at`, and nothing outside it.
-fn PullPoints.value_within(p: PullPoints, line: PullLine, at: f64) -> f64 {
+priv fn PullPoints.value_within(p: PullPoints, line: PullLine, at: f64) -> f64 {
     if at >= p.start_of(line) && at < p.end_of(line) { p.value(line, at) } else { 0.0 }
 }
 
@@ -84,10 +84,10 @@ struct Offsets {
 
 /// An event of a tone, at its time in the song.
 @derive(Copy)
-struct TimedKind { at: f64, kind: instrument.EventKind }
+priv struct TimedKind { at: f64, kind: instrument.EventKind }
 
 /// Lists that `Offsets.add_events` fills for each tone anew.
-struct OffsetScratch {
+priv struct OffsetScratch {
     times: Vec<f64> = []
     waiting: Vec<PullLine> = []
     /// The added lines that pull somewhere in the part at hand.
@@ -135,7 +135,7 @@ fn Offsets.add_events(o: Offsets, points: PullPoints, start: f64, end: f64, mut 
 }
 
 /// The times between `start` and `end` where a line turns, and those two, in order.
-fn collect_times(points: PullPoints, o: Offsets, start: f64, end: f64, mut times: Vec<f64>) {
+priv fn collect_times(points: PullPoints, o: Offsets, start: f64, end: f64, mut times: Vec<f64>) {
     times.clear()
     for line in o.bends { add_inner_times(points.points[line.first..line.end], start, end, mut times) }
     for line in o.added { add_inner_times(points.points[line.first..line.end], start, end, mut times) }
@@ -151,13 +151,13 @@ fn collect_times(points: PullPoints, o: Offsets, start: f64, end: f64, mut times
     times.truncate(kept)
 }
 
-fn add_inner_times(points: [PullPoint], start: f64, end: f64, mut times: Vec<f64>) {
+priv fn add_inner_times(points: [PullPoint], start: f64, end: f64, mut times: Vec<f64>) {
     for point in points { if point.at > start && point.at < end { times.push(point.at) } }
 }
 
 /// The order of two times; none is ever other than a number.
 @inline
-fn compare_times(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+priv fn compare_times(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
 /// Without the noise of float arithmetic, and without a negative zero.
-fn rounded_pull(semitones: f64) -> f64 { (semitones * 1e6).round() / 1e6 + 0.0 }
+priv fn rounded_pull(semitones: f64) -> f64 { (semitones * 1e6).round() / 1e6 + 0.0 }

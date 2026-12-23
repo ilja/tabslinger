@@ -2,14 +2,14 @@
 namespace pdf
 
 /// The small fonts in the places of the app's. The sans stands in for the bold one.
-fn small_fonts() -> Fonts fails { BadFont } {
+priv fn small_fonts() -> Fonts fails { BadFont } {
     let music = unpacked(SMALL_MUSIC)
     let mono = unpacked(SMALL_MONO)
     let sans = small_sans()
     Fonts.load(BundledFonts { music, mono, sans, sans_bold: sans }, .None)?
 }
 
-fn words(runs: Vec<Run>) -> str { std.text.join([run.text.clone() for run in runs], "") }
+priv fn words(runs: Vec<Run>) -> str { std.text.join([run.text.clone() for run in runs], "") }
 
 test "a long text is cut to its room" {
     let fonts = small_fonts()?

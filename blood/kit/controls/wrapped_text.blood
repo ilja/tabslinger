@@ -2,11 +2,11 @@
 /// close as the font allows, so here each line is a text of its own.
 namespace kit
 
-fn is_word_byte(c: u8) -> bool { (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') }
+priv fn is_word_byte(c: u8) -> bool { (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') }
 
 /// Where a line can end after byte `at`: behind a space, and behind a hyphen or a slash between a
 /// word and a letter. `at` is not the last byte.
-fn breaks_after(value: str, at: u64) -> bool {
+priv fn breaks_after(value: str, at: u64) -> bool {
     let c = value.byte(at)
     if c == ' ' { return value.byte(at + 1) != ' ' }
     (c == '-' || c == '/') && at > 0 && is_word_byte(value.byte(at - 1)) && value.byte(at + 1) > '9' && is_word_byte(value.byte(at + 1))
@@ -14,7 +14,7 @@ fn breaks_after(value: str, at: u64) -> bool {
 
 /// The end of the piece that starts at `from`: the next place where a line can end, or a line
 /// break, which is no part of it.
-fn piece_end(value: str, from: u64) -> u64 {
+priv fn piece_end(value: str, from: u64) -> u64 {
     let at = from
     while at < value.len() {
         if value.byte(at) == '\n' { return at }
@@ -24,7 +24,7 @@ fn piece_end(value: str, from: u64) -> u64 {
     at
 }
 
-fn without_end_spaces(value: str, from: u64, to: u64) -> u64 {
+priv fn without_end_spaces(value: str, from: u64, to: u64) -> u64 {
     let end = to
     while end > from && value.byte(end - 1) == ' ' { end -= 1 }
     end
@@ -33,7 +33,7 @@ fn without_end_spaces(value: str, from: u64, to: u64) -> u64 {
 /// The line of `value` that starts at `from`, `width` wide: past its last byte, and where the next
 /// one starts, none after the last. `measure` tells how wide the part from one byte to another is.
 /// A piece wider than a line is cut between letters.
-fn next_line(value: str, from: u64, width: f32, measure: |u64, u64| -> f32) -> (u64, Option<u64>) {
+priv fn next_line(value: str, from: u64, width: f32, measure: |u64, u64| -> f32) -> (u64, Option<u64>) {
     let used: f32 = 0.0
     let at = from
     while at < value.len() {
@@ -53,7 +53,7 @@ fn next_line(value: str, from: u64, width: f32, measure: |u64, u64| -> f32) -> (
     (value.len(), .None)
 }
 
-fn drawn_line<Msg>(mut v: ui.View<Msg>, value: str, from: u64, width: f32, font: ui.Font) -> (u64, Option<u64>) {
+priv fn drawn_line<Msg>(mut v: ui.View<Msg>, value: str, from: u64, width: f32, font: ui.Font) -> (u64, Option<u64>) {
     next_line(value, from, width) { a, b => v.measure_text(value[a..b], font) }
 }
 

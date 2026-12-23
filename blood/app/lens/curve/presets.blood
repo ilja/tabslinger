@@ -2,21 +2,21 @@
 namespace app
 
 /// From the line on the left to the rows.
-const PRESET_INSET: f32 = 12.0
-const PRESET_ROW: f32 = 22.0
-const PRESET_PICTURE: ui.Size = ui.Size { w: 42.0, h: 16.0 }
+priv const PRESET_INSET: f32 = 12.0
+priv const PRESET_ROW: f32 = 22.0
+priv const PRESET_PICTURE: ui.Size = ui.Size { w: 42.0, h: 16.0 }
 /// Top and bottom of a picture's curve.
-const PRESET_TOP: f32 = 3.0
-const PRESET_BOTTOM: f32 = 13.0
+priv const PRESET_TOP: f32 = 3.0
+priv const PRESET_BOTTOM: f32 = 13.0
 
-fn draw_curve_presets(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_curve_presets(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     v.row("presets", ui.Box { w: .Fill, h: .Fill, gap: PRESET_INSET }) { mut v =>
         block(mut v, "line", points(1.0), .Fill, pen.chrome.control_border)
         v.col("list", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_preset_list(d, pen, mut v) }
     }
 }
 
-fn draw_preset_list(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_preset_list(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     kit.section_label(mut v, "title", "Start from", pen.k.c.text_base)
     v.spacer("under-title", .Fill, points(2.0))
     lens_note(mut v, "words", "Examples. Pick one, then drag it.", 10.4, 400, pen.k.c.text_muted)
@@ -27,7 +27,7 @@ fn draw_preset_list(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_curve_preset(d: core.CurveLensDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_curve_preset(d: core.CurveLensDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
     let chrome = pen.chrome
     let preset = d.tab().preset(index)
     let from = d.preset() == .Some(index)
@@ -46,7 +46,7 @@ fn draw_curve_preset(d: core.CurveLensDraft, index: u64, pen: LensPen, mut v: ui
     }
 }
 
-fn draw_edited_chip(pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_edited_chip(pen: LensPen, mut v: ui.View<Msg>) {
     let edge = ui.Color.over_srgb(pen.chrome.control_fill, pen.chrome.accent, 0.45)
     let chip = v.style(ui.Style { radius: 3.0, border_w: 1.0, border: .Some(edge), pad: ui.Insets.xy(3.0, 0.0) })
     v.row("edited", ui.Box { w: .Hug, h: .Hug, style: chip }) { mut v =>
@@ -55,7 +55,7 @@ fn draw_edited_chip(pen: LensPen, mut v: ui.View<Msg>) {
 }
 
 /// The preset's curve over its resting line.
-fn paint_preset(mut c: ui.canvas.Ctx, tab: core.CurveTab, draft: core.CurveDraft, ink: ui.Color, rest: ui.Color) {
+priv fn paint_preset(mut c: ui.canvas.Ctx, tab: core.CurveTab, draft: core.CurveDraft, ink: ui.Color, rest: ui.Color) {
     // A bend rises from the bottom; the whammy bar falls from the top.
     let (zero, far, least) = if tab == .Bend { (PRESET_BOTTOM, PRESET_TOP, 4.0f32) } else { (PRESET_TOP, PRESET_BOTTOM, 8.0f32) }
     let points = draft.points()

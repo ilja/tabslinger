@@ -9,7 +9,7 @@ fn EditorSession.cursor_note(s: EditorSession) -> Option<Note> {
 }
 
 /// The written value of the cursor's beat, or of the next new beat at the append point.
-fn EditorSession.source_value(s: EditorSession) -> NoteValue { if s.current_beat() is .Some(beat) { value_of(beat, s.value) } else { s.value } }
+priv fn EditorSession.source_value(s: EditorSession) -> NoteValue { if s.current_beat() is .Some(beat) { value_of(beat, s.value) } else { s.value } }
 
 fn EditorSession.press_note_length(mut s: EditorSession, key: u8) -> KeyEffect fails { EditError } {
     if key < 1 || key > 8 { return .Nothing }
@@ -56,7 +56,7 @@ fn EditorSession.press_delete(mut s: EditorSession) -> KeyEffect fails { EditErr
     s.apply_edit("Delete note", .DeleteNote(DeleteNote { at: s.cursor.note_position() }))?
 }
 
-fn EditorSession.set_value_and_duration(mut s: EditorSession, value: NoteValue, label: str) -> KeyEffect fails { EditError } {
+priv fn EditorSession.set_value_and_duration(mut s: EditorSession, value: NoteValue, label: str) -> KeyEffect fails { EditError } {
     let .Some(beat) = s.current_beat() else {
         s.value = value
         return .Cursor
@@ -68,17 +68,17 @@ fn EditorSession.set_value_and_duration(mut s: EditorSession, value: NoteValue, 
     .Edited(move outcome)
 }
 
-fn EditorSession.clear_selected_beats(mut s: EditorSession, verb: str) -> KeyEffect fails { EditError } {
+priv fn EditorSession.clear_selected_beats(mut s: EditorSession, verb: str) -> KeyEffect fails { EditError } {
     s.edit_selection({ count => "${verb} ${counted_beats(count)}" }, { at, _ => [Command.DeleteBeat(DeleteBeat { at })] })?
 }
 
 /// A selected note that is tied or could be.
 @derive(Copy)
-struct TieableNote { string: u8, tied: bool }
+priv struct TieableNote { string: u8, tied: bool }
 
 /// Tie every selected note that has something to tie from, or untie them all when they already
 /// are.
-fn EditorSession.tie_selection(mut s: EditorSession) -> KeyEffect fails { EditError } {
+priv fn EditorSession.tie_selection(mut s: EditorSession) -> KeyEffect fails { EditError } {
     let found: Map<BeatPosition, Vec<TieableNote>> = Map.new()
     let tied = false
     for place in s.selected_places() {
@@ -108,7 +108,7 @@ fn EditorSession.beat_of(s: EditorSession, at: Address) -> view Beat from { s } 
 
 /// Run `commands_for` on each selected beat, left to right, as one step. A beat that an earlier
 /// command wrote over is skipped.
-fn EditorSession.edit_selection(mut s: EditorSession, label: u64 -> str, commands_for: (BeatPosition, Beat) -> Vec<Command>) -> KeyEffect fails { EditError } {
+priv fn EditorSession.edit_selection(mut s: EditorSession, label: u64 -> str, commands_for: (BeatPosition, Beat) -> Vec<Command>) -> KeyEffect fails { EditError } {
     let targets = s.selected_places()
     let plan = s.document.plan()
     let written_over: Set<BeatPosition> = Set.new()
@@ -126,16 +126,16 @@ fn EditorSession.edit_selection(mut s: EditorSession, label: u64 -> str, command
     if outcome.changed { .Edited(move outcome) } else { .Nothing }
 }
 
-fn counted_beats(count: u64) -> str { if count == 1 { "1 beat" } else { "${count} beats" } }
+priv fn counted_beats(count: u64) -> str { if count == 1 { "1 beat" } else { "${count} beats" } }
 
 /// The written value of a beat without its tuplet, or `fallback` when it has no note value.
-fn value_of(beat: Beat, fallback: NoteValue) -> NoteValue {
+priv fn value_of(beat: Beat, fallback: NoteValue) -> NoteValue {
     let .Some(value) = NoteValue.of_duration(beat.duration) else { return fallback }
     NoteValue { tuplet: Tuplets {}, ..value }
 }
 
 /// Twice or half the length, when that is still a note value.
-fn NoteValue.scaled(v: NoteValue, double: bool) -> Option<NoteValue> {
+priv fn NoteValue.scaled(v: NoteValue, double: bool) -> Option<NoteValue> {
     let length = v.length.mul(if double { Fraction { num: 2, den: 1 } } else { Fraction { num: 1, den: 2 } })
     if length.is_note_value() { .Some(NoteValue { length, ..v }) } else { .None }
 }
@@ -143,7 +143,7 @@ fn NoteValue.scaled(v: NoteValue, double: bool) -> Option<NoteValue> {
 fn NoteValue.dotted(v: NoteValue) -> NoteValue { NoteValue { dots: if v.dots < 2 { v.dots + 1 } else { 0u8 }, ..v } }
 
 /// Gives the beat the length `value` in its own tuplets; nothing without a value.
-fn set_beat_duration(at: BeatPosition, beat: Beat, value: Option<NoteValue>) -> Vec<Command> {
+priv fn set_beat_duration(at: BeatPosition, beat: Beat, value: Option<NoteValue>) -> Vec<Command> {
     let .Some(plain) = value else { return [] }
     [.SetDuration(SetDuration { at, value: NoteValue { tuplet: beat.duration.tuplets, ..plain } })]
 }

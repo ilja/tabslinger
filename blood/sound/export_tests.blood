@@ -1,7 +1,7 @@
 /// What an exported file holds.
 namespace sound
 
-fn exported(source: ExportSource, block: u64) -> Vec<f32> {
+priv fn exported(source: ExportSource, block: u64) -> Vec<f32> {
     let export = Export.new(source)
     let out: Vec<f32> = []
     let part: Vec<f32> = Vec.filled(2 * block, 0.0f32)
@@ -14,13 +14,13 @@ fn exported(source: ExportSource, block: u64) -> Vec<f32> {
 }
 
 /// Two short bars.
-fn short_song() -> core.Song {
+priv fn short_song() -> core.Song {
     let song = quarters(2)
     for bar in mut song.bars { bar.tempo_bpm = 400 }
     song
 }
 
-fn low_rate(song: core.Song) -> ExportSource { ExportSource { song, seed: 1, sample_rate: 22_050 } }
+priv fn low_rate(song: core.Song) -> ExportSource { ExportSource { song, seed: 1, sample_rate: 22_050 } }
 
 test "an export holds the music and its ring, and a part only its bars" {
     let song = short_song()
@@ -72,7 +72,7 @@ test "tracks rendered side by side give the same samples" {
     assert plain == beside && loudest(plain) > 0.05
 }
 
-fn little_endian(bytes: [u8], at: u64, count: u64) -> u64 {
+priv fn little_endian(bytes: [u8], at: u64, count: u64) -> u64 {
     let word: u64 = 0
     for i in 0..count { word = word | (bytes[at + i].to_u64() << (8 * i)) }
     word

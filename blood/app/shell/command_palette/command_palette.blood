@@ -1,12 +1,12 @@
 /// The command palette (⌘K): type part of a name, Return runs it.
 namespace app
 
-const USED_COMMANDS_KEY: str = "recent_commands"
+priv const USED_COMMANDS_KEY: str = "recent_commands"
 /// How many used commands are remembered.
-const USED_COMMANDS: u64 = 8
-const COMMANDS_WIDTH: f32 = 560.0
-const COMMAND_LIST: f32 = 360.0
-const COMMAND_ROW: f32 = 30.0
+priv const USED_COMMANDS: u64 = 8
+priv const COMMANDS_WIDTH: f32 = 560.0
+priv const COMMAND_LIST: f32 = 360.0
+priv const COMMAND_ROW: f32 = 30.0
 
 /// The open palette: what it can run, what was typed, and the lines that name it.
 pub struct CommandSearch {
@@ -17,7 +17,7 @@ pub struct CommandSearch {
 }
 
 /// The field for the query.
-fn query_field_id() -> ui.Id { ui.key("root").child("commands").child("panel").child("body").child("query") }
+priv fn query_field_id() -> ui.Id { ui.key("root").child("commands").child("panel").child("body").child("query") }
 
 /// Opens the palette, or closes it again.
 fn AppState.toggle_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
@@ -75,14 +75,14 @@ fn AppState.run_command(mut s: AppState, line: Option<u64>, mut tx: Tx) needs { 
     }
 }
 
-fn AppState.remember_command(mut s: AppState, id: str) needs { std.sys.Fs } {
+priv fn AppState.remember_command(mut s: AppState, id: str) needs { std.sys.Fs } {
     let used: Vec<str> = [id.clone()]
     for known in s.prefs.texts(USED_COMMANDS_KEY) { if known != id && used.len() < USED_COMMANDS { used.push(known.clone()) } }
     s.prefs.put_texts(USED_COMMANDS_KEY, used)
     s.prefs.save()
 }
 
-fn draw_command_palette(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_command_palette(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let count = s.commands.found.len()
@@ -106,7 +106,7 @@ fn draw_command_palette(s: AppState, mut v: ui.View<Msg>) {
     }) { mut _v => }
 }
 
-fn draw_command(s: AppState, line: u64, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_command(s: AppState, line: u64, k: kit.Kit, mut v: ui.View<Msg>) {
     let entry: view CommandEntry = s.commands.found[line]
     let chrome = s.appearance.chrome()
     let chosen = line == s.commands.selected

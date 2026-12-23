@@ -2,14 +2,14 @@
 namespace engrave
 
 /// Slack for boxes that only touch.
-const SLACK: f64 = 1e-6
+priv const SLACK: f64 = 1e-6
 
-fn overlaps(a: Bounds, b: Bounds) -> bool {
+priv fn overlaps(a: Bounds, b: Bounds) -> bool {
     a.at.x + SLACK < b.right() && b.at.x + SLACK < a.right() && a.at.y + SLACK < b.bottom() && b.at.y + SLACK < a.bottom()
 }
 
 /// What is wrong with a system: the first two things that meet, or nothing.
-fn fault(system: SystemLayout, margin: f64) -> str {
+priv fn fault(system: SystemLayout, margin: f64) -> str {
     let found = mark_fault(system, margin)
     if found.is_empty() { found = word_fault(system) }
     if found.is_empty() { found = sign_fault(system) }
@@ -20,11 +20,11 @@ fn fault(system: SystemLayout, margin: f64) -> str {
 
 /// The parentheses of two voices' interleaved chords reach into each other's boxes, and into
 /// strokes. `sign_fault` holds them apart from the heads.
-fn may_cross(shared: bool, a: MarkClass, b: MarkClass) -> bool {
+priv fn may_cross(shared: bool, a: MarkClass, b: MarkClass) -> bool {
     shared && ((a == .Parentheses && b is .Parentheses | .Tremolo) || (a == .Tremolo && b == .Parentheses))
 }
 
-fn mark_fault(system: SystemLayout, left: f64) -> str {
+priv fn mark_fault(system: SystemLayout, left: f64) -> str {
     let shared = system.items.any({ item => (item.voice() ?? 0) > 0 })
     for i in 0..system.marks.len() {
         let mark = system.marks[i]
@@ -41,7 +41,7 @@ fn mark_fault(system: SystemLayout, left: f64) -> str {
 }
 
 /// The box a word or sign takes, a little smaller than the engraver assumes.
-fn word_box(item: DrawItem) -> Option<Bounds> {
+priv fn word_box(item: DrawItem) -> Option<Bounds> {
     if item is .Text { at, role, value, size, .. } {
         let width = 0.4 * size * core.char_count(value).to_f64()
         let left = if role is .Fret | .Label | .SectionLetter { at.x - width / 2.0 } else { at.x }
@@ -50,7 +50,7 @@ fn word_box(item: DrawItem) -> Option<Bounds> {
     .None
 }
 
-fn word_fault(system: SystemLayout) -> str {
+priv fn word_fault(system: SystemLayout) -> str {
     let words: Vec<Bounds> = []
     for item in system.items { if word_box(item) is .Some(own) { words.push(own) } }
     for i in 0..words.len() { for j in i + 1..words.len() { if overlaps(words[i], words[j]) { return "words ${i} and ${j} meet" } } }
@@ -58,13 +58,13 @@ fn word_fault(system: SystemLayout) -> str {
 }
 
 @derive(Copy, Eq)
-enum SignKind { Head, Accidental, Rest, Parenthesis }
+priv enum SignKind { Head, Accidental, Rest, Parenthesis }
 
 /// A full-size notehead, rest, accidental or parenthesis.
 @derive(Copy)
-struct FullSign { bounds: Bounds, kind: SignKind, beat: ItemAddress }
+priv struct FullSign { bounds: Bounds, kind: SignKind, beat: ItemAddress }
 
-fn full_sign(item: DrawItem) -> Option<FullSign> {
+priv fn full_sign(item: DrawItem) -> Option<FullSign> {
     if item is .Glyph { origin, codepoint, em, address } {
         let .Some(own) = address else { return .None }
         if (em - 4.0).abs() > SLACK { return .None }
@@ -84,7 +84,7 @@ fn full_sign(item: DrawItem) -> Option<FullSign> {
 }
 
 /// Noteheads, rests and accidentals of all voices stay apart, and so do full-size fret numbers.
-fn sign_fault(system: SystemLayout) -> str {
+priv fn sign_fault(system: SystemLayout) -> str {
     let signs: Vec<FullSign> = []
     let numbers: Vec<Bounds> = []
     for item in system.items {
@@ -96,7 +96,7 @@ fn sign_fault(system: SystemLayout) -> str {
     ""
 }
 
-fn stand_apart(a: FullSign, b: FullSign) -> bool {
+priv fn stand_apart(a: FullSign, b: FullSign) -> bool {
     // The parentheses of a chord's heads stand in one column.
     if a.kind == .Parenthesis && b.kind == .Parenthesis { return true }
     // A dense cluster within one chord is not what this checks.
@@ -109,7 +109,7 @@ fn stand_apart(a: FullSign, b: FullSign) -> bool {
 }
 
 /// Whether `bounds` covers a part of a notehead, a stem or a beam.
-fn covers(bounds: Bounds, item: DrawItem) -> bool {
+priv fn covers(bounds: Bounds, item: DrawItem) -> bool {
     match item {
         .Glyph { origin, codepoint, em, .. } => {
             codepoint >= 0xE0A2 && codepoint <= 0xE0DB
@@ -124,7 +124,7 @@ fn covers(bounds: Bounds, item: DrawItem) -> bool {
     }
 }
 
-fn covers_beam(bounds: Bounds, beam: Beam) -> bool {
+priv fn covers_beam(bounds: Bounds, beam: Beam) -> bool {
     let thickness = beam.heights[3] - beam.heights[0]
     let x = std.f64.max(bounds.at.x, beam.left)
     let end = std.f64.min(bounds.right(), beam.right)
@@ -137,7 +137,7 @@ fn covers_beam(bounds: Bounds, beam: Beam) -> bool {
 }
 
 /// Marks that stack stay clear of the noteheads, stems and beams.
-fn ink_fault(system: SystemLayout) -> str {
+priv fn ink_fault(system: SystemLayout) -> str {
     for mark in system.marks {
         if mark.class is .Grace | .GraceTab | .Articulation | .Parentheses | .LeftFinger | .Tremolo { continue }
         for i in 0..system.items.len() { if covers(mark.bounds, system.items[i]) { return "a mark of bar ${mark.bar} covers item ${i}" } }
@@ -146,7 +146,7 @@ fn ink_fault(system: SystemLayout) -> str {
 }
 
 /// The box of a small x of a rake, on the tab or the staff.
-fn raked_cross(item: DrawItem) -> Option<Bounds> {
+priv fn raked_cross(item: DrawItem) -> Option<Bounds> {
     if item is .Text { role, value, size, .. } { if role == .Fret && value == "x" && size < 1.5 { return word_box(item) } }
     if item is .Glyph { origin, codepoint, em, .. } {
         if codepoint == 0xE0A9 && em < 3.0 { return .Some(Bounds { at: Point { x: origin.x, y: origin.y - 0.3 }, width: 0.76, height: 0.6 }) }
@@ -155,7 +155,7 @@ fn raked_cross(item: DrawItem) -> Option<Bounds> {
 }
 
 /// The x's of a rake stay clear of every number, head, accidental, stem and beam.
-fn rake_fault(system: SystemLayout) -> str {
+priv fn rake_fault(system: SystemLayout) -> str {
     for i in 0..system.items.len() {
         let .Some(bounds) = raked_cross(system.items[i]) else { continue }
         let on_staff = system.items[i] is .Glyph { .. }
@@ -174,7 +174,7 @@ fn rake_fault(system: SystemLayout) -> str {
 }
 
 /// The first fault of a layout with its system; nothing for a good one.
-fn layout_fault(layout: ScoreLayout) -> str {
+priv fn layout_fault(layout: ScoreLayout) -> str {
     for i in 0..layout.systems.len() {
         let found = fault(layout.systems[i], layout.options.margin)
         if !found.is_empty() { return "system ${i}: ${found}" }
@@ -194,12 +194,12 @@ test "marks never meet and never leave their row" {
 
 // Songs of one bar that once went wrong.
 
-fn accented() -> core.NoteMarks { core.NoteMarks { accent: .Some(.Normal) } }
-fn ghosted(string: u8, fret: u8) -> core.Note { marked_note(string, fret, core.NoteMarks { ghost: true }) }
-fn harmonic_note(string: u8, fret: u8, ghost: bool) -> core.Note { marked_note(string, fret, core.NoteMarks { ghost, harmonic: .Some(.Natural) }) }
-fn scraped(string: u8) -> core.Note { core.Note { string, fret: .Muted, marks: core.NoteMarks { pick_scrape: .Some(.Down) } } }
-fn picked(move beat: core.Beat, tremolo: core.Tremolo) -> core.Beat { with_marks(move beat, core.BeatMarks { tremolo: .Some(tremolo) }) }
-fn moved_octaves(move beat: core.Beat, octave: core.Ottava) -> core.Beat { with_marks(move beat, core.BeatMarks { octave: .Some(octave) }) }
+priv fn accented() -> core.NoteMarks { core.NoteMarks { accent: .Some(.Normal) } }
+priv fn ghosted(string: u8, fret: u8) -> core.Note { marked_note(string, fret, core.NoteMarks { ghost: true }) }
+priv fn harmonic_note(string: u8, fret: u8, ghost: bool) -> core.Note { marked_note(string, fret, core.NoteMarks { ghost, harmonic: .Some(.Natural) }) }
+priv fn scraped(string: u8) -> core.Note { core.Note { string, fret: .Muted, marks: core.NoteMarks { pick_scrape: .Some(.Down) } } }
+priv fn picked(move beat: core.Beat, tremolo: core.Tremolo) -> core.Beat { with_marks(move beat, core.BeatMarks { tremolo: .Some(tremolo) }) }
+priv fn moved_octaves(move beat: core.Beat, octave: core.Ottava) -> core.Beat { with_marks(move beat, core.BeatMarks { octave: .Some(octave) }) }
 
 test "tremolo strokes of two voices stay apart" {
     assert layout_fault(voices_layout([

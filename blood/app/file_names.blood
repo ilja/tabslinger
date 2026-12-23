@@ -1,22 +1,22 @@
 /// The names song files get.
 namespace app
 
-const EXTENSION: str = ".tabslinger"
+priv const EXTENSION: str = ".tabslinger"
 
 /// Leaves room within the 255-byte file name limit for the recovery suffix, the extension and the
 /// temporary name a write goes through.
-const MAX_STEM_BYTES: u64 = 180
+priv const MAX_STEM_BYTES: u64 = 180
 
 /// A song's name made safe to start a file name with.
-fn file_stem_for(name: str) -> str {
+priv fn file_stem_for(name: str) -> str {
     let safe = name.replace("/", "-").replace(":", "-")
     safe[0..safe.floor_char_boundary(std.num.min(MAX_STEM_BYTES, safe.len()))].clone()
 }
 
 /// `path`, ending in `.tabslinger`.
-fn with_extension(path: str) -> str { if path.ends_with(EXTENSION) { path.clone() } else { "$path$EXTENSION" } }
+priv fn with_extension(path: str) -> str { if path.ends_with(EXTENSION) { path.clone() } else { "$path$EXTENSION" } }
 
-fn unused_recovery_path(dir: str, name: str) -> str needs { std.sys.Fs } {
+priv fn unused_recovery_path(dir: str, name: str) -> str needs { std.sys.Fs } {
     let path = std.path.join(dir, "$name (recovered)$EXTENSION")
     let number: u64 = 1
     while mcp.exists(path) {

@@ -2,23 +2,23 @@
 /// and picking fingers.
 namespace engrave
 
-const WORD_SIZE: f64 = 1.2
-const ATTACK_SIZE: f64 = 1.25
-const FINGER_SIZE: f64 = 1.35
+priv const WORD_SIZE: f64 = 1.2
+priv const ATTACK_SIZE: f64 = 1.25
+priv const FINGER_SIZE: f64 = 1.35
 /// Height of the box of a line of words, and its baseline above the box's bottom.
-const WORD_BOX: f64 = 1.2
-const WORD_DESCENT: f64 = 0.25
+priv const WORD_BOX: f64 = 1.2
+priv const WORD_DESCENT: f64 = 0.25
 /// Height of a dynamic's box, and its baseline below the box's top.
-const DYNAMIC_BOX: f64 = 2.4
-const DYNAMIC_BASELINE: f64 = 1.78
-const TRILL_SIGN: u32 = 0xE566
-const TRILL_WAVE: u32 = 0xEAA4
+priv const DYNAMIC_BOX: f64 = 2.4
+priv const DYNAMIC_BASELINE: f64 = 1.78
+priv const TRILL_SIGN: u32 = 0xE566
+priv const TRILL_WAVE: u32 = 0xEAA4
 /// Advance of one piece of the trill's wavy line.
-const TRILL_ADVANCE: f64 = 0.948
+priv const TRILL_ADVANCE: f64 = 0.948
 /// Room a word keeps free after its end.
-const WORD_GAP: f64 = 0.5
+priv const WORD_GAP: f64 = 0.5
 
-fn draw_labels(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+priv fn draw_labels(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
     let order = beat.order()
     let harmonics = ""
     let attacks = ""
@@ -42,14 +42,14 @@ fn draw_labels(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
 }
 
 /// Adds `label` to `words` unless it is the one before.
-fn join_label(mut words: str, mut last: str, label: str) {
+priv fn join_label(mut words: str, mut last: str, label: str) {
     if last == label { return }
     if !words.is_empty() { words.push(" ") }
     words.push(label)
     last = label.clone()
 }
 
-fn harmonic_label(harmonic: core.Harmonic) -> str {
+priv fn harmonic_label(harmonic: core.Harmonic) -> str {
     match harmonic {
         .Natural => "N.H."
         .Artificial { .. } => "A.H."
@@ -60,10 +60,10 @@ fn harmonic_label(harmonic: core.Harmonic) -> str {
     }
 }
 
-fn attack_label(attack: core.Attack) -> str { match attack { .Tap => "T", .Slap => "S", .Pop => "P" } }
+priv fn attack_label(attack: core.Attack) -> str { match attack { .Tap => "T", .Slap => "S", .Pop => "P" } }
 
 /// "clean" or "dist." over the tab, once for an instant: of two voices the lower one's.
-fn draw_sound(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+priv fn draw_sound(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
     let .Some(sound) = beat.data.marks.sound else { return }
     if system.said_below(beat, { marks => marks.sound.is_some() }) { return }
     let words = if sound == .Clean { "clean" } else { "dist." }
@@ -82,7 +82,7 @@ fn PlacedBeat.mark(b: PlacedBeat, class: MarkClass, left: f64, right: f64, heigh
 }
 
 /// One line of words centred on the beat.
-fn words_mark(system: System, beat: PlacedBeat, class: MarkClass, move words: str, role: TextRole, size: f64) -> Mark {
+priv fn words_mark(system: System, beat: PlacedBeat, class: MarkClass, move words: str, role: TextRole, size: f64) -> Mark {
     let width = text_width(role, words, size)
     let left = system.fit(beat.x - width / 2.0, width)
     beat.mark(class, left, left + width, WORD_BOX, .Words(PlacedWords {
@@ -91,7 +91,7 @@ fn words_mark(system: System, beat: PlacedBeat, class: MarkClass, move words: st
 }
 
 /// "tr" over the staff with a wavy line to the end of the note.
-fn draw_trill(system: System, beat: PlacedBeat, order: NoteOrder, mut ink: TechniqueInk) {
+priv fn draw_trill(system: System, beat: PlacedBeat, order: NoteOrder, mut ink: TechniqueInk) {
     let string: u8 = 0
     for n in 0..order.count { if string == 0 && beat.note(order, n).marks.trill.is_some() { string = beat.note(order, n).string } }
     if string == 0 { return }
@@ -116,7 +116,7 @@ fn TrillLine.paint(l: TrillLine, bottom: f64, mut out: Vec<DrawItem>) {
     }
 }
 
-fn pattern_name(pattern: core.Rasgueado) -> str {
+priv fn pattern_name(pattern: core.Rasgueado) -> str {
     match pattern {
         .Ii => "ii"
         .Mi => "mi"
@@ -139,7 +139,7 @@ fn pattern_name(pattern: core.Rasgueado) -> str {
     }
 }
 
-fn dynamic_glyph(dynamic: core.Dynamic) -> u32 {
+priv fn dynamic_glyph(dynamic: core.Dynamic) -> u32 {
     match dynamic {
         .Ppp => 0xE52A
         .Pp => 0xE52B
@@ -153,9 +153,9 @@ fn dynamic_glyph(dynamic: core.Dynamic) -> u32 {
 }
 
 /// The ink width of a dynamic.
-fn dynamic_width(dynamic: core.Dynamic) -> f64 { sign_box(dynamic_glyph(dynamic)).width }
+priv fn dynamic_width(dynamic: core.Dynamic) -> f64 { sign_box(dynamic_glyph(dynamic)).width }
 
-fn dynamic_mark(system: System, beat: PlacedBeat, dynamic: core.Dynamic) -> Mark {
+priv fn dynamic_mark(system: System, beat: PlacedBeat, dynamic: core.Dynamic) -> Mark {
     let ink = sign_box(dynamic_glyph(dynamic))
     let left = system.fit(beat.x - ink.width / 2.0, ink.width)
     beat.mark(.Dynamic, left, left + ink.width, DYNAMIC_BOX, .Glyph(PlacedGlyph {
@@ -164,7 +164,7 @@ fn dynamic_mark(system: System, beat: PlacedBeat, dynamic: core.Dynamic) -> Mark
 }
 
 /// The picking fingers of a beat in a column below the tab, the highest string on top.
-fn draw_fingers(system: System, beat: PlacedBeat, order: NoteOrder, mut ink: TechniqueInk) {
+priv fn draw_fingers(system: System, beat: PlacedBeat, order: NoteOrder, mut ink: TechniqueInk) {
     let column = FingerColumn { x: 0.0, address: beat.address() }
     for i in 0..order.count {
         let note = beat.note(order, i)

@@ -29,7 +29,7 @@ pub shareable service AgentDesk {
 }
 
 /// A caller that sleeps until its call is answered.
-linear struct SleepingCaller { number: u64, answered: std.sync.Shared<std.sync.WaitFlag> }
+priv linear struct SleepingCaller { number: u64, answered: std.sync.Shared<std.sync.WaitFlag> }
 
 /// What the tasks and the window share.
 struct Desk { queue: CallQueue, sleeping: Vec<SleepingCaller>, agents: Option<Vec<str>> }
@@ -44,13 +44,13 @@ fn Desk.leave(mut d: Desk, number: u64) -> Option<SleepingCaller> {
     .None
 }
 
-fn wake_caller(move caller: Option<SleepingCaller>) {
+priv fn wake_caller(move caller: Option<SleepingCaller>) {
     let .Some(SleepingCaller { answered, .. }) = move caller else { return }
     std.sync.Shared.with(answered, { flag => flag.notify_all() })
     std.sync.Shared.release(move answered)
 }
 
-fn close_desk(move desk: std.sync.Shared<std.sync.Mutex<Desk>>) {
+priv fn close_desk(move desk: std.sync.Shared<std.sync.Mutex<Desk>>) {
     std.sync.Shared.release_mutex_with(move desk) { move left =>
         let Desk { sleeping, .. } = move left
         for caller in move sleeping { wake_caller(.Some(move caller)) }

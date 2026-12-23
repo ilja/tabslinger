@@ -9,17 +9,17 @@ namespace core
 pub struct Fraction { num: i64, den: u64 }
 
 /// 2^10 (1/128 with three dots) times lcm(1..=32) (tuplets).
-const TIME_GRID: u64 = 147_869_238_163_046_400
+priv const TIME_GRID: u64 = 147_869_238_163_046_400
 
 /// lcm(1..=32).
-const TUPLET_GRID: u64 = 144_403_552_893_600
+priv const TUPLET_GRID: u64 = 144_403_552_893_600
 
 /// The longest gap: 32 whole notes.
-const MAX_BASE: Fraction = Fraction { num: 32, den: 1 }
+priv const MAX_BASE: Fraction = Fraction { num: 32, den: 1 }
 
 pub const ZERO: Fraction = Fraction { num: 0, den: 1 }
 
-fn gcd(a: u64, b: u64) -> u64 {
+priv fn gcd(a: u64, b: u64) -> u64 {
     let x = a
     let y = b
     while y != 0 {
@@ -30,10 +30,10 @@ fn gcd(a: u64, b: u64) -> u64 {
     x
 }
 
-fn magnitude(n: i64) -> u64 { if n < 0 { (-(n + 1)).to_u64() + 1 } else { n.to_u64() } }
+priv fn magnitude(n: i64) -> u64 { if n < 0 { (-(n + 1)).to_u64() + 1 } else { n.to_u64() } }
 
 /// `num / den` in lowest terms.
-fn reduced(num: i64, den: u64) -> Fraction requires den > 0 {
+priv fn reduced(num: i64, den: u64) -> Fraction requires den > 0 {
     let g = gcd(magnitude(num), den)
     if g <= 1 { return Fraction { num, den: if num == 0 { 1u64 } else { den } } }
     Fraction { num: num / g.to_i64(), den: den / g }
@@ -61,7 +61,7 @@ pub fn Fraction.add(a: Fraction, b: Fraction) -> Fraction {
 }
 
 /// `up` and `down` bring the terms of `a` and `b` to one denominator.
-fn exact_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction fails { std.Overflow } {
+priv fn exact_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction fails { std.Overflow } {
     let num = a.num.checked_mul(up.to_i64())?.checked_add(b.num.checked_mul(down.to_i64())?)?
     reduced(num, a.den * up)
 }
@@ -69,7 +69,7 @@ fn exact_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction fails { s
 /// The sum of lengths no player writes: a file can hold a voice of a hundred whole notes on the
 /// finest grid. It is exact while its terms fit, else a little too long.
 @cold
-fn large_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction {
+priv fn large_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction {
     let (a_den, b_den) = (a.den.to_i64(), b.den.to_i64())
     let whole = (a.num / a_den).saturating_add(b.num / b_den)
     let rest = reduced(a.num % a_den * up.to_i64() + b.num % b_den * down.to_i64(), a.den * up)
@@ -83,7 +83,7 @@ fn large_sum(a: Fraction, b: Fraction, up: u64, down: u64) -> Fraction {
 }
 
 /// The grid a sum is rounded to when its terms leave 64 bits.
-const ROUGH_GRID: u64 = 1024
+priv const ROUGH_GRID: u64 = 1024
 
 pub fn Fraction.neg(f: Fraction) -> Fraction { Fraction { num: -f.num, den: f.den } }
 
@@ -131,7 +131,7 @@ impl std.Show for Fraction {
 }
 
 /// A whole number as Rust reads one: digits after at most one sign.
-fn parse_signed(text: str) -> Option<i64> {
+priv fn parse_signed(text: str) -> Option<i64> {
     let digits: str = if text.starts_with("+") { text[1..text.len()] } else { text }
     if digits.starts_with("+") { return .None }
     .Some(std.num.parse_i64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })

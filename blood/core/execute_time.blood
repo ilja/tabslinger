@@ -5,13 +5,13 @@ namespace core
 fn BeatTarget.replaced(t: BeatTarget, pos: Fraction, beat: Beat) -> Replaced { .Beat { at: position_of(t.at, t.bar, pos), beat: beat.clone() } }
 
 /// The index of the last start at or before `pos`.
-fn last_start(starts: [Fraction], pos: Fraction) -> Option<u64> {
+priv fn last_start(starts: [Fraction], pos: Fraction) -> Option<u64> {
     let found: Option<u64> = .None
     for i in 0..starts.len { if starts[i] <= pos { found = .Some(i) } }
     found
 }
 
-fn execute_make_tuplet(mut song: Song, mut patch: Patch, command: MakeTuplet) -> Applied fails { CommandError } {
+priv fn execute_make_tuplet(mut song: Song, mut patch: Patch, command: MakeTuplet) -> Applied fails { CommandError } {
     let target = resolve_beat(song, command.at)?
     validate_pos(song, target.bar, command.at.bar, command.at.pos)?
     validate_pos(song, target.bar, command.at.bar, command.to_pos)?
@@ -40,14 +40,14 @@ fn execute_make_tuplet(mut song: Song, mut patch: Patch, command: MakeTuplet) ->
 
 /// True when beats `first ..= last` hold some beats of `group`, and neither holds the whole of
 /// the other.
-fn takes_part(first: u64, last: u64, group: TupletGroup) -> bool {
+priv fn takes_part(first: u64, last: u64, group: TupletGroup) -> bool {
     let shares = group.first_beat <= last && group.last_beat >= first
     let holds_group = first <= group.first_beat && group.last_beat <= last
     let inside_group = group.first_beat <= first && last <= group.last_beat
     shares && !holds_group && !inside_group
 }
 
-fn execute_remove_tuplet(mut song: Song, mut patch: Patch, command: RemoveTuplet) -> Applied fails { CommandError } {
+priv fn execute_remove_tuplet(mut song: Song, mut patch: Patch, command: RemoveTuplet) -> Applied fails { CommandError } {
     let target = resolve_beat(song, command.at)?
     validate_pos(song, target.bar, command.at.bar, command.at.pos)?
     let voice = target.voice_of(song)
@@ -74,7 +74,7 @@ fn execute_remove_tuplet(mut song: Song, mut patch: Patch, command: RemoveTuplet
 /// Put `beats` where beats `target.beat ..= last` were, one after the other. Time they free
 /// becomes rests in the tuplets `outer`; time they add is taken from later beats, across the
 /// barline when needed. A bar that is already too long keeps all of them.
-fn relay(mut song: Song, mut patch: Patch, target: BeatTarget, last: u64, move beats: Vec<Beat>, outer: Tuplets) -> Applied fails { CommandError } {
+priv fn relay(mut song: Song, mut patch: Patch, target: BeatTarget, last: u64, move beats: Vec<Beat>, outer: Tuplets) -> Applied fails { CommandError } {
     let reach = TimeReach {}
     reach.add_beats(target.voice_of(song).beats)
     reach.add_beats(beats)
@@ -142,7 +142,7 @@ fn relay(mut song: Song, mut patch: Patch, target: BeatTarget, last: u64, move b
 }
 
 /// Puts `new` in place of beats `first .. past` of the target's voice.
-fn BeatTarget.replace_beats(t: BeatTarget, mut song: Song, first: u64, past: u64, move new: Vec<Beat>) {
+priv fn BeatTarget.replace_beats(t: BeatTarget, mut song: Song, first: u64, past: u64, move new: Vec<Beat>) {
     let beats = std.mem.replace(mut song.tracks[t.track].bars[t.bar].voices[t.voice].beats, [])
     let later = take_from<Beat>(mut beats, past)
     beats.truncate(first)
@@ -152,19 +152,19 @@ fn BeatTarget.replace_beats(t: BeatTarget, mut song: Song, first: u64, past: u64
 }
 
 /// A positive length on the time grid that fits the bar.
-fn validate_time(length: Fraction, meter: Fraction) fails { CommandError } {
+priv fn validate_time(length: Fraction, meter: Fraction) fails { CommandError } {
     if !length.is_on_time_grid() || length <= ZERO || length > meter { fail .InvalidTime { length } }
 }
 
 /// `length` can be added to and taken from the positions of the target's voice.
-fn BeatTarget.check_time(t: BeatTarget, song: Song, length: Fraction) fails { CommandError } {
+priv fn BeatTarget.check_time(t: BeatTarget, song: Song, length: Fraction) fails { CommandError } {
     let reach = TimeReach {}
     reach.add_beats(t.voice_of(song).beats)
     for time in [length, song.bars[t.bar].meter.length()] { reach.add(time) }
     reach.check(t.at)?
 }
 
-fn execute_insert_time(mut song: Song, mut patch: Patch, command: InsertTime) -> Applied fails { CommandError } {
+priv fn execute_insert_time(mut song: Song, mut patch: Patch, command: InsertTime) -> Applied fails { CommandError } {
     let target = resolve_beat(song, command.at)?
     validate_pos(song, target.bar, command.at.bar, command.at.pos)?
     let meter = song.bars[target.bar].meter.length()
@@ -209,7 +209,7 @@ fn execute_insert_time(mut song: Song, mut patch: Patch, command: InsertTime) ->
     applied
 }
 
-fn execute_delete_time(mut song: Song, mut patch: Patch, command: DeleteTime) -> Applied fails { CommandError } {
+priv fn execute_delete_time(mut song: Song, mut patch: Patch, command: DeleteTime) -> Applied fails { CommandError } {
     let target = resolve_beat(song, command.at)?
     validate_time(command.length, song.bars[target.bar].meter.length())?
     target.check_time(song, command.length)?

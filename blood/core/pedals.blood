@@ -3,7 +3,7 @@
 namespace core
 
 /// The longest the pedal takes to move to the next mark, in whole notes.
-const GLIDE: Fraction = Fraction { num: 1, den: 4 }
+priv const GLIDE: Fraction = Fraction { num: 1, den: 4 }
 
 /// A stretch over which a control moves in a straight line, from `start` at `from` to `end` at
 /// `to`. None is a wah that is off.
@@ -18,9 +18,9 @@ fn PedalSegment.value(s: PedalSegment, at: Fraction) -> Option<f64> {
     .Some(start + (end - start) * share)
 }
 
-fn segment_holding(from: Fraction, to: Fraction, value: Option<f64>) -> PedalSegment { PedalSegment { from, to, start: value, end: value } }
+priv fn segment_holding(from: Fraction, to: Fraction, value: Option<f64>) -> PedalSegment { PedalSegment { from, to, start: value, end: value } }
 
-fn segment_moving(from: Fraction, to: Fraction, start: f64, end: f64) -> PedalSegment {
+priv fn segment_moving(from: Fraction, to: Fraction, start: f64, end: f64) -> PedalSegment {
     PedalSegment { from, to, start: .Some(start), end: .Some(end) }
 }
 
@@ -34,7 +34,7 @@ pub struct PedalLine {
 }
 
 /// The first segment that ends after `at`, or how many there are.
-fn PedalLine.segment_after(p: PedalLine, at: Fraction) -> u64 {
+priv fn PedalLine.segment_after(p: PedalLine, at: Fraction) -> u64 {
     let low: u64 = 0
     let high = p.segments.len()
     while low < high {
@@ -68,7 +68,7 @@ pub fn PedalLine.in_bar(p: PedalLine, bar: u64) -> Vec<PedalSegment> {
 
 /// Where each bar starts, and where the last ends: a bar lasts as long as its longest voice.
 /// `meters` holds the length of each bar.
-fn bar_starts(bars: [Bar], meters: [Fraction]) -> Vec<Fraction> {
+priv fn bar_starts(bars: [Bar], meters: [Fraction]) -> Vec<Fraction> {
     let at = ZERO
     let starts: Vec<Fraction> = Vec.with_capacity<Fraction>(bars.len + 1)
     starts.push(at)
@@ -83,11 +83,11 @@ fn bar_starts(bars: [Bar], meters: [Fraction]) -> Vec<Fraction> {
 
 /// What a beat says to the pedals, with its time from the start of the score.
 @derive(Copy)
-struct PedalBeat { from: Fraction, to: Fraction, wah: Option<Wah>, swell: Option<Swell>, joined: bool, picked: bool }
+priv struct PedalBeat { from: Fraction, to: Fraction, wah: Option<Wah>, swell: Option<Swell>, joined: bool, picked: bool }
 
 /// The beats of every voice that move a pedal, or that are picked when `picks` is set, in time
 /// order, the first voice first.
-fn pedal_beats(track: Track, starts: [Fraction], picks: bool) -> Vec<PedalBeat> {
+priv fn pedal_beats(track: Track, starts: [Fraction], picks: bool) -> Vec<PedalBeat> {
     let all: Vec<PedalBeat> = []
     for bar in 0..std.num.min(track.bars.len(), starts.len) {
         for voice in track.bars[bar].voices {
@@ -109,7 +109,7 @@ fn pedal_beats(track: Track, starts: [Fraction], picks: bool) -> Vec<PedalBeat> 
 
 /// Where the wah stands from a time on.
 @derive(Copy)
-struct WahStand { from: Fraction, value: Option<f64> }
+priv struct WahStand { from: Fraction, value: Option<f64> }
 
 /// The wah pedal along the track: 0 closed to 1 open. It moves to the next mark over at
 /// most a quarter note before it. `meters` holds the length of each bar.
@@ -143,10 +143,10 @@ pub fn Track.wah_line(t: Track, meters: [Fraction]) -> PedalLine {
 
 /// A swell over one or more beats.
 @derive(Copy)
-struct SwellRun { from: Fraction, to: Fraction, swell: Swell }
+priv struct SwellRun { from: Fraction, to: Fraction, swell: Swell }
 
 /// Beats that join the one before, and voices that say the same at once, are one swell.
-fn swell_runs(beats: [PedalBeat]) -> Vec<SwellRun> {
+priv fn swell_runs(beats: [PedalBeat]) -> Vec<SwellRun> {
     let runs: Vec<SwellRun> = []
     for beat in beats {
         let .Some(swell) = beat.swell else { continue }
@@ -171,7 +171,7 @@ fn swell_runs(beats: [PedalBeat]) -> Vec<SwellRun> {
 
 /// The knob between swells, from `at` to `to`: down until the first pick from `down` on, then up.
 /// `next` is the beat to look from, as the rests come in order.
-fn add_rest(mut segments: Vec<PedalSegment>, beats: [PedalBeat], mut next: u64, at: Fraction, to: Fraction, down: Option<Fraction>) {
+priv fn add_rest(mut segments: Vec<PedalSegment>, beats: [PedalBeat], mut next: u64, at: Fraction, to: Fraction, down: Option<Fraction>) {
     let up = at
     if down is .Some(since) {
         while next < beats.len && !(beats[next].picked && beats[next].from >= since) { next += 1 }

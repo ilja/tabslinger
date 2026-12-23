@@ -3,7 +3,7 @@
 namespace core
 
 /// Reads a whole number from `low` to `high`.
-fn read_bounded(bytes: [u8], mut at: u64, low: u8, high: u8) -> u8 fails { std.json.Bad } {
+priv fn read_bounded(bytes: [u8], mut at: u64, low: u8, high: u8) -> u8 fails { std.json.Bad } {
     let start = at
     let value: u8 = std.Json.from_json(bytes, mut at)?
     if value < low || value > high { fail bad_value(start, "${value} is out of range; use ${low} to ${high}") }

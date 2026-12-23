@@ -4,7 +4,7 @@ namespace instrument
 pub const MAX_TRACKS: u64 = 32
 /// Most takes that play: one per track, and second takes for as many double takes as still leave
 /// the audio thread room to spare.
-const MAX_TAKES: u64 = 48
+priv const MAX_TAKES: u64 = 48
 
 pub struct MixTrack {
     events: TrackEvents
@@ -44,7 +44,7 @@ pub struct Mixer {
 
 /// Which of the first `count` tracks play twice: those that ask for it, the loudest first while
 /// takes are left.
-fn doubled_tracks(tracks: [MixTrack], count: u64) -> [bool; 32] {
+priv fn doubled_tracks(tracks: [MixTrack], count: u64) -> [bool; 32] {
     let asking: Vec<u64> = []
     for i in 0..count {
         if tracks[i].double_take { asking.push(i) }
@@ -56,7 +56,7 @@ fn doubled_tracks(tracks: [MixTrack], count: u64) -> [bool; 32] {
 }
 
 @overflow(wrap)
-fn take_seed(seed: u64, index: u64) -> u64 { seed + index }
+priv fn take_seed(seed: u64, index: u64) -> u64 { seed + index }
 
 fn TakeInMix.new(track: MixTrack, take: Take, seed: u64, left: f64, right: f64, rate: Rate) -> TakeInMix {
     let voice = Voice.new(track.sound, GuitarOptions { seed, take, timing_spread: TIMING_SPREAD }, rate)
@@ -97,7 +97,7 @@ pub fn Mixer.new(tracks: [MixTrack], seed: u64, sample_rate: u32) -> Mixer {
     mixer
 }
 
-fn Mixer.aim_gains(mut m: Mixer) {
+priv fn Mixer.aim_gains(mut m: Mixer) {
     let any_solo = false
     for channel in m.channels { any_solo = any_solo || channel.solo }
     for channel in mut m.channels {
@@ -192,7 +192,7 @@ pub fn Mixer.render(mut m: Mixer, mut out: [f32]) {
     }
 }
 
-fn Mixer.render_span(mut m: Mixer, mut out: [f32]) {
+priv fn Mixer.render_span(mut m: Mixer, mut out: [f32]) {
     let left: [f64; 256] = [0.0; 256]
     let right: [f64; 256] = [0.0; 256]
     let sent: [f64; 256] = [0.0; 256]

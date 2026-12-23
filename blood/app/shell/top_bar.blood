@@ -3,15 +3,15 @@ namespace app
 
 pub const TOP_BAR_HEIGHT: f32 = 48.0
 /// Room of the window's own buttons at the start of the bar on the Mac.
-const WINDOW_BUTTONS: f32 = 76.0
+priv const WINDOW_BUTTONS: f32 = 76.0
 /// How far down the Mac takes clicks for its title bar, which is a little more than the top bar.
-const TITLE_BAR_HEIGHT: f32 = 52.0
-const ZOOM_BUTTON: f32 = 24.0
-const ZOOM_VALUE_WIDTH: f32 = 38.0
+priv const TITLE_BAR_HEIGHT: f32 = 52.0
+priv const ZOOM_BUTTON: f32 = 24.0
+priv const ZOOM_VALUE_WIDTH: f32 = 38.0
 /// Below this window width the top bar drops its least important parts.
-const COMPACT_TOP_BAR_WIDTH: f32 = 1180.0
+priv const COMPACT_TOP_BAR_WIDTH: f32 = 1180.0
 /// Below this one the other bars do.
-const COMPACT_WIDTH: f32 = 1100.0
+priv const COMPACT_WIDTH: f32 = 1100.0
 
 fn AppState.is_top_bar_compact(s: AppState) -> bool { s.window.w < COMPACT_TOP_BAR_WIDTH }
 
@@ -19,7 +19,7 @@ fn AppState.is_compact(s: AppState) -> bool { s.window.w < COMPACT_WIDTH }
 
 /// Whether the title bar may move the window while the pointer is at `x`, `y`: not over the controls
 /// of the top bar, used or not, nor over what the title bar covers below it.
-fn moves_window(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+priv fn moves_window(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     if y >= TOP_BAR_HEIGHT { return y >= TITLE_BAR_HEIGHT }
     let parts = ui.key("root").child("frame").child("top-bar").child("parts")
     let zoom = parts.child("zoom")
@@ -30,9 +30,9 @@ fn moves_window(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
 }
 
 /// The message that runs the action `id`.
-fn run_msg(id: str) -> Msg { .Run { action: action_index(id) } }
+priv fn run_msg(id: str) -> Msg { .Run { action: action_index(id) } }
 
-fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit().standing_on(s.appearance.chrome().top_bar)
     let chrome = s.appearance.chrome()
     let start = if std.os.macos() && !s.full_screen { WINDOW_BUTTONS + kit.SPACE_12 } else { kit.SPACE_16 }
@@ -57,7 +57,7 @@ fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-fn zoom_button(mut v: ui.View<Msg>, id: str, label: str, sign: str, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors) {
+priv fn zoom_button(mut v: ui.View<Msg>, id: str, label: str, sign: str, enabled: bool, k: kit.Kit, chrome: kit.ChromeColors) {
     let spec = kit.BarButtonSpec { w: points(ZOOM_BUTTON), h: ZOOM_BUTTON, disabled: !enabled }
     kit.bar_button(mut v, id, label, spec, k, run_msg(id)) { mut v => kit.mono_text(mut v, "sign", sign, 14.0, 400, chrome.kbd_text) }
 }

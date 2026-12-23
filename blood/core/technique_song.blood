@@ -1,7 +1,7 @@
 /// A song with one bar per group of techniques, that `--scene techniques` shows.
 namespace core
 
-const GROUPS: [str; 20] = [
+priv const GROUPS: [str; 20] = [
     "Legato", "Slides", "Bends", "Whammy", "Vibrato", "Muting", "Harmonics", "Attacks", "Strums", "Ghost",
     "Dynamics", "Swells", "Tuplets", "Grace", "Accents", "Picking", "Words", "Repeat", "First ending",
     "Second ending",
@@ -23,7 +23,7 @@ pub fn technique_song() -> Song {
     }
 }
 
-fn legato_bar() -> Bar {
+priv fn legato_bar() -> Bar {
     let legato = NoteMarks { legato: true }
     one_voice([
         one(8, 3, 5, legato), one(8, 3, 7, legato), one(8, 3, 9, legato), plain(8, 3, 7),
@@ -32,7 +32,7 @@ fn legato_bar() -> Bar {
     ])
 }
 
-fn slides_bar() -> Bar {
+priv fn slides_bar() -> Bar {
     one_voice([
         one(8, 3, 5, NoteMarks { slide_out: .Some(.Shift) }),
         plain(8, 3, 9),
@@ -45,7 +45,7 @@ fn slides_bar() -> Bar {
     ])
 }
 
-fn bends_bar() -> Bar {
+priv fn bends_bar() -> Bar {
     one_voice([
         one(4, 3, 9, NoteMarks { bend: .Some(BendCurve.full()) }),
         one(4, 2, 10, NoteMarks { bend: .Some(BendCurve.bend_release()) }),
@@ -54,7 +54,7 @@ fn bends_bar() -> Bar {
     ])
 }
 
-fn whammy_bar() -> Bar {
+priv fn whammy_bar() -> Bar {
     one_voice([
         marked(plain(4, 3, 7), BeatMarks { whammy: .Some(WhammyCurve.dip()) }),
         marked(plain(4, 3, 7), BeatMarks { whammy: .Some(WhammyCurve.dive()) }),
@@ -63,14 +63,14 @@ fn whammy_bar() -> Bar {
     ])
 }
 
-fn vibrato_bar() -> Bar {
+priv fn vibrato_bar() -> Bar {
     let slight = NoteMarks { vibrato: .Some(.Slight) }
     one_voice([
         one(4, 2, 8, slight), one(4, 2, 10, NoteMarks { vibrato: .Some(.Wide) }), one(4, 3, 9, slight), one(4, 3, 9, slight),
     ])
 }
 
-fn muting_bar() -> Bar {
+priv fn muting_bar() -> Bar {
     let mute = NoteMarks { palm_mute: true }
     let ring = NoteMarks { let_ring: true }
     one_voice([
@@ -79,7 +79,7 @@ fn muting_bar() -> Bar {
     ])
 }
 
-fn harmonics_bar() -> Bar {
+priv fn harmonics_bar() -> Bar {
     let natural = NoteMarks { harmonic: .Some(.Natural) }
     one_voice([
         one(8, 3, 12, natural),
@@ -92,7 +92,7 @@ fn harmonics_bar() -> Bar {
     ])
 }
 
-fn attacks_bar() -> Bar {
+priv fn attacks_bar() -> Bar {
     let slap = NoteMarks { attack: .Some(.Slap) }
     one_voice([
         one(8, 1, 12, NoteMarks { attack: .Some(.Tap) }),
@@ -103,7 +103,7 @@ fn attacks_bar() -> Bar {
     ])
 }
 
-fn strums_bar() -> Bar {
+priv fn strums_bar() -> Bar {
     let notes: [Note; 4] = [fretted(2, 8), fretted(3, 9), fretted(4, 9), fretted(5, 7)]
     one_voice([
         marked(chord(4, notes), BeatMarks { strum: .Some(.Down) }),
@@ -116,7 +116,7 @@ fn strums_bar() -> Bar {
     ])
 }
 
-fn ghosts_bar() -> Bar {
+priv fn ghosts_bar() -> Bar {
     let ghost = NoteMarks { ghost: true }
     let dead = Note { string: 4, fret: .Muted }
     one_voice([
@@ -126,9 +126,9 @@ fn ghosts_bar() -> Bar {
     ])
 }
 
-fn at_dynamic(dynamic: Dynamic) -> BeatMarks { BeatMarks { dynamic: .Some(dynamic) } }
+priv fn at_dynamic(dynamic: Dynamic) -> BeatMarks { BeatMarks { dynamic: .Some(dynamic) } }
 
-fn dynamics_bar() -> Bar {
+priv fn dynamics_bar() -> Bar {
     one_voice([
         marked(plain(8, 3, 5), at_dynamic(.Ppp)),
         marked(plain(8, 3, 7), BeatMarks { hairpin: .Some(.Crescendo) }),
@@ -141,7 +141,7 @@ fn dynamics_bar() -> Bar {
     ])
 }
 
-fn swells_bar() -> Bar {
+priv fn swells_bar() -> Bar {
     one_voice([
         marked(plain(4, 6, 0), at_dynamic(.P)), marked(plain(4, 1, 12), at_dynamic(.Mf)),
         marked(plain(4, 6, 1), at_dynamic(.F)), marked(plain(4, 1, 17), at_dynamic(.Ff)),

@@ -2,7 +2,7 @@
 namespace engrave
 
 /// Room a mark keeps from the ends of its system.
-const MARK_INSET: f64 = 0.25
+priv const MARK_INSET: f64 = 0.25
 
 /// One beat of a system, where it is drawn.
 struct PlacedBeat {
@@ -21,7 +21,7 @@ struct PlacedBeat {
 
 /// The notes of a beat from the highest string down, as places in the beat.
 @derive(Copy)
-struct NoteOrder { count: u64 = 0, at: [u8; 6] = [0; 6] }
+priv struct NoteOrder { count: u64 = 0, at: [u8; 6] = [0; 6] }
 
 fn PlacedBeat.order(b: PlacedBeat) -> NoteOrder {
     let notes: [core.Note] = b.data.notes
@@ -54,7 +54,7 @@ fn PlacedBeat.first_address(b: PlacedBeat) -> Option<ItemAddress> {
 fn PlacedBeat.number_x(b: PlacedBeat, string: u8) -> f64 { b.prepared.tab_x(b.x, string) }
 
 /// The offset of the leftmost and rightmost number from the column.
-fn PlacedBeat.spread(b: PlacedBeat) -> (f64, f64) {
+priv fn PlacedBeat.spread(b: PlacedBeat) -> (f64, f64) {
     let low: f64 = 0.0
     let high: f64 = 0.0
     for note in b.data.notes {
@@ -85,7 +85,7 @@ fn PlacedBeat.right_edge(b: PlacedBeat) -> f64 { b.x + b.spread().1 + (b.half_ma
 
 /// Where a stem ends.
 @derive(Copy)
-struct StemEnd { voice: u64, bar: u64, beat: u64, at: Point }
+priv struct StemEnd { voice: u64, bar: u64, beat: u64, at: Point }
 
 /// The beats of one voice of a system and the edges their marks stay within.
 struct System {
@@ -154,7 +154,7 @@ fn System.next_column(s: System, x: f64) -> Option<f64> {
 fn System.fit(s: System, left: f64, width: f64) -> f64 { std.f64.max(std.f64.min(left, s.right - MARK_INSET - width), s.left + MARK_INSET) }
 
 /// What the techniques add to a system, in the plain positions of the staves.
-struct TechniqueInk {
+priv struct TechniqueInk {
     /// Slurs, slide lines and signs on the notation staff.
     staff: Vec<DrawItem> = []
     /// Paper behind the tab's numbers and signs.
@@ -166,14 +166,14 @@ struct TechniqueInk {
 }
 
 /// True for a beat that no technique draws anything for.
-fn is_plain(beat: core.Beat) -> bool {
+priv fn is_plain(beat: core.Beat) -> bool {
     for note in beat.notes { if note.marks != (core.NoteMarks {}) { return false } }
     beat.marks == NO_MARKS
 }
 
-const NO_MARKS: core.BeatMarks = core.BeatMarks {}
+priv const NO_MARKS: core.BeatMarks = core.BeatMarks {}
 
-fn draw_techniques(system: System, links: [Link], mut ink: TechniqueInk) {
+priv fn draw_techniques(system: System, links: [Link], mut ink: TechniqueInk) {
     let marked: Vec<u64> = [i for i in 0..system.beats.len if !is_plain(system.beats[i].data)]
     draw_slurs(system, links, mut ink)
     draw_slides(system, links, marked, mut ink)

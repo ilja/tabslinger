@@ -4,7 +4,7 @@ namespace app
 /// The settings, and the file they are in; without one they last as long as the app runs.
 pub struct Prefs { priv values: std.json.Value, priv file: Option<str> = .None }
 
-fn no_prefs() -> std.json.Value { .Object { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() } }
+priv fn no_prefs() -> std.json.Value { .Object { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() } }
 
 pub fn Prefs.memory() -> Prefs { Prefs { values: no_prefs() } }
 
@@ -44,7 +44,7 @@ fn Prefs.texts(p: Prefs, name: str) -> Vec<str> {
     found
 }
 
-fn text_value(text: str) -> std.json.Value { .Str { value: text.clone() } }
+priv fn text_value(text: str) -> std.json.Value { .Str { value: text.clone() } }
 
 /// Puts `value` under `name`; `save` writes it.
 fn Prefs.put(mut p: Prefs, name: str, move value: std.json.Value) {

@@ -2,9 +2,9 @@
 /// tempo.
 namespace sound
 
-fn chance(mut t: std.Tape, percent: u64) -> bool { t.pick(100) < percent }
+priv fn chance(mut t: std.Tape, percent: u64) -> bool { t.pick(100) < percent }
 
-fn drawn_duration(mut t: std.Tape) -> core.Duration {
+priv fn drawn_duration(mut t: std.Tape) -> core.Duration {
     let lengths: [u64; 6] = [4, 8, 8, 16, 2, 64]
     let duration = core.Duration.plain(std.num.max(lengths[t.pick(6)], 1))
     if chance(mut t, 15) { duration.dots = (1 + t.pick(2)).to_u8() }
@@ -12,15 +12,15 @@ fn drawn_duration(mut t: std.Tape) -> core.Duration {
     duration
 }
 
-fn drawn_curve(mut t: std.Tape, lowest: i64) -> Vec<core.CurvePoint> {
+priv fn drawn_curve(mut t: std.Tape, lowest: i64) -> Vec<core.CurvePoint> {
     let values: [i8; 5] = [0, 4, 8, if lowest < 0 { -8 } else { 2 }, 12]
     [core.CurvePoint { time, quarter_tones: values[t.pick(5)] } for time in [0u8, 4, 4, 12]]
 }
 
-fn drawn_strum(mut t: std.Tape) -> core.Strum { if t.bool() { .Down } else { .Up } }
+priv fn drawn_strum(mut t: std.Tape) -> core.Strum { if t.bool() { .Down } else { .Up } }
 
 /// Marks as a player might set them, each now and then.
-fn drawn_note_marks(mut t: std.Tape, often: u64) -> core.NoteMarks {
+priv fn drawn_note_marks(mut t: std.Tape, often: u64) -> core.NoteMarks {
     let marks = core.NoteMarks {
         legato: chance(mut t, often), palm_mute: chance(mut t, often), let_ring: chance(mut t, often), ghost: chance(mut t, often)
         staccato: chance(mut t, often)
@@ -41,7 +41,7 @@ fn drawn_note_marks(mut t: std.Tape, often: u64) -> core.NoteMarks {
     marks
 }
 
-fn drawn_notes(mut t: std.Tape, often: u64) -> Vec<core.Note> {
+priv fn drawn_notes(mut t: std.Tape, often: u64) -> Vec<core.Note> {
     let notes: Vec<core.Note> = []
     for string in 1..=6u8 {
         if !chance(mut t, 30) { continue }
@@ -54,7 +54,7 @@ fn drawn_notes(mut t: std.Tape, often: u64) -> Vec<core.Note> {
     notes
 }
 
-fn drawn_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
+priv fn drawn_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
     let lengths: [core.GraceLength; 3] = [.Sixteenth, .ThirtySecond, .SixtyFourth]
     let transitions: [Option<core.GraceTransition>; 4] = [.None, .Some(.Legato), .Some(.Slide), .Some(.Bend)]
     let count = 1 + t.pick(3)
@@ -67,7 +67,7 @@ fn drawn_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
     notes
 }
 
-fn drawn_beat_marks(mut t: std.Tape, often: u64) -> core.BeatMarks {
+priv fn drawn_beat_marks(mut t: std.Tape, often: u64) -> core.BeatMarks {
     let marks = core.BeatMarks { fermata: chance(mut t, often), grace_on_beat: t.bool(), swell_joined: t.bool() }
     if chance(mut t, often) { marks.grace = drawn_grace(mut t) }
     if chance(mut t, often) { marks.whammy = .Some(core.WhammyCurve.new(drawn_curve(mut t, -8)) ?? core.WhammyCurve.dip()) }
@@ -91,7 +91,7 @@ fn drawn_beat_marks(mut t: std.Tape, often: u64) -> core.BeatMarks {
     marks
 }
 
-fn drawn_bar_words(mut t: std.Tape) -> str {
+priv fn drawn_bar_words(mut t: std.Tape) -> str {
     let words: Vec<str> = [
         drawn_word(mut t, ["|:"], 3), drawn_word(mut t, [":|", ":|3"], 5), drawn_word(mut t, ["1", "2", "12"], 9),
         drawn_word(mut t, ["segno", "coda"], 9), drawn_word(mut t, ["to_coda", "fine", "dc_al_fine", "ds", "ds_al_coda"], 12),
@@ -100,7 +100,7 @@ fn drawn_bar_words(mut t: std.Tape) -> str {
 }
 
 /// One or two tracks, whose bars hold less or more than their meter.
-fn drawn_song(mut t: std.Tape) -> core.Song {
+priv fn drawn_song(mut t: std.Tape) -> core.Song {
     let often = t.pick(3) * 6
     let voices = 1 + t.pick(2)
     let (bars, tracks) = (1 + t.pick(4), 1 + t.pick(2))
@@ -131,10 +131,10 @@ fn drawn_song(mut t: std.Tape) -> core.Song {
     song
 }
 
-fn drawn_place(mut t: std.Tape) -> SongPos { SongPos { bar: t.pick(6), pos: core.Fraction.new(t.pick(16).to_i64(), 16) } }
+priv fn drawn_place(mut t: std.Tape) -> SongPos { SongPos { bar: t.pick(6), pos: core.Fraction.new(t.pick(16).to_i64(), 16) } }
 
 /// Each string goes pick, changes, then a release or the next pick.
-fn strings_are_let_go(events: [instrument.Event]) -> bool {
+priv fn strings_are_let_go(events: [instrument.Event]) -> bool {
     let sounding: [bool; 6] = [false; 6]
     for event in events {
         let sounds = sounding[event.string]
@@ -183,7 +183,7 @@ test "events are in time order and every note ends" (seed: u64) {
 }
 
 /// The seconds of the whole song, summed bar by bar from its beats and fermatas.
-fn musical_seconds(song: core.Song) -> f64 {
+priv fn musical_seconds(song: core.Song) -> f64 {
     let seconds: f64 = 0.0
     for played in play_order(song) {
         let length = song.bars[played.bar].meter.length()

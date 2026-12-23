@@ -4,14 +4,14 @@ namespace engrave
 
 /// What every bar of a layout is made from. A change of it lays out all of them again.
 @derive(Copy, Eq)
-struct PageKey { track: u64, options: LayoutOptions, tuning: core.Tuning, voices_enabled: bool }
+priv struct PageKey { track: u64, options: LayoutOptions, tuning: core.Tuning, voices_enabled: bool }
 
 /// What one bar is made from, beside the page and the master bar before it, which gives the key,
 /// meter and tempo that it changes from.
-struct BarKey { bar: core.Bar, master: core.MasterBar, section: Option<SectionMark> }
+priv struct BarKey { bar: core.Bar, master: core.MasterBar, section: Option<SectionMark> }
 
 @derive(Eq)
-struct SystemKey {
+priv struct SystemKey {
     bars: BarRange
     fit: SystemFit
     last: bool
@@ -33,8 +33,8 @@ pub struct Engraver {
 pub fn Engraver.new() -> Engraver { Engraver {} }
 
 /// So many changed bars or systems are worth more than one thread.
-const PARALLEL_BARS: u64 = 24
-const PARALLEL_SYSTEMS: u64 = 6
+priv const PARALLEL_BARS: u64 = 24
+priv const PARALLEL_SYSTEMS: u64 = 6
 
 /// Lay out track `track` of `song`. `previous` holds the systems of the layout this
 /// engraver made last, or nothing; those an edit left alone are moved into the result. The result
@@ -75,16 +75,16 @@ pub fn Engraver.engrave_here(
     e.finish_page(input, move page, move painted)
 }
 
-fn Engraver.empty_page(mut e: Engraver, track: u64, options: LayoutOptions) -> ScoreLayout {
+priv fn Engraver.empty_page(mut e: Engraver, track: u64, options: LayoutOptions) -> ScoreLayout {
     e = Engraver {}
     ScoreLayout { options, track, height: options.header_height + options.bottom_margin, systems: [] }
 }
 
 /// The bars of the song and of its track.
-struct PageInput { page: PageKey, bars: [core.Bar], masters: [core.MasterBar] }
+priv struct PageInput { page: PageKey, bars: [core.Bar], masters: [core.MasterBar] }
 
 /// What the page is made from; none for a track without bars.
-fn page_input(song: core.Song, track: u64, options: LayoutOptions) -> Option<PageInput> {
+priv fn page_input(song: core.Song, track: u64, options: LayoutOptions) -> Option<PageInput> {
     assert options.is_valid()
     let count = if track < song.tracks.len() { std.num.min(song.tracks[track].bars.len(), song.bars.len()) } else { 0u64 }
     if count == 0 { return .None }
@@ -96,7 +96,7 @@ fn page_input(song: core.Song, track: u64, options: LayoutOptions) -> Option<Pag
 fn Engraver.turn_to(mut e: Engraver, page: PageKey) { if e.page != .Some(page) { e = Engraver { page: .Some(page) } } }
 
 /// The bars to prepare again, and for every bar whether it is one of them.
-struct ChangedBars { changed: Vec<bool>, jobs: Vec<u64> }
+priv struct ChangedBars { changed: Vec<bool>, jobs: Vec<u64> }
 
 fn Engraver.changed_bars(mut e: Engraver, input: PageInput, sections: [Option<SectionMark>]) -> ChangedBars {
     let count = input.bars.len
@@ -117,10 +117,10 @@ fn Engraver.changed_bars(mut e: Engraver, input: PageInput, sections: [Option<Se
 }
 
 /// What a changed bar is replaced with.
-struct BarWork { key: BarKey, prepared: PreparedBar, spacing: BarSpacing }
+priv struct BarWork { key: BarKey, prepared: PreparedBar, spacing: BarSpacing }
 
 /// Puts the prepared bars, one for each of `bars.jobs`, in their places.
-fn Engraver.keep_bars(mut e: Engraver, bars: ChangedBars, move done: Vec<BarWork>) {
+priv fn Engraver.keep_bars(mut e: Engraver, bars: ChangedBars, move done: Vec<BarWork>) {
     let next: u64 = 0
     for work in move done {
         let index = bars.jobs[next]
@@ -139,7 +139,7 @@ fn Engraver.keep_bars(mut e: Engraver, bars: ChangedBars, move done: Vec<BarWork
 }
 
 /// Prepare and space one bar.
-fn prepare_changed(input: PageInput, sections: [Option<SectionMark>], index: u64) -> BarWork {
+priv fn prepare_changed(input: PageInput, sections: [Option<SectionMark>], index: u64) -> BarWork {
     let bar = input.bars[index]
     let master = input.masters[index]
     let prepared = prepare_bar(bar, master.meter, input.page.tuning, master.key)
@@ -156,10 +156,10 @@ fn prepare_changed(input: PageInput, sections: [Option<SectionMark>], index: u64
 }
 
 /// The systems of the page: `jobs` are the places of those to paint, whose `kept` is empty.
-struct PagePlan { keys: Vec<SystemKey>, kept: Vec<Option<SystemLayout>>, jobs: Vec<u64> }
+priv struct PagePlan { keys: Vec<SystemKey>, kept: Vec<Option<SystemLayout>>, jobs: Vec<u64> }
 
 /// Wrap the bars into systems and find those that differ from the last time.
-fn Engraver.changed_systems(e: Engraver, input: PageInput, changed: [bool], move previous: Vec<SystemLayout>) -> PagePlan {
+priv fn Engraver.changed_systems(e: Engraver, input: PageInput, changed: [bool], move previous: Vec<SystemLayout>) -> PagePlan {
     let keys = e.system_keys(input)
     let kept: Vec<Option<SystemLayout>> = Vec.with_capacity(keys.len())
     let jobs: Vec<u64> = []
@@ -175,14 +175,14 @@ fn Engraver.changed_systems(e: Engraver, input: PageInput, changed: [bool], move
     PagePlan { keys: move keys, kept: move kept, jobs: move jobs }
 }
 
-fn Engraver.system_input(e: Engraver, input: PageInput, sections: [Option<SectionMark>]) -> SystemInput {
+priv fn Engraver.system_input(e: Engraver, input: PageInput, sections: [Option<SectionMark>]) -> SystemInput {
     SystemInput {
         voices_enabled: input.page.voices_enabled, masters: input.masters, bars: input.bars, spacings: e.spacings, prepared: e.prepared, sections
     }
 }
 
 /// Puts the painted systems, one for each of `plan.jobs`, among the kept ones, down the page.
-fn Engraver.finish_page(mut e: Engraver, input: PageInput, move plan: PagePlan, move painted: Vec<SystemInk>) -> ScoreLayout {
+priv fn Engraver.finish_page(mut e: Engraver, input: PageInput, move plan: PagePlan, move painted: Vec<SystemInk>) -> ScoreLayout {
     let options = input.page.options
     let PagePlan { keys, kept, jobs } = move plan
     let next: u64 = 0
@@ -205,7 +205,7 @@ fn Engraver.finish_page(mut e: Engraver, input: PageInput, move plan: PagePlan, 
 }
 
 /// The systems the prepared bars wrap into.
-fn Engraver.system_keys(e: Engraver, input: PageInput) -> Vec<SystemKey> {
+priv fn Engraver.system_keys(e: Engraver, input: PageInput) -> Vec<SystemKey> {
     let content_width = input.page.options.content_width()
     let rooms: Vec<KeyRoom> = [key_room(key_before(input.masters, i), input.masters[i].key) for i in 0..input.masters.len]
     let naturals = [spacing.natural() for spacing in e.spacings]
@@ -228,17 +228,17 @@ fn Engraver.system_keys(e: Engraver, input: PageInput) -> Vec<SystemKey> {
 }
 
 /// The bar before and after reach into a system with ties and lines.
-fn touches_change(changed: [bool], bars: BarRange) -> bool {
+priv fn touches_change(changed: [bool], bars: BarRange) -> bool {
     for i in bars.start.saturating_sub(1)..std.num.min(changed.len, bars.end + 1) { if changed[i] { return true } }
     false
 }
 
-fn paint_system(input: SystemInput, key: SystemKey, margin: f64) -> SystemInk {
+priv fn paint_system(input: SystemInput, key: SystemKey, margin: f64) -> SystemInk {
     emit_system(input, key.bars, key.links, margin, key.fit.width, key.fit.factor)
 }
 
 /// The place on the page is set later, with the systems above.
-fn system_layout(move ink: SystemInk, key: SystemKey, options: LayoutOptions) -> SystemLayout {
+priv fn system_layout(move ink: SystemInk, key: SystemKey, options: LayoutOptions) -> SystemLayout {
     let SystemInk { items, columns, frame, marks } = move ink
     SystemLayout {
         bars: key.bars

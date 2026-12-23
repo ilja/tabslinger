@@ -3,25 +3,25 @@
 namespace mcp
 
 /// The request that opens a presence connection. It is not a tool.
-const PRESENCE_REQUEST: str = "agent_presence"
-const MAX_AGENTS: u64 = 64
-const MAX_NAME_CHARS: u64 = 64
+priv const PRESENCE_REQUEST: str = "agent_presence"
+priv const MAX_AGENTS: u64 = 64
+priv const MAX_NAME_CHARS: u64 = 64
 /// How long a bridge waits before it looks for the app again.
-const RETRY: std.time.Duration = std.time.seconds(1)
+priv const RETRY: std.time.Duration = std.time.seconds(1)
 /// How long it waits after a reply: that app is too old for presence, and asking costs it work.
-const OLD_APP_RETRY: std.time.Duration = std.time.seconds(30)
+priv const OLD_APP_RETRY: std.time.Duration = std.time.seconds(30)
 
 /// What a presence request says.
 @derive(Eq, std.Json)
-struct PresenceArguments { client: str = "" }
+priv struct PresenceArguments { client: str = "" }
 
 /// A connected client, by the number of its arrival.
-struct Agent { number: u64, name: str }
+priv struct Agent { number: u64, name: str }
 
 struct AgentList { agents: Vec<Agent> = [], next: u64 = 0 }
 
 /// Tells the app. It is called under the lock of the list, so that changes arrive in order.
-fn AgentList.tell(list: AgentList) needs { AgentHost } {
+priv fn AgentList.tell(list: AgentList) needs { AgentHost } {
     AgentHost.agents_changed([agent.name.clone() for agent in list.agents])
 }
 
@@ -41,7 +41,7 @@ fn AgentList.leave(mut list: AgentList, number: u64) needs { AgentHost } {
 }
 
 /// Count the agent of `request` until its connection ends.
-fn hold_presence(list: std.sync.Mutex<AgentList>, request: Request, socket: std.os.Fd) needs { Link, AgentHost } {
+priv fn hold_presence(list: std.sync.Mutex<AgentList>, request: Request, socket: std.os.Fd) needs { Link, AgentHost } {
     let arguments = std.json.decode<PresenceArguments>(request.arguments) ?? PresenceArguments {}
     let .Some(number) = list.with({ mut agents => agents.join(arguments.client) }) else { return }
     let ignored = std.bytes.Bytes.new()
@@ -50,7 +50,7 @@ fn hold_presence(list: std.sync.Mutex<AgentList>, request: Request, socket: std.
 }
 
 /// The client chose `name`: keep it from adding lines, reordering text or filling the window.
-fn shown_name(name: str) -> str {
+priv fn shown_name(name: str) -> str {
     let shown = ""
     let count: u64 = 0
     for c in name.chars() {
@@ -62,15 +62,15 @@ fn shown_name(name: str) -> str {
     shown
 }
 
-fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
+priv fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
 
 /// Line and paragraph separators and the bidirectional controls.
-fn breaks_or_reorders(c: u32) -> bool {
+priv fn breaks_or_reorders(c: u32) -> bool {
     c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
 }
 
 /// Tell the app at `path` that `client` is connected, until the task is cancelled.
-fn announce(path: str, client: str) needs { Link, std.tasks.Tasks } {
+priv fn announce(path: str, client: str) needs { Link, std.tasks.Tasks } {
     loop {
         // Fails while the app is closed, and ends when it quits.
         let replied = (stay(path, client) ?? 0) > 0
@@ -79,7 +79,7 @@ fn announce(path: str, client: str) needs { Link, std.tasks.Tasks } {
 }
 
 /// Hold a presence connection until the app ends it. Returns the length of what it sent.
-fn stay(path: str, client: str) -> u64 needs { Link } fails { std.sys.IoError } {
+priv fn stay(path: str, client: str) -> u64 needs { Link } fails { std.sys.IoError } {
     let arguments = std.json.encode(PresenceArguments { client: client.clone() })
     let line = std.json.encode(Request { tool: PRESENCE_REQUEST, arguments })
     line.push("\n")

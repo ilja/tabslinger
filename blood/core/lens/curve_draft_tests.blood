@@ -1,7 +1,7 @@
 /// Curves while they are edited.
 namespace core
 
-fn curve_text_of(d: CurveDraft) -> str { std.text.join(["${point.time}:${point.quarter_tones}" for point in d.points()], " ") }
+priv fn curve_text_of(d: CurveDraft) -> str { std.text.join(["${point.time}:${point.quarter_tones}" for point in d.points()], " ") }
 
 test "a point stays between its neighbours and in range" {
     let bend = CurveDraft.of_bend(BendCurve.bend_release())

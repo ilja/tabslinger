@@ -22,7 +22,7 @@ test "a selection takes every note and leads with the cursor's" {
 }
 
 /// The half note's targets after the agent's `json`; "gone" or where the note is.
-fn reread_text(json: str) -> str needs { std.test.Asserts } {
+priv fn reread_text(json: str) -> str needs { std.test.Asserts } {
     let doc = Document.new(sample_song())
     let targets = half_note_targets()
     if json != "" { let _ = step(mut doc, .Agent, json) }
@@ -73,7 +73,7 @@ test "a target knows the sound, the signs and the tuplet it stands in" {
     assert alone == targets.beats[count - 1]
 }
 
-fn heap_allocs_of_targets(mut s: EditorSession) -> u64 {
+priv fn heap_allocs_of_targets(mut s: EditorSession) -> u64 {
     let before = std.perf.heap_allocs()
     let _ = s.targets().beats.len()
     std.perf.heap_allocs() - before

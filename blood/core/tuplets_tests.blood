@@ -2,7 +2,7 @@
 namespace core
 
 /// A voice of rests, each written as "denominator dots tuplets", joined by commas.
-fn voice_of(text: str) -> Voice needs { std.test.Asserts } {
+priv fn voice_of(text: str) -> Voice needs { std.test.Asserts } {
     let voice = Voice {}
     for beat in text.split(",") {
         let part = std.text.split_whitespace(beat)
@@ -12,7 +12,7 @@ fn voice_of(text: str) -> Voice needs { std.test.Asserts } {
 }
 
 /// "level first last" of every group.
-fn groups_of(text: str) -> str needs { std.test.Asserts } {
+priv fn groups_of(text: str) -> str needs { std.test.Asserts } {
     std.text.join(["${g.level} ${g.first_beat} ${g.last_beat}" for g in tuplet_groups(voice_of(text))], ",")
 }
 

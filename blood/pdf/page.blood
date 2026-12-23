@@ -3,7 +3,7 @@
 namespace pdf
 
 /// The glyphs of one face that a page uses.
-struct UsedGlyphs {
+priv struct UsedGlyphs {
     /// A bit for each glyph.
     all: Vec<u64> = []
     /// Those that stand for the character that the font has for them.
@@ -12,14 +12,14 @@ struct UsedGlyphs {
     texts: Vec<GlyphText> = []
 }
 
-struct GlyphText { glyph: u32, text: str }
+priv struct GlyphText { glyph: u32, text: str }
 
-fn set_bit(mut bits: Vec<u64>, index: u64) {
+priv fn set_bit(mut bits: Vec<u64>, index: u64) {
     while bits.len() <= index / 64 { bits.push(0) }
     bits[index / 64] |= 1u64 << (index % 64)
 }
 
-fn has_bit(bits: Vec<u64>, index: u64) -> bool { index / 64 < bits.len() && bits[index / 64] >> (index % 64) & 1 == 1 }
+priv fn has_bit(bits: Vec<u64>, index: u64) -> bool { index / 64 < bits.len() && bits[index / 64] >> (index % 64) & 1 == 1 }
 
 /// A page whose top left corner is the origin; `y` counts downwards.
 pub struct Page {
@@ -48,13 +48,13 @@ pub fn Page.new(width: f32, height: f32) -> Option<Page> {
 }
 
 /// What a file holds of a length: thousandths of a point, far less than a printer can draw.
-const PARTS: f64 = 1000.0
-const LARGEST: f64 = 1.0e9
+priv const PARTS: f64 = 1000.0
+priv const LARGEST: f64 = 1.0e9
 
 /// `x` in as few digits as it needs; 0 for what is no number.
-fn push_number(mut out: std.bytes.Bytes, x: f32) { push_decimal(mut out, x.to_f64()) }
+priv fn push_number(mut out: std.bytes.Bytes, x: f32) { push_decimal(mut out, x.to_f64()) }
 
-fn push_decimal(mut out: std.bytes.Bytes, x: f64) {
+priv fn push_decimal(mut out: std.bytes.Bytes, x: f64) {
     let bounded = if x.is_finite() { std.f64.min(std.f64.max(x, -LARGEST), LARGEST) } else { 0.0 }
     let parts = (bounded * PARTS).round().to_i64()
     if parts < 0 { out.push_byte('-') }
@@ -71,21 +71,21 @@ fn push_decimal(mut out: std.bytes.Bytes, x: f64) {
     }
 }
 
-fn push_at(mut out: std.bytes.Bytes, p: At) {
+priv fn push_at(mut out: std.bytes.Bytes, p: At) {
     push_number(mut out, p.x)
     out.push_byte(' ')
     push_number(mut out, p.y)
     out.push_byte(' ')
 }
 
-fn push_color(mut out: std.bytes.Bytes, color: Color) {
+priv fn push_color(mut out: std.bytes.Bytes, color: Color) {
     for part in [color.red, color.green, color.blue] {
         push_decimal(mut out, part.to_f64() / 255.0)
         out.push_byte(' ')
     }
 }
 
-fn Page.push_path(mut page: Page, path: Path) {
+priv fn Page.push_path(mut page: Page, path: Path) {
     for part in path.parts {
         match part {
             .Move(to) => {
@@ -107,7 +107,7 @@ fn Page.push_path(mut page: Page, path: Path) {
     }
 }
 
-fn Page.set_fill(mut page: Page, color: Color) {
+priv fn Page.set_fill(mut page: Page, color: Color) {
     if page.fill == .Some(color) { return }
     page.fill = .Some(color)
     push_color(mut page.content, color)
@@ -130,7 +130,7 @@ fn LineJoin.number(join: LineJoin) -> u64 {
     }
 }
 
-fn Page.set_stroke(mut page: Page, stroke: Stroke) {
+priv fn Page.set_stroke(mut page: Page, stroke: Stroke) {
     let before = page.stroke
     page.stroke = .Some(stroke)
     // The state that a page starts with.
@@ -186,7 +186,7 @@ pub fn Page.stroke_path(mut page: Page, path: Path, stroke: Stroke) {
 
 /// Glyphs that are off by less than this stay where they are, in thousandths of the size: the
 /// widths in the file are rounded. What they are off by does not add up.
-const SMALLEST_STEP: f64 = 0.02
+priv const SMALLEST_STEP: f64 = 0.02
 
 /// Draws a run of text with its first glyph at `at`, a place on its baseline.
 pub fn Page.draw_run(mut page: Page, fonts: Fonts, run: Run, at: At, size: f32, color: Color) {
@@ -261,26 +261,26 @@ pub fn Page.draw_glyphs(mut page: Page, font: Font, face: u64, text: str, glyphs
     page.content.push_str("ET\n")
 }
 
-fn Page.close_glyphs(mut page: Page, mut is_open: bool) {
+priv fn Page.close_glyphs(mut page: Page, mut is_open: bool) {
     if is_open { page.content.push_str(">]TJ\n") }
     is_open = false
 }
 
 /// The bytes `from` up to `to` of `text`; nothing where they are no text of their own.
-fn part_of(text: str, from: u64, to: u64) -> str {
+priv fn part_of(text: str, from: u64, to: u64) -> str {
     if from >= to || to > text.len() || !text.is_char_boundary(from) || !text.is_char_boundary(to) { return "" }
     text[from..to].clone()
 }
 
 /// Whether the glyph alone says that its text is `text`.
-fn Font.says(font: Font, glyph: u32, text: str) -> bool {
+priv fn Font.says(font: Font, glyph: u32, text: str) -> bool {
     let own = font.character(glyph)
     if own == 0 || text.is_empty() { return false }
     let read = std.text.decode_char(text, 0)
     read.c == own && read.len == text.len()
 }
 
-fn Page.use_glyph(mut page: Page, face: u64, glyph: u32, is_plain: bool, text: str) {
+priv fn Page.use_glyph(mut page: Page, face: u64, glyph: u32, is_plain: bool, text: str) {
     let index = glyph.to_u64()
     if is_plain {
         set_bit(mut page.used[face].all, index)
@@ -294,14 +294,14 @@ fn Page.use_glyph(mut page: Page, face: u64, glyph: u32, is_plain: bool, text: s
 }
 
 /// What a viewer copies in place of the glyphs up to `EMC`.
-fn Page.push_actual_text(mut page: Page, text: str) {
+priv fn Page.push_actual_text(mut page: Page, text: str) {
     page.content.push_str("/Span<</ActualText<feff")
     for character in text.chars() { push_utf16(mut page.content, character) }
     page.content.push_str(">>>BDC\n")
 }
 
 /// `character` in hexadecimal digits of UTF-16.
-fn push_utf16(mut out: std.bytes.Bytes, character: u32) {
+priv fn push_utf16(mut out: std.bytes.Bytes, character: u32) {
     if character < 0x10000 {
         out.push_hex(character.to_u64(), 4, .Lower)
         return

@@ -3,11 +3,11 @@
 namespace app
 
 /// Room kept beside the paper for the scroll bar, in points.
-const SCROLL_GUTTER: f32 = 44.0
+priv const SCROLL_GUTTER: f32 = 44.0
 /// Largest number of points per staff space at full size.
-const MAX_POINTS_PER_SPACE: f32 = 8.0
+priv const MAX_POINTS_PER_SPACE: f32 = 8.0
 /// Room kept beside the cursor's column when it scrolls into view, in staff spaces.
-const CURSOR_REVEAL_MARGIN: f64 = 4.0
+priv const CURSOR_REVEAL_MARGIN: f64 = 4.0
 
 /// How far the score is scrolled, in points.
 @derive(Copy, Eq)
@@ -95,7 +95,7 @@ pub struct ScorePlace {
 }
 
 /// Points per staff space that fit the paper into a viewport.
-fn points_per_space(viewport_width: f32, paper_width: f64) -> f32 {
+priv fn points_per_space(viewport_width: f32, paper_width: f64) -> f32 {
     std.f32.min(std.f32.max(viewport_width - SCROLL_GUTTER, 1.0) / paper_width.to_f32(), MAX_POINTS_PER_SPACE)
 }
 
@@ -150,4 +150,4 @@ pub fn ScoreView.reveal_cursor(mut s: ScoreView, place: ScorePlace) {
 }
 
 /// The scroll nearest to `now` that shows `from` to `to`; the start wins when both do not fit.
-fn nearest_scroll(now: f32, from: f32, to: f32, view: f32) -> f32 { std.f32.min(std.f32.max(now, to - view), from) }
+priv fn nearest_scroll(now: f32, from: f32, to: f32, view: f32) -> f32 { std.f32.min(std.f32.max(now, to - view), from) }

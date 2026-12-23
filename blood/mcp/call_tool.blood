@@ -33,13 +33,13 @@ pub fn call_tool(mut open: core.OpenDocument, allow_agent_edits: bool, name: str
     } catch { refusal => head.refuse(move refusal) }
 }
 
-fn call_edit(mut open: core.OpenDocument, head: ReplyHead, tool: str, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
+priv fn call_edit(mut open: core.OpenDocument, head: ReplyHead, tool: str, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
     let command = read_edit(head, open.document(), tool, arguments)?
     open.edit_session({ mut session => session.edit_document({ mut doc => run_edit(head.document, mut doc, tool, command) }) })
 }
 
 /// A batch that is refused, and a dry run, leave the user as they were.
-fn call_batch(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
+priv fn call_batch(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
     let args = read_batch(head, open.document(), arguments)?
     open.edit_session({ mut session => session.try_document({ mut doc =>
         let reply = run_batch(head.document, mut doc, args)
@@ -48,35 +48,35 @@ fn call_batch(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.
     }) })
 }
 
-fn call_history(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value, redo: bool) -> ToolReply fails { ToolRefusal } {
+priv fn call_history(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value, redo: bool) -> ToolReply fails { ToolRefusal } {
     let revision = read_history_call(head, open.document(), arguments)?
     open.edit_session({ mut session => session.edit_document({ mut doc => run_history(head.document, mut doc, revision, redo) }) })
 }
 
 /// Refuses to drop changes that are in no file.
-fn check_saved(open: core.OpenDocument) fails { ToolRefusal } {
+priv fn check_saved(open: core.OpenDocument) fails { ToolRefusal } {
     if open.is_dirty() {
         fail ToolRefusal { code: "unsaved_changes", message: "The open document has unsaved changes.", hint: "Save it with save or save_as first." }
     }
 }
 
 /// The outline of the document that took the place of the one before.
-fn replaced(open: core.OpenDocument) -> ToolReply { ToolReply { result: outline_fields(open, ReplyHead.of(open)).finish(), effect: .Replaced } }
+priv fn replaced(open: core.OpenDocument) -> ToolReply { ToolReply { result: outline_fields(open, ReplyHead.of(open)).finish(), effect: .Replaced } }
 
-fn call_new_document(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
+priv fn call_new_document(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
     check_guard(head, open.document(), parse_arguments<Guard>(arguments)?)?
     check_saved(open)?
     let _ = open.replace(core.new_document_song(), .None)
     replaced(open)
 }
 
-fn check_document_path(path: str) fails { ToolRefusal } {
+priv fn check_document_path(path: str) fails { ToolRefusal } {
     check_path(path) catch { error => fail ToolRefusal { code: "invalid_path", message: "${error}" } }
 }
 
-fn file_refusal(path: str, error: FileError) -> ToolRefusal { ToolRefusal { code: "file_error", message: "${path}: ${error}" } }
+priv fn file_refusal(path: str, error: FileError) -> ToolRefusal { ToolRefusal { code: "file_error", message: "${path}: ${error}" } }
 
-fn call_open(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
+priv fn call_open(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
     let args = parse_arguments<OpenArgs>(arguments)?
     check_guard(head, open.document(), args.guard)?
     check_saved(open)?
@@ -88,7 +88,7 @@ fn call_open(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.V
 }
 
 /// Writes the song to `path`, which is the file of the document from then on.
-fn write_song(mut open: core.OpenDocument, head: ReplyHead, path: str) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
+priv fn write_song(mut open: core.OpenDocument, head: ReplyHead, path: str) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
     write_atomic(path, core.encode_song(open.document().song())) catch { error => fail file_refusal(path, error) }
     let saved_revision = open.mark_saved(path.clone())
     let fields = head.fields(true)
@@ -98,7 +98,7 @@ fn write_song(mut open: core.OpenDocument, head: ReplyHead, path: str) -> ToolRe
     ToolReply { result: fields.finish() }
 }
 
-fn call_save(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
+priv fn call_save(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
     check_guard(head, open.document(), parse_arguments<Guard>(arguments)?)?
     let path = if open.path() is .Some(path) { path.to_owned() } else {
         fail ToolRefusal { code: "no_path", message: "The document has no file yet.", hint: "Use save_as with an absolute path ending in .tabslinger." }
@@ -106,7 +106,7 @@ fn call_save(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.V
     write_song(mut open, head, path)?
 }
 
-fn call_save_as(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
+priv fn call_save_as(mut open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
     let args = parse_arguments<SaveAsArgs>(arguments)?
     check_guard(head, open.document(), args.guard)?
     check_document_path(args.path)?

@@ -2,14 +2,14 @@
 namespace app
 
 /// What the thread would write, without fonts.
-fn some_pdf(size: u64) -> std.Result<Option<Vec<u8>>, NoPdf> { .Ok(.Some(Vec.filled(size, 0x25u8))) }
+priv fn some_pdf(size: u64) -> std.Result<Option<Vec<u8>>, NoPdf> { .Ok(.Some(Vec.filled(size, 0x25u8))) }
 
-fn names_in(folder: str) -> str needs { std.sys.Fs } { std.text.join([entry.name.clone() for entry in std.sys.Fs.list(folder) ?? []], " ") }
+priv fn names_in(folder: str) -> str needs { std.sys.Fs } { std.text.join([entry.name.clone() for entry in std.sys.Fs.list(folder) ?? []], " ") }
 
-fn order_to(path: str) -> PdfOrder { PdfOrder { song: core.sample_song(), track: 0, name: "Night Signal", paper: .A4, path: path.clone() } }
+priv fn order_to(path: str) -> PdfOrder { PdfOrder { song: core.sample_song(), track: 0, name: "Night Signal", paper: .A4, path: path.clone() } }
 
 /// The export dialog with the panel's answer `chosen`, up to where the thread takes over.
-fn exporting_bench(chosen: str) -> Bench needs { BenchHost, DialogHost, ui.desktop.MemoryDesktopCtrl } {
+priv fn exporting_bench(chosen: str) -> Bench needs { BenchHost, DialogHost, ui.desktop.MemoryDesktopCtrl } {
     let b = sample_bench()
     b.run("export-pdf")
     ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some(chosen.clone()))

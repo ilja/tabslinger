@@ -2,21 +2,21 @@
 namespace mcp
 
 /// What one end can still read.
-struct Inbox { bytes: Vec<u8> = [], ended: bool = false }
+priv struct Inbox { bytes: Vec<u8> = [], ended: bool = false }
 
-struct Listening { path: str, waiting: Vec<i32> = [], open: bool = true }
+priv struct Listening { path: str, waiting: Vec<i32> = [], open: bool = true }
 
 /// Sockets are numbered in pairs from 1000: the other end of 1000 is 1001. Listeners start at 1.
 struct Network { inboxes: Vec<Inbox> = [], listeners: Vec<Listening> = [], open: i64 = 0, down: bool = false }
 
-shareable service LinkControl {
+priv shareable service LinkControl {
     /// Ends every wait, as cancelling its task does on the real sockets.
     fn shut_down()
     /// How many sockets and listeners are not closed.
     fn open_sockets() -> i64
 }
 
-const STEP_NS: u64 = 5_000_000
+priv const STEP_NS: u64 = 5_000_000
 
 fn Network.connect(mut n: Network, path: str) -> i32 fails { std.sys.IoError } {
     for listener in mut n.listeners {
@@ -31,7 +31,7 @@ fn Network.connect(mut n: Network, path: str) -> i32 fails { std.sys.IoError } {
     fail std.sys.io(.NotFound, path)
 }
 
-fn Network.next_waiting(mut n: Network, listener: i32) -> Option<i32> fails { std.sys.IoError } {
+priv fn Network.next_waiting(mut n: Network, listener: i32) -> Option<i32> fails { std.sys.IoError } {
     if n.down { fail std.sys.io(.TimedOut, "") }
     let waiting = std.mem.take(mut n.listeners[(listener - 1).to_u64()].waiting)
     if waiting.len() == 0 { return .None }
@@ -52,14 +52,14 @@ fn Network.take(mut n: Network, socket: i32, mut into: std.bytes.Bytes) -> Optio
     if n.inboxes[at].ended { .Some(0) } else { .None }
 }
 
-fn other_end(socket: i32) -> u64 { ((socket - 1000) ^ 1).to_u64() }
+priv fn other_end(socket: i32) -> u64 { ((socket - 1000) ^ 1).to_u64() }
 
 fn Network.close(mut n: Network, fd: i32) {
     n.open -= 1
     if fd >= 1000 { n.inboxes[other_end(fd)].ended = true } else { n.listeners[(fd - 1).to_u64()].open = false }
 }
 
-fn raw(fd: std.os.Fd) -> i32 { fd.borrow().raw_fd() }
+priv fn raw(fd: std.os.Fd) -> i32 { fd.borrow().raw_fd() }
 
 layer Link.Memory: Link, LinkControl {
     let network: std.sync.Shared<std.sync.Mutex<Network>> = std.sync.Shared.new_mutex<Network>(Network {})
@@ -109,9 +109,9 @@ layer Link.Memory: Link, LinkControl {
     fn open_sockets() -> i64 { std.sync.Shared.with_mutex(network, { mut n => n.open }) }
 }
 
-struct Heard { calls: Vec<str> = [], clients: Vec<str> = [], changes: u64 = 0, held: u64 = 0, released: bool = false }
+priv struct Heard { calls: Vec<str> = [], clients: Vec<str> = [], changes: u64 = 0, held: u64 = 0, released: bool = false }
 
-shareable service HostControl {
+priv shareable service HostControl {
     /// The clients the app was told of last, with commas between them.
     fn clients() -> str
     /// The calls that came in: tool, a space and the arguments.
@@ -148,13 +148,13 @@ layer AgentHost.Echo: AgentHost, HostControl {
 }
 
 /// Ends the tasks that serve or announce, so that their scope can end.
-fn stop(token: std.tasks.CancelToken) needs { LinkControl, std.tasks.Tasks } {
+priv fn stop(token: std.tasks.CancelToken) needs { LinkControl, std.tasks.Tasks } {
     LinkControl.shut_down()
     token.cancel()
 }
 
 /// A server without the checks of `SocketServer.open`: a look at a file in memory is a host effect
 /// to this compiler, and those cannot run beside fibers.
-fn server_in_memory() -> SocketServer needs { Link } fails { std.sys.IoError } {
+priv fn server_in_memory() -> SocketServer needs { Link } fails { std.sys.IoError } {
     SocketServer { listener: Listener { fd: std.os.into_raw(Link.listen(PATH)?) }, path: PATH }
 }

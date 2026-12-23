@@ -1,17 +1,17 @@
 /// Heads, ledgers, accidentals and dots of one column.
 namespace engrave
 
-fn head_at(step: i64, string: u8, alteration: Option<core.Accidental>, printed: bool) -> HeadLayout {
+priv fn head_at(step: i64, string: u8, alteration: Option<core.Accidental>, printed: bool) -> HeadLayout {
     HeadLayout { string, step, glyph: .Black, alteration, printed: if printed { alteration } else { .None } }
 }
 
-fn placed_heads(move heads: Vec<HeadLayout>, direction: Direction) -> Vec<HeadLayout> {
+priv fn placed_heads(move heads: Vec<HeadLayout>, direction: Direction) -> Vec<HeadLayout> {
     place_heads(mut heads, direction, false)
     layout_accidentals(mut heads)
     heads
 }
 
-fn sign_x(head: HeadLayout) -> f64 { if head.accidental is .Some(sign) { sign.pen_x } else { std.f64.NAN } }
+priv fn sign_x(head: HeadLayout) -> f64 { if head.accidental is .Some(sign) { sign.pen_x } else { std.f64.NAN } }
 
 test "seconds stand on alternate sides of the stem, and a gap starts anew" {
     let up = placed_heads([head_at(step, 1, .None, false) for step in 4..7i64], .Up)

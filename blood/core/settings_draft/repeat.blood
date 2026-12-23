@@ -51,14 +51,14 @@ fn RepeatDraft.commands(r: RepeatDraft, before: RepeatDraft, bar: u32) -> Vec<Co
 }
 
 /// None without an end sign, whose times do not count.
-fn RepeatDraft.play_count(r: RepeatDraft) -> Option<PlayCount> fails { InvalidEntry } {
+priv fn RepeatDraft.play_count(r: RepeatDraft) -> Option<PlayCount> fails { InvalidEntry } {
     if !r.end { return .None }
     .Some(PlayCount.new((typed_number(r.times, 255) ?? fail .Times).to_u8()) ?? fail .Times)
 }
 
 /// Put the numbers over the bars up to the last one, and clear the bars the ending no longer
 /// covers.
-fn RepeatDraft.ending_commands(r: RepeatDraft, before: RepeatDraft, bar: u32) -> Vec<Command> fails { InvalidEntry } {
+priv fn RepeatDraft.ending_commands(r: RepeatDraft, before: RepeatDraft, bar: u32) -> Vec<Command> fails { InvalidEntry } {
     let numbers = r.numbers()?
     let old_numbers = before.numbers()?
     let last = r.last_bar(bar)?

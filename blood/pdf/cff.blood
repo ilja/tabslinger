@@ -9,7 +9,7 @@ namespace pdf
 @derive(Copy)
 struct CffIndex { count: u64 = 0, offset_size: u64 = 1, offsets: u64 = 0, end: u64 = 0 }
 
-fn uint_at(d: [u8], at: u64, size: u64) -> u64 {
+priv fn uint_at(d: [u8], at: u64, size: u64) -> u64 {
     let value: u64 = 0
     for i in 0..size { value = value << 8 | u8_at(d, at + i) }
     value
@@ -42,11 +42,11 @@ fn CffIndex.item(index: CffIndex, d: [u8], i: u64) -> Span fails { BadFont } {
 
 /// Stands for a piece of outline that nothing uses: one that only ends. The drawing of macOS loses
 /// glyphs of a font that has empty pieces.
-const UNUSED: Span = Span { at: std.u64.MAX, len: 1 }
-const RETURN: u8 = 11
+priv const UNUSED: Span = Span { at: std.u64.MAX, len: 1 }
+priv const RETURN: u8 = 11
 
 /// Appends an index of parts of `d`.
-fn push_index(mut out: Vec<u8>, d: [u8], items: Vec<Span>) {
+priv fn push_index(mut out: Vec<u8>, d: [u8], items: Vec<Span>) {
     push_u16(mut out, items.len())
     if items.is_empty() { return }
     let size: u64 = 1
@@ -62,29 +62,29 @@ fn push_index(mut out: Vec<u8>, d: [u8], items: Vec<Span>) {
     for item in items { if item == UNUSED { out.push(RETURN) } else { out.push_bytes(bytes_of(d, item)) } }
 }
 
-fn push_uint(mut out: Vec<u8>, value: u64, size: u64) {
+priv fn push_uint(mut out: Vec<u8>, value: u64, size: u64) {
     for i in 0..size { out.push((value >> (8 * (size - 1 - i)) & 0xFF).to_u8()) }
 }
 
 // Operators of a dictionary; those of two bytes start with 0x0C.
-const OP_BOX: u64 = 5
-const OP_CHARSET: u64 = 15
-const OP_OUTLINES: u64 = 17
-const OP_PRIVATE: u64 = 18
-const OP_SUBROUTINES: u64 = 19
-const OP_KIND: u64 = 0x0C06
-const OP_MATRIX: u64 = 0x0C07
-const OP_REGISTRY: u64 = 0x0C1E
-const OP_GLYPH_COUNT: u64 = 0x0C22
-const OP_FONTS: u64 = 0x0C24
-const OP_FONT_OF: u64 = 0x0C25
+priv const OP_BOX: u64 = 5
+priv const OP_CHARSET: u64 = 15
+priv const OP_OUTLINES: u64 = 17
+priv const OP_PRIVATE: u64 = 18
+priv const OP_SUBROUTINES: u64 = 19
+priv const OP_KIND: u64 = 0x0C06
+priv const OP_MATRIX: u64 = 0x0C07
+priv const OP_REGISTRY: u64 = 0x0C1E
+priv const OP_GLYPH_COUNT: u64 = 0x0C22
+priv const OP_FONTS: u64 = 0x0C24
+priv const OP_FONT_OF: u64 = 0x0C25
 
 /// An entry of a dictionary: its operator, where its numbers stand, and the first two of them.
 @derive(Copy)
 struct CffEntry { operator: u64, bytes: Span, numbers: [i64; 2], count: u64 }
 
 /// The entry at `at` of a dictionary that ends at `end`, and `at` moved past it.
-fn next_entry(d: [u8], mut at: u64, end: u64) -> Option<CffEntry> {
+priv fn next_entry(d: [u8], mut at: u64, end: u64) -> Option<CffEntry> {
     let start = at
     let numbers: [i64; 2] = [0, 0]
     let count: u64 = 0
@@ -219,15 +219,15 @@ fn Cff.font_index(cff: Cff, d: [u8], glyph: u64) -> u64 fails { BadFont } {
 struct UsedSubroutines { shared: Vec<u64>, own: Vec<Vec<u64>>, gave_up: bool = false, steps_left: u64 = MAX_STEPS }
 
 /// More steps than the outlines of any page take.
-const MAX_STEPS: u64 = 20_000_000
-const MAX_CALLS: u64 = 10
+priv const MAX_STEPS: u64 = 20_000_000
+priv const MAX_CALLS: u64 = 10
 
 /// What an outline has left behind when a shared piece ends.
 @derive(Copy)
-struct OutlineState { hints: u64 = 0, numbers: u64 = 0, last: Option<i64> = .None, is_done: bool = false }
+priv struct OutlineState { hints: u64 = 0, numbers: u64 = 0, last: Option<i64> = .None, is_done: bool = false }
 
 /// The number that is added to that of a call.
-fn call_bias(count: u64) -> i64 { if count < 1240 { 107 } else if count < 33_900 { 1131 } else { 32_768 } }
+priv fn call_bias(count: u64) -> i64 { if count < 1240 { 107 } else if count < 33_900 { 1131 } else { 32_768 } }
 
 /// Reads an outline for the pieces that it calls. Bytes that hold hints can only be told from
 /// commands by counting hints, so all commands are followed.
@@ -301,13 +301,13 @@ fn UsedSubroutines.follow(mut used: UsedSubroutines, d: [u8], cff: Cff, font: u6
     }
 }
 
-fn OutlineState.forget(mut state: OutlineState) {
+priv fn OutlineState.forget(mut state: OutlineState) {
     state.numbers = 0
     state.last = .None
 }
 
 /// The pieces of `index`, without those that nothing uses. The others keep their numbers.
-fn kept_items(d: [u8], index: CffIndex, used: Vec<u64>, keeps_all: bool) -> Vec<Span> fails { BadFont } {
+priv fn kept_items(d: [u8], index: CffIndex, used: Vec<u64>, keeps_all: bool) -> Vec<Span> fails { BadFont } {
     let items: Vec<Span> = Vec.with_capacity(index.count)
     for i in 0..index.count {
         let item = index.item(d, i)?
@@ -317,17 +317,17 @@ fn kept_items(d: [u8], index: CffIndex, used: Vec<u64>, keeps_all: bool) -> Vec<
 }
 
 /// A number of a dictionary in the form that always has five bytes.
-fn push_long(mut out: Vec<u8>, value: u64) {
+priv fn push_long(mut out: Vec<u8>, value: u64) {
     out.push(29)
     push_u32(mut out, value)
 }
 
-fn push_operator(mut out: Vec<u8>, operator: u64) {
+priv fn push_operator(mut out: Vec<u8>, operator: u64) {
     if operator >= 0x100 { out.push(12) }
     out.push((operator & 0xFF).to_u8())
 }
 
-fn push_entry(mut out: Vec<u8>, d: [u8], numbers: Span, operator: u64) {
+priv fn push_entry(mut out: Vec<u8>, d: [u8], numbers: Span, operator: u64) {
     if numbers.len == 0 { return }
     out.push_bytes(bytes_of(d, numbers))
     push_operator(mut out, operator)
@@ -335,10 +335,10 @@ fn push_entry(mut out: Vec<u8>, d: [u8], numbers: Span, operator: u64) {
 
 /// Where the parts of the small font lie, as its first dictionary says it.
 @derive(Copy)
-struct CffPlaces { charset: u64 = 0, font_of: u64 = 0, outlines: u64 = 0, fonts: u64 = 0 }
+priv struct CffPlaces { charset: u64 = 0, font_of: u64 = 0, outlines: u64 = 0, fonts: u64 = 0 }
 
 /// The first dictionary; it is as long for all places.
-fn cff_dict(d: [u8], cff: Cff, glyph_count: u64, places: CffPlaces) -> Vec<u8> {
+priv fn cff_dict(d: [u8], cff: Cff, glyph_count: u64, places: CffPlaces) -> Vec<u8> {
     let out: Vec<u8> = []
     // The two strings of the font, "Adobe" and "Identity", and no supplement.
     for name in [391u64, 392] {
@@ -432,14 +432,14 @@ fn Font.cff_subset(font: Font, wanted: Vec<u64>) -> Vec<u8> fails { BadFont } {
     out
 }
 
-fn whole(d: [u8]) -> Span { Span { at: 0, len: d.len() } }
+priv fn whole(d: [u8]) -> Span { Span { at: 0, len: d.len() } }
 
-fn push_dict(mut out: Vec<u8>, dict: Vec<u8>) { push_index(mut out, dict, [whole(dict)]) }
+priv fn push_dict(mut out: Vec<u8>, dict: Vec<u8>) { push_index(mut out, dict, [whole(dict)]) }
 
-fn no_bits() -> Vec<u64> { [] }
+priv fn no_bits() -> Vec<u64> { [] }
 
 /// The private settings, whose shared pieces come right after them.
-fn private_dict(d: [u8], font: CffFont) -> Vec<u8> {
+priv fn private_dict(d: [u8], font: CffFont) -> Vec<u8> {
     let out: Vec<u8> = []
     let at = font.private.at
     while next_entry(d, mut at, font.private.at + font.private.len) is .Some(entry) {

@@ -2,7 +2,7 @@
 namespace mcp
 
 /// Runs the read tool `name` with the arguments that `read_arguments` gave.
-fn run_read(name: str, open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
+priv fn run_read(name: str, open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ToolReply fails { ToolRefusal } {
     let fields = match name {
         "get_outline" => read_outline(open, head, arguments)?
         "get_bars" => read_bars(open, head, arguments)?
@@ -14,16 +14,16 @@ fn run_read(name: str, open: core.OpenDocument, head: ReplyHead, arguments: std.
     ToolReply { result: fields.finish() }
 }
 
-fn check_read_document(head: ReplyHead, document: Option<str>) fails { ToolRefusal } {
+priv fn check_read_document(head: ReplyHead, document: Option<str>) fails { ToolRefusal } {
     if document is .Some(given) { if given != head.document { fail wrong_document(head, given) } }
 }
 
-fn read_outline(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+priv fn read_outline(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
     outline_fields(open, head)
 }
 
-fn outline_fields(open: core.OpenDocument, head: ReplyHead) -> ReplyFields {
+priv fn outline_fields(open: core.OpenDocument, head: ReplyHead) -> ReplyFields {
     let fields = head.fields(true)
     fields.extend(std.json.encode(core.outline(open.document().song())))
     if open.path() is .Some(path) { fields.text("path", path) } else { fields.set("path", "null") }
@@ -32,7 +32,7 @@ fn outline_fields(open: core.OpenDocument, head: ReplyHead) -> ReplyFields {
 }
 
 /// Adds the bars `query` asks for.
-fn add_bars(mut fields: ReplyFields, song: core.Song, query: BarsQuery) fails { ToolRefusal } {
+priv fn add_bars(mut fields: ReplyFields, song: core.Song, query: BarsQuery) fails { ToolRefusal } {
     let found = core.bars_view(song, query.track, query.first_bar, query.last_bar) catch { error => fail command_refusal(error) }
     if query.format == .Json {
         fields.extend(found.json())
@@ -43,7 +43,7 @@ fn add_bars(mut fields: ReplyFields, song: core.Song, query: BarsQuery) fails { 
     }
 }
 
-fn read_bars(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+priv fn read_bars(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     let args = parse_arguments<GetBarsArgs>(arguments)?
     check_read_document(head, args.document)?
     let fields = head.fields(true)
@@ -52,9 +52,9 @@ fn read_bars(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value
 }
 
 /// `{"bar":2,"pos":"1/4"}`.
-fn place_json(at: core.BeatRef) -> str { "{\"bar\":${at.bar + 1},\"pos\":\"${at.pos}\"}" }
+priv fn place_json(at: core.BeatRef) -> str { "{\"bar\":${at.bar + 1},\"pos\":\"${at.pos}\"}" }
 
-fn read_cursor(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+priv fn read_cursor(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     check_read_document(head, parse_arguments<ReadArgs>(arguments)?.document)?
     let cursor = open.session().cursor()
     let (track, voice) = (cursor.track + 1, cursor.voice + 1)
@@ -71,7 +71,7 @@ fn read_cursor(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Val
     fields
 }
 
-fn is_on_beat(song: core.Song, cursor: core.Cursor) -> bool {
+priv fn is_on_beat(song: core.Song, cursor: core.Cursor) -> bool {
     let .Some(track) = song.tracks.get_view(cursor.track) else { return false }
     let .Some(bar) = track.bars.get_view(cursor.bar) else { return false }
     let .Some(voice) = bar.voices.get_view(cursor.voice) else { return false }
@@ -79,12 +79,12 @@ fn is_on_beat(song: core.Song, cursor: core.Cursor) -> bool {
 }
 
 /// Adds the warnings for the bars `query` asks for.
-fn add_warnings(mut fields: ReplyFields, song: core.Song, query: ValidateQuery) fails { ToolRefusal } {
+priv fn add_warnings(mut fields: ReplyFields, song: core.Song, query: ValidateQuery) fails { ToolRefusal } {
     let found = core.validate(song, query.first_bar, query.last_bar) catch { error => fail command_refusal(error) }
     fields.extend(std.json.encode(found))
 }
 
-fn read_validate(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+priv fn read_validate(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     let args = parse_arguments<ValidateArgs>(arguments)?
     check_read_document(head, args.document)?
     let fields = head.fields(true)
@@ -93,9 +93,9 @@ fn read_validate(open: core.OpenDocument, head: ReplyHead, arguments: std.json.V
 }
 
 /// Most steps get_history lists.
-const MAX_HISTORY: u64 = 500
+priv const MAX_HISTORY: u64 = 500
 
-fn read_history(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
+priv fn read_history(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Value) -> ReplyFields fails { ToolRefusal } {
     let args = parse_arguments<GetHistoryArgs>(arguments)?
     check_read_document(head, args.document)?
     let steps = open.document().history()
@@ -106,7 +106,7 @@ fn read_history(open: core.OpenDocument, head: ReplyHead, arguments: std.json.Va
     fields
 }
 
-fn step_json(step: core.StepInfo, song: core.Song) -> str {
+priv fn step_json(step: core.StepInfo, song: core.Song) -> str {
     let kind = match step.kind { .Edit => "\"edit\"", .Undo(of) => "\"undo\",\"of\":${of}", .Redo(of) => "\"redo\",\"of\":${of}" }
     let touched = std.json.encode(core.touched_bars(step.touched, song))
     "{\"revision\":${step.revision},\"author\":\"${step.author}\",\"label\":${std.json.encode(step.label)},\"kind\":${kind},\"applied\":${step.applied},\"undone\":${step.undone},\"touched\":${touched}}"

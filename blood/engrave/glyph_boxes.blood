@@ -2,14 +2,14 @@
 namespace engrave
 
 @derive(Copy)
-struct GlyphBox {
+priv struct GlyphBox {
     codepoint: u32
     /// Left, top, right and bottom from the pen position, in staff spaces at the normal size,
     /// y down.
     edges: [f64; 4]
 }
 
-const GLYPH_BOXES: [GlyphBox; 94] = [
+priv const GLYPH_BOXES: [GlyphBox; 94] = [
     GlyphBox { codepoint: 0xE047, edges: [0.016, -3.036, 2.2, 0.108] }, // segno
     GlyphBox { codepoint: 0xE048, edges: [-0.016, -3.592, 3.82, 0.632] }, // coda
     GlyphBox { codepoint: 0xE052, edges: [0.0, -4.392, 2.684, 3.512] }, // gClef8vb
@@ -106,20 +106,20 @@ const GLYPH_BOXES: [GlyphBox; 94] = [
     GlyphBox { codepoint: 0xED16, edges: [0.08, -1.0, 0.904, 0.0] }, // fingeringTUpper
 ]
 
-const FIRST_GLYPH: u32 = 0xE040
-const GLYPH_SPAN: u64 = 0xCE0
+priv const FIRST_GLYPH: u32 = 0xE040
+priv const GLYPH_SPAN: u64 = 0xCE0
 
 /// One more than the place of a glyph's box, by its distance from `FIRST_GLYPH`; 0 without one.
-const GLYPH_PLACES: [u8; 3296] = glyph_places()
+priv const GLYPH_PLACES: [u8; 3296] = glyph_places()
 
-fn glyph_places() -> [u8; 3296] {
+priv fn glyph_places() -> [u8; 3296] {
     let places: [u8; 3296] = [0; 3296]
     for i in 0..94u64 { places[(GLYPH_BOXES[i].codepoint - FIRST_GLYPH).to_u64()] = (i + 1).to_u8() }
     places
 }
 
 /// The ink of a glyph at pen position `origin`; none for one without a known box.
-fn glyph_bounds(origin: Point, codepoint: u32, em: f64) -> Option<Bounds> {
+priv fn glyph_bounds(origin: Point, codepoint: u32, em: f64) -> Option<Bounds> {
     if codepoint < FIRST_GLYPH { return .None }
     let slot = (codepoint - FIRST_GLYPH).to_u64()
     if slot >= GLYPH_SPAN { return .None }
@@ -128,7 +128,7 @@ fn glyph_bounds(origin: Point, codepoint: u32, em: f64) -> Option<Bounds> {
     .Some(scaled_box(origin, GLYPH_BOXES[place - 1].edges, em))
 }
 
-fn scaled_box(origin: Point, edges: [f64; 4], em: f64) -> Bounds {
+priv fn scaled_box(origin: Point, edges: [f64; 4], em: f64) -> Bounds {
     let scale = em / EM
     Bounds {
         at: Point { x: origin.x + edges[0] * scale, y: origin.y + edges[1] * scale }
@@ -137,7 +137,7 @@ fn scaled_box(origin: Point, edges: [f64; 4], em: f64) -> Bounds {
     }
 }
 
-const NO_BOX: Bounds = Bounds { at: Point { x: 0.0, y: 0.0 }, width: 0.0, height: 0.0 }
+priv const NO_BOX: Bounds = Bounds { at: Point { x: 0.0, y: 0.0 }, width: 0.0, height: 0.0 }
 
 /// The ink of a glyph of the table at the normal size, from its pen position.
-fn sign_box(codepoint: u32) -> Bounds { glyph_bounds(Point { x: 0.0, y: 0.0 }, codepoint, EM) ?? NO_BOX }
+priv fn sign_box(codepoint: u32) -> Bounds { glyph_bounds(Point { x: 0.0, y: 0.0 }, codepoint, EM) ?? NO_BOX }

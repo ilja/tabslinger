@@ -1,8 +1,8 @@
 /// The songs under File › Open Recent, kept in `prefs.json`.
 namespace app
 
-const RECENT_KEY: str = "recent_files"
-const RECENT_LIMIT: u64 = 10
+priv const RECENT_KEY: str = "recent_files"
+priv const RECENT_LIMIT: u64 = 10
 
 pub struct RecentSongs {
     priv paths: Vec<str> = []
@@ -12,7 +12,7 @@ pub struct RecentSongs {
 
 pub fn RecentSongs.load(prefs: Prefs) -> RecentSongs { RecentSongs { paths: prefs.texts(RECENT_KEY) } }
 
-fn is_file(path: str) -> bool needs { std.sys.Fs } {
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
     let kind = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind } catch { std.sys.IoError { .. } => return false }
     kind == .File
 }

@@ -2,24 +2,24 @@
 namespace engrave
 
 /// Room the wavy arrow takes left of what it stands by.
-const ARPEGGIO_ROOM: f64 = 1.3
+priv const ARPEGGIO_ROOM: f64 = 1.3
 /// Room of a scrape's line after its note.
-const SCRAPE_ROOM: f64 = 3.2
+priv const SCRAPE_ROOM: f64 = 3.2
 
 /// Distance of the arrow's middle from what it stands by.
-const ARPEGGIO_GAP: f64 = 0.65
-const WAVY_ARROW_NECK: f64 = 0.7
+priv const ARPEGGIO_GAP: f64 = 0.65
+priv const WAVY_ARROW_NECK: f64 = 0.7
 /// Length and depth of one wave.
-const WAVE: f64 = 0.7
-const WAVE_DEPTH: f64 = 0.3
-const WAVE_THICKNESS: f64 = 0.16
+priv const WAVE: f64 = 0.7
+priv const WAVE_DEPTH: f64 = 0.3
+priv const WAVE_THICKNESS: f64 = 0.16
 /// How far a scrape's line falls or rises.
-const SCRAPE_SLOPE: f64 = 1.3
+priv const SCRAPE_SLOPE: f64 = 1.3
 /// Width and height of the wah's "o" and "+".
-const WAH_SIGN: f64 = 0.95
-const WAH_THICKNESS: f64 = 0.16
+priv const WAH_SIGN: f64 = 0.95
+priv const WAH_THICKNESS: f64 = 0.16
 
-fn draw_gestures(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+priv fn draw_gestures(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
     if beat.data.marks.arpeggio is .Some(arpeggio) { draw_arpeggio(beat, arpeggio.direction, mut ink) }
     draw_scrape(system, beat, mut ink)
     let .Some(wah) = beat.data.marks.wah else { return }
@@ -36,7 +36,7 @@ fn System.said_below(s: System, beat: PlacedBeat, says: view core.BeatMarks -> b
 }
 
 /// A wavy line along `from .. to` with waves across it, as the pieces of one stroke.
-fn waves(from: Point, to: Point) -> Vec<Segment> {
+priv fn waves(from: Point, to: Point) -> Vec<Segment> {
     let run = WavyLine { from, dx: to.x - from.x, dy: to.y - from.y, nx: 0.0, ny: 0.0 }
     let length = std.f64.max(std.f64.hypot(run.dx, run.dy), std.f64.EPSILON)
     let count = std.f64.max((length / (WAVE / 2.0)).round(), 2.0)
@@ -61,7 +61,7 @@ fn WavyLine.at(l: WavyLine, share: f64, off: f64) -> Point {
 
 /// The arrow of an arpeggio over `top .. bottom` at `x`. A down roll runs from the low strings
 /// to the high ones, so its arrow points up, as a strum's does.
-fn push_wavy_arrow(x: f64, top: f64, bottom: f64, direction: core.Strum, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
+priv fn push_wavy_arrow(x: f64, top: f64, bottom: f64, direction: core.Strum, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
     let upward = direction == .Down
     let (tip, tail) = if upward { (top, bottom) } else { (bottom, top) }
     let neck = tip + (if upward { WAVY_ARROW_NECK } else { -WAVY_ARROW_NECK })
@@ -71,7 +71,7 @@ fn push_wavy_arrow(x: f64, top: f64, bottom: f64, direction: core.Strum, address
 }
 
 /// The arrow left of the chord on the tab and on the staff.
-fn draw_arpeggio(beat: PlacedBeat, direction: core.Strum, mut ink: TechniqueInk) {
+priv fn draw_arpeggio(beat: PlacedBeat, direction: core.Strum, mut ink: TechniqueInk) {
     let order = beat.order()
     if order.count == 0 { return }
     let address: Option<ItemAddress> = .Some(beat.address())
@@ -93,7 +93,7 @@ fn draw_arpeggio(beat: PlacedBeat, direction: core.Strum, mut ink: TechniqueInk)
 }
 
 /// A wavy line that falls or rises from the muted note toward the next column, and "P.S."
-fn draw_scrape(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+priv fn draw_scrape(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
     if !beat.data.notes.any({ note => note.marks.pick_scrape.is_some() }) { return }
     let reach = (system.next_column(beat.x) ?? system.right) - 0.3
     let order = beat.order()
@@ -123,13 +123,13 @@ fn draw_scrape(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
 }
 
 /// From `from` on to `reach`, or a little way past it.
-fn scrape_line(from: Point, reach: f64, fall: f64, address: Option<ItemAddress>) -> DrawItem {
+priv fn scrape_line(from: Point, reach: f64, fall: f64, address: Option<ItemAddress>) -> DrawItem {
     let to = Point { x: std.f64.max(reach, from.x + 1.4), y: from.y + fall }
     .Stroke { start: from, segments: waves(from, to), thickness: WAVE_THICKNESS, address }
 }
 
 /// "o", "+" or "wah off" over the tab.
-fn wah_mark(system: System, beat: PlacedBeat, wah: core.Wah) -> Mark {
+priv fn wah_mark(system: System, beat: PlacedBeat, wah: core.Wah) -> Mark {
     let off = "wah off"
     let width = if wah == .Off { text_width(.Italic, off, WORD_SIZE) } else { WAH_SIGN }
     let left = system.fit(beat.x - width / 2.0, width)

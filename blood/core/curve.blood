@@ -12,8 +12,8 @@ pub struct CurvePoint {
     quarter_tones: i8
 }
 
-const MAX_CURVE_POINTS: u64 = 12
-const CURVE_END: u8 = 12
+priv const MAX_CURVE_POINTS: u64 = 12
+priv const CURVE_END: u8 = 12
 
 @derive(Copy, Eq)
 pub enum CurveError { PointCount, Ends, Order, Pitch }
@@ -71,7 +71,7 @@ pub fn WhammyCurve.new(points: [CurvePoint]) -> WhammyCurve fails { CurveError }
 pub fn BendCurve.points(b: BendCurve) -> [CurvePoint] { b.curve.points[0..b.curve.len.to_u64()] }
 pub fn WhammyCurve.points(w: WhammyCurve) -> [CurvePoint] { w.curve.points[0..w.curve.len.to_u64()] }
 
-fn curve_point(time: u8, quarter_tones: i8) -> CurvePoint { CurvePoint { time, quarter_tones } }
+priv fn curve_point(time: u8, quarter_tones: i8) -> CurvePoint { CurvePoint { time, quarter_tones } }
 
 /// The bends a lens starts from.
 pub fn BendCurve.full() -> BendCurve {
@@ -103,13 +103,13 @@ pub fn WhammyCurve.pre_dive_return() -> WhammyCurve {
     WhammyCurve { curve: CurvePoints.of([curve_point(0, -8), curve_point(4, -8), curve_point(8, 0), curve_point(12, 0)]) }
 }
 
-fn read_curve(bytes: [u8], mut at: u64, depth: u64, lowest: i8, highest: i8) -> CurvePoints fails { std.json.Bad } {
+priv fn read_curve(bytes: [u8], mut at: u64, depth: u64, lowest: i8, highest: i8) -> CurvePoints fails { std.json.Bad } {
     let start = at
     let points: Vec<CurvePoint> = std.Json.from_json_at(bytes, mut at, depth)?
     try { CurvePoints.new(points, lowest, highest)? } catch { e => fail bad_value(start, "${e}") }
 }
 
-fn write_curve(points: [CurvePoint], mut out: [u8], mut at: u64) { std.Json.to_json(points.to_vec(), mut out, mut at) }
+priv fn write_curve(points: [CurvePoint], mut out: [u8], mut at: u64) { std.Json.to_json(points.to_vec(), mut out, mut at) }
 
 impl std.Json for BendCurve {
     fn to_json(b: Self, mut out: [u8], mut at: u64) { write_curve(b.points(), mut out, mut at) }

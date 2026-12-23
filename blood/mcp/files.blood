@@ -18,7 +18,7 @@ impl std.Show for FileError {
 }
 
 /// The number behind `kind`. The two that mean Denied cannot be told apart; this is the usual one.
-fn error_number(kind: std.sys.IoKind) -> Option<i32> {
+priv fn error_number(kind: std.sys.IoKind) -> Option<i32> {
     match kind {
         .NotFound => .Some(std.os.ENOENT)
         .Denied => .Some(std.os.EACCES)
@@ -50,12 +50,12 @@ pub fn check_wav_path(path: str) fails { FileError } {
 }
 
 /// Whether `path` names a regular file, itself or through links.
-fn is_regular(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn is_regular(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind == .File
 }
 
 /// Reads until the file ends or `into` holds more than `limit` bytes.
-fn read_up_to(path: str, limit: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn read_up_to(path: str, limit: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
     let file = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move file)
     while into.len() <= limit { if std.sys.Fs.read_some(file, mut into)? == 0 { return } }
@@ -72,7 +72,7 @@ pub fn is_wav(path: str) -> bool needs { std.sys.Fs } {
     bytes.len >= 12 && bytes[0..4] == std.bytes.of_str("RIFF") && bytes[8..12] == std.bytes.of_str("WAVE")
 }
 
-const MAX_FILE: u64 = 16 * 1024 * 1024
+priv const MAX_FILE: u64 = 16 * 1024 * 1024
 
 /// Read a regular file of at most MAX_FILE bytes. A FIFO or device could block or never end.
 pub fn read_document(path: str) -> str needs { std.sys.Fs } fails { FileError } {
@@ -110,7 +110,7 @@ pub fn write_atomic(path: str, contents: [u8]) needs { std.sys.Fs } fails { File
 /// this, so a refusal is no failed write.
 pub fn keep_names(dir: str) needs { std.sys.Fs } { if (try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))) is .Err(_) {} }
 
-fn write_synced(path: str, contents: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn write_synced(path: str, contents: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let file = std.sys.Fs.open(path, .Truncate)?
     defer std.sys.Fs.close(move file)?
     std.sys.Fs.write_all(file, contents)?

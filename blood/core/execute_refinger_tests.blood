@@ -2,7 +2,7 @@
 namespace core
 
 /// A beat of quarter length with `notes` such as "6:3", tied with "~".
-fn beat_of(notes: [str]) -> Beat {
+priv fn beat_of(notes: [str]) -> Beat {
     let beat = Beat.rest(Duration.plain(4))
     for text in notes {
         let tied = text.ends_with("~")
@@ -14,7 +14,7 @@ fn beat_of(notes: [str]) -> Beat {
 
 /// The notes of `beat` after a change from standard to `tuning`, and the strings that lost
 /// their pitch: "6:5 5:2 | ".
-fn moved(beat: Beat, previous: StringMoves, tuning: str) -> str {
+priv fn moved(beat: Beat, previous: StringMoves, tuning: str) -> str {
     let notes = beat.notes.clone()
     let lost: Vec<u8> = []
     let _ = move_beat(mut notes, previous, STANDARD_TUNING, tuning_preset(tuning) ?? STANDARD_TUNING, mut lost)
@@ -36,7 +36,7 @@ test "a tied note follows the note before it, or is no longer tied" {
     assert moved(beat_of(["3:0~", "4:2"]), previous, "standard") == "3:0 4:2 | "
 }
 
-fn retuned(technique: str) -> (str, str) needs { std.test.Asserts } {
+priv fn retuned(technique: str) -> (str, str) needs { std.test.Asserts } {
     let song = new_document_song()
     let _ = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":6,"fret":3}]}"#)
     let _ = applied_of(mut song, beat_technique_json(1, "0", r#"{"type":"grace","notes":[{"string":6,"fret":1},{"string":1,"fret":4}]}"#))

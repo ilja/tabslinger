@@ -1,9 +1,9 @@
 /// The checks a song from a file passes before anyone sees it.
 namespace core
 
-fn invalid(path: str, problem: str) -> SongFileError { .Invalid { path: path.clone(), problem: problem.clone() } }
+priv fn invalid(path: str, problem: str) -> SongFileError { .Invalid { path: path.clone(), problem: problem.clone() } }
 
-fn validate_song(song: Song) fails { SongFileError } {
+priv fn validate_song(song: Song) fails { SongFileError } {
     if is_too_long(song.title) { fail too_long("title") }
     if is_too_long(song.subtitle) { fail too_long("subtitle") }
     if is_too_long(song.artist) { fail too_long("artist") }
@@ -15,11 +15,11 @@ fn validate_song(song: Song) fails { SongFileError } {
 }
 
 /// Counts the characters only of a text whose bytes could be too many.
-fn is_too_long(text: str) -> bool { text.len() > MAX_TEXT_CHARS && char_count(text) > MAX_TEXT_CHARS }
+priv fn is_too_long(text: str) -> bool { text.len() > MAX_TEXT_CHARS && char_count(text) > MAX_TEXT_CHARS }
 
-fn too_long(path: str) -> SongFileError { invalid(path, "text is longer than ${MAX_TEXT_CHARS} characters") }
+priv fn too_long(path: str) -> SongFileError { invalid(path, "text is longer than ${MAX_TEXT_CHARS} characters") }
 
-fn check_master_bars(bars: [MasterBar]) fails { SongFileError } {
+priv fn check_master_bars(bars: [MasterBar]) fails { SongFileError } {
     if bars.len == 0 || bars.len > MAX_BARS { fail invalid("bars", "a song has 1 to ${MAX_BARS} bars, not ${bars.len}") }
     for i in 0..bars.len {
         if bars[i].tempo_bpm < MIN_TEMPO || bars[i].tempo_bpm > MAX_TEMPO {
@@ -32,7 +32,7 @@ fn check_master_bars(bars: [MasterBar]) fails { SongFileError } {
     }
 }
 
-fn check_track(index: u64, track: Track, bars: u64) fails { SongFileError } {
+priv fn check_track(index: u64, track: Track, bars: u64) fails { SongFileError } {
     if is_too_long(track.name) { fail too_long("tracks[${index}].name") }
     if is_too_long(track.instrument) { fail too_long("tracks[${index}].instrument") }
     if track.capo > MAX_CAPO || !track.tuning.fits_capo(track.capo) {
@@ -48,7 +48,7 @@ fn check_track(index: u64, track: Track, bars: u64) fails { SongFileError } {
     }
 }
 
-fn check_beats(index: u64, track: Track) fails { SongFileError } {
+priv fn check_beats(index: u64, track: Track) fails { SongFileError } {
     for bar in 0..track.bars.len() {
         for voice in 0..track.bars[bar].voices.len() {
             for beat in 0..track.bars[bar].voices[voice].beats.len() {
@@ -64,9 +64,9 @@ fn check_beats(index: u64, track: Track) fails { SongFileError } {
 }
 
 /// `at` is the path within the beat.
-struct BeatProblem { at: str, problem: str }
+priv struct BeatProblem { at: str, problem: str }
 
-fn check_beat(beat: Beat) fails { BeatProblem } {
+priv fn check_beat(beat: Beat) fails { BeatProblem } {
     if beat.duration.base <= ZERO { fail BeatProblem { at: ".duration", problem: "duration must be greater than 0" } }
     if beat.duration.dots > MAX_DOTS { fail BeatProblem { at: ".dots", problem: "dots must be at most ${MAX_DOTS}" } }
     if !beat.duration.is_writable() {
@@ -92,7 +92,7 @@ fn check_beat(beat: Beat) fails { BeatProblem } {
     }
 }
 
-fn marks_problem(note: Note) -> Option<str> {
+priv fn marks_problem(note: Note) -> Option<str> {
     if !note.marks.fits(note.fret) {
         return .Some("a muted string takes no mark that needs a pitch, and only it takes a pick scrape")
     }
@@ -102,7 +102,7 @@ fn marks_problem(note: Note) -> Option<str> {
     .None
 }
 
-fn out_of_range(fret: Fret) -> Option<str> {
+priv fn out_of_range(fret: Fret) -> Option<str> {
     let .Number(number) = fret else { return .None }
     if number > MAX_FRET { .Some("fret ${number} is out of range; frets are 0 to ${MAX_FRET}") } else { .None }
 }

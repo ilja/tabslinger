@@ -22,10 +22,10 @@ pub struct PreparedSong { number: u64, playback: Box<sound.Playback> }
 
 /// Under a millisecond of work, in beats of all tracks: the benches of `prepare` give 0.76 ms for 1,700
 /// beats on one track and 0.91 ms for 1,440 on 32.
-const QUICK_BEATS: u64 = 1_400
+priv const QUICK_BEATS: u64 = 1_400
 
 /// Making `song` ready takes longer than an edit may hold the window up.
-fn is_slow_to_prepare(song: core.Song) -> bool {
+priv fn is_slow_to_prepare(song: core.Song) -> bool {
     let beats: u64 = 0
     for track in song.tracks {
         for bar in track.bars { for voice in bar.voices { beats += voice.beats.len() } }
@@ -35,7 +35,7 @@ fn is_slow_to_prepare(song: core.Song) -> bool {
 }
 
 /// The transport keeps the speed in the range of the player; any other is full speed.
-fn speed_of(percent: u16) -> sound.Speed { sound.Speed.new(percent.to_f64() / 100.0) ?? speed_of(100) }
+priv fn speed_of(percent: u16) -> sound.Speed { sound.Speed.new(percent.to_f64() / 100.0) ?? speed_of(100) }
 
 fn PlaybackOrder.prepare(order: PlaybackOrder) -> Box<sound.Playback> {
     sound.Playback.new(sound.PlaybackSource {
@@ -61,7 +61,7 @@ pub shareable service PlaybackOrders {
     fn made(move song: PreparedSong)
 }
 
-struct PlaybackBoard { waiting: Option<PlaybackOrder> = .None, ready: Option<PreparedSong> = .None, closed: bool = false }
+priv struct PlaybackBoard { waiting: Option<PlaybackOrder> = .None, ready: Option<PreparedSong> = .None, closed: bool = false }
 
 pub layer PlaybackThread: PlaybackDesk, PlaybackOrders {
     let board: std.sync.Shared<std.sync.Mutex<PlaybackBoard>> = std.sync.Shared.new_mutex<PlaybackBoard>(PlaybackBoard {})

@@ -1,13 +1,13 @@
 /// From points to beats and back.
 namespace engrave
 
-fn column_x(system: SystemLayout, bar: u64, beat: u64) -> f64 {
+priv fn column_x(system: SystemLayout, bar: u64, beat: u64) -> f64 {
     for column in system.columns { if column.bar == bar && column.beat == beat { return column.x } }
     std.f64.NAN
 }
 
 /// "bar beat string" of what `x`, `y` stands on, with "-" for no string.
-fn hit(system: SystemLayout, x: f64, y: f64) -> str {
+priv fn hit(system: SystemLayout, x: f64, y: f64) -> str {
     let .Some(found) = hit_test_system(system, Point { x, y }, 0) else { return "none" }
     "${found.bar} ${found.beat} ${if found.string is .Some(string) { "${string}" } else { "-" }}"
 }
@@ -56,7 +56,7 @@ test "the playhead moves from column to column and ends on the barline" {
     assert close(middle, (bar_spans(system)[0].left + bar_spans(system)[0].right) / 2.0)
 }
 
-fn beat_place(bar: u64, beat: u64) -> core.BeatPlace { core.BeatPlace { bar, beat } }
+priv fn beat_place(bar: u64, beat: u64) -> core.BeatPlace { core.BeatPlace { bar, beat } }
 
 test "selected beats of one system share one box" {
     let layout = laid_out(plain_sample())
@@ -72,9 +72,9 @@ test "selected beats of one system share one box" {
     assert rest.at == column_bounds(column_x(layout.systems[1], 4, 0), layout.systems[1].frame).at
 }
 
-fn cursor_at(bar: u64, beat: u64, string: Option<u8>) -> core.Address { core.Address { track: 0, bar, voice: 0, beat, string } }
+priv fn cursor_at(bar: u64, beat: u64, string: Option<u8>) -> core.Address { core.Address { track: 0, bar, voice: 0, beat, string } }
 
-const NOWHERE: CursorGeometry = CursorGeometry {
+priv const NOWHERE: CursorGeometry = CursorGeometry {
     system: 99, column: NO_BOX, fret_box: NO_BOX, fret: .None, fret_baseline: Point { x: 0.0, y: 0.0 }
 }
 

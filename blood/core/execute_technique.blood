@@ -6,17 +6,17 @@ enum TechniqueChange { Put(Technique), Take(TechniqueKind) }
 
 fn TechniqueChange.kind(c: TechniqueChange) -> TechniqueKind { match c { .Put(technique) => technique.kind(), .Take(kind) => kind } }
 
-fn execute_set_technique(mut song: Song, mut patch: Patch, command: SetTechnique) -> Applied fails { CommandError } {
+priv fn execute_set_technique(mut song: Song, mut patch: Patch, command: SetTechnique) -> Applied fails { CommandError } {
     if command.technique is .Grace { notes, .. } { for note in notes { validate_fret(note.fret)? } }
     change_technique(mut song, mut patch, command.at, command.string, command.to, .Put(command.technique.clone()))?
 }
 
-fn execute_clear_technique(mut song: Song, mut patch: Patch, command: ClearTechnique) -> Applied fails { CommandError } {
+priv fn execute_clear_technique(mut song: Song, mut patch: Patch, command: ClearTechnique) -> Applied fails { CommandError } {
     change_technique(mut song, mut patch, command.at, command.string, command.to, .Take(command.kind))?
 }
 
 /// Change the note on `string` of the beat at `at`, or every matching note up to `to`.
-fn change_technique(mut song: Song, mut patch: Patch, at: BeatPosition, string: Option<u8>, to: Option<RangeEnd>, change: TechniqueChange) -> Applied fails { CommandError } {
+priv fn change_technique(mut song: Song, mut patch: Patch, at: BeatPosition, string: Option<u8>, to: Option<RangeEnd>, change: TechniqueChange) -> Applied fails { CommandError } {
     let target = resolve_beat(song, at)?
     if string is .Some(given) { validate_string(given)? }
     let kind = change.kind()
@@ -57,7 +57,7 @@ fn change_technique(mut song: Song, mut patch: Patch, at: BeatPosition, string: 
     Applied {}
 }
 
-fn stop_other_picking(mut marks: BeatMarks) {
+priv fn stop_other_picking(mut marks: BeatMarks) {
     marks.strum = .None
     marks.tremolo = .None
     marks.rasgueado = .None
@@ -67,7 +67,7 @@ fn stop_other_picking(mut marks: BeatMarks) {
 }
 
 /// The marks of the note on `string` after `change`, or why it cannot be made.
-fn changed_note_marks(song: Song, target: BeatTarget, string: u8, to: Option<RangeEnd>, change: TechniqueChange) -> NoteMarks fails { CommandError } {
+priv fn changed_note_marks(song: Song, target: BeatTarget, string: u8, to: Option<RangeEnd>, change: TechniqueChange) -> NoteMarks fails { CommandError } {
     let at = target.at
     let note = target.beat_of(song).note_on(string) ?? fail .NoNoteAt { bar: at.bar, pos: at.pos, voice: at.voice, string }
     let scrape = if change is .Put(technique) { technique is .PickScrape(_) } else { false }
@@ -97,7 +97,7 @@ fn TechniqueChange.fits(c: TechniqueChange, fret: Fret) -> bool {
 }
 
 /// The change on one beat of a range, which passes over what cannot take the mark.
-fn change_whole_beat(mut beat: Beat, string: Option<u8>, change: TechniqueChange) {
+priv fn change_whole_beat(mut beat: Beat, string: Option<u8>, change: TechniqueChange) {
     if change.kind().is_beat() {
         change_beat(mut beat, change)
         return
@@ -109,7 +109,7 @@ fn change_whole_beat(mut beat: Beat, string: Option<u8>, change: TechniqueChange
 }
 
 /// A beat technique on one beat; a rest takes none.
-fn change_beat(mut beat: Beat, change: TechniqueChange) {
+priv fn change_beat(mut beat: Beat, change: TechniqueChange) {
     match change {
         .Put(technique) => {
             if beat.is_rest() { return }
@@ -125,7 +125,7 @@ fn change_beat(mut beat: Beat, change: TechniqueChange) {
     }
 }
 
-fn put_beat_technique(mut marks: BeatMarks, technique: Technique) {
+priv fn put_beat_technique(mut marks: BeatMarks, technique: Technique) {
     match technique {
         .Whammy(points) => { marks.whammy = .Some(points) }
         .Grace { notes, on_beat } => {
@@ -175,7 +175,7 @@ fn put_beat_technique(mut marks: BeatMarks, technique: Technique) {
     }
 }
 
-fn take_beat_technique(mut marks: BeatMarks, kind: TechniqueKind) {
+priv fn take_beat_technique(mut marks: BeatMarks, kind: TechniqueKind) {
     match kind {
         .Whammy => { marks.whammy = .None }
         .Grace => {
@@ -192,11 +192,11 @@ fn take_beat_technique(mut marks: BeatMarks, kind: TechniqueKind) {
     }
 }
 
-fn change_note_marks(mut marks: NoteMarks, change: TechniqueChange) {
+priv fn change_note_marks(mut marks: NoteMarks, change: TechniqueChange) {
     match change { .Put(technique) => put_note_technique(mut marks, technique), .Take(kind) => take_note_technique(mut marks, kind) }
 }
 
-fn put_note_technique(mut marks: NoteMarks, technique: Technique) {
+priv fn put_note_technique(mut marks: NoteMarks, technique: Technique) {
     match technique {
         .Legato => {
             marks.legato = true
@@ -242,7 +242,7 @@ fn put_note_technique(mut marks: NoteMarks, technique: Technique) {
     }
 }
 
-fn take_note_technique(mut marks: NoteMarks, kind: TechniqueKind) {
+priv fn take_note_technique(mut marks: NoteMarks, kind: TechniqueKind) {
     match kind {
         .Legato => { marks.legato = false }
         .SlideOut => { marks.slide_out = .None }

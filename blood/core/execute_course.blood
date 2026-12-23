@@ -1,7 +1,7 @@
 /// set_sign and clear_sign.
 namespace core
 
-fn execute_set_sign(mut song: Song, mut patch: Patch, command: SetSign) -> Applied fails { CommandError } {
+priv fn execute_set_sign(mut song: Song, mut patch: Patch, command: SetSign) -> Applied fails { CommandError } {
     let bar = bar_index(song, command.bar)?
     let held: Option<Sign> = .None
     let at = SignPlace.Start
@@ -21,7 +21,7 @@ fn execute_set_sign(mut song: Song, mut patch: Patch, command: SetSign) -> Appli
     Applied {}
 }
 
-fn execute_clear_sign(mut song: Song, mut patch: Patch, command: ClearSign) -> Applied fails { CommandError } {
+priv fn execute_clear_sign(mut song: Song, mut patch: Patch, command: ClearSign) -> Applied fails { CommandError } {
     let bar = bar_index(song, command.bar)?
     patch.save_master(song, bar)
     if command.at != .Some(SignPlace.End) { song.bars[bar].start_sign = .None }

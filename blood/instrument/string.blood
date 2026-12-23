@@ -2,13 +2,13 @@
 namespace instrument
 
 /// A loop quieter than this over its whole memory has stopped.
-const QUIET: f64 = 1e-7
+priv const QUIET: f64 = 1e-7
 /// A smaller pitch move than this share keeps the loop shapes.
-const PITCH_STEP: f64 = 1e-6
+priv const PITCH_STEP: f64 = 1e-6
 
 /// What the hands add to one string over a chunk.
 @derive(Copy)
-struct Excitation {
+priv struct Excitation {
     /// Into the two polarisations.
     drive: Pair = Pair {}
     /// Past the string, straight into the pickup.
@@ -17,10 +17,10 @@ struct Excitation {
 
 /// What the loops were last shaped for.
 @derive(Copy)
-struct Shaped { frequency: f64, decay: Decay, node: f64, touch: f64 }
+priv struct Shaped { frequency: f64, decay: Decay, node: f64, touch: f64 }
 
 /// True when shaping the loops again would not be heard.
-fn Shaped.holds_for(s: Shaped, next: Shaped) -> bool {
+priv fn Shaped.holds_for(s: Shaped, next: Shaped) -> bool {
     (next.frequency - s.frequency).abs() <= s.frequency * PITCH_STEP
         && s.decay == next.decay && s.node == next.node && s.touch == next.touch
 }
@@ -43,7 +43,7 @@ fn Hands.decay(h: Hands, pitch: f64, wound: bool, resting: bool) -> Decay {
 }
 
 /// A palm on the bridge takes the highs first, then the body of the note.
-fn muted_decay(mute: f64) -> Decay {
+priv fn muted_decay(mute: f64) -> Decay {
     Decay {
         note: LIGHT_MUTE_DECAY.note * (TIGHT_MUTE_DECAY.note / LIGHT_MUTE_DECAY.note).pow(mute)
         high: LIGHT_MUTE_DECAY.high * (TIGHT_MUTE_DECAY.high / LIGHT_MUTE_DECAY.high).pow(mute)
@@ -51,14 +51,14 @@ fn muted_decay(mute: f64) -> Decay {
 }
 
 /// Open strings ring longest.
-fn open_decay(pitch: f64, wound: bool) -> Decay {
+priv fn open_decay(pitch: f64, wound: bool) -> Decay {
     Decay {
         note: (OPEN_RING - OPEN_RING_PER_SEMITONE * (pitch - 40.0)).max(SHORTEST_OPEN_RING)
         high: if wound { WOUND_HIGH_RING } else { PLAIN_HIGH_RING }
     }
 }
 
-fn pitch_frequency(pitch: f64) -> f64 { 440.0 * fast_exp((pitch - 69.0) / 12.0 * LN_2) }
+priv fn pitch_frequency(pitch: f64) -> f64 { 440.0 * fast_exp((pitch - 69.0) / 12.0 * LN_2) }
 
 struct GuitarString {
     loops: [Waveguide; 2]
@@ -137,7 +137,7 @@ fn GuitarString.apply(mut s: GuitarString, kind: EventKind, variation: Variation
     s.shape()
 }
 
-fn GuitarString.periods(s: GuitarString, seconds: f64) -> u64 {
+priv fn GuitarString.periods(s: GuitarString, seconds: f64) -> u64 {
     (seconds * s.rate.internal / CONTROL_PERIOD.to_f64()).round().to_u64()
 }
 
@@ -158,7 +158,7 @@ fn GuitarString.pick(mut s: GuitarString, pick: Pick, variation: Variation) {
 }
 
 /// The fretting hand lies across the strings while the pick runs along this one.
-fn GuitarString.scrape_along(mut s: GuitarString, up: bool, over: f64, velocity: f64, pitch: f64) {
+priv fn GuitarString.scrape_along(mut s: GuitarString, up: bool, over: f64, velocity: f64, pitch: f64) {
     s.finger = Finger.at(pitch)
     s.hands = Hands { held: true, dead: true }
     s.pickup = s.pickup_to_be
@@ -236,12 +236,12 @@ fn GuitarString.excited(mut s: GuitarString, len: u64) -> bool {
     false
 }
 
-fn GuitarString.singing(s: GuitarString) -> bool { s.hands.held && s.hands.harmonic is .Some(.Feedback) }
+priv fn GuitarString.singing(s: GuitarString) -> bool { s.hands.held && s.hands.harmonic is .Some(.Feedback) }
 
 /// Adds what passes the pickup, less what comes back from the bridge, and what reaches it past the
 /// string.
 @inline
-fn at_pickup(first: [f64], second: [f64], back_first: [f64], back_second: [f64], direct: [f64], mut heard: [f64])
+priv fn at_pickup(first: [f64], second: [f64], back_first: [f64], back_second: [f64], direct: [f64], mut heard: [f64])
     requires first.len == heard.len && second.len == heard.len && back_first.len == heard.len
         && back_second.len == heard.len && direct.len == heard.len
 {
@@ -250,7 +250,7 @@ fn at_pickup(first: [f64], second: [f64], back_first: [f64], back_second: [f64],
     }
 }
 
-fn any_loud(xs: [f64]) -> bool {
+priv fn any_loud(xs: [f64]) -> bool {
     for x in xs {
         if x.abs() >= QUIET { return true }
     }

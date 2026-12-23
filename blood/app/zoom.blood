@@ -2,13 +2,13 @@
 namespace app
 
 /// The steps, in percent.
-const ZOOM_STEPS: [u16; 10] = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200]
+priv const ZOOM_STEPS: [u16; 10] = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200]
 
 /// One of the zoom steps.
 @derive(Copy, Eq)
 pub struct Zoom { priv percent: u16 = 100 }
 
-fn apart(a: u16, b: u16) -> u16 { if a > b { a - b } else { b - a } }
+priv fn apart(a: u16, b: u16) -> u16 { if a > b { a - b } else { b - a } }
 
 /// The step nearest to `percent`.
 pub fn Zoom.nearest(percent: u16) -> Zoom {

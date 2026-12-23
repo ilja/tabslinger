@@ -3,22 +3,22 @@
 namespace sound
 
 /// Samples worked at a time.
-const ENGINE_BLOCK: u64 = 256
+priv const ENGINE_BLOCK: u64 = 256
 /// Seconds in which the song fades when it stops, pauses or changes its guitars.
-const GATE_SECONDS: f64 = 0.012
+priv const GATE_SECONDS: f64 = 0.012
 /// The mix fades for this long before a jump, so a loop starts that early.
-const JUMP_SECONDS: f64 = 0.005
-const VOLUME_SECONDS: f64 = 0.02
+priv const JUMP_SECONDS: f64 = 0.005
+priv const VOLUME_SECONDS: f64 = 0.02
 /// Ranges shorter than this do not loop.
-const SHORTEST_LOOP: f64 = 0.05
+priv const SHORTEST_LOOP: f64 = 0.05
 /// Times are held within this, so that no count of samples leaves its range.
-const LONGEST_SECONDS: f64 = 1e7
+priv const LONGEST_SECONDS: f64 = 1e7
 /// No device is slower; it keeps every length of the engine over a sample.
-const LOWEST_RATE: u32 = 8_000
+priv const LOWEST_RATE: u32 = 8_000
 
 /// The bar of clicks before play.
 @derive(Copy)
-struct Counting {
+priv struct Counting {
     count: CountIn
     /// Samples since the count started.
     done: u64 = 0
@@ -113,7 +113,7 @@ fn Engine.seconds(e: Engine, frames: u64) -> f64 { frames.to_f64() / e.rate }
 
 /// Frees nothing here: what is done with goes back to the app. The app takes these back before it
 /// sends each command, so there is always room.
-fn Engine.retire(e: Engine, move retired: Retired) {
+priv fn Engine.retire(e: Engine, move retired: Retired) {
     let .Some(slot) = e.wire.with({ wire => wire.retired.free_slot() }) else { return }
     let _ = slot.exchange(.Some(retired))
     e.wire.with({ wire => wire.retired.slot_filled() })
@@ -225,7 +225,7 @@ fn Engine.start(mut e: Engine, from: f64) {
     e.state = .Playing
 }
 
-fn Engine.pause(mut e: Engine) {
+priv fn Engine.pause(mut e: Engine) {
     if !e.state.is_running() || e.deck.is_empty() { return }
     e.paused_at = e.seconds(e.deck.slot[0].mixer.frame())
     e.state = .Paused
@@ -242,7 +242,7 @@ fn Engine.seek(mut e: Engine, seconds: f64) {
     if e.state == .Paused { e.paused_at = seconds } else if e.state.is_running() && !e.deck.is_empty() { e.deck.slot[0].mixer.seek(seconds) }
 }
 
-fn Engine.render_block(mut e: Engine, mut out: [f32]) {
+priv fn Engine.render_block(mut e: Engine, mut out: [f32]) {
     out.fill(0.0)
     let len = out.len
     let done: u64 = 0
@@ -259,7 +259,7 @@ fn Engine.render_block(mut e: Engine, mut out: [f32]) {
 }
 
 /// Renders the start of `out`, up to where what plays may change. Returns how many samples it did.
-fn Engine.render_part(mut e: Engine, mut out: [f32]) -> u64 {
+priv fn Engine.render_part(mut e: Engine, mut out: [f32]) -> u64 {
     match e.state {
         .Playing => e.play_part(mut out)
         .CountingIn => e.count_part(mut out)
@@ -268,7 +268,7 @@ fn Engine.render_part(mut e: Engine, mut out: [f32]) -> u64 {
 }
 
 /// The tail of a song that stopped. Returns how many samples of `out` it did.
-fn Engine.fade_part(mut e: Engine, mut out: [f32]) -> u64 {
+priv fn Engine.fade_part(mut e: Engine, mut out: [f32]) -> u64 {
     if e.gate.now > 0.0 && !e.deck.is_empty() {
         e.deck.slot[0].mixer.render(mut out)
         for i in 0..out.len / 2 {
@@ -283,7 +283,7 @@ fn Engine.fade_part(mut e: Engine, mut out: [f32]) -> u64 {
     out.len / 2
 }
 
-fn Engine.count_part(mut e: Engine, mut out: [f32]) -> u64 {
+priv fn Engine.count_part(mut e: Engine, mut out: [f32]) -> u64 {
     let beat = std.num.max(e.frames(e.counting.count.beat), 1)
     let done = e.counting.done
     let whole = (beat * e.counting.count.beats.to_u64()).saturating_sub(e.counting.early)
@@ -298,7 +298,7 @@ fn Engine.count_part(mut e: Engine, mut out: [f32]) -> u64 {
     len
 }
 
-fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
+priv fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
     if e.deck.is_empty() {
         e.state = .Stopped
         return 0
@@ -341,7 +341,7 @@ fn Engine.play_part(mut e: Engine, mut out: [f32]) -> u64 {
 }
 
 /// Strikes the click on `frame`, and returns `len` cut short of the next one.
-fn Engine.strike_click(mut e: Engine, frame: u64, len: u64) -> u64 {
+priv fn Engine.strike_click(mut e: Engine, frame: u64, len: u64) -> u64 {
     let clicks = e.deck.slot[0].timeline.clicks()
     let next = clicks.partition_point({ click => e.frames(click.at) < frame })
     if next == clicks.len { return len }

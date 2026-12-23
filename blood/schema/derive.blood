@@ -2,7 +2,7 @@
 namespace schema
 
 /// How the names of a type are written: as in the code, or as `rename_all` says.
-fn wire_name(name: str, attrs: Vec<std.meta.AttrArg>, header: Vec<std.meta.AttrArg>) -> str fails { std.meta.Refused } {
+priv fn wire_name(name: str, attrs: Vec<std.meta.AttrArg>, header: Vec<std.meta.AttrArg>) -> str fails { std.meta.Refused } {
     let own = std.meta.attr_str(attrs, "rename", "")?
     if own != "" { return own }
     match std.meta.attr_str(header, "rename_all", "")? {
@@ -14,7 +14,7 @@ fn wire_name(name: str, attrs: Vec<std.meta.AttrArg>, header: Vec<std.meta.AttrA
 }
 
 /// A struct or variant of `s` whose fields without a default hold an example.
-fn example_of(mut b: std.meta.Builder, s: std.meta.Schema, variant: str, fields: Vec<std.meta.Field>) -> std.meta.Expr {
+priv fn example_of(mut b: std.meta.Builder, s: std.meta.Schema, variant: str, fields: Vec<std.meta.Field>) -> std.meta.Expr {
     let inits: Vec<std.meta.FieldInit> = []
     for field in fields {
         if field.default is .Required {
@@ -29,7 +29,7 @@ fn example_of(mut b: std.meta.Builder, s: std.meta.Schema, variant: str, fields:
 }
 
 /// The statement that adds `field`, of which `sample` is a value.
-fn field_step(
+priv fn field_step(
     mut b: std.meta.Builder, s: std.meta.Schema, field: std.meta.Field, header: Vec<std.meta.AttrArg>, limit_name: str,
     sample: std.meta.Expr,
 ) -> std.meta.Expr fails { std.meta.Refused } {
@@ -49,7 +49,7 @@ fn field_step(
     quote { $add(mut $definitions, mut $shape, $sample, $name, $doc, $required, $limits.limits<Self>($limit_name)) }
 }
 
-fn write_struct(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<std.meta.Field>) -> std.meta.Expr fails { std.meta.Refused } {
+priv fn write_struct(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<std.meta.Field>) -> std.meta.Expr fails { std.meta.Refused } {
     let header = std.meta.def_attrs(s, s.target)
     let example = std.meta.local(mut b, "example")
     let steps: Vec<std.meta.Expr> = []
@@ -63,7 +63,7 @@ fn write_struct(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<std.met
     std.meta.let_expr(mut b, "example", self_type, quote { $(s.trait_def).example() }, body)
 }
 
-fn write_enum(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.meta.Expr fails { std.meta.Refused } {
+priv fn write_enum(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.meta.Expr fails { std.meta.Refused } {
     let header = std.meta.def_attrs(s, s.target)
     let tag = std.meta.attr_str(header, "tag", "")?
     let definitions = std.meta.param(mut b, 0)
@@ -141,7 +141,7 @@ pub fn derive_json_schema(s: std.meta.Schema) -> std.meta.DerivePlan {
 }
 
 /// One arm of the match on a field's name.
-fn limit_arm(mut b: std.meta.Builder, s: std.meta.Schema, name: str, attrs: Vec<std.meta.AttrArg>) -> Option<std.meta.MatchArm> fails { std.meta.Refused } {
+priv fn limit_arm(mut b: std.meta.Builder, s: std.meta.Schema, name: str, attrs: Vec<std.meta.AttrArg>) -> Option<std.meta.MatchArm> fails { std.meta.Refused } {
     if attrs.len() == 0 { return .None }
     let limit = std.meta.declared_use(s, "schema.Limit")?
     let option = std.meta.declared_use(s, "std.Option")?

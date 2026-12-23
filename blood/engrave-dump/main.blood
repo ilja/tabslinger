@@ -10,7 +10,7 @@
 namespace engrave_dump
 
 /// The dump of the last track of the song `path`.json.
-fn dump_file(path: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
+priv fn dump_file(path: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
     let song = core.decode_song(std.sys.Fs.read_text("${path}.json")?)?
     let options = engrave.LayoutOptions {}
     if std.sys.Fs.exists("${path}.dump")? {
@@ -23,7 +23,7 @@ fn dump_file(path: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std
 }
 
 /// The first line in which two texts differ, as "line number: ours / theirs".
-fn first_difference(ours: str, theirs: str) -> str {
+priv fn first_difference(ours: str, theirs: str) -> str {
     let left = ours.lines()
     let right = theirs.lines()
     let i: u64 = 0
@@ -34,7 +34,7 @@ fn first_difference(ours: str, theirs: str) -> str {
 }
 
 /// Compares every NAME.json of `directory` with NAME.dump; returns how many differ.
-fn check_directory(directory: str) -> u64
+priv fn check_directory(directory: str) -> u64
     needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError }
 {
     let checked: u64 = 0
@@ -53,11 +53,11 @@ fn check_directory(directory: str) -> u64
     different
 }
 
-const TIMED_BARS: u64 = 300
-const ROUNDS: u64 = 400
+priv const TIMED_BARS: u64 = 300
+priv const ROUNDS: u64 = 400
 
 /// The middle of the times in microseconds, in tenths.
-fn median(times: Vec<u64>) -> str {
+priv fn median(times: Vec<u64>) -> str {
     let ns = times.clone()
     ns.sort()
     let tenths = ns[ns.len() / 2] / 100
@@ -65,7 +65,7 @@ fn median(times: Vec<u64>) -> str {
 }
 
 /// Times opening a song and changing one fret in its middle.
-fn measure() needs { std.sys.Stdio, std.tasks.Tasks } {
+priv fn measure() needs { std.sys.Stdio, std.tasks.Tasks } {
     let song = core.long_sample_song(TIMED_BARS)
     let options = engrave.LayoutOptions {}
     let alone: Vec<u64> = []
@@ -94,7 +94,7 @@ fn measure() needs { std.sys.Stdio, std.tasks.Tasks } {
     std.sys.Stdio.eprintln("edit one note of them: ${median(edits)}")
 }
 
-fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, core.SongFileError } {
     let args = std.os.args()
     if args.is_empty() {
         std.sys.Stdio.eprintln("usage: SONG... | --check DIR | --time")
@@ -119,7 +119,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn failed(problem: str) -> u8 needs { std.sys.Stdio } {
+priv fn failed(problem: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(problem)
     1
 }

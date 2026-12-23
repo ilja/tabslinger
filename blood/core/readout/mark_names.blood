@@ -3,19 +3,19 @@ namespace core
 
 /// Names of the note's techniques, then the beat's. `next_fret` is the fret of the next note
 /// on the string, which tells a hammer-on from a pull-off.
-fn mark_names(note: Option<Note>, beat: Beat, next_fret: Option<Fret>) -> Vec<str> {
+priv fn mark_names(note: Option<Note>, beat: Beat, next_fret: Option<Fret>) -> Vec<str> {
     let names: Vec<str> = []
     if note is .Some(held) { add_note_names(held, next_fret, mut names) }
     add_beat_names(beat.marks, mut names)
     names
 }
 
-fn is_pull_off(note: Note, next_fret: Option<Fret>) -> bool {
+priv fn is_pull_off(note: Note, next_fret: Option<Fret>) -> bool {
     let .Number(from) = note.fret else { return false }
     if next_fret is .Some(.Number(to)) { to < from } else { false }
 }
 
-fn add_note_names(note: Note, next_fret: Option<Fret>, mut names: Vec<str>) {
+priv fn add_note_names(note: Note, next_fret: Option<Fret>, mut names: Vec<str>) {
     let m = note.marks
     if m.legato { names.push(if is_pull_off(note, next_fret) { "pull-off" } else { "hammer-on" }) }
     if m.slide_in is .Some(slide) { names.push(match slide { .Below => "slide in from below", .Above => "slide in from above" }) }
@@ -56,10 +56,10 @@ fn add_note_names(note: Note, next_fret: Option<Fret>, mut names: Vec<str>) {
     }
 }
 
-fn way(direction: Strum) -> str { match direction { .Down => "down", .Up => "up" } }
+priv fn way(direction: Strum) -> str { match direction { .Down => "down", .Up => "up" } }
 
 /// "bend", "bend and release", "pre-bend" or "pre-bend and release".
-fn bend_name(curve: BendCurve) -> str {
+priv fn bend_name(curve: BendCurve) -> str {
     let points = curve.points()
     let releases = false
     for i in 1..points.len { if points[i].quarter_tones < points[i - 1].quarter_tones { releases = true } }
@@ -67,7 +67,7 @@ fn bend_name(curve: BendCurve) -> str {
     if releases { "${bend} and release" } else { bend }
 }
 
-fn add_beat_names(m: BeatMarks, mut names: Vec<str>) {
+priv fn add_beat_names(m: BeatMarks, mut names: Vec<str>) {
     if !m.grace.is_empty() { names.push(if m.grace.len() == 1 { "grace note" } else { "grace notes" }) }
     if m.whammy.is_some() { names.push("whammy bar") }
     if m.tremolo.is_some() { names.push("tremolo picking") }

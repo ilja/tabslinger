@@ -2,11 +2,11 @@
 /// the string, the released pulse, the click of the pick and the thump of the palm.
 namespace instrument
 
-const INAUDIBLE: f64 = 1e-5
+priv const INAUDIBLE: f64 = 1e-5
 /// Samples the noise filter rings after the noise has died.
-const NOISE_TAIL: u64 = 2048
+priv const NOISE_TAIL: u64 = 2048
 /// The pulse is over after this many periods.
-const PULSE_PERIODS: f64 = 1.6
+priv const PULSE_PERIODS: f64 = 1.6
 
 /// The excitation of one note on one string.
 @derive(Copy)
@@ -21,11 +21,11 @@ struct Attack {
     rattle: Option<(f64, f64)> = .None
 }
 
-fn attack_shape(style: PickStyle) -> AttackShape {
+priv fn attack_shape(style: PickStyle) -> AttackShape {
     match style { .Pick => PICK, .Tap => TAP, .Slap => SLAP, .Pop => POP }
 }
 
-fn harmonic_level(harmonic: Option<Harmonic>) -> f64 {
+priv fn harmonic_level(harmonic: Option<Harmonic>) -> f64 {
     let .Some(h) = harmonic else { return 1.0 }
     match h {
         .Touched { .. } => TOUCHED_LEVEL
@@ -151,7 +151,7 @@ fn Exciter.step(mut e: Exciter, turns: f64, mut rng: Rng) -> (f64, f64, f64) {
 
 /// A released string is a triangle, so its velocity wave is a pulse as wide as the pick position.
 @inline
-fn Exciter.pulse(mut e: Exciter, turns: f64) -> f64 {
+priv fn Exciter.pulse(mut e: Exciter, turns: f64) -> f64 {
     if !e.pulsing { return 0.0 }
     let periods = e.since * turns
     let position = e.attack.position
@@ -166,9 +166,9 @@ fn Exciter.pulse(mut e: Exciter, turns: f64) -> f64 {
 }
 
 @inline
-fn Exciter.filtered(mut e: Exciter, x: f64) -> f64 { e.noise_lowpass.process(e.noise_highpass.process(x)) }
+priv fn Exciter.filtered(mut e: Exciter, x: f64) -> f64 { e.noise_lowpass.process(e.noise_highpass.process(x)) }
 
-fn Exciter.clear_noise(mut e: Exciter) {
+priv fn Exciter.clear_noise(mut e: Exciter) {
     e.noise_highpass.clear()
     e.noise_lowpass.clear()
 }
@@ -198,7 +198,7 @@ fn Exciter.click(mut e: Exciter, mut rng: Rng) -> f64 {
 }
 
 @inline
-fn Exciter.thud(mut e: Exciter, dt: f64) -> f64 {
+priv fn Exciter.thud(mut e: Exciter, dt: f64) -> f64 {
     if e.thump <= 0.0 { return 0.0 }
     e.thump *= e.thump_fall
     if e.thump < INAUDIBLE { e.thump = 0.0 }

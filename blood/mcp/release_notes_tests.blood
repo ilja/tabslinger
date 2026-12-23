@@ -3,7 +3,7 @@
 namespace mcp
 
 /// The user puts the cursor on `string` at `pos` of bar `bar`, counted from 1, and presses `key`.
-fn user_presses(mut open: core.OpenDocument, bar: u64, pos: core.Fraction, string: u8, key: core.EditorKey) fails { core.EditError } {
+priv fn user_presses(mut open: core.OpenDocument, bar: u64, pos: core.Fraction, string: u8, key: core.EditorKey) fails { core.EditError } {
     open.edit_session({ mut session =>
         session.set_cursor(core.Cursor { bar: bar - 1, pos, string })
         let _ = session.press(key)?
@@ -11,7 +11,7 @@ fn user_presses(mut open: core.OpenDocument, bar: u64, pos: core.Fraction, strin
 }
 
 /// The fret on `string` of the beat at `pos` of bar `bar`, as get_bars prints it; empty for none.
-fn fret_at(mut open: core.OpenDocument, bar: u32, pos: str, string: u8) -> str {
+priv fn fret_at(mut open: core.OpenDocument, bar: u32, pos: str, string: u8) -> str {
     for line in bar_lines(mut open, bar) {
         if !line.starts_with("pos ${pos} ") { continue }
         for part in line.split(" ") { if part.starts_with("${string}:") { return part.replace("${string}:", "") } }
@@ -19,14 +19,14 @@ fn fret_at(mut open: core.OpenDocument, bar: u32, pos: str, string: u8) -> str {
     ""
 }
 
-const SHORT_BAR_2: str = r#"[{"bar":2,"code":"bar_short","delta":"-1/4","track":1,"voice":1}]"#
+priv const SHORT_BAR_2: str = r#"[{"bar":2,"code":"bar_short","delta":"-1/4","track":1,"voice":1}]"#
 
-const SOLO_STEPS: str = r#""label":"Solo bars 1-4","steps":[{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":3,"fret":7},{"string":2,"fret":8}]},{"tool":"write_beat","bar":1,"pos":"1/4","length":"1/4","notes":[]},{"tool":"write_beat","bar":1,"pos":"1/2","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":7}]},{"tool":"write_beat","bar":1,"pos":"7/12","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":9}]},{"tool":"write_beat","bar":1,"pos":"2/3","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":7}]},{"tool":"write_beat","bar":1,"pos":"3/4","length":"1/2","notes":[{"string":2,"fret":8}]},{"tool":"write_beat","bar":2,"pos":"1/4","length":"1/2","notes":[{"string":1,"fret":5}]},{"tool":"write_beat","bar":3,"pos":"0","length":"1","notes":[{"string":6,"fret":0}]},{"tool":"write_beat","bar":4,"pos":"0","length":"1","notes":[{"string":5,"fret":3}]},{"tool":"get_bars","first_bar":1,"last_bar":2}]"#
+priv const SOLO_STEPS: str = r#""label":"Solo bars 1-4","steps":[{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":3,"fret":7},{"string":2,"fret":8}]},{"tool":"write_beat","bar":1,"pos":"1/4","length":"1/4","notes":[]},{"tool":"write_beat","bar":1,"pos":"1/2","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":7}]},{"tool":"write_beat","bar":1,"pos":"7/12","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":9}]},{"tool":"write_beat","bar":1,"pos":"2/3","length":"1/8","tuplet":"3:2","notes":[{"string":3,"fret":7}]},{"tool":"write_beat","bar":1,"pos":"3/4","length":"1/2","notes":[{"string":2,"fret":8}]},{"tool":"write_beat","bar":2,"pos":"1/4","length":"1/2","notes":[{"string":1,"fret":5}]},{"tool":"write_beat","bar":3,"pos":"0","length":"1","notes":[{"string":6,"fret":0}]},{"tool":"write_beat","bar":4,"pos":"0","length":"1","notes":[{"string":5,"fret":3}]},{"tool":"get_bars","first_bar":1,"last_bar":2}]"#
 
-const SOLO_TEXT: str = "track 1 Guitar\nbar 1 meter 4/4 key C major tempo 120\nvoice 1\npos 0 length 1/4 notes 2:8 3:7\npos 1/4 length 1/4 rest\npos 1/2 length 1/8 tuplet 3:2 notes 3:7\npos 7/12 length 1/8 tuplet 3:2 notes 3:9\npos 2/3 length 1/8 tuplet 3:2 notes 3:7\npos 3/4 length 1/4 notes 2:8\nbar 2\nvoice 1 short 1/4\npos 0 length 1/4 notes 2:8~\npos 1/4 length 1/2 notes 1:5\n"
+priv const SOLO_TEXT: str = "track 1 Guitar\nbar 1 meter 4/4 key C major tempo 120\nvoice 1\npos 0 length 1/4 notes 2:8 3:7\npos 1/4 length 1/4 rest\npos 1/2 length 1/8 tuplet 3:2 notes 3:7\npos 7/12 length 1/8 tuplet 3:2 notes 3:9\npos 2/3 length 1/8 tuplet 3:2 notes 3:7\npos 3/4 length 1/4 notes 2:8\nbar 2\nvoice 1 short 1/4\npos 0 length 1/4 notes 2:8~\npos 1/4 length 1/2 notes 1:5\n"
 
 /// A document in which the agent wrote the solo and then filled bar 2, at revision 2.
-fn solo_document() -> core.OpenDocument needs { std.test.Asserts } {
+priv fn solo_document() -> core.OpenDocument needs { std.test.Asserts } {
     let open = core.OpenDocument.new(core.new_document_song())
     let _ = edits(mut open, "batch", SOLO_STEPS)
     let _ = edits(mut open, "write_beat", r#""bar":2,"pos":"3/4","length":"1/4","notes":[{"string":1,"fret":7}]"#)

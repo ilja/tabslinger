@@ -1,11 +1,11 @@
 /// The notation of voices.
 namespace core
 
-const OPEN_ZERO: Tuning = Tuning { open_midi: [0; 6] }
+priv const OPEN_ZERO: Tuning = Tuning { open_midi: [0; 6] }
 
 /// The printed sign of the first note of each beat, "-" for none, in E minor. A beat is its
 /// sounding pitches joined by "+", "r" for a rest or "x" for a mute.
-fn printed(text: str) -> str {
+priv fn printed(text: str) -> str {
     let voice = Voice {}
     for beat in text.split(" ") {
         let notes: Vec<Note> = []
@@ -20,11 +20,11 @@ fn printed(text: str) -> str {
     std.text.join(beats, " ")
 }
 
-fn sign_text(sign: Option<Accidental>) -> str {
+priv fn sign_text(sign: Option<Accidental>) -> str {
     match sign { .Some(.Natural) => "n", .Some(.Sharp) => "#", .Some(_) => "other", .None => "-" }
 }
 
-fn step_of(letter: Letter, octave: i8) -> i64 { WrittenPitch { letter, octave, alteration: .Sharp }.staff_step() }
+priv fn step_of(letter: Letter, octave: i8) -> i64 { WrittenPitch { letter, octave, alteration: .Sharp }.staff_step() }
 
 test "staff steps count down from F5" {
     assert step_of(.F, 5) == 0 && step_of(.B, 4) == 4 && step_of(.E, 4) == 8
@@ -66,7 +66,7 @@ test "voices of a bar share their accidentals in time order" {
     assert signs == ["- # -", "n - -"]
 }
 
-fn notes_text(notes: [NotatedNote]) -> str {
+priv fn notes_text(notes: [NotatedNote]) -> str {
     let words: Vec<str> = []
     for note in notes {
         let written = if note.pitch is .Some(pitch) { pitch_text(pitch) } else { "x" }

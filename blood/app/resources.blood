@@ -7,7 +7,7 @@ pub struct Resources { fonts: str, assets: str }
 pub fn find_resources() -> Option<Resources> needs { kit.NativeSys, std.sys.Fs } { resources_of(kit.program_path()) }
 
 /// The resources of the program at `program`.
-fn resources_of(program: Option<str>) -> Option<Resources> needs { std.sys.Fs } {
+priv fn resources_of(program: Option<str>) -> Option<Resources> needs { std.sys.Fs } {
     let places: Vec<Resources> = []
     if program is .Some(path) {
         // A link to the program, such as one on PATH, is not in the bundle.
@@ -24,7 +24,7 @@ fn resources_of(program: Option<str>) -> Option<Resources> needs { std.sys.Fs } 
 }
 
 /// The faces the app draws with; `ui` knows more, and each costs time to measure.
-const LOADED_FACES: [u8; 11] = [
+priv const LOADED_FACES: [u8; 11] = [
     FACE_MUSIC, FACE_SERIF, FACE_SERIF_ITALIC, FACE_SERIF_BOLD, FACE_SERIF_BOLD_ITALIC
     kit.FACE_SANS, kit.FACE_SANS_MEDIUM, kit.FACE_SANS_SEMIBOLD, kit.FACE_MONO, kit.FACE_MONO_MEDIUM, kit.FACE_MONO_BOLD
 ]

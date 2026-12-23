@@ -32,7 +32,7 @@ pub fn bars_text(read: BarsView) -> str {
 
 /// "track 2 Rhythm sound distorted double-take volume 60 muted solo", with only the playback
 /// settings that differ from a new track's.
-fn push_track_line(mut text: str, read: BarsView) {
+priv fn push_track_line(mut text: str, read: BarsView) {
     let mix = read.mix
     text.push("track ${read.track} ${read.name}")
     if mix.sound == .Distorted { text.push(" sound distorted") }
@@ -44,7 +44,7 @@ fn push_track_line(mut text: str, read: BarsView) {
 }
 
 /// "bar 1 meter 4/4 key E minor tempo 96 section Intro", with only what the view holds.
-fn push_bar_line(mut text: str, bar: BarView) {
+priv fn push_bar_line(mut text: str, bar: BarView) {
     text.push("bar ")
     std.text.push_u64(mut text, bar.bar.to_u64())
     if bar.meter is .Some(meter) { text.push(" meter ${meter}") }
@@ -68,7 +68,7 @@ pub fn beat_text(beat: Beat) -> str {
     text
 }
 
-fn push_beat_text(mut text: str, beat: Beat) {
+priv fn push_beat_text(mut text: str, beat: Beat) {
     let d = beat.duration
     if d.base.is_note_value() {
         text.push("length ")
@@ -92,13 +92,13 @@ fn push_beat_text(mut text: str, beat: Beat) {
 }
 
 /// "2:8", tied "2:8~", marked "2:8~{pm; vib wide}".
-fn note_text(note: Note) -> str {
+priv fn note_text(note: Note) -> str {
     let text = ""
     push_note_text(mut text, note)
     text
 }
 
-fn push_note_text(mut text: str, note: Note) {
+priv fn push_note_text(mut text: str, note: Note) {
     std.text.push_u64(mut text, note.string.to_u64())
     text.push(":")
     std.Show.show(note.fret, mut text)
@@ -107,7 +107,7 @@ fn push_note_text(mut text: str, note: Note) {
 }
 
 /// `before` and the words in braces; nothing when there are none.
-fn push_braced(mut text: str, before: str, words: Vec<str>) {
+priv fn push_braced(mut text: str, before: str, words: Vec<str>) {
     if words.is_empty() { return }
     text.push(before)
     text.push("{")
@@ -116,9 +116,9 @@ fn push_braced(mut text: str, before: str, words: Vec<str>) {
 }
 
 /// "0@0 4@6 4@12": quarter tones at twelfths of the note.
-fn curve_text(points: [CurvePoint]) -> str { std.text.join(["${point.quarter_tones}@${point.time}" for point in points], " ") }
+priv fn curve_text(points: [CurvePoint]) -> str { std.text.join(["${point.quarter_tones}@${point.time}" for point in points], " ") }
 
-fn beat_mark_words(m: BeatMarks) -> Vec<str> {
+priv fn beat_mark_words(m: BeatMarks) -> Vec<str> {
     let words: Vec<str> = []
     if !m.grace.is_empty() {
         let notes: Vec<str> = []
@@ -149,7 +149,7 @@ fn beat_mark_words(m: BeatMarks) -> Vec<str> {
     words
 }
 
-fn note_mark_words(m: NoteMarks) -> Vec<str> {
+priv fn note_mark_words(m: NoteMarks) -> Vec<str> {
     let words: Vec<str> = []
     if m.legato { words.push("legato") }
     if m.pick_scrape is .Some(direction) { words.push("scrape ${word(direction)}") }

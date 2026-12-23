@@ -20,7 +20,7 @@ test "triplets divide their time exactly" {
 }
 
 /// A beat on string 1 with one grace note before it, a 32nd long, or on it.
-fn graced(fret: u8, transition: Option<core.GraceTransition>, on_beat: bool) -> core.Beat fails { NotFound } {
+priv fn graced(fret: u8, transition: Option<core.GraceTransition>, on_beat: bool) -> core.Beat fails { NotFound } {
     let grace = grace_note(1, .Number(2), .ThirtySecond, transition)?
     marked(beat(4, [(1, fret)])) { mut marks =>
         marks.grace = [grace]
@@ -72,7 +72,7 @@ test "tremolo picking repeats the note at its speed" {
     assert all_near(pick_times(play(one_bar([move note]))), [0.0, 0.125, 0.25, 0.375])
 }
 
-fn ringing(string: u8, fret: u8) -> core.Beat { with(beat(8, [(string, fret)])) { mut marks => marks.let_ring = true } }
+priv fn ringing(string: u8, fret: u8) -> core.Beat { with(beat(8, [(string, fret)])) { mut marks => marks.let_ring = true } }
 
 test "let ring holds until the run ends or the string is needed" {
     let events = play(one_bar([ringing(3, 2), ringing(2, 2), ringing(3, 4), rest(8)]))

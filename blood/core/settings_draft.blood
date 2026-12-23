@@ -23,7 +23,7 @@ impl std.Show for InvalidEntry {
 
 /// The number that was typed, white space around it left out; None for other text and past
 /// `high`.
-fn typed_number(text: str, high: u64) -> Option<u64> {
+priv fn typed_number(text: str, high: u64) -> Option<u64> {
     let digits: view str = trimmed(text)
     let first: u64 = if digits.starts_with("+") { 1 } else { 0 }
     if digits.len() == first { return .None }
@@ -146,7 +146,7 @@ fn Track.has_notes(t: Track) -> bool {
 }
 
 /// True when the tuning or the capo differs from `before`. One that is no value does not count.
-fn SongDraft.retunes(d: SongDraft, before: SongDraft) -> bool {
+priv fn SongDraft.retunes(d: SongDraft, before: SongDraft) -> bool {
     let (tuning, old_tuning) = ((try d.tuning.parse()).ok(), (try before.tuning.parse()).ok())
     let (capo, old_capo) = ((try parse_capo(d.capo)).ok(), (try parse_capo(before.capo)).ok())
     (tuning.is_some() && old_tuning.is_some() && tuning != old_tuning) || (capo.is_some() && old_capo.is_some() && capo != old_capo)
@@ -228,17 +228,17 @@ pub fn unfit_message(unfit: [NotePosition]) -> Option<str> {
 }
 
 /// The new text, when it differs.
-fn new_text(now: str, before: str) -> Option<str> { if now == before { .None } else { .Some(now.clone()) } }
+priv fn new_text(now: str, before: str) -> Option<str> { if now == before { .None } else { .Some(now.clone()) } }
 
 /// The new value, when it differs.
-fn new_value<T: std.Eq + std.Copy>(now: T, before: T) -> Option<T> { if now == before { .None } else { .Some(now) } }
+priv fn new_value<T: std.Eq + std.Copy>(now: T, before: T) -> Option<T> { if now == before { .None } else { .Some(now) } }
 
-fn parse_tempo(text: str) -> u16 fails { InvalidEntry } {
+priv fn parse_tempo(text: str) -> u16 fails { InvalidEntry } {
     let bpm = typed_number(text, MAX_TEMPO.to_u64()) ?? fail .Tempo
     if bpm < MIN_TEMPO.to_u64() { fail .Tempo }
     bpm.to_u16()
 }
 
-fn parse_volume(text: str) -> Volume fails { InvalidEntry } { Volume.new((typed_number(text, 100) ?? fail .Volume).to_u8()) ?? fail .Volume }
+priv fn parse_volume(text: str) -> Volume fails { InvalidEntry } { Volume.new((typed_number(text, 100) ?? fail .Volume).to_u8()) ?? fail .Volume }
 
-fn parse_capo(text: str) -> u8 fails { InvalidEntry } { (typed_number(text, MAX_CAPO.to_u64()) ?? fail .Capo).to_u8() }
+priv fn parse_capo(text: str) -> u8 fails { InvalidEntry } { (typed_number(text, MAX_CAPO.to_u64()) ?? fail .Capo).to_u8() }

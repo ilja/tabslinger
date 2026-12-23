@@ -17,13 +17,13 @@ pub struct Document {
     priv bar_ids: PartIds
 }
 
-struct LoggedChange { revision: u64, touched: Touched }
+priv struct LoggedChange { revision: u64, touched: Touched }
 
 /// Most steps a document can take back.
 pub const HISTORY_LIMIT: u64 = 500
 
 /// How many entries past the limit wait to go together.
-const FORGOTTEN_BATCH: u64 = 250
+priv const FORGOTTEN_BATCH: u64 = 250
 
 /// Commands that ran on a document and are not a step of its history yet. The song of the
 /// document is the working song: `commit_plan` keeps it, `drop_plan` takes everything back. One
@@ -82,7 +82,7 @@ pub fn Document.song(d: Document) -> view Song { d.song }
 
 pub fn Document.revision(d: Document) -> u64 { d.revision }
 
-fn Document.follow_parts(mut d: Document, origins: BarOrigins) {
+priv fn Document.follow_parts(mut d: Document, origins: BarOrigins) {
     if !origins.moved { return }
     d.track_ids.follow(origins.tracks)
     d.bar_ids.follow(origins.bars)
@@ -145,7 +145,7 @@ pub fn Document.apply_all(mut d: Document, author: Author, label: str, commands:
 }
 
 /// Adds what one more command did.
-fn gather(mut all: Applied, mut tracks: Vec<u32>, move one: Applied) {
+priv fn gather(mut all: Applied, mut tracks: Vec<u32>, move one: Applied) {
     let Applied { created, replaced, unfit, track } = move one
     all.created.append_move(move created)
     all.replaced.append_move(move replaced)
@@ -160,7 +160,7 @@ pub fn Document.plan(d: Document) -> Plan {
 
 /// A plan holds for the revision it was made at. A `requires` cannot say so on a function that
 /// takes the linear plan.
-fn Document.expect_revision(d: Document, base: u64) requires base == d.revision {}
+priv fn Document.expect_revision(d: Document, base: u64) requires base == d.revision {}
 
 /// Run one more command of a plan. On error the whole plan is taken back.
 pub fn Document.run(mut d: Document, move plan: Plan, command: Command) -> Plan fails { CommandError } {
@@ -223,7 +223,7 @@ pub fn Document.commit_plan(mut d: Document, author: Author, label: str, move pl
     outcome
 }
 
-fn Document.record_change(mut d: Document, touched: Touched) {
+priv fn Document.record_change(mut d: Document, touched: Touched) {
     d.changes.push(LoggedChange { revision: d.revision, touched: touched.clone() })
     if d.changes.len() >= HISTORY_LIMIT + FORGOTTEN_BATCH { d.changes.drop_front(d.changes.len() - HISTORY_LIMIT) }
 }
@@ -289,13 +289,13 @@ pub fn Document.amend_last(mut d: Document, author: Author, label: str, command:
     outcome
 }
 
-fn Command.moves_parts(c: Command) -> bool {
+priv fn Command.moves_parts(c: Command) -> bool {
     c is .InsertBars(_) | .DeleteBars(_) | .AddTrack(_) | .DeleteTrack(_) | .DuplicateTrack(_) | .MoveTrack(_)
 }
 
 /// Swaps the song with the other state of step `index`. The origins of its patch then say where
 /// each part of the song was before the swap.
-fn Document.swap_step(mut d: Document, index: u64) {
+priv fn Document.swap_step(mut d: Document, index: u64) {
     let patch = std.mem.replace(mut d.steps[index].patch, Patch {})
     patch.swap(mut d.song)
     d.steps[index].patch = move patch
@@ -336,7 +336,7 @@ pub fn Document.replace_newest(mut d: Document, count: u64, author: Author, labe
 }
 
 /// Goes over step `index`, back or forward, and lets `applied` steps be applied from then on.
-fn Document.step_over(mut d: Document, index: u64, applied: u64) -> Outcome {
+priv fn Document.step_over(mut d: Document, index: u64, applied: u64) -> Outcome {
     d.swap_step(index)
     let origins = d.steps[index].patch.origins.clone()
     d.follow_parts(origins)

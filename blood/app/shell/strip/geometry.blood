@@ -2,18 +2,18 @@
 namespace app
 
 /// Narrower bars get no barlines of their own.
-const MIN_BARLINE_WIDTH: f32 = 6.0
+priv const MIN_BARLINE_WIDTH: f32 = 6.0
 /// A bar shows one tick for each of these points of its width.
-const POINTS_PER_TICK: f32 = 2.0
+priv const POINTS_PER_TICK: f32 = 2.0
 /// How far from an edge of the window, or from a mark, the pointer still takes hold of it.
-const EDGE_REACH: f32 = 8.0
-const MARK_REACH: f32 = 6.0
+priv const EDGE_REACH: f32 = 8.0
+priv const MARK_REACH: f32 = 6.0
 /// What a mark on an edge leaves of that edge starts this far outside it.
-const EDGE_WIDTH: f32 = 2.0
+priv const EDGE_WIDTH: f32 = 2.0
 /// The part of a system that has to show for its bars to count as visible.
-const VISIBLE_PART: f32 = 0.25
+priv const VISIBLE_PART: f32 = 0.25
 
-fn bar_count(r: engrave.BarRange) -> u64 { r.end.saturating_sub(r.start) }
+priv fn bar_count(r: engrave.BarRange) -> u64 { r.end.saturating_sub(r.start) }
 
 /// The bars of the strip: all the same width, together as wide as the strip.
 @derive(Copy, Eq)
@@ -36,7 +36,7 @@ fn StripBars.tick_room(b: StripBars, count: u64) -> u64 { std.num.min(count, std
 
 /// Tick `index` of the `shown` that stand for all `ticks`, spread evenly over the bar. A tick that
 /// stands for dropped ones is as long as they were together.
-fn thinned_tick(ticks: [core.OverviewTick], index: u64, shown: u64) -> core.OverviewTick {
+priv fn thinned_tick(ticks: [core.OverviewTick], index: u64, shown: u64) -> core.OverviewTick {
     let tick = ticks[index * ticks.len / shown]
     let least: f32 = if shown < ticks.len { 1.0 / shown.to_f32() } else { 0.0 }
     core.OverviewTick { width: std.f32.max(tick.width, least), ..tick }
@@ -78,7 +78,7 @@ pub fn StripBars.holds(b: StripBars, window: engrave.BarRange, playhead: Option<
     zones
 }
 
-fn hold_at(zones: [HoldZone], x: f32) -> Option<Hold> {
+priv fn hold_at(zones: [HoldZone], x: f32) -> Option<Hold> {
     for zone in zones { if x >= zone.from && x < zone.to { return .Some(zone.hold) } }
     .None
 }
@@ -102,7 +102,7 @@ pub fn StripBars.dragged(b: StripBars, window: engrave.BarRange, grip: Grip, dx:
     }
 }
 
-fn moved_bar(bar: u64, by: i64, least: u64, most: u64) -> u64 {
+priv fn moved_bar(bar: u64, by: i64, least: u64, most: u64) -> u64 {
     std.num.max(std.num.min(std.num.max(bar.to_i64() + by, 0i64).to_u64(), most), least)
 }
 

@@ -1,10 +1,10 @@
 /// The deriver of `Argument`.
 namespace core
 
-fn refused(field: str, reason: str) -> std.meta.Refused { std.meta.Refused { field: field.clone(), reason: reason.clone() } }
+priv fn refused(field: str, reason: str) -> std.meta.Refused { std.meta.Refused { field: field.clone(), reason: reason.clone() } }
 
 /// "SetNote" as "set_note".
-fn snake_case(name: str) -> str {
+priv fn snake_case(name: str) -> str {
     let out = ""
     for i in 0..name.len() {
         let c = name.byte(i)
@@ -19,9 +19,9 @@ fn snake_case(name: str) -> str {
 }
 
 /// A field as JSON has it.
-struct ArgumentField { name: str, json: str, ty: std.meta.Ty, required: bool, optional: bool, omit: bool, flatten: bool, nullable: bool }
+priv struct ArgumentField { name: str, json: str, ty: std.meta.Ty, required: bool, optional: bool, omit: bool, flatten: bool, nullable: bool }
 
-fn argument_field(f: std.meta.Field) -> ArgumentField fails { std.meta.Refused } {
+priv fn argument_field(f: std.meta.Field) -> ArgumentField fails { std.meta.Refused } {
     let declared = !(f.default is .Required)
     let optional = std.meta.attr_bool(f.attrs, "default")?
     let flatten = std.meta.attr_bool(f.attrs, "flatten")?
@@ -38,20 +38,20 @@ fn argument_field(f: std.meta.Field) -> ArgumentField fails { std.meta.Refused }
 }
 
 /// `f<ty>(args)`.
-fn code_call(mut b: std.meta.Builder, s: std.meta.Schema, f: str, ty: std.meta.Ty, move args: Vec<std.meta.CallArg>) -> std.meta.Expr fails { std.meta.Refused } {
+priv fn code_call(mut b: std.meta.Builder, s: std.meta.Schema, f: str, ty: std.meta.Ty, move args: Vec<std.meta.CallArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let callee = std.meta.declared_use(s, f)?
     std.meta.push_expr(mut b, .Call { callee, type_args: [ty], has_member: false, member: "", args })
 }
 
-fn code_pass(mut b: std.meta.Builder, value: std.meta.Expr) -> std.meta.Expr { std.meta.push_expr(mut b, .Propagate { value }) }
+priv fn code_pass(mut b: std.meta.Builder, value: std.meta.Expr) -> std.meta.Expr { std.meta.push_expr(mut b, .Propagate { value }) }
 
-fn code_names(mut b: std.meta.Builder, names: Vec<str>) -> std.meta.Expr {
+priv fn code_names(mut b: std.meta.Builder, names: Vec<str>) -> std.meta.Expr {
     let items = [std.meta.str_lit(mut b, name) for name in names]
     quote { [..$items] }
 }
 
 /// The value of `field` from the members `m`.
-fn code_read_field(mut b: std.meta.Builder, s: std.meta.Schema, field: ArgumentField, m: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+priv fn code_read_field(mut b: std.meta.Builder, s: std.meta.Schema, field: ArgumentField, m: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
     let call = if field.flatten { code_call(mut b, s, "core.flattened_member", field.ty, [std.meta.read_arg(m)])? } else {
         let name = std.meta.str_lit(mut b, field.json)
         let args: Vec<std.meta.CallArg> = [std.meta.read_arg(m), std.meta.read_arg(name)]
@@ -66,7 +66,7 @@ fn code_read_field(mut b: std.meta.Builder, s: std.meta.Schema, field: ArgumentF
 }
 
 /// Raises the first refusal, by key, of the members `m`.
-fn code_probes(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<ArgumentField>, m: std.meta.Expr, deny: bool, mut steps: Vec<std.meta.Step>) fails { std.meta.Refused } {
+priv fn code_probes(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<ArgumentField>, m: std.meta.Expr, deny: bool, mut steps: Vec<std.meta.Step>) fails { std.meta.Refused } {
     let errors = std.meta.declared_use(s, "core.ArgumentErrors")?
     let ty = std.meta.push_ty(mut b, .Named { def: errors, args: [] })
     let empty = std.meta.quote_record(mut b, errors, [])
@@ -90,7 +90,7 @@ fn code_probes(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<Argument
 }
 
 /// The fields that `m` gives, own ones before those of flattened structs, as serde misses them.
-fn code_inits(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<ArgumentField>, m: std.meta.Expr, all: bool) -> Vec<std.meta.FieldInit> fails { std.meta.Refused } {
+priv fn code_inits(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<ArgumentField>, m: std.meta.Expr, all: bool) -> Vec<std.meta.FieldInit> fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []
     for flat in [false, true] {
         for field in fields {
@@ -102,16 +102,16 @@ fn code_inits(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<ArgumentF
 }
 
 /// Writes `value` as the member `field`.
-fn code_write_field(mut b: std.meta.Builder, s: std.meta.Schema, field: ArgumentField, value: std.meta.Expr, w: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+priv fn code_write_field(mut b: std.meta.Builder, s: std.meta.Schema, field: ArgumentField, value: std.meta.Expr, w: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
     if field.flatten { return code_call(mut b, s, "core.JsonWriter.flattened", field.ty, [std.meta.inout_arg(w), std.meta.read_arg(value)])? }
     let name = std.meta.str_lit(mut b, field.json)
     code_call(mut b, s, if field.omit { "core.JsonWriter.optional" } else { "core.JsonWriter.member" }, field.ty, [std.meta.inout_arg(w), std.meta.read_arg(name), std.meta.read_arg(value)])?
 }
 
-fn code_sequence(mut b: std.meta.Builder, stmts: Vec<std.meta.Expr>) -> std.meta.Expr { std.meta.block_stmts(mut b, stmts) }
+priv fn code_sequence(mut b: std.meta.Builder, stmts: Vec<std.meta.Expr>) -> std.meta.Expr { std.meta.block_stmts(mut b, stmts) }
 
 /// `write` of an object: what `write_members` writes, in braces.
-fn code_write_object(mut b: std.meta.Builder, s: std.meta.Schema) -> std.meta.Expr fails { std.meta.Refused } {
+priv fn code_write_object(mut b: std.meta.Builder, s: std.meta.Schema) -> std.meta.Expr fails { std.meta.Refused } {
     let x = std.meta.param(mut b, 0)
     let w = std.meta.param(mut b, 1)
     let tr = s.trait_def
@@ -124,11 +124,11 @@ fn code_write_object(mut b: std.meta.Builder, s: std.meta.Schema) -> std.meta.Ex
     code_sequence(mut b, [first, members, last])
 }
 
-fn written(name: str, body: std.meta.Expr) -> std.meta.ImplFn { std.meta.ImplFn { name: name.clone(), overflow: .Default, body } }
+priv fn written(name: str, body: std.meta.Expr) -> std.meta.ImplFn { std.meta.ImplFn { name: name.clone(), overflow: .Default, body } }
 
 /// `fns` and every other function of the trait as its default has it: the compiler of 0.0.19 stops
 /// at a plan that leaves one out.
-fn with_defaults(mut b: std.meta.Builder, s: std.meta.Schema, move fns: Vec<std.meta.ImplFn>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+priv fn with_defaults(mut b: std.meta.Builder, s: std.meta.Schema, move fns: Vec<std.meta.ImplFn>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
     let self_ty = std.meta.push_ty(mut b, .SelfType)
     for name in ["read_members", "write_members", "left_out", "is_left_out", "tag"] {
         let given = false
@@ -149,7 +149,7 @@ fn with_defaults(mut b: std.meta.Builder, s: std.meta.Schema, move fns: Vec<std.
     fns
 }
 
-fn struct_argument(mut b: std.meta.Builder, s: std.meta.Schema, name: str, all: Vec<std.meta.Field>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+priv fn struct_argument(mut b: std.meta.Builder, s: std.meta.Schema, name: str, all: Vec<std.meta.Field>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
     let fields = [argument_field(f)? for f in all]
     let deny = std.meta.attr_bool(std.meta.def_attrs(s, s.target), "deny_unknown")?
     let m = std.meta.param(mut b, 0)
@@ -194,7 +194,7 @@ fn struct_argument(mut b: std.meta.Builder, s: std.meta.Schema, name: str, all: 
 }
 
 /// An enum of plain names, by its `std.Json`.
-fn word_argument(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+priv fn word_argument(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
     let target = s.target
     let self_ty = std.meta.push_ty(mut b, .SelfType)
     let n = std.meta.param(mut b, 0)
@@ -227,7 +227,7 @@ fn word_argument(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.
 }
 
 /// An enum whose member `tag` names the variant.
-fn tagged_argument(mut b: std.meta.Builder, s: std.meta.Schema, name: str, tag: str, variants: Vec<std.meta.Variant>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+priv fn tagged_argument(mut b: std.meta.Builder, s: std.meta.Schema, name: str, tag: str, variants: Vec<std.meta.Variant>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
     let target = s.target
     let m = std.meta.param(mut b, 0)
     let w = std.meta.param(mut b, 1)
@@ -308,7 +308,7 @@ fn tagged_argument(mut b: std.meta.Builder, s: std.meta.Schema, name: str, tag: 
     ]
 }
 
-fn build_argument(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+priv fn build_argument(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
     let info = std.meta.def_info(s, s.target)
     let tag = std.meta.attr_str(std.meta.def_attrs(s, s.target), "tag", "")?
     let b = std.meta.builder(s)

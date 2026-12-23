@@ -3,12 +3,12 @@
 namespace sound
 
 /// Commands that can wait for the audio thread.
-const COMMANDS: u64 = 32
+priv const COMMANDS: u64 = 32
 /// More than can be on their way back: one for every waiting command, and what the engine holds.
-const RETURNS: u64 = 2 * COMMANDS
+priv const RETURNS: u64 = 2 * COMMANDS
 
 /// A command with its number.
-struct NumberedCommand { serial: u64, command: Command }
+priv struct NumberedCommand { serial: u64, command: Command }
 
 /// What the two sides share.
 struct Wire {
@@ -24,7 +24,7 @@ fn Wire.close(move w: Wire) {
 }
 
 /// The timeline of a song the engine may still be reporting, by its command.
-struct LoadedSong { serial: u64, timeline: Timeline }
+priv struct LoadedSong { serial: u64, timeline: Timeline }
 
 /// Drives an engine. It is closed when the app is done with it, before or after the engine.
 pub linear struct Remote {
@@ -48,7 +48,7 @@ pub fn link(sample_rate: u32) -> (Remote, Engine) {
 }
 
 /// The last command that waits is a song.
-fn Remote.ends_with_a_song(r: Remote) -> bool { if r.backlog.back() is .Some(last) { last.command is .Load(_) } else { false } }
+priv fn Remote.ends_with_a_song(r: Remote) -> bool { if r.backlog.back() is .Some(last) { last.command is .Load(_) } else { false } }
 
 pub fn Remote.send(mut r: Remote, move command: Command) {
     r.serial = (r.serial + 1) % SERIALS
@@ -78,7 +78,7 @@ pub fn Remote.collect(mut r: Remote) {
     if done > 0 { r.loads.drop_front(done) }
 }
 
-fn Remote.free_retired(r: Remote) {
+priv fn Remote.free_retired(r: Remote) {
     while r.wire.with({ wire => wire.retired.filled_slot() }) is .Some(slot) {
         let _ = slot.exchange(.None)
         r.wire.with({ wire => wire.retired.slot_emptied() })

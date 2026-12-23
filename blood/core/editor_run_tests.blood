@@ -3,14 +3,14 @@
 namespace core
 
 /// Two tracks with notes in two voices.
-fn two_voice_song() -> Song needs { std.test.Asserts } {
+priv fn two_voice_song() -> Song needs { std.test.Asserts } {
     let doc = Document.new(new_document_song())
     let _ = apply_batch(mut doc, GOLDEN_TWO_VOICES) ?? Outcome { revision: 0 }
     doc.song().to_owned()
 }
 
 /// The song that run `run` starts from, as the oracle picks it.
-fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
+priv fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
     match run % 5 {
         0 => sample_song()
         1 => technique_golden_song() ?? new_document_song()
@@ -21,13 +21,13 @@ fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
 }
 
 /// "Digit(5)" is "Digit" and "5".
-fn call_parts(text: str) -> (str, str) {
+priv fn call_parts(text: str) -> (str, str) {
     let open = text.find("(") catch { NotFound => return (text.clone(), "") }
     let (name, inner): (view str, view str) = (text[0..open], text[open + 1..text.len() - 1])
     (name.to_owned(), inner.to_owned())
 }
 
-const TOGGLE_WORDS: [(str, Toggle); 18] = [
+priv const TOGGLE_WORDS: [(str, Toggle); 18] = [
     ("HammerPull", .HammerPull), ("Vibrato", .Vibrato), ("Trill", .Trill), ("Attack(Tap)", .Attack(.Tap)), ("Attack(Slap)", .Attack(.Slap))
     ("Attack(Pop)", .Attack(.Pop)), ("PalmMute", .PalmMute), ("LetRing", .LetRing), ("Dead", .Dead), ("Ghost", .Ghost), ("Accent", .Accent)
     ("Staccato", .Staccato), ("TremoloPicking", .TremoloPicking), ("Strum", .Strum), ("Hairpin", .Hairpin), ("Fermata", .Fermata)
@@ -35,12 +35,12 @@ const TOGGLE_WORDS: [(str, Toggle); 18] = [
 ]
 
 /// In the order of `ALL_LENS_KINDS`.
-const LENS_WORDS: [str; 20] = [
+priv const LENS_WORDS: [str; 20] = [
     "Slide", "Bend", "Whammy", "Grace", "Harmonic", "Rasgueado", "Rake", "Arpeggio", "Scrape", "Swell", "Wah", "LeftFinger", "RightFinger", "Dynamic"
     "Sound", "Tuplet", "Barre", "Octave", "ChordName", "Text"
 ]
 
-const PLAIN_KEY_WORDS: [(str, EditorKey); 26] = [
+priv const PLAIN_KEY_WORDS: [(str, EditorKey); 26] = [
     ("Left", .Left), ("Right", .Right), ("Up", .Up), ("Down", .Down), ("Halve", .Halve), ("Double", .Double), ("Dot", .Dot), ("Tie", .Tie), ("Rest", .Rest)
     ("Delete", .Delete), ("Pad", .Pad), ("Undo", .Undo), ("Redo", .Redo), ("ExtendLeft", .ExtendLeft), ("ExtendRight", .ExtendRight)
     ("ExtendString", .ExtendString), ("SelectAll", .SelectAll), ("ClearSelection", .ClearSelection), ("InsertBarBefore", .InsertBarBefore)
@@ -48,13 +48,13 @@ const PLAIN_KEY_WORDS: [(str, EditorKey); 26] = [
     ("PreviousTrack", .PreviousTrack), ("NextTrack", .NextTrack)
 ]
 
-fn lens_of_word(word: str) -> LensKind {
+priv fn lens_of_word(word: str) -> LensKind {
     for i in 0..20u64 { if LENS_WORDS[i] == word { return ALL_LENS_KINDS[i] } }
     .Text
 }
 
 /// The key as Rust writes it; None for a word that is no key.
-fn key_of_text(text: str) -> Option<EditorKey> {
+priv fn key_of_text(text: str) -> Option<EditorKey> {
     let (name, inner) = call_parts(text)
     let number = parse_small(inner) ?? 0
     match name {
@@ -74,7 +74,7 @@ fn key_of_text(text: str) -> Option<EditorKey> {
     }
 }
 
-fn lens_key_of(c: u32) -> LensKey {
+priv fn lens_key_of(c: u32) -> LensKey {
     match c {
         '<' => .Left
         '>' => .Right
@@ -89,7 +89,7 @@ fn lens_key_of(c: u32) -> LensKey {
     }
 }
 
-fn effect_words(effect: KeyEffect, song: Song) -> str {
+priv fn effect_words(effect: KeyEffect, song: Song) -> str {
     match effect {
         .Edited(outcome) => outcome_text(outcome, song)
         .Cursor => "cursor"
@@ -102,14 +102,14 @@ fn effect_words(effect: KeyEffect, song: Song) -> str {
     }
 }
 
-fn LineHash.add_status(mut h: LineHash, key: EditorKey, targets: LensTargets) {
+priv fn LineHash.add_status(mut h: LineHash, key: EditorKey, targets: LensTargets) {
     let status = technique_status(key, targets)
     h.add("${status.lit} ${if status.blocked is .Some(reason) { "${reason}" } else { "-" }}")
 }
 
 /// The cursor, selection and note value, and the hash of every technique's status and of where
 /// play starts, as the oracle writes them.
-fn session_state_text(mut s: EditorSession) -> str {
+priv fn session_state_text(mut s: EditorSession) -> str {
     let cursor = s.cursor()
     let hash = LineHash {}
     for i in 0..18u64 { hash.add_status(.Toggle(TOGGLE_WORDS[i].1), s.targets()) }
@@ -124,18 +124,18 @@ fn session_state_text(mut s: EditorSession) -> str {
     "${cursor.track} ${cursor.bar} ${cursor.voice} ${cursor.pos} ${cursor.string}|${selection}|${value.length} ${value.dots} ${value.tuplet}|${hash.text()}"
 }
 
-fn apply_to_session(mut s: EditorSession, author: Author, commands: [Command]) -> str {
+priv fn apply_to_session(mut s: EditorSession, author: Author, commands: [Command]) -> str {
     let outcome = try { s.edit_document({ mut document => document.apply_all(author, "edit", commands)? })? } catch { e => return "!${e}" }
     outcome_text(outcome, s.document().song())
 }
 
-fn word_number(words: [str], index: u64) -> u64 { if index < words.len { std.num.parse_u64(words[index]) ?? 0 } else { 0 } }
+priv fn word_number(words: [str], index: u64) -> u64 { if index < words.len { std.num.parse_u64(words[index]) ?? 0 } else { 0 } }
 
 /// A string by number; None for "-".
-fn word_string(words: [str], index: u64) -> Option<u8> { if index < words.len { parse_small(words[index]) } else { .None } }
+priv fn word_string(words: [str], index: u64) -> Option<u8> { if index < words.len { parse_small(words[index]) } else { .None } }
 
 /// One step of a run: does `what` and gives its result.
-fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.test.Asserts } {
+priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.test.Asserts } {
     let words = what.split(" ")
     match words[0] {
         "key" => {
@@ -164,7 +164,7 @@ fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.test.Ass
 }
 
 /// Runs `golden` and says where it first comes out otherwise.
-fn check_key_run(index: u64, golden: str) needs { std.test.Asserts } {
+priv fn check_key_run(index: u64, golden: str) needs { std.test.Asserts } {
     let song = golden_run_song(index)
     let start = song_hash(song)
     let s = EditorSession.new(Document.new(move song))
@@ -191,7 +191,7 @@ test "runs of random keys, clicks, lenses and agent edits come out as in Rust, p
 test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 3" { for i in 200..300u64 { check_key_run(i, GOLDEN_KEY_RUNS[i]) } }
 
 /// All a draft says of itself.
-fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
+priv fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
     h.add(draft.label())
     h.add("${draft.edited()}")
     h.add("${draft.untouched_new()}")
@@ -201,7 +201,7 @@ fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
 }
 
 /// The bars the draft shows over the song.
-fn LineHash.add_shown(mut h: LineHash, bars: DraftBars) {
+priv fn LineHash.add_shown(mut h: LineHash, bars: DraftBars) {
     for at in bars.changed() {
         h.add("${at.track} ${at.bar}")
         if bars.bar(at) is .Some(bar) { h.add_bar(bar) }
@@ -209,7 +209,7 @@ fn LineHash.add_shown(mut h: LineHash, bars: DraftBars) {
 }
 
 /// What the lenses say about where they stand.
-fn lens_places_hash(targets: LensTargets, song: Song) -> str {
+priv fn lens_places_hash(targets: LensTargets, song: Song) -> str {
     let hash = LineHash {}
     hash.add(note_place(targets))
     hash.add(beat_place(targets, song))
@@ -224,7 +224,7 @@ fn lens_places_hash(targets: LensTargets, song: Song) -> str {
 }
 
 /// Every lens on one cursor or selection. Each draft is shown over the document after each key.
-fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
+priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
     let lines = golden.split("\n")
     let head = lines[0].split("\t")
     let at = head[1].split(" ")
@@ -258,7 +258,7 @@ test "drafts of every lens under random keys come out as in Rust" {
 }
 
 /// What the dialog of `kind` makes of one typed field.
-fn settings_result(kind: str, value: str) -> str {
+priv fn settings_result(kind: str, value: str) -> str {
     let song = sample_song()
     if kind.starts_with("song") {
         let before = SongDraft.of(song, 0)

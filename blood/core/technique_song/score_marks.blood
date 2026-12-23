@@ -1,11 +1,11 @@
 /// The bars for tuplets, grace notes, the signs by notes, words over the staff and repeats.
 namespace core
 
-fn grace(string: u8, fret: u8, transition: Option<GraceTransition>) -> GraceNote {
+priv fn grace(string: u8, fret: u8, transition: Option<GraceTransition>) -> GraceNote {
     GraceNote { string: StringNumber { value: string }, fret: .Number(fret), transition }
 }
 
-fn graces_bar() -> Bar {
+priv fn graces_bar() -> Bar {
     one_voice([
         marked(plain(4, 3, 7), BeatMarks { grace: [grace(3, 5, .Some(.Legato))] }),
         marked(plain(4, 2, 10), BeatMarks { grace: [grace(2, 7, .Some(.Legato)), grace(2, 8, .Some(.Slide))] }),
@@ -16,7 +16,7 @@ fn graces_bar() -> Bar {
     ])
 }
 
-fn accents_bar() -> Bar {
+priv fn accents_bar() -> Bar {
     let short = NoteMarks { staccato: true }
     one_voice([
         one(8, 3, 5, short), one(8, 1, 8, short),
@@ -30,7 +30,7 @@ fn accents_bar() -> Bar {
     ])
 }
 
-fn picking_bar() -> Bar {
+priv fn picking_bar() -> Bar {
     one_voice([
         marked(plain(4, 3, 7), BeatMarks { tremolo: .Some(.Eighth) }),
         marked(plain(8, 2, 8), BeatMarks { tremolo: .Some(.Sixteenth) }),
@@ -41,7 +41,7 @@ fn picking_bar() -> Bar {
     ])
 }
 
-fn words_bar() -> Bar {
+priv fn words_bar() -> Bar {
     one_voice([
         marked(low_chord(4, 2), BeatMarks { chord_name: MarkText.new("Em7") }),
         marked(low_chord(3, 5), BeatMarks { chord_name: MarkText.new("Cmaj7"), text: MarkText.new("with feeling") }),
@@ -50,12 +50,12 @@ fn words_bar() -> Bar {
     ])
 }
 
-fn low_chord(string: u8, fret: u8) -> Beat {
+priv fn low_chord(string: u8, fret: u8) -> Beat {
     chord(4, [fretted(string, fret), fretted(string + 1, fret + 2), fretted(string + 2, fret + 2)])
 }
 
 /// The last three bars repeat, with a first and a second ending.
-fn repeat_signs(mut bars: Vec<MasterBar>) requires bars.len() >= 3 {
+priv fn repeat_signs(mut bars: Vec<MasterBar>) requires bars.len() >= 3 {
     let last = bars.len() - 1
     bars[last - 2].repeat_start = true
     bars[last - 1].ending = Endings.new([1, 2]) ?? Endings {}
@@ -64,12 +64,12 @@ fn repeat_signs(mut bars: Vec<MasterBar>) requires bars.len() >= 3 {
 }
 
 /// A plain bar whose notes start at fret `fret`.
-fn repeated_bar(fret: u8) -> Bar {
+priv fn repeated_bar(fret: u8) -> Bar {
     one_voice([plain(4, 3, fret), plain(4, 3, fret + 2), plain(4, 2, fret), plain(4, 2, fret + 1)])
 }
 
 /// A bracketed triplet, two beamed triplets, a triplet inside a triplet and a quintuplet.
-fn tuplets_bar() -> Bar {
+priv fn tuplets_bar() -> Bar {
     let beats: Vec<Beat> = [under_tuplets(plain(4, 3, 7), [TRIPLET]), under_tuplets(plain(8, 3, 9), [TRIPLET])]
     let beamed: [u8; 6] = [5, 7, 8, 7, 5, 7]
     for fret in beamed { beats.push(under_tuplets(plain(16, 2, fret), [TRIPLET])) }

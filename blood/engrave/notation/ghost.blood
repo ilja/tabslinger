@@ -2,10 +2,10 @@
 namespace engrave
 
 /// Room the dashed box keeps around its rest.
-const GHOST_PAD: f64 = 0.4
+priv const GHOST_PAD: f64 = 0.4
 
 /// The whole-bar rest of voice `voice`, which has no beats, centred on `middle`.
-fn bar_rest(bar: u64, voice: u64, middle: f64) -> DrawItem {
+priv fn bar_rest(bar: u64, voice: u64, middle: f64) -> DrawItem {
     let rest = RESTS[0]
     .BarRest { origin: Point { x: middle - rest.ink_centre, y: WHOLE_REST_Y }, codepoint: rest.codepoint, em: EM, bar, voice }
 }
@@ -13,7 +13,7 @@ fn bar_rest(bar: u64, voice: u64, middle: f64) -> DrawItem {
 /// The ghost rest of the voice in place `slot` of `prepared`, in its last column at x `fill_x`, or
 /// none when the voice is not short. A voice that shares its bar rests on its own side, on the
 /// staff only.
-fn ghost_rest(bar: u64, prepared: PreparedBar, slot: u64, meter: core.TimeSignature, fill_x: f64) -> Option<DrawItem> {
+priv fn ghost_rest(bar: u64, prepared: PreparedBar, slot: u64, meter: core.TimeSignature, fill_x: f64) -> Option<DrawItem> {
     let voice = prepared.voices[slot].voice
     let length = prepared.voices[slot].length()
     if length >= meter.length() { return .None }
@@ -39,7 +39,7 @@ fn ghost_rest(bar: u64, prepared: PreparedBar, slot: u64, meter: core.TimeSignat
 }
 
 /// The noteheads and rests of the column, from its x, with the padding of the ghost's box.
-fn ghost_obstacles(prepared: PreparedBar, column: u64) -> Vec<Bounds> {
+priv fn ghost_obstacles(prepared: PreparedBar, column: u64) -> Vec<Bounds> {
     let boxes: Vec<Bounds> = []
     for voice in prepared.voices {
         for i in 0..voice.beats.len() {
@@ -55,6 +55,6 @@ fn ghost_obstacles(prepared: PreparedBar, column: u64) -> Vec<Bounds> {
     boxes
 }
 
-fn padded(b: Bounds) -> Bounds {
+priv fn padded(b: Bounds) -> Bounds {
     Bounds { at: Point { x: b.at.x, y: b.at.y - GHOST_PAD }, height: b.height + 2.0 * GHOST_PAD, ..b }
 }

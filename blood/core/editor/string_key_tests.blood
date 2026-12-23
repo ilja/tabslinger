@@ -1,16 +1,16 @@
 /// String keys: `10F` writes fret 10 on string 4.
 namespace core
 
-const KEY_A: EditorKey = .Toggle(.Attack(.Tap))
-const KEY_F: EditorKey = .Lens(.LeftFinger)
+priv const KEY_A: EditorKey = .Toggle(.Attack(.Tap))
+priv const KEY_F: EditorKey = .Lens(.LeftFinger)
 
-fn string_key_session() -> EditorSession {
+priv fn string_key_session() -> EditorSession {
     let s = blank_session()
     s.set_string_keys(true)
     s
 }
 
-fn first_bar_lines(s: EditorSession) -> Vec<str> { beat_lines(s.document().song(), 1, 1) }
+priv fn first_bar_lines(s: EditorSession) -> Vec<str> { beat_lines(s.document().song(), 1, 1) }
 
 test "a string letter moves the typed fret and advances, as one step" {
     let s = string_key_session()

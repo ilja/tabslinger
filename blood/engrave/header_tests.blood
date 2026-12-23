@@ -1,7 +1,7 @@
 /// The page header and the room its texts share.
 namespace engrave
 
-fn tuning(id: str) -> core.Tuning { core.tuning_preset(id) ?? core.Tuning { open_midi: [65, 60, 56, 51, 46, 41] } }
+priv fn tuning(id: str) -> core.Tuning { core.tuning_preset(id) ?? core.Tuning { open_midi: [65, 60, 56, 51, 46, 41] } }
 
 test "a tuning shows its preset name and strings, and a capo only when set" {
     assert tuning_label(tuning("standard")) == "Standard — E A D G B E"
@@ -14,7 +14,7 @@ test "a tuning shows its preset name and strings, and a capo only when set" {
 }
 
 /// Columns for these widths of title, track name and tuning; each text ends left of the next one.
-fn columns_for(title: f64, track: f64, tuning: f64) -> [HeaderColumn; 5] needs { std.test.Asserts } {
+priv fn columns_for(title: f64, track: f64, tuning: f64) -> [HeaderColumn; 5] needs { std.test.Asserts } {
     let columns = header_columns(1140.0, [title, track, 50.0, 90.0, tuning])
     for i in 1..5u64 { assert columns[i - 1].x + columns[i - 1].width < columns[i].x }
     columns
@@ -51,7 +51,7 @@ test "the values under the title and labels come from the song" {
     assert under_title(song) == "Surf classic"
 }
 
-fn has_title(items: [HeaderItem]) -> bool {
+priv fn has_title(items: [HeaderItem]) -> bool {
     for item in items { if item is .Text { role, .. } { if role == .Title { return true } } }
     false
 }

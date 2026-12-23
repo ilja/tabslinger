@@ -3,7 +3,7 @@ namespace sound
 
 /// A vibrato that runs on across tied notes.
 @derive(Copy)
-struct Shake { from: f64, to: f64, depth: f64 }
+priv struct Shake { from: f64, to: f64, depth: f64 }
 
 struct Tone {
     /// 0 to 5.
@@ -62,7 +62,7 @@ fn Tone.slide(mut t: Tone, pitch: f64, seconds: f64, arrival: f64) {
     t.changes.push(TimedKind { at: arrival - over, kind: .Slide { pitch, over } })
 }
 
-fn Tone.close_vibrato(mut t: Tone, mut points: PullPoints) {
+priv fn Tone.close_vibrato(mut t: Tone, mut points: PullPoints) {
     if t.vibrato is .Some(shake) { t.offsets.added.push(points.vibrato(shake.depth, shake.from, shake.to)) }
     t.vibrato = .None
 }

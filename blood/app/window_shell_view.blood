@@ -24,7 +24,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The bars of the frame are drawn once and shown again until something in them changes.
-fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
     v.col("frame", ui.Box.fill()) { mut v =>
         let said: view Facts = s.facts()
         let settings = s.settings
@@ -44,10 +44,10 @@ fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-fn lens_code(open: Option<core.LensKind>) -> u64 { if open is .Some(kind) { std.Hash.hash(kind) } else { 0 } }
+priv fn lens_code(open: Option<core.LensKind>) -> u64 { if open is .Some(kind) { std.Hash.hash(kind) } else { 0 } }
 
 /// What the top bar shows of the player: its state, and its place in ticks of the counter.
-fn play_code(p: Player) -> u64 {
+priv fn play_code(p: Player) -> u64 {
     let state: u64 = match p.state() { .Stopped => 0, .CountingIn => 1, .Playing => 2, .Paused => 3 }
     if p.playhead is .Some(at) { Stamp {}.with(state).with(at.bar).with((at.pos * 3840.0).to_u64()).value } else { state }
 }

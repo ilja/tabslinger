@@ -1,18 +1,18 @@
 /// The queue of the calls: who gets what, and when.
 namespace mcp
 
-const SECOND: u64 = 1_000_000_000
+priv const SECOND: u64 = 1_000_000_000
 
-fn outline_reply(revision: u64) -> Response { Response { is_error: false, result: "{\"revision\":${revision}}" } }
+priv fn outline_reply(revision: u64) -> Response { Response { is_error: false, result: "{\"revision\":${revision}}" } }
 
-fn taken(mut q: CallQueue, now: u64) -> str { if q.take(now) is .Some(call) { "${call.number} ${call.request.tool}" } else { "" } }
+priv fn taken(mut q: CallQueue, now: u64) -> str { if q.take(now) is .Some(call) { "${call.number} ${call.request.tool}" } else { "" } }
 
 /// The reply of call `number`; "until <seconds>" while there is none.
-fn polled(mut q: CallQueue, number: u64, now: u64) -> str {
+priv fn polled(mut q: CallQueue, number: u64, now: u64) -> str {
     match q.poll(number, now) { .Reply(response) => response.result.clone(), .Until(until) => "until ${until / SECOND}" }
 }
 
-const TIMED_OUT: str = "{\"code\":\"app_timeout\",\"message\":\"TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.\",\"ok\":false}"
+priv const TIMED_OUT: str = "{\"code\":\"app_timeout\",\"message\":\"TabSlinger did not reply in time. The call may or may not have been applied; read get_outline before retrying.\",\"ok\":false}"
 
 test "calls are taken in order, and each caller gets its own reply" {
     let q = CallQueue {}
@@ -33,11 +33,11 @@ test "a call that waited too long is not run, and a late answer goes nowhere" {
     assert !q.answer(1, outline_reply(1), 27 * SECOND) && q.calls.is_empty()
 }
 
-const EXPORT_BEGAN: str = r#"{"document":"d1","export":{"path":"/a.wav","progress":0.0,"state":"exporting"},"ok":true,"state":"stopped"}"#
+priv const EXPORT_BEGAN: str = r#"{"document":"d1","export":{"path":"/a.wav","progress":0.0,"state":"exporting"},"ok":true,"state":"stopped"}"#
 
 /// What an export_audio call gets that was answered with `response` after a second, when the export
 /// came out as `end`, or did not end.
-fn export_outcome(response: Response, end: Option<ExportEnd>) -> str {
+priv fn export_outcome(response: Response, end: Option<ExportEnd>) -> str {
     let q = CallQueue {}
     let _ = q.add(Request { tool: "export_audio" }, 0)
     let _ = q.take(0)
@@ -59,7 +59,7 @@ test "a call that exports waits for the file" {
 
 /// A caller of the property below: what became of its call.
 @derive(Copy, Eq)
-enum Fate { Waits, Runs, Gone }
+priv enum Fate { Waits, Runs, Gone }
 
 test "a call gets one reply, and none is run whose caller has gone" {
     verify.property(seed: 7, trials: 300) { mut t =>

@@ -1,10 +1,10 @@
 /// The session against what the Rust bridge answered to the same lines.
 namespace mcp
 
-fn no_tools() -> Vec<ToolDef> { [ToolDef { name: "get_outline", description: "Read it.", kind: .Read, schema: "{\"type\":\"object\"}" }] }
+priv fn no_tools() -> Vec<ToolDef> { [ToolDef { name: "get_outline", description: "Read it.", kind: .Read, schema: "{\"type\":\"object\"}" }] }
 
 /// Feeds `script` to a new session while no app runs: the replies, then "ok" or "failed".
-fn play(script: str) -> str {
+priv fn play(script: str) -> str {
     let session = Session.new(server_info(), no_tools())
     let out = ""
     for line in script.split("\n") {
@@ -27,13 +27,13 @@ test "every session gets the replies of the Rust bridge" {
     }
 }
 
-fn started() -> Session {
+priv fn started() -> Session {
     let session = Session.new(server_info(), no_tools())
     let _ = session.read(HELLO)
     session
 }
 
-fn call_line(arguments: str) -> str {
+priv fn call_line(arguments: str) -> str {
     "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/call\",\"params\":{\"name\":\"get_outline\",\"arguments\":${arguments}}}"
 }
 
@@ -71,7 +71,7 @@ test "a client is told of new tools when the server said that they change" {
 }
 
 /// The clients the app hears of after `lines`.
-fn newcomers(lines: Vec<str>) -> str {
+priv fn newcomers(lines: Vec<str>) -> str {
     let session = Session.new(server_info(), no_tools())
     let names: Vec<str> = []
     for line in lines {

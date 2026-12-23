@@ -58,23 +58,23 @@ fn PlacedGlyph.item(g: PlacedGlyph, edge: f64) -> DrawItem {
     .Glyph { origin: Point { x: g.x, y: edge - g.above - g.more }, codepoint: g.codepoint, em: g.em, address: g.address }
 }
 
-const MARK_LINE_THICKNESS: f64 = 0.13
-const MARK_HOOK: f64 = 0.65
+priv const MARK_LINE_THICKNESS: f64 = 0.13
+priv const MARK_HOOK: f64 = 0.65
 /// The dashed line above the baseline of its words.
-const MARK_LINE_LIFT: f64 = 0.4
+priv const MARK_LINE_LIFT: f64 = 0.4
 /// Gap between the words and their line, and the shortest line worth drawing.
-const MARK_LINE_GAP: f64 = 0.4
-const SHORTEST_LINE: f64 = 0.8
+priv const MARK_LINE_GAP: f64 = 0.4
+priv const SHORTEST_LINE: f64 = 0.8
 /// How far a mark that goes on runs short of the system's end.
-const BREAK_GAP: f64 = 0.4
+priv const BREAK_GAP: f64 = 0.4
 /// Size of the words before a dashed line, their box, and the baseline above its bottom.
-const LINE_WORD_SIZE: f64 = 1.25
-const LINE_WORD_BOX: f64 = 1.25
-const LINE_WORD_DESCENT: f64 = 0.25
+priv const LINE_WORD_SIZE: f64 = 1.25
+priv const LINE_WORD_BOX: f64 = 1.25
+priv const LINE_WORD_DESCENT: f64 = 0.25
 
 /// A run of a line from one x to another.
 @derive(Copy)
-struct LineSpan { from: f64, to: f64 }
+priv struct LineSpan { from: f64, to: f64 }
 
 /// Words with a dashed line after them, hooked down at its end.
 struct DashedWords { words: PlacedWords, span: Option<LineSpan>, hooked: bool }
@@ -88,24 +88,24 @@ fn DashedWords.paint(move d: DashedWords, edge: f64, mut out: Vec<DrawItem>) {
 }
 
 /// A dashed line at `y`, with a hook of `hook` at its end.
-fn push_dashed_line(run: LineSpan, y: f64, hook: Option<f64>, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
+priv fn push_dashed_line(run: LineSpan, y: f64, hook: Option<f64>, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
     let end = Point { x: run.to, y }
     out.push(line(Point { x: run.from, y }, end, MARK_LINE_THICKNESS, .Wide, address))
     if hook is .Some(depth) { out.push(line(end, Point { x: run.to, y: y + depth }, MARK_LINE_THICKNESS, .Solid, address)) }
 }
 
 /// A straight stroke.
-fn line(from: Point, to: Point, thickness: f64, dash: Dash, address: Option<ItemAddress>) -> DrawItem {
+priv fn line(from: Point, to: Point, thickness: f64, dash: Dash, address: Option<ItemAddress>) -> DrawItem {
     .Straight { from, to, thickness, dash, address }
 }
 
 /// A label centred on `x` with its baseline at `y`.
-fn centred_text(x: f64, y: f64, role: TextRole, move value: str, size: f64, address: Option<ItemAddress>) -> DrawItem {
+priv fn centred_text(x: f64, y: f64, role: TextRole, move value: str, size: f64, address: Option<ItemAddress>) -> DrawItem {
     .Text { at: Point { x: centred_x(x, role, value, size), y }, role, value: move value, size, address }
 }
 
 /// Where a label starts that is centred on `x`: words from their left end, letters from their
 /// middle.
-fn centred_x(x: f64, role: TextRole, value: str, size: f64) -> f64 {
+priv fn centred_x(x: f64, role: TextRole, value: str, size: f64) -> f64 {
     if role is .Italic | .BoldItalic { x - text_width(role, value, size) / 2.0 } else { x }
 }

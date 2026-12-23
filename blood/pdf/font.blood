@@ -5,17 +5,17 @@ namespace pdf
 @derive(Eq)
 pub struct BadFont { pub reason: str }
 
-fn bad(reason: str) -> BadFont { BadFont { reason: reason.clone() } }
+priv fn bad(reason: str) -> BadFont { BadFont { reason: reason.clone() } }
 
 /// The tables that shaping and embedding need, in the order of `TABLE_TAGS`.
-const TABLE_TAGS: [u32; 18] = [
+priv const TABLE_TAGS: [u32; 18] = [
     0x68656164, 0x68686561, 0x6d617870, 0x686d7478, 0x636d6170, 0x6e616d65, // head hhea maxp hmtx cmap name
     0x4f532f32, 0x706f7374, 0x47444546, 0x47535542, 0x47504f53, 0x6b65726e, // OS/2 post GDEF GSUB GPOS kern
     0x43464620, 0x676c7966, 0x6c6f6361, 0x63767420, 0x6670676d, 0x70726570, // CFF glyf loca cvt fpgm prep
 ]
 
 @derive(Copy)
-struct Tables {
+priv struct Tables {
     head: Span, hhea: Span, maxp: Span, hmtx: Span, cmap: Span, name: Span
     os2: Span, post: Span, gdef: Span, gsub: Span, gpos: Span, kern: Span
     cff: Span, glyf: Span, loca: Span, cvt: Span, fpgm: Span, prep: Span
@@ -41,13 +41,13 @@ pub struct Font {
     pub name: str
 }
 
-const COLLECTION: u64 = 0x74746366
-const TRUETYPE: u64 = 0x00010000
-const APPLE_TRUETYPE: u64 = 0x74727565
-const OPENTYPE_CFF: u64 = 0x4f54544f
+priv const COLLECTION: u64 = 0x74746366
+priv const TRUETYPE: u64 = 0x00010000
+priv const APPLE_TRUETYPE: u64 = 0x74727565
+priv const OPENTYPE_CFF: u64 = 0x4f54544f
 
 /// The start of font `index` in the file.
-fn font_offset(d: [u8], index: u64) -> u64 fails { BadFont } {
+priv fn font_offset(d: [u8], index: u64) -> u64 fails { BadFont } {
     if u32_at(d, 0) != COLLECTION {
         if index != 0 { fail bad("the file has one font") }
         return 0
@@ -57,7 +57,7 @@ fn font_offset(d: [u8], index: u64) -> u64 fails { BadFont } {
 }
 
 /// The tables of font `index`, copied out of `file` into `data`: a collection has other fonts too.
-fn copy_tables(file: [u8], index: u64, mut data: Vec<u8>) -> [Span; 18] fails { BadFont } {
+priv fn copy_tables(file: [u8], index: u64, mut data: Vec<u8>) -> [Span; 18] fails { BadFont } {
     let start = font_offset(file, index)?
     let kind = u32_at(file, start)
     if kind != TRUETYPE && kind != APPLE_TRUETYPE && kind != OPENTYPE_CFF { fail bad("the file is not a font") }
@@ -158,7 +158,7 @@ fn Font.outline(font: Font, glyph: u64) -> Option<Span> {
 }
 
 /// The name with ID 6, in the characters that a PDF name can hold as they are.
-fn postscript_name(d: [u8], table: Span) -> str {
+priv fn postscript_name(d: [u8], table: Span) -> str {
     if table.len < 6 { return "Font" }
     let words = table.at + u16_at(d, table.at + 4)
     for i in 0..u16_at(d, table.at + 2) {
@@ -179,6 +179,6 @@ fn postscript_name(d: [u8], table: Span) -> str {
     "Font"
 }
 
-fn is_name_letter(c: u8) -> bool {
+priv fn is_name_letter(c: u8) -> bool {
     c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.'
 }

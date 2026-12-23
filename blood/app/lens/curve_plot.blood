@@ -2,15 +2,15 @@
 /// what a pointer position is on.
 namespace app
 
-const PLOT_LEFT: f32 = 36.0
-const PLOT_TOP: f32 = 8.0
-const PLOT_WIDTH: f32 = 288.0
-const PLOT_HEIGHT: f32 = 84.0
-const PLOT_STEP: f32 = PLOT_WIDTH / 12.0
+priv const PLOT_LEFT: f32 = 36.0
+priv const PLOT_TOP: f32 = 8.0
+priv const PLOT_WIDTH: f32 = 288.0
+priv const PLOT_HEIGHT: f32 = 84.0
+priv const PLOT_STEP: f32 = PLOT_WIDTH / 12.0
 /// How near a press must be to take a point, or to add one to the line.
-const POINT_REACH: f32 = 11.0
-const LINE_REACH: f32 = 8.0
-const LINE_SAMPLES: u64 = 32
+priv const POINT_REACH: f32 = 11.0
+priv const LINE_REACH: f32 = 8.0
+priv const LINE_SAMPLES: u64 = 32
 
 /// The pitches the graph shows, in quarter tones.
 @derive(Copy, Eq)
@@ -41,12 +41,12 @@ fn PitchScale.grid_step(s: PitchScale) -> i64 {
 fn PitchScale.pitch_at(s: PitchScale, y: f32) -> i64 { s.low + whole_steps((PLOT_TOP + PLOT_HEIGHT - y) / s.step()) }
 
 /// The nearest whole number, kept far inside what a curve can use.
-fn whole_steps(x: f32) -> i64 { if x == x { std.f32.clamp(x, -1000.0, 1000.0).round().to_i64() } else { 0 } }
+priv fn whole_steps(x: f32) -> i64 { if x == x { std.f32.clamp(x, -1000.0, 1000.0).round().to_i64() } else { 0 } }
 
-fn plot_x(time: f32) -> f32 { PLOT_LEFT + time * PLOT_STEP }
+priv fn plot_x(time: f32) -> f32 { PLOT_LEFT + time * PLOT_STEP }
 
 /// The step of twelve nearest to `x`.
-fn plot_time(x: f32) -> i64 { whole_steps((x - PLOT_LEFT) / PLOT_STEP) }
+priv fn plot_time(x: f32) -> i64 { whole_steps((x - PLOT_LEFT) / PLOT_STEP) }
 
 fn PitchScale.place(s: PitchScale, point: core.CurvePoint) -> ui.canvas.Pt { ui.canvas.Pt.new(plot_x(point.time.to_f32()), s.y(point.quarter_tones.to_i64())) }
 
@@ -75,14 +75,14 @@ fn CurveLine.at(l: CurveLine, t: f32) -> ui.canvas.Pt {
 
 /// What a press on the graph is on.
 @derive(Copy, Eq)
-enum PlotHit {
+priv enum PlotHit {
     Point(u64)
     /// On the line, where a new point goes.
     Line { time: u8, pitch: i8 }
 }
 
 /// The point or the stretch of line at `at`; none on empty graph.
-fn plot_hit(points: [core.CurvePoint], scale: PitchScale, at: ui.canvas.Pt) -> Option<PlotHit> {
+priv fn plot_hit(points: [core.CurvePoint], scale: PitchScale, at: ui.canvas.Pt) -> Option<PlotHit> {
     let nearest: Option<u64> = .None
     let reach = POINT_REACH
     for i in 0..points.len {

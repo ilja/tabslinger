@@ -2,9 +2,9 @@
 /// pointer and to the keys, and in which order Tab goes.
 namespace kit
 
-const OPTIONS: [str; 3] = ["Light", "Dark", "System"]
+priv const OPTIONS: [str; 3] = ["Light", "Dark", "System"]
 
-enum Msg {
+priv enum Msg {
     Press { name: str }
     Picked { index: u64 }
     Slid { change: SliderChange }
@@ -16,7 +16,7 @@ enum Msg {
 }
 
 @derive(Copy, Eq)
-enum Page { Buttons, Toggles, Choices, Fields, Select, Scroll, Dialog, Popover, Help }
+priv enum Page { Buttons, Toggles, Choices, Fields, Select, Scroll, Dialog, Popover, Help }
 
 struct App {
     page: Page
@@ -33,7 +33,7 @@ struct App {
     scroll: ScrollState = ScrollState {}
 }
 
-fn entry(label: str, disabled: bool) -> ui.kit.MenuEntry {
+priv fn entry(label: str, disabled: bool) -> ui.kit.MenuEntry {
     .Action { id: label.clone(), label: label.clone(), shortcut: "", disabled, destructive: false }
 }
 
@@ -47,9 +47,9 @@ fn App.new(page: Page) -> App {
 
 fn App.state(a: App) -> State { if a.disabled { .Disabled } else { .Rest } }
 
-fn press(name: str) -> Msg { .Press { name: name.clone() } }
+priv fn press(name: str) -> Msg { .Press { name: name.clone() } }
 
-fn draw(a: App, mut v: ui.View<Msg>) {
+priv fn draw(a: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box.fill()) { mut v =>
         v.col("page", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
             match a.page {
@@ -79,7 +79,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_buttons(a: App, mut v: ui.View<Msg>) {
+priv fn draw_buttons(a: App, mut v: ui.View<Msg>) {
     let spec = ButtonSpec { state: a.state() }
     button(mut v, "save", "Save", spec, a.k, press("save"))
     icon_button(mut v, "close", "Close", .Close, spec, a.k, press("close"))
@@ -89,27 +89,27 @@ fn draw_buttons(a: App, mut v: ui.View<Msg>) {
     stepper(mut v, "speed", "Speed", "100%", StepperSpec { can_up: false }, a.k, a.chrome) { step => .Stepped { step } }
 }
 
-fn draw_toggles(a: App, mut v: ui.View<Msg>) {
+priv fn draw_toggles(a: App, mut v: ui.View<Msg>) {
     let spec = ToggleSpec { state: a.state() }
     switch(mut v, "keys", "String keys", true, spec, a.k, press("keys"))
     checkbox(mut v, "release", "Release", false, spec, a.k, press("release"))
     slider(mut v, "volume", "Volume", a.value, "half", SliderSpec { state: a.state(), width: 118.0 }, a.k) { change => .Slid { change } }
 }
 
-fn draw_choices(a: App, mut v: ui.View<Msg>) {
+priv fn draw_choices(a: App, mut v: ui.View<Msg>) {
     segments(mut v, "theme", "Appearance", OPTIONS, .Some(a.picked), SegmentsSpec { state: a.state(), width: .Points { pt: 300.0 } }, a.k) { index => .Picked { index } }
     radio_group(mut v, "radio", "Sound", OPTIONS, a.picked, ToggleSpec { state: a.state() }, a.k) { index => .Picked { index } }
 }
 
-fn draw_fields(a: App, mut v: ui.View<Msg>) {
+priv fn draw_fields(a: App, mut v: ui.View<Msg>) {
     field(mut v, "tempo", "Tempo", "A tempo is a number.", a.k) { mut v =>
         text_input(mut v, "input", "Tempo", "120", a.text, TextInputSpec { invalid: true, state: a.state() }, a.k) { move change => .Edited { change: move change } }
     }
 }
 
-const SCROLL_SIZE: ui.Size = ui.Size { w: 200.0, h: 100.0 }
+priv const SCROLL_SIZE: ui.Size = ui.Size { w: 200.0, h: 100.0 }
 
-fn draw_scroll(a: App, mut v: ui.View<Msg>) {
+priv fn draw_scroll(a: App, mut v: ui.View<Msg>) {
     scroll_area(mut v, "area", a.scroll, SCROLL_SIZE, 400.0, a.k) { mut v =>
         for i in 0..10u64 {
             v.row_ix(i, ui.Box { w: .Fixed { pt: 100.0 }, h: .Fixed { pt: 40.0 } }) { mut v => button(mut v, "row", "Row $i", ButtonSpec {}, a.k, .Picked { index: i }) }
@@ -118,7 +118,7 @@ fn draw_scroll(a: App, mut v: ui.View<Msg>) {
     on_scroll(mut v, a.scroll, SCROLL_SIZE, 400.0) { by => .Scrolled { by } }
 }
 
-fn draw_dialog(a: App, mut v: ui.View<Msg>) {
+priv fn draw_dialog(a: App, mut v: ui.View<Msg>) {
     let on = a.k.on_dialog()
     dialog(mut v, "ask", "Save changes?", "They are lost.", DialogSpec {}, a.k, press("cancel"), .Some(press("save")), { mut v =>
         checkbox(mut v, "always", "Always", false, ToggleSpec {}, on, press("always"))
@@ -128,7 +128,7 @@ fn draw_dialog(a: App, mut v: ui.View<Msg>) {
     }
 }
 
-fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+priv fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Press { name } => a.log.push(move name)
         .Picked { index } => {
@@ -184,13 +184,13 @@ fn Bench.middle(b: Bench, id: ui.Id) -> (f32, f32) {
     (r.x + r.w * 0.5, r.y + r.h * 0.5)
 }
 
-fn Bench.click_on(mut b: Bench, id: ui.Id) {
+priv fn Bench.click_on(mut b: Bench, id: ui.Id) {
     let (x, y) = b.middle(id)
     b.click(x, y)
 }
 
 /// Every stop of Tab, up to the first one again.
-fn Bench.tab_stops(mut b: Bench) -> Vec<str> {
+priv fn Bench.tab_stops(mut b: Bench) -> Vec<str> {
     let stops: Vec<str> = []
     b.key(.Tab)
     let first = b.scene.focused()
@@ -203,7 +203,7 @@ fn Bench.tab_stops(mut b: Bench) -> Vec<str> {
     stops
 }
 
-fn page() -> ui.Id { ui.key("root").child("page") }
+priv fn page() -> ui.Id { ui.key("root").child("page") }
 
 test "buttons answer to the pointer, Enter and Space, and say what they are" {
     let b = Bench.open(.Buttons)
@@ -301,14 +301,14 @@ test "a text input takes text, shows its placeholder only while empty, and its m
     assert b.scene.a11y.speak(input).contains("Tempo")
 }
 
-fn node_text(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+priv fn node_text(scene: ui.Scene<Msg>, id: ui.Id) -> str {
     let .Some(node) = scene.slab.v.decl.find(id) else { return "nothing" }
     let at = scene.slab.v.decl.text_at[node.to_u64()].to_u64()
     let len = scene.slab.v.decl.text_len[node.to_u64()].to_u64()
     std.text.from_utf8(scene.slab.v.decl.bytes[at..at + len].to_vec()) catch { std.Malformed { .. } => "not text" }
 }
 
-fn row_id(i: u64) -> ui.Id {
+priv fn row_id(i: u64) -> ui.Id {
     ui.key("root").child("list").child("list").child("scroll").child("view").child("content").child("rows").index(i).child("item")
 }
 
@@ -426,7 +426,7 @@ test "what floats stays in the window, on the side with room" {
 }
 
 /// The quads that have `ink` as their border or their fill.
-fn painted(b: Bench, ink: ui.Color, border: bool) -> Vec<ui.engine.QuadInst> {
+priv fn painted(b: Bench, ink: ui.Color, border: bool) -> Vec<ui.engine.QuadInst> {
     let like = ui.engine.quad(ui.Rect.zero(), ui.Rect.zero(), ui.engine.QUAD_RECT, 0, 0.0, 1.0, ink, ink, 0.0, 0.0, 0.0, 1.0)
     let found: Vec<ui.engine.QuadInst> = []
     for q in b.window.core.fb.quads {
@@ -436,7 +436,7 @@ fn painted(b: Bench, ink: ui.Color, border: bool) -> Vec<ui.engine.QuadInst> {
     found
 }
 
-fn rect_of_quad(q: ui.engine.QuadInst) -> ui.Rect {
+priv fn rect_of_quad(q: ui.engine.QuadInst) -> ui.Rect {
     let at = std.simd.f32x4.to_array(q.rect)
     ui.Rect.new(at[0], at[1], at[2], at[3])
 }
@@ -463,7 +463,7 @@ test "the ring of the keys has the accent and stands as far off as in the Rust k
 }
 
 /// The lines of `value` where every letter is one point wide.
-fn lines_of(value: str, width: f32) -> Vec<str> {
+priv fn lines_of(value: str, width: f32) -> Vec<str> {
     let lines: Vec<str> = []
     let start: u64 = 0
     loop {

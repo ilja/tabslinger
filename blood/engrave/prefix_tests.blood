@@ -1,10 +1,10 @@
 /// Key signatures and meters at the start of a system and at a change.
 namespace engrave
 
-fn major(fifths: i8) -> core.Key { core.Key.new(fifths, .Major) ?? core.C_MAJOR }
+priv fn major(fifths: i8) -> core.Key { core.Key.new(fifths, .Major) ?? core.C_MAJOR }
 
 /// "position code" of each sign of a key change.
-fn sign_codes(before: i8, after: i8) -> Vec<(f64, u32)> { [(sign.step, sign.codepoint) for sign in key_signs(major(before), major(after))] }
+priv fn sign_codes(before: i8, after: i8) -> Vec<(f64, u32)> { [(sign.step, sign.codepoint) for sign in key_signs(major(before), major(after))] }
 
 test "a key change cancels the letters the new key leaves natural" {
     let natural = ACCIDENTAL_NATURAL.codepoint

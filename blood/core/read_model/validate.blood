@@ -2,7 +2,7 @@
 namespace core
 
 /// Most entries `validate` lists, over all groups.
-const MAX_ENTRIES: u64 = 200
+priv const MAX_ENTRIES: u64 = 200
 
 @derive(Eq, std.Json)
 pub struct ValidateView {
@@ -58,7 +58,7 @@ fn ValidateView.keep_first(mut v: ValidateView, limit: u64) {
 }
 
 /// The string a rake should start beside, when the beat's rake finds none to cross.
-fn lost_rake(beat: Beat) -> Option<u8> {
+priv fn lost_rake(beat: Beat) -> Option<u8> {
     let .Some(rake) = beat.marks.rake else { return .None }
     if beat.is_rest() || beat.rake_room(rake.direction) > 0 { return .None }
     let outermost = beat.notes[0].string
@@ -69,7 +69,7 @@ fn lost_rake(beat: Beat) -> Option<u8> {
 }
 
 /// Those in bars `from .. to`, counted from 0.
-fn dangling(song: Song, from: u64, to: u64) -> Vec<DanglingTechnique> {
+priv fn dangling(song: Song, from: u64, to: u64) -> Vec<DanglingTechnique> {
     let found: Vec<DanglingTechnique> = []
     for track in 0..song.tracks.len() {
         let bars: [Bar] = song.tracks[track].bars

@@ -3,7 +3,7 @@
 namespace sound
 
 /// What the volume knob and the wah pedal of a track do.
-struct Controls {
+priv struct Controls {
     volume: Vec<instrument.ControlPoint> = []
     wah: Vec<instrument.ControlPoint> = []
     /// Where a fade out has turned the knob down, in the order of play.
@@ -12,7 +12,7 @@ struct Controls {
 
 /// A time of the map at which a fade out ends.
 @derive(Copy)
-struct FadeEnd {
+priv struct FadeEnd {
     at: f64
     /// A fade in starts right here, so the knob comes up slowly instead of jumping back.
     fade_in_follows: bool
@@ -20,7 +20,7 @@ struct FadeEnd {
 
 /// The controls of `track` within `span`, their points counted from its zero; none for a control
 /// the track never marks.
-fn track_controls(song: core.Song, track: core.Track, map: TimeMap, span: Span) -> Controls {
+priv fn track_controls(song: core.Song, track: core.Track, map: TimeMap, span: Span) -> Controls {
     let (swells, wahs) = (false, false)
     for bar in track.bars {
         for voice in bar.voices {
@@ -43,12 +43,12 @@ fn track_controls(song: core.Song, track: core.Track, map: TimeMap, span: Span) 
 }
 
 /// True for a played bar that starts too late to be heard.
-fn TimeMap.starts_after(m: TimeMap, played: u64, span: Span) -> bool { m.seconds(played, core.ZERO) >= span.end - SAME_TIME_S }
+priv fn TimeMap.starts_after(m: TimeMap, played: u64, span: Span) -> bool { m.seconds(played, core.ZERO) >= span.end - SAME_TIME_S }
 
-fn is_silent_value(value: Option<f64>) -> bool { if value is .Some(v) { v == 0.0 } else { false } }
-fn is_heard_value(value: Option<f64>) -> bool { if value is .Some(v) { v > 0.0 } else { false } }
+priv fn is_silent_value(value: Option<f64>) -> bool { if value is .Some(v) { v == 0.0 } else { false } }
+priv fn is_heard_value(value: Option<f64>) -> bool { if value is .Some(v) { v > 0.0 } else { false } }
 
-fn fade_ends(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<FadeEnd> {
+priv fn fade_ends(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<FadeEnd> {
     let ends: Vec<FadeEnd> = []
     let fade_ins: Vec<f64> = []
     for played in 0..map.played.len() {
@@ -67,7 +67,7 @@ fn fade_ends(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<FadeEnd> {
     ends
 }
 
-fn control_points(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<instrument.ControlPoint> {
+priv fn control_points(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<instrument.ControlPoint> {
     let points: Vec<instrument.ControlPoint> = []
     for played in 0..map.played.len() {
         if map.starts_after(played, span) { continue }
@@ -90,7 +90,7 @@ fn control_points(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<instrum
 }
 
 /// `points` counted from `zero`, with those before it gathered into one at zero.
-fn shifted_points(points: [instrument.ControlPoint], zero: f64) -> Vec<instrument.ControlPoint> {
+priv fn shifted_points(points: [instrument.ControlPoint], zero: f64) -> Vec<instrument.ControlPoint> {
     let first = points.partition_point({ point => point.at <= zero })
     let shifted: Vec<instrument.ControlPoint> = Vec.with_capacity<instrument.ControlPoint>(points.len - first + 1)
     if first > 0 {

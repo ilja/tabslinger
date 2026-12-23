@@ -21,14 +21,14 @@ pub shareable service Link default Link.Live {
 }
 
 /// Most bytes taken from the system at once.
-const CHUNK: u64 = 65_536
+priv const CHUNK: u64 = 65_536
 
 pub shareable extern service Permissions {
     fn chmod(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "chmod"
 }
 
 /// Sets the mode whatever the umask is, which `mkdir` and `bind` follow.
-fn set_mode(path: str, mode: u32) needs { Permissions } fails { std.sys.IoError } {
+priv fn set_mode(path: str, mode: u32) needs { Permissions } fails { std.sys.IoError } {
     try {
         provide { std.mem.Arena } {
             let _ = Permissions.chmod(std.ffi.CStr.from_str(path)?, mode)?
@@ -41,14 +41,14 @@ fn set_mode(path: str, mode: u32) needs { Permissions } fails { std.sys.IoError 
 
 /// A socket that listens on `path` with `backlog`, or one that is connected to it. `std.sys.Unix`
 /// does the same, but its service is not one that parallel tasks may share.
-fn open_socket(path: str, backlog: Option<i32>) -> std.os.Fd needs { std.os.Libc } fails { std.sys.IoError } {
+priv fn open_socket(path: str, backlog: Option<i32>) -> std.os.Fd needs { std.os.Libc } fails { std.sys.IoError } {
     try {
         if backlog is .Some(count) { std.os.unix_listen(path, count)? } else { std.os.unix_connect(path)? }
     } catch { std.os.Errno { code } => fail std.sys.io_of(code, path) }
 }
 
 /// Waits until `socket` is ready, or fails `TimedOut`.
-fn wait_ready(socket: std.os.Fd, interest: std.sys.InterestFlag, wait: Option<std.time.Duration>) needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn wait_ready(socket: std.os.Fd, interest: std.sys.InterestFlag, wait: Option<std.time.Duration>) needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     defer { let _ = try std.sys.Poll.close(mut poller) }
     std.sys.Poll.register_fd(mut poller, socket.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(interest))?

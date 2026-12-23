@@ -2,15 +2,15 @@
 namespace core
 
 /// Runs the command `json` on `song`: "" or the refusal's code.
-fn run(mut song: Song, json: str) -> str needs { std.test.Asserts } {
+priv fn run(mut song: Song, json: str) -> str needs { std.test.Asserts } {
     try { let _ = execute(mut song, command_of(json))?; "" } catch { e => e.code() }
 }
 
-fn message_of(mut song: Song, json: str) -> str needs { std.test.Asserts } {
+priv fn message_of(mut song: Song, json: str) -> str needs { std.test.Asserts } {
     try { let _ = execute(mut song, command_of(json))?; "" } catch { e => "${e}" }
 }
 
-fn applied_of(mut song: Song, json: str) -> Applied needs { std.test.Asserts } {
+priv fn applied_of(mut song: Song, json: str) -> Applied needs { std.test.Asserts } {
     try { execute(mut song, command_of(json))? } catch { e => {
         std.test.fail_msg("${json}: ${e}")
         Applied {}
@@ -18,7 +18,7 @@ fn applied_of(mut song: Song, json: str) -> Applied needs { std.test.Asserts } {
 }
 
 /// One line per beat of voice `voice` of bar `bar`, both 1-based: "pos text".
-fn beat_lines(song: Song, bar: u64, voice: u64) -> Vec<str> {
+priv fn beat_lines(song: Song, bar: u64, voice: u64) -> Vec<str> {
     let lines: Vec<str> = []
     let pos = ZERO
     for beat in song.tracks[0].bars[bar - 1].voices[voice - 1].beats {
@@ -29,14 +29,14 @@ fn beat_lines(song: Song, bar: u64, voice: u64) -> Vec<str> {
 }
 
 /// What a command wrote over: "bar pos text".
-fn replaced_lines(applied: Applied) -> Vec<str> {
+priv fn replaced_lines(applied: Applied) -> Vec<str> {
     [match replaced {
         .Beat { at, beat } => "${at.bar} ${at.pos} ${beat_text(beat)}"
         .Note { at, note } => "${at.beat.bar} ${at.beat.pos} ${note.string}:${note.fret}"
     } for replaced in applied.replaced]
 }
 
-fn created_lines(applied: Applied) -> Vec<str> { ["${at.bar} ${at.pos}" for at in applied.created] }
+priv fn created_lines(applied: Applied) -> Vec<str> { ["${at.bar} ${at.pos}" for at in applied.created] }
 
 test "a beat after a gap gets rests before it" {
     let song = new_document_song()
@@ -170,7 +170,7 @@ test "insert_bars refuses more bars than a song holds" {
 }
 
 /// Four quarter notes in a bar that then became 2/4.
-fn long_bar() -> Song needs { std.test.Asserts } {
+priv fn long_bar() -> Song needs { std.test.Asserts } {
     let song = new_document_song()
     for beat in 0..4u64 {
         let _ = applied_of(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"${beat}/4\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":5}]}")
@@ -262,7 +262,7 @@ test "a bar takes one sign at each end and new bars take none" {
     assert song.bars[0].start_sign.is_some() && song.bars[0].end_sign.is_none()
 }
 
-fn filled(start: Fraction, span: Fraction) -> str { std.text.join(["${d.base}" for d in fill_durations(start, span)], " ") }
+priv fn filled(start: Fraction, span: Fraction) -> str { std.text.join(["${d.base}" for d in fill_durations(start, span)], " ") }
 
 test "fill_durations follows the beat grid" {
     let f = [ZERO, Fraction.new(1, 8), Fraction.new(3, 8), Fraction.new(7, 8), Fraction.new(1, 1), Fraction.new(3, 4), Fraction.new(1, 4), Fraction.new(1, 12), Fraction.new(1, 6), Fraction.new(2, 1)]
@@ -277,7 +277,7 @@ test "fill_durations follows the beat grid" {
     assert filled(f[0], f[0]) == ""
 }
 
-fn warning_lines(song: Song, touched: Touched) -> Vec<str> {
+priv fn warning_lines(song: Song, touched: Touched) -> Vec<str> {
     ["${w.track} ${w.bar} ${w.voice} ${w.code()} ${w.delta}" for w in fill_warnings(song, touched)]
 }
 

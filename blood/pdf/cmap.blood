@@ -6,7 +6,7 @@ namespace pdf
 struct Cmap { at: u64, format: u64 }
 
 /// How much a map of this platform and encoding is worth; 0 for one of another character set.
-fn cmap_rank(platform: u64, encoding: u64) -> u64 {
+priv fn cmap_rank(platform: u64, encoding: u64) -> u64 {
     if platform == 3 && encoding == 10 || platform == 0 && encoding is 4 | 6 { return 2 }
     if platform == 3 && encoding == 1 || platform == 0 && encoding <= 3 { return 1 }
     0
@@ -32,9 +32,9 @@ fn Cmap.find(d: [u8], table: Span) -> Cmap fails { BadFont } {
 /// A run of characters in the map. Their glyphs count on from `glyph`, or stand in a list at
 /// `list`.
 @derive(Copy)
-struct Segment { first: u64, last: u64, glyph: u64, list: u64 = 0, delta: u64 = 0 }
+priv struct Segment { first: u64, last: u64, glyph: u64, list: u64 = 0, delta: u64 = 0 }
 
-fn Cmap.segment_count(cmap: Cmap, d: [u8]) -> u64 {
+priv fn Cmap.segment_count(cmap: Cmap, d: [u8]) -> u64 {
     match cmap.format {
         4 => u16_at(d, cmap.at + 6) / 2
         6 => 1
@@ -42,7 +42,7 @@ fn Cmap.segment_count(cmap: Cmap, d: [u8]) -> u64 {
     }
 }
 
-fn Cmap.last_of(cmap: Cmap, d: [u8], i: u64) -> u64 {
+priv fn Cmap.last_of(cmap: Cmap, d: [u8], i: u64) -> u64 {
     match cmap.format {
         4 => u16_at(d, cmap.at + 14 + 2 * i)
         6 => u16_at(d, cmap.at + 6) + u16_at(d, cmap.at + 8) - std.num.min(u16_at(d, cmap.at + 8), 1)
@@ -50,7 +50,7 @@ fn Cmap.last_of(cmap: Cmap, d: [u8], i: u64) -> u64 {
     }
 }
 
-fn Cmap.segment(cmap: Cmap, d: [u8], i: u64) -> Segment {
+priv fn Cmap.segment(cmap: Cmap, d: [u8], i: u64) -> Segment {
     let last = cmap.last_of(d, i)
     match cmap.format {
         4 => {
@@ -71,7 +71,7 @@ fn Cmap.segment(cmap: Cmap, d: [u8], i: u64) -> Segment {
 }
 
 /// The glyph of `character`, which lies in the segment.
-fn Cmap.glyph_in(cmap: Cmap, d: [u8], s: Segment, character: u64) -> u64 {
+priv fn Cmap.glyph_in(cmap: Cmap, d: [u8], s: Segment, character: u64) -> u64 {
     let step = character - s.first
     let glyph = if s.list == 0 { s.glyph + step } else {
         let listed = u16_at(d, s.list + 2 * step)

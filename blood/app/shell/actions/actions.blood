@@ -53,8 +53,8 @@ pub struct MenuPlace { menu: Menu, sub: Option<Group> = .None }
 @derive(Copy, Eq)
 pub enum Menu { File, Edit, Song, Track, Bar, Note, Play, View, Help }
 
-const MENUS: [Menu; 9] = [.File, .Edit, .Song, .Track, .Bar, .Note, .Play, .View, .Help]
-const MENU_TITLES: [str; 9] = ["File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help"]
+priv const MENUS: [Menu; 9] = [.File, .Edit, .Song, .Track, .Bar, .Note, .Play, .View, .Help]
+priv const MENU_TITLES: [str; 9] = ["File", "Edit", "Song", "Track", "Bar", "Note", "Play", "View", "Help"]
 
 /// The title of the submenu of a group.
 fn Group.submenu(g: Group) -> str {
@@ -189,7 +189,7 @@ pub fn Action.on(a: Action, platform: Platform) -> bool {
 }
 
 /// The place in `ACTIONS` of the action with `id`.
-fn action_index(id: str) -> u64 {
+priv fn action_index(id: str) -> u64 {
     for i in 0..ACTIONS.len() { if ACTIONS[i].id == id { return i } }
     0
 }

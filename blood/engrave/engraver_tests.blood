@@ -2,7 +2,7 @@
 namespace engrave
 
 /// Changes one thing of the song that a player could, or nothing.
-fn random_edit(mut t: std.Tape, mut song: core.Song) {
+priv fn random_edit(mut t: std.Tape, mut song: core.Song) {
     let count = song.bars.len()
     let bar = t.pick(count)
     match t.pick(12) {
@@ -72,7 +72,7 @@ test "a system far from an edit is kept, and moved down the page when those abov
     assert edited.height == fresh.height && [system.y for system in edited.systems] == [system.y for system in fresh.systems]
 }
 
-fn rest_marker() -> DrawItem { .BarRest { origin: Point { x: 0.0, y: 0.0 }, codepoint: 0, em: 0.0, bar: 0, voice: 0 } }
+priv fn rest_marker() -> DrawItem { .BarRest { origin: Point { x: 0.0, y: 0.0 }, codepoint: 0, em: 0.0, bar: 0, voice: 0 } }
 
 test "another track with the same music is another page" {
     let song = core.long_sample_song(12)

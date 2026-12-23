@@ -1,12 +1,12 @@
 /// The document: revisions, undo and redo, plans, and the agent's history.
 namespace core
 
-fn note_json(bar: u64, fret: u64) -> str {
+priv fn note_json(bar: u64, fret: u64) -> str {
     "{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":${fret}}]}"
 }
 
 /// Applies `json` as one step; a refusal fails the test.
-fn step(mut doc: Document, author: Author, json: str) -> Outcome needs { std.test.Asserts } {
+priv fn step(mut doc: Document, author: Author, json: str) -> Outcome needs { std.test.Asserts } {
     try { doc.apply(author, "step", command_of(json))? } catch { e => {
         std.test.fail_msg("${json}: ${e}")
         Outcome { revision: 0 }
@@ -14,15 +14,15 @@ fn step(mut doc: Document, author: Author, json: str) -> Outcome needs { std.tes
 }
 
 /// "" or the code of the refusal.
-fn refused_step(mut doc: Document, json: str) -> str needs { std.test.Asserts } {
+priv fn refused_step(mut doc: Document, json: str) -> str needs { std.test.Asserts } {
     try { let _ = doc.apply(.User, "step", command_of(json))?; "" } catch { e => e.code() }
 }
 
-fn undone(mut doc: Document) -> str { try { let _ = doc.undo()?; "" } catch { e => "${e}" } }
+priv fn undone(mut doc: Document) -> str { try { let _ = doc.undo()?; "" } catch { e => "${e}" } }
 
-fn redone(mut doc: Document) -> str { try { let _ = doc.redo()?; "" } catch { e => "${e}" } }
+priv fn redone(mut doc: Document) -> str { try { let _ = doc.redo()?; "" } catch { e => "${e}" } }
 
-fn revisions(doc: Document) -> Vec<u64> { [info.revision for info in doc.history()] }
+priv fn revisions(doc: Document) -> Vec<u64> { [info.revision for info in doc.history()] }
 
 test "history, revisions, undo, redo and what a new edit cuts off" {
     let doc = Document.new(sample_song())
@@ -72,12 +72,12 @@ test "apply_all is one step or none" {
     assert doc.history().len() == 1 && doc.history()[0].label == "Batch"
 }
 
-fn agent(mut doc: Document, redo: bool, target: Option<u64>) -> str {
+priv fn agent(mut doc: Document, redo: bool, target: Option<u64>) -> str {
     let done = try { if redo { doc.agent_redo(target)? } else { doc.agent_undo(target)? } } catch { e => return "${e.code()}: ${e}" }
     "${done.outcome.revision} ${done.label} of ${done.target}"
 }
 
-fn first_fret(doc: Document, bar: u64) -> str {
+priv fn first_fret(doc: Document, bar: u64) -> str {
     let beats = doc.song().tracks[0].bars[bar - 1].voices[0].beats.clone()
     if beats.is_empty() { "-" } else { "${beats[0].notes[0].fret}" }
 }
@@ -204,7 +204,7 @@ test "replace_newest takes steps back and runs a command picked for the song bef
     assert undone(mut doc) == "" && first_fret(doc, 2) == "-"
 }
 
-fn warned(outcome: Outcome) -> Vec<u32> { [warning.bar for warning in outcome.warnings] }
+priv fn warned(outcome: Outcome) -> Vec<u32> { [warning.bar for warning in outcome.warnings] }
 
 test "warnings cover only bars whose content or meter changed" {
     let doc = Document.new(new_document_song())
@@ -265,7 +265,7 @@ test "ids stay with their tracks and bars" {
     assert doc.bar_index(ids[0] ?? BarId { id: 1 }).is_none() && doc.track_index(guitar) == .Some(0)
 }
 
-fn track_names(doc: Document) -> str { std.text.join([track.name.clone() for track in doc.song().tracks], "|") }
+priv fn track_names(doc: Document) -> str { std.text.join([track.name.clone() for track in doc.song().tracks], "|") }
 
 test "tracks are added, moved and deleted with the song's bars" {
     let doc = Document.new(sample_song())

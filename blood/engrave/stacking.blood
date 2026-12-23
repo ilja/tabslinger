@@ -2,24 +2,24 @@
 namespace engrave
 
 /// Top of the highest ink a row may hold, where the top of a plain bar pill is.
-const ROW_TOP: f64 = -0.125
+priv const ROW_TOP: f64 = -0.125
 /// Room between a mark and what it stacks on.
-const CLEARANCE: f64 = 0.25
+priv const CLEARANCE: f64 = 0.25
 /// Room between the bar number line and what stands under it.
-const HEADER_CLEARANCE: f64 = 0.5
+priv const HEADER_CLEARANCE: f64 = 0.5
 /// Room kept between the staff side and the tab side of the space between the staves.
-const STAFF_TAB_CLEARANCE: f64 = 0.5
+priv const STAFF_TAB_CLEARANCE: f64 = 0.5
 /// Room a mark hanging under the staff keeps from the tab, over the fret numbers.
-const OVER_NUMBERS: f64 = 1.0
+priv const OVER_NUMBERS: f64 = 1.0
 /// Room below the lowest ink of the tab.
-const BOTTOM_PAD: f64 = 0.5
+priv const BOTTOM_PAD: f64 = 0.5
 
 /// A mark that waits for its place. Its y is in the plain positions of its staff.
 struct Mark { class: MarkClass, left: f64, right: f64, height: f64, bar: u64, beat: u64 = 0, ink: MarkInk }
 
 /// The room of the bar number line of one bar.
 @derive(Copy)
-struct HeaderBox { bar: u64, bounds: Bounds }
+priv struct HeaderBox { bar: u64, bounds: Bounds }
 
 /// What a system holds before its marks are placed, in the plain positions of the staves.
 struct Obstacles {
@@ -32,7 +32,7 @@ struct Obstacles {
 }
 
 /// A system with its marks placed.
-struct Stacked {
+priv struct Stacked {
     frame: SystemFrame
     /// How far the bar number line moves from its plain height, in the staff's positions.
     header_rise: f64
@@ -43,7 +43,7 @@ struct Stacked {
 }
 
 /// A mark in its place: `edge` is where its box starts.
-struct Placed { mark: MarkBox, edge: f64, ink: MarkInk }
+priv struct Placed { mark: MarkBox, edge: f64, ink: MarkInk }
 
 /// The boxes of one staff, which its zones stack on.
 fn Obstacles.push(mut o: Obstacles, zone: Zone, bounds: Bounds) {
@@ -51,7 +51,7 @@ fn Obstacles.push(mut o: Obstacles, zone: Zone, bounds: Bounds) {
 }
 
 /// Place the marks class by class, the bar number line over all of them, then size the system.
-fn stack(move obstacles: Obstacles, move marks: Vec<Mark>) -> Stacked {
+priv fn stack(move obstacles: Obstacles, move marks: Vec<Mark>) -> Stacked {
     let around = move obstacles
     for i in 0..around.fixed.len() {
         let mark = around.fixed[i]
@@ -77,21 +77,21 @@ fn stack(move obstacles: Obstacles, move marks: Vec<Mark>) -> Stacked {
     Stacked { frame, header_rise, items: paint_marks(move placed, frame), boxes: move boxes }
 }
 
-fn stacks_before(a: Mark, b: Mark) -> Ordering {
+priv fn stacks_before(a: Mark, b: Mark) -> Ordering {
     if a.class != b.class { std.Ord.cmp(a.class, b.class) } else { std.Ord.cmp(a.left, b.left) }
 }
 
 /// How far the marks of a class move with their staff.
-fn SystemFrame.shift_of(f: SystemFrame, class: MarkClass) -> f64 {
+priv fn SystemFrame.shift_of(f: SystemFrame, class: MarkClass) -> f64 {
     if class.zone().is_on_staff() { f.staff_shift() } else { f.tab_shift() }
 }
 
-fn settled(mark: MarkBox, frame: SystemFrame) -> MarkBox {
+priv fn settled(mark: MarkBox, frame: SystemFrame) -> MarkBox {
     MarkBox { bounds: lowered_box(mark.bounds, frame.shift_of(mark.class)), ..mark }
 }
 
 /// Paints the marks in their order and moves each with its staff.
-fn paint_marks(move placed: Vec<Placed>, frame: SystemFrame) -> Vec<DrawItem> {
+priv fn paint_marks(move placed: Vec<Placed>, frame: SystemFrame) -> Vec<DrawItem> {
     let items: Vec<DrawItem> = Vec.with_capacity(placed.len() * 2)
     for mark in move placed {
         let Placed { mark: place, edge, ink } = move mark
@@ -104,7 +104,7 @@ fn paint_marks(move placed: Vec<Placed>, frame: SystemFrame) -> Vec<DrawItem> {
 }
 
 /// Places marks that are sorted by class, one class after the other.
-fn place_all(mut around: Obstacles, move marks: Vec<Mark>, mut placed: Vec<Placed>) {
+priv fn place_all(mut around: Obstacles, move marks: Vec<Mark>, mut placed: Vec<Placed>) {
     let members: Vec<Mark> = []
     for mark in move marks {
         if !members.is_empty() && members[0].class != mark.class { place_class(mut around, std.mem.take(mut members), mut placed) }
@@ -116,7 +116,7 @@ fn place_all(mut around: Obstacles, move marks: Vec<Mark>, mut placed: Vec<Place
 /// Place the marks of one class clear of everything below it, on a common line if the class
 /// has one. Marks of the class that would still meet step outward from each other, the
 /// narrower ones staying nearer.
-fn place_class(mut around: Obstacles, move marks: Vec<Mark>, mut placed: Vec<Placed>) requires marks.len() > 0 {
+priv fn place_class(mut around: Obstacles, move marks: Vec<Mark>, mut placed: Vec<Placed>) requires marks.len() > 0 {
     let members = move marks
     let class = members[0].class
     let zone = class.zone()
@@ -150,7 +150,7 @@ fn Mark.into_ink(move m: Mark) -> MarkInk {
 fn Obstacles.below(o: Obstacles, zone: Zone) -> [Bounds] { if zone.is_on_staff() { o.staff } else { o.tab } }
 
 /// Raise the bar number line over everything above the staff, and take its room.
-fn place_header(mut around: Obstacles) -> f64 {
+priv fn place_header(mut around: Obstacles) -> f64 {
     let highest = std.f64.INFINITY
     for bounds in around.staff { highest = std.f64.min(highest, bounds.at.y) }
     let rise: f64 = 0.0
@@ -163,7 +163,7 @@ fn place_header(mut around: Obstacles) -> f64 {
 }
 
 /// The first level at or outward of `from` that clears every box over or under `mark`.
-fn free_level(zone: Zone, boxes: [Bounds], mark: Mark, from: f64) -> f64 {
+priv fn free_level(zone: Zone, boxes: [Bounds], mark: Mark, from: f64) -> f64 {
     let level = from
     let left = mark.left
     let right = mark.right
@@ -175,12 +175,12 @@ fn free_level(zone: Zone, boxes: [Bounds], mark: Mark, from: f64) -> f64 {
     level
 }
 
-fn overlaps_x(bounds: Bounds, left: f64, right: f64) -> bool {
+priv fn overlaps_x(bounds: Bounds, left: f64, right: f64) -> bool {
     bounds.at.x < right + CLEARANCE / 2.0 && left < bounds.right() + CLEARANCE / 2.0
 }
 
 /// The frame that keeps all ink in its row and the two staves clear of each other.
-fn frame_around(staff: [Bounds], tab: [Bounds]) -> SystemFrame {
+priv fn frame_around(staff: [Bounds], tab: [Bounds]) -> SystemFrame {
     let highest = ROW_TOP
     for bounds in staff { highest = std.f64.min(highest, bounds.at.y) }
     let staff_top = T + (ROW_TOP - highest)
@@ -191,7 +191,7 @@ fn frame_around(staff: [Bounds], tab: [Bounds]) -> SystemFrame {
 }
 
 /// Room between the bottom staff line and the top string.
-fn staff_gap(staff: [Bounds], tab: [Bounds]) -> f64 {
+priv fn staff_gap(staff: [Bounds], tab: [Bounds]) -> f64 {
     let gap = TOP - STAFF_BOTTOM
     let over: Vec<Bounds> = []
     for standing in tab {

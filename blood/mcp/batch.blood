@@ -2,11 +2,11 @@
 namespace mcp
 
 /// Most playability warnings a batch reply lists.
-const MAX_BATCH_PLAYABILITY: u64 = 20
-const MAX_BATCH_STEPS: u64 = 500
+priv const MAX_BATCH_PLAYABILITY: u64 = 20
+priv const MAX_BATCH_STEPS: u64 = 500
 
 /// The arguments of a batch that may run.
-fn read_batch(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> BatchArgs fails { ToolRefusal } {
+priv fn read_batch(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> BatchArgs fails { ToolRefusal } {
     let args = parse_arguments<BatchArgs>(arguments)?
     check_guard(head, doc, args.guard)?
     if args.steps.len() > MAX_BATCH_STEPS {
@@ -20,7 +20,7 @@ fn read_batch(head: ReplyHead, doc: core.Document, arguments: std.json.Value) ->
 
 /// Runs the steps and keeps them as one step of the history. When one is refused, and in a dry
 /// run, the song is as before.
-fn run_batch(document: str, mut doc: core.Document, args: BatchArgs) -> ToolReply {
+priv fn run_batch(document: str, mut doc: core.Document, args: BatchArgs) -> ToolReply {
     let head = ReplyHead { document: document.clone(), revision: doc.revision() }
     let reads: Vec<str> = []
     let plan = try { run_steps(mut doc, args.steps, mut reads)? } catch { refusal => return head.refuse(move refusal) }
@@ -60,10 +60,10 @@ fn run_batch(document: str, mut doc: core.Document, args: BatchArgs) -> ToolRepl
 }
 
 /// What a step is, once its arguments are read.
-enum StepWork { Edit(core.Command), Read(ReadStep) }
+priv enum StepWork { Edit(core.Command), Read(ReadStep) }
 
 /// Runs `steps` in order; on a refusal the song is as before.
-fn run_steps(mut doc: core.Document, steps: [BatchStep], mut reads: Vec<str>) -> core.Plan fails { ToolRefusal } {
+priv fn run_steps(mut doc: core.Document, steps: [BatchStep], mut reads: Vec<str>) -> core.Plan fails { ToolRefusal } {
     let plan = doc.plan()
     for i in 0..steps.len {
         let work = try { read_step(steps[i].value)? } catch { refusal => {
@@ -96,9 +96,9 @@ fn run_steps(mut doc: core.Document, steps: [BatchStep], mut reads: Vec<str>) ->
 }
 
 /// The name in the step's "tool" field, if it has one.
-fn step_tool(step: std.json.Value) -> Option<str> { if step.get_view("tool") is .Some(.Str(name)) { .Some(name.clone()) } else { .None } }
+priv fn step_tool(step: std.json.Value) -> Option<str> { if step.get_view("tool") is .Some(.Str(name)) { .Some(name.clone()) } else { .None } }
 
-fn read_step(step: std.json.Value) -> StepWork fails { ToolRefusal } {
+priv fn read_step(step: std.json.Value) -> StepWork fails { ToolRefusal } {
     let name = step_tool(step) ?? fail invalid_arguments("Each batch step needs a string \"tool\" field.")
     let at = tool_index(name) ?? fail unknown_tool(name)
     let is_read = name == "get_bars" || name == "validate"
@@ -107,7 +107,7 @@ fn read_step(step: std.json.Value) -> StepWork fails { ToolRefusal } {
     if is_read { .Read(parse_arguments<ReadStep>(step)?) } else { .Edit(parse_arguments<core.Command>(step)?) }
 }
 
-fn failed_step(move refusal: ToolRefusal, step: u64, tool: Option<str>) -> ToolRefusal {
+priv fn failed_step(move refusal: ToolRefusal, step: u64, tool: Option<str>) -> ToolRefusal {
     refusal.more.put("rolled_back", true)
     refusal.more.put("failed_step", step)
     if tool is .Some(name) { refusal.more.text("tool", name) }

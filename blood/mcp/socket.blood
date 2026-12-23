@@ -2,13 +2,13 @@
 namespace mcp
 
 pub const SOCKET_ENV: str = "TABSLINGER_MCP_SOCKET"
-const MAX_SOCKET_PATH: u64 = 104
-const MAX_LINE: u64 = 1_048_576 + 65_536
-const IO_TIMEOUT: std.time.Duration = std.time.seconds(5)
-const MAX_CONNECTIONS: u64 = 16
+priv const MAX_SOCKET_PATH: u64 = 104
+priv const MAX_LINE: u64 = 1_048_576 + 65_536
+priv const IO_TIMEOUT: std.time.Duration = std.time.seconds(5)
+priv const MAX_CONNECTIONS: u64 = 16
 /// Pause before accepting again when the server is full or accept failed.
-const ACCEPT_RETRY: std.time.Duration = std.time.millis(20)
-const BAD_REQUEST_MESSAGE: str = "The request was not a v1 TabSlinger request."
+priv const ACCEPT_RETRY: std.time.Duration = std.time.millis(20)
+priv const BAD_REQUEST_MESSAGE: str = "The request was not a v1 TabSlinger request."
 
 /// Why there is no socket, or why it cannot be served.
 @derive(Eq)
@@ -52,7 +52,7 @@ pub fn socket_path() -> str needs { std.sys.Env } fails { SocketError } {
     resolve_socket_path(std.sys.Env.var(SOCKET_ENV), std.sys.Env.var("HOME"))?
 }
 
-fn resolve_socket_path(path: Option<str>, home: Option<str>) -> str fails { SocketError } {
+priv fn resolve_socket_path(path: Option<str>, home: Option<str>) -> str fails { SocketError } {
     if path is .Some(own) {
         if !own.is_empty() { if own.starts_with("/") { return own.clone() } else { fail .NotAbsolute } }
     }
@@ -90,12 +90,12 @@ pub fn SocketServer.open(path: str) -> SocketServer needs { Link, std.sys.Fs } f
     }
 }
 
-const GROUP_AND_OTHERS: u16 = 0o077
-const FILE_TYPE: u16 = 0o170000
-const SOCKET: u16 = 0o140000
+priv const GROUP_AND_OTHERS: u16 = 0o077
+priv const FILE_TYPE: u16 = 0o170000
+priv const SOCKET: u16 = 0o140000
 
 /// Makes `dir`, or checks that it is private.
-fn private_dir(dir: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, SocketError } {
+priv fn private_dir(dir: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, SocketError } {
     if (try std.path.parent(dir)) is .Ok(above) { std.sys.Fs.make_dir_all(above)? }
     // Only chmod a directory made here. A private directory of another user fails at bind.
     try { Link.create_private_dir(dir)? } catch { std.sys.IoError { kind, path } => {
@@ -107,7 +107,7 @@ fn private_dir(dir: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, Soc
 }
 
 /// Removes the socket file of an app that is gone.
-fn remove_stale(path: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, SocketError } {
+priv fn remove_stale(path: str) needs { Link, std.sys.Fs } fails { std.sys.IoError, SocketError } {
     try {
         Link.close(Link.connect(path)?)
     } catch { std.sys.IoError { kind, path: named } => {
@@ -157,7 +157,7 @@ pub fn Listener.run(from: Listener) needs { Link, AgentHost, std.tasks.Tasks } {
 }
 
 /// The next connection once there is a place for it, or none when the server stops.
-fn next_connection(from: Listener, places: std.sync.Semaphore, token: std.tasks.CancelToken) -> Option<std.os.Fd>
+priv fn next_connection(from: Listener, places: std.sync.Semaphore, token: std.tasks.CancelToken) -> Option<std.os.Fd>
     needs { Link, std.tasks.Tasks } {
     loop {
         if token.is_cancelled() { return .None }
@@ -180,7 +180,7 @@ fn next_connection(from: Listener, places: std.sync.Semaphore, token: std.tasks.
     }
 }
 
-fn hand_over(accepted: std.sync.Channel<std.os.Fd>, move socket: std.os.Fd) needs { Link } {
+priv fn hand_over(accepted: std.sync.Channel<std.os.Fd>, move socket: std.os.Fd) needs { Link } {
     match move accepted.send(move socket) {
         .Ok(_) => {}
         .Err(.Full { item }) => Link.close(move item)
@@ -188,7 +188,7 @@ fn hand_over(accepted: std.sync.Channel<std.os.Fd>, move socket: std.os.Fd) need
     }
 }
 
-fn answer_next(accepted: std.sync.Channel<std.os.Fd>, places: std.sync.Semaphore, agents: std.sync.Mutex<AgentList>)
+priv fn answer_next(accepted: std.sync.Channel<std.os.Fd>, places: std.sync.Semaphore, agents: std.sync.Mutex<AgentList>)
     needs { Link, AgentHost } {
     match move (try accepted.recv()) {
         .Ok(socket) => {
@@ -200,7 +200,7 @@ fn answer_next(accepted: std.sync.Channel<std.os.Fd>, places: std.sync.Semaphore
 }
 
 /// Reads one request, answers it and frees its place.
-fn answer(socket: std.os.Fd, places: std.sync.Semaphore, agents: std.sync.Mutex<AgentList>) needs { Link, AgentHost } {
+priv fn answer(socket: std.os.Fd, places: std.sync.Semaphore, agents: std.sync.Mutex<AgentList>) needs { Link, AgentHost } {
     let response = match read_line(socket, MAX_LINE + 1, IO_TIMEOUT) {
         .None => Response.failure("bad_request", BAD_REQUEST_MESSAGE)
         .Some(line) => match (try read_request(line.view_of())) {
@@ -225,7 +225,7 @@ fn answer(socket: std.os.Fd, places: std.sync.Semaphore, agents: std.sync.Mutex<
 }
 
 /// The first line of at most `limit` bytes that comes in, or none when it does not come whole.
-fn read_line(socket: std.os.Fd, limit: u64, wait: std.time.Duration) -> Option<std.bytes.Bytes> needs { Link } {
+priv fn read_line(socket: std.os.Fd, limit: u64, wait: std.time.Duration) -> Option<std.bytes.Bytes> needs { Link } {
     let line = std.bytes.Bytes.new()
     let searched: u64 = 0
     loop {

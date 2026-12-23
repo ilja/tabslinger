@@ -67,7 +67,7 @@ test "an agent reads the song without the draft" {
 }
 
 /// `action` when its key, as the window reports it, does not open its lens; "" when it does.
-fn wrong_lens_key(action: Action) -> str needs { BenchHost } {
+priv fn wrong_lens_key(action: Action) -> str needs { BenchHost } {
     let .Key(key) = action.run else { return "" }
     let .Lens(kind) = key else { return "" }
     let .Some(press) = key_press(action.keys, Platform.current()) else { return "" }

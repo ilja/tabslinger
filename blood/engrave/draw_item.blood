@@ -78,7 +78,7 @@ pub struct ItemAddress {
 }
 
 /// The address of a whole beat.
-fn beat_address(voice: u64, bar: u64, beat: u64) -> ItemAddress {
+priv fn beat_address(voice: u64, bar: u64, beat: u64) -> ItemAddress {
     ItemAddress { bar: bar.to_u32(), beat: beat.to_u32(), voice: voice.to_u8() }
 }
 
@@ -179,9 +179,9 @@ pub fn DrawItem.voice(item: DrawItem) -> Option<u64> {
     if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None }
 }
 
-fn lowered(p: Point, dy: f64) -> Point { Point { x: p.x, y: p.y + dy } }
+priv fn lowered(p: Point, dy: f64) -> Point { Point { x: p.x, y: p.y + dy } }
 
-fn lowered_box(b: Bounds, dy: f64) -> Bounds { Bounds { at: lowered(b.at, dy), ..b } }
+priv fn lowered_box(b: Bounds, dy: f64) -> Bounds { Bounds { at: lowered(b.at, dy), ..b } }
 
 /// `item` with everything it paints `dy` further down.
 fn DrawItem.moved_down(move item: DrawItem, dy: f64) -> DrawItem {

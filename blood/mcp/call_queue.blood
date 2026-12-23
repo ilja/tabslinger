@@ -3,15 +3,15 @@
 namespace mcp
 
 /// How long a call waits for the window.
-const APP_REPLY_TIMEOUT: std.time.Duration = std.time.seconds(25)
+priv const APP_REPLY_TIMEOUT: std.time.Duration = std.time.seconds(25)
 /// How long an export_audio call waits for its file before it answers that it goes on. With the
 /// wait for the app it stays under what the bridge waits.
-const EXPORT_WAIT: std.time.Duration = std.time.seconds(20)
+priv const EXPORT_WAIT: std.time.Duration = std.time.seconds(20)
 
 /// A call for the window to run and to answer by its number.
 pub struct AgentCall { number: u64, request: Request }
 
-enum CallStage {
+priv enum CallStage {
     Waiting(Request)
     /// The window has it.
     Running { exports: bool }
@@ -20,7 +20,7 @@ enum CallStage {
     Done(Response)
 }
 
-struct QueuedCall {
+priv struct QueuedCall {
     number: u64
     /// When its caller stops waiting.
     until: u64
@@ -31,7 +31,7 @@ struct QueuedCall {
 struct CallQueue { calls: Vec<QueuedCall> = [], next: u64 = 0 }
 
 /// What a caller is to do.
-enum CallWait { Reply(Response), Until(u64) }
+priv enum CallWait { Reply(Response), Until(u64) }
 
 fn CallQueue.add(mut q: CallQueue, request: Request, now: u64) -> u64 {
     let number = q.next
@@ -98,7 +98,7 @@ pub enum ExportEnd {
 }
 
 /// The reply of export_audio, `reply` when it began, now that its file has come out as `end`.
-fn exported(reply: Response, end: ExportEnd) -> Response {
+priv fn exported(reply: Response, end: ExportEnd) -> Response {
     match end {
         .Failed(reason) => Response.failure("export_failed", reason)
         .Cancelled => Response.failure("export_cancelled", "The user cancelled the export.")

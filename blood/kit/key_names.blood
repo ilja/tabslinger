@@ -4,13 +4,13 @@ namespace kit
 /// `keys` such as "⇧⌘S", in words off the Mac.
 pub fn key_names(keys: str) -> str { if std.os.macos() { keys.clone() } else { keys_in_words(keys) } }
 
-const COMMAND: u32 = 0x2318
-const CONTROL: u32 = 0x2303
-const OPTION: u32 = 0x2325
-const SHIFT: u32 = 0x21e7
+priv const COMMAND: u32 = 0x2318
+priv const CONTROL: u32 = 0x2303
+priv const OPTION: u32 = 0x2325
+priv const SHIFT: u32 = 0x21e7
 
 /// "⇧⌘S" as "Ctrl+Shift+S". The signs lead the text; Ctrl, Alt, Shift is their order.
-fn keys_in_words(keys: str) -> str {
+priv fn keys_in_words(keys: str) -> str {
     let ctrl = false
     let alt = false
     let shift = false

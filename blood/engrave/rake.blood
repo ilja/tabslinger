@@ -3,14 +3,14 @@
 namespace engrave
 
 /// Room between the last x and the beat's signs.
-const RAKE_BEFORE_MAIN: f64 = 0.5
+priv const RAKE_BEFORE_MAIN: f64 = 0.5
 /// Room between two x's.
-const BETWEEN_RAKED: f64 = 0.1
+priv const BETWEEN_RAKED: f64 = 0.1
 /// The staff step of a muted note.
-const MUTED_STEP: i64 = 8
+priv const MUTED_STEP: i64 = 8
 
 /// Half the width of a small x head, which the smaller tab letter fits in.
-const RAKE_HALF_WIDTH: f64 = 1.160 * GRACE_SCALE / 2.0
+priv const RAKE_HALF_WIDTH: f64 = 1.160 * GRACE_SCALE / 2.0
 
 /// One raked string, `dx` from its beat's column to the centre of its x.
 @derive(Copy, Eq)
@@ -18,7 +18,7 @@ struct RakeHead { string: u8, dx: f64 }
 
 /// Give `prepared` the x's of the rake of `beat`, in playing order, left of its own signs. A raked
 /// beat has no grace notes.
-fn add_rake(mut prepared: PreparedBeat, beat: core.Beat) {
+priv fn add_rake(mut prepared: PreparedBeat, beat: core.Beat) {
     if beat.marks.rake.is_none() { return }
     let strings = beat.raked_strings()
     if strings.is_empty() { return }
@@ -46,10 +46,10 @@ fn RakeHead.on_staff(head: RakeHead, x: f64, address: ItemAddress) -> DrawItem {
 }
 
 /// What the rake of one beat paints on the tab, in the plain positions of the staves.
-struct RakeInk { masks: Vec<DrawItem> = [], frets: Vec<DrawItem> = [] }
+priv struct RakeInk { masks: Vec<DrawItem> = [], frets: Vec<DrawItem> = [] }
 
 /// Draw the x's of the beat whose column is at `x` on the tab.
-fn draw_rake(heads: [RakeHead], x: f64, beat: ItemAddress) -> RakeInk {
+priv fn draw_rake(heads: [RakeHead], x: f64, beat: ItemAddress) -> RakeInk {
     let ink = RakeInk {}
     let address: Option<ItemAddress> = .Some(beat)
     let width = 2.0 * RAKE_HALF_WIDTH

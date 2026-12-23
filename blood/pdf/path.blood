@@ -11,7 +11,7 @@ pub struct At { pub x: f32, pub y: f32 }
 pub fn At.new(x: f32, y: f32) -> At { At { x, y } }
 
 @derive(Copy, Eq)
-enum PathPart {
+priv enum PathPart {
     Move { to: At }
     Line { to: At }
     Cubic { first: At, second: At, to: At }
@@ -94,12 +94,12 @@ fn Path.size(path: Path) -> At {
     At { x: high.x - low.x, y: high.y - low.y }
 }
 
-fn widen(mut low: At, mut high: At, by: At) {
+priv fn widen(mut low: At, mut high: At, by: At) {
     low = At { x: std.f32.min(low.x, by.x), y: std.f32.min(low.y, by.y) }
     high = At { x: std.f32.max(high.x, by.x), y: std.f32.max(high.y, by.y) }
 }
 
-fn Path.can_be_drawn(path: Path) -> bool {
+priv fn Path.can_be_drawn(path: Path) -> bool {
     path.parts.len() >= 2 && path.parts[0] is .Move(_) && path.is_finite()
 }
 

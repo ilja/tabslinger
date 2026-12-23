@@ -3,7 +3,7 @@
 namespace core
 
 /// The text at `at`, and `at` moved past it.
-fn read_json_text(bytes: [u8], mut at: u64, expected: str) -> str fails { std.json.Bad } {
+priv fn read_json_text(bytes: [u8], mut at: u64, expected: str) -> str fails { std.json.Bad } {
     let start = std.json.skip_ws(bytes, at)
     try { std.Json.from_json(bytes, mut at)? } catch {
         std.json.Bad { found, .. } => fail std.json.Bad { at: start, expected: expected.clone(), found }
@@ -11,39 +11,39 @@ fn read_json_text(bytes: [u8], mut at: u64, expected: str) -> str fails { std.js
 }
 
 /// Refuses the value that starts at `at`: `message` says what is wrong with it.
-fn bad_value(at: u64, message: str) -> std.json.Bad {
+priv fn bad_value(at: u64, message: str) -> std.json.Bad {
     std.json.Bad { at, expected: message.clone(), found: .Other }
 }
 
 /// How a flag is written that is left out while false: the derived JSON can leave out an Option,
 /// not a bool. A struct with such flags has a private twin that holds them this way.
-fn json_flag(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }
+priv fn json_flag(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }
 
 /// Reads one value out of the middle of a text: lone surrogate escapes are refused, as in Rust.
 /// Add the offset it stops at to `at`.
-fn pull_at(bytes: [u8], at: u64) -> std.json.Pull {
+priv fn pull_at(bytes: [u8], at: u64) -> std.json.Pull {
     std.json.Pull.with_surrogates(bytes[std.num.min(at, bytes.len)..bytes.len], .Reject)
 }
 
 /// `bad` of a text that starts at `start` of the whole one.
-fn bad_after(bad: std.json.Bad, start: u64) -> std.json.Bad { std.json.Bad { at: start + bad.at, ..bad.clone() } }
+priv fn bad_after(bad: std.json.Bad, start: u64) -> std.json.Bad { std.json.Bad { at: start + bad.at, ..bad.clone() } }
 
 /// The next key of the object `p` is in, and `p` at its value; none past the last one.
-fn next_key(mut p: std.json.Pull) -> Option<str> fails { std.json.Bad } {
+priv fn next_key(mut p: std.json.Pull) -> Option<str> fails { std.json.Bad } {
     let .Some(raw) = p.next_field_key()? else { return .None }
     .Some(std.json.key_str(raw)?)
 }
 
-fn unknown_field(p: std.json.Pull, name: str) -> std.json.Bad {
+priv fn unknown_field(p: std.json.Pull, name: str) -> std.json.Bad {
     std.json.Bad { at: p.offset(), field: .Some(name.clone()), expected: "a known field", found: .Str }
 }
 
-fn missing_field(p: std.json.Pull, name: str) -> std.json.Bad {
+priv fn missing_field(p: std.json.Pull, name: str) -> std.json.Bad {
     std.json.Bad { at: p.offset(), field: .Some(name.clone()), expected: "a value", found: .Missing }
 }
 
 /// A whole number from 0 to `high`.
-fn read_whole(mut p: std.json.Pull, high: u64) -> u64 fails { std.json.Bad } {
+priv fn read_whole(mut p: std.json.Pull, high: u64) -> u64 fails { std.json.Bad } {
     let start = p.offset()
     let value = p.read_u64()?
     if value > high { fail bad_value(start, "${value} is out of range; use 0 to ${high}") }
@@ -52,7 +52,7 @@ fn read_whole(mut p: std.json.Pull, high: u64) -> u64 fails { std.json.Bad } {
 
 /// What is wrong with a value of `source`, for a reader of the message. `source` is JSON, so
 /// `.Other` never means a broken token: it marks the words of `bad_value`.
-fn json_problem(bad: std.json.Bad, source: str) -> str {
+priv fn json_problem(bad: std.json.Bad, source: str) -> str {
     let name = bad.field.clone() ?? ""
     if bad.found is .Other { return bad.expected.clone() }
     if bad.found is .Missing { return "missing field `${name}`" }
@@ -77,10 +77,10 @@ fn json_problem(bad: std.json.Bad, source: str) -> str {
 }
 
 /// The longest value a message repeats.
-const MAX_SHOWN_BYTES: u64 = 60
+priv const MAX_SHOWN_BYTES: u64 = 60
 
 /// "at line 3 column 7".
-fn json_place(bad: std.json.Bad, source: str) -> str {
+priv fn json_place(bad: std.json.Bad, source: str) -> str {
     let place = bad.location(source)
     "at line ${place.line} column ${place.column}"
 }

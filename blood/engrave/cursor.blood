@@ -5,7 +5,7 @@ namespace engrave
 pub fn ScoreLayout.system_of_bar(l: ScoreLayout, bar: u64) -> Option<u64> { l.systems.find_index({ system => system.bars.contains(bar) }) }
 
 /// The box over both staves of the beat column at `x`.
-fn column_bounds(x: f64, frame: SystemFrame) -> Bounds {
+priv fn column_bounds(x: f64, frame: SystemFrame) -> Bounds {
     let top = frame.staff_top - 2.75
     Bounds { at: Point { x: x - 1.875, y: top }, width: 3.75, height: frame.tab_bottom() + 1.0 - top }
 }

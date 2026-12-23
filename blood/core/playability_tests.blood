@@ -1,28 +1,28 @@
 /// One song for each rule of playability, and for what each leaves out.
 namespace core
 
-fn on(string: u8, fret: u8) -> Note { Note { string, fret: .Number(fret) } }
+priv fn on(string: u8, fret: u8) -> Note { Note { string, fret: .Number(fret) } }
 
-fn with_marks(string: u8, fret: u8, marks: NoteMarks) -> Note { Note { string, fret: .Number(fret), marks } }
+priv fn with_marks(string: u8, fret: u8, marks: NoteMarks) -> Note { Note { string, fret: .Number(fret), marks } }
 
-const TAPPED: NoteMarks = NoteMarks { attack: .Some(.Tap) }
-const RINGING: NoteMarks = NoteMarks { let_ring: true }
+priv const TAPPED: NoteMarks = NoteMarks { attack: .Some(.Tap) }
+priv const RINGING: NoteMarks = NoteMarks { let_ring: true }
 
 /// A song whose first bar holds these voices.
-fn song_with(move voices: Vec<Vec<Beat>>) -> Song {
+priv fn song_with(move voices: Vec<Vec<Beat>>) -> Song {
     let song = new_document_song()
     song.tracks[0].bars[0].voices = [Voice { beats: beats.clone() } for beats in voices]
     song
 }
 
 /// "stretch, fast_shift".
-fn codes(song: Song) -> str { std.text.join([w.code.clone() for w in playability_warnings(song, .AllBars)], ", ") }
+priv fn codes(song: Song) -> str { std.text.join([w.code.clone() for w in playability_warnings(song, .AllBars)], ", ") }
 
-fn codes_in_bar(song: Song, bar: u64) -> str {
+priv fn codes_in_bar(song: Song, bar: u64) -> str {
     std.text.join([w.code.clone() for w in playability_warnings(song, .Bars([BarRef { track: 0, bar }]))], ", ")
 }
 
-fn chord_codes(notes: [Note]) -> str { codes(song_with([[chord(1, notes)]])) }
+priv fn chord_codes(notes: [Note]) -> str { codes(song_with([[chord(1, notes)]])) }
 
 test "the sample songs have no warnings" {
     assert codes(sample_song()) == "" && codes(long_sample_song(40)) == ""
@@ -85,7 +85,7 @@ test "voices cannot hold two frets on one string" {
 }
 
 /// A bar of 32nds: `beats`, then rests.
-fn fast(move beats: Vec<Beat>) -> Song {
+priv fn fast(move beats: Vec<Beat>) -> Song {
     while beats.len() < 32 { beats.push(chord(32, [])) }
     song_with([beats])
 }
@@ -143,7 +143,7 @@ test "a let-ring note cut on its string is flagged" {
     ] { assert codes(song_with([[chord(8, [note]) for note in line]])) == code }
 }
 
-fn bend_to(string: u8, fret: u8, quarter_tones: i8) -> Note fails { CurveError } {
+priv fn bend_to(string: u8, fret: u8, quarter_tones: i8) -> Note fails { CurveError } {
     with_marks(string, fret, NoteMarks { bend: .Some(BendCurve.new([CurvePoint { time: 0, quarter_tones }, CurvePoint { time: 12, quarter_tones }])?) })
 }
 

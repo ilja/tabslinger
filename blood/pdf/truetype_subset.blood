@@ -3,14 +3,14 @@
 namespace pdf
 
 // The bits of a part of a composite glyph.
-const HAS_WIDE_ARGUMENTS: u64 = 0x01
-const HAS_SCALE: u64 = 0x08
-const HAS_MORE_PARTS: u64 = 0x20
-const HAS_TWO_SCALES: u64 = 0x40
-const HAS_MATRIX: u64 = 0x80
+priv const HAS_WIDE_ARGUMENTS: u64 = 0x01
+priv const HAS_SCALE: u64 = 0x08
+priv const HAS_MORE_PARTS: u64 = 0x20
+priv const HAS_TWO_SCALES: u64 = 0x40
+priv const HAS_MATRIX: u64 = 0x80
 
 /// Adds the glyphs that those in `glyphs` are made of.
-fn Font.add_parts(font: Font, mut glyphs: Vec<u64>) fails { BadFont } {
+priv fn Font.add_parts(font: Font, mut glyphs: Vec<u64>) fails { BadFont } {
     let d: [u8] = font.data
     let open: Vec<u64> = bits_of(glyphs)
     while open.try_pop() is .Some(glyph) {
@@ -34,7 +34,7 @@ fn Font.add_parts(font: Font, mut glyphs: Vec<u64>) fails { BadFont } {
 }
 
 /// The numbers whose bits are set, in order.
-fn bits_of(bits: Vec<u64>) -> Vec<u64> {
+priv fn bits_of(bits: Vec<u64>) -> Vec<u64> {
     let found: Vec<u64> = []
     for word in 0..bits.len() {
         let rest = bits[word]
@@ -46,28 +46,28 @@ fn bits_of(bits: Vec<u64>) -> Vec<u64> {
     found
 }
 
-fn push_u16(mut out: Vec<u8>, value: u64) {
+priv fn push_u16(mut out: Vec<u8>, value: u64) {
     out.push((value >> 8 & 0xFF).to_u8())
     out.push((value & 0xFF).to_u8())
 }
 
-fn push_u32(mut out: Vec<u8>, value: u64) {
+priv fn push_u32(mut out: Vec<u8>, value: u64) {
     push_u16(mut out, value >> 16)
     push_u16(mut out, value)
 }
 
-fn put_u16(mut out: Vec<u8>, at: u64, value: u64) requires at + 2 <= out.len() {
+priv fn put_u16(mut out: Vec<u8>, at: u64, value: u64) requires at + 2 <= out.len() {
     out[at] = (value >> 8 & 0xFF).to_u8()
     out[at + 1] = (value & 0xFF).to_u8()
 }
 
-fn put_u32(mut out: Vec<u8>, at: u64, value: u64) requires at + 4 <= out.len() {
+priv fn put_u32(mut out: Vec<u8>, at: u64, value: u64) requires at + 4 <= out.len() {
     put_u16(mut out, at, value >> 16)
     put_u16(mut out, at + 2, value)
 }
 
 /// The sum of the words of a table, by which a file shows that it is whole.
-fn checksum(table: [u8]) -> u64 {
+priv fn checksum(table: [u8]) -> u64 {
     let sum: u64 = 0
     let at: u64 = 0
     while at < table.len() {
@@ -129,13 +129,13 @@ fn Font.truetype_subset(font: Font, wanted: Vec<u64>) -> Vec<u8> fails { BadFont
 }
 
 /// The bearing of a glyph as it stands in the table, as 16 bits.
-fn Font.left_bearing(font: Font, glyph: u64) -> u64 {
+priv fn Font.left_bearing(font: Font, glyph: u64) -> u64 {
     let hmtx = font.tables.hmtx
     let at = if glyph < font.wide_glyphs { 4 * glyph + 2 } else { 4 * font.wide_glyphs + 2 * (glyph - font.wide_glyphs) }
     if at + 2 > hmtx.len { 0 } else { u16_at(font.data, hmtx.at + at) }
 }
 
-fn font_file(parts: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
+priv fn font_file(parts: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
     let count = parts.len()
     // The largest power of two of tables, as the format wants it for a search.
     let power: u64 = 0

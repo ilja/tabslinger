@@ -10,7 +10,7 @@ pub fn FillWarning.code(w: FillWarning) -> str { if w.delta < ZERO { "bar_short"
 
 /// `FillWarning` as JSON writes it.
 @derive(std.Json)
-struct FillWarningJson { track: u32, bar: u32, voice: u32, code: str, delta: Fraction }
+priv struct FillWarningJson { track: u32, bar: u32, voice: u32, code: str, delta: Fraction }
 
 impl std.Json for FillWarning {
     fn to_json(w: Self, mut out: [u8], mut at: u64) {
@@ -25,7 +25,7 @@ impl std.Json for FillWarning {
 }
 
 /// The number of the part at zero-based `index`, as commands and warnings count.
-fn number_of(index: u64) -> u32 { index.to_u32() + 1 }
+priv fn number_of(index: u64) -> u32 { index.to_u32() + 1 }
 
 /// Warnings for the given bars: voice 1 always, voices 2 to 4 only when they hold a beat.
 pub fn fill_warnings(song: Song, touched: Touched) -> Vec<FillWarning> {
@@ -46,7 +46,7 @@ pub fn fill_warnings(song: Song, touched: Touched) -> Vec<FillWarning> {
     warnings
 }
 
-fn add_fill_warnings(song: Song, at: BarRef, mut warnings: Vec<FillWarning>) {
+priv fn add_fill_warnings(song: Song, at: BarRef, mut warnings: Vec<FillWarning>) {
     if at.track >= song.tracks.len() || at.bar >= song.tracks[at.track].bars.len() || at.bar >= song.bars.len() { return }
     let meter = song.bars[at.bar].meter
     let voices = std.num.max(song.tracks[at.track].bars[at.bar].voices.len(), 1u64)
@@ -62,10 +62,10 @@ fn add_fill_warnings(song: Song, at: BarRef, mut warnings: Vec<FillWarning>) {
 }
 
 /// True for a whole number of some note value.
-fn is_binary(value: Fraction) -> bool { value.den & (value.den - 1) == 0 }
+priv fn is_binary(value: Fraction) -> bool { value.den & (value.den - 1) == 0 }
 
 /// An undotted length outside any tuplet.
-fn gap(base: Fraction) -> Duration { Duration { base } }
+priv fn gap(base: Fraction) -> Duration { Duration { base } }
 
 /// Plain note values that fill `span` from `start` (bar-relative), aligned to the beat grid.
 /// Used for gap rests, padding and barline splits.
@@ -96,7 +96,7 @@ pub fn fill_durations(start: Fraction, span: Fraction) -> Vec<Duration> {
     filled
 }
 
-fn in_tuplet(duration: Option<Duration>) -> Option<Duration> {
+priv fn in_tuplet(duration: Option<Duration>) -> Option<Duration> {
     if duration is .Some(d) { if !d.tuplets.is_empty() { return .Some(d) } }
     .None
 }
@@ -104,7 +104,7 @@ fn in_tuplet(duration: Option<Duration>) -> Option<Duration> {
 /// Rests or split pieces for `span` from `start`. Time that belonged to a tuplet beat
 /// (`inside`) stays in its tuplet. Else the gap is plain, except that a part it shares with a
 /// tuplet group is written in the tuplet of the neighbouring beat (`inside` or `beside`).
-fn gap_durations(start: Fraction, span: Fraction, inside: Option<Duration>, beside: Option<Duration>) -> Vec<Duration> {
+priv fn gap_durations(start: Fraction, span: Fraction, inside: Option<Duration>, beside: Option<Duration>) -> Vec<Duration> {
     if in_tuplet(inside) is .Some(duration) {
         if span <= group_length(duration) { if written_in(duration.tuplets, span) is .Some(durations) { return durations } }
     }
@@ -125,12 +125,12 @@ fn gap_durations(start: Fraction, span: Fraction, inside: Option<Duration>, besi
     durations
 }
 
-fn tupled(tuplets: Tuplets, from: Fraction, to: Fraction) -> Vec<Duration> {
+priv fn tupled(tuplets: Tuplets, from: Fraction, to: Fraction) -> Vec<Duration> {
     written_in(tuplets, to.sub(from)) ?? fill_durations(from, to.sub(from))
 }
 
 /// The shortest binary length that holds the outermost group of a beat like `duration`.
-fn group_length(duration: Duration) -> Fraction {
+priv fn group_length(duration: Duration) -> Fraction {
     let in_the_time_of = if duration.tuplets.at(0) is .Some(tuplet) { tuplet.m.to_i64() } else { 1i64 }
     let length = Fraction { num: in_the_time_of, den: 1 }.mul(duration.base)
     let group = Fraction { num: 1, den: 128 }
@@ -139,13 +139,13 @@ fn group_length(duration: Duration) -> Fraction {
 }
 
 /// The last multiple of `step` at or before `value`, which is not negative.
-fn multiple_below(value: Fraction, step: Fraction) -> Fraction requires step.num > 0 {
+priv fn multiple_below(value: Fraction, step: Fraction) -> Fraction requires step.num > 0 {
     let steps = value.div(step)
     Fraction { num: steps.num / steps.den.to_i64(), den: 1 }.mul(step)
 }
 
 /// Note values in `tuplets` that last `span`, when there are such values.
-fn written_in(tuplets: Tuplets, span: Fraction) -> Option<Vec<Duration>> {
+priv fn written_in(tuplets: Tuplets, span: Fraction) -> Option<Vec<Duration>> {
     if tuplets.is_empty() || span <= ZERO { return .None }
     let written = span.div(tuplets.ratio())
     if written.den > 128 || !is_binary(written) { return .None }

@@ -107,7 +107,7 @@ pub fn CurveLensDraft.curve(d: CurveLensDraft) -> CurveDraft { d.open_slot().dra
 pub fn CurveLensDraft.set_curve(mut d: CurveLensDraft, curve: CurveDraft) { d.set_slot(CurveSlot { draft: curve, ..d.open_slot() }) }
 
 /// Change the open curve; a change of its points counts as the user's pick.
-fn CurveLensDraft.change_curve(mut d: CurveLensDraft, change: (mut CurveDraft) -> ()) {
+priv fn CurveLensDraft.change_curve(mut d: CurveLensDraft, change: (mut CurveDraft) -> ()) {
     let slot = d.open_slot()
     let before = slot.draft.curve
     change(mut slot.draft)
@@ -133,12 +133,12 @@ pub fn CurveLensDraft.use_preset(mut d: CurveLensDraft, index: u64) {
 fn CurveLensDraft.slot(d: CurveLensDraft, tab: CurveTab) -> Option<CurveSlot> { match tab { .Bend => d.bend, .Whammy => d.whammy } }
 
 /// The open tab always has a curve.
-fn CurveLensDraft.open_slot(d: CurveLensDraft) -> CurveSlot { d.slot(d.tab) ?? CurveSlot.open(d.tab, .None) }
+priv fn CurveLensDraft.open_slot(d: CurveLensDraft) -> CurveSlot { d.slot(d.tab) ?? CurveSlot.open(d.tab, .None) }
 
-fn CurveLensDraft.set_slot(mut d: CurveLensDraft, slot: CurveSlot) { if d.tab == .Bend { d.bend = .Some(slot) } else { d.whammy = .Some(slot) } }
+priv fn CurveLensDraft.set_slot(mut d: CurveLensDraft, slot: CurveSlot) { if d.tab == .Bend { d.bend = .Some(slot) } else { d.whammy = .Some(slot) } }
 
 /// What puts the curve of `tab` into the song, on every target that has another one.
-fn CurveLensDraft.set_commands(d: CurveLensDraft, tab: CurveTab, slot: CurveSlot, mut commands: Vec<Command>) {
+priv fn CurveLensDraft.set_commands(d: CurveLensDraft, tab: CurveTab, slot: CurveSlot, mut commands: Vec<Command>) {
     match tab {
         .Bend => {
             let points = BendCurve.drafted(slot.draft)
@@ -210,7 +210,7 @@ fn CurveLensDraft.edited(d: CurveLensDraft) -> bool {
 }
 
 /// Takes the technique off the notes that have it.
-fn clear_from_notes(notes: [TargetNote], kind: TechniqueKind, has: NoteMarks -> bool) -> Vec<Command> {
+priv fn clear_from_notes(notes: [TargetNote], kind: TechniqueKind, has: NoteMarks -> bool) -> Vec<Command> {
     let commands: Vec<Command> = []
     for target in notes {
         if has(target.note.marks) { commands.push(.ClearTechnique(ClearTechnique { at: target.at, string: .Some(target.note.string), kind })) }
@@ -219,7 +219,7 @@ fn clear_from_notes(notes: [TargetNote], kind: TechniqueKind, has: NoteMarks -> 
 }
 
 /// Takes the technique off the beats that have it.
-fn clear_from_beats(beats: [TargetBeat], kind: TechniqueKind, has: BeatMarks -> bool) -> Vec<Command> {
+priv fn clear_from_beats(beats: [TargetBeat], kind: TechniqueKind, has: BeatMarks -> bool) -> Vec<Command> {
     let commands: Vec<Command> = []
     for target in beats { if has(target.beat.marks) { commands.push(.ClearTechnique(ClearTechnique { at: target.at, kind })) } }
     commands

@@ -7,16 +7,16 @@ pub struct ToggleSpec {
     pub state: State = .Rest
 }
 
-const SWITCH_W: f32 = 36.0
-const SWITCH_H: f32 = 16.0
-const SWITCH_KNOB_W: f32 = 21.0
-const SWITCH_KNOB_H: f32 = 14.0
-const SWITCH_INSET: f32 = 1.0
+priv const SWITCH_W: f32 = 36.0
+priv const SWITCH_H: f32 = 16.0
+priv const SWITCH_KNOB_W: f32 = 21.0
+priv const SWITCH_KNOB_H: f32 = 14.0
+priv const SWITCH_INSET: f32 = 1.0
 
 /// A row that is one button: what `body` draws is only its look. The button's id is
 /// `key/action`; `body` gets it, for the shape that shows the focus.
 @inline
-fn toggle_row<Msg: std.Clone>(
+priv fn toggle_row<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     label: str,
@@ -73,10 +73,10 @@ pub fn switch<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, checked
     }
 }
 
-const CHECK_BOX: f32 = 16.0
-const CHECK_MARK: f32 = 10.0
-const CHECK_GAP: f32 = 12.0
-const CHECK_LINE: f32 = 24.0
+priv const CHECK_BOX: f32 = 16.0
+priv const CHECK_MARK: f32 = 10.0
+priv const CHECK_GAP: f32 = 12.0
+priv const CHECK_LINE: f32 = 24.0
 
 /// A checkbox with its label after it.
 pub fn checkbox<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, spec: ToggleSpec, k: Kit, move msg: Msg) {
@@ -105,10 +105,10 @@ pub fn checkbox<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, check
     }
 }
 
-const RADIO_SIZE: f32 = 16.0
-const RADIO_DOT: f32 = 6.0
-const RADIO_ROW: f32 = 20.0
-const RADIO_GAP: f32 = 12.0
+priv const RADIO_SIZE: f32 = 16.0
+priv const RADIO_DOT: f32 = 6.0
+priv const RADIO_ROW: f32 = 20.0
+priv const RADIO_GAP: f32 = 12.0
 
 /// Radio buttons under each other. The group is one stop for Tab: the arrows choose.
 pub fn radio_group<Msg: std.Clone>(
@@ -131,7 +131,7 @@ pub fn radio_group<Msg: std.Clone>(
     }
 }
 
-fn radio_look<Msg>(mut v: ui.View<Msg>, index: u64, label: str, selected: bool, spec: ToggleSpec, action: ui.Id, k: Kit) {
+priv fn radio_look<Msg>(mut v: ui.View<Msg>, index: u64, label: str, selected: bool, spec: ToggleSpec, action: ui.Id, k: Kit) {
     let c = k.c
     let disabled = spec.state == .Disabled
     let strength = if disabled { DISABLED_STRENGTH } else { 1.0f32 }

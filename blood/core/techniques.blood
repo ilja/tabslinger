@@ -93,7 +93,7 @@ pub struct NoteMarks {
 /// `NoteMarks` as JSON writes it.
 @derive(Copy, std.Json)
 @std.Json(deny_unknown_fields)
-struct NoteMarksJson {
+priv struct NoteMarksJson {
     @std.Json(omit_empty: true) legato: Option<bool> = .None
     @std.Json(omit_empty: true) slide_out: Option<SlideOut> = .None
     @std.Json(omit_empty: true) slide_in: Option<SlideIn> = .None
@@ -143,7 +143,7 @@ impl std.Json for NoteMarks {
     fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "marks") }
 }
 
-fn read_note_marks(mut p: std.json.Pull) -> NoteMarks fails { std.json.Bad } {
+priv fn read_note_marks(mut p: std.json.Pull) -> NoteMarks fails { std.json.Bad } {
     let marks = NoteMarks {}
     p.enter_object()?
     while next_key(mut p)? is .Some(key) {

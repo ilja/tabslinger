@@ -1,23 +1,23 @@
 /// Reading fonts, and shaping against what `rustybuzz` gives for the same small fonts.
 namespace pdf
 
-fn unpacked(lines: [str]) -> Vec<u8> {
+priv fn unpacked(lines: [str]) -> Vec<u8> {
     let out: Vec<u8> = []
     // Lines are whole groups of letters, so that each can be read alone.
     for line in lines { out.push_bytes(std.enc.base64_decode_vec(line, .Standard) ?? Vec.new<u8>()) }
     out
 }
 
-fn small_sans() -> Vec<u8> { unpacked(SMALL_SANS) }
+priv fn small_sans() -> Vec<u8> { unpacked(SMALL_SANS) }
 
-fn unhexed(text: str) -> str {
+priv fn unhexed(text: str) -> str {
     let bytes = std.bytes.Bytes.new()
     let _ = bytes.push_hex_decoded(text) ?? 0
     bytes.to_str() ?? "?"
 }
 
 /// `glyph advance x y from to` of each glyph, in units of the font.
-fn shown(font: Font, glyphs: Vec<PlacedGlyph>) -> str {
+priv fn shown(font: Font, glyphs: Vec<PlacedGlyph>) -> str {
     let em = font.em().to_f32()
     let parts: Vec<str> = []
     for g in glyphs {

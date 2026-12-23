@@ -2,7 +2,7 @@
 namespace sound_check
 
 /// A song of a file, kept for more calls.
-struct SongCell { song: core.Song }
+priv struct SongCell { song: core.Song }
 
 /// The song in the bytes of a file; 0 when they hold none.
 @export("tsc_song_new")
@@ -19,13 +19,13 @@ pub fn tsc_song_free(h: u64) -> bool { std.hot.try_box_drop<SongCell>(h) }
 pub fn tsc_song_tracks(h: u64) -> u64 { std.hot.with_box<SongCell, u64>(h) { c => c.song.tracks.len() } }
 
 /// `bar, num, den`, or nothing for none.
-fn place_of(row: [i64]) -> Option<sound.SongPos> {
+priv fn place_of(row: [i64]) -> Option<sound.SongPos> {
     if row.len != 3 { return .None }
     .Some(sound.SongPos { bar: row[0].to_u64(), pos: core.Fraction.new(row[1], std.num.max(row[2], 1).to_u64()) })
 }
 
 /// What `tsc_schedule` found, until the next call.
-struct EventsCell { track: instrument.TrackEvents }
+priv struct EventsCell { track: instrument.TrackEvents }
 
 /// Schedules a track; 0 when no handle is left.
 @export("tsc_schedule")
@@ -66,11 +66,11 @@ pub fn tsc_events_rows(h: u64, mut out: [f64]) {
     if rows.len() == out.len { for i in 0..out.len { out[i] = rows[i] } }
 }
 
-fn flag(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }
+priv fn flag(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }
 
-fn sound_code(sound: instrument.AmpSound) -> f64 { flag(sound == .Distorted) }
+priv fn sound_code(sound: instrument.AmpSound) -> f64 { flag(sound == .Distorted) }
 
-fn rows_of(track: instrument.TrackEvents) -> Vec<f64> {
+priv fn rows_of(track: instrument.TrackEvents) -> Vec<f64> {
     let rows: Vec<f64> = [track.end]
     for event in track.events {
         rows.push(event.at)
@@ -83,9 +83,9 @@ fn rows_of(track: instrument.TrackEvents) -> Vec<f64> {
     rows
 }
 
-fn add_row(mut rows: Vec<f64>, row: [f64]) { for value in row { rows.push(value) } }
+priv fn add_row(mut rows: Vec<f64>, row: [f64]) { for value in row { rows.push(value) } }
 
-fn kind_row(kind: instrument.EventKind) -> [f64; 8] {
+priv fn kind_row(kind: instrument.EventKind) -> [f64; 8] {
     match kind {
         .Pick { pick } => {
             let style = match pick.style { .Pick => 0.0, .Tap => 1.0, .Slap => 2.0, .Pop => 3.0 }

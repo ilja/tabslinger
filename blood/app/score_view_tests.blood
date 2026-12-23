@@ -1,6 +1,6 @@
 namespace app
 
-fn sample_view() -> ScoreView {
+priv fn sample_view() -> ScoreView {
     provide { std.tasks.Tasks.Deterministic } { ScoreView.open(core.sample_song(), 0) }
 }
 
@@ -59,11 +59,11 @@ test "the bars of a sliver of a system do not count as visible" {
     assert s.offset_of_bar(place, 5, 12.0) == second - 12.0
 }
 
-fn close(a: ui.Rect, b: ui.Rect) -> bool {
+priv fn close(a: ui.Rect, b: ui.Rect) -> bool {
     (a.x - b.x).abs() < 0.0001 && (a.y - b.y).abs() < 0.0001 && (a.w - b.w).abs() < 0.0001 && (a.h - b.h).abs() < 0.0001
 }
 
-fn point(x: f64, y: f64) -> engrave.Point { engrave.Point { x, y } }
+priv fn point(x: f64, y: f64) -> engrave.Point { engrave.Point { x, y } }
 
 test "lines are boxes of whole device pixels" {
     let one = WindowMeasures {}

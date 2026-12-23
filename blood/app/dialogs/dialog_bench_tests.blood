@@ -5,9 +5,9 @@ namespace app
 bundle DialogHost = { ExportDesk, ExportOrders, kit.Clipboard, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
 
 /// What the fake clipboard holds.
-service ClipboardText { fn text() -> str }
+priv service ClipboardText { fn text() -> str }
 
-layer MemoryClipboard(move kept: std.sync.Mutex<str>): kit.Clipboard, ClipboardText {
+priv layer MemoryClipboard(move kept: std.sync.Mutex<str>): kit.Clipboard, ClipboardText {
     fn write(_host: u64, text: str) -> bool {
         kept.with() { mut h => h = text.clone() }
         true
@@ -20,12 +20,12 @@ layer MemoryClipboard(move kept: std.sync.Mutex<str>): kit.Clipboard, ClipboardT
 }
 
 /// Every print is cancelled in the panel.
-layer NoPrinter: kit.Printer {
+priv layer NoPrinter: kit.Printer {
     fn print_pdf(_pdf: [u8], _name: str, _width: f64, _height: f64) -> u32 { 1 }
 }
 
 /// Where no fonts are.
-fn nowhere() -> Resources { Resources { fonts: "/nowhere", assets: "/nowhere" } }
+priv fn nowhere() -> Resources { Resources { fonts: "/nowhere", assets: "/nowhere" } }
 
 /// Does what the dialogs asked of the window, as the event loop does between two events.
 fn Bench.run_asks(mut b: Bench) needs { DialogHost } {
@@ -33,7 +33,7 @@ fn Bench.run_asks(mut b: Bench) needs { DialogHost } {
     b.step()
 }
 
-fn sample_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.sample_song())) }
+priv fn sample_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.sample_song())) }
 
 /// The labels of the undo steps, oldest first.
 fn Bench.steps(b: Bench) -> Vec<str> { [step.label.clone() for step in b.r.state.open.document().history()] }
@@ -47,7 +47,7 @@ fn Bench.agent_runs(mut b: Bench, command: core.Command) {
 
 fn Bench.is_open(b: Bench) -> bool { b.r.state.dialog.is_open() }
 
-const FORM_COLUMNS: str = "song-dialog/panel/body/form/view/content/columns"
+priv const FORM_COLUMNS: str = "song-dialog/panel/body/form/view/content/columns"
 
 /// Presses a control of the settings: its column and its label.
 fn Bench.click_entry(mut b: Bench, entry: str, control: str) needs { BenchHost } { b.click("$FORM_COLUMNS/$entry/$control") }

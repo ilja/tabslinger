@@ -2,21 +2,21 @@
 /// mistake, undoes and redoes the fix and saves, while the user marks another bar.
 namespace mcp
 
-fn solo_beat(bar: u64, pos: str, length: str, notes: [(u8, u8)]) -> str {
+priv fn solo_beat(bar: u64, pos: str, length: str, notes: [(u8, u8)]) -> str {
     let list = ["{\"string\":${note.0},\"fret\":${note.1}}" for note in notes]
     "{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"${pos}\",\"length\":\"${length}\",\"notes\":[${std.text.join(list, ",")}]}"
 }
 
-fn solo_triplet(pos: str, fret: u8) -> str {
+priv fn solo_triplet(pos: str, fret: u8) -> str {
     "{\"tool\":\"write_beat\",\"bar\":3,\"pos\":\"${pos}\",\"length\":\"1/8\",\"tuplet\":\"3:2\",\"notes\":[{\"string\":2,\"fret\":${fret}}]}"
 }
 
-fn solo_technique(bar: u64, pos: str, string: u8, technique: str) -> str {
+priv fn solo_technique(bar: u64, pos: str, string: u8, technique: str) -> str {
     "{\"tool\":\"set_technique\",\"bar\":${bar},\"pos\":\"${pos}\",\"string\":${string},\"technique\":${technique}}"
 }
 
 /// Sixteen bars; bar 10 is left a quarter short.
-fn solo_steps() -> str {
+priv fn solo_steps() -> str {
     let steps: Vec<str> = [
         // Bar 1: a Drop D power chord, a rest and two notes.
         solo_beat(1, "0", "1/4", [(6, 0), (5, 0), (4, 0)]), solo_beat(1, "1/4", "1/4", []), solo_beat(1, "1/2", "1/4", [(3, 7)])
@@ -44,7 +44,7 @@ fn solo_steps() -> str {
     "\"label\":\"Solo\",\"steps\":[${std.text.join(steps, ",")}]"
 }
 
-fn first_short_bar(mut open: core.OpenDocument) -> str { member(reads(mut open, "validate", "{}"), "fill_warnings") }
+priv fn first_short_bar(mut open: core.OpenDocument) -> str { member(reads(mut open, "validate", "{}"), "fill_warnings") }
 
 test "the agent writes a solo with techniques, fixes it and saves beside the user" {
     let open = core.OpenDocument.new(core.new_document_song())

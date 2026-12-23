@@ -4,10 +4,10 @@ namespace sound
 
 /// A written place in a played bar.
 @derive(Copy, Eq, Hash)
-struct PlayedPos { played: u64, pos: core.Fraction }
+priv struct PlayedPos { played: u64, pos: core.Fraction }
 
 /// The changes within `span`, counted from its zero, after the sound the track is mixed with.
-fn sound_changes(track: core.Track, voices: [Vec<Strike>], map: TimeMap, span: Span) -> Vec<instrument.SoundChange> {
+priv fn sound_changes(track: core.Track, voices: [Vec<Strike>], map: TimeMap, span: Span) -> Vec<instrument.SoundChange> {
     let written = track.sounds()
     if !written.changes() { return [] }
     let earliest = earliest_strikes(voices)
@@ -27,7 +27,7 @@ fn sound_changes(track: core.Track, voices: [Vec<Strike>], map: TimeMap, span: S
     kept
 }
 
-fn add_change(
+priv fn add_change(
     mut changes: Vec<instrument.SoundChange>,
     mark: core.SoundMark,
     played: u64,
@@ -47,7 +47,7 @@ fn add_change(
 }
 
 /// When the first note of each written place sounds.
-fn earliest_strikes(voices: [Vec<Strike>]) -> Map<PlayedPos, f64> {
+priv fn earliest_strikes(voices: [Vec<Strike>]) -> Map<PlayedPos, f64> {
     let earliest: Map<PlayedPos, f64> = Map.new()
     for strikes in voices {
         for strike in strikes {

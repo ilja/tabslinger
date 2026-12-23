@@ -23,7 +23,7 @@ pub enum LensKey {
 }
 
 /// The number on a digit key.
-fn typed_digit(typed: u32) -> Option<u8> { if typed >= '0' && typed <= '9' { .Some((typed - '0').to_u8()) } else { .None } }
+priv fn typed_digit(typed: u32) -> Option<u8> { if typed >= '0' && typed <= '9' { .Some((typed - '0').to_u8()) } else { .None } }
 
 /// What a lens has in hand until it is applied.
 @derive(Eq)
@@ -68,11 +68,11 @@ pub fn LensDraft.open(kind: LensKind, move targets: LensTargets) -> LensDraft {
     }
 }
 
-fn curve_lens(move targets: LensTargets, tab: CurveTab) -> LensDraft { if CurveLensDraft.open(move targets, tab) is .Some(draft) { .Curve(draft) } else { .None } }
+priv fn curve_lens(move targets: LensTargets, tab: CurveTab) -> LensDraft { if CurveLensDraft.open(move targets, tab) is .Some(draft) { .Curve(draft) } else { .None } }
 
-fn chooser_lens(move targets: LensTargets, kind: ChooserKind) -> LensDraft { if ChooserDraft.open(move targets, kind) is .Some(draft) { .Chooser(draft) } else { .None } }
+priv fn chooser_lens(move targets: LensTargets, kind: ChooserKind) -> LensDraft { if ChooserDraft.open(move targets, kind) is .Some(draft) { .Chooser(draft) } else { .None } }
 
-fn text_lens(move targets: LensTargets, kind: TextKind) -> LensDraft { if TextDraft.open(move targets, kind) is .Some(draft) { .Text(draft) } else { .None } }
+priv fn text_lens(move targets: LensTargets, kind: TextKind) -> LensDraft { if TextDraft.open(move targets, kind) is .Some(draft) { .Text(draft) } else { .None } }
 
 /// The edit's name in the history, such as "Bend".
 pub fn LensDraft.label(d: LensDraft) -> str {

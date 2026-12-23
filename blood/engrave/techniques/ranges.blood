@@ -2,13 +2,13 @@
 namespace engrave
 
 /// Half the opening of a hairpin, and its middle line under the top of its box.
-const HAIRPIN_OPENING: f64 = 0.62
-const HAIRPIN_MIDDLE: f64 = 1.3
-const HAIRPIN_THICKNESS: f64 = 0.16
+priv const HAIRPIN_OPENING: f64 = 0.62
+priv const HAIRPIN_MIDDLE: f64 = 1.3
+priv const HAIRPIN_THICKNESS: f64 = 0.16
 
 /// Neighbouring beats that share a mark, from `first` to `last` of the system's beats.
 @derive(Copy)
-struct Run {
+priv struct Run {
     first: u64
     last: u64
     /// The mark is also on the beat before this system's first, or after its last.
@@ -16,7 +16,7 @@ struct Run {
     goes_on: bool = false
 }
 
-fn draw_ranges(system: System, mut ink: TechniqueInk) {
+priv fn draw_ranges(system: System, mut ink: TechniqueInk) {
     for run in runs(system, { beat => beat.notes.any({ note => note.marks.palm_mute }) }) {
         ink.marks.push(dashed_run(system, run, .PalmMute, "P.M.", .BoldItalic))
     }
@@ -33,13 +33,13 @@ fn draw_ranges(system: System, mut ink: TechniqueInk) {
     draw_hairpins(system, .Diminuendo, mut ink)
 }
 
-fn has_vibrato(beat: core.Beat, width: core.Vibrato) -> bool { beat.notes.any({ note => note.marks.vibrato == .Some(width) }) }
+priv fn has_vibrato(beat: core.Beat, width: core.Vibrato) -> bool { beat.notes.any({ note => note.marks.vibrato == .Some(width) }) }
 
-fn draw_hairpins(system: System, shape: core.Hairpin, mut ink: TechniqueInk) {
+priv fn draw_hairpins(system: System, shape: core.Hairpin, mut ink: TechniqueInk) {
     for run in runs(system, { beat => beat.marks.hairpin == .Some(shape) }) { ink.marks.push(hairpin_mark(system, run, shape)) }
 }
 
-fn runs(system: System, marked: view core.Beat -> bool) -> Vec<Run> {
+priv fn runs(system: System, marked: view core.Beat -> bool) -> Vec<Run> {
     let runs: Vec<Run> = []
     for i in 0..system.beats.len {
         if !marked(system.beats[i].data) { continue }
@@ -60,7 +60,7 @@ fn runs(system: System, marked: view core.Beat -> bool) -> Vec<Run> {
     runs
 }
 
-fn System.is_last_of_its_bar(s: System, beat: PlacedBeat) -> bool { beat.beat + 1 == s.beat_count(beat.bar) }
+priv fn System.is_last_of_its_bar(s: System, beat: PlacedBeat) -> bool { beat.beat + 1 == s.beat_count(beat.bar) }
 
 /// True when beat `index` comes right after the one before it, with no empty bar between.
 fn System.follows(s: System, index: u64) -> bool requires index > 0 {
@@ -72,7 +72,7 @@ fn System.follows(s: System, index: u64) -> bool requires index > 0 {
 }
 
 /// "P.M." or "let ring" with a dashed line to the last beat.
-fn dashed_run(system: System, run: Run, class: MarkClass, word: str, role: TextRole) -> Mark {
+priv fn dashed_run(system: System, run: Run, class: MarkClass, word: str, role: TextRole) -> Mark {
     let first = system.beats[run.first]
     let last = system.beats[run.last]
     let words = if run.from_before { "(${word})" } else { word.clone() }
@@ -88,12 +88,12 @@ fn dashed_run(system: System, run: Run, class: MarkClass, word: str, role: TextR
 }
 
 /// The words before a dashed line.
-fn line_words(x: f64, role: TextRole, move value: str, address: ItemAddress) -> PlacedWords {
+priv fn line_words(x: f64, role: TextRole, move value: str, address: ItemAddress) -> PlacedWords {
     PlacedWords { x, lift: LINE_WORD_DESCENT, role, value: move value, size: LINE_WORD_SIZE, address: .Some(address) }
 }
 
 /// "rake" with a dashed line from before the first x up to the note.
-fn rake_mark(system: System, beat: PlacedBeat) -> Mark {
+priv fn rake_mark(system: System, beat: PlacedBeat) -> Mark {
     let first_x = beat.x + beat.prepared.rake[0].dx - RAKE_HALF_WIDTH
     let width = text_width(.BoldItalic, "rake", LINE_WORD_SIZE)
     // The word starts over the first x, or further left where the line needs that room.
@@ -111,7 +111,7 @@ fn rake_mark(system: System, beat: PlacedBeat) -> Mark {
 struct WiggleLine { left: f64, count: u64, codepoint: u32, advance: f64, address: Option<ItemAddress> }
 
 /// Wiggles from the first note to the end of the last one's time.
-fn vibrato_mark(system: System, run: Run, vibrato: core.Vibrato) -> Mark {
+priv fn vibrato_mark(system: System, run: Run, vibrato: core.Vibrato) -> Mark {
     let first = system.beats[run.first]
     let last = system.beats[run.last]
     let slight = vibrato == .Slight
@@ -150,7 +150,7 @@ fn WiggleLine.paint(l: WiggleLine, bottom: f64, mut out: Vec<DrawItem>) {
 struct HairpinWedge { left: f64, right: f64, from: f64, to: f64, address: Option<ItemAddress> }
 
 /// A wedge under the staff that opens or closes over the beats.
-fn hairpin_mark(system: System, run: Run, shape: core.Hairpin) -> Mark {
+priv fn hairpin_mark(system: System, run: Run, shape: core.Hairpin) -> Mark {
     let first = system.beats[run.first]
     let last = system.beats[run.last]
     let start = if first.data.marks.dynamic is .Some(dynamic) { first.x + dynamic_width(dynamic) / 2.0 + 0.4 } else { first.x - 0.6 }

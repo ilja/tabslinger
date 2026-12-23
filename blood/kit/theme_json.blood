@@ -3,7 +3,7 @@
 namespace kit
 
 /// Containers may nest this deep.
-const MAX_DEPTH: u64 = 128
+priv const MAX_DEPTH: u64 = 128
 
 /// A JSON value. Numbers are checked and forgotten: themes read none.
 enum JsonValue {
@@ -15,7 +15,7 @@ enum JsonValue {
     Object { members: Vec<JsonMember> }
 }
 
-struct JsonMember { name: str, value: JsonValue }
+priv struct JsonMember { name: str, value: JsonValue }
 
 fn JsonValue.is_null(v: JsonValue) -> bool { v is .Null }
 
@@ -51,25 +51,25 @@ fn JsonFault.in_words(f: JsonFault, source: str) -> str {
     "${f.what} at line $line, column $column (byte ${f.at})"
 }
 
-const UNEXPECTED_END: str = "unexpected end of input"
-const EXPECTED_KEY: str = "expected string key in object"
-const EXPECTED_COMMA: str = "expected ',' or closing delimiter"
-const UNTERMINATED: str = "unterminated string literal"
-const LONE_SURROGATE: str = "unpaired UTF-16 surrogate in string"
-const INVALID_NUMBER: str = "invalid JSON number"
+priv const UNEXPECTED_END: str = "unexpected end of input"
+priv const EXPECTED_KEY: str = "expected string key in object"
+priv const EXPECTED_COMMA: str = "expected ',' or closing delimiter"
+priv const UNTERMINATED: str = "unterminated string literal"
+priv const LONE_SURROGATE: str = "unpaired UTF-16 surrogate in string"
+priv const INVALID_NUMBER: str = "invalid JSON number"
 
-fn fault(what: str, at: u64) -> JsonFault { JsonFault { what: what.clone(), at } }
+priv fn fault(what: str, at: u64) -> JsonFault { JsonFault { what: what.clone(), at } }
 
-fn byte_at(b: [u8], at: u64) -> u8 { if at < b.len() { b[at] } else { 0u8 } }
+priv fn byte_at(b: [u8], at: u64) -> u8 { if at < b.len() { b[at] } else { 0u8 } }
 
-fn skip_space(b: [u8], mut at: u64) {
+priv fn skip_space(b: [u8], mut at: u64) {
     while at < b.len() && (b[at] == ' ' || b[at] == '\t' || b[at] == '\r' || b[at] == '\n') { at += 1 }
 }
 
-fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
 
 /// The whole of `source` as one value.
-fn read_json(source: str) -> JsonValue fails { JsonFault } {
+priv fn read_json(source: str) -> JsonValue fails { JsonFault } {
     let b: [u8] = source
     let at: u64 = 0
     let value = read_value(source, mut at, 0)?
@@ -78,7 +78,7 @@ fn read_json(source: str) -> JsonValue fails { JsonFault } {
     value
 }
 
-fn read_value(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
+priv fn read_value(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
     let b: [u8] = source
     skip_space(b, mut at)
     if at >= b.len() { fail fault(UNEXPECTED_END, at) }
@@ -97,7 +97,7 @@ fn read_value(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFau
     .Number
 }
 
-fn read_word(b: [u8], mut at: u64, word: str, move value: JsonValue) -> JsonValue fails { JsonFault } {
+priv fn read_word(b: [u8], mut at: u64, word: str, move value: JsonValue) -> JsonValue fails { JsonFault } {
     for i in 0..word.len() {
         if at + i >= b.len() { fail fault(UNEXPECTED_END, b.len()) }
         if b[at + i] != word.byte(i) { fail fault("invalid JSON literal", at) }
@@ -106,7 +106,7 @@ fn read_word(b: [u8], mut at: u64, word: str, move value: JsonValue) -> JsonValu
     value
 }
 
-fn read_list(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
+priv fn read_list(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
     let b: [u8] = source
     let items: Vec<JsonValue> = []
     skip_space(b, mut at)
@@ -126,7 +126,7 @@ fn read_list(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFaul
     .List { items: move items }
 }
 
-fn read_object(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
+priv fn read_object(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFault } {
     let b: [u8] = source
     let members: Vec<JsonMember> = []
     skip_space(b, mut at)
@@ -156,7 +156,7 @@ fn read_object(source: str, mut at: u64, depth: u64) -> JsonValue fails { JsonFa
 }
 
 /// The string whose opening quote is at `at`.
-fn read_string(source: str, mut at: u64) -> str fails { JsonFault } {
+priv fn read_string(source: str, mut at: u64) -> str fails { JsonFault } {
     let b: [u8] = source
     let out: str = ""
     at += 1
@@ -188,7 +188,7 @@ fn read_string(source: str, mut at: u64) -> str fails { JsonFault } {
 }
 
 /// The character of a `\uXXXX` escape, or of two that are a surrogate pair; `at` is after the `u`.
-fn read_scalar(b: [u8], mut at: u64) -> std.text.Char fails { JsonFault } {
+priv fn read_scalar(b: [u8], mut at: u64) -> std.text.Char fails { JsonFault } {
     let start = at - 2
     let high = read_hex4(b, mut at, start)?
     if high < 0xd800 || high > 0xdfff { return std.text.Char(high) }
@@ -200,7 +200,7 @@ fn read_scalar(b: [u8], mut at: u64) -> std.text.Char fails { JsonFault } {
     std.text.Char(0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00))
 }
 
-fn read_hex4(b: [u8], mut at: u64, escape: u64) -> u32 fails { JsonFault } {
+priv fn read_hex4(b: [u8], mut at: u64, escape: u64) -> u32 fails { JsonFault } {
     let value: u32 = 0
     for _ in 0..4 {
         if at >= b.len() { fail fault(UNTERMINATED, b.len()) }
@@ -211,13 +211,13 @@ fn read_hex4(b: [u8], mut at: u64, escape: u64) -> u32 fails { JsonFault } {
     value
 }
 
-fn skip_digits(b: [u8], mut at: u64) -> bool {
+priv fn skip_digits(b: [u8], mut at: u64) -> bool {
     let start = at
     while is_digit(byte_at(b, at)) { at += 1 }
     at > start
 }
 
-fn read_number(source: str, mut at: u64) fails { JsonFault } {
+priv fn read_number(source: str, mut at: u64) fails { JsonFault } {
     let b: [u8] = source
     let start = at
     if b[at] == '-' { at += 1 }

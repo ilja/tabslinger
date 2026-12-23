@@ -2,31 +2,31 @@
 namespace engrave
 
 /// Longest piece of a slanted edge that one box covers.
-const EDGE_PIECE: f64 = 2.0
+priv const EDGE_PIECE: f64 = 2.0
 /// Straight pieces that stand in for one curve.
-const CURVE_PIECES: u64 = 8
+priv const CURVE_PIECES: u64 = 8
 /// Room above and below a baseline that text takes, as shares of its size.
-const TEXT_ASCENT: f64 = 0.78
-const TEXT_DESCENT: f64 = 0.22
+priv const TEXT_ASCENT: f64 = 0.78
+priv const TEXT_DESCENT: f64 = 0.22
 
 fn Bounds.right(b: Bounds) -> f64 { b.at.x + b.width }
 fn Bounds.bottom(b: Bounds) -> f64 { b.at.y + b.height }
 
-fn meet(a: Bounds, b: Bounds) -> bool {
+priv fn meet(a: Bounds, b: Bounds) -> bool {
     a.at.x < b.right() && b.at.x < a.right() && a.at.y < b.bottom() && b.at.y < a.bottom()
 }
 
 /// The boxes of all `items`.
-fn ink_of(items: [DrawItem]) -> Vec<Bounds> {
+priv fn ink_of(items: [DrawItem]) -> Vec<Bounds> {
     let boxes: Vec<Bounds> = Vec.with_capacity(items.len)
     push_all_ink(items, mut boxes)
     boxes
 }
 
-fn push_all_ink(items: [DrawItem], mut boxes: Vec<Bounds>) { for item in items { push_ink(item, mut boxes) } }
+priv fn push_all_ink(items: [DrawItem], mut boxes: Vec<Bounds>) { for item in items { push_ink(item, mut boxes) } }
 
 /// The box around all `boxes`.
-fn union(boxes: [Bounds]) -> Option<Bounds> {
+priv fn union(boxes: [Bounds]) -> Option<Bounds> {
     if boxes.len == 0 { return .None }
     let around = upright(boxes[0])
     for i in 1..boxes.len {
@@ -39,10 +39,10 @@ fn union(boxes: [Bounds]) -> Option<Bounds> {
     .Some(around)
 }
 
-fn upright(b: Bounds) -> Bounds { box_between(b.at, Point { x: b.right(), y: b.bottom() }) }
+priv fn upright(b: Bounds) -> Bounds { box_between(b.at, Point { x: b.right(), y: b.bottom() }) }
 
 /// The box from corner `a` to corner `b`.
-fn box_between(a: Point, b: Point) -> Bounds {
+priv fn box_between(a: Point, b: Point) -> Bounds {
     Bounds {
         at: Point { x: std.f64.min(a.x, b.x), y: std.f64.min(a.y, b.y) }
         width: (a.x - b.x).abs()
@@ -50,7 +50,7 @@ fn box_between(a: Point, b: Point) -> Bounds {
     }
 }
 
-fn push_ink(item: DrawItem, mut boxes: Vec<Bounds>) {
+priv fn push_ink(item: DrawItem, mut boxes: Vec<Bounds>) {
     match item {
         .Glyph { origin, codepoint, em, .. } | .BarRest { origin, codepoint, em, .. } => {
             if glyph_bounds(origin, codepoint, em) is .Some(bounds) { boxes.push(bounds) }
@@ -69,15 +69,15 @@ fn push_ink(item: DrawItem, mut boxes: Vec<Bounds>) {
     }
 }
 
-fn push_outline(points: [Point], mut boxes: Vec<Bounds>) {
+priv fn push_outline(points: [Point], mut boxes: Vec<Bounds>) {
     for i in 0..points.len { push_edge(points[i], points[if i + 1 == points.len { 0 } else { i + 1 }], 0.0, mut boxes) }
 }
 
 /// The most boxes along one edge: far more than a page is wide.
-const MOST_PIECES: f64 = 65_536.0
+priv const MOST_PIECES: f64 = 65_536.0
 
 /// Boxes along one straight edge, short enough that a slope does not fill the room beside it.
-fn push_edge(from: Point, to: Point, thickness: f64, mut boxes: Vec<Bounds>) {
+priv fn push_edge(from: Point, to: Point, thickness: f64, mut boxes: Vec<Bounds>) {
     let pieces: f64 = if (to.y - from.y).abs() < 1e-9 { 1.0 } else {
         std.f64.min(std.f64.max(((to.x - from.x).abs() / EDGE_PIECE).ceil(), 1.0), MOST_PIECES)
     }
@@ -95,12 +95,12 @@ fn push_edge(from: Point, to: Point, thickness: f64, mut boxes: Vec<Bounds>) {
 }
 
 /// The point after `step` of `pieces` equal pieces.
-fn along(from: Point, to: Point, step: f64, pieces: f64) -> Point {
+priv fn along(from: Point, to: Point, step: f64, pieces: f64) -> Point {
     Point { x: from.x + (to.x - from.x) * step / pieces, y: from.y + (to.y - from.y) * step / pieces }
 }
 
 /// A path as straight pieces.
-fn push_path(start: Point, segments: [Segment], thickness: f64, mut boxes: Vec<Bounds>) {
+priv fn push_path(start: Point, segments: [Segment], thickness: f64, mut boxes: Vec<Bounds>) {
     let from = start
     for segment in segments {
         match segment {
@@ -121,18 +121,18 @@ fn push_path(start: Point, segments: [Segment], thickness: f64, mut boxes: Vec<B
     }
 }
 
-fn toward(a: Point, control: Point) -> Point {
+priv fn toward(a: Point, control: Point) -> Point {
     Point { x: a.x + (control.x - a.x) * 2.0 / 3.0, y: a.y + (control.y - a.y) * 2.0 / 3.0 }
 }
 
 /// What the four points of a cubic curve count for at `t` from 0 to 1.
-fn cubic_weights(t: f64) -> [f64; 4] {
+priv fn cubic_weights(t: f64) -> [f64; 4] {
     let u = 1.0 - t
     [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t]
 }
 
 /// The point of a cubic curve where its points have these weights.
-fn cubic(p: [Point; 4], w: [f64; 4]) -> Point {
+priv fn cubic(p: [Point; 4], w: [f64; 4]) -> Point {
     Point {
         x: p[0].x * w[0] + p[1].x * w[1] + p[2].x * w[2] + p[3].x * w[3]
         y: p[0].y * w[0] + p[1].y * w[1] + p[2].y * w[2] + p[3].y * w[3]
@@ -140,7 +140,7 @@ fn cubic(p: [Point; 4], w: [f64; 4]) -> Point {
 }
 
 /// The estimated box of a text.
-fn text_bounds(at: Point, role: TextRole, value: str, size: f64) -> Bounds {
+priv fn text_bounds(at: Point, role: TextRole, value: str, size: f64) -> Bounds {
     let width = text_width(role, value, size)
     let left = if role is .Fret | .SectionLetter | .Label { at.x - width / 2.0 } else { at.x }
     Bounds { at: Point { x: left, y: at.y - TEXT_ASCENT * size }, width, height: (TEXT_ASCENT + TEXT_DESCENT) * size }

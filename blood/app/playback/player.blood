@@ -6,16 +6,16 @@ namespace app
 pub const SPEEDS: [u16; 13] = [25, 40, 50, 60, 70, 75, 80, 90, 100, 110, 125, 150, 200]
 pub const SLOWEST: u16 = 25
 pub const FASTEST: u16 = 200
-const VOLUME_STEP: u8 = 10
+priv const VOLUME_STEP: u8 = 10
 /// Every play of a song sounds the same.
 pub const SEED: u64 = 0x7ab5
 
 /// A written place that stays with its bar through edits.
 @derive(Copy, Eq)
-struct Anchor { bar: core.BarId, pos: core.Fraction }
+priv struct Anchor { bar: core.BarId, pos: core.Fraction }
 
 @derive(Copy, Eq)
-struct AnchoredRange { from: Anchor, to: Option<Anchor> }
+priv struct AnchoredRange { from: Anchor, to: Option<Anchor> }
 
 pub struct Player {
     /// Empty until something is to be heard, then one. An `Option` cannot be changed in its place.
@@ -59,7 +59,7 @@ pub struct Player {
 }
 
 @derive(Copy, Eq)
-struct LoadedSong { document: core.DocumentId, revision: u64 }
+priv struct LoadedSong { document: core.DocumentId, revision: u64 }
 
 /// What the song does now.
 pub fn Player.state(p: Player) -> sound.PlayState {
@@ -88,13 +88,13 @@ fn Player.ask(mut p: Player, intent: sound.PlayState, move command: sound.Comman
     p.send(move command)
 }
 
-fn start_of(bar: u64) -> sound.SongPos { sound.SongPos { bar } }
+priv fn start_of(bar: u64) -> sound.SongPos { sound.SongPos { bar } }
 
 /// Past every beat of the bar, which the times hold to its end.
-fn end_of(bar: u64) -> sound.SongPos { sound.SongPos { bar, pos: core.Fraction.new(1024, 1) } }
+priv fn end_of(bar: u64) -> sound.SongPos { sound.SongPos { bar, pos: core.Fraction.new(1024, 1) } }
 
 /// From the start of the first of `bars` to the end of the last.
-fn range_of(bars: engrave.BarRange) -> sound.PlayRange { sound.PlayRange { from: start_of(bars.start), to: if bars.end > 0 { .Some(end_of(bars.end - 1)) } else { .None } } }
+priv fn range_of(bars: engrave.BarRange) -> sound.PlayRange { sound.PlayRange { from: start_of(bars.start), to: if bars.end > 0 { .Some(end_of(bars.end - 1)) } else { .None } } }
 
 /// Space: stops a running song, else plays from the cursor or the selection.
 pub fn AppState.toggle_play(mut s: AppState) { if s.player.is_running() { s.stop_playback() } else { s.play_from_cursor() } }
@@ -153,7 +153,7 @@ pub fn AppState.stop_playback(mut s: AppState) {
     s.place_playhead()
 }
 
-fn AppState.resume_playback(mut s: AppState) {
+priv fn AppState.resume_playback(mut s: AppState) {
     s.player.heard_from = s.player.line[0].seconds()
     s.player.follow = Follow {}
     s.player.ask(.Playing, .Resume)
@@ -174,7 +174,7 @@ fn AppState.play_from_bar(mut s: AppState, bar: u64) {
 }
 
 /// Moves the playing or paused song to `place`.
-fn AppState.jump_to(mut s: AppState, place: sound.SongPos) {
+priv fn AppState.jump_to(mut s: AppState, place: sound.SongPos) {
     if s.player.line.is_empty() { return }
     let .Some(seconds) = s.player.line[0].seconds_of(place) else { return }
     s.player.heard_from = seconds
@@ -223,13 +223,13 @@ fn AppState.loop_over_window(mut s: AppState) {
 }
 
 /// Makes the window's bars what repeats, and gives them.
-fn AppState.take_window_range(mut s: AppState) -> engrave.BarRange {
+priv fn AppState.take_window_range(mut s: AppState) -> engrave.BarRange {
     let bars = s.hold_window()
     s.player.range = s.anchored(range_of(bars))
     bars
 }
 
-fn AppState.anchored(s: AppState, range: sound.PlayRange) -> Option<AnchoredRange> {
+priv fn AppState.anchored(s: AppState, range: sound.PlayRange) -> Option<AnchoredRange> {
     let from = s.anchor(range.from) ?? return .None
     .Some(AnchoredRange { from, to: if range.to is .Some(to) { s.anchor(to) } else { .None } })
 }
@@ -240,7 +240,7 @@ fn AppState.anchor(s: AppState, place: sound.SongPos) -> Option<Anchor> {
 }
 
 /// Where the anchors are now; none when the first bar is gone.
-fn AppState.placed_range(s: AppState) -> Option<sound.PlayRange> {
+priv fn AppState.placed_range(s: AppState) -> Option<sound.PlayRange> {
     let .Some(range) = s.player.range else { return .None }
     let from = s.placed(range.from) ?? return .None
     .Some(sound.PlayRange { from, to: if range.to is .Some(to) { s.placed(to) } else { .None } })
@@ -278,7 +278,7 @@ pub fn AppState.set_speed(mut s: AppState, percent: u16) {
 }
 
 /// The next speed up or down; the same one at the end.
-fn stepped_speed(speed: u16, faster: bool) -> u16 {
+priv fn stepped_speed(speed: u16, faster: bool) -> u16 {
     let found = speed
     for step in SPEEDS {
         if faster && step > speed { return step }
@@ -325,7 +325,7 @@ fn AppState.take_line(mut s: AppState, move line: Line) {
 }
 
 /// Hands the document's song to the engine now.
-fn AppState.load_song(mut s: AppState) {
+priv fn AppState.load_song(mut s: AppState) {
     if s.player.line.is_empty() { return }
     s.player.order = .None
     s.player.awaits_order = false
@@ -335,7 +335,7 @@ fn AppState.load_song(mut s: AppState) {
 
 /// Hands an edited song over: at once when that is quick, else the window has it made ready beside its
 /// own thread.
-fn AppState.reload_song(mut s: AppState) {
+priv fn AppState.reload_song(mut s: AppState) {
     if !s.player.speakers || !is_slow_to_prepare(s.song()) { return s.load_song() }
     s.player.orders += 1
     s.player.awaits_order = true

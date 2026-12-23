@@ -119,10 +119,10 @@ test "return applies with a list focused, and tells of notes that did not fit" {
     }
 }
 
-fn add_bass() -> core.Command { .AddTrack(core.AddTrack { name: "Bass", instrument: "", tuning: core.STANDARD_TUNING, capo: 0, at: .None }) }
+priv fn add_bass() -> core.Command { .AddTrack(core.AddTrack { name: "Bass", instrument: "", tuning: core.STANDARD_TUNING, capo: 0, at: .None }) }
 
 /// Two tracks, and the settings open for the second.
-fn second_track_bench(id: str) -> Bench needs { BenchHost } {
+priv fn second_track_bench(id: str) -> Bench needs { BenchHost } {
     let b = sample_bench()
     b.agent_runs(add_bass())
     b.r.state.go_to_track(1)
@@ -213,7 +213,7 @@ test "repeats and endings set in bar settings are one undo step" {
 }
 
 /// Opens a list and takes the row `downs` further down.
-fn Bench.choose_row(mut b: Bench, entry: str, downs: u64) needs { BenchHost } {
+priv fn Bench.choose_row(mut b: Bench, entry: str, downs: u64) needs { BenchHost } {
     b.click_entry(entry, "select")
     for _ in 0..downs { b.key("↓") }
     b.key("↩")
@@ -291,9 +291,9 @@ test "tab goes through the settings as in the Rust app" {
 }
 
 @derive(Copy, Eq)
-struct OtherOrder {}
+priv struct OtherOrder {}
 
-fn check_tab_round(id: str, wanted: [str]) needs { BenchHost } fails { OtherOrder } {
+priv fn check_tab_round(id: str, wanted: [str]) needs { BenchHost } fails { OtherOrder } {
     let b = sample_bench()
     b.run(id)
     let found = b.tab_round()

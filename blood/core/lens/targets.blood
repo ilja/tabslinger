@@ -91,7 +91,7 @@ fn VoiceReading.of(document: Document, place: VoicePlace, previous: Option<Voice
 }
 
 /// What the track sounds like where bar `bar` starts, before the marks in it.
-fn Track.sound_entering(t: Track, bar: u64) -> TrackSound {
+priv fn Track.sound_entering(t: Track, bar: u64) -> TrackSound {
     let left = std.num.min(bar, t.bars.len())
     while left > 0 {
         left -= 1
@@ -102,13 +102,13 @@ fn Track.sound_entering(t: Track, bar: u64) -> TrackSound {
 }
 
 /// A beat of the bar changes the sound. Most songs have few such bars, or none.
-fn Bar.marks_sound(b: Bar) -> bool {
+priv fn Bar.marks_sound(b: Bar) -> bool {
     for voice in b.voices { for beat in voice.beats { if beat.marks.sound.is_some() { return true } } }
     false
 }
 
 /// The sound mark at `pos`, from the first voice that has one there.
-fn Bar.sound_mark_at(b: Bar, pos: Fraction) -> Option<TrackSound> {
+priv fn Bar.sound_mark_at(b: Bar, pos: Fraction) -> Option<TrackSound> {
     for voice in b.voices {
         if voice.beat_at(pos) is .Some(i) { if voice.beats[i].marks.sound.is_some() { return voice.beats[i].marks.sound } }
     }
@@ -167,7 +167,7 @@ pub fn LensTargets.of(session: EditorSession) -> LensTargets {
 }
 
 /// `reading` is of the voice at `place`.
-fn reads_voice(reading: Option<VoiceReading>, place: VoicePlace) -> bool {
+priv fn reads_voice(reading: Option<VoiceReading>, place: VoicePlace) -> bool {
     let .Some(read) = reading else { return false }
     read.place.track == place.track && read.place.bar == place.bar && read.place.voice == place.voice
 }
@@ -233,14 +233,14 @@ pub fn LensTargets.reread(t: LensTargets, document: Document) -> Option<LensTarg
 }
 
 /// `now` still plays the notes of `before`, for as long. Marks and added notes may differ.
-fn plays_on(before: Beat, now: Beat) -> bool {
+priv fn plays_on(before: Beat, now: Beat) -> bool {
     if before.duration != now.duration || before.is_rest() != now.is_rest() { return false }
     for note in before.notes { if !holds_fret(now.notes, note) { return false } }
     true
 }
 
 /// The address of the beat that starts at `at`.
-fn Song.locate_beat(s: Song, at: BeatPosition) -> Option<Address> {
+priv fn Song.locate_beat(s: Song, at: BeatPosition) -> Option<Address> {
     if at.track == 0 || at.bar == 0 || at.voice == 0 { return .None }
     let (track, bar, voice) = (at.track.to_u64() - 1, at.bar.to_u64() - 1, at.voice.to_u64() - 1)
     let .Some(found) = s.find_voice(track, bar, voice) else { return .None }

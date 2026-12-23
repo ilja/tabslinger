@@ -2,14 +2,14 @@
 namespace core
 
 /// The sample without marks; bar `bar` from 1.
-fn plain_session_at(bar: u64, num: i64, den: u64, string: u8) -> EditorSession requires den > 0 && bar > 0 {
+priv fn plain_session_at(bar: u64, num: i64, den: u64, string: u8) -> EditorSession requires den > 0 && bar > 0 {
     let s = EditorSession.new(Document.new(plain_sample_song()))
     s.set_cursor(Cursor { bar: bar - 1, pos: Fraction.new(num, den), string })
     s
 }
 
 /// The texts the cursor's beat goes through when `toggle` is pressed until it is plain again.
-fn toggle_cycle(mut s: EditorSession, toggle: Toggle) -> str needs { std.test.Asserts } {
+priv fn toggle_cycle(mut s: EditorSession, toggle: Toggle) -> str needs { std.test.Asserts } {
     let texts: Vec<str> = []
     let at = s.cursor_address()
     let plain = cursor_track_text(s, at.bar, at.beat)
@@ -114,7 +114,7 @@ test "alternate picking goes down on the beat and up between" {
 
 /// Bar 1 holds two beats that end where no player's do; every position after them needs more
 /// than 64 bits.
-fn odd_gap_session() -> EditorSession {
+priv fn odd_gap_session() -> EditorSession {
     let song = sample_song()
     let gap = Duration { base: Fraction { num: 1, den: TIME_GRID } }
     let rest_of_31 = Duration { base: Fraction { num: TIME_GRID.to_i64() * 31 - 1, den: TIME_GRID } }

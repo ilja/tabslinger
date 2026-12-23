@@ -2,15 +2,15 @@
 namespace app
 
 /// The first letter of a word.
-const WORD_START: i64 = 8
+priv const WORD_START: i64 = 8
 /// The letter after the one before.
-const LETTER_RUN: i64 = 6
+priv const LETTER_RUN: i64 = 6
 /// The first letter of the label.
-const LABEL_START: i64 = 3
+priv const LABEL_START: i64 = 3
 /// One point less for this many letters of label: a short name wins a tie.
-const LETTERS_PER_POINT: u64 = 8
+priv const LETTERS_PER_POINT: u64 = 8
 
-fn lower_letters(text: str) -> Vec<std.text.Char> {
+priv fn lower_letters(text: str) -> Vec<std.text.Char> {
     let letters: Vec<std.text.Char> = Vec.with_capacity(text.len())
     for c in std.text.lower(text).chars() { letters.push(c) }
     letters
@@ -29,7 +29,7 @@ pub fn command_score(query: str, label: str) -> Option<i64> {
 }
 
 /// The best way to place the letters of `word` in `label`.
-fn word_score(word: [std.text.Char], label: [std.text.Char]) -> Option<i64> {
+priv fn word_score(word: [std.text.Char], label: [std.text.Char]) -> Option<i64> {
     // `best[j]`: the best score with the letters so far, the last of them at `j`.
     let best: Vec<Option<i64>> = Vec.filled(label.len, .None)
     for index in 0..word.len {
@@ -52,17 +52,17 @@ fn word_score(word: [std.text.Char], label: [std.text.Char]) -> Option<i64> {
     found
 }
 
-fn better(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+priv fn better(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     if a is .Some(x) && b is .Some(y) { .Some(std.num.max(x, y)) } else if a is .Some(_) { a } else { b }
 }
 
-fn place_score(label: [std.text.Char], at: u64) -> i64 {
+priv fn place_score(label: [std.text.Char], at: u64) -> i64 {
     let starts_word = at == 0 || !std.text.is_alphanumeric(label[at - 1])
     1 + (if starts_word { WORD_START } else { 0 }) + (if at == 0 { LABEL_START } else { 0 })
 }
 
 @derive(Copy)
-struct Ranked { score: i64, age: u64, index: u64 }
+priv struct Ranked { score: i64, age: u64, index: u64 }
 
 /// The places of the labels that `query` names, best first. Ties, and an empty query, list the
 /// `recent` ones first, newest first, then the rest as they come.

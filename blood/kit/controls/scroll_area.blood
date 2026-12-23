@@ -2,11 +2,11 @@
 /// `ui`'s own scrolling does not tell a view its place, so no bar could be drawn for it.
 namespace kit
 
-const BAR_STRIP: f32 = 14.0
-const BAR_WIDTH: f32 = 6.0
-const BAR_EDGE: f32 = 2.0
-const BAR_INSET: f32 = 2.0
-const BAR_LEAST: f32 = 24.0
+priv const BAR_STRIP: f32 = 14.0
+priv const BAR_WIDTH: f32 = 6.0
+priv const BAR_EDGE: f32 = 2.0
+priv const BAR_INSET: f32 = 2.0
+priv const BAR_LEAST: f32 = 24.0
 
 /// How far down the content is, in points, and where the pointer holds the bar.
 @derive(Copy, Eq)
@@ -27,7 +27,7 @@ pub enum ScrollMsg {
     Release
 }
 
-fn held(offset: f32, view: f32, content: f32) -> f32 { std.f32.clamp(offset, 0.0, std.f32.max(content - view, 0.0)) }
+priv fn held(offset: f32, view: f32, content: f32) -> f32 { std.f32.clamp(offset, 0.0, std.f32.max(content - view, 0.0)) }
 
 /// Takes `msg`; `view` is the height of the area.
 pub fn ScrollState.update(mut s: ScrollState, msg: ScrollMsg, view: f32) {
@@ -67,7 +67,7 @@ pub fn scroll_thumb(offset: f32, view: f32, content: f32) -> (f32, f32) {
 }
 
 /// How far a key scrolls, when it is one that does.
-fn key_scroll(key: ui.KeyIn, view: f32, content: f32) -> Option<f32> {
+priv fn key_scroll(key: ui.KeyIn, view: f32, content: f32) -> Option<f32> {
     match key {
         .Up => .Some(-40.0)
         .Down => .Some(40.0)
@@ -117,7 +117,7 @@ pub fn on_scroll<Msg>(mut v: ui.View<Msg>, state: ScrollState, size: ui.Size, co
     }
 }
 
-fn scroll_bar<Msg>(mut v: ui.View<Msg>, place: (f32, f32), k: Kit) {
+priv fn scroll_bar<Msg>(mut v: ui.View<Msg>, place: (f32, f32), k: Kit) {
     v.row("bar", ui.Box.fill()) { mut v =>
         v.decorative()
         v.spacer("beside", .Fill, .Fill)

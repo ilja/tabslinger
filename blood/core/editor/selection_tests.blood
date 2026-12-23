@@ -2,13 +2,13 @@
 namespace core
 
 /// "bar:beat" of each selected beat, from 0.
-fn selected_text(s: EditorSession) -> str { std.text.join(["${at.bar}:${at.beat}" for at in s.selected_beats()], " ") }
+priv fn selected_text(s: EditorSession) -> str { std.text.join(["${at.bar}:${at.beat}" for at in s.selected_beats()], " ") }
 
 /// Select from (bar, beat) to (bar, beat), as a drag does.
-fn drag_over(mut s: EditorSession, from: (u64, u64), to: (u64, u64)) { s.select_range(s.cursor_at(from.0, from.1, .None), s.cursor_at(to.0, to.1, .None)) }
+priv fn drag_over(mut s: EditorSession, from: (u64, u64), to: (u64, u64)) { s.select_range(s.cursor_at(from.0, from.1, .None), s.cursor_at(to.0, to.1, .None)) }
 
 /// The lengths of the beats of bar `bar`, from 0.
-fn bar_lengths(s: EditorSession, bar: u64) -> str {
+priv fn bar_lengths(s: EditorSession, bar: u64) -> str {
     std.text.join(["${beat.duration.length()}" for beat in s.document().song().tracks[0].bars[bar].voices[0].beats], " ")
 }
 
@@ -122,7 +122,7 @@ test "rest and delete clear every selected beat once" {
 }
 
 /// The ties of the notes of bar 1.
-fn tie_text(s: EditorSession) -> str {
+priv fn tie_text(s: EditorSession) -> str {
     let text = ""
     for beat in s.document().song().tracks[0].bars[0].voices[0].beats { for note in beat.notes { text.push(if note.tied { "~" } else { "-" }) } }
     text

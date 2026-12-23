@@ -4,8 +4,8 @@
 namespace mcp
 
 /// The slowest and fastest play, in percent.
-const MIN_SPEED: u16 = 25
-const MAX_SPEED: u16 = 200
+priv const MIN_SPEED: u16 = 25
+priv const MAX_SPEED: u16 = 200
 
 /// The bars a request is about, from 0; no `to` is the end of the song.
 @derive(Copy, Eq)
@@ -75,7 +75,7 @@ pub fn host_error(head: ReplyHead, code: str, message: str) -> ToolReply {
 }
 
 /// Runs the tool `name`: its reply is for the app to replace with what came of the request.
-fn run_host(name: str, head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
+priv fn run_host(name: str, head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> ToolReply needs { std.sys.Fs } fails { ToolRefusal } {
     let request = match name {
         "play" => read_play(head, doc.song(), arguments)?
         "export_audio" => read_export(head, doc, arguments)?
@@ -88,7 +88,7 @@ fn run_host(name: str, head: ReplyHead, doc: core.Document, arguments: std.json.
 }
 
 /// Bars `first` to `last` from 1 as indices; the whole song by default.
-fn host_bars(song: core.Song, first: Option<u32>, last: Option<u32>) -> HostBars fails { ToolRefusal } {
+priv fn host_bars(song: core.Song, first: Option<u32>, last: Option<u32>) -> HostBars fails { ToolRefusal } {
     let count = song.bars.len()
     let from = (first ?? 1).to_u64()
     let end = if last is .Some(bar) { bar.to_u64() } else { count }
@@ -96,7 +96,7 @@ fn host_bars(song: core.Song, first: Option<u32>, last: Option<u32>) -> HostBars
     HostBars { from: from - 1, to: if last.is_some() { .Some(end - 1) } else { .None } }
 }
 
-fn read_play(head: ReplyHead, song: core.Song, arguments: std.json.Value) -> HostRequest fails { ToolRefusal } {
+priv fn read_play(head: ReplyHead, song: core.Song, arguments: std.json.Value) -> HostRequest fails { ToolRefusal } {
     let args = parse_arguments<PlayArgs>(arguments)?
     check_read_document(head, args.document)?
     let bars = host_bars(song, args.from_bar, args.to_bar)?
@@ -107,7 +107,7 @@ fn read_play(head: ReplyHead, song: core.Song, arguments: std.json.Value) -> Hos
 }
 
 /// The tracks numbered `numbers`, from 0, in order and each once.
-fn host_tracks(song: core.Song, numbers: [u32]) -> Vec<u64> fails { ToolRefusal } {
+priv fn host_tracks(song: core.Song, numbers: [u32]) -> Vec<u64> fails { ToolRefusal } {
     let count = song.tracks.len()
     let tracks: Vec<u64> = []
     for number in numbers { if number >= 1 && number <= count { tracks.push(number.to_u64() - 1) } }
@@ -117,7 +117,7 @@ fn host_tracks(song: core.Song, numbers: [u32]) -> Vec<u64> fails { ToolRefusal 
     tracks
 }
 
-fn read_export(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> HostRequest needs { std.sys.Fs } fails { ToolRefusal } {
+priv fn read_export(head: ReplyHead, doc: core.Document, arguments: std.json.Value) -> HostRequest needs { std.sys.Fs } fails { ToolRefusal } {
     let args = parse_arguments<ExportArgs>(arguments)?
     check_guard(head, doc, args.guard)?
     let bars = host_bars(doc.song(), args.from_bar, args.to_bar)?

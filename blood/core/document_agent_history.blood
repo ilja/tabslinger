@@ -73,14 +73,14 @@ pub fn Document.agent_redo(mut d: Document, target: Option<u64>) -> HistoryOutco
 }
 
 /// Applies `patch` as a new entry about step `index`.
-fn Document.commit_history(mut d: Document, index: u64, move patch: Patch, word: str, kind: StepKind) -> HistoryOutcome {
+priv fn Document.commit_history(mut d: Document, index: u64, move patch: Patch, word: str, kind: StepKind) -> HistoryOutcome {
     let label = "${word} ${d.steps[index].label}"
     let target = d.steps[index].revision
     patch.swap(mut d.song)
     HistoryOutcome { outcome: d.commit(.Agent, label, move patch, kind), target, label }
 }
 
-fn Document.newest_agent_edit(d: Document) -> Option<u64> {
+priv fn Document.newest_agent_edit(d: Document) -> Option<u64> {
     let index = d.applied
     while index > d.forgotten {
         index -= 1
@@ -90,7 +90,7 @@ fn Document.newest_agent_edit(d: Document) -> Option<u64> {
     .None
 }
 
-fn Document.newest_undone_edit(d: Document) -> Option<u64> {
+priv fn Document.newest_undone_edit(d: Document) -> Option<u64> {
     let index = d.applied
     while index > d.forgotten {
         index -= 1
@@ -100,13 +100,13 @@ fn Document.newest_undone_edit(d: Document) -> Option<u64> {
     .None
 }
 
-fn Document.applied_index(d: Document, revision: u64) -> Option<u64> {
+priv fn Document.applied_index(d: Document, revision: u64) -> Option<u64> {
     for index in d.forgotten..d.applied { if d.steps[index].revision == revision { return .Some(index) } }
     .None
 }
 
 /// The index of the agent's edit `revision`, which can be undone, or redone with `redo`.
-fn Document.agent_edit(d: Document, revision: u64, redo: bool) -> u64 fails { AgentHistoryError } {
+priv fn Document.agent_edit(d: Document, revision: u64, redo: bool) -> u64 fails { AgentHistoryError } {
     let index = d.applied_index(revision) ?? fail .UnknownStep { revision, redo }
     if d.steps[index].author == .User { fail .UserStep { revision, redo } }
     if d.steps[index].kind != .Edit { fail .NotAnEdit { revision, redo } }
@@ -117,14 +117,14 @@ fn Document.agent_edit(d: Document, revision: u64, redo: bool) -> u64 fails { Ag
 }
 
 /// The index of the newest applied step of kind `kind`, else `index`.
-fn Document.newest_of(d: Document, index: u64, kind: StepKind) -> u64 {
+priv fn Document.newest_of(d: Document, index: u64, kind: StepKind) -> u64 {
     let newest = index
     for i in d.forgotten..d.applied { if d.steps[i].kind == kind { newest = i } }
     newest
 }
 
 /// Refuses when a step after `anchor` changed bars of step `index`.
-fn Document.check_conflict(d: Document, target: u64, index: u64, anchor: u64) fails { AgentHistoryError } {
+priv fn Document.check_conflict(d: Document, target: u64, index: u64, anchor: u64) fails { AgentHistoryError } {
     for i in anchor + 1..d.applied {
         if d.steps[i].touched.overlaps(d.steps[index].touched) { fail .Conflict { target, later: d.step_info(i) } }
     }

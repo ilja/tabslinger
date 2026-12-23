@@ -2,16 +2,16 @@
 namespace core
 
 /// Fretting fingers without the thumb.
-const FINGERS: u64 = 4
+priv const FINGERS: u64 = 4
 
 /// The most frets a hand covers when its lowest one is `position`, counted from the nut.
-fn hand_reach(position: u8) -> u8 { if position >= 12 { 7 } else if position >= 5 { 6 } else { 5 } }
+priv fn hand_reach(position: u8) -> u8 { if position >= 12 { 7 } else if position >= 5 { 6 } else { 5 } }
 
 /// A note of one bar with the time it is held.
 @derive(Copy)
-struct HeldNote { voice: u64, start: Fraction, end: Fraction, string: u8, fret: Fret, tapped: bool }
+priv struct HeldNote { voice: u64, start: Fraction, end: Fraction, string: u8, fret: Fret, tapped: bool }
 
-fn check_chords(track: Track, mut report: PlayabilityReport) {
+priv fn check_chords(track: Track, mut report: PlayabilityReport) {
     let notes: Vec<HeldNote> = []
     let sounding: Vec<HeldNote> = []
     for index in 0..track.bars.len() {
@@ -34,7 +34,7 @@ fn check_chords(track: Track, mut report: PlayabilityReport) {
     }
 }
 
-fn add_held_notes(bar: Bar, mut notes: Vec<HeldNote>) {
+priv fn add_held_notes(bar: Bar, mut notes: Vec<HeldNote>) {
     notes.clear()
     for voice in 0..bar.voices.len() {
         let start = ZERO
@@ -47,7 +47,7 @@ fn add_held_notes(bar: Bar, mut notes: Vec<HeldNote>) {
 }
 
 /// The first moment after `after` that a note starts at.
-fn first_onset(notes: [HeldNote], after: Option<Fraction>) -> Option<Fraction> {
+priv fn first_onset(notes: [HeldNote], after: Option<Fraction>) -> Option<Fraction> {
     let first: Option<Fraction> = .None
     for held in notes {
         if after is .Some(passed) { if held.start <= passed { continue } }
@@ -57,7 +57,7 @@ fn first_onset(notes: [HeldNote], after: Option<Fraction>) -> Option<Fraction> {
     first
 }
 
-fn check_moment(track: Track, bar: u64, sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) {
+priv fn check_moment(track: Track, bar: u64, sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) {
     // Two frets on one string make reach and fingering meaningless.
     if has_string_conflict(sounding, place, mut report) { return }
     let barre = track.bars[bar].barre_at(place.pos)
@@ -66,7 +66,7 @@ fn check_moment(track: Track, bar: u64, sounding: [HeldNote], place: PlayPlace, 
 }
 
 /// Reports the clashes that begin at `place`; true when any string is wanted at two frets.
-fn has_string_conflict(sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) -> bool {
+priv fn has_string_conflict(sounding: [HeldNote], place: PlayPlace, mut report: PlayabilityReport) -> bool {
     let clashed = false
     for i in 0..sounding.len {
         let first = sounding[i]
@@ -86,7 +86,7 @@ fn has_string_conflict(sounding: [HeldNote], place: PlayPlace, mut report: Playa
     clashed
 }
 
-fn check_stretch(track: Track, sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
+priv fn check_stretch(track: Track, sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
     let low: u8 = 255
     let high: u8 = 0
     // The hand of a barre stays on its fret.
@@ -109,7 +109,7 @@ fn check_stretch(track: Track, sounding: [HeldNote], barre: Option<Barre>, place
     }
 }
 
-fn check_fingers(sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
+priv fn check_fingers(sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, mut report: PlayabilityReport) {
     // The fret on each string, 0 for open; tapped and muted strings are free.
     let strings: [Option<u8>; 6] = [.None; 6]
     for held in sounding {
@@ -133,7 +133,7 @@ fn check_fingers(sounding: [HeldNote], barre: Option<Barre>, place: PlayPlace, m
 
 /// Fingers for the fretted strings when one finger bars notes on one fret, as long as no string
 /// between them needs a lower fret.
-fn fingers_needed(strings: [Option<u8>]) -> u64 {
+priv fn fingers_needed(strings: [Option<u8>]) -> u64 {
     let needed: u64 = 0
     for index in 0..strings.len {
         let fret = strings[index] ?? 0

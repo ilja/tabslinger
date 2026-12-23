@@ -2,7 +2,7 @@
 /// scroll bar over them.
 namespace app
 
-const PAGE_RADIUS: f32 = 3.0
+priv const PAGE_RADIUS: f32 = 3.0
 
 /// What system `index` depends on.
 fn AppState.system_stamp(s: AppState, index: u64, p: f32) -> Stamp {
@@ -14,7 +14,7 @@ fn AppState.system_stamp(s: AppState, index: u64, p: f32) -> Stamp {
     stamp
 }
 
-fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
     let place = s.score_place()
     let size = place.view
     let k = s.appearance.kit()
@@ -49,7 +49,7 @@ fn draw_score_area(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The pointer and the wheel over the score.
-fn on_score_input(s: AppState, place: ScorePlace, mut v: ui.View<Msg>) {
+priv fn on_score_input(s: AppState, place: ScorePlace, mut v: ui.View<Msg>) {
     let size = place.view
     let content = place.scroll_height
     let dragging = s.score.press is .Some(_)
@@ -72,7 +72,7 @@ fn on_score_input(s: AppState, place: ScorePlace, mut v: ui.View<Msg>) {
 }
 
 /// The paper with its shadow on the desk.
-fn draw_paper(place: ScorePlace, left: f32, top: f32, fill: ui.Color, mut v: ui.View<Msg>) {
+priv fn draw_paper(place: ScorePlace, left: f32, top: f32, fill: ui.Color, mut v: ui.View<Msg>) {
     // Three wider and fainter boxes under the paper: the shadow is as soft as Rune's.
     for i in 0..SHADOW_STEPS {
         let grow = i.to_f32() * 1.5 + 0.5
@@ -82,10 +82,10 @@ fn draw_paper(place: ScorePlace, left: f32, top: f32, fill: ui.Color, mut v: ui.
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left, top, place.paper.w, place.paper.h), fill, radius: PAGE_RADIUS })
 }
 
-const SHADOW_STEPS: u64 = 6
+priv const SHADOW_STEPS: u64 = 6
 
 /// The title block and the systems in the viewport. Row 0 of the list is the title block.
-fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+priv fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
     let p = place.points_per_space
     let scroll = s.score.scroll.y
     let systems = s.score.layout.systems.view_of()
@@ -118,7 +118,7 @@ fn draw_systems(s: AppState, place: ScorePlace, header: f32, paper: kit.Palette,
 }
 
 /// A thin line over both staves where the song sounds.
-fn draw_playhead(s: AppState, place: ScorePlace, left: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
+priv fn draw_playhead(s: AppState, place: ScorePlace, left: f32, paper: kit.Palette, mut v: ui.View<Msg>) {
     let .Some(at) = s.score.playhead else { return }
     let .Some(index) = s.score.layout.system_of_bar(at.bar) else { return }
     let system: view engrave.SystemLayout = s.score.layout.systems[index]

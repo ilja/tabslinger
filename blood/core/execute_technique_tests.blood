@@ -1,16 +1,16 @@
 /// set_technique and clear_technique, and what edits do to the marks.
 namespace core
 
-fn technique_json(bar: u64, pos: str, string: u8, technique: str) -> str {
+priv fn technique_json(bar: u64, pos: str, string: u8, technique: str) -> str {
     "{\"tool\":\"set_technique\",\"bar\":${bar},\"pos\":\"${pos}\",\"string\":${string},\"technique\":${technique}}"
 }
 
-fn beat_technique_json(bar: u64, pos: str, technique: str) -> str {
+priv fn beat_technique_json(bar: u64, pos: str, technique: str) -> str {
     "{\"tool\":\"set_technique\",\"bar\":${bar},\"pos\":\"${pos}\",\"technique\":${technique}}"
 }
 
 /// The text of beat `beat` of bar `bar` (1-based bar).
-fn text_at(song: Song, bar: u64, beat: u64) -> str { beat_text(song.tracks[0].bars[bar - 1].voices[0].beats[beat]) }
+priv fn text_at(song: Song, bar: u64, beat: u64) -> str { beat_text(song.tracks[0].bars[bar - 1].voices[0].beats[beat]) }
 
 test "every note technique prints its mark and clears again" {
     let cases = [
@@ -118,7 +118,7 @@ test "a split note keeps only the sustaining marks on later pieces" {
     assert text_at(song, 2, 0) == "length 1/4 notes 3:5~{vib slight; pm; let-ring}"
 }
 
-fn range_json(string: str, technique: str) -> str {
+priv fn range_json(string: str, technique: str) -> str {
     "{\"tool\":\"set_technique\",\"bar\":5,\"pos\":\"1/4\",${string}\"to\":{\"bar\":6,\"pos\":\"1/4\"},\"technique\":${technique}}"
 }
 
@@ -173,7 +173,7 @@ test "a hammer-on or slide may name its second note with to" {
 }
 
 /// Bar 1 with one quarter on `string`.
-fn one_note(string: u8) -> Song needs { std.test.Asserts } {
+priv fn one_note(string: u8) -> Song needs { std.test.Asserts } {
     let song = new_document_song()
     let _ = applied_of(mut song, "{\"tool\":\"write_beat\",\"bar\":1,\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":${string},\"fret\":5}]}")
     song
@@ -224,7 +224,7 @@ test "a range rakes every beat that has room" {
 }
 
 /// A chord of a muted low E and a G, alone in bar 1.
-fn muted_chord() -> Song needs { std.test.Asserts } {
+priv fn muted_chord() -> Song needs { std.test.Asserts } {
     let song = new_document_song()
     let _ = applied_of(mut song, r#"{"tool":"write_beat","bar":1,"pos":"0","length":"1/4","notes":[{"string":6,"fret":"x"},{"string":3,"fret":0}]}"#)
     song

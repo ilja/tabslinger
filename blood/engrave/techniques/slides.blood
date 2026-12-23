@@ -1,19 +1,19 @@
 /// Slide lines on both staves: between two notes, and into or out of one.
 namespace engrave
 
-const SLIDE_THICKNESS: f64 = 0.16
+priv const SLIDE_THICKNESS: f64 = 0.16
 /// Half the height a tab slide line climbs.
-const TAB_RISE: f64 = 0.45
+priv const TAB_RISE: f64 = 0.45
 /// Gap between a slide line and a fret number or notehead.
-const SLIDE_GAP: f64 = 0.25
+priv const SLIDE_GAP: f64 = 0.25
 /// Length of a slide into or out of a note, and the height it climbs.
-const STUB_RUN: f64 = 1.2
-const STUB_RISE: f64 = 0.9
+priv const STUB_RUN: f64 = 1.2
+priv const STUB_RISE: f64 = 0.9
 /// How far a line runs when its other note is on another system.
-const HALF_LINE: f64 = 2.0
+priv const HALF_LINE: f64 = 2.0
 
 /// `marked` are the places of the beats with techniques.
-fn draw_slides(system: System, links: [Link], marked: [u64], mut ink: TechniqueInk) {
+priv fn draw_slides(system: System, links: [Link], marked: [u64], mut ink: TechniqueInk) {
     for link in links {
         if link.voice != system.voice || !link.kind.is_slide() { continue }
         draw_tab_slide(system, link, mut ink)
@@ -27,14 +27,14 @@ fn draw_slides(system: System, links: [Link], marked: [u64], mut ink: TechniqueI
 }
 
 /// -1 for a line that climbs the page to a higher fret, 1 for one that falls.
-fn slide_slope(link: Link) -> f64 { if falls(link.from.fret, link.to.fret) { 1.0 } else { -1.0 } }
+priv fn slide_slope(link: Link) -> f64 { if falls(link.from.fret, link.to.fret) { 1.0 } else { -1.0 } }
 
 /// The address of the note a link starts from; none when it is on another system.
 fn System.source_address(s: System, from: NoteAt) -> Option<ItemAddress> {
     if s.find(from.bar, from.beat) is .Some(i) { s.beats[i].note_address(from.string) } else { .None }
 }
 
-fn draw_tab_slide(system: System, link: Link, mut ink: TechniqueInk) {
+priv fn draw_tab_slide(system: System, link: Link, mut ink: TechniqueInk) {
     let start: Option<f64> = .None
     let stop: Option<f64> = .None
     if system.find(link.from.bar, link.from.beat) is .Some(i) { start = .Some(system.beats[i].right_edge() + SLIDE_GAP) }
@@ -49,18 +49,18 @@ fn draw_tab_slide(system: System, link: Link, mut ink: TechniqueInk) {
 
 /// The left and right edges of a notehead with its accidental, and its height.
 @derive(Copy)
-struct HeadEdges { left: f64, right: f64, y: f64 }
+priv struct HeadEdges { left: f64, right: f64, y: f64 }
 
-fn PlacedBeat.head_edges(b: PlacedBeat, string: u8) -> Option<HeadEdges> {
+priv fn PlacedBeat.head_edges(b: PlacedBeat, string: u8) -> Option<HeadEdges> {
     let .Some(head) = b.prepared.head(string) else { return .None }
     .Some(HeadEdges { left: b.x + head.left(), right: b.x + head.right(), y: head.y })
 }
 
-fn System.edges_of(s: System, note: NoteAt) -> Option<HeadEdges> {
+priv fn System.edges_of(s: System, note: NoteAt) -> Option<HeadEdges> {
     if s.find(note.bar, note.beat) is .Some(i) { s.beats[i].head_edges(note.string) } else { .None }
 }
 
-fn draw_staff_slide(system: System, link: Link, mut ink: TechniqueInk) {
+priv fn draw_staff_slide(system: System, link: Link, mut ink: TechniqueInk) {
     let start = system.edges_of(link.from)
     let stop = system.edges_of(link.to)
     let rise = slide_slope(link) * TAB_RISE
@@ -85,7 +85,7 @@ fn draw_staff_slide(system: System, link: Link, mut ink: TechniqueInk) {
 }
 
 /// The short lines of a slide into or out of one note, on both staves.
-fn draw_slide_stubs(beat: PlacedBeat, note: core.Note, mut ink: TechniqueInk) {
+priv fn draw_slide_stubs(beat: PlacedBeat, note: core.Note, mut ink: TechniqueInk) {
     let address = beat.note_address(note.string)
     let y = string_y(note.string)
     // Rise is negative up the page.
@@ -101,10 +101,10 @@ fn draw_slide_stubs(beat: PlacedBeat, note: core.Note, mut ink: TechniqueInk) {
     }
 }
 
-fn slide_into(end: f64, y: f64, rise: f64, address: Option<ItemAddress>) -> DrawItem {
+priv fn slide_into(end: f64, y: f64, rise: f64, address: Option<ItemAddress>) -> DrawItem {
     line(Point { x: end - STUB_RUN, y: y - rise / 2.0 }, Point { x: end, y: y + rise / 2.0 }, SLIDE_THICKNESS, .Solid, address)
 }
 
-fn slide_out_of(start: f64, y: f64, rise: f64, address: Option<ItemAddress>) -> DrawItem {
+priv fn slide_out_of(start: f64, y: f64, rise: f64, address: Option<ItemAddress>) -> DrawItem {
     line(Point { x: start, y: y - rise / 2.0 }, Point { x: start + STUB_RUN, y: y + rise / 2.0 }, SLIDE_THICKNESS, .Solid, address)
 }

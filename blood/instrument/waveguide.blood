@@ -2,9 +2,9 @@
 /// a finger that can touch a node.
 namespace instrument
 
-const HIGHEST_GAIN: f64 = 0.99999
-const HIGHEST_POLE: f64 = 0.9999
-const LN_10: f64 = 2.302585092994046
+priv const HIGHEST_GAIN: f64 = 0.99999
+priv const HIGHEST_POLE: f64 = 0.9999
+priv const LN_10: f64 = 2.302585092994046
 
 struct Waveguide {
     line: DelayLine
@@ -28,7 +28,7 @@ struct Waveguide {
 
 /// What the loop has to do at one moment.
 @derive(Copy)
-struct LoopShape {
+priv struct LoopShape {
     /// Pitch of the string in hertz.
     frequency: f64
     decay: Decay
@@ -41,7 +41,7 @@ struct LoopShape {
 
 /// The sines and cosines both polarisations of a string are shaped with.
 @derive(Copy)
-struct LoopPitch {
+priv struct LoopPitch {
     w0: f64
     sin: f64
     cos: f64
@@ -82,7 +82,7 @@ fn Waveguide.reach(g: Waveguide) -> u64 {
 
 /// What returns from the far end of the string for the next samples.
 @inline
-fn Waveguide.returning(g: Waveguide, mut out: [f64]) {
+priv fn Waveguide.returning(g: Waveguide, mut out: [f64]) {
     g.line.read(g.tap, 0, mut out)
     if g.touch > 0.0 {
         let node: [f64; 32] = [0.0; 32]
@@ -92,7 +92,7 @@ fn Waveguide.returning(g: Waveguide, mut out: [f64]) {
 }
 
 /// Gain and one pole lowpass that give the decay times at the note and at 3 kHz.
-fn Waveguide.set_loss(mut g: Waveguide, f0: f64, decay: Decay, at: LoopPitch) {
+priv fn Waveguide.set_loss(mut g: Waveguide, f0: f64, decay: Decay, at: LoopPitch) {
     let fall = -3.0 * LN_10 / f0
     let want = fast_exp(2.0 * fall * (1.0 / decay.high - 1.0 / decay.note))
     // The pole `a` where the squared magnitude at 3 kHz over that at the note,
@@ -124,7 +124,7 @@ fn Waveguide.clear(mut g: Waveguide) {
 }
 
 /// Shapes the two polarisations of one string, which sound the same pitch.
-fn shape_loops(mut loops: [Waveguide; 2], first: LoopShape, second: LoopShape, rate: f64) {
+priv fn shape_loops(mut loops: [Waveguide; 2], first: LoopShape, second: LoopShape, rate: f64) {
     let w0 = 2.0 * std.f64.PI * first.frequency / rate
     let (sin, cos) = w0.sin_cos()
     let c = loops[0].stiffness
@@ -142,14 +142,14 @@ fn shape_loops(mut loops: [Waveguide; 2], first: LoopShape, second: LoopShape, r
 
 /// What one chunk of a string is worked on with: one row for each polarisation.
 @derive(Copy)
-struct Pair {
+priv struct Pair {
     first: [f64; 32] = [0.0; 32]
     second: [f64; 32] = [0.0; 32]
 }
 
 /// Advances both polarisations `count` samples with `drive` added to them, and writes what passes
 /// by to `out`. At most `CHUNK` samples.
-fn run_loops(mut loops: [Waveguide; 2], drive: Pair, mut out: Pair, count: u64) {
+priv fn run_loops(mut loops: [Waveguide; 2], drive: Pair, mut out: Pair, count: u64) {
     let done: u64 = 0
     while done < count {
         let len = std.num.min(count - done, std.num.min(loops[0].reach(), loops[1].reach()))
@@ -167,7 +167,7 @@ fn run_loops(mut loops: [Waveguide; 2], drive: Pair, mut out: Pair, count: u64) 
 
 /// The loss, the stiffness and the drive of both polarisations.
 @inline(never)
-fn recirculate(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64]) {
+priv fn recirculate(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64]) {
     loops[0].returning(mut out0)
     loops[1].returning(mut out1)
     if loops[0].stages == WOUND_STIFFNESS_STAGES {
@@ -221,15 +221,15 @@ fn Loss.of(loops: [Waveguide; 2]) -> Loss {
 @inline(always)
 fn Loss.next(l: Loss, memory: simd<f64, 2>, x: simd<f64, 2>) -> simd<f64, 2> { std.simd.f64x2.fma(l.pole, memory, l.share * x) }
 
-fn loss_memory(loops: [Waveguide; 2]) -> simd<f64, 2> { std.simd.f64x2.from_array([loops[0].lowpass, loops[1].lowpass]) }
+priv fn loss_memory(loops: [Waveguide; 2]) -> simd<f64, 2> { std.simd.f64x2.from_array([loops[0].lowpass, loops[1].lowpass]) }
 
-fn store_loss_memory(memory: simd<f64, 2>, mut loops: [Waveguide; 2]) {
+priv fn store_loss_memory(memory: simd<f64, 2>, mut loops: [Waveguide; 2]) {
     loops[0].lowpass = std.simd.f64x2.lane(memory, 0)
     loops[1].lowpass = std.simd.f64x2.lane(memory, 1)
 }
 
 /// `out0` and `out1` hold what returns, and take what passes on.
-fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64])
+priv fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64])
     requires drive0.len == out0.len && drive1.len == out0.len && out1.len == out0.len
 {
     let c = std.simd.f64x2.splat(loops[0].stiffness)
@@ -252,7 +252,7 @@ fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0:
     s3.store(mut loops, 3)
 }
 
-fn pass_plain(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64])
+priv fn pass_plain(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0: [f64], mut out1: [f64])
     requires drive0.len == out0.len && drive1.len == out0.len && out1.len == out0.len
 {
     let c = std.simd.f64x2.splat(loops[0].stiffness)

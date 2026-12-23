@@ -3,13 +3,13 @@ namespace sound
 
 /// Bars written as words: `|:` and `:|` or `:|3` repeat, digits are endings, and signs go by their
 /// command names.
-fn signed_song(bars: [str]) -> core.Song {
+priv fn signed_song(bars: [str]) -> core.Song {
     let song = song_of([[] for _ in 0..bars.len])
     for i in 0..bars.len { for word in bars[i].split(" ") { mark_bar(mut song.bars[i], word) } }
     song
 }
 
-fn mark_bar(mut bar: core.MasterBar, word: str) {
+priv fn mark_bar(mut bar: core.MasterBar, word: str) {
     if word.is_empty() { return }
     if word == "|:" {
         bar.repeat_start = true
@@ -29,7 +29,7 @@ fn mark_bar(mut bar: core.MasterBar, word: str) {
 }
 
 /// The played bars, numbered from 1.
-fn order_of(bars: [str]) -> str { std.text.join(["${played.bar + 1}" for played in play_order(signed_song(bars))], " ") }
+priv fn order_of(bars: [str]) -> str { std.text.join(["${played.bar + 1}" for played in play_order(signed_song(bars))], " ") }
 
 test "bars without marks play once" { assert order_of(["", "", ""]) == "1 2 3" }
 
@@ -108,7 +108,7 @@ test "passes after a jump are told apart" {
 }
 
 /// One of `words`, or nothing `skipped` times as often as each.
-fn drawn_word(mut t: std.Tape, words: [str], skipped: u64) -> str {
+priv fn drawn_word(mut t: std.Tape, words: [str], skipped: u64) -> str {
     let index = t.pick(words.len + skipped)
     if index < words.len { words[index].clone() } else { "" }
 }

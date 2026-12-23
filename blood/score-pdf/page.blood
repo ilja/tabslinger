@@ -1,19 +1,19 @@
 /// Paints one page.
 namespace score_pdf
 
-const INK: pdf.Color = pdf.Color { red: 0x1b, green: 0x1a, blue: 0x18 }
+priv const INK: pdf.Color = pdf.Color { red: 0x1b, green: 0x1a, blue: 0x18 }
 /// Bar numbers, the subtitle and the page number.
-const SECONDARY: pdf.Color = pdf.Color { red: 0x5d, green: 0x5a, blue: 0x53 }
+priv const SECONDARY: pdf.Color = pdf.Color { red: 0x5d, green: 0x5a, blue: 0x53 }
 /// Staff and string lines: dark enough for a printer to draw them whole.
-const LINES: pdf.Color = pdf.Color { red: 0x6f, green: 0x6b, blue: 0x62 }
-const RULE: pdf.Color = pdf.Color { red: 0xb9, green: 0xb4, blue: 0xa8 }
-const WHITE: pdf.Color = pdf.Color { red: 0xff, green: 0xff, blue: 0xff }
+priv const LINES: pdf.Color = pdf.Color { red: 0x6f, green: 0x6b, blue: 0x62 }
+priv const RULE: pdf.Color = pdf.Color { red: 0xb9, green: 0xb4, blue: 0xa8 }
+priv const WHITE: pdf.Color = pdf.Color { red: 0xff, green: 0xff, blue: 0xff }
 
-const SECTION_BOX_RADIUS: f64 = 0.375
-const SECTION_BOX_LINE: f64 = 0.1875
-const FOOTER_SIZE: f32 = 8.0
+priv const SECTION_BOX_RADIUS: f64 = 0.375
+priv const SECTION_BOX_LINE: f64 = 0.1875
+priv const FOOTER_SIZE: f32 = 8.0
 /// The footer's baseline above the bottom of the page.
-const FOOTER_BASELINE: f32 = 22.0
+priv const FOOTER_BASELINE: f32 = 22.0
 
 /// Staff spaces to points: where the drawing's corner is and how big a space is.
 @derive(Copy)
@@ -26,7 +26,7 @@ fn Place.point(place: Place, p: engrave.Point) -> pdf.At {
 fn Place.length(place: Place, length: f64) -> f32 { length.to_f32() * place.space }
 
 /// Page `index` of the score. There always is one, as every paper has a size.
-fn draw_page(score: ScorePages, fonts: pdf.Fonts, index: u64) -> Option<pdf.FinishedPage> {
+priv fn draw_page(score: ScorePages, fonts: pdf.Fonts, index: u64) -> Option<pdf.FinishedPage> {
     let sheet = score.paper.points()
     let .Some(page) = pdf.Page.new(sheet.x, sheet.y) else { return .None }
     if index == 0 { draw_header(mut page, fonts, score) }
@@ -35,7 +35,7 @@ fn draw_page(score: ScorePages, fonts: pdf.Fonts, index: u64) -> Option<pdf.Fini
     .Some(page.finish())
 }
 
-fn header_style(role: engrave.HeaderRole) -> pdf.Style {
+priv fn header_style(role: engrave.HeaderRole) -> pdf.Style {
     match role {
         .Title | .Value => .SerifBold
         .Subtitle => .SerifItalic
@@ -43,7 +43,7 @@ fn header_style(role: engrave.HeaderRole) -> pdf.Style {
     }
 }
 
-fn text_style(role: engrave.TextRole) -> pdf.Style {
+priv fn text_style(role: engrave.TextRole) -> pdf.Style {
     match role {
         .Fret | .SectionLetter | .Label => .SansBold
         .BarNumber => .Mono
@@ -55,7 +55,7 @@ fn text_style(role: engrave.TextRole) -> pdf.Style {
 }
 
 /// The title and the track's facts.
-fn draw_header(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages) {
+priv fn draw_header(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages) {
     let layout = score.sheets.layout
     let place = Place { at: score.sheets.header_at, space: SPACE }
     let items = engrave.header_items(score.song, layout.track, layout.options.page_width) { role, text =>
@@ -78,7 +78,7 @@ fn draw_header(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages) {
 }
 
 /// The song's name on the left and the page number on the right.
-fn draw_footer(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages, number: u64) {
+priv fn draw_footer(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages, number: u64) {
     let sheet = score.paper.points()
     let y = sheet.y - FOOTER_BASELINE
     let count = fonts.shape(.Sans, "${number} / ${score.count()}")
@@ -92,13 +92,13 @@ fn draw_footer(mut page: pdf.Page, fonts: pdf.Fonts, score: ScorePages, number: 
 }
 
 /// Shapes first and text over them, as on screen.
-fn draw_system(mut page: pdf.Page, fonts: pdf.Fonts, system: engrave.SystemLayout, row: Row) {
+priv fn draw_system(mut page: pdf.Page, fonts: pdf.Fonts, system: engrave.SystemLayout, row: Row) {
     let place = Place { at: row.at, space: row.space }
     for item in system.items { draw_shape(mut page, item, place) }
     for item in system.items { draw_words(mut page, fonts, item, place) }
 }
 
-fn draw_shape(mut page: pdf.Page, item: engrave.DrawItem, place: Place) {
+priv fn draw_shape(mut page: pdf.Page, item: engrave.DrawItem, place: Place) {
     match item {
         .Line { from, to, role, thickness, .. } => {
             let color = match role {
@@ -127,7 +127,7 @@ fn draw_shape(mut page: pdf.Page, item: engrave.DrawItem, place: Place) {
     }
 }
 
-fn draw_words(mut page: pdf.Page, fonts: pdf.Fonts, item: engrave.DrawItem, place: Place) {
+priv fn draw_words(mut page: pdf.Page, fonts: pdf.Fonts, item: engrave.DrawItem, place: Place) {
     match item {
         .Glyph { origin, codepoint, em, .. } | .BarRest { origin, codepoint, em, .. } => {
             draw_symbol(mut page, fonts, codepoint, origin, em, place)
@@ -143,11 +143,11 @@ fn draw_words(mut page: pdf.Page, fonts: pdf.Fonts, item: engrave.DrawItem, plac
     }
 }
 
-fn draw_symbol(mut page: pdf.Page, fonts: pdf.Fonts, codepoint: u32, origin: engrave.Point, em: f64, place: Place) {
+priv fn draw_symbol(mut page: pdf.Page, fonts: pdf.Fonts, codepoint: u32, origin: engrave.Point, em: f64, place: Place) {
     draw_runs(mut page, fonts, fonts.shape(.Music, engrave.glyph_text(codepoint)), place.point(origin), place.length(em), INK)
 }
 
-fn draw_runs(mut page: pdf.Page, fonts: pdf.Fonts, runs: Vec<pdf.Run>, start: pdf.At, size: f32, color: pdf.Color) {
+priv fn draw_runs(mut page: pdf.Page, fonts: pdf.Fonts, runs: Vec<pdf.Run>, start: pdf.At, size: f32, color: pdf.Color) {
     let at = start
     for run in runs {
         page.draw_run(fonts, run, at, size, color)
@@ -155,20 +155,20 @@ fn draw_runs(mut page: pdf.Page, fonts: pdf.Fonts, runs: Vec<pdf.Run>, start: pd
     }
 }
 
-fn fill_bounds(mut page: pdf.Page, bounds: engrave.Bounds, place: Place, color: pdf.Color) {
+priv fn fill_bounds(mut page: pdf.Page, bounds: engrave.Bounds, place: Place, color: pdf.Color) {
     let corner = place.point(bounds.at)
     page.fill_path(pdf.Path.rect(corner.x, corner.y, place.length(bounds.width), place.length(bounds.height)), color)
 }
 
-fn round_stroke(width: f32, dash: Option<pdf.Dash>) -> pdf.Stroke {
+priv fn round_stroke(width: f32, dash: Option<pdf.Dash>) -> pdf.Stroke {
     pdf.Stroke { color: INK, width, cap: .Round, join: .Round, dash }
 }
 
 /// Whether text of `role` is anchored at its middle rather than its left end.
-fn is_centred(role: engrave.TextRole) -> bool { role is .Fret | .SectionLetter | .Label }
+priv fn is_centred(role: engrave.TextRole) -> bool { role is .Fret | .SectionLetter | .Label }
 
 /// The box of a horizontal or vertical line.
-fn line_bounds(from: engrave.Point, to: engrave.Point, thickness: f64) -> engrave.Bounds {
+priv fn line_bounds(from: engrave.Point, to: engrave.Point, thickness: f64) -> engrave.Bounds {
     let (width, height) = ((to.x - from.x).abs(), (to.y - from.y).abs())
     let (x, y) = (std.f64.min(from.x, to.x), std.f64.min(from.y, to.y))
     if height <= width { engrave.Bounds { at: engrave.Point { x, y: y - thickness / 2.0 }, width, height: thickness } } else {
@@ -176,7 +176,7 @@ fn line_bounds(from: engrave.Point, to: engrave.Point, thickness: f64) -> engrav
     }
 }
 
-fn polygon(points: [engrave.Point], place: Place) -> pdf.Path {
+priv fn polygon(points: [engrave.Point], place: Place) -> pdf.Path {
     let path = pdf.Path.new()
     for i in 0..points.len {
         let at = place.point(points[i])
@@ -186,7 +186,7 @@ fn polygon(points: [engrave.Point], place: Place) -> pdf.Path {
     path
 }
 
-fn open_path(from: engrave.Point, segments: [engrave.Segment], place: Place) -> pdf.Path {
+priv fn open_path(from: engrave.Point, segments: [engrave.Segment], place: Place) -> pdf.Path {
     let path = pdf.Path.new()
     let start = place.point(from)
     path.move_to(start.x, start.y)
@@ -205,7 +205,7 @@ fn open_path(from: engrave.Point, segments: [engrave.Segment], place: Place) -> 
     path
 }
 
-fn rounded(bounds: engrave.Bounds, radius: f64, place: Place) -> pdf.Path {
+priv fn rounded(bounds: engrave.Bounds, radius: f64, place: Place) -> pdf.Path {
     let corner = place.point(bounds.at)
     let (x, y) = (corner.x, corner.y)
     let right = x + place.length(bounds.width)

@@ -1,10 +1,10 @@
 /// Page breaks against Rust, for songs without bars, with a few and with many.
 namespace score_pdf
 
-fn bits_shown(at: pdf.At) -> str { "${at.x.to_bits()} ${at.y.to_bits()}" }
+priv fn bits_shown(at: pdf.At) -> str { "${at.x.to_bits()} ${at.y.to_bits()}" }
 
 /// What the oracle takes for the breaks, each on both papers.
-fn songs_with_breaks() -> Vec<core.Song> {
+priv fn songs_with_breaks() -> Vec<core.Song> {
     let empty = core.sample_song()
     empty.bars.clear()
     for track in mut empty.tracks { track.bars.clear() }

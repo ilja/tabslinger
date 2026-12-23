@@ -3,9 +3,9 @@
 namespace sound
 
 /// Most seconds the strings and the room may ring after the last note.
-const LONGEST_RING: f64 = 30.0
+priv const LONGEST_RING: f64 = 30.0
 /// Samples between two looks for the end.
-const EXPORT_BLOCK: u64 = 1024
+priv const EXPORT_BLOCK: u64 = 1024
 
 /// What to render.
 pub struct ExportSource {
@@ -44,7 +44,7 @@ pub fn Export.new(source: ExportSource) -> Export {
 }
 
 /// True once the last note has rung out.
-fn Export.is_over(e: Export) -> bool {
+priv fn Export.is_over(e: Export) -> bool {
     let position = e.mixer.position()
     position >= e.length && (e.mixer.is_finished() || position >= e.length + LONGEST_RING)
 }

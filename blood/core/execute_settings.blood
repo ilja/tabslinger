@@ -2,12 +2,12 @@
 namespace core
 
 /// `text`, unless it is too long for `field`.
-fn bounded_text(field: str, text: str) -> str fails { CommandError } {
+priv fn bounded_text(field: str, text: str) -> str fails { CommandError } {
     if char_count(text) > MAX_TEXT_CHARS { fail .TextTooLong { field: field.clone() } }
     text.clone()
 }
 
-fn execute_set_song_info(mut song: Song, mut patch: Patch, command: SetSongInfo) -> Applied fails { CommandError } {
+priv fn execute_set_song_info(mut song: Song, mut patch: Patch, command: SetSongInfo) -> Applied fails { CommandError } {
     patch.save_head(song)
     if command.title is .Some(title) { song.title = bounded_text("title", title)? }
     if command.subtitle is .Some(subtitle) { song.subtitle = bounded_text("subtitle", subtitle)? }
@@ -17,10 +17,10 @@ fn execute_set_song_info(mut song: Song, mut patch: Patch, command: SetSongInfo)
 
 /// The setting of a master bar that a command changes.
 @derive(Copy)
-enum BarSetting { Tempo(u16), Swing(Swing), Key(Key), Meter(TimeSignature) }
+priv enum BarSetting { Tempo(u16), Swing(Swing), Key(Key), Meter(TimeSignature) }
 
 /// True when `bar` has the same value for the setting as `like`.
-fn BarSetting.is_shared(s: BarSetting, bar: MasterBar, like: MasterBar) -> bool {
+priv fn BarSetting.is_shared(s: BarSetting, bar: MasterBar, like: MasterBar) -> bool {
     match s {
         .Tempo(_) => bar.tempo_bpm == like.tempo_bpm
         .Swing(_) => bar.swing == like.swing
@@ -31,7 +31,7 @@ fn BarSetting.is_shared(s: BarSetting, bar: MasterBar, like: MasterBar) -> bool 
 
 /// Give bar `bar` the value, and every bar after it that shared its old value, up to the first
 /// one that differs.
-fn set_until_change(mut song: Song, mut patch: Patch, bar: u32, setting: BarSetting) -> Applied fails { CommandError } {
+priv fn set_until_change(mut song: Song, mut patch: Patch, bar: u32, setting: BarSetting) -> Applied fails { CommandError } {
     let start = bar_index(song, bar)?
     let old = MasterBar {
         meter: song.bars[start].meter, key: song.bars[start].key, tempo_bpm: song.bars[start].tempo_bpm, swing: song.bars[start].swing
@@ -49,24 +49,24 @@ fn set_until_change(mut song: Song, mut patch: Patch, bar: u32, setting: BarSett
     Applied {}
 }
 
-fn execute_set_tempo(mut song: Song, mut patch: Patch, command: SetTempo) -> Applied fails { CommandError } {
+priv fn execute_set_tempo(mut song: Song, mut patch: Patch, command: SetTempo) -> Applied fails { CommandError } {
     if command.bpm < MIN_TEMPO || command.bpm > MAX_TEMPO { fail .InvalidTempo { bpm: command.bpm } }
     set_until_change(mut song, mut patch, command.bar, .Tempo(command.bpm))?
 }
 
-fn execute_set_swing(mut song: Song, mut patch: Patch, command: SetSwing) -> Applied fails { CommandError } {
+priv fn execute_set_swing(mut song: Song, mut patch: Patch, command: SetSwing) -> Applied fails { CommandError } {
     set_until_change(mut song, mut patch, command.bar, .Swing(command.swing))?
 }
 
-fn execute_set_key(mut song: Song, mut patch: Patch, command: SetKey) -> Applied fails { CommandError } {
+priv fn execute_set_key(mut song: Song, mut patch: Patch, command: SetKey) -> Applied fails { CommandError } {
     set_until_change(mut song, mut patch, command.bar, .Key(command.key))?
 }
 
-fn execute_set_time_signature(mut song: Song, mut patch: Patch, command: SetTimeSignature) -> Applied fails { CommandError } {
+priv fn execute_set_time_signature(mut song: Song, mut patch: Patch, command: SetTimeSignature) -> Applied fails { CommandError } {
     set_until_change(mut song, mut patch, command.bar, .Meter(command.sig))?
 }
 
-fn execute_set_section(mut song: Song, mut patch: Patch, command: SetSection) -> Applied fails { CommandError } {
+priv fn execute_set_section(mut song: Song, mut patch: Patch, command: SetSection) -> Applied fails { CommandError } {
     let bar = bar_index(song, command.bar)?
     let name = bounded_text("section name", trimmed(command.name ?? "").to_owned())?
     patch.save_master(song, bar)
@@ -74,7 +74,7 @@ fn execute_set_section(mut song: Song, mut patch: Patch, command: SetSection) ->
     Applied {}
 }
 
-fn execute_set_track(mut song: Song, mut patch: Patch, command: SetTrack) -> Applied fails { CommandError } {
+priv fn execute_set_track(mut song: Song, mut patch: Patch, command: SetTrack) -> Applied fails { CommandError } {
     let index = track_index(song, command.track)?
     patch.save_settings(song, index)
     if command.name is .Some(name) { song.tracks[index].name = bounded_text("track name", name)? }

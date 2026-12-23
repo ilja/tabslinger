@@ -1,12 +1,12 @@
 /// Text inputs, and a control with its label and what is wrong with it.
 namespace kit
 
-const FIELD_HEIGHT: f32 = 28.0
-const FIELD_PAD: f32 = 8.0
+priv const FIELD_HEIGHT: f32 = 28.0
+priv const FIELD_PAD: f32 = 8.0
 /// Leaves a line of 16 points, as high as the caret and the selection.
-const FIELD_PAD_Y: f32 = 6.0
-const FIELD_GAP: f32 = 8.0
-const FIELD_LABEL: f32 = 16.0
+priv const FIELD_PAD_Y: f32 = 6.0
+priv const FIELD_GAP: f32 = 8.0
+priv const FIELD_LABEL: f32 = 16.0
 
 @derive(Copy)
 pub struct TextInputSpec {
@@ -57,7 +57,7 @@ pub fn text_input<Msg>(
 
 /// `ui` shows the label of an empty field in it. This puts `text` there instead, and leaves the
 /// name of the field as it is.
-fn show_placeholder<Msg>(mut v: ui.View<Msg>, text: str) {
+priv fn show_placeholder<Msg>(mut v: ui.View<Msg>, text: str) {
     let node = v.decl.len() - 1
     v.decl.text_at[node] = v.decl.bytes.len().to_u32()
     v.decl.text_len[node] = text.len().to_u32()

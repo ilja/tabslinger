@@ -3,28 +3,28 @@
 namespace app
 
 /// The narrowest the palette is. Longer key names, which are words off the Mac, widen it.
-const PALETTE_MIN_WIDTH: f32 = 256.0
-const PALETTE_EDGE: f32 = 1.0
-const TILE_GAP: f32 = 4.0
-const TILE_HEIGHT: f32 = 24.0
-const TILE_TEXT: f32 = 11.8
-const TILE_LEFT: f32 = 8.0
-const TILE_RIGHT: f32 = 5.0
-const GROUP_GAP: f32 = 10.0
-const GROUP_LABEL: f32 = 12.0
-const CARD_HEIGHT: f32 = 45.0
-const PALETTE_TOP: f32 = 11.0
+priv const PALETTE_MIN_WIDTH: f32 = 256.0
+priv const PALETTE_EDGE: f32 = 1.0
+priv const TILE_GAP: f32 = 4.0
+priv const TILE_HEIGHT: f32 = 24.0
+priv const TILE_TEXT: f32 = 11.8
+priv const TILE_LEFT: f32 = 8.0
+priv const TILE_RIGHT: f32 = 5.0
+priv const GROUP_GAP: f32 = 10.0
+priv const GROUP_LABEL: f32 = 12.0
+priv const CARD_HEIGHT: f32 = 45.0
+priv const PALETTE_TOP: f32 = 11.0
 /// A row that fades out says there is more below.
-const PALETTE_FADE: f32 = 28.0
+priv const PALETTE_FADE: f32 = 28.0
 
 /// The groups of the palette, in order; their tiles are the actions of the group.
-const PALETTE_GROUPS: [Group; 5] = [.LeftHand, .RightHand, .Controls, .Fingering, .Marks]
+priv const PALETTE_GROUPS: [Group; 5] = [.LeftHand, .RightHand, .Controls, .Fingering, .Marks]
 
 /// The places in `ACTIONS` of the tiles of each group: they stand together. They are found when the
 /// app is built, as a look at the table while it runs copies it.
-const PALETTE_RANGES: [(u64, u64); 5] = [group_range(.LeftHand), group_range(.RightHand), group_range(.Controls), group_range(.Fingering), group_range(.Marks)]
+priv const PALETTE_RANGES: [(u64, u64); 5] = [group_range(.LeftHand), group_range(.RightHand), group_range(.Controls), group_range(.Fingering), group_range(.Marks)]
 
-fn group_range(group: Group) -> (u64, u64) {
+priv fn group_range(group: Group) -> (u64, u64) {
     let from: u64 = 0
     while from < ACTIONS.len() && ACTIONS[from].group != group { from += 1 }
     let to = from
@@ -33,7 +33,7 @@ fn group_range(group: Group) -> (u64, u64) {
 }
 
 /// The palette's width: every tile has room for its name and key.
-fn measure_palette(mut v: ui.View<Msg>) -> f32 {
+priv fn measure_palette(mut v: ui.View<Msg>) -> f32 {
     let widest: f32 = 0.0
     for range in PALETTE_RANGES {
         let (from, to) = range
@@ -43,20 +43,20 @@ fn measure_palette(mut v: ui.View<Msg>) -> f32 {
 }
 
 /// The least width that the tile of `a` needs.
-fn tile_need(mut v: ui.View<Msg>, a: Action) -> f32 {
+priv fn tile_need(mut v: ui.View<Msg>, a: Action) -> f32 {
     let key = if a.keys.is_empty() { 0.0f32 } else { kit.SPACE_8 + kit.key_cap_width(mut v, a.keys) }
     TILE_LEFT + kit.frame_text_width(mut v, a.label, TILE_TEXT, 400) + key + TILE_RIGHT
 }
 
-fn tile_rows(range: (u64, u64)) -> u64 { (range.1 - range.0 + 1) / 2 }
+priv fn tile_rows(range: (u64, u64)) -> u64 { (range.1 - range.0 + 1) / 2 }
 
-fn palette_height() -> f32 {
+priv fn palette_height() -> f32 {
     let height = PALETTE_TOP + GROUP_LABEL + kit.SPACE_8 + CARD_HEIGHT
     for range in PALETTE_RANGES { height += GROUP_GAP + GROUP_LABEL + tile_rows(range).to_f32() * (TILE_HEIGHT + TILE_GAP) }
     height
 }
 
-fn draw_technique_palette(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_technique_palette(s: AppState, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.panel)
     let size = ui.Size { w: s.measures.palette_width - PALETTE_EDGE, h: s.score_size().h }
@@ -82,7 +82,7 @@ fn draw_technique_palette(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The ground coming up over the last row that shows.
-fn fade(mut v: ui.View<Msg>, key: str, ground: ui.Color, at_top: bool) {
+priv fn fade(mut v: ui.View<Msg>, key: str, ground: ui.Color, at_top: bool) {
     let none = ground.with_alpha(0.0)
     v.col(key, ui.Box { w: .Fill, h: .Fill, justify: if at_top { .Start } else { .End } }) { mut v =>
         let shade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: if at_top { ground } else { none }, to: if at_top { none } else { ground }, vertical: true }) })
@@ -91,7 +91,7 @@ fn fade(mut v: ui.View<Msg>, key: str, ground: ui.Color, at_top: bool) {
 }
 
 /// The title and the note under the cursor.
-fn draw_palette_head(readout: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_palette_head(readout: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     v.col("head", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: points(GROUP_LABEL), align: .Center }) { mut v =>
             kit.section_label(mut v, "title", "Techniques", k.c.text_muted)
@@ -104,7 +104,7 @@ fn draw_palette_head(readout: core.CursorReadout, k: kit.Kit, chrome: kit.Chrome
 }
 
 /// The tiles, group by group.
-fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let width = (s.measures.palette_width - PALETTE_EDGE - 2.0 * kit.SPACE_12 - TILE_GAP) / 2.0
     v.col("groups", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         for g in 0..PALETTE_GROUPS.len() {
@@ -124,7 +124,7 @@ fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v:
     }
 }
 
-fn draw_cursor_card(r: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_cursor_card(r: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let muted = k.c.text_muted
     let card = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 6.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
     v.col("cursor-card", ui.Box { w: .Fill, h: points(CARD_HEIGHT), gap: 2.0, justify: .Center, style: card, pad: left_right(9.0, 9.0) }) { mut v =>
@@ -138,7 +138,7 @@ fn draw_cursor_card(r: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors,
 }
 
 /// A tile: lit when the technique is on the note, filled while its lens is open.
-fn draw_tile(s: AppState, index: u64, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_tile(s: AppState, index: u64, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let entry: view Action = ACTIONS[index]
     let status = s.facts().techniques[index]
     let current = if s.lens_kind() is .Some(kind) { entry.run == .Key(.Lens(kind)) } else { false }

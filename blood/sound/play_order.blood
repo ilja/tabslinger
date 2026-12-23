@@ -18,7 +18,7 @@ pub struct PlayedBar {
 
 /// The repeated passage the player is in.
 @derive(Copy)
-struct Passage {
+priv struct Passage {
     /// Where its repeat signs go back to.
     start: u64
     pass: u64 = 1
@@ -90,7 +90,7 @@ pub fn play_order(song: core.Song) -> Vec<PlayedBar> {
 
 /// Where the D.C. or D.S. at the end of bar `index` goes and up to where it plays; None
 /// without a jump or without its Segno.
-fn jump_from(bars: [core.MasterBar], index: u64) -> Option<(u64, core.Until)> {
+priv fn jump_from(bars: [core.MasterBar], index: u64) -> Option<(u64, core.Until)> {
     let .Some(sign) = bars[index].end_sign else { return .None }
     let .Some(until) = sign.jump_until() else { return .None }
     if !sign.goes_to_segno() { return .Some((0, until)) }
@@ -98,17 +98,17 @@ fn jump_from(bars: [core.MasterBar], index: u64) -> Option<(u64, core.Until)> {
     .Some((segno, until))
 }
 
-fn has_number(ending: core.Endings, pass: u64) -> bool { pass <= 8 && (ending.bits.to_u64() << 1) & (1u64 << pass) != 0 }
+priv fn has_number(ending: core.Endings, pass: u64) -> bool { pass <= 8 && (ending.bits.to_u64() << 1) & (1u64 << pass) != 0 }
 
 /// The highest ending number; 0 without any.
-fn last_number(ending: core.Endings) -> u64 {
+priv fn last_number(ending: core.Endings) -> u64 {
     let last: u64 = 0
     for number in 1..=8u64 { if has_number(ending, number) { last = number } }
     last
 }
 
 /// True when the endings right after a repeat sign, from bar `from` on, hold a pass after `pass`.
-fn ending_waits(bars: [core.MasterBar], from: u64, pass: u64) -> bool {
+priv fn ending_waits(bars: [core.MasterBar], from: u64, pass: u64) -> bool {
     for i in from..bars.len {
         if bars[i].ending.is_empty() || bars[i].repeat_start { return false }
         if last_number(bars[i].ending) > pass { return true }

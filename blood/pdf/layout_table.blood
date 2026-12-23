@@ -2,7 +2,7 @@
 namespace pdf
 
 /// The place of `glyph` among the covered ones.
-fn covered(d: [u8], at: u64, glyph: u64) -> Option<u64> {
+priv fn covered(d: [u8], at: u64, glyph: u64) -> Option<u64> {
     let low: u64 = 0
     let high = u16_at(d, at + 2)
     match u16_at(d, at) {
@@ -30,7 +30,7 @@ fn covered(d: [u8], at: u64, glyph: u64) -> Option<u64> {
 }
 
 /// The class of `glyph`, 0 for one that the definition does not name.
-fn class_of(d: [u8], at: u64, glyph: u64) -> u64 {
+priv fn class_of(d: [u8], at: u64, glyph: u64) -> u64 {
     match u16_at(d, at) {
         1 => {
             let first = u16_at(d, at + 2)
@@ -53,17 +53,17 @@ fn class_of(d: [u8], at: u64, glyph: u64) -> u64 {
 }
 
 /// What a glyph is. The first three are the bits with which a lookup leaves such glyphs out.
-const BASE: u64 = 0x02
-const LIGATURE: u64 = 0x04
-const MARK: u64 = 0x08
-const SUBSTITUTED: u64 = 0x10
-const LIGATED: u64 = 0x20
-const MULTIPLIED: u64 = 0x40
+priv const BASE: u64 = 0x02
+priv const LIGATURE: u64 = 0x04
+priv const MARK: u64 = 0x08
+priv const SUBSTITUTED: u64 = 0x10
+priv const LIGATED: u64 = 0x20
+priv const MULTIPLIED: u64 = 0x40
 
-const IGNORED_KINDS: u64 = 0x0E
-const USES_MARK_SET: u64 = 0x10
+priv const IGNORED_KINDS: u64 = 0x0E
+priv const USES_MARK_SET: u64 = 0x10
 /// The kind of attachment of a mark, in a lookup's flag and in what a glyph is.
-const ATTACHMENT: u64 = 0xFF00
+priv const ATTACHMENT: u64 = 0xFF00
 
 /// The table GDEF. Offsets are 0 for what the font does not have.
 @derive(Copy)
@@ -79,7 +79,7 @@ fn GlyphClasses.read(d: [u8], table: Span) -> GlyphClasses {
 }
 
 /// Where the offset in `field` of the table at `base` leads; 0 for an empty one.
-fn offset_at(d: [u8], base: u64, field: u64) -> u64 {
+priv fn offset_at(d: [u8], base: u64, field: u64) -> u64 {
     let offset = u16_at(d, base + field)
     if offset == 0 { 0 } else { base + offset }
 }
@@ -104,7 +104,7 @@ fn GlyphClasses.is_in_mark_set(c: GlyphClasses, d: [u8], set: u64, glyph: u64) -
 @derive(Copy)
 struct Digest { low: u64 = 0, middle: u64 = 0, high: u64 = 0 }
 
-const FULL_DIGEST: Digest = Digest { low: std.u64.MAX, middle: std.u64.MAX, high: std.u64.MAX }
+priv const FULL_DIGEST: Digest = Digest { low: std.u64.MAX, middle: std.u64.MAX, high: std.u64.MAX }
 
 @inline
 fn Digest.may_have(x: Digest, glyph: u64) -> bool {
@@ -112,7 +112,7 @@ fn Digest.may_have(x: Digest, glyph: u64) -> bool {
 }
 
 /// The bits `first` to `last` of a word that starts again after 64.
-fn bits_between(first: u64, last: u64) -> u64 {
+priv fn bits_between(first: u64, last: u64) -> u64 {
     if last - first >= 63 { return std.u64.MAX }
     let ones = (1u64 << (last - first + 1)) - 1
     ones.rotate_left(first & 63)
@@ -125,7 +125,7 @@ fn Digest.add(mut x: Digest, first: u64, last: u64) {
     x.high |= bits_between(first >> 9, last >> 9)
 }
 
-fn Digest.add_covered(mut x: Digest, d: [u8], at: u64) {
+priv fn Digest.add_covered(mut x: Digest, d: [u8], at: u64) {
     let count = u16_at(d, at + 2)
     match u16_at(d, at) {
         1 => { for i in 0..count { x.add(u16_at(d, at + 4 + 2 * i), u16_at(d, at + 4 + 2 * i)) } }
@@ -135,7 +135,7 @@ fn Digest.add_covered(mut x: Digest, d: [u8], at: u64) {
 }
 
 @derive(Copy, Eq)
-enum RuleKind {
+priv enum RuleKind {
     Single
     Multiple
     Alternate
@@ -151,10 +151,10 @@ enum RuleKind {
     MarkToMark
 }
 
-const EXTENSION_SUBSTITUTION: u64 = 7
-const EXTENSION_POSITIONING: u64 = 9
+priv const EXTENSION_SUBSTITUTION: u64 = 7
+priv const EXTENSION_POSITIONING: u64 = 9
 
-fn rule_kind(positions: bool, number: u64) -> Option<RuleKind> {
+priv fn rule_kind(positions: bool, number: u64) -> Option<RuleKind> {
     .Some(match (positions, number) {
         (false, 1) => .Single
         (false, 2) => .Multiple
@@ -175,10 +175,10 @@ fn rule_kind(positions: bool, number: u64) -> Option<RuleKind> {
 
 /// One table of rules of a lookup, tried after the ones before it.
 @derive(Copy)
-struct Rules { kind: RuleKind, at: u64 }
+priv struct Rules { kind: RuleKind, at: u64 }
 
 /// Where the first glyph of the rules is covered.
-fn Rules.coverage(r: Rules, d: [u8]) -> u64 {
+priv fn Rules.coverage(r: Rules, d: [u8]) -> u64 {
     // In the third format of a context a list of coverages stands in for the one of the others.
     let third = u16_at(d, r.at) == 3
     let field: u64 = match r.kind {
@@ -190,7 +190,7 @@ fn Rules.coverage(r: Rules, d: [u8]) -> u64 {
 }
 
 @derive(Copy)
-struct Lookup {
+priv struct Lookup {
     flag: u64
     mark_set: u64
     first: u64
@@ -204,8 +204,8 @@ struct Lookup {
 struct LayoutTable { at: u64, lookups: Vec<Lookup>, rules: Vec<Rules> }
 
 /// More rules than this no font has: a file that says so is broken, and gets no rules at all.
-const MAX_RULES: u64 = 20_000
-const MAX_COVERED: u64 = 2_000_000
+priv const MAX_RULES: u64 = 20_000
+priv const MAX_COVERED: u64 = 2_000_000
 
 fn LayoutTable.read(d: [u8], span: Span, positions: bool) -> LayoutTable {
     let table = LayoutTable { at: span.at, lookups: [], rules: [] }
@@ -240,7 +240,7 @@ fn LayoutTable.read(d: [u8], span: Span, positions: bool) -> LayoutTable {
 }
 
 /// `tag` in a list of tags with offsets that count from `base`.
-fn tagged(d: [u8], list: u64, base: u64, tag: u64) -> Option<u64> {
+priv fn tagged(d: [u8], list: u64, base: u64, tag: u64) -> Option<u64> {
     for i in 0..u16_at(d, list) {
         if u32_at(d, list + 2 + 6 * i) == tag { return .Some(base + u16_at(d, list + 2 + 6 * i + 4)) }
     }
@@ -249,11 +249,11 @@ fn tagged(d: [u8], list: u64, base: u64, tag: u64) -> Option<u64> {
 
 /// The rules that a script turns on.
 @derive(Copy)
-struct ScriptRules { system: u64, tag: u64 }
+priv struct ScriptRules { system: u64, tag: u64 }
 
-const DEFAULT_SCRIPT: u64 = 0x44464c54 // DFLT
-const DEFAULT_LANGUAGE: u64 = 0x64666c74 // dflt
-const LATIN_SCRIPT: u64 = 0x6c61746e // latn
+priv const DEFAULT_SCRIPT: u64 = 0x44464c54 // DFLT
+priv const DEFAULT_LANGUAGE: u64 = 0x64666c74 // dflt
+priv const LATIN_SCRIPT: u64 = 0x6c61746e // latn
 
 /// The rules for the script `tag`, or those that the font has for any script.
 fn LayoutTable.script(table: LayoutTable, d: [u8], tag: u64) -> Option<ScriptRules> {
@@ -271,13 +271,13 @@ fn LayoutTable.script(table: LayoutTable, d: [u8], tag: u64) -> Option<ScriptRul
 
 /// A lookup that a feature turns on, for the glyphs that have a bit of `mask`.
 @derive(Copy)
-struct Step { stage: u64, lookup: u64, mask: u32, skips_zwnj: bool, skips_zwj: bool }
+priv struct Step { stage: u64, lookup: u64, mask: u32, skips_zwnj: bool, skips_zwj: bool }
 
 /// A feature that shaping turns on. All steps of a stage come before those of the next.
 @derive(Copy)
-struct Feature { tag: u64, stage: u64 = 1, mask: u32 = ALL_GLYPHS, skips_zwnj: bool = true, skips_zwj: bool = true }
+priv struct Feature { tag: u64, stage: u64 = 1, mask: u32 = ALL_GLYPHS, skips_zwnj: bool = true, skips_zwj: bool = true }
 
-const ALL_GLYPHS: u32 = 1
+priv const ALL_GLYPHS: u32 = 1
 
 /// The features by their index in the table: `(feature, index)` of each that the script has.
 fn LayoutTable.steps(table: LayoutTable, d: [u8], script: ScriptRules, features: [Feature]) -> Vec<Step> {
@@ -316,7 +316,7 @@ fn LayoutTable.steps(table: LayoutTable, d: [u8], script: ScriptRules, features:
     kept
 }
 
-fn LayoutTable.add_steps(table: LayoutTable, d: [u8], list: u64, index: u64, feature: Feature, mut steps: Vec<Step>) {
+priv fn LayoutTable.add_steps(table: LayoutTable, d: [u8], list: u64, index: u64, feature: Feature, mut steps: Vec<Step>) {
     let at = list + u16_at(d, list + 2 + 6 * index + 4)
     for i in 0..u16_at(d, at + 2) {
         let lookup = u16_at(d, at + 4 + 2 * i)

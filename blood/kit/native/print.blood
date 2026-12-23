@@ -38,7 +38,7 @@ pub layer LivePrinter: Printer needs { PrintSys } {
 }
 
 /// The name of a print job: on one line, and never empty.
-fn job_name(document: str) -> str {
+priv fn job_name(document: str) -> str {
     let line: str = ""
     for c in document.chars() { if c >= 0x20 && !(c >= 0x7f && c < 0xa0) { line.push_scalar(c) } }
     let name = line.trim()

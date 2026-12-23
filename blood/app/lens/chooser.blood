@@ -2,12 +2,12 @@
 /// rasgueado patterns as a grid.
 namespace app
 
-const CHOICE_TILE: f32 = 66.0
-const PATTERN_ROW: f32 = 26.0
-const PATTERN_NAME: f32 = 42.0
-const CHOICE_GLYPH: ui.Size = ui.Size { w: 48.0, h: 22.0 }
+priv const CHOICE_TILE: f32 = 66.0
+priv const PATTERN_ROW: f32 = 26.0
+priv const PATTERN_NAME: f32 = 42.0
+priv const CHOICE_GLYPH: ui.Size = ui.Size { w: 48.0, h: 22.0 }
 
-fn chooser_look(d: core.ChooserDraft) -> LensLook {
+priv fn chooser_look(d: core.ChooserDraft) -> LensLook {
     match d.kind() {
         .LeftFinger => LensLook { title: "Left hand", cap: "F", width: 400.0 }
         .RightFinger => LensLook { title: "Right hand", cap: "⇧F", width: 400.0 }
@@ -21,7 +21,7 @@ fn chooser_look(d: core.ChooserDraft) -> LensLook {
     }
 }
 
-fn chooser_hints(d: core.ChooserDraft) -> Vec<(str, str)> {
+priv fn chooser_hints(d: core.ChooserDraft) -> Vec<(str, str)> {
     let (keys, what) = match d.kind() {
         .LeftFinger => ("T 1–4", "Finger")
         .RightFinger => ("p i m a c", "Finger")
@@ -36,7 +36,7 @@ fn chooser_hints(d: core.ChooserDraft) -> Vec<(str, str)> {
     [(keys, what), (if d.kind() == .Rasgueado { "← → ↑ ↓" } else { "← →" }, "Choose")]
 }
 
-fn chooser_words(d: core.ChooserDraft, song: core.Song) -> (str, str) {
+priv fn chooser_words(d: core.ChooserDraft, song: core.Song) -> (str, str) {
     let options = d.options()
     let chosen: view core.ChooserOption = options[d.choice()]
     let place = if d.kind() is .LeftFinger | .RightFinger { core.note_place(d.targets()) } else { core.beat_place(d.targets(), song) }
@@ -50,13 +50,13 @@ fn chooser_words(d: core.ChooserDraft, song: core.Song) -> (str, str) {
     (place, detail)
 }
 
-fn chooser_height(d: core.ChooserDraft) -> f32 {
+priv fn chooser_height(d: core.ChooserDraft) -> f32 {
     if d.kind() != .Rasgueado { return kit.SPACE_8 + CHOICE_TILE }
     let rows = (d.kind().option_count() + d.kind().columns() - 1) / d.kind().columns()
     kit.SPACE_8 + rows.to_f32() * (PATTERN_ROW + kit.SPACE_4) - kit.SPACE_4
 }
 
-fn draw_chooser(s: AppState, d: core.ChooserDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_chooser(s: AppState, d: core.ChooserDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let options = d.options()
     let columns = d.kind().columns()
     lens_column(mut v, kit.SPACE_4) { mut v =>
@@ -70,7 +70,7 @@ fn draw_chooser(s: AppState, d: core.ChooserDraft, pen: LensPen, mut v: ui.View<
     }
 }
 
-fn draw_option(s: AppState, d: core.ChooserDraft, index: u64, option: core.ChooserOption, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_option(s: AppState, d: core.ChooserDraft, index: u64, option: core.ChooserOption, pen: LensPen, mut v: ui.View<Msg>) {
     let current = d.choice() == index
     let ink = pen.choice_ink(current)
     let muted = pen.k.c.text_muted
@@ -101,6 +101,6 @@ fn draw_option(s: AppState, d: core.ChooserDraft, index: u64, option: core.Choos
 }
 
 /// The SMuFL glyph of a dynamic.
-fn dynamic_glyph(level: core.Dynamic) -> u32 {
+priv fn dynamic_glyph(level: core.Dynamic) -> u32 {
     match level { .Ppp => 0xe52a, .Pp => 0xe52b, .P => 0xe520, .Mp => 0xe52c, .Mf => 0xe52d, .F => 0xe522, .Ff => 0xe52f, .Fff => 0xe530 }
 }

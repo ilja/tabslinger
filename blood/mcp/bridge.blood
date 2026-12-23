@@ -1,20 +1,20 @@
 /// `tabslinger mcp`: serve MCP over stdin/stdout and forward tool calls to the app socket.
 namespace mcp
 
-const BRIDGE_REPLY_TIMEOUT: std.time.Duration = std.time.seconds(30)
+priv const BRIDGE_REPLY_TIMEOUT: std.time.Duration = std.time.seconds(30)
 /// How long calls may still run once the client has gone.
-const DRAIN_TIMEOUT: std.time.Duration = std.time.seconds(5)
+priv const DRAIN_TIMEOUT: std.time.Duration = std.time.seconds(5)
 
 /// What an agent reads about the server as a whole.
 pub const INSTRUCTIONS: str = "Edits the song open in the TabSlinger app while the user watches. Call get_outline first for the document id and revision; pass both as document and expected_revision to every call that changes something, and use the revision each reply returns. Positions are exact fractions of a whole note as text; copy them from get_bars."
 
-fn server_info() -> ServerInfo { ServerInfo { name: "tabslinger", version: APP_VERSION, instructions: INSTRUCTIONS } }
+priv fn server_info() -> ServerInfo { ServerInfo { name: "tabslinger", version: APP_VERSION, instructions: INSTRUCTIONS } }
 
 /// A call that a task makes for the client.
-struct Work { id: str, request: Request, modern: bool }
+priv struct Work { id: str, request: Request, modern: bool }
 
 /// Sends one line to the client.
-fn write_line(output: std.sync.Mutex<()>, line: str) needs { std.sys.Stdio } {
+priv fn write_line(output: std.sync.Mutex<()>, line: str) needs { std.sys.Stdio } {
     let bytes = std.bytes.Bytes.with_capacity(line.len() + 1)
     bytes.push_str(line)
     bytes.push_byte('\n')
@@ -23,7 +23,7 @@ fn write_line(output: std.sync.Mutex<()>, line: str) needs { std.sys.Stdio } {
 }
 
 /// Makes one call and answers it, unless the client has cancelled it meanwhile.
-fn make_call(work: std.sync.Channel<Work>, waiting: std.sync.Mutex<Vec<str>>, output: std.sync.Mutex<()>, path: Result<str, CallError>)
+priv fn make_call(work: std.sync.Channel<Work>, waiting: std.sync.Mutex<Vec<str>>, output: std.sync.Mutex<()>, path: Result<str, CallError>)
     needs { Link, std.sys.Stdio } {
     let Work { id, request, modern } = work.recv() ?? { return }
     let response = match path {
@@ -37,7 +37,7 @@ fn make_call(work: std.sync.Channel<Work>, waiting: std.sync.Mutex<Vec<str>>, ou
 }
 
 /// Removes `id`; false when it is not there any more.
-fn forget(mut ids: Vec<str>, id: str) -> bool {
+priv fn forget(mut ids: Vec<str>, id: str) -> bool {
     let before = ids.len()
     ids.retain { waiting => waiting != id }
     ids.len() < before

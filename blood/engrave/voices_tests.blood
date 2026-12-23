@@ -2,14 +2,14 @@
 namespace engrave
 
 /// Whether each stem of voice `voice` points up, in beat order.
-fn stems_up(layout: ScoreLayout, voice: u8) -> Vec<bool> {
+priv fn stems_up(layout: ScoreLayout, voice: u8) -> Vec<bool> {
     [line.to.y < line.from.y for line in lines_of(layout.systems[0].items, .Stem) if in_voice(line.address, voice)]
 }
 
-fn in_voice(address: Option<ItemAddress>, voice: u8) -> bool { if address is .Some(at) { at.voice == voice } else { false } }
+priv fn in_voice(address: Option<ItemAddress>, voice: u8) -> bool { if address is .Some(at) { at.voice == voice } else { false } }
 
 /// The pen positions of the noteheads and rests of voice `voice`.
-fn heads_and_rests(layout: ScoreLayout, voice: u8) -> Vec<Point> {
+priv fn heads_and_rests(layout: ScoreLayout, voice: u8) -> Vec<Point> {
     let points: Vec<Point> = []
     for glyph in glyphs_of(layout.systems[0].items) {
         let head = glyph.codepoint >= 0xE0A0 && glyph.codepoint <= 0xE0FF
@@ -19,7 +19,7 @@ fn heads_and_rests(layout: ScoreLayout, voice: u8) -> Vec<Point> {
     points
 }
 
-fn numbers_of(layout: ScoreLayout, voice: u8) -> Vec<Point> {
+priv fn numbers_of(layout: ScoreLayout, voice: u8) -> Vec<Point> {
     [text.at for text in texts_of(layout.systems[0].items, .Fret) if in_voice(text.address, voice)]
 }
 
@@ -91,10 +91,10 @@ test "signs that every voice shares belong to no voice" {
 }
 
 /// The H, P and sl. letters of the one system.
-fn letters_of(layout: ScoreLayout) -> Vec<str> { words_of(layout, [TextRole.Label, TextRole.Italic]) }
+priv fn letters_of(layout: ScoreLayout) -> Vec<str> { words_of(layout, [TextRole.Label, TextRole.Italic]) }
 
 /// A quarter on `string` that leads on to one on `to`.
-fn led(string: u8, from: u8, to: u8) -> Vec<core.Beat> {
+priv fn led(string: u8, from: u8, to: u8) -> Vec<core.Beat> {
     [beat_with(4, [marked_note(string, from, core.NoteMarks { legato: true })]), single(4, string, to)]
 }
 

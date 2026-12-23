@@ -6,12 +6,12 @@ pub const BLACK: ui.Color = ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
 
 /// Lightness, the green-red and blue-yellow axes of OKLab, and alpha.
 @derive(Copy)
-struct Oklab { l: f32, a: f32, b: f32, alpha: f32 }
+priv struct Oklab { l: f32, a: f32, b: f32, alpha: f32 }
 
 /// Packed sRGB `0xRRGGBB`, opaque.
 pub fn srgb(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
-fn to_oklab(c: ui.Color) -> Oklab {
+priv fn to_oklab(c: ui.Color) -> Oklab {
     let l = std.f32.cbrt(0.41222147 * c.r + 0.53633255 * c.g + 0.051445995 * c.b)
     let m = std.f32.cbrt(0.2119035 * c.r + 0.6806995 * c.g + 0.10739696 * c.b)
     let s = std.f32.cbrt(0.08830246 * c.r + 0.28171885 * c.g + 0.6299787 * c.b)
@@ -24,7 +24,7 @@ fn to_oklab(c: ui.Color) -> Oklab {
 }
 
 /// The channels are not held to 0 to 1: a colour outside sRGB shows in them.
-fn from_oklab_unclamped(c: Oklab) -> ui.Color {
+priv fn from_oklab_unclamped(c: Oklab) -> ui.Color {
     if c.a == 0.0 && c.b == 0.0 {
         let y = c.l * c.l * c.l
         return ui.Color { r: y, g: y, b: y, a: c.alpha }
@@ -43,21 +43,21 @@ fn from_oklab_unclamped(c: Oklab) -> ui.Color {
     }
 }
 
-fn from_oklab(c: Oklab) -> ui.Color {
+priv fn from_oklab(c: Oklab) -> ui.Color {
     let raw = from_oklab_unclamped(c)
     ui.Color { r: ui.clamp01(raw.r), g: ui.clamp01(raw.g), b: ui.clamp01(raw.b), a: ui.clamp01(raw.a) }
 }
 
 /// Lightness, chroma and the hue in degrees.
-fn oklch(l: f32, c: f32, h: f32) -> ui.Color { oklcha(l, c, h, 1.0) }
+priv fn oklch(l: f32, c: f32, h: f32) -> ui.Color { oklcha(l, c, h, 1.0) }
 
-fn oklcha(l: f32, c: f32, h: f32, alpha: f32) -> ui.Color {
+priv fn oklcha(l: f32, c: f32, h: f32, alpha: f32) -> ui.Color {
     if c == 0.0 { return from_oklab(Oklab { l, a: 0.0, b: 0.0, alpha }) }
     let turn: f32 = h * 0.017453292
     from_oklab(Oklab { l, a: c * std.f32.cos(turn), b: c * std.f32.sin(turn), alpha })
 }
 
-fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+priv fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
 
 /// The WCAG contrast of two opaque colours, 1 to 21.
 pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
@@ -66,10 +66,10 @@ pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
     (std.f32.max(x, y) + 0.05) / (std.f32.min(x, y) + 0.05)
 }
 
-fn toward(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+priv fn toward(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 /// `t` of the way from `a` to `b` in linear light, alpha too.
-fn mix_alpha(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+priv fn mix_alpha(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     ui.Color { r: toward(a.r, b.r, t), g: toward(a.g, b.g, t), b: toward(a.b, b.b, t), a: toward(a.a, b.a, t) }
 }
 
@@ -79,7 +79,7 @@ pub fn mix(from: ui.Color, to: ui.Color, amount: f32) -> ui.Color {
 }
 
 /// `t` of the way from `a` to `b` in OKLab.
-fn mix_oklab(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+priv fn mix_oklab(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     let x = to_oklab(a)
     let y = to_oklab(b)
     from_oklab(Oklab { l: toward(x.l, y.l, t), a: toward(x.a, y.a, t), b: toward(x.b, y.b, t), alpha: toward(x.alpha, y.alpha, t) })
@@ -87,21 +87,21 @@ fn mix_oklab(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
 
 /// `color` as it shows over `ground`, mixed in linear light. The themes derive colours this way;
 /// `Kit.over` is how a translucent colour is painted.
-fn opaque_over(color: ui.Color, ground: ui.Color) -> ui.Color {
+priv fn opaque_over(color: ui.Color, ground: ui.Color) -> ui.Color {
     if color.a >= 1.0 { return color }
     mix(ground, color, ui.clamp01(color.a))
 }
 
 /// `color` when it reaches `min_ratio` contrast over `ground`, else `fallback`.
-fn ensure_readable(color: ui.Color, ground: ui.Color, fallback: ui.Color, min_ratio: f32) -> ui.Color {
+priv fn ensure_readable(color: ui.Color, ground: ui.Color, fallback: ui.Color, min_ratio: f32) -> ui.Color {
     if contrast(opaque_over(color, ground), ground) >= min_ratio { color } else { fallback }
 }
 
-fn black_or_white_on(ground: ui.Color) -> ui.Color {
+priv fn black_or_white_on(ground: ui.Color) -> ui.Color {
     if contrast(BLACK, ground) >= contrast(WHITE, ground) { BLACK } else { WHITE }
 }
 
-fn hex_digit(b: u8) -> Option<u8> {
+priv fn hex_digit(b: u8) -> Option<u8> {
     if b >= '0' && b <= '9' { return .Some(b - '0') }
     let low = b | 0x20u8
     if low >= 'a' && low <= 'f' { .Some(low - 'a' + 10) } else { .None }

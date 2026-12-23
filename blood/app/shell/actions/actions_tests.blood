@@ -1,6 +1,6 @@
 namespace app
 
-const PLATFORMS: [Platform; 3] = [.Mac, .Linux, .Windows]
+priv const PLATFORMS: [Platform; 3] = [.Mac, .Linux, .Windows]
 
 test "every id and every key of a platform is there once" {
     for platform in PLATFORMS {
@@ -15,7 +15,7 @@ test "every id and every key of a platform is there once" {
     }
 }
 
-fn key_of(i: u64, platform: Platform) -> Option<KeyPress> { key_press(ACTIONS[i].keys, platform) }
+priv fn key_of(i: u64, platform: Platform) -> Option<KeyPress> { key_press(ACTIONS[i].keys, platform) }
 
 test "every key cap names a key the window knows" {
     for platform in PLATFORMS {
@@ -41,7 +41,7 @@ test "only the mac leaves quit to the system" {
 }
 
 /// Every item under `entries`, with its place among the menus.
-fn flat_items(entries: Vec<kit.MenuEntry>, mut items: Vec<kit.MenuItem>) {
+priv fn flat_items(entries: Vec<kit.MenuEntry>, mut items: Vec<kit.MenuItem>) {
     for entry in entries {
         match entry {
             .Item { item } => items.push(item.clone())
@@ -51,7 +51,7 @@ fn flat_items(entries: Vec<kit.MenuEntry>, mut items: Vec<kit.MenuItem>) {
     }
 }
 
-fn items_of(platform: Platform, m: MenuState) -> Vec<kit.MenuItem> {
+priv fn items_of(platform: Platform, m: MenuState) -> Vec<kit.MenuItem> {
     let items: Vec<kit.MenuItem> = []
     flat_items(menu_entries(platform, m, []), mut items)
     items
@@ -68,7 +68,7 @@ test "the menus list every action of the platform once" {
     }
 }
 
-fn dimmed(m: MenuState) -> Vec<str> {
+priv fn dimmed(m: MenuState) -> Vec<str> {
     let ids: Vec<str> = []
     for item in items_of(.Mac, m) { if !item.enabled && item.id.to_u64() < ACTIONS.len() { ids.push(ACTIONS[item.id.to_u64()].id.clone()) } }
     ids

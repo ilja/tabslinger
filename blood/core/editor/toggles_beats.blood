@@ -43,7 +43,7 @@ fn EditorSession.alternate_picking(s: EditorSession) -> Vec<Command> {
 }
 
 /// Down when `pos` is an even number of `unit`s into the bar.
-fn stroke_at(pos: Fraction, unit: Fraction) -> Strum {
+priv fn stroke_at(pos: Fraction, unit: Fraction) -> Strum {
     // Only the length of a gap in a file has terms too large for this.
     let units = try { pos.num.checked_mul(unit.den.to_i64())? / pos.den.to_i64().checked_mul(unit.num)? } catch {
         std.Overflow { .. } => (pos.to_f64() / unit.to_f64()).to_i64()
@@ -68,8 +68,8 @@ fn EditorSession.fermata_toggle(s: EditorSession) -> Vec<Command> {
     [.SetMark(SetMark { at: place.at, mark: .Fermata }) for place in beats]
 }
 
-fn mark_beats(beats: [KeyBeat], technique: Technique) -> Vec<Command> {
+priv fn mark_beats(beats: [KeyBeat], technique: Technique) -> Vec<Command> {
     [.SetTechnique(SetTechnique { at: place.at, technique: technique.clone() }) for place in beats]
 }
 
-fn clear_beats(beats: [KeyBeat], kind: TechniqueKind) -> Vec<Command> { [.ClearTechnique(ClearTechnique { at: place.at, kind }) for place in beats] }
+priv fn clear_beats(beats: [KeyBeat], kind: TechniqueKind) -> Vec<Command> { [.ClearTechnique(ClearTechnique { at: place.at, kind }) for place in beats] }

@@ -9,8 +9,8 @@ pub enum Entry {
     String(u64)
 }
 
-const ENTRIES: u64 = 20
-const STRINGS: u64 = 6
+priv const ENTRIES: u64 = 20
+priv const STRINGS: u64 = 6
 
 /// Its place among the texts of the form.
 fn Entry.place(e: Entry) -> u64 {
@@ -111,7 +111,7 @@ fn SettingsForm.set_text(mut f: SettingsForm, entry: Entry, text: str) {
     f.texts[entry.place()].select_all()
 }
 
-fn SettingsForm.set_bar_values(mut f: SettingsForm, values: core.BarValues) {
+priv fn SettingsForm.set_bar_values(mut f: SettingsForm, values: core.BarValues) {
     f.set_text(.Tempo, values.tempo)
     f.key = values.key
     if values.meter is .Listed(sig) {
@@ -121,17 +121,17 @@ fn SettingsForm.set_bar_values(mut f: SettingsForm, values: core.BarValues) {
 }
 
 /// Fills the typed fields, so that "Other…" starts from the listed time signature.
-fn SettingsForm.set_meter_terms(mut f: SettingsForm, sig: core.TimeSignature) {
+priv fn SettingsForm.set_meter_terms(mut f: SettingsForm, sig: core.TimeSignature) {
     f.set_text(.Numerator, "${sig.numerator}")
     f.set_text(.Denominator, "${sig.denominator}")
 }
 
-fn SettingsForm.set_strings(mut f: SettingsForm, tuning: core.Tuning) {
+priv fn SettingsForm.set_strings(mut f: SettingsForm, tuning: core.Tuning) {
     for i in 0..STRINGS { f.set_text(.String(i), core.pitch_name(tuning.open_midi[STRINGS - 1 - i])) }
 }
 
 /// Fills the track's part from `draft`, whose track has `tuning`.
-fn SettingsForm.set_track_values(mut f: SettingsForm, tuning: core.Tuning, draft: core.SongDraft) {
+priv fn SettingsForm.set_track_values(mut f: SettingsForm, tuning: core.Tuning, draft: core.SongDraft) {
     f.set_text(.TrackName, draft.track_name)
     f.set_text(.Instrument, draft.instrument)
     f.set_text(.Capo, draft.capo)
@@ -142,7 +142,7 @@ fn SettingsForm.set_track_values(mut f: SettingsForm, tuning: core.Tuning, draft
     f.set_strings(tuning)
 }
 
-fn SettingsForm.set_repeats(mut f: SettingsForm, repeats: core.RepeatDraft) {
+priv fn SettingsForm.set_repeats(mut f: SettingsForm, repeats: core.RepeatDraft) {
     f.repeat_start = repeats.start
     f.repeat_end = repeats.end
     f.set_text(.Times, repeats.times)
@@ -150,7 +150,7 @@ fn SettingsForm.set_repeats(mut f: SettingsForm, repeats: core.RepeatDraft) {
     f.set_text(.EndingLastBar, repeats.ending_last_bar)
 }
 
-fn preset_place(tuning: core.Tuning) -> Option<u64> {
+priv fn preset_place(tuning: core.Tuning) -> Option<u64> {
     for i in 0..core.TUNING_PRESETS.len() { if core.TUNING_PRESETS[i].tuning == tuning { return .Some(i) } }
     .None
 }
@@ -184,9 +184,9 @@ pub fn SettingsForm.of_bar(document: u64, doc: core.Document, index: u64) -> Opt
 }
 
 /// A bar number as commands count it, from 1.
-fn bar_number(index: u64) -> u32 { index.to_u32() + 1 }
+priv fn bar_number(index: u64) -> u32 { index.to_u32() + 1 }
 
-fn SettingsForm.bar_values(f: SettingsForm) -> core.BarValues {
+priv fn SettingsForm.bar_values(f: SettingsForm) -> core.BarValues {
     core.BarValues {
         tempo: f.text(.Tempo)
         key: f.key
@@ -194,13 +194,13 @@ fn SettingsForm.bar_values(f: SettingsForm) -> core.BarValues {
     }
 }
 
-fn SettingsForm.tuning_draft(f: SettingsForm) -> core.TuningDraft {
+priv fn SettingsForm.tuning_draft(f: SettingsForm) -> core.TuningDraft {
     if f.preset is .Some(place) { return .Preset(core.TUNING_PRESETS[place].tuning) }
     .Typed([f.text(.String(0)), f.text(.String(1)), f.text(.String(2)), f.text(.String(3)), f.text(.String(4)), f.text(.String(5))])
 }
 
 /// The entries as a draft for the track of `before`.
-fn SettingsForm.song_draft(f: SettingsForm, before: core.SongDraft) -> core.SongDraft {
+priv fn SettingsForm.song_draft(f: SettingsForm, before: core.SongDraft) -> core.SongDraft {
     core.SongDraft {
         track: before.track, title: f.text(.Title), subtitle: f.text(.Subtitle), artist: f.text(.Artist), opening: f.bar_values()
         track_name: f.text(.TrackName), instrument: f.text(.Instrument), tuning: f.tuning_draft(), capo: f.text(.Capo), keep: f.keep
@@ -208,11 +208,11 @@ fn SettingsForm.song_draft(f: SettingsForm, before: core.SongDraft) -> core.Song
     }
 }
 
-fn SettingsForm.repeat_draft(f: SettingsForm) -> core.RepeatDraft {
+priv fn SettingsForm.repeat_draft(f: SettingsForm) -> core.RepeatDraft {
     core.RepeatDraft { start: f.repeat_start, end: f.repeat_end, times: f.text(.Times), ending: f.text(.Ending), ending_last_bar: f.text(.EndingLastBar) }
 }
 
-fn SettingsForm.bar_draft(f: SettingsForm) -> core.BarDraft {
+priv fn SettingsForm.bar_draft(f: SettingsForm) -> core.BarDraft {
     core.BarDraft { values: f.bar_values(), section: f.text(.Section), repeats: f.repeat_draft(), swing: f.swing, start_sign: f.start_sign, end_sign: f.end_sign }
 }
 
@@ -259,7 +259,7 @@ pub fn SettingsForm.follow(mut f: SettingsForm, document: u64, doc: core.Documen
     true
 }
 
-fn SettingsForm.move_to_track(mut f: SettingsForm, index: u64) {
+priv fn SettingsForm.move_to_track(mut f: SettingsForm, index: u64) {
     match f.of {
         .Song { before, track } => { if before.track != index { f.of = .Song { before: core.SongDraft { track: index, ..before.clone() }, track } } }
         .Track { before, track } => { if before.track != index { f.of = .Track { before: core.SongDraft { track: index, ..before.clone() }, track } } }
@@ -268,7 +268,7 @@ fn SettingsForm.move_to_track(mut f: SettingsForm, index: u64) {
 }
 
 /// Moves the track's part of Song Settings to another track; the song's entries stay.
-fn SettingsForm.repoint_track(mut f: SettingsForm, doc: core.Document, index: u64) {
+priv fn SettingsForm.repoint_track(mut f: SettingsForm, doc: core.Document, index: u64) {
     let .Some(id) = doc.track_id(index) else { return }
     let .Song { before, .. } = f.of else { return }
     let fresh = core.SongDraft.of(doc.song(), index)
@@ -279,7 +279,7 @@ fn SettingsForm.repoint_track(mut f: SettingsForm, doc: core.Document, index: u6
 }
 
 /// Keeps the dialog's bar numbers on their bars when its bar moved to `bar`.
-fn SettingsForm.move_to_bar(mut f: SettingsForm, bar: u32) {
+priv fn SettingsForm.move_to_bar(mut f: SettingsForm, bar: u32) {
     let .Bar { before, bar: at, id } = f.of else { return }
     let by = bar.to_i64() - at.to_i64()
     if by == 0 { return }
@@ -292,33 +292,33 @@ fn SettingsForm.move_to_bar(mut f: SettingsForm, bar: u32) {
     f.set_text(.EndingLastBar, typed.ending_last_bar)
 }
 
-const COMMON_METERS: [(u8, u8); 8] = [(4, 4), (3, 4), (2, 4), (2, 2), (6, 8), (12, 8), (5, 4), (7, 8)]
+priv const COMMON_METERS: [(u8, u8); 8] = [(4, 4), (3, 4), (2, 4), (2, 2), (6, 8), (12, 8), (5, 4), (7, 8)]
 
 /// The place of `sig` in the list.
-fn common_meter(sig: core.TimeSignature) -> Option<u64> {
+priv fn common_meter(sig: core.TimeSignature) -> Option<u64> {
     for i in 0..COMMON_METERS.len() { if COMMON_METERS[i] == (sig.numerator, sig.denominator) { return .Some(i) } }
     .None
 }
 
-fn meter_text(sig: core.TimeSignature) -> str { "${sig.numerator}/${sig.denominator}" }
+priv fn meter_text(sig: core.TimeSignature) -> str { "${sig.numerator}/${sig.denominator}" }
 
 /// Circle-of-fifths positions that list the keys of one mode in the order of their names, C♭ to B
 /// for major and A♭ to G♯ for minor.
-const KEYS_BY_NAME: [i8; 15] = [-7, 0, 7, -5, 2, -3, 4, -1, 6, -6, 1, -4, 3, -2, 5]
+priv const KEYS_BY_NAME: [i8; 15] = [-7, 0, 7, -5, 2, -3, 4, -1, 6, -6, 1, -4, 3, -2, 5]
 /// The rows of one mode in the list of keys: its heading and its keys.
-const MODE_ROWS: u64 = 16
+priv const MODE_ROWS: u64 = 16
 
-const START_SIGNS: [core.StartSign; 2] = [.Segno, .Coda]
-const END_SIGNS: [core.EndSign; 8] = [.ToCoda, .Fine, .Dc, .DcAlFine, .DcAlCoda, .Ds, .DsAlFine, .DsAlCoda]
-const TYPED_VALUE: str = "Other…"
-const NO_SIGN: str = "None"
+priv const START_SIGNS: [core.StartSign; 2] = [.Segno, .Coda]
+priv const END_SIGNS: [core.EndSign; 8] = [.ToCoda, .Fine, .Dc, .DcAlFine, .DcAlCoda, .Ds, .DsAlFine, .DsAlCoda]
+priv const TYPED_VALUE: str = "Other…"
+priv const NO_SIGN: str = "None"
 
-fn key_at_row(row: u64) -> Option<core.Key> {
+priv fn key_at_row(row: u64) -> Option<core.Key> {
     if row % MODE_ROWS == 0 || row >= 2 * MODE_ROWS { return .None }
     core.Key.new(KEYS_BY_NAME[row % MODE_ROWS - 1], if row < MODE_ROWS { .Major } else { .Minor })
 }
 
-fn choice_entry(label: str) -> ui.kit.MenuEntry {
+priv fn choice_entry(label: str) -> ui.kit.MenuEntry {
     .Action { id: label.clone(), label: label.clone(), shortcut: "", disabled: false, destructive: false }
 }
 

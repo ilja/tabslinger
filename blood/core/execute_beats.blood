@@ -1,7 +1,7 @@
 /// write_beat, set_duration and delete_beat.
 namespace core
 
-fn execute_write_beat(mut song: Song, mut patch: Patch, command: WriteBeat) -> Applied fails { CommandError } {
+priv fn execute_write_beat(mut song: Song, mut patch: Patch, command: WriteBeat) -> Applied fails { CommandError } {
     let place = resolve_voice(song, command.at)?
     validate_pos(song, place.bar, command.at.bar, command.at.pos)?
     validate_notes(command.notes)?
@@ -11,7 +11,7 @@ fn execute_write_beat(mut song: Song, mut patch: Patch, command: WriteBeat) -> A
     apply_pieces(mut song, mut patch, place, command.at, pieces, beat)?
 }
 
-fn execute_set_duration(mut song: Song, mut patch: Patch, command: SetDuration) -> Applied fails { CommandError } {
+priv fn execute_set_duration(mut song: Song, mut patch: Patch, command: SetDuration) -> Applied fails { CommandError } {
     let place = resolve_voice(song, command.at)?
     let index = existing_beat(song, place, command.at)?
     let duration = command.value.duration()?
@@ -27,7 +27,7 @@ fn execute_set_duration(mut song: Song, mut patch: Patch, command: SetDuration) 
     applied
 }
 
-fn execute_delete_beat(mut song: Song, mut patch: Patch, command: DeleteBeat) -> Applied fails { CommandError } {
+priv fn execute_delete_beat(mut song: Song, mut patch: Patch, command: DeleteBeat) -> Applied fails { CommandError } {
     let place = resolve_voice(song, command.at)?
     let index = song.bar_at(place).find_beat(place.voice, command.at.pos) ?? fail no_beat_at(command.at, song.bar_at(place), place.voice)
     if song.bar_at(place).voices[place.voice].beats[index].is_rest() { return Applied {} }

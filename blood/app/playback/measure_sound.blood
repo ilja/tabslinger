@@ -2,12 +2,12 @@
 /// first without a device, then on the real one at volume zero for a few seconds.
 namespace app
 
-const MEASURED_FRAMES: u32 = 256
-const MEASURED_BLOCKS: u64 = 8_000
-const MEASURED_TRACKS: u64 = 8
+priv const MEASURED_FRAMES: u32 = 256
+priv const MEASURED_BLOCKS: u64 = 8_000
+priv const MEASURED_TRACKS: u64 = 8
 
 /// The sample song over 60 bars, its first track eight times and distorted.
-fn heavy_song() -> core.Song {
+priv fn heavy_song() -> core.Song {
     let song = core.long_sample_song(60)
     let track = song.tracks[0].clone()
     track.mix.sound = .Distorted
@@ -16,13 +16,13 @@ fn heavy_song() -> core.Song {
     song
 }
 
-fn heavy_state() -> AppState needs { std.tasks.Tasks } {
+priv fn heavy_state() -> AppState needs { std.tasks.Tasks } {
     let s = AppState.with_song(heavy_song())
     s.settings.volume = 0
     s
 }
 
-fn measure_sound() -> u8 needs { EngineEntry, PlaybackDesk, SoundOutput, speakers.SpeakersSys, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+priv fn measure_sound() -> u8 needs { EngineEntry, PlaybackDesk, SoundOutput, speakers.SpeakersSys, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let s = heavy_state()
     let started = std.perf.now_ns()
     s.play_from_cursor()
@@ -66,7 +66,7 @@ fn measure_sound() -> u8 needs { EngineEntry, PlaybackDesk, SoundOutput, speaker
 }
 
 /// Turns of the window's loop for `seconds`.
-fn AppState.live_for(mut s: AppState, seconds: f64) needs { PlaybackDesk, SoundOutput, std.sys.Clock } {
+priv fn AppState.live_for(mut s: AppState, seconds: f64) needs { PlaybackDesk, SoundOutput, std.sys.Clock } {
     let until = s.now + seconds
     let began = std.perf.now_ns()
     let from = s.now

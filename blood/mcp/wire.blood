@@ -28,10 +28,10 @@ pub fn Response.failure(code: str, message: str) -> Response {
     Response { is_error: true, result: "{\"code\":${std.json.encode(code)},\"message\":${std.json.encode(message)},\"ok\":false}" }
 }
 
-fn missing(field: str) -> std.json.Bad { std.json.Bad { at: 0, field: .Some(field.clone()), expected: "a value", found: .Missing } }
+priv fn missing(field: str) -> std.json.Bad { std.json.Bad { at: 0, field: .Some(field.clone()), expected: "a value", found: .Missing } }
 
 /// Reads a line of the socket as a `Request`.
-fn read_request(line: [u8]) -> Request fails { std.json.Bad } {
+priv fn read_request(line: [u8]) -> Request fails { std.json.Bad } {
     // The version is a default for code that makes requests, not for those that come in.
     let version = std.json.Cursor.new(line).get_field("v")?
     if version is .None { fail missing("v") }
@@ -41,7 +41,7 @@ fn read_request(line: [u8]) -> Request fails { std.json.Bad } {
 }
 
 /// Reads a line of the socket as a `Response`.
-fn read_response(line: [u8]) -> Response fails { std.json.Bad } {
+priv fn read_response(line: [u8]) -> Response fails { std.json.Bad } {
     let version = std.json.Cursor.new(line).get_field("v")?
     if version is .None { fail missing("v") }
     std.json.decode_bytes<Response>(line)?

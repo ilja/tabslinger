@@ -4,23 +4,23 @@
 namespace kit
 
 /// `ui`'s ring: its width, and how far its outer edge is from the control.
-const UI_RING: f32 = 1.5
-const UI_RING_OUT: f32 = 3.5
+priv const UI_RING: f32 = 1.5
+priv const UI_RING_OUT: f32 = 3.5
 /// The Rust kit's ring stands two points off the control and is as wide.
-const RING: f32 = 2.0
+priv const RING: f32 = 2.0
 /// A radius this much larger says where the ring goes: `ui` draws it with the radius of its
 /// control. One step is a ring of two points inside the control, two steps one of a point.
-const RING_INSIDE: f32 = 0.0625
+priv const RING_INSIDE: f32 = 0.0625
 
 /// `ui`'s light behind selected text.
-const UI_SELECTION: ui.Color = ui.Color.srgb(88, 132, 255, 0.32)
+priv const UI_SELECTION: ui.Color = ui.Color.srgb(88, 132, 255, 0.32)
 /// The strength of the accent behind selected text.
-const SELECTION_STRENGTH: f32 = 0.3
+priv const SELECTION_STRENGTH: f32 = 0.3
 
 /// The radius of a control with its ring inside.
-fn inside_ring_radius(radius: f32, thin: bool) -> f32 { radius + (if thin { 2.0 * RING_INSIDE } else { RING_INSIDE }) }
+priv fn inside_ring_radius(radius: f32, thin: bool) -> f32 { radius + (if thin { 2.0 * RING_INSIDE } else { RING_INSIDE }) }
 
-fn same_ink(a: simd<f16, 4>, b: simd<f16, 4>) -> bool {
+priv fn same_ink(a: simd<f16, 4>, b: simd<f16, 4>) -> bool {
     let x = std.simd.f16x4.to_array(a)
     let y = std.simd.f16x4.to_array(b)
     for i in 0..4u64 { if x[i].to_f32() != y[i].to_f32() { return false } }

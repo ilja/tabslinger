@@ -22,12 +22,12 @@ test "a name is refused when the panel did not ask about the file that has it" {
     }
 }
 
-fn names_in(directory: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn names_in(directory: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     std.text.join([entry.name.clone() for entry in std.sys.Fs.list(directory)?], " ")
 }
 
 /// Writes a part of a file, and ends as `outcome` says.
-fn write_part(path: str, move outcome: Outcome) -> Outcome needs { std.sys.Fs } {
+priv fn write_part(path: str, move outcome: Outcome) -> Outcome needs { std.sys.Fs } {
     try { std.sys.write_text(path, "RIFF")? } catch { error => return failure(error) }
     outcome
 }

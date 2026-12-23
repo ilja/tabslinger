@@ -2,17 +2,17 @@
 namespace core
 
 /// Four quarters in each of two 4/4 bars, after the commands that set `marks`.
-fn quarters_with(marks: [str]) -> Song needs { std.test.Asserts } {
+priv fn quarters_with(marks: [str]) -> Song needs { std.test.Asserts } {
     let song = new_document_song()
     for bar in 0..2 { song.tracks[0].bars[bar] = one_voice([plain(4, 5, 0) for _ in 0..4]) }
     for mark in marks { assert run(mut song, "{\"tool\":\"set_mark\",${mark}}") == "" }
     song
 }
 
-fn meter_lengths(song: Song) -> Vec<Fraction> { [bar.meter.length() for bar in song.bars] }
+priv fn meter_lengths(song: Song) -> Vec<Fraction> { [bar.meter.length() for bar in song.bars] }
 
 /// The value at each eighth of the first `bars` bars, "-" when off.
-fn pedal_values(line: PedalLine, bars: u64) -> str {
+priv fn pedal_values(line: PedalLine, bars: u64) -> str {
     let values: Vec<str> = []
     for bar in 0..bars { for i in 0..8i64 {
         values.push(if line.at(bar, Fraction.new(i, 8)) is .Some(value) { "${std.json.encode(value)}" } else { "-" })
@@ -20,7 +20,7 @@ fn pedal_values(line: PedalLine, bars: u64) -> str {
     std.text.join(values, " ")
 }
 
-fn volume_of(song: Song) -> PedalLine { song.tracks[0].volume_line(meter_lengths(song)) }
+priv fn volume_of(song: Song) -> PedalLine { song.tracks[0].volume_line(meter_lengths(song)) }
 
 test "the wah holds its mark and moves to the next over a quarter before it" {
     let song = quarters_with([

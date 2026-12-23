@@ -23,7 +23,7 @@ impl std.Show for Tuplet {
     }
 }
 
-fn parse_small(text: str) -> Option<u8> {
+priv fn parse_small(text: str) -> Option<u8> {
     let .Some(n) = parse_signed(text) else { return .None }
     if n < 0 || n > 255 { .None } else { .Some(n.to_u8()) }
 }
@@ -125,7 +125,7 @@ pub fn Tuplets.parse(text: str) -> Option<Tuplets> {
 }
 
 /// Names the first part of `text` that is no tuplet; the whole text when each part is one.
-fn not_a_tuplet(at: u64, text: str) -> std.json.Bad {
+priv fn not_a_tuplet(at: u64, text: str) -> std.json.Bad {
     let named = text.clone()
     for part in text.split("/") {
         if Tuplet.parse(part).is_none() {
@@ -181,7 +181,7 @@ pub fn tuplet_groups(voice: Voice) -> Vec<TupletGroup> {
 
 /// Adds the group of `level` that starts at beat `first`, and its inner groups. Returns the index
 /// after it.
-fn close_group(beats: [Beat], first: u64, level: u64, mut groups: Vec<TupletGroup>) -> u64 {
+priv fn close_group(beats: [Beat], first: u64, level: u64, mut groups: Vec<TupletGroup>) -> u64 {
     let shared = beats[first].duration.tuplets.outer(level + 1)
     let .Some(tuplet) = shared.at(level) else { return first + 1 }
     let written = ZERO

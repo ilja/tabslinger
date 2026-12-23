@@ -2,25 +2,25 @@
 namespace engrave
 
 /// Horizontal gap between a head and its accidental, or ledger extension and accidental.
-const ACCIDENTAL_GAP: f64 = 0.30
+priv const ACCIDENTAL_GAP: f64 = 0.30
 /// Gap after a lone natural sign.
-const LONE_NATURAL_GAP: f64 = 0.326
+priv const LONE_NATURAL_GAP: f64 = 0.326
 /// Clearance left of an extended ledger line.
-const LEDGER_CLEARANCE: f64 = 0.15
+priv const LEDGER_CLEARANCE: f64 = 0.15
 /// Vertical room between two accidentals in the same column.
-const ACCIDENTAL_MIN_DISTANCE: f64 = 3.5
+priv const ACCIDENTAL_MIN_DISTANCE: f64 = 3.5
 /// Horizontal gap between two accidental columns.
-const ACCIDENTAL_COLUMN_GAP: f64 = 0.15
+priv const ACCIDENTAL_COLUMN_GAP: f64 = 0.15
 /// Gap after the rightmost head ink before the first dot.
-const DOT_GAP: f64 = 0.30
+priv const DOT_GAP: f64 = 0.30
 /// Distance between two successive dots.
-const DOT_STEP: f64 = 0.70
+priv const DOT_STEP: f64 = 0.70
 /// Ink width of one augmentation dot.
-const DOT_WIDTH: f64 = AUGMENTATION_DOT.ink_width
+priv const DOT_WIDTH: f64 = AUGMENTATION_DOT.ink_width
 /// Vertical distance between two conflicting dot rows.
-const DOT_ROW_STEP: f64 = 1.0
+priv const DOT_ROW_STEP: f64 = 1.0
 /// Baseline of rest dots.
-const REST_DOT_Y: f64 = T + 1.5
+priv const REST_DOT_Y: f64 = T + 1.5
 
 /// One notehead with what stands by it. The x offsets count from its column's centre.
 @derive(Copy, Eq)
@@ -48,18 +48,18 @@ fn HeadLayout.left(h: HeadLayout) -> f64 {
 }
 
 @derive(Copy, Eq)
-struct AccidentalLayout { glyph: Glyph, pen_x: f64, y: f64 }
+priv struct AccidentalLayout { glyph: Glyph, pen_x: f64, y: f64 }
 
 /// The augmentation dots of a head or rest: `count` of them, at the first places of `pen_x`.
 @derive(Copy, Eq)
 struct Dots { count: u8 = 0, pen_x: [f64; 3] = [0.0; 3], y: f64 = 0.0 }
 
 @derive(Copy, Eq)
-struct LedgerLayout { left: f64, right: f64, y: f64 }
+priv struct LedgerLayout { left: f64, right: f64, y: f64 }
 
 /// Places heads that are sorted by step and string. Heads of one step and alteration share a
 /// place; a place a step or less from the one before it goes to the other side of the stem.
-fn place_heads(mut heads: [HeadLayout], direction: Direction, whole: bool) {
+priv fn place_heads(mut heads: [HeadLayout], direction: Direction, whole: bool) {
     let count = heads.len
     let before: Option<HeadPlace> = .None
     for n in 0..count {
@@ -86,10 +86,10 @@ fn place_heads(mut heads: [HeadLayout], direction: Direction, whole: bool) {
 }
 
 @derive(Copy)
-struct HeadPlace { step: i64, displaced: bool, width: f64 }
+priv struct HeadPlace { step: i64, displaced: bool, width: f64 }
 
 /// The first head that shares the place of head `index`.
-fn place_of(heads: [HeadLayout], index: u64) -> u64 {
+priv fn place_of(heads: [HeadLayout], index: u64) -> u64 {
     let first = index
     while first > 0 && heads[first - 1].step == heads[index].step { first -= 1 }
     while heads[first].alteration != heads[index].alteration { first += 1 }
@@ -98,14 +98,14 @@ fn place_of(heads: [HeadLayout], index: u64) -> u64 {
 
 /// The highest and lowest ledger line a head at `step` needs, as staff positions; the default
 /// reaches none.
-fn ledger_levels(step: i64) -> StepReach {
+priv fn ledger_levels(step: i64) -> StepReach {
     if step <= -2 { StepReach { top: step + (-step) % 2, bottom: -2 } }
     else if step >= 10 { StepReach { top: 10, bottom: step - step % 2 } }
     else { StepReach {} }
 }
 
 /// The ledger lines of the heads of one beat, from the top down.
-fn layout_ledgers(heads: [HeadLayout]) -> Vec<LedgerLayout> {
+priv fn layout_ledgers(heads: [HeadLayout]) -> Vec<LedgerLayout> {
     let ledgers: Vec<LedgerLayout> = []
     let reach = StepReach {}
     for head in heads { reach.include(StepReach { top: head.step, bottom: head.step }) }
@@ -115,7 +115,7 @@ fn layout_ledgers(heads: [HeadLayout]) -> Vec<LedgerLayout> {
     ledgers
 }
 
-fn push_ledgers(heads: [HeadLayout], levels: StepReach, mut ledgers: Vec<LedgerLayout>) {
+priv fn push_ledgers(heads: [HeadLayout], levels: StepReach, mut ledgers: Vec<LedgerLayout>) {
     let level = levels.top
     while level <= levels.bottom {
         let left = std.f64.INFINITY
@@ -133,11 +133,11 @@ fn push_ledgers(heads: [HeadLayout], levels: StepReach, mut ledgers: Vec<LedgerL
 
 /// An accidental on its way to a column of accidentals.
 @derive(Copy)
-struct PackedSign { head: u64, glyph: Glyph, y: f64, base_right: f64, column: u64 = 0 }
+priv struct PackedSign { head: u64, glyph: Glyph, y: f64, base_right: f64, column: u64 = 0 }
 
 /// Places the printed accidentals of all heads of one column, in as few columns of their own as
 /// keep them apart.
-fn layout_accidentals(mut heads: [HeadLayout]) {
+priv fn layout_accidentals(mut heads: [HeadLayout]) {
     let printed: u64 = 0
     let last: core.Accidental = .Sharp
     let leftmost = std.f64.INFINITY
@@ -179,7 +179,7 @@ fn layout_accidentals(mut heads: [HeadLayout]) {
 }
 
 /// The first column whose signs all stand clear of one at `y`, or a new one.
-fn free_column(signs: [PackedSign], y: f64, columns: u64) -> u64 {
+priv fn free_column(signs: [PackedSign], y: f64, columns: u64) -> u64 {
     for column in 0..columns {
         if signs.all({ sign => sign.column != column || (sign.y - y).abs() >= ACCIDENTAL_MIN_DISTANCE - 1e-9 }) { return column }
     }
@@ -188,7 +188,7 @@ fn free_column(signs: [PackedSign], y: f64, columns: u64) -> u64 {
 
 /// The left end of the ledger lines that a head at `step` crosses. The line next to the staff
 /// is as long as any.
-fn nearest_ledger_left(heads: [HeadLayout], step: i64) -> Option<f64> {
+priv fn nearest_ledger_left(heads: [HeadLayout], step: i64) -> Option<f64> {
     if step > -2 && step < 10 { return .None }
     let left = std.f64.INFINITY
     for head in heads {
@@ -200,12 +200,12 @@ fn nearest_ledger_left(heads: [HeadLayout], step: i64) -> Option<f64> {
 
 /// How the heads of a beat take dots: how many, and whether its voice writes them below a line.
 @derive(Copy)
-struct DotStyle { dots: u8, below: bool = false }
+priv struct DotStyle { dots: u8, below: bool = false }
 
 /// The dots of the heads of one column, all in one set of columns right of the outermost
 /// head or `extra_right`. A dot on a line moves to the space above, or below for a voice
 /// that writes down; a taken space sends it further down. `styles` has one entry per head.
-fn layout_dots(mut heads: [HeadLayout], styles: [DotStyle], extra_right: Option<f64>) requires heads.len == styles.len {
+priv fn layout_dots(mut heads: [HeadLayout], styles: [DotStyle], extra_right: Option<f64>) requires heads.len == styles.len {
     if styles.all({ style => style.dots == 0 }) { return }
     let rightmost = extra_right ?? std.f64.NEG_INFINITY
     for head in heads { rightmost = std.f64.max(rightmost, head.right()) }
@@ -218,7 +218,7 @@ fn layout_dots(mut heads: [HeadLayout], styles: [DotStyle], extra_right: Option<
 }
 
 /// The row of the first head in the same place as head `index`, if it has dots.
-fn shared_dot_row(heads: [HeadLayout], styles: [DotStyle], index: u64) -> Option<f64> {
+priv fn shared_dot_row(heads: [HeadLayout], styles: [DotStyle], index: u64) -> Option<f64> {
     for i in 0..index {
         if heads[i].step == heads[index].step && (heads[i].pen_x - heads[index].pen_x).abs() < 1e-9 {
             return if styles[i].dots == 0 { .None } else { .Some(heads[i].dots.y) }
@@ -227,7 +227,7 @@ fn shared_dot_row(heads: [HeadLayout], styles: [DotStyle], index: u64) -> Option
     .None
 }
 
-fn free_dot_row(mut rows: Vec<f64>, head: HeadLayout, below: bool) -> f64 {
+priv fn free_dot_row(mut rows: Vec<f64>, head: HeadLayout, below: bool) -> f64 {
     let row = if head.step % 2 != 0 { head.y } else if below { head.y + 0.5 } else { head.y - 0.5 }
     while rows.any({ taken => (taken - row).abs() < DOT_ROW_STEP - 1e-9 }) { row += DOT_ROW_STEP }
     rows.push(row)
@@ -242,9 +242,9 @@ fn Dots.new(first: f64, count: u8, y: f64) -> Dots {
 fn Dots.right(d: Dots) -> Option<f64> { if d.count == 0 { .None } else { .Some(d.pen_x[(d.count - 1).to_u64()] + DOT_WIDTH) } }
 
 /// The dots of a rest at its usual height, just beyond its right ink edge.
-fn rest_dots(ink_right: f64, count: u8) -> Dots { Dots.new(ink_right + DOT_GAP, count, REST_DOT_Y) }
+priv fn rest_dots(ink_right: f64, count: u8) -> Dots { Dots.new(ink_right + DOT_GAP, count, REST_DOT_Y) }
 
-fn accidental_glyph(alteration: core.Accidental) -> Glyph {
+priv fn accidental_glyph(alteration: core.Accidental) -> Glyph {
     match alteration {
         .DoubleFlat => ACCIDENTAL_DOUBLE_FLAT
         .Flat => ACCIDENTAL_FLAT

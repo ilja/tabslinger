@@ -2,7 +2,7 @@
 namespace kit
 
 /// "No such file or directory (os error 2)".
-fn io_message(kind: std.sys.IoKind) -> str {
+priv fn io_message(kind: std.sys.IoKind) -> str {
     let code: i32 = match kind {
         .NotFound => std.os.ENOENT
         .Denied => std.os.EACCES

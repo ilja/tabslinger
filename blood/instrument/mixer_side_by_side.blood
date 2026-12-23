@@ -3,7 +3,7 @@
 namespace instrument
 
 /// Samples each take renders before they are mixed.
-const STRETCH: u64 = 32 * BLOCK
+priv const STRETCH: u64 = 32 * BLOCK
 
 /// A take taken out of its channel for a stretch, with room for what it plays.
 struct Desk {
@@ -15,7 +15,7 @@ struct Desk {
 }
 
 /// True while every sample needs nothing but the takes: no jump waits and no gain moves.
-fn Mixer.is_steady(m: Mixer) -> bool {
+priv fn Mixer.is_steady(m: Mixer) -> bool {
     if m.transport.leaving.is_some() || m.transport.arriving > 0 { return false }
     for channel in m.channels { if channel.gain.now != channel.gain.target { return false } }
     true
@@ -35,7 +35,7 @@ pub fn Mixer.render_side_by_side(mut m: Mixer, mut out: [f32]) needs { std.tasks
     }
 }
 
-fn Mixer.render_stretch(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } {
+priv fn Mixer.render_stretch(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } {
     let len = out.len / 2
     let desks = m.take_out(len)
     std.tasks.par_for_chunks_mut(mut desks, 1) { _, mut desks => desks[0].render() }
@@ -48,7 +48,7 @@ fn Mixer.render_stretch(mut m: Mixer, mut out: [f32]) needs { std.tasks.Tasks } 
 }
 
 /// Moves the takes that are heard to desks; time passes for the others.
-fn Mixer.take_out(mut m: Mixer, len: u64) -> Vec<Desk> {
+priv fn Mixer.take_out(mut m: Mixer, len: u64) -> Vec<Desk> {
     let desks: Vec<Desk> = Vec.with_capacity<Desk>(MAX_TAKES)
     for i in 0..m.channels.len() {
         if m.channels[i].gain.is_silent() {
@@ -75,7 +75,7 @@ fn Desk.render(mut d: Desk) {
 }
 
 /// Adds the desks up in the order of their takes.
-fn Mixer.mix_desks(mut m: Mixer, desks: [Desk], mut out: [f32]) {
+priv fn Mixer.mix_desks(mut m: Mixer, desks: [Desk], mut out: [f32]) {
     let len = out.len / 2
     let _ = m.transport.span(len)
     let left: [f64; 256] = [0.0; 256]

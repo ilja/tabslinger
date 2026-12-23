@@ -109,7 +109,7 @@ pub fn CurveDraft.move_segment(mut d: CurveDraft, first: u64, time: i64) {
 
 /// The earliest time for point `from` and the latest for point `to`, when the points from `from`
 /// to `to` move together. The two ends of the curve do not move.
-fn CurveDraft.times_open_to(d: CurveDraft, from: u64, to: u64) -> (i64, i64) {
+priv fn CurveDraft.times_open_to(d: CurveDraft, from: u64, to: u64) -> (i64, i64) {
     if from == 0 { return (0, 0) }
     if to == d.last() { return (CURVE_END.to_i64(), CURVE_END.to_i64()) }
     let points = d.curve.points
@@ -129,7 +129,7 @@ fn CurveDraft.accept(mut d: CurveDraft, points: [CurvePoint], selected: u64) -> 
 }
 
 /// The last point of the highest or deepest pitch, where editing usually starts.
-fn peak_of(points: [CurvePoint]) -> u64 {
+priv fn peak_of(points: [CurvePoint]) -> u64 {
     let peak: u64 = 0
     let far: i64 = 0
     for i in 0..points.len {

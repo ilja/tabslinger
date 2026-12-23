@@ -66,7 +66,7 @@ pub shareable service ExportOrders {
     fn ended(outcome: export.Outcome)
 }
 
-fn new_pdf_board() -> std.sync.Shared<std.sync.Mutex<ExportBoard<PdfOrder>>> { std.sync.Shared.new_mutex<ExportBoard<PdfOrder>>(ExportBoard<PdfOrder> {}) }
+priv fn new_pdf_board() -> std.sync.Shared<std.sync.Mutex<ExportBoard<PdfOrder>>> { std.sync.Shared.new_mutex<ExportBoard<PdfOrder>>(ExportBoard<PdfOrder> {}) }
 
 pub layer ExportThread: ExportDesk, ExportOrders {
     let board: std.sync.Shared<std.sync.Mutex<ExportBoard<PdfOrder>>> = new_pdf_board()
@@ -98,11 +98,11 @@ pub layer ExportThread: ExportDesk, ExportOrders {
 }
 
 /// Making the pages is this much of the work; the rest is the file.
-const PAGES_SHARE: f64 = 0.9
+priv const PAGES_SHARE: f64 = 0.9
 
 /// Puts the file that `make` gives in the place `path`. Nothing half written stays.
 @inline
-fn write_made(path: str, make: () -> std.Result<Option<Vec<u8>>, NoPdf>) -> export.Outcome needs { ExportOrders, std.sys.Fs } {
+priv fn write_made(path: str, make: () -> std.Result<Option<Vec<u8>>, NoPdf>) -> export.Outcome needs { ExportOrders, std.sys.Fs } {
     let file = match make() {
         .Ok(.Some(made)) => move made
         .Ok(.None) => return .Cancelled

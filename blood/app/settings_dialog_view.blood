@@ -1,20 +1,20 @@
 /// The Settings dialog: appearance, theme import, typing and the agent switch.
 namespace app
 
-const SETTINGS_WIDTH: f32 = 440.0
-const SETTINGS_LABEL: f32 = 120.0
-const SETTINGS_SELECT: f32 = 240.0
+priv const SETTINGS_WIDTH: f32 = 440.0
+priv const SETTINGS_LABEL: f32 = 120.0
+priv const SETTINGS_SELECT: f32 = 240.0
 
 /// A row of the settings: a name and what sets it.
 @inline
-fn setting(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
+priv fn setting(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
     v.row(name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
         kit.text_line(mut v, "name", name, kit.TYPE_UI, k.c.text_muted, points(SETTINGS_LABEL))
         control(mut v)
     }
 }
 
-fn draw_settings(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_settings(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let d: view SettingsDialogState = s.settings_dialog
@@ -51,7 +51,7 @@ fn draw_settings(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The select of the light or dark theme, showing the one in use.
-fn theme_select(s: AppState, slot: ThemeSlot, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn theme_select(s: AppState, slot: ThemeSlot, k: kit.Kit, mut v: ui.View<Msg>) {
     let label = if slot == .Dark { "Dark theme" } else { "Light theme" }
     kit.select(mut v, "select", label, s.theme_in_use(slot), s.settings_dialog.popup, kit.SelectSpec { w: points(SETTINGS_SELECT) }, k) { move msg => .PickTheme { slot, msg: move msg } }
 }

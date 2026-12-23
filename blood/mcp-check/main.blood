@@ -3,7 +3,7 @@
 namespace mcp_check
 
 /// A call that the app does not refuse, when it is made in the order of `index` on a fresh app.
-fn load_request(tool: str, index: u64) -> mcp.Request {
+priv fn load_request(tool: str, index: u64) -> mcp.Request {
     let arguments = match tool {
         "get_bars" => "{\"first_bar\":1,\"last_bar\":8}"
         "set_note" => "{\"document\":\"d1\",\"expected_revision\":${index},\"bar\":1,\"pos\":\"0\",\"string\":1,\"fret\":${index % 12}}"
@@ -12,7 +12,7 @@ fn load_request(tool: str, index: u64) -> mcp.Request {
     mcp.Request { tool: tool.clone(), arguments }
 }
 
-fn load(path: str, tool: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+priv fn load(path: str, tool: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let start = std.sys.Clock.now()
     let answered = std.sync.Atomic.new<u64>(0)
     std.tasks.for_n_unordered(calls, tasks) { index =>
@@ -25,7 +25,7 @@ fn load(path: str, tool: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.
     std.sys.Stdio.eprintln("${tool}: ${count} of ${calls} calls in ${took / 1000} us, ${count * 1_000_000_000 / took} calls per second")
 }
 
-fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.os.Libc } {
+priv fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.os.Libc } {
     std.sys.Process.ignore_sigpipe()
     let args = std.os.args()
     if args.len() != 4 { return 2 }

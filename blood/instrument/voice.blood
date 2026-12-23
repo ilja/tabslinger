@@ -2,17 +2,17 @@
 namespace instrument
 
 /// The amp chain keeps running this long after the strings stop, so it settles.
-const SETTLE_SECONDS: f64 = 2.0
-const NOISE_SALT: u64 = 0xFFFF_FFFF_FFFF_FFFF
+priv const SETTLE_SECONDS: f64 = 2.0
+priv const NOISE_SALT: u64 = 0xFFFF_FFFF_FFFF_FFFF
 /// Salts of notes played outside the track, far from the track's own note numbers.
-const LIVE_SALT: u64 = 0x1_0000_0000_0000
+priv const LIVE_SALT: u64 = 0x1_0000_0000_0000
 
 /// Which take of a part this is. A doubled part is played twice, a little differently.
 @derive(Copy, Eq)
 pub enum Take { Only, FirstOfTwo, SecondOfTwo }
 
 /// The first take of a doubled part has its pickup nearer the bridge.
-fn Take.pickup_shift(take: Take) -> f64 { if take == .FirstOfTwo { FIRST_TAKE_PICKUP_SHIFT } else { 0.0 } }
+priv fn Take.pickup_shift(take: Take) -> f64 { if take == .FirstOfTwo { FIRST_TAKE_PICKUP_SHIFT } else { 0.0 } }
 
 @derive(Copy)
 pub struct GuitarOptions {
@@ -96,7 +96,7 @@ fn Voice.jump(mut v: Voice, frame: u64) {
 }
 
 /// Lays the palm as deep as the track has it before the next cue.
-fn Voice.press_palm(mut v: Voice) {
+priv fn Voice.press_palm(mut v: Voice) {
     if v.next_cue == 0 { return }
     let mutes = v.cues[v.next_cue - 1].mutes
     for i in 0..STRINGS { v.strings[i].hands.mute = mutes[i] }
@@ -112,7 +112,7 @@ fn Voice.skip(mut v: Voice, samples: u64) {
 
 /// After a skip, a string still rings when the track left it alone meanwhile. The others and the
 /// amp start from silence.
-fn Voice.resume(mut v: Voice) {
+priv fn Voice.resume(mut v: Voice) {
     let .Some(from) = v.skipped_from else { return }
     v.skipped_from = .None
     v.next_cue = cues_before(v.cues, v.clock)
@@ -152,7 +152,7 @@ fn Voice.take_events(mut v: Voice, mut fresh: Voice, frame: u64) {
 }
 
 /// Lets go of the strings whose note is not in `new`, which leads up to now.
-fn Voice.release_changed(mut v: Voice, new: [Cue]) {
+priv fn Voice.release_changed(mut v: Voice, new: [Cue]) {
     for i in 0..STRINGS {
         let held = held_note(v.cues, v.next_cue, i)
         if held.is_some() && held != held_note(new, new.len, i) { v.strings[i].apply(.Release, Variation {}) }
@@ -161,7 +161,7 @@ fn Voice.release_changed(mut v: Voice, new: [Cue]) {
 
 /// While skipped the strings stand as they were before cue `from`. Those the track has played
 /// since, or holds another note in `new`, are no longer right; nothing hears them stop.
-fn Voice.silence_changed(mut v: Voice, new: [Cue], from: u64) {
+priv fn Voice.silence_changed(mut v: Voice, new: [Cue], from: u64) {
     let passed = cues_before(v.cues, v.clock)
     for i in 0..STRINGS {
         let played = passed > 0 && v.cues[passed - 1].played[i] > from
@@ -211,7 +211,7 @@ fn Voice.lead(v: Voice) -> u64 {
 
 /// A note still to be struck by `ahead` is written where another sound than `sound` holds, as
 /// after a jump to just before a mark. The amp waits for it, then crosses over.
-fn Voice.note_due_in_another_sound(v: Voice, sound: AmpSound, ahead: u64) -> bool {
+priv fn Voice.note_due_in_another_sound(v: Voice, sound: AmpSound, ahead: u64) -> bool {
     for i in v.next_cue..v.cues.len() {
         if v.cues[i].at > ahead { return false }
         let struck = v.cues[i].kind is .Pick { .. } | .Scrape { .. }
@@ -220,7 +220,7 @@ fn Voice.note_due_in_another_sound(v: Voice, sound: AmpSound, ahead: u64) -> boo
     false
 }
 
-fn Voice.any_awake(v: Voice) -> bool {
+priv fn Voice.any_awake(v: Voice) -> bool {
     for s in v.strings {
         if s.awake { return true }
     }
@@ -228,7 +228,7 @@ fn Voice.any_awake(v: Voice) -> bool {
 }
 
 /// Takes on `sound`: at once while nothing is heard, else by crossing over.
-fn Voice.follow_sound(mut v: Voice, sound: AmpSound) {
+priv fn Voice.follow_sound(mut v: Voice, sound: AmpSound) {
     if sound == v.rig.sound() { return }
     // A note struck since a jump is heard before `still` says so.
     if v.is_silent() && !v.any_awake() {
@@ -240,17 +240,17 @@ fn Voice.follow_sound(mut v: Voice, sound: AmpSound) {
 }
 
 /// Takes on `sound` at once, which clicks if the amp is sounding.
-fn Voice.set_amp(mut v: Voice, sound: AmpSound) {
+priv fn Voice.set_amp(mut v: Voice, sound: AmpSound) {
     v.rig.set(sound)
     v.set_feedback(sound)
 }
 
-fn Voice.set_feedback(mut v: Voice, sound: AmpSound) {
+priv fn Voice.set_feedback(mut v: Voice, sound: AmpSound) {
     for s in mut v.strings { s.feedback.set_peak(sound.feedback()) }
 }
 
 /// The pickup stands where the sound of the pick written at `clock` has it.
-fn Voice.place_pickup(mut v: Voice, string: u64, clock: u64) {
+priv fn Voice.place_pickup(mut v: Voice, string: u64, clock: u64) {
     v.strings[string].pickup_to_be = v.sound_at(clock).pickup() + v.options.take.pickup_shift()
 }
 
@@ -280,7 +280,7 @@ fn Voice.render(mut v: Voice, mut out: [f64], mut room: [f64]) requires room.len
 
 /// Plays the cues due now and returns how many samples, at most `most`, run until the next cue
 /// or control period.
-fn Voice.begin_chunk(mut v: Voice, most: u64) -> u64 {
+priv fn Voice.begin_chunk(mut v: Voice, most: u64) -> u64 {
     while v.next_cue < v.cues.len() && v.cues[v.next_cue].at <= v.clock {
         let cue = v.cues[v.next_cue]
         if cue.written >= v.from {
@@ -295,7 +295,7 @@ fn Voice.begin_chunk(mut v: Voice, most: u64) -> u64 {
     until
 }
 
-fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
+priv fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
     let len = out.len
     let start = v.clock
     v.clock += len
@@ -330,7 +330,7 @@ fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
 
 /// The awake strings, some of them under the hands.
 @inline(never)
-fn Voice.sound_excited(mut v: Voice, awake: [bool; 6], excited: [bool; 6], mut out: [f64]) {
+priv fn Voice.sound_excited(mut v: Voice, awake: [bool; 6], excited: [bool; 6], mut out: [f64]) {
     let excitations: [Excitation; 6] = [Excitation {}; 6]
     for sample in 0..out.len {
         for i in 0..STRINGS { if excited[i] { v.strings[i].excite(sample, mut v.noise, mut excitations[i]) } }

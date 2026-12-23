@@ -4,11 +4,11 @@ namespace sound
 
 /// A level from a position on, counted from ppp (0) to fff (7).
 @derive(Copy)
-struct LevelStep { at: core.Fraction, level: f64 }
+priv struct LevelStep { at: core.Fraction, level: f64 }
 
 /// A hairpin over neighbouring beats, from one level to another.
 @derive(Copy)
-struct Wedge {
+priv struct Wedge {
     from: core.Fraction
     to: core.Fraction
     start: f64
@@ -30,16 +30,16 @@ struct Loudness {
 }
 
 /// The level of a track without any dynamic: mf.
-const PLAIN_LEVEL: f64 = 4.0
+priv const PLAIN_LEVEL: f64 = 4.0
 
 /// Neighbouring beats with the same hairpin.
 @derive(Copy)
-struct HairpinRun { from: core.Fraction, to: core.Fraction, hairpin: core.Hairpin }
+priv struct HairpinRun { from: core.Fraction, to: core.Fraction, hairpin: core.Hairpin }
 
 @derive(Copy, Eq, Hash)
-struct HairpinEnd { at: core.Fraction, hairpin: core.Hairpin }
+priv struct HairpinEnd { at: core.Fraction, hairpin: core.Hairpin }
 
-fn dynamic_level(dynamic: core.Dynamic) -> f64 {
+priv fn dynamic_level(dynamic: core.Dynamic) -> f64 {
     match dynamic { .Ppp => 0.0, .Pp => 1.0, .P => 2.0, .Mp => 3.0, .Mf => 4.0, .F => 5.0, .Ff => 6.0, .Fff => 7.0 }
 }
 
@@ -75,7 +75,7 @@ fn Loudness.of(track: core.Track) -> Loudness {
 }
 
 /// Puts the written dynamics in order. Of several at one position the last read counts.
-fn Loudness.sort_written(mut l: Loudness) {
+priv fn Loudness.sort_written(mut l: Loudness) {
     l.written.sort_by { a, b => std.Ord.cmp(a.at, b.at) }
     let kept: u64 = 0
     for i in 0..l.written.len() {
@@ -96,7 +96,7 @@ fn Loudness.velocity(l: Loudness, bar: u64, pos: core.Fraction) -> f64 {
 }
 
 /// How many of `steps` lie at or before `at`.
-fn steps_until(steps: [LevelStep], at: core.Fraction) -> u64 { steps.partition_point({ step => step.at <= at }) }
+priv fn steps_until(steps: [LevelStep], at: core.Fraction) -> u64 { steps.partition_point({ step => step.at <= at }) }
 
 fn Loudness.level(l: Loudness, at: core.Fraction) -> f64 {
     let i = l.wedges.view_of().partition_point({ wedge => wedge.from <= at })
@@ -115,7 +115,7 @@ fn Loudness.level(l: Loudness, at: core.Fraction) -> f64 {
 
 /// The first level in the direction of the hairpin that is reached after its start and until its
 /// end.
-fn next_level(steps: [LevelStep], run: HairpinRun, start: f64) -> Option<LevelStep> {
+priv fn next_level(steps: [LevelStep], run: HairpinRun, start: f64) -> Option<LevelStep> {
     for i in steps_until(steps, run.from)..steps.len {
         if steps[i].at > run.to { return .None }
         let louder = steps[i].level > start
@@ -126,7 +126,7 @@ fn next_level(steps: [LevelStep], run: HairpinRun, start: f64) -> Option<LevelSt
 
 /// A wedge goes to the next dynamic when one is written in its direction before it ends, else two
 /// steps.
-fn Loudness.add_wedge(mut l: Loudness, run: HairpinRun) {
+priv fn Loudness.add_wedge(mut l: Loudness, run: HairpinRun) {
     let start = l.level(run.from)
     let plain = if run.hairpin == .Crescendo { start + HAIRPIN_STEPS } else { start - HAIRPIN_STEPS }
     let written = next_level(l.written, run, start)

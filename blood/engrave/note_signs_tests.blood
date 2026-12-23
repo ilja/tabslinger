@@ -1,7 +1,7 @@
 /// The signs by the notes: accents, parentheses, fingers and tremolo strokes.
 namespace engrave
 
-fn signed(string: u8, denominator: u64, marks: core.NoteMarks) -> core.Beat requires denominator > 0 {
+priv fn signed(string: u8, denominator: u64, marks: core.NoteMarks) -> core.Beat requires denominator > 0 {
     beat_with(denominator, [marked_note(string, 5, marks)])
 }
 
@@ -35,12 +35,12 @@ test "three tremolo strokes fit on a beamed stem" {
     assert strokes.at.y > stem.from.y + 0.25 && strokes.bottom() < stem.to.y - 0.5 - 0.1
 }
 
-fn grace_note(string: u8, fret: u8, transition: Option<core.GraceTransition>) -> core.GraceNote fails { NotFound } {
+priv fn grace_note(string: u8, fret: u8, transition: Option<core.GraceTransition>) -> core.GraceNote fails { NotFound } {
     core.GraceNote { string: core.StringNumber.new(string) ?? fail NotFound {}, fret: .Number(fret), transition }
 }
 
 /// Four quarter notes; the second has `grace` before it.
-fn graced_layout(grace: [core.GraceNote], on_beat: bool) -> ScoreLayout {
+priv fn graced_layout(grace: [core.GraceNote], on_beat: bool) -> ScoreLayout {
     let beats = [single(4, 3, 9) for _ in 0..4]
     beats[1].marks.grace = grace.to_vec()
     beats[1].marks.grace_on_beat = on_beat
@@ -70,14 +70,14 @@ test "a grace note reserves room on both staves" {
 }
 
 /// Four notes on string 3; the second is raked.
-fn raked_layout(denominator: u64, direction: core.Strum, strings: u8) -> ScoreLayout requires denominator > 0 {
+priv fn raked_layout(denominator: u64, direction: core.Strum, strings: u8) -> ScoreLayout requires denominator > 0 {
     let beats = [single(denominator, 3, 9) for _ in 0..4]
     if core.RakeStrings.new(strings) is .Some(count) { beats[1].marks.rake = .Some(core.Rake { direction, strings: count }) }
     one_bar(beats)
 }
 
 /// The raked x's on the tab, left to right, as string and place.
-fn raked_crosses(layout: ScoreLayout) -> Vec<(u8, f64)> {
+priv fn raked_crosses(layout: ScoreLayout) -> Vec<(u8, f64)> {
     let found: Vec<(u8, f64)> = []
     for text in texts_of(layout.systems[0].items, .Fret) {
         for string in 1..=6u8 { if text.value == "x" && (string_y(string) - (text.at.y - 0.42)).abs() < 1e-6 { found.push((string, text.at.x)) } }
@@ -87,7 +87,7 @@ fn raked_crosses(layout: ScoreLayout) -> Vec<(u8, f64)> {
 }
 
 /// The small x heads on the staff.
-fn small_crosses(layout: ScoreLayout) -> u64 {
+priv fn small_crosses(layout: ScoreLayout) -> u64 {
     glyphs_between(layout.systems[0].items, 0xE0A9, 0xE0A9).filter({ glyph => glyph.em < 4.0 }).len()
 }
 

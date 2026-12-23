@@ -75,7 +75,7 @@ fn Rig.new(sound: AmpSound, rate: Rate) -> Rig {
     }
 }
 
-fn Rig.amplify(mut r: Rig, sound: AmpSound, mut block: [f64]) {
+priv fn Rig.amplify(mut r: Rig, sound: AmpSound, mut block: [f64]) {
     match sound {
         .Clean => {
             r.clean_stage.enter(mut block)
@@ -90,7 +90,7 @@ fn Rig.amplify(mut r: Rig, sound: AmpSound, mut block: [f64]) {
     }
 }
 
-fn Rig.clear_chain(mut r: Rig, sound: AmpSound) {
+priv fn Rig.clear_chain(mut r: Rig, sound: AmpSound) {
     match sound {
         .Clean => {
             r.clean_stage.clear()

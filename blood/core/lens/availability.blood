@@ -44,7 +44,7 @@ pub fn technique_status(key: EditorKey, targets: LensTargets) -> TechniqueStatus
     }
 }
 
-fn toggle_status(toggle: Toggle, targets: LensTargets) -> TechniqueStatus {
+priv fn toggle_status(toggle: Toggle, targets: LensTargets) -> TechniqueStatus {
     match toggle {
         .HammerPull => {
             let status = pitched_status(targets, .DeadHammer, { marks => marks.legato })
@@ -70,7 +70,7 @@ fn toggle_status(toggle: Toggle, targets: LensTargets) -> TechniqueStatus {
     }
 }
 
-fn lens_status(lens: LensKind, targets: LensTargets) -> TechniqueStatus {
+priv fn lens_status(lens: LensKind, targets: LensTargets) -> TechniqueStatus {
     match lens {
         .Slide => note_status(targets, { marks => marks.slide_in.is_some() || marks.slide_out.is_some() })
         .Bend => pitched_status(targets, .DeadBend, { marks => marks.bend.is_some() })
@@ -104,7 +104,7 @@ fn lens_status(lens: LensKind, targets: LensTargets) -> TechniqueStatus {
     }
 }
 
-fn scrape_status(targets: LensTargets) -> TechniqueStatus {
+priv fn scrape_status(targets: LensTargets) -> TechniqueStatus {
     // Without a selection the scrape writes its note on the cursor's string.
     let possible = !targets.selection && targets.cursor_string() >= FIRST_WOUND_STRING
     let count: u64 = 0
@@ -121,18 +121,18 @@ fn scrape_status(targets: LensTargets) -> TechniqueStatus {
 }
 
 /// Blocked for `reason` unless `possible`, lit or already blocked.
-fn TechniqueStatus.or_blocked(s: TechniqueStatus, possible: bool, reason: TechniqueBlock) -> TechniqueStatus {
+priv fn TechniqueStatus.or_blocked(s: TechniqueStatus, possible: bool, reason: TechniqueBlock) -> TechniqueStatus {
     if possible || s.lit || s.blocked.is_some() { s } else { TechniqueStatus { blocked: .Some(reason) } }
 }
 
-fn note_status(targets: LensTargets, has: NoteMarks -> bool) -> TechniqueStatus {
+priv fn note_status(targets: LensTargets, has: NoteMarks -> bool) -> TechniqueStatus {
     let lit = !targets.notes.is_empty()
     for target in targets.notes { if !has(target.note.marks) { lit = false } }
     TechniqueStatus { lit }.or_blocked(!targets.notes.is_empty(), .NoNote)
 }
 
 /// A mark that needs a pitch; muted strings are passed over.
-fn pitched_status(targets: LensTargets, muted: TechniqueBlock, has: NoteMarks -> bool) -> TechniqueStatus {
+priv fn pitched_status(targets: LensTargets, muted: TechniqueBlock, has: NoteMarks -> bool) -> TechniqueStatus {
     let count: u64 = 0
     let marked: u64 = 0
     for target in targets.notes {
@@ -143,14 +143,14 @@ fn pitched_status(targets: LensTargets, muted: TechniqueBlock, has: NoteMarks ->
     TechniqueStatus { lit: count > 0 && marked == count }.or_blocked(!targets.notes.is_empty(), .NoNote).or_blocked(count > 0, muted)
 }
 
-fn beat_status(targets: LensTargets, has: Beat -> bool) -> TechniqueStatus {
+priv fn beat_status(targets: LensTargets, has: Beat -> bool) -> TechniqueStatus {
     let lit = !targets.beats.is_empty()
     for target in targets.beats { if !has(target.beat) { lit = false } }
     TechniqueStatus { lit }.or_blocked(!targets.beats.is_empty(), .NoBeat)
 }
 
 /// A mark of beats that play something; rests are passed over.
-fn playing_status(targets: LensTargets, has: Beat -> bool) -> TechniqueStatus {
+priv fn playing_status(targets: LensTargets, has: Beat -> bool) -> TechniqueStatus {
     let count: u64 = 0
     let marked: u64 = 0
     for target in targets.beats {

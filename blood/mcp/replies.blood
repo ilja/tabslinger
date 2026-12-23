@@ -36,7 +36,7 @@ pub struct ToolRefusal {
 /// The open document as every reply names it.
 pub struct ReplyHead { document: str, revision: u64 }
 
-const INVALID_ARGUMENTS_HINT: str = "Check the tool's input schema."
+priv const INVALID_ARGUMENTS_HINT: str = "Check the tool's input schema."
 
 fn ReplyHead.fields(h: ReplyHead, ok: bool) -> ReplyFields {
     let fields = ReplyFields {}
@@ -58,23 +58,23 @@ fn ReplyHead.refuse(h: ReplyHead, move refusal: ToolRefusal) -> ToolReply {
     ToolReply { is_error: true, result: fields.finish() }
 }
 
-fn invalid_arguments(message: str) -> ToolRefusal {
+priv fn invalid_arguments(message: str) -> ToolRefusal {
     ToolRefusal { code: "invalid_arguments", message: message.clone(), hint: INVALID_ARGUMENTS_HINT.clone() }
 }
 
-fn unknown_tool(name: str) -> ToolRefusal { ToolRefusal { code: "unknown_tool", message: "There is no tool ${name}." } }
+priv fn unknown_tool(name: str) -> ToolRefusal { ToolRefusal { code: "unknown_tool", message: "There is no tool ${name}." } }
 
-fn agent_edits_disabled() -> ToolRefusal {
+priv fn agent_edits_disabled() -> ToolRefusal {
     ToolRefusal { code: "agent_edits_disabled", message: "The user has turned off agent edits; only read tools work." }
 }
 
-fn file_exists(path: str) -> ToolRefusal { ToolRefusal { code: "file_exists", message: "${path} exists.", hint: "Pass overwrite true to replace it." } }
+priv fn file_exists(path: str) -> ToolRefusal { ToolRefusal { code: "file_exists", message: "${path} exists.", hint: "Pass overwrite true to replace it." } }
 
-fn wrong_document(head: ReplyHead, given: str) -> ToolRefusal {
+priv fn wrong_document(head: ReplyHead, given: str) -> ToolRefusal {
     ToolRefusal { code: "wrong_document", message: "Document ${given} is not open; the open document is ${head.document}.", hint: "Call get_outline." }
 }
 
-fn stale_revision(doc: core.Document, expected: u64) -> ToolRefusal {
+priv fn stale_revision(doc: core.Document, expected: u64) -> ToolRefusal {
     let more = ReplyFields {}
     more.put("changed", core.touched_bars(doc.changed_since(expected), doc.song()))
     ToolRefusal {
@@ -85,11 +85,11 @@ fn stale_revision(doc: core.Document, expected: u64) -> ToolRefusal {
     }
 }
 
-fn command_refusal(error: core.CommandError) -> ToolRefusal {
+priv fn command_refusal(error: core.CommandError) -> ToolRefusal {
     ToolRefusal { code: error.code(), message: "${error}", hint: command_hint(error.code()) }
 }
 
-fn command_hint(code: str) -> str {
+priv fn command_hint(code: str) -> str {
     match code {
         "invalid_pos" => "Copy positions from get_bars."
         "no_beat_at" => "Use write_beat to create it."
@@ -107,7 +107,7 @@ fn command_hint(code: str) -> str {
 }
 
 /// The place in the song a refused command names, as a JSON object.
-fn command_at(command: core.Command) -> str {
+priv fn command_at(command: core.Command) -> str {
     match command {
         .WriteBeat(c) => std.json.encode(c.at)
         .SetNote(c) => std.json.encode(c.at)
@@ -144,16 +144,16 @@ fn command_at(command: core.Command) -> str {
     }
 }
 
-fn bar_at(bar: u32) -> str { "{\"bar\":${bar}}" }
+priv fn bar_at(bar: u32) -> str { "{\"bar\":${bar}}" }
 
-fn track_at(track: u32) -> str { "{\"track\":${track}}" }
+priv fn track_at(track: u32) -> str { "{\"track\":${track}}" }
 
-fn note_or_beat_at(at: core.BeatPosition, string: Option<u8>) -> str {
+priv fn note_or_beat_at(at: core.BeatPosition, string: Option<u8>) -> str {
     if string is .Some(given) { std.json.encode(core.NotePosition { beat: at, string: given }) } else { std.json.encode(at) }
 }
 
 /// What an edit did, on a document that has it.
-fn edit_fields(head: ReplyHead, song: core.Song, label: str, outcome: core.Outcome) -> ReplyFields {
+priv fn edit_fields(head: ReplyHead, song: core.Song, label: str, outcome: core.Outcome) -> ReplyFields {
     let fields = head.fields(true)
     fields.text("label", label)
     fields.put("changed", outcome.changed)
@@ -166,4 +166,4 @@ fn edit_fields(head: ReplyHead, song: core.Song, label: str, outcome: core.Outco
     fields
 }
 
-fn edit_effect(outcome: core.Outcome) -> Effect { if outcome.changed { .Edited(outcome.touched.clone()) } else { .None } }
+priv fn edit_effect(outcome: core.Outcome) -> Effect { if outcome.changed { .Edited(outcome.touched.clone()) } else { .None } }

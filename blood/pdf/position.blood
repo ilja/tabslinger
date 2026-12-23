@@ -3,12 +3,12 @@ namespace pdf
 
 /// What a rule changes of a glyph.
 @derive(Copy)
-struct Adjustment { x: i64 = 0, y: i64 = 0, advance: i64 = 0, is_empty: bool = true }
+priv struct Adjustment { x: i64 = 0, y: i64 = 0, advance: i64 = 0, is_empty: bool = true }
 
 /// How long a value of `format` is: two bytes for each bit.
-fn value_size(format: u64) -> u64 { 2 * (format & 0xFF).popcount() }
+priv fn value_size(format: u64) -> u64 { 2 * (format & 0xFF).popcount() }
 
-fn read_value(d: [u8], at: u64, format: u64) -> Adjustment {
+priv fn read_value(d: [u8], at: u64, format: u64) -> Adjustment {
     let found = Adjustment {}
     let field = at
     for bit in 0u64..8 {
@@ -80,7 +80,7 @@ fn Shaping.adjust_pair(mut s: Shaping, font: Font, at: u64) -> bool {
 }
 
 /// The record for `second` in a set of records of `size` bytes, sorted by glyph.
-fn pair_in_set(d: [u8], set: u64, size: u64, second: u64) -> Option<u64> {
+priv fn pair_in_set(d: [u8], set: u64, size: u64, second: u64) -> Option<u64> {
     let low: u64 = 0
     let high = u16_at(d, set)
     while low < high {
@@ -94,20 +94,20 @@ fn pair_in_set(d: [u8], set: u64, size: u64, second: u64) -> Option<u64> {
 }
 
 @derive(Copy)
-struct Anchor { x: i64, y: i64 }
+priv struct Anchor { x: i64, y: i64 }
 
 /// The anchor whose offset stands in `field` and counts from `base`.
-fn anchor_at(d: [u8], base: u64, field: u64) -> Option<Anchor> {
+priv fn anchor_at(d: [u8], base: u64, field: u64) -> Option<Anchor> {
     let at = offset_at(d, base, field - base)
     if at == 0 || !(u16_at(d, at) is 1 | 2 | 3) { return .None }
     .Some(Anchor { x: i16_at(d, at + 2), y: i16_at(d, at + 4) })
 }
 
-fn difference(to: u64, from: u64) -> i64 { to.to_i64() - from.to_i64() }
+priv fn difference(to: u64, from: u64) -> i64 { to.to_i64() - from.to_i64() }
 
 /// Hangs the current mark on the glyph at `on`: its anchor onto the one for its class in row
 /// `row` of the matrix at `anchors`.
-fn Shaping.hang(mut s: Shaping, font: Font, marks: u64, mark: u64, class_count: u64, anchors: u64, row: u64, on: u64) -> bool {
+priv fn Shaping.hang(mut s: Shaping, font: Font, marks: u64, mark: u64, class_count: u64, anchors: u64, row: u64, on: u64) -> bool {
     let d: [u8] = font.data
     if mark >= u16_at(d, marks) || row >= u16_at(d, anchors) { return false }
     let class = u16_at(d, marks + 2 + 4 * mark)
@@ -125,7 +125,7 @@ fn Shaping.hang(mut s: Shaping, font: Font, marks: u64, mark: u64, class_count: 
 
 /// Looks back for the glyph that carries the current mark; `bases` is the coverage that it must
 /// be in when it is a later part of a glyph taken apart.
-fn Shaping.find_base(mut s: Shaping, font: Font, bases: Option<u64>) -> Option<u64> {
+priv fn Shaping.find_base(mut s: Shaping, font: Font, bases: Option<u64>) -> Option<u64> {
     if s.base_known_to > s.at {
         s.base_known_to = 0
         s.base = .None
@@ -146,7 +146,7 @@ fn Shaping.find_base(mut s: Shaping, font: Font, bases: Option<u64>) -> Option<u
 }
 
 /// Whether the glyph is whole, or the first of the parts after a mark.
-fn Shaping.is_first_part(s: Shaping, i: u64) -> bool {
+priv fn Shaping.is_first_part(s: Shaping, i: u64) -> bool {
     let g = s.glyphs[i]
     if g.class & MULTIPLIED == 0 || g.mark_component() == 0 || i == 0 { return true }
     let before = s.glyphs[i - 1]
@@ -248,7 +248,7 @@ fn Shaping.join_cursive(mut s: Shaping, font: Font, at: u64) -> bool {
 
 /// Turns the chain on which `from` hangs around, so that all of it hangs on `from`; it stops
 /// where the chain reaches `parent`.
-fn Shaping.turn_chain(mut s: Shaping, from: u64, parent: u64) {
+priv fn Shaping.turn_chain(mut s: Shaping, from: u64, parent: u64) {
     let i = from
     let link = s.glyphs[i].hangs_on
     let is_cursive = s.glyphs[i].is_cursive
@@ -291,7 +291,7 @@ fn Shaping.settle(mut s: Shaping) {
     }
 }
 
-fn Shaping.settle_one(mut s: Shaping, child: u64, parent: u64) {
+priv fn Shaping.settle_one(mut s: Shaping, child: u64, parent: u64) {
     let base = s.glyphs[parent]
     s.glyphs[child].y += base.y
     if s.glyphs[child].is_cursive { return }
@@ -322,7 +322,7 @@ fn Shaping.kern(mut s: Shaping, font: Font) {
     }
 }
 
-fn Shaping.kern_pairs(mut s: Shaping, font: Font, at: u64) {
+priv fn Shaping.kern_pairs(mut s: Shaping, font: Font, at: u64) {
     // The table is for text from left to right.
     if !s.is_forward { s.glyphs.reverse() }
     let i: u64 = 0
@@ -341,7 +341,7 @@ fn Shaping.kern_pairs(mut s: Shaping, font: Font, at: u64) {
     if !s.is_forward { s.glyphs.reverse() }
 }
 
-fn kern_of(d: [u8], at: u64, left: u64, right: u64) -> i64 {
+priv fn kern_of(d: [u8], at: u64, left: u64, right: u64) -> i64 {
     let key = left << 16 | right
     let low: u64 = 0
     let high = u16_at(d, at)

@@ -14,7 +14,7 @@ pub fn bench_set_note(mut b: std.perf.Bencher) -> u64 {
 }
 
 /// Applies a command that the song takes.
-fn edit(mut doc: Document, command: Command) {
+priv fn edit(mut doc: Document, command: Command) {
     let refused = try { let _ = doc.apply(.User, "Set note", command)?; "" } catch { e => "${e}" }
     assert refused.is_empty()
 }

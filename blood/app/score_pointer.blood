@@ -2,7 +2,7 @@
 namespace app
 
 /// Travel on one axis past which a press is a drag.
-const DRAG_SLOP: f32 = 4.0
+priv const DRAG_SLOP: f32 = 4.0
 
 /// What the pointer did on the score, in points from the top left of its viewport.
 @derive(Copy, Eq)
@@ -25,7 +25,7 @@ pub enum ScoreGesture {
 
 /// A press on the score that is not let go.
 @derive(Copy)
-struct ScorePress {
+priv struct ScorePress {
     /// Where it started, in staff spaces from the top left of the page.
     at: engrave.Point
     /// The same in points of the viewport.
@@ -38,13 +38,13 @@ struct ScorePress {
 
 /// The voice a press on `system` works in: the one of the note under it when `switch`, else the
 /// cursor's.
-fn ScoreView.pressed_voice(s: ScoreView, system: engrave.SystemLayout, at: engrave.Point, switch: bool) -> u64 {
+priv fn ScoreView.pressed_voice(s: ScoreView, system: engrave.SystemLayout, at: engrave.Point, switch: bool) -> u64 {
     let active = s.active_voice()
     if switch { engrave.voice_at(system, at, active) ?? active } else { active }
 }
 
 /// The hit of a press at `at` of the page; none outside the systems and their staves.
-fn ScoreView.click_hit(s: ScoreView, at: engrave.Point, switch: bool) -> Option<engrave.SystemHit> {
+priv fn ScoreView.click_hit(s: ScoreView, at: engrave.Point, switch: bool) -> Option<engrave.SystemHit> {
     let index = s.system_at(at.y)
     if index >= s.layout.systems.len() { return .None }
     let system: view engrave.SystemLayout = s.layout.systems[index]
@@ -55,7 +55,7 @@ fn ScoreView.click_hit(s: ScoreView, at: engrave.Point, switch: bool) -> Option<
 
 /// The hit of a drag point, which may be beside every system: the system at that height, and its
 /// nearest beat in `voice`, or in the voice under the point.
-fn ScoreView.drag_hit(s: ScoreView, at: engrave.Point, voice: Option<u64>, switch: bool) -> Option<engrave.SystemHit> {
+priv fn ScoreView.drag_hit(s: ScoreView, at: engrave.Point, voice: Option<u64>, switch: bool) -> Option<engrave.SystemHit> {
     if s.layout.systems.is_empty() { return .None }
     let index = std.num.min(s.system_at(at.y), s.layout.systems.len() - 1)
     let system: view engrave.SystemLayout = s.layout.systems[index]

@@ -11,9 +11,9 @@ pub struct ProgramInfo {
 /// The file beside the pictures that holds the commit. What builds the app writes it:
 ///
 ///     git rev-parse --short=10 HEAD > app/assets/commit.txt
-const COMMIT_FILE: str = "commit.txt"
+priv const COMMIT_FILE: str = "commit.txt"
 
-fn read_commit(found: Resources) -> str needs { std.sys.Fs } {
+priv fn read_commit(found: Resources) -> str needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(std.path.join(found.assets, COMMIT_FILE)) catch { std.sys.IoError { .. } | std.Malformed { .. } => return "unknown" }
     let commit = text.trim()
     if commit.is_empty() { "unknown" } else { commit }
@@ -24,10 +24,10 @@ pub fn ProgramInfo.read(found: Resources) -> ProgramInfo needs { kit.NativeSys, 
 }
 
 /// The version and the commit, as the About box and `--version` show them.
-fn version_text(commit: str) -> str { "$VERSION ($commit)" }
+priv fn version_text(commit: str) -> str { "$VERSION ($commit)" }
 
 /// Linux marks the path of a binary that was replaced while it runs.
-fn shown_path(path: str) -> str {
+priv fn shown_path(path: str) -> str {
     let mark = " (deleted)"
     if path.ends_with(mark) { path[0..path.len() - mark.len()].clone() } else { path.clone() }
 }

@@ -6,10 +6,10 @@ pub const DIALOG_SCENES: [str; 10] = [
     "connect-agent",
 ]
 
-const LIGHT_TWIN: str = "-light"
+priv const LIGHT_TWIN: str = "-light"
 
 /// The state of the dialog scene `name`, or the light twin of any scene; none for an unknown one.
-fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tasks } {
     if name.ends_with(LIGHT_TWIN) {
         let .Some(found) = scene_state(name[0..name.len() - LIGHT_TWIN.len()]) else { return .None }
         let s = move found
@@ -49,14 +49,14 @@ fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tas
 }
 
 /// Repeat signs and a first ending on the cursor's bar.
-fn repeat_commands() -> Vec<core.Command> {
+priv fn repeat_commands() -> Vec<core.Command> {
     let commands: Vec<core.Command> = [.SetRepeat(core.SetRepeat { bar: 1, start: .Some(true), end: .Some(.Some(true)), count: core.PlayCount.new(3) })]
     if core.Endings.new([1, 2]) is .Some(numbers) { commands.push(.SetEnding(core.SetEnding { bar: 1, last_bar: .None, numbers })) }
     commands
 }
 
 /// Every sign, both swings and their end.
-fn sign_commands() -> Vec<core.Command> {
+priv fn sign_commands() -> Vec<core.Command> {
     let swings: [(u32, core.Swing); 3] = [(1, .Eighths), (6, .Sixteenths), (9, .Straight)]
     let signs: [(u32, core.Sign); 10] = [
         (1, .Segno), (1, .ToCoda), (3, .Fine), (4, .Dc), (5, .DsAlCoda), (6, .Coda), (8, .DcAlFine), (10, .Ds), (11, .DsAlFine), (12, .DcAlCoda),
@@ -98,7 +98,7 @@ fn Offscreen.export_to(mut o: Offscreen, path: str, found: Resources) needs { Ap
 }
 
 /// Makes frames until the thread has written the sound.
-fn Offscreen.wait_for_audio(mut o: Offscreen) needs { AppHost } {
+priv fn Offscreen.wait_for_audio(mut o: Offscreen) needs { AppHost } {
     scope {
         let writer = fork { run_audio_exports() }
         for ask in std.mem.replace(mut o.running.state.audio_asks, []) { if ask is .Write(order) { AudioDesk.start(order) } }

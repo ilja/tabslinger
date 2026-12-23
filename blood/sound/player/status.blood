@@ -8,12 +8,12 @@ pub enum PlayState { Stopped, Paused, CountingIn, Playing }
 /// The song moves or is about to.
 pub fn PlayState.is_running(s: PlayState) -> bool { s is .CountingIn | .Playing }
 
-const FRAME_BITS: u64 = 48
-const SERIAL_BITS: u64 = 14
-const FRAME_MASK: u64 = (1u64 << FRAME_BITS) - 1
+priv const FRAME_BITS: u64 = 48
+priv const SERIAL_BITS: u64 = 14
+priv const FRAME_MASK: u64 = (1u64 << FRAME_BITS) - 1
 
 /// Commands are numbered around a circle of this many.
-const SERIALS: u64 = 1u64 << SERIAL_BITS
+priv const SERIALS: u64 = 1u64 << SERIAL_BITS
 
 @derive(Copy, Eq)
 pub struct Status {
@@ -35,4 +35,4 @@ fn Status.unpack(word: u64) -> Status {
 }
 
 /// Whether the engine that reports `last` has taken command `serial`.
-fn is_taken(serial: u64, last: u64) -> bool { (last + SERIALS - serial) % SERIALS < SERIALS / 2 }
+priv fn is_taken(serial: u64, last: u64) -> bool { (last + SERIALS - serial) % SERIALS < SERIALS / 2 }

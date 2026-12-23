@@ -20,7 +20,7 @@ pub enum ButtonVariant {
 pub enum ControlSize { Mini, Small, Regular, Large }
 
 @derive(Copy)
-struct ButtonMetrics { height: f32, pad: f32, radius: f32, text: TextStyle }
+priv struct ButtonMetrics { height: f32, pad: f32, radius: f32, text: TextStyle }
 
 fn ControlSize.button(size: ControlSize) -> ButtonMetrics {
     match size {
@@ -41,7 +41,7 @@ pub struct ButtonSpec {
 
 /// The colours of a button. The fills are opaque, or clear where the ground shows.
 @derive(Copy)
-struct ButtonSkin {
+priv struct ButtonSkin {
     fill: ui.Color
     hover: ui.Color
     pressed: ui.Color
@@ -51,7 +51,7 @@ struct ButtonSkin {
     raised: bool
 }
 
-fn Kit.button_skin(k: Kit, variant: ButtonVariant) -> ButtonSkin {
+priv fn Kit.button_skin(k: Kit, variant: ButtonVariant) -> ButtonSkin {
     let c = k.c
     let neutral = ButtonSkin {
         fill: c.bg_button_neutral
@@ -90,10 +90,10 @@ fn Kit.button_skin(k: Kit, variant: ButtonVariant) -> ButtonSkin {
 }
 
 /// The thin line around raised things: one pixel on a Retina screen.
-const HAIRLINE: f32 = 0.5
+priv const HAIRLINE: f32 = 0.5
 
 /// `skin` as `state` shows it, without the colours for a pointer unless it follows one.
-fn Kit.button_style(k: Kit, skin: ButtonSkin, state: State, strength: f32, radius: f32) -> ui.Style {
+priv fn Kit.button_style(k: Kit, skin: ButtonSkin, state: State, strength: f32, radius: f32) -> ui.Style {
     let live = state == .Rest
     let fill = match state {
         .Hover => skin.hover
@@ -137,7 +137,7 @@ pub fn button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, spec: B
 }
 
 /// What a button that cannot be pressed looks like: the same box and words without a route.
-fn still_label<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, h: f32, style: ui.StyleId) {
+priv fn still_label<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, h: f32, style: ui.StyleId) {
     let look = v.lookup_style(style)
     v.row(key, ui.Box { style, w, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
         v.describe(ui.DISABLED, "")
@@ -163,7 +163,7 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, gl
 /// `takes_return` Return presses it before the default button of a dialog. `on_node` adds to that node
 /// what else it answers to.
 @inline
-fn framed_button<Msg: std.Clone>(
+priv fn framed_button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     label: str,

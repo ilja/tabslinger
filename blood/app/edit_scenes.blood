@@ -7,7 +7,7 @@ pub const EDIT_SCENES: [str; 12] = [
 ]
 
 /// The state of one of `EDIT_SCENES`; none for another name.
-fn edit_scene_state(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
+priv fn edit_scene_state(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
     let theme: kit.ThemeChoice = if name.ends_with("-light") { .Light } else { .Dark }
     .Some(match name {
         "selection" => {
@@ -26,33 +26,33 @@ fn edit_scene_state(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
     })
 }
 
-fn blank_scene_with(theme: kit.ThemeChoice, commands: [core.Command]) -> AppState needs { std.tasks.Tasks } {
+priv fn blank_scene_with(theme: kit.ThemeChoice, commands: [core.Command]) -> AppState needs { std.tasks.Tasks } {
     let s = themed_scene(core.new_document_song(), theme)
     s.scene_edit("Scene", commands)
     s
 }
 
 /// `part` of `of` whole notes into a bar of the first voice.
-fn scene_at(bar: u32, part: i64, of: u64) -> core.BeatPosition { at_beat(bar, 1, core.Fraction.new(part, of)) }
+priv fn scene_at(bar: u32, part: i64, of: u64) -> core.BeatPosition { at_beat(bar, 1, core.Fraction.new(part, of)) }
 
-fn write_notes(at: core.BeatPosition, value: u64, notes: [core.NoteInput]) -> core.Command {
+priv fn write_notes(at: core.BeatPosition, value: u64, notes: [core.NoteInput]) -> core.Command {
     .WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(if value > 0 { value } else { 4 }), notes: notes.to_vec() })
 }
 
-fn fretted(string: u8, fret: u8) -> core.NoteInput { core.NoteInput { string, fret: .Number(fret) } }
+priv fn fretted(string: u8, fret: u8) -> core.NoteInput { core.NoteInput { string, fret: .Number(fret) } }
 
-fn put_technique(at: core.BeatPosition, string: Option<u8>, technique: core.Technique) -> core.Command {
+priv fn put_technique(at: core.BeatPosition, string: Option<u8>, technique: core.Technique) -> core.Command {
     .SetTechnique(core.SetTechnique { at, string, technique: technique.clone() })
 }
 
-fn put_mark(at: core.BeatPosition, to: Option<core.RangeEnd>, mark: core.Mark) -> core.Command { .SetMark(core.SetMark { at, to, mark: mark.clone() }) }
+priv fn put_mark(at: core.BeatPosition, to: Option<core.RangeEnd>, mark: core.Mark) -> core.Command { .SetMark(core.SetMark { at, to, mark: mark.clone() }) }
 
-fn range_to(bar: u32, part: i64, of: u64) -> Option<core.RangeEnd> { .Some(core.RangeEnd { bar, pos: core.Fraction.new(part, of) }) }
+priv fn range_to(bar: u32, part: i64, of: u64) -> Option<core.RangeEnd> { .Some(core.RangeEnd { bar, pos: core.Fraction.new(part, of) }) }
 
-const RAKE_DOWN: core.Technique = .Rake { direction: .Down }
+priv const RAKE_DOWN: core.Technique = .Rake { direction: .Down }
 
 /// Six bars of eighth notes with pick strokes, barres, octave signs and rakes.
-fn beat_sign_commands() -> Vec<core.Command> {
+priv fn beat_sign_commands() -> Vec<core.Command> {
     let commands: Vec<core.Command> = [.InsertBars(core.InsertBars { bar: 2, count: 2 })]
     let frets: [u8; 4] = [7, 9, 10, 9]
     for bar in 1..=6u32 {
@@ -76,7 +76,7 @@ fn beat_sign_commands() -> Vec<core.Command> {
 }
 
 /// Four bars: arpeggios, pick scrapes, volume swells and wah signs.
-fn gesture_commands() -> Vec<core.Command> {
+priv fn gesture_commands() -> Vec<core.Command> {
     let e_minor: Vec<core.NoteInput> = [fretted(1, 0), fretted(2, 0), fretted(3, 0), fretted(4, 2), fretted(5, 2), fretted(6, 0)]
     let c_major: Vec<core.NoteInput> = [fretted(1, 0), fretted(2, 1), fretted(3, 0), fretted(4, 2), fretted(5, 3)]
     let commands: Vec<core.Command> = [
@@ -104,7 +104,7 @@ fn gesture_commands() -> Vec<core.Command> {
 }
 
 /// Changes of sound among chord names, dynamics and palm mutes, with the switch on distorted.
-fn sounds_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn sounds_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     s.settings.listening = .Distorted
     let commands: Vec<core.Command> = [
@@ -123,7 +123,7 @@ fn sounds_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
 }
 
 /// Every sign, both swings and their end, over the sample song made longer.
-fn signs_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn signs_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
     let s = themed_scene(core.long_sample_song(16), theme)
     let commands: Vec<core.Command> = []
     let swings: [(u32, core.Swing); 3] = [(1, .Eighths), (6, .Sixteenths), (9, .Straight)]
@@ -137,7 +137,7 @@ fn signs_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
 }
 
 /// The sample with a rake on every beat that has room for one, among its other marks.
-fn rakes_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
+priv fn rakes_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     for bar in 0..s.song().bars.len() {
         let song: view core.Song = s.song()
@@ -154,7 +154,7 @@ fn rakes_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
 }
 
 /// A chord no hand covers in every one of 200 bars, and the list of the notes open.
-fn many_warnings_scene() -> AppState needs { std.tasks.Tasks } {
+priv fn many_warnings_scene() -> AppState needs { std.tasks.Tasks } {
     let s = AppState.with_song(core.long_sample_song(200))
     let commands: Vec<core.Command> = []
     for bar in 1..=200u32 {

@@ -16,7 +16,7 @@ pub struct ScheduleOptions {
 
 /// The part of the song to schedule, in seconds of its time map.
 @derive(Copy)
-struct Span {
+priv struct Span {
     /// Where event times count from; before `start` when something leads into its beat.
     zero: f64
     /// Beats from here on are played,
@@ -27,7 +27,7 @@ struct Span {
 
 /// A beat that is led into: when it starts and how long before it the sound begins.
 @derive(Copy)
-struct LeadIn { beat: f64, seconds: f64 }
+priv struct LeadIn { beat: f64, seconds: f64 }
 
 /// The events of track `track` (from 0) of `song`, at their written times and strengths; none for a
 /// track that is not there. The instrument adds the small differences of a human player. A rake or
@@ -41,7 +41,7 @@ pub fn schedule(song: core.Song, track: u64, options: ScheduleOptions) -> instru
 }
 
 /// `schedule` of a span of `map`, with the lead-ins the events have.
-fn schedule_span(song: core.Song, track: u64, map: TimeMap, span: Span) -> (instrument.TrackEvents, Vec<LeadIn>)
+priv fn schedule_span(song: core.Song, track: u64, map: TimeMap, span: Span) -> (instrument.TrackEvents, Vec<LeadIn>)
     requires track < song.tracks.len()
 {
     let part: view core.Track = song.tracks[track]

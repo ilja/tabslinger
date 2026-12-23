@@ -2,16 +2,16 @@
 namespace core
 
 /// "level first last" of each tuplet group of bar `bar`.
-fn group_lines(song: Song, bar: u64) -> Vec<str> {
+priv fn group_lines(song: Song, bar: u64) -> Vec<str> {
     ["${g.level} ${g.first_beat} ${g.last_beat}" for g in tuplet_groups(song.tracks[0].bars[bar - 1].voices[0])]
 }
 
-fn write_json(bar: u64, pos: str, length: str, tuplet: str, fret: u8) -> str {
+priv fn write_json(bar: u64, pos: str, length: str, tuplet: str, fret: u8) -> str {
     let more = if tuplet.is_empty() { "" } else { ",\"tuplet\":\"${tuplet}\"" }
     "{\"tool\":\"write_beat\",\"bar\":${bar},\"pos\":\"${pos}\",\"length\":\"${length}\"${more},\"notes\":[{\"string\":3,\"fret\":${fret}}]}"
 }
 
-fn tuplet_json(bar: u64, pos: str, to_pos: str) -> str {
+priv fn tuplet_json(bar: u64, pos: str, to_pos: str) -> str {
     "{\"tool\":\"make_tuplet\",\"bar\":${bar},\"pos\":\"${pos}\",\"to_pos\":\"${to_pos}\",\"tuplet\":\"3:2\"}"
 }
 

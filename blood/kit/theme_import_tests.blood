@@ -1,12 +1,12 @@
 /// The ported tests of `theme_import.rs`.
 namespace kit
 
-const PAPER_FILE: str = "{\"name\":\"Paper\",\"light\":{\"editor-bg\":\"#ffffff\",\"editor-fg\":\"#111111\",\"accent\":\"#2045ff\"}}"
-const NIGHT_FILE: str = "{\"name\":\"Night\",\"dark\":{\"editor-bg\":\"#000000\",\"editor-fg\":\"#eeeeee\",\"accent\":\"#2045ff\"}}"
-const BOTH_FILE: str = "{\"name\":\"Sample\",\"light\":{\"editor-bg\":\"#ffffff\",\"editor-fg\":\"#111111\"},\"dark\":{\"editor-bg\":\"#000000\",\"editor-fg\":\"#eeeeee\"}}"
+priv const PAPER_FILE: str = "{\"name\":\"Paper\",\"light\":{\"editor-bg\":\"#ffffff\",\"editor-fg\":\"#111111\",\"accent\":\"#2045ff\"}}"
+priv const NIGHT_FILE: str = "{\"name\":\"Night\",\"dark\":{\"editor-bg\":\"#000000\",\"editor-fg\":\"#eeeeee\",\"accent\":\"#2045ff\"}}"
+priv const BOTH_FILE: str = "{\"name\":\"Sample\",\"light\":{\"editor-bg\":\"#ffffff\",\"editor-fg\":\"#111111\"},\"dark\":{\"editor-bg\":\"#000000\",\"editor-fg\":\"#eeeeee\"}}"
 
 /// What importing `source` answers: the names of its themes, or the error.
-fn import_answer(source: str) -> str needs { std.sys.Fs } {
+priv fn import_answer(source: str) -> str needs { std.sys.Fs } {
     let themes = import_theme_file(source, "/data/themes") catch { ThemeError { message } => return message.clone() }
     std.text.join([t.name.clone() for t in themes], ", ")
 }

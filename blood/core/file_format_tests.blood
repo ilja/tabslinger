@@ -18,7 +18,7 @@ test "reading and writing a file gives it back" {
 }
 
 /// Nothing when `text` gets the verdict of Rust, else both. "~" stands for words of serde.
-fn other_verdict(text: str, expected: str) -> str {
+priv fn other_verdict(text: str, expected: str) -> str {
     let got = try {
         "ok ${std.hash.fnv1a(encode_song(decode_song(text)?))}"
     } catch { e => if expected == "~" && e is .Json(_) { "~" } else { "${e}" } }
@@ -26,7 +26,7 @@ fn other_verdict(text: str, expected: str) -> str {
 }
 
 /// The span of every value in the compact JSON `text`, children before their parent.
-fn value_spans(text: [u8], mut at: u64, mut into: Vec<(u64, u64)>) {
+priv fn value_spans(text: [u8], mut at: u64, mut into: Vec<(u64, u64)>) {
     let start = at
     match std.json.lex(text, mut at) {
         .Open => while text[at] != '}' {
@@ -48,14 +48,14 @@ fn value_spans(text: [u8], mut at: u64, mut into: Vec<(u64, u64)>) {
     into.push((start, at))
 }
 
-fn spans_of(text: str) -> Vec<(u64, u64)> {
+priv fn spans_of(text: str) -> Vec<(u64, u64)> {
     let spans: Vec<(u64, u64)> = []
     let at: u64 = 0
     value_spans(text, mut at, mut spans)
     spans
 }
 
-fn with_value(text: str, span: (u64, u64), value: str) -> str { "${text[0..span.0]}${value}${text[span.1..text.len()]}" }
+priv fn with_value(text: str, span: (u64, u64), value: str) -> str { "${text[0..span.0]}${value}${text[span.1..text.len()]}" }
 
 test "a file with a wrong value anywhere gets the verdict of Rust" {
     let file = GOLDEN_SMALL_FILE[0]
@@ -79,7 +79,7 @@ test "odd texts get the verdict of Rust" {
 }
 
 /// What is said of a refused `text`; empty when it is read.
-fn decode_message(text: str) -> str {
+priv fn decode_message(text: str) -> str {
     try {
         let _ = decode_song(text)?
         ""
@@ -87,7 +87,7 @@ fn decode_message(text: str) -> str {
 }
 
 /// The message for the small file with `from` replaced.
-fn message_with(from: str, to: str) -> str { decode_message(GOLDEN_SMALL_FILE[0].replace(from, to)) }
+priv fn message_with(from: str, to: str) -> str { decode_message(GOLDEN_SMALL_FILE[0].replace(from, to)) }
 
 test "where Rust has the words of serde, the message says what was found and where" {
     assert message_with("\"capo\":1", "\"capo\":\n \"x\"").ends_with("expected a whole number, found \"x\" at line 2 column 2")
@@ -97,7 +97,7 @@ test "where Rust has the words of serde, the message says what was found and whe
     assert message_with("\"capo\":1", "\"capo\":\n") == "The file is not a TabSlinger document: expected a JSON value at line 2 column 1"
 }
 
-fn code_of(text: str) -> str {
+priv fn code_of(text: str) -> str {
     try {
         let _ = decode_song(text)?
         ""
@@ -124,7 +124,7 @@ test "a song has at most 32 tracks and 10000 bars" {
 }
 
 /// Everything here that reads a song.
-fn read_everything(song: Song) needs { std.test.Asserts } {
+priv fn read_everything(song: Song) needs { std.test.Asserts } {
     let _ = outline(song)
     let _ = try validate(song, .None, .None)
     let meters = meter_lengths(song)
@@ -157,7 +157,7 @@ fn read_everything(song: Song) needs { std.test.Asserts } {
     }
 }
 
-fn read_if_song(text: str) needs { std.test.Asserts } {
+priv fn read_if_song(text: str) needs { std.test.Asserts } {
     if (try decode_song(text)) is .Ok(song) { read_everything(song) }
 }
 

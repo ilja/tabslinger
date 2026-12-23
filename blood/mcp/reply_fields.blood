@@ -1,7 +1,7 @@
 /// The object a tool replies with. The Rust app sends the keys of every object in order.
 namespace mcp
 
-struct ReplyField { key: str, json: str }
+priv struct ReplyField { key: str, json: str }
 
 /// The members so far, each key once.
 struct ReplyFields { priv list: Vec<ReplyField> = [] }
@@ -51,7 +51,7 @@ fn ReplyFields.finish(move f: ReplyFields) -> str {
 }
 
 /// The compact JSON `text`, which was encoded here, with the keys of each object in order.
-fn sorted_keys(text: [u8]) -> str {
+priv fn sorted_keys(text: [u8]) -> str {
     let out = std.bytes.Bytes.with_capacity(text.len)
     let at: u64 = 0
     put_sorted(text, mut at, mut out)
@@ -60,9 +60,9 @@ fn sorted_keys(text: [u8]) -> str {
 
 /// A member of an object in the output, and its key there without the quotes.
 @derive(Copy)
-struct MemberSpan { start: u64, key_end: u64, end: u64 }
+priv struct MemberSpan { start: u64, key_end: u64, end: u64 }
 
-fn put_sorted(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
+priv fn put_sorted(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
     if text[at] == '{' { return put_sorted_object(text, mut at, mut out) }
     if text[at] == '[' {
         out.push_byte('[')
@@ -83,7 +83,7 @@ fn put_sorted(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
     out.push_bytes(text[start..at])
 }
 
-fn put_sorted_object(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
+priv fn put_sorted_object(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
     let members: Vec<MemberSpan> = []
     out.push_byte('{')
     at += 1
@@ -119,12 +119,12 @@ fn put_sorted_object(text: [u8], mut at: u64, mut out: std.bytes.Bytes) {
     out.push_byte('}')
 }
 
-fn comes_after(text: [u8], a: MemberSpan, b: MemberSpan) -> bool {
+priv fn comes_after(text: [u8], a: MemberSpan, b: MemberSpan) -> bool {
     std.slice.cmp(text[a.start + 1..a.key_end], text[b.start + 1..b.key_end]) is .Greater
 }
 
 /// Moves `at` past a string, number or word.
-fn skip_plain(text: [u8], mut at: u64) {
+priv fn skip_plain(text: [u8], mut at: u64) {
     if text[at] == '"' {
         at += 1
         while text[at] != '"' { at += if text[at] == '\\' { 2u64 } else { 1u64 } }

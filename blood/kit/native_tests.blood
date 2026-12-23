@@ -27,7 +27,7 @@ test "menus become lines with their keys, marks and roles" {
     assert lines == "${std.text.join(expected, "\n")}\n"
 }
 
-fn event(kind: u32, mods: u32, a: i32) -> Option<NativeEvent> {
+priv fn event(kind: u32, mods: u32, a: i32) -> Option<NativeEvent> {
     native_event(ui.engine.HostEvent { kind, mods, a, b: 0, t_ns: 0 })
 }
 
@@ -43,7 +43,7 @@ test "events of the system are told from those of the window" {
 }
 
 /// A system with one long name to open, which refuses an empty menu bar.
-layer FakeNative(move waiting: std.sync.Mutex<str>): Native {
+priv layer FakeNative(move waiting: std.sync.Mutex<str>): Native {
     fn start() {}
     fn attach(_host: u64) {}
     fn set_menus(lines: str) -> bool { !lines.is_empty() }
@@ -73,7 +73,7 @@ test "a refused menu bar is not taken for shown, and a long file name comes whol
 }
 
 /// Answers every print with `answer`, and refuses a name of more than one line.
-layer FakePrinter(answer: u32): Printer {
+priv layer FakePrinter(answer: u32): Printer {
     fn print_pdf(_pdf: [u8], name: str, _width: f64, _height: f64) -> u32 { if name == "Night Signal" { answer } else { 9 } }
 }
 

@@ -1,14 +1,14 @@
 /// How long keys and lenses take in a song of 1000 bars. Run with `blood bench`.
 namespace core
 
-fn long_session() -> EditorSession {
+priv fn long_session() -> EditorSession {
     let s = EditorSession.new(Document.new(long_sample_song(1000)))
     s.set_cursor(Cursor { bar: 500 })
     s
 }
 
 /// Presses a key that the song takes.
-fn bench_press(mut s: EditorSession, key: EditorKey) { assert (try s.press(key)).is_ok() }
+priv fn bench_press(mut s: EditorSession, key: EditorKey) { assert (try s.press(key)).is_ok() }
 
 /// A fret goes on string 1 of a beat in the middle, as one step of the history.
 pub fn bench_key_writes_note(mut b: std.perf.Bencher) -> u64 {

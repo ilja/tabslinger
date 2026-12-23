@@ -2,12 +2,12 @@
 /// that something is saved when it is not.
 namespace app
 
-const FAULT_SONG: str = "/songs/a.tabslinger"
+priv const FAULT_SONG: str = "/songs/a.tabslinger"
 
-fn set_disk(space: u64, eio_at: u64) needs { std.sim.Disk } { std.sim.Disk.faults(std.sim.SimFsFaults { eio_at, space }) }
+priv fn set_disk(space: u64, eio_at: u64) needs { std.sim.Disk } { std.sim.Disk.faults(std.sim.SimFsFaults { eio_at, space }) }
 
 /// A window with an edited song whose file holds the song before the edit.
-fn edited_bench() -> Bench needs { BenchHost } fails { std.sys.IoError } {
+priv fn edited_bench() -> Bench needs { BenchHost } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/songs")?
     let b = blank_bench()
     assert b.r.state.write_song(FAULT_SONG)
@@ -17,7 +17,7 @@ fn edited_bench() -> Bench needs { BenchHost } fails { std.sys.IoError } {
 
 /// Saves on the disk as it is set. True when that failed: the window says so, and the file and the song
 /// are what they were.
-fn Bench.fails_to_save(mut b: Bench) -> bool needs { BenchHost } {
+priv fn Bench.fails_to_save(mut b: Bench) -> bool needs { BenchHost } {
     let before = read_song(FAULT_SONG)
     let song = b.r.state.song().to_owned()
     b.run("file-save")

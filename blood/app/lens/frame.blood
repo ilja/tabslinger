@@ -2,33 +2,33 @@
 /// on screen.
 namespace app
 
-const LENS_GAP: f32 = 9.0
-const LENS_RADIUS: f32 = 9.0
-const LENS_TOP: f32 = 9.0
-const LENS_BOTTOM: f32 = 10.0
-const LENS_ARROW: ui.Size = ui.Size { w: 18.0, h: 8.0 }
-const LENS_SHADOW_STEPS: u64 = 32
-const LENS_SHADOW_STRENGTH: f32 = 0.45
-const LENS_SHADOW_BLUR: f32 = 17.0
-const LENS_SHADOW_DROP: f32 = 14.0
+priv const LENS_GAP: f32 = 9.0
+priv const LENS_RADIUS: f32 = 9.0
+priv const LENS_TOP: f32 = 9.0
+priv const LENS_BOTTOM: f32 = 10.0
+priv const LENS_ARROW: ui.Size = ui.Size { w: 18.0, h: 8.0 }
+priv const LENS_SHADOW_STEPS: u64 = 32
+priv const LENS_SHADOW_STRENGTH: f32 = 0.45
+priv const LENS_SHADOW_BLUR: f32 = 17.0
+priv const LENS_SHADOW_DROP: f32 = 14.0
 /// How far its base goes into the panel.
-const LENS_ARROW_ROOT: f32 = 1.0
+priv const LENS_ARROW_ROOT: f32 = 1.0
 /// Room between the pointer and a corner of the panel.
-const LENS_ARROW_MARGIN: f32 = 14.0
-const LENS_TITLE: f32 = 24.0
-const LENS_BADGE: f32 = 20.0
-const LENS_CLOSE: f32 = 22.0
+priv const LENS_ARROW_MARGIN: f32 = 14.0
+priv const LENS_TITLE: f32 = 24.0
+priv const LENS_BADGE: f32 = 20.0
+priv const LENS_CLOSE: f32 = 22.0
 /// Room between the panel and the edge of the window.
-const LENS_MARGIN: f32 = 8.0
+priv const LENS_MARGIN: f32 = 8.0
 
 /// Where the panel is, and where its pointer starts on it; it points at nothing while the note is
 /// scrolled away.
 @derive(Copy, Eq)
-struct LensPlace { at: ui.Rect, above: bool, arrow: Option<f32> }
+priv struct LensPlace { at: ui.Rect, above: bool, arrow: Option<f32> }
 
 /// What the lens hangs from in the window, and whether it has to go above it.
 @derive(Copy, Eq)
-struct LensAnchor { at: ui.Rect, above: bool = false, pinned: bool = false }
+priv struct LensAnchor { at: ui.Rect, above: bool = false, pinned: bool = false }
 
 /// The cursor's column, or the edge of the score that it is scrolled beyond.
 fn AppState.lens_anchor(s: AppState) -> LensAnchor {
@@ -48,7 +48,7 @@ fn AppState.lens_anchor(s: AppState) -> LensAnchor {
 
 /// Beside the anchor on the side it asks for, on the other when only that has room, in the middle
 /// of the anchor and inside the window. With room on neither side it runs off the far edge.
-fn place_lens(anchor: LensAnchor, size: ui.Size, window: ui.Size) -> LensPlace {
+priv fn place_lens(anchor: LensAnchor, size: ui.Size, window: ui.Size) -> LensPlace {
     let over = anchor.at.y - LENS_GAP - size.h
     let under = anchor.at.bottom() + LENS_GAP
     let fits_over = over >= LENS_MARGIN
@@ -109,7 +109,7 @@ pub fn lens_view(s: AppState, mut v: ui.View<Msg>) {
 /// The soft shadow under the panel. The shadow of a `ui.Style` breaks at the corners when it is this
 /// wide, so it is painted as boxes from large to small, each a little darker than the last. More of
 /// them would tint a dark ground: each blend rounds to the eight bits of the window.
-fn paint_lens_shadow(at: ui.Rect, mut v: ui.View<Msg>) {
+priv fn paint_lens_shadow(at: ui.Rect, mut v: ui.View<Msg>) {
     let before: f32 = 1.0
     for i in 0..LENS_SHADOW_STEPS {
         // From two and a half widths of the blur outside the panel's edge to as far inside it.
@@ -125,14 +125,14 @@ fn paint_lens_shadow(at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_lens(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_lens(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
     bind_lens_keys(s.lens, mut v)
     draw_lens_title(s, draft, look, pen, mut v)
     draw_lens_body(s, draft, pen, mut v)
 }
 
 /// The triangle that points at the note.
-fn draw_lens_arrow(place: LensPlace, left: f32, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_lens_arrow(place: LensPlace, left: f32, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     // It reaches into the panel, past the border.
     let top = if place.above { place.at.bottom() - 1.0 - LENS_ARROW_ROOT } else { place.at.y - LENS_ARROW.h + 1.0 }
     v.stack("lens-arrow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x + left, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
@@ -153,7 +153,7 @@ fn draw_lens_arrow(place: LensPlace, left: f32, chrome: kit.ChromeColors, mut v:
     }
 }
 
-fn draw_lens_title(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_lens_title(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
     let chrome = pen.chrome
     let (place, detail) = lens_words(draft, s.song())
     v.row("title", ui.Box { w: .Fill, h: points(LENS_TITLE), gap: kit.SPACE_8, align: .Center }) { mut v =>
@@ -183,7 +183,7 @@ fn draw_lens_title(s: AppState, draft: core.LensDraft, look: LensLook, pen: Lens
     }
 }
 
-fn lens_look(draft: core.LensDraft) -> LensLook {
+priv fn lens_look(draft: core.LensDraft) -> LensLook {
     match draft {
         .Arpeggio(_) => arpeggio_look()
         .Barre(_) => barre_look()
@@ -200,7 +200,7 @@ fn lens_look(draft: core.LensDraft) -> LensLook {
 }
 
 /// The keys of the lens for the status bar, before Enter and Esc, and what each does.
-fn lens_hints(draft: core.LensDraft) -> Vec<(str, str)> {
+priv fn lens_hints(draft: core.LensDraft) -> Vec<(str, str)> {
     match draft {
         .Arpeggio(_) => arpeggio_hints()
         .Barre(_) => barre_hints()
@@ -217,7 +217,7 @@ fn lens_hints(draft: core.LensDraft) -> Vec<(str, str)> {
 }
 
 /// The line after the title: where the lens works, and what the draft makes of it.
-fn lens_words(draft: core.LensDraft, song: core.Song) -> (str, str) {
+priv fn lens_words(draft: core.LensDraft, song: core.Song) -> (str, str) {
     match draft {
         .Arpeggio(d) => (core.beat_place(d.targets(), song), arpeggio_words(d))
         .Barre(d) => (core.beat_place(d.targets(), song), d.barre().label())
@@ -234,7 +234,7 @@ fn lens_words(draft: core.LensDraft, song: core.Song) -> (str, str) {
 }
 
 /// Everything below the title row.
-fn draw_lens_body(s: AppState, draft: core.LensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_lens_body(s: AppState, draft: core.LensDraft, pen: LensPen, mut v: ui.View<Msg>) {
     match draft {
         .Arpeggio(d) => draw_arpeggio(d, pen, mut v)
         .Barre(d) => draw_barre(d, pen, mut v)
@@ -251,7 +251,7 @@ fn draw_lens_body(s: AppState, draft: core.LensDraft, pen: LensPen, mut v: ui.Vi
 }
 
 /// The height of the body: on which side of the note there is room for the panel hangs on it.
-fn lens_body_height(l: LensState, draft: core.LensDraft, width: f32, mut v: ui.View<Msg>) -> f32 {
+priv fn lens_body_height(l: LensState, draft: core.LensDraft, width: f32, mut v: ui.View<Msg>) -> f32 {
     match draft {
         .Arpeggio(_) => ARPEGGIO_HEIGHT
         .Barre(_) | .Rake(_) => kit.SPACE_8 + 2.0 * LENS_ROW + kit.SPACE_4

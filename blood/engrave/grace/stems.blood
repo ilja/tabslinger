@@ -1,16 +1,16 @@
 /// The stems of grace notes, with a flag on a lone one and beams on a chain.
 namespace engrave
 
-const GRACE_STEM: f64 = 2.5
-const GRACE_BEAM: f64 = BEAM_THICKNESS * GRACE_SCALE
-const GRACE_BEAM_STEP: f64 = (BEAM_THICKNESS + BEAM_SPACING) * GRACE_SCALE
-const GRACE_STUB: f64 = 0.7
+priv const GRACE_STEM: f64 = 2.5
+priv const GRACE_BEAM: f64 = BEAM_THICKNESS * GRACE_SCALE
+priv const GRACE_BEAM_STEP: f64 = (BEAM_THICKNESS + BEAM_SPACING) * GRACE_SCALE
+priv const GRACE_STUB: f64 = 0.7
 
 /// How many flags or beams a length has.
-fn grace_flags(length: core.GraceLength) -> u64 { match length { .Sixteenth => 2, .ThirtySecond => 3, .SixtyFourth => 4 } }
+priv fn grace_flags(length: core.GraceLength) -> u64 { match length { .Sixteenth => 2, .ThirtySecond => 3, .SixtyFourth => 4 } }
 
 /// Stems up with a flag on a lone note and beams on a chain. Returns the stem ends.
-fn grace_stems(heads: [GraceHead], centres: [Point], address: Option<ItemAddress>, mut ink: GraceInk) -> Vec<f64> {
+priv fn grace_stems(heads: [GraceHead], centres: [Point], address: Option<ItemAddress>, mut ink: GraceInk) -> Vec<f64> {
     if heads.len == 0 { return [] }
     if heads.len == 1 {
         let flag = FLAGS_UP[grace_flags(heads[0].note.length) - 1]
@@ -42,13 +42,13 @@ fn grace_stems(heads: [GraceHead], centres: [Point], address: Option<ItemAddress
 
 fn BeamLine.y_at(l: BeamLine, x: f64) -> f64 { l.level + l.slope * (x - l.x0) }
 
-fn grace_stem(centre: Point, tip: f64, address: Option<ItemAddress>) -> DrawItem {
+priv fn grace_stem(centre: Point, tip: f64, address: Option<ItemAddress>) -> DrawItem {
     let x = grace_stem_x(centre.x)
     .Line { from: Point { x, y: centre.y - 0.11 }, to: Point { x, y: tip }, role: .Stem, thickness: GRACE_STEM_THICKNESS, address }
 }
 
 /// The beams of a chain at one depth. A note alone at a depth gets a stub toward its neighbour.
-fn grace_beams(heads: [GraceHead], centres: [Point], beam: BeamLine, depth: u64, address: Option<ItemAddress>, mut ink: GraceInk) {
+priv fn grace_beams(heads: [GraceHead], centres: [Point], beam: BeamLine, depth: u64, address: Option<ItemAddress>, mut ink: GraceInk) {
     let start: u64 = 0
     while start < heads.len {
         if grace_flags(heads[start].note.length) <= depth {

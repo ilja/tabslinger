@@ -68,11 +68,11 @@ pub fn playability_after(move before: Vec<PlayabilityWarning>, song: Song, touch
     found
 }
 
-fn PlayabilityWarning.is_of_chord(w: PlayabilityWarning) -> bool {
+priv fn PlayabilityWarning.is_of_chord(w: PlayabilityWarning) -> bool {
     w.code == "stretch" || w.code == "too_many_fingers" || w.code == "string_conflict"
 }
 
-fn reported_before(a: PlayabilityWarning, b: PlayabilityWarning) -> Ordering {
+priv fn reported_before(a: PlayabilityWarning, b: PlayabilityWarning) -> Ordering {
     if a.bar != b.bar { return std.Ord.cmp(a.bar, b.bar) }
     let by_pos = std.Ord.cmp(a.pos, b.pos)
     if by_pos != .Equal { by_pos } else { std.Ord.cmp(a.voice, b.voice) }
@@ -80,7 +80,7 @@ fn reported_before(a: PlayabilityWarning, b: PlayabilityWarning) -> Ordering {
 
 /// A place in one track, all counted from 0.
 @derive(Copy)
-struct PlayPlace { bar: u64, voice: u64, pos: Fraction }
+priv struct PlayPlace { bar: u64, voice: u64, pos: Fraction }
 
 /// Collects the warnings of one track.
 struct PlayabilityReport {

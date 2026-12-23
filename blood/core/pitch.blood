@@ -45,12 +45,12 @@ pub struct BeatNotation { grace: Vec<NotatedNote> = [], notes: Vec<NotatedNote> 
 
 /// What was last written at one height of the staff.
 @derive(Copy)
-struct PositionState { active: Option<Accidental> = .None, ambiguous: bool = false }
+priv struct PositionState { active: Option<Accidental> = .None, ambiguous: bool = false }
 
 /// The heights of one bar, from `FIRST_STEP` on: a MIDI pitch, moved by two octaves at most, is
 /// written between -52 and 59.
-struct StaffPositions { at: [PositionState; 128] = [PositionState {}; 128] }
-const FIRST_STEP: i64 = -64
+priv struct StaffPositions { at: [PositionState; 128] = [PositionState {}; 128] }
+priv const FIRST_STEP: i64 = -64
 
 /// One entry per beat, in time order; rests are empty. Notes keep the order of the beat. Starts
 /// with the key signature on every call.
@@ -65,9 +65,9 @@ pub fn notate_voice(voice: Voice, tuning: Tuning, key: Key) -> Vec<Vec<NotatedNo
 }
 
 @derive(Copy)
-struct VoicedBeat { start: Fraction, voice: u64, beat: u64 }
+priv struct VoicedBeat { start: Fraction, voice: u64, beat: u64 }
 
-fn placed_before(a: VoicedBeat, b: VoicedBeat) -> Ordering {
+priv fn placed_before(a: VoicedBeat, b: VoicedBeat) -> Ordering {
     let by_start = std.Ord.cmp(a.start, b.start)
     if by_start != .Equal { return by_start }
     let by_voice = std.Ord.cmp(a.voice, b.voice)
@@ -127,7 +127,7 @@ pub fn notate_voices(bar: Bar, tuning: Tuning, key: Key) -> Vec<Vec<BeatNotation
     notated
 }
 
-fn notate_chord(chord: [Note], tuning: Tuning, key: Key, octaves: i8, mut positions: StaffPositions) -> Vec<NotatedNote> {
+priv fn notate_chord(chord: [Note], tuning: Tuning, key: Key, octaves: i8, mut positions: StaffPositions) -> Vec<NotatedNote> {
     let notes: Vec<NotatedNote> = Vec.with_capacity(chord.len)
     for note in chord {
         if note.fret is .Muted {
@@ -157,17 +157,17 @@ fn notate_chord(chord: [Note], tuning: Tuning, key: Key, octaves: i8, mut positi
     notes
 }
 
-fn NotatedNote.is_at(n: NotatedNote, step: i64) -> bool { if n.pitch is .Some(pitch) { pitch.staff_step() == step } else { false } }
+priv fn NotatedNote.is_at(n: NotatedNote, step: i64) -> bool { if n.pitch is .Some(pitch) { pitch.staff_step() == step } else { false } }
 
 /// True when no note before `index` is at height `step`.
-fn starts_group(notes: [NotatedNote], index: u64, step: i64) -> bool {
+priv fn starts_group(notes: [NotatedNote], index: u64, step: i64) -> bool {
     for note in notes[0..index] { if note.is_at(step) { return false } }
     true
 }
 
 /// Prints the sign of each different alteration at height `step`, whose first note is `first`,
 /// and gives the last one. None, and nothing printed, when all are the same.
-fn print_different(mut notes: Vec<NotatedNote>, first: u64, step: i64) -> Option<Accidental> {
+priv fn print_different(mut notes: Vec<NotatedNote>, first: u64, step: i64) -> Option<Accidental> {
     let printed: [bool; 5] = [false; 5]
     let count: u64 = 0
     let last: Accidental = .Natural

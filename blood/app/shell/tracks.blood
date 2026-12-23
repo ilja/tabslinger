@@ -46,13 +46,13 @@ fn AppState.move_track(mut s: AppState, index: u64, down: bool) {
 }
 
 /// Turns mute, solo or the volume of track `index`.
-fn AppState.set_track_mix(mut s: AppState, index: u64, label: str, mix: core.MixChange) {
+priv fn AppState.set_track_mix(mut s: AppState, index: u64, label: str, mix: core.MixChange) {
     let _ = s.edit_tracks(label, .SetTrack(core.SetTrack { track: track_number(index), mix }))
 }
 
 /// The volume slider of track `index`: the knob follows the drag, and letting go sets the volume
 /// as one step.
-fn AppState.drag_track_volume(mut s: AppState, index: u64, change: kit.SliderChange) {
+priv fn AppState.drag_track_volume(mut s: AppState, index: u64, change: kit.SliderChange) {
     let .Some(volume) = core.Volume.new(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8()) else { return }
     s.volume_drag = if change.done { .None } else { .Some(VolumeDrag { track: index, volume: volume.value() }) }
     if !change.done || index >= s.song().tracks.len() || s.song().tracks[index].mix.volume == volume { return }
@@ -61,7 +61,7 @@ fn AppState.drag_track_volume(mut s: AppState, index: u64, change: kit.SliderCha
 
 /// The track volume that is being dragged in the picker.
 @derive(Copy, Eq)
-struct VolumeDrag { track: u64, volume: u8 }
+priv struct VolumeDrag { track: u64, volume: u8 }
 
 /// Removes track `index`; undo brings it back.
 fn AppState.delete_track(mut s: AppState, index: u64) {
@@ -105,7 +105,7 @@ fn AppState.ask_track(mut s: AppState, index: u64, ask: TrackAsk, mut tx: Tx) {
 }
 
 /// Runs one command as the user's step and reports what went wrong.
-fn AppState.edit_tracks(mut s: AppState, label: str, command: core.Command) -> bool {
+priv fn AppState.edit_tracks(mut s: AppState, label: str, command: core.Command) -> bool {
     if s.has_modal() { return false }
     s.leave_lens_or_report()
     let _ = try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply(.User, label, command)? })? })? } catch {
@@ -120,4 +120,4 @@ fn AppState.edit_tracks(mut s: AppState, label: str, command: core.Command) -> b
 }
 
 /// A track number as commands count it, from 1.
-fn track_number(index: u64) -> u32 { index.to_u32() + 1 }
+priv fn track_number(index: u64) -> u32 { index.to_u32() + 1 }

@@ -2,7 +2,7 @@
 namespace kit
 
 /// `#rrggbbaa` in sRGB, as Rune writes a colour.
-fn hex_of(c: ui.Color) -> str {
+priv fn hex_of(c: ui.Color) -> str {
     let out: str = "#"
     let alpha = std.f32.round(c.a * 255.0).to_u8()
     for b in [ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha] {
@@ -12,9 +12,9 @@ fn hex_of(c: ui.Color) -> str {
     out
 }
 
-fn hexes(colors: Vec<ui.Color>) -> str { std.text.join([hex_of(c) for c in colors], " ") }
+priv fn hexes(colors: Vec<ui.Color>) -> str { std.text.join([hex_of(c) for c in colors], " ") }
 
-fn palette_text(c: Palette) -> str {
+priv fn palette_text(c: Palette) -> str {
     let colors: Vec<ui.Color> = [
         c.page,
         c.bg_base,
@@ -87,7 +87,7 @@ fn palette_text(c: Palette) -> str {
     hexes(colors)
 }
 
-fn chrome_text(c: ChromeColors) -> str {
+priv fn chrome_text(c: ChromeColors) -> str {
     hexes([
         c.top_bar,
         c.strip,
@@ -113,7 +113,7 @@ fn chrome_text(c: ChromeColors) -> str {
 }
 
 /// Every built-in theme, light then dark, as the goldens list them.
-fn each_builtin(check: |u64, view NamedTheme| -> ()) {
+priv fn each_builtin(check: |u64, view NamedTheme| -> ()) {
     let registry = ThemeRegistry.builtin()
     let at: u64 = 0
     for theme in registry.light_themes() {
@@ -153,7 +153,7 @@ test "every bundled theme gives the frame colours of the Rust app" {
 }
 
 /// The names and colours of the themes in `source`, or why it is refused.
-fn theme_answer(source: str) -> str {
+priv fn theme_answer(source: str) -> str {
     let themes = parse_rune_theme_json(source, true) catch { ThemeError { message } => return message.clone() }
     let lines = ["${t.name}/${t.family}/${t.is_dark()} ${palette_text(t.palette())}" for t in themes]
     std.text.join(lines, "; ")
@@ -163,17 +163,17 @@ test "theme files are read and refused in the words of the Rust app" {
     for i in 0..THEME_SOURCES.len() { assert theme_answer(THEME_SOURCES[i]) == GOLDEN_THEME_ANSWERS[i] }
 }
 
-fn single_theme(source: str) -> NamedTheme needs { std.test.Asserts } {
+priv fn single_theme(source: str) -> NamedTheme needs { std.test.Asserts } {
     let themes = parse_rune_theme_json(source, false) catch { ThemeError { .. } => [] }
     assert themes.len() == 1
     themes[0].clone()
 }
 
-fn assert_ratio(theme: str, role: str, ratio: f32, least: f32) needs { std.test.Asserts } {
+priv fn assert_ratio(theme: str, role: str, ratio: f32, least: f32) needs { std.test.Asserts } {
     if ratio < least { std.test.fail_msg("$theme $role: $ratio") }
 }
 
-fn assert_readable(theme: NamedTheme) needs { std.test.Asserts } {
+priv fn assert_readable(theme: NamedTheme) needs { std.test.Asserts } {
     let chrome = theme.chrome()
     let text = theme.palette().text_base
     let on_frame: [(str, ui.Color, ui.Color); 14] = [

@@ -2,17 +2,17 @@
 namespace core
 
 /// Four quarter rests with these sound marks.
-fn sounding_quarters(marks: [Option<TrackSound>]) -> Voice {
+priv fn sounding_quarters(marks: [Option<TrackSound>]) -> Voice {
     Voice { beats: [Beat { duration: Duration.plain(4), marks: BeatMarks { sound: mark } } for mark in marks] }
 }
 
-fn silent_song() -> Song {
+priv fn silent_song() -> Song {
     let song = plain_sample_song()
     for bar in mut song.tracks[0].bars { bar.voices = [Voice {}] }
     song
 }
 
-fn quarter(n: i64) -> Fraction { Fraction.new(n, 4) }
+priv fn quarter(n: i64) -> Fraction { Fraction.new(n, 4) }
 
 test "a mark holds until the next and the track sound before the first" {
     let song = silent_song()

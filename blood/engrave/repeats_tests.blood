@@ -1,12 +1,12 @@
 /// Repeat signs, endings and the signs that steer the song.
 namespace engrave
 
-fn repeated_song(count: u64) -> core.Song { song_of([bar_of([single(8, 3, 5) for _ in 0..8]) for _ in 0..count]) }
+priv fn repeated_song(count: u64) -> core.Song { song_of([bar_of([single(8, 3, 5) for _ in 0..8]) for _ in 0..count]) }
 
 /// None of the numbers for one that is not 1 to 8.
-fn endings(numbers: [u8]) -> core.Endings { core.Endings.new(numbers) ?? masters(1)[0].ending }
+priv fn endings(numbers: [u8]) -> core.Endings { core.Endings.new(numbers) ?? masters(1)[0].ending }
 
-fn repeat_dots(layout: ScoreLayout) -> u64 {
+priv fn repeat_dots(layout: ScoreLayout) -> u64 {
     let dots: u64 = 0
     for system in layout.systems { dots += glyphs_between(system.items, REPEAT_DOT, REPEAT_DOT).len() }
     dots
@@ -56,7 +56,7 @@ test "ending numbers in a row are joined" {
     for case in cases { assert ending_label(endings(case.0)) == case.1 }
 }
 
-fn wide_spans(count: u64) -> Vec<BarSpan> {
+priv fn wide_spans(count: u64) -> Vec<BarSpan> {
     [BarSpan { bar, left: 20.0 * bar.to_f64(), right: 20.0 * (bar + 1).to_f64() } for bar in 0..count]
 }
 

@@ -2,16 +2,16 @@
 /// the metronome, the count-in and the volume.
 namespace app
 
-const TRANSPORT_HEIGHT: f32 = 32.0
-const TRANSPORT_BUTTON_W: f32 = 28.0
-const TRANSPORT_BUTTON_H: f32 = 26.0
-const TRANSPORT_ICON: f32 = 16.0
-const VOLUME_WIDTH: f32 = 54.0
+priv const TRANSPORT_HEIGHT: f32 = 32.0
+priv const TRANSPORT_BUTTON_W: f32 = 28.0
+priv const TRANSPORT_BUTTON_H: f32 = 26.0
+priv const TRANSPORT_ICON: f32 = 16.0
+priv const VOLUME_WIDTH: f32 = 54.0
 
 @derive(Copy, Eq)
-enum TransportIcon { SkipBack, Stop, Play, Pause, Repeat, Metronome, CountIn }
+priv enum TransportIcon { SkipBack, Stop, Play, Pause, Repeat, Metronome, CountIn }
 
-fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let ink = k.c.text_base
     let running = s.player.is_running()
     let compact = s.is_top_bar_compact()
@@ -37,12 +37,12 @@ fn draw_transport(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.V
     }
 }
 
-fn transport_toggle(s: AppState, mut v: ui.View<Msg>, id: str, label: str, icon: TransportIcon, on: bool, k: kit.Kit, chrome: kit.ChromeColors) {
+priv fn transport_toggle(s: AppState, mut v: ui.View<Msg>, id: str, label: str, icon: TransportIcon, on: bool, k: kit.Kit, chrome: kit.ChromeColors) {
     transport_button(s, mut v, id, label, "", icon, if on { chrome.link } else { k.c.text_muted }, .Some(on), true, k, chrome)
 }
 
 /// The button of the action `id`.
-fn transport_button(
+priv fn transport_button(
     s: AppState, mut v: ui.View<Msg>, id: str, label: str, keys: str, icon: TransportIcon, ink: ui.Color, on: Option<bool>, enabled: bool,
     k: kit.Kit, chrome: kit.ChromeColors,
 ) {
@@ -61,22 +61,22 @@ fn transport_button(
 }
 
 /// The tooltip of a control with a key: "Play (Space)".
-fn help_text(label: str, keys: str) -> str { if keys.is_empty() { label.clone() } else { "$label (${kit.key_names(keys)})" } }
+priv fn help_text(label: str, keys: str) -> str { if keys.is_empty() { label.clone() } else { "$label (${kit.key_names(keys)})" } }
 
 /// A button of the frame with a tooltip.
 @inline
-fn helped(
+priv fn helped(
     s: AppState, mut v: ui.View<Msg>, key: str, label: str, help: str, spec: kit.BarButtonSpec, k: kit.Kit, move msg: Msg,
     body: |mut ui.View<Msg>| -> (),
 ) {
     kit.helped_bar_button(mut v, key, label, help, s.help, spec, k, move msg, { move asked => .Help { msg: move asked } }) { mut v => body(mut v) }
 }
 
-fn transport_line(mut v: ui.View<Msg>, key: str, chrome: kit.ChromeColors) {
+priv fn transport_line(mut v: ui.View<Msg>, key: str, chrome: kit.ChromeColors) {
     v.row(key, ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v => block(mut v, "bar", points(1.0), points(18.0), chrome.strong_border) }
 }
 
-fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let (counter, tempo): (str, u16) = s.playhead_counter() ?? (s.readout().counter_text(), s.said.tempo)
     v.row("counter-room", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
         let well = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 5.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
@@ -91,7 +91,7 @@ fn draw_counter(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.Vie
 }
 
 /// The speed with a step down and up; a press on the number goes back to full speed.
-fn draw_speed(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_speed(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let percent = s.player.speed
     let spec = kit.StepperSpec {
         can_down: percent > SLOWEST, can_up: percent < FASTEST
@@ -100,21 +100,21 @@ fn draw_speed(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<
     kit.stepper(mut v, "speed", "Full Speed", "$percent%", spec, k, chrome) { step => .Speed { step } }
 }
 
-fn icon_line(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, ink: ui.Color) {
+priv fn icon_line(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, ink: ui.Color) {
     c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
 }
 
-fn icon_triangle(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, ink: ui.Color) {
+priv fn icon_triangle(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, ink: ui.Color) {
     c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x2, y2), ink, 0)
 }
 
 /// An upright box without a border.
-fn icon_box(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+priv fn icon_box(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
     c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y), ui.canvas.Pt.new(x + w, y + h), ink, ui.engine.TRI_SHARP_CA)
     c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y + h), ui.canvas.Pt.new(x, y + h), ink, ui.engine.TRI_SHARP_AB)
 }
 
-fn paint_transport_icon(mut c: ui.canvas.Ctx, icon: TransportIcon, ink: ui.Color) {
+priv fn paint_transport_icon(mut c: ui.canvas.Ctx, icon: TransportIcon, ink: ui.Color) {
     match icon {
         .SkipBack => {
             icon_box(mut c, 2.0, 3.0, 2.0, 10.0, ink)

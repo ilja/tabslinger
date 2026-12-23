@@ -1,12 +1,12 @@
 /// add_track, delete_track, duplicate_track, move_track and set_voices_enabled.
 namespace core
 
-fn has_room(song: Song) fails { CommandError } { if song.tracks.len() >= MAX_TRACKS { fail .TooManyTracks { max: MAX_TRACKS } } }
+priv fn has_room(song: Song) fails { CommandError } { if song.tracks.len() >= MAX_TRACKS { fail .TooManyTracks { max: MAX_TRACKS } } }
 
 /// The reply for a track that is now at `index`.
-fn numbered_track(index: u64) -> Applied { Applied { track: .Some(number_of(index)) } }
+priv fn numbered_track(index: u64) -> Applied { Applied { track: .Some(number_of(index)) } }
 
-fn execute_add_track(mut song: Song, mut patch: Patch, command: AddTrack) -> Applied fails { CommandError } {
+priv fn execute_add_track(mut song: Song, mut patch: Patch, command: AddTrack) -> Applied fails { CommandError } {
     let count = song.tracks.len()
     has_room(song)?
     let index = count
@@ -26,14 +26,14 @@ fn execute_add_track(mut song: Song, mut patch: Patch, command: AddTrack) -> App
     numbered_track(index)
 }
 
-fn execute_delete_track(mut song: Song, mut patch: Patch, command: DeleteTrack) -> Applied fails { CommandError } {
+priv fn execute_delete_track(mut song: Song, mut patch: Patch, command: DeleteTrack) -> Applied fails { CommandError } {
     let index = track_index(song, command.track)?
     if song.tracks.len() == 1 { fail .CannotDeleteLastTrack }
     patch.delete_track(mut song, index)
     Applied {}
 }
 
-fn execute_duplicate_track(mut song: Song, mut patch: Patch, command: DuplicateTrack) -> Applied fails { CommandError } {
+priv fn execute_duplicate_track(mut song: Song, mut patch: Patch, command: DuplicateTrack) -> Applied fails { CommandError } {
     let index = track_index(song, command.track)?
     has_room(song)?
     let copy = song.tracks[index].clone()
@@ -43,7 +43,7 @@ fn execute_duplicate_track(mut song: Song, mut patch: Patch, command: DuplicateT
 }
 
 /// The name cut short where needed, then " copy".
-fn copy_name(name: str) -> str {
+priv fn copy_name(name: str) -> str {
     let suffix = " copy"
     let kept = ""
     let count: u64 = 0
@@ -56,14 +56,14 @@ fn copy_name(name: str) -> str {
     kept
 }
 
-fn execute_move_track(mut song: Song, mut patch: Patch, command: MoveTrack) -> Applied fails { CommandError } {
+priv fn execute_move_track(mut song: Song, mut patch: Patch, command: MoveTrack) -> Applied fails { CommandError } {
     let from = track_index(song, command.track)?
     let to = track_index(song, command.to)?
     patch.move_track(mut song, from, to)
     numbered_track(to)
 }
 
-fn execute_set_voices_enabled(mut song: Song, mut patch: Patch, command: SetVoicesEnabled) -> Applied fails { CommandError } {
+priv fn execute_set_voices_enabled(mut song: Song, mut patch: Patch, command: SetVoicesEnabled) -> Applied fails { CommandError } {
     if !command.enabled {
         if first_extra_note(song) is .Some(at) { fail .VoicesInUse { track: number_of(at.track), bar: number_of(at.bar) } }
         // What is left in voices 2 to 4 is rests only.
@@ -81,7 +81,7 @@ fn execute_set_voices_enabled(mut song: Song, mut patch: Patch, command: SetVoic
 }
 
 /// The first bar with a note in voice 2, 3 or 4.
-fn first_extra_note(song: Song) -> Option<BarRef> {
+priv fn first_extra_note(song: Song) -> Option<BarRef> {
     for track in 0..song.tracks.len() {
         for bar in 0..song.tracks[track].bars.len() {
             for voice in 1..song.tracks[track].bars[bar].voices.len() {

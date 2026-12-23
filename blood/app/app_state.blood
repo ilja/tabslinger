@@ -10,10 +10,10 @@ pub const BADGE_SECONDS: f64 = 3.0
 /// Changed bars stay highlighted this long.
 pub const FLASH_SECONDS: f64 = 1.0
 /// The scroll bar of the score shows this long after it moved.
-const SCROLL_BAR_SECONDS: f64 = 1.0
+priv const SCROLL_BAR_SECONDS: f64 = 1.0
 
-const WINDOW_SIZE: ui.Size = ui.Size { w: 1440.0, h: 900.0 }
-const MIN_WINDOW_SIZE: ui.Size = ui.Size { w: 960.0, h: 600.0 }
+priv const WINDOW_SIZE: ui.Size = ui.Size { w: 1440.0, h: 900.0 }
+priv const MIN_WINDOW_SIZE: ui.Size = ui.Size { w: 960.0, h: 600.0 }
 
 /// What an agent edit left on the window for a moment.
 pub struct AgentMarks {
@@ -190,7 +190,7 @@ pub fn AppState.mark_agent_edit(mut s: AppState, touched: Option<core.Touched>) 
 }
 
 /// The bars of `track` to flash for an edit's touched bars.
-fn bars_of_track(touched: core.Touched, song: core.Song, track: u64) -> Vec<u64> {
+priv fn bars_of_track(touched: core.Touched, song: core.Song, track: u64) -> Vec<u64> {
     let found: Vec<u64> = []
     match touched {
         .Bars(bars) => { for bar in bars { if bar.track == track { found.push(bar.bar) } } }
@@ -199,7 +199,7 @@ fn bars_of_track(touched: core.Touched, song: core.Song, track: u64) -> Vec<u64>
     found
 }
 
-fn passed(due: Option<f64>, now: f64) -> bool { due is .Some(time) && now >= time }
+priv fn passed(due: Option<f64>, now: f64) -> bool { due is .Some(time) && now >= time }
 
 /// Takes away what has had its time.
 pub fn AppState.expire(mut s: AppState) {

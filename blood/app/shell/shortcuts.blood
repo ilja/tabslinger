@@ -2,11 +2,11 @@
 namespace app
 
 @derive(Copy, Eq)
-struct KeyPress { key: ui.KeyIn, mods: ui.Mods }
+priv struct KeyPress { key: ui.KeyIn, mods: ui.Mods }
 
 /// The key of a cap such as "⇧⌘↑" on `platform`; none for one that `ui` has no name for. Off the
 /// Mac ⌘ and ⌃ are the one Ctrl key, which `ui` calls command.
-fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
+priv fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
     let mods = ui.Mods {}
     let at: u64 = 0
     while at < cap.len() {
@@ -44,7 +44,7 @@ fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
 
 /// Binds the keys of the menu items that the system's menu bar does not press, unless a dialog or a
 /// popup has the keys. The editor's keys and the frame's own come to `press_window_key`.
-fn bind_shortcuts(s: AppState, mut v: ui.View<Msg>) {
+priv fn bind_shortcuts(s: AppState, mut v: ui.View<Msg>) {
     if Platform.current() == .Mac || s.has_dialog() { return }
     for i in 0..ACTIONS.len() {
         let action: view Action = ACTIONS[i]
@@ -53,9 +53,9 @@ fn bind_shortcuts(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-const ACTION_KEYS: [Option<KeyPress>; 127] = action_keys(Platform.current())
+priv const ACTION_KEYS: [Option<KeyPress>; 127] = action_keys(Platform.current())
 
-fn action_keys(platform: Platform) -> [Option<KeyPress>; 127] {
+priv fn action_keys(platform: Platform) -> [Option<KeyPress>; 127] {
     let keys: [Option<KeyPress>; 127] = [.None; 127]
     for i in 0..ACTIONS.len() { keys[i] = key_press(ACTIONS[i].keys, platform) }
     keys

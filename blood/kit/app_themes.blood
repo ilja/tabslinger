@@ -6,7 +6,7 @@ pub const DEFAULT_LIGHT_THEME: str = "Default Light"
 pub const DEFAULT_DARK_THEME: str = "Default Dark"
 
 /// Most variants one theme family may hold.
-const MAX_THEME_VARIANTS: u64 = 64
+priv const MAX_THEME_VARIANTS: u64 = 64
 
 /// Whether a theme draws on a light or a dark background.
 @derive(Copy, Eq)
@@ -49,12 +49,12 @@ pub fn NamedTheme.paper(t: NamedTheme) -> Palette {
     Palette.themed_paper(t.palette(), chrome.panel, opaque_over(t.colors.card_fg, chrome.panel), chrome.link)
 }
 
-fn NamedTheme.chrome_beside(t: NamedTheme, c: Palette) -> ChromeColors {
+priv fn NamedTheme.chrome_beside(t: NamedTheme, c: Palette) -> ChromeColors {
     ChromeColors.resolve(t.colors, c.bg_accent, c.text_muted)
 }
 
 /// The palette of a theme's colours. Seed colours are made opaque over the card background.
-fn seed_palette(colors: ThemeColors) -> Palette {
+priv fn seed_palette(colors: ThemeColors) -> Palette {
     let card = opaque_over(colors.card_bg, colors.card_bg)
     let accent = if colors.accent is .Some(c) { opaque_over(c, colors.card_bg) } else { srgb(CURSOR_ORANGE) }
     let c = Palette.of_seed(PaletteSeed { bg: card, fg: opaque_over(colors.card_fg, colors.card_bg), accent })
@@ -76,7 +76,7 @@ fn seed_palette(colors: ThemeColors) -> Palette {
 
 /// Gives dialogs, menus and other raised surfaces the hue of the card. The seed takes the hue of
 /// the text when that is the more colourful one, which put blue dialogs on beige panels.
-fn Palette.with_surfaces_of(c: Palette, card: ui.Color, dark: bool) -> Palette {
+priv fn Palette.with_surfaces_of(c: Palette, card: ui.Color, dark: bool) -> Palette {
     let ink = if dark { WHITE } else { BLACK }
     let tinted = Palette.of_seed(PaletteSeed { bg: card, fg: ink, accent: ink })
     Palette {
@@ -121,13 +121,13 @@ pub fn parse_rune_theme_json(source: str, is_user: bool) -> Vec<NamedTheme> fail
     themes
 }
 
-const NO_THEMES: str = "Theme family requires a nonempty themes array"
+priv const NO_THEMES: str = "Theme family requires a nonempty themes array"
 
-fn too_many_variants() -> ThemeError {
+priv fn too_many_variants() -> ThemeError {
     ThemeError { message: "Theme family exceeds maximum of $MAX_THEME_VARIANTS variants" }
 }
 
-fn read_variant(value: JsonValue, family: Option<view str>, is_user: bool, mut themes: Vec<NamedTheme>) fails { ThemeError } {
+priv fn read_variant(value: JsonValue, family: Option<view str>, is_user: bool, mut themes: Vec<NamedTheme>) fails { ThemeError } {
     if !(value is .Object { .. }) { fail ThemeError { message: "Theme entry must be a JSON object" } }
     let base: str = if text_member(value, "name") is .Some(name) { name.to_owned() } else { "theme" }
     if value.member("palette") is .Some(palette) && !palette.is_null() {
@@ -160,14 +160,14 @@ priv fn read_appearance(value: JsonValue, base: str, family: str, appearance: Th
 }
 
 /// `name` without its " Light" or " Dark".
-fn without_suffix(name: str) -> str {
+priv fn without_suffix(name: str) -> str {
     for suffix in [" Light", " Dark"] {
         if name.ends_with(suffix) { return name[0..name.len() - suffix.len()].clone() }
     }
     name.clone()
 }
 
-fn has_section(value: JsonValue, theme: str, section: str) -> bool fails { ThemeError } {
+priv fn has_section(value: JsonValue, theme: str, section: str) -> bool fails { ThemeError } {
     let .Some(entry) = value.member(section) else { return false }
     if entry.is_null() { return false }
     let .Object { members } = entry else {
@@ -178,7 +178,7 @@ fn has_section(value: JsonValue, theme: str, section: str) -> bool fails { Theme
 }
 
 /// A colour in hex has to be one; other text names a palette entry and is looked up later.
-fn check_color_map(members: Vec<JsonMember>, theme: str, section: str) fails { ThemeError } {
+priv fn check_color_map(members: Vec<JsonMember>, theme: str, section: str) fails { ThemeError } {
     for m in members {
         let .Some(text) = m.value.text() else {
             fail ThemeError { message: "Theme ${quoted(theme)}: $section.${m.name} must be a color string" }
@@ -237,9 +237,9 @@ pub fn ThemeRegistry.load_with_user_dir(dir: str) -> (ThemeRegistry, Vec<str>) n
 }
 
 /// A name with the extension "json"; ".json" is a name without one.
-fn is_json_name(name: str) -> bool { name.len() > 5 && name.ends_with(".json") }
+priv fn is_json_name(name: str) -> bool { name.len() > 5 && name.ends_with(".json") }
 
-fn read_user_theme(path: str) -> str needs { std.sys.Fs } fails { ThemeError } {
+priv fn read_user_theme(path: str) -> str needs { std.sys.Fs } fails { ThemeError } {
     std.sys.Fs.read_text(path) catch {
         std.sys.IoError { kind, .. } => fail ThemeError { message: io_message(kind) }
         std.Malformed { .. } => fail ThemeError { message: "stream did not contain valid UTF-8" }
@@ -252,7 +252,7 @@ pub fn ThemeRegistry.light_themes(r: ThemeRegistry) -> Vec<view NamedTheme> { r.
 /// The dark themes, alphabetical, with Default Dark first.
 pub fn ThemeRegistry.dark_themes(r: ThemeRegistry) -> Vec<view NamedTheme> { r.themes_of(.Dark) }
 
-fn ThemeRegistry.themes_of(r: ThemeRegistry, appearance: ThemeAppearance) -> Vec<view NamedTheme> {
+priv fn ThemeRegistry.themes_of(r: ThemeRegistry, appearance: ThemeAppearance) -> Vec<view NamedTheme> {
     let found: Vec<view NamedTheme> = []
     for i in 0..r.themes.len() {
         let theme: view NamedTheme = r.themes[i]

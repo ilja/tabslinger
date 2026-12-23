@@ -97,7 +97,7 @@ pub fn BarsView.json(read: BarsView) -> str {
     w.finish()
 }
 
-fn write_bar_view(mut w: std.json.Writer, bar: BarView) {
+priv fn write_bar_view(mut w: std.json.Writer, bar: BarView) {
     w.begin_object()
     w.field_u64("bar", bar.bar.to_u64())
     if bar.meter is .Some(meter) { w.field("meter", meter) }
@@ -135,7 +135,7 @@ fn write_bar_view(mut w: std.json.Writer, bar: BarView) {
 /// One beat that starts at `pos`. `length` is the write_beat value, left out when the duration
 /// has none; `duration` is the exact sounding time, dots included. The notes go by string, and
 /// there are none for a rest.
-fn write_beat_view(mut w: std.json.Writer, beat: Beat, pos: Fraction) {
+priv fn write_beat_view(mut w: std.json.Writer, beat: Beat, pos: Fraction) {
     w.begin_object()
     w.field("pos", pos)
     if beat.duration.base.is_note_value() { w.field("length", beat.duration.base) }
@@ -159,7 +159,7 @@ fn write_beat_view(mut w: std.json.Writer, beat: Beat, pos: Fraction) {
 }
 
 /// The marks as members of the object that is being written.
-fn write_note_marks(mut w: std.json.Writer, m: NoteMarks) {
+priv fn write_note_marks(mut w: std.json.Writer, m: NoteMarks) {
     if m == (NoteMarks {}) { return }
     write_flag(mut w, "legato", m.legato)
     w.field_opt("slide_out", m.slide_out)
@@ -180,7 +180,7 @@ fn write_note_marks(mut w: std.json.Writer, m: NoteMarks) {
 }
 
 /// The marks as members of the object that is being written.
-fn write_beat_marks(mut w: std.json.Writer, m: BeatMarks) {
+priv fn write_beat_marks(mut w: std.json.Writer, m: BeatMarks) {
     if m == (BeatMarks {}) { return }
     if !m.grace.is_empty() { w.field("grace", m.grace) }
     write_flag(mut w, "grace_on_beat", m.grace_on_beat)

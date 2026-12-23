@@ -63,7 +63,7 @@ pub fn AppState.save_as(mut s: AppState, mut tx: Tx) {
     tx.ask(.SavePanel { name: s.suggested_file_name() })
 }
 
-fn AppState.shown_now(s: AppState) -> ShownSong { ShownSong { id: s.open.id(), revision: s.open.document().revision(), track: 0 } }
+priv fn AppState.shown_now(s: AppState) -> ShownSong { ShownSong { id: s.open.id(), revision: s.open.document().revision(), track: 0 } }
 
 pub fn AppState.clear_recent(mut s: AppState) needs { std.sys.Fs } { s.files.recent.clear(mut s.prefs) }
 
@@ -88,7 +88,7 @@ pub fn AppState.open_first(mut s: AppState, launch_file: Option<str>) needs { st
     if found is .Some(path) { s.open_path(path) }
 }
 
-fn AppState.run_pending(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn AppState.run_pending(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     match move action {
         .NewSong => s.replace_song(core.new_document_song(), .None)
         .Browse => {
@@ -121,13 +121,13 @@ fn AppState.save_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { 
     s.open_waiting(mut tx)
 }
 
-fn AppState.open_waiting(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn AppState.open_waiting(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
     if std.mem.replace(mut s.files.waiting_open, .None) is .Some(path) { s.request(.OpenFile(path.clone()), mut tx) }
 }
 
 /// Saves to the song's file, or asks for one.
-fn AppState.write_current(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn AppState.write_current(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     let known: Option<str> = if s.open.path() is .Some(path) { .Some(path.to_owned()) } else { .None }
     let .Some(path) = known else { return s.save_as(mut tx) }
     let saved = s.write_song(path)
@@ -139,7 +139,7 @@ fn AppState.finish_save(mut s: AppState, saved: bool, mut tx: Tx) needs { std.sy
 }
 
 /// True when the current revision of the song `asked_for` reached the chosen file.
-fn AppState.write_chosen(mut s: AppState, asked_for: core.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
+priv fn AppState.write_chosen(mut s: AppState, asked_for: core.DocumentId, move file: Chosen) -> bool needs { std.sys.Fs } {
     let chosen = match move file {
         .File(path) => move path
         .Cancelled => return false
@@ -178,7 +178,7 @@ fn AppState.show_file_error(mut s: AppState, verb: str, path: str, reason: str) 
     s.files.error = .Some(FileError { title: "Couldn’t $verb “$name”", reason: reason.clone() })
 }
 
-fn AppState.show_panel_error(mut s: AppState, verb: str, reason: str) {
+priv fn AppState.show_panel_error(mut s: AppState, verb: str, reason: str) {
     s.files.error = .Some(FileError { title: "Couldn’t $verb the song", reason: reason.clone() })
 }
 

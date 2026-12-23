@@ -37,11 +37,11 @@ pub fn advance(runs: Vec<Run>) -> f32 {
     sum
 }
 
-const MUSIC: u64 = 0
-const MONO: u64 = 1
-const SANS: u64 = 2
-const SANS_BOLD: u64 = 3
-const SERIFS: u64 = 4
+priv const MUSIC: u64 = 0
+priv const MONO: u64 = 1
+priv const SANS: u64 = 2
+priv const SANS_BOLD: u64 = 3
+priv const SERIFS: u64 = 4
 
 pub struct Fonts {
     /// The bundled faces, the four of the serif, and the one for other scripts. The last two are
@@ -101,14 +101,14 @@ fn Fonts.face(fonts: Fonts, style: Style) -> u64 {
     }
 }
 
-fn sans_for(style: Style) -> u64 { if style is .SansBold | .SerifBold | .SerifBoldItalic { SANS_BOLD } else { SANS } }
+priv fn sans_for(style: Style) -> u64 { if style is .SansBold | .SerifBold | .SerifBoldItalic { SANS_BOLD } else { SANS } }
 
 fn Fonts.has(fonts: Fonts, style: Style, character: u32) -> bool {
     fonts.faces[fonts.face(style)].glyph(character).is_some() || fonts.faces[sans_for(style)].glyph(character).is_some()
 }
 
 /// The face for `character` in text of `style`.
-fn Fonts.face_for(fonts: Fonts, style: Style, character: u32) -> u64 {
+priv fn Fonts.face_for(fonts: Fonts, style: Style, character: u32) -> u64 {
     let own = fonts.face(style)
     if fonts.faces[own].glyph(character).is_some() { return own }
     let sans = sans_for(style)
@@ -119,9 +119,9 @@ fn Fonts.face_for(fonts: Fonts, style: Style, character: u32) -> u64 {
     own
 }
 
-fn is_control(character: u32) -> bool { character < 0x20 || character >= 0x7F && character < 0xA0 }
+priv fn is_control(character: u32) -> bool { character < 0x20 || character >= 0x7F && character < 0xA0 }
 
-fn without_controls(text: str) -> str {
+priv fn without_controls(text: str) -> str {
     let out: str = ""
     for character in text.chars() { out.push_scalar(if is_control(character) { ' ' } else { character }) }
     out
@@ -137,7 +137,7 @@ pub fn Fonts.shape(fonts: Fonts, style: Style, text: str) -> Vec<Run> {
 }
 
 /// Appends the runs of a text that is read in one direction, from left to right.
-fn Fonts.shape_part(fonts: Fonts, style: Style, line: str, part: VisualRun, mut runs: Vec<Run>) {
+priv fn Fonts.shape_part(fonts: Fonts, style: Style, line: str, part: VisualRun, mut runs: Vec<Run>) {
     let pieces: Vec<(u64, u64, u64)> = []
     let at = part.from
     while at < part.to {
@@ -171,7 +171,7 @@ pub fn Fonts.shape_within(fonts: Fonts, style: Style, text: str, room: f32) -> V
 }
 
 /// Where the first `end` bytes of `text` end without the spaces at their end.
-fn without_spaces(text: str, end: u64) -> u64 {
+priv fn without_spaces(text: str, end: u64) -> u64 {
     let at = end
     while at > 0 {
         let start = std.text.char_start_before(text, at)

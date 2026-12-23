@@ -2,7 +2,7 @@
 namespace engrave
 
 /// A song file of one track whose bars all hold these voices.
-fn song_file(meter: str, bars: u64, tuning: str, voices: str) -> str {
+priv fn song_file(meter: str, bars: u64, tuning: str, voices: str) -> str {
     let masters = [
         "{\"meter\":\"${meter}\",\"key\":{\"fifths\":${if i % 2 == 0 { "-7" } else { "7" }},\"mode\":\"minor\"},\"tempo_bpm\":20,\"section\":\"\"}" for i in 0..bars
     ]
@@ -11,10 +11,10 @@ fn song_file(meter: str, bars: u64, tuning: str, voices: str) -> str {
 }
 
 /// `count` times the `beats`, as one voice.
-fn voice_file(count: u64, beats: str) -> str { "{\"beats\":[${std.text.join([beats.clone() for _ in 0..count], ",")}]}" }
+priv fn voice_file(count: u64, beats: str) -> str { "{\"beats\":[${std.text.join([beats.clone() for _ in 0..count], ",")}]}" }
 
 /// Laid out on a wide and on the narrowest page.
-fn is_laid_out(text: str) -> bool fails { core.SongFileError } {
+priv fn is_laid_out(text: str) -> bool fails { core.SongFileError } {
     let song = core.decode_song(text)?
     let wide = laid_out(song)
     let narrow = laid_out_on(song, LayoutOptions { page_width: 8.1 })
@@ -23,8 +23,8 @@ fn is_laid_out(text: str) -> bool fails { core.SongFileError } {
         && !dump_layout(wide).contains("NaN") && !dump_layout(narrow).contains("inf")
 }
 
-const LOW_TUNING: str = "{\"1\":\"C-1\",\"2\":\"C-1\",\"3\":\"C-1\",\"4\":\"C-1\",\"5\":\"C-1\",\"6\":\"C-1\"}"
-const HIGH_TUNING: str = "{\"1\":\"G7\",\"2\":\"G7\",\"3\":\"G7\",\"4\":\"G7\",\"5\":\"G7\",\"6\":\"G7\"}"
+priv const LOW_TUNING: str = "{\"1\":\"C-1\",\"2\":\"C-1\",\"3\":\"C-1\",\"4\":\"C-1\",\"5\":\"C-1\",\"6\":\"C-1\"}"
+priv const HIGH_TUNING: str = "{\"1\":\"G7\",\"2\":\"G7\",\"3\":\"G7\",\"4\":\"G7\",\"5\":\"G7\",\"6\":\"G7\"}"
 
 test "lengths on the finest grids and far past the bar are laid out" {
     let fine = voice_file(60, "{\"duration\":\"1/899\"},{\"duration\":\"32/1\"},{\"duration\":\"1/667\",\"notes\":[{\"string\":1,\"fret\":0}]}")

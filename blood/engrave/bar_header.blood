@@ -2,11 +2,11 @@
 namespace engrave
 
 /// Room for a bar number that no pill follows.
-const NUMBER_ROOM: f64 = 3.0
+priv const NUMBER_ROOM: f64 = 3.0
 /// Room between a pill and the mark after it.
-const MARK_GAP: f64 = 1.25
+priv const MARK_GAP: f64 = 1.25
 /// Least room between the lines of two bars.
-const HEADER_GAP: f64 = 0.75
+priv const HEADER_GAP: f64 = 0.75
 
 /// The bar number line of one bar, split by paint layer.
 struct BarHeader {
@@ -32,13 +32,13 @@ fn BarHeader.bounds(h: BarHeader) -> Bounds {
 }
 
 /// The narrowest a bar can be so that its line stays clear of the next one.
-fn header_room(bar: u64, prepared: PreparedBar, masters: [core.MasterBar], section: Option<SectionMark>) -> f64 {
+priv fn header_room(bar: u64, prepared: PreparedBar, masters: [core.MasterBar], section: Option<SectionMark>) -> f64 {
     bar_header(bar, 0.0, prepared, masters, section, .None).bounds().right() + HEADER_GAP
 }
 
 /// Lay out the line of bar `bar`, starting at the bar's left edge `x`. `first_beat` is the
 /// address the bar number stands for.
-fn bar_header(
+priv fn bar_header(
     bar: u64, x: f64, prepared: PreparedBar, masters: [core.MasterBar], section: Option<SectionMark>, first_beat: Option<ItemAddress>,
 ) -> BarHeader {
     let header = BarHeader {}

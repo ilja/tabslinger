@@ -2,44 +2,44 @@
 namespace engrave
 
 /// Design points per staff space in the header mockup, which every length below is in.
-const DESIGN_POINTS: f64 = 8.0
+priv const DESIGN_POINTS: f64 = 8.0
 
-const TITLE_X: f64 = 32.0
-const TITLE_BASELINE: f64 = 35.0
-const TITLE_SIZE: f64 = 26.0
+priv const TITLE_X: f64 = 32.0
+priv const TITLE_BASELINE: f64 = 35.0
+priv const TITLE_SIZE: f64 = 26.0
 
 /// The subtitle's italic stands this far in from the title.
-const SUBTITLE_INSET: f64 = 1.0
-const SUBTITLE_BASELINE: f64 = 55.0
-const SUBTITLE_SIZE: f64 = 13.0
+priv const SUBTITLE_INSET: f64 = 1.0
+priv const SUBTITLE_BASELINE: f64 = 55.0
+priv const SUBTITLE_SIZE: f64 = 13.0
 
-const RULE_Y: f64 = 69.0
-const RULE_THICKNESS: f64 = 1.0
+priv const RULE_Y: f64 = 69.0
+priv const RULE_THICKNESS: f64 = 1.0
 
-const DIVIDER_TOP: f64 = 18.0
-const DIVIDER_BOTTOM: f64 = 57.0
+priv const DIVIDER_TOP: f64 = 18.0
+priv const DIVIDER_BOTTOM: f64 = 57.0
 /// Where the four column dividers stand while every text fits: before the track, tempo, key and
 /// tuning.
-const TRACK_AT: f64 = 416.0
-const TEMPO_AT: f64 = 624.0
-const KEY_AT: f64 = 754.0
-const TUNING_AT: f64 = 884.0
+priv const TRACK_AT: f64 = 416.0
+priv const TEMPO_AT: f64 = 624.0
+priv const KEY_AT: f64 = 754.0
+priv const TUNING_AT: f64 = 884.0
 /// Room between a divider and the texts beside it.
-const COLUMN_OFFSET: f64 = 14.0
+priv const COLUMN_OFFSET: f64 = 14.0
 /// The title's share of the room when it and the track name are both too long.
-const TITLE_SHARE: f64 = 2.0 / 3.0
+priv const TITLE_SHARE: f64 = 2.0 / 3.0
 /// Room past a measured text, so that rounding never cuts one that fits.
-const FIT_SLACK: f64 = 1.0
-const LABEL_BASELINE: f64 = 28.0
-const LABEL_SIZE: f64 = 8.5
-const VALUE_BASELINE: f64 = 49.0
-const VALUE_SIZE: f64 = 13.5
+priv const FIT_SLACK: f64 = 1.0
+priv const LABEL_BASELINE: f64 = 28.0
+priv const LABEL_SIZE: f64 = 8.5
+priv const VALUE_BASELINE: f64 = 49.0
+priv const VALUE_SIZE: f64 = 13.5
 
 /// Size of the tempo's quarter note glyph, and the room up to the text after it.
-const HEADER_NOTE_EM: f64 = 17.0
-const HEADER_NOTE_ADVANCE: f64 = 9.0
+priv const HEADER_NOTE_EM: f64 = 17.0
+priv const HEADER_NOTE_ADVANCE: f64 = 9.0
 
-const HEADER_PITCHES: [str; 12] = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+priv const HEADER_PITCHES: [str; 12] = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
 
 /// What a text of the header is.
 @derive(Copy, Eq)
@@ -108,18 +108,18 @@ pub fn header_items(song: core.Song, track: u64, paper_width: f64, advance: (Hea
     items
 }
 
-const HEADER_LABELS: [str; 4] = ["TRACK", "TEMPO", "KEY", "TUNING"]
+priv const HEADER_LABELS: [str; 4] = ["TRACK", "TEMPO", "KEY", "TUNING"]
 /// The place of the tempo among the labels.
-const TEMPO_VALUE: u64 = 1
+priv const TEMPO_VALUE: u64 = 1
 
-fn header_point(x: f64, y: f64) -> Point { Point { x: x / DESIGN_POINTS, y: y / DESIGN_POINTS } }
+priv fn header_point(x: f64, y: f64) -> Point { Point { x: x / DESIGN_POINTS, y: y / DESIGN_POINTS } }
 
-fn push_header_text(mut items: Vec<HeaderItem>, role: HeaderRole, value: str, column: HeaderColumn, baseline: f64) {
+priv fn push_header_text(mut items: Vec<HeaderItem>, role: HeaderRole, value: str, column: HeaderColumn, baseline: f64) {
     if value.is_empty() { return }
     items.push(.Text { at: header_point(column.x, baseline), role, value: value.clone(), width: column.width / DESIGN_POINTS })
 }
 
-fn header_rule(x: f64, y: f64, width: f64, height: f64, divider: bool) -> HeaderItem {
+priv fn header_rule(x: f64, y: f64, width: f64, height: f64, divider: bool) -> HeaderItem {
     .Rule { bounds: Bounds { at: header_point(x, y), width: width / DESIGN_POINTS, height: height / DESIGN_POINTS }, divider }
 }
 
@@ -134,13 +134,13 @@ fn HeaderColumn.after(c: HeaderColumn, inset: f64) -> HeaderColumn {
 
 /// The dividers before the tempo, key and tuning.
 @derive(Copy)
-struct RightDividers { tempo: f64, key: f64, tuning: f64 }
+priv struct RightDividers { tempo: f64, key: f64, tuning: f64 }
 
 /// The title, track, tempo, key and tuning columns on paper `paper` wide for texts that want
 /// these widths. Tempo, key and tuning take what they need from the right; the title and track
 /// name share the rest. Those three give up their spare room when the title and track name need
 /// it.
-fn header_columns(paper: f64, wants: [f64; 5]) -> [HeaderColumn; 5] {
+priv fn header_columns(paper: f64, wants: [f64; 5]) -> [HeaderColumn; 5] {
     let right = paper - TITLE_X
     let pad = 2.0 * COLUMN_OFFSET
     let tuning_fit = right - wants[4] - COLUMN_OFFSET
@@ -162,37 +162,37 @@ fn header_columns(paper: f64, wants: [f64; 5]) -> [HeaderColumn; 5] {
     ]
 }
 
-fn right_dividers(wants: [f64; 5], tuning: f64, key_least: f64, tempo_least: f64) -> RightDividers {
+priv fn right_dividers(wants: [f64; 5], tuning: f64, key_least: f64, tempo_least: f64) -> RightDividers {
     let pad = 2.0 * COLUMN_OFFSET
     let key = tuning - std.f64.max(key_least, wants[3] + pad)
     RightDividers { tempo: key - std.f64.max(tempo_least, wants[2] + pad), key, tuning }
 }
 
 /// The column between two dividers.
-fn header_column(from: f64, to: f64) -> HeaderColumn {
+priv fn header_column(from: f64, to: f64) -> HeaderColumn {
     HeaderColumn { x: from + COLUMN_OFFSET, width: std.f64.max(to - from - 2.0 * COLUMN_OFFSET, 0.0) }
 }
 
 /// Bar 1's tempo as shown after the quarter note, e.g. `= 96`.
-fn tempo_value(song: core.Song) -> str { if song.bars.is_empty() { "" } else { "= ${song.bars[0].tempo_bpm}" } }
+priv fn tempo_value(song: core.Song) -> str { if song.bars.is_empty() { "" } else { "= ${song.bars[0].tempo_bpm}" } }
 
 /// Bar 1's key and meter, e.g. `E minor · 4/4`.
-fn key_value(song: core.Song) -> str { if song.bars.is_empty() { "" } else { "${song.bars[0].key.label()} · ${song.bars[0].meter}" } }
+priv fn key_value(song: core.Song) -> str { if song.bars.is_empty() { "" } else { "${song.bars[0].key.label()} · ${song.bars[0].meter}" } }
 
 /// The line under the title: the subtitle and the artist, as far as the song has them.
-fn under_title(song: core.Song) -> str {
+priv fn under_title(song: core.Song) -> str {
     if song.subtitle.is_empty() { return song.artist.clone() }
     if song.artist.is_empty() { song.subtitle.clone() } else { "${song.subtitle} · ${song.artist}" }
 }
 
 /// The tuning's name and strings, and the capo when there is one.
-fn tuning_value(track: core.Track) -> str {
+priv fn tuning_value(track: core.Track) -> str {
     let tuning = tuning_label(track.tuning)
     if track.capo == 0 { tuning } else { "${tuning} · Capo ${track.capo}" }
 }
 
 /// The preset name and the open strings from string 6 up to string 1.
-fn tuning_label(tuning: core.Tuning) -> str {
+priv fn tuning_label(tuning: core.Tuning) -> str {
     let label = "${tuning.label()} \u{2014}"
     for i in 0..6u64 {
         label.push(" ")

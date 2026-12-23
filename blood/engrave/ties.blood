@@ -11,7 +11,7 @@ struct Ties {
 }
 
 /// The tie items of one system, in bar, voice and beat order.
-fn tie_items(system: Ties) -> Vec<DrawItem> {
+priv fn tie_items(system: Ties) -> Vec<DrawItem> {
     let items: Vec<DrawItem> = []
     for bar in system.range.start..system.range.end {
         for voice in system.prepared[bar].voices {
@@ -32,7 +32,7 @@ fn tie_items(system: Ties) -> Vec<DrawItem> {
 }
 
 /// The tie into a tied note, either spanning in-system or as the target stub.
-fn Ties.tie_into(t: Ties, target: core.Address) -> Option<DrawItem> {
+priv fn Ties.tie_into(t: Ties, target: core.Address) -> Option<DrawItem> {
     let .Some(source) = core.tie_source(t.bars, target) else { return .None }
     let .Some(end) = t.end_of(target) else { return .None }
     let .Some(x) = t.centre(target) else { return .None }
@@ -45,7 +45,7 @@ fn Ties.tie_into(t: Ties, target: core.Address) -> Option<DrawItem> {
 }
 
 /// The stub in the source's system when the tied note is on a later system.
-fn Ties.stub_from(t: Ties, source: core.Address) -> Option<DrawItem> {
+priv fn Ties.stub_from(t: Ties, source: core.Address) -> Option<DrawItem> {
     let target = core.Address { bar: source.bar + 1, beat: 0, ..source }
     if target.bar >= t.bars.len || target.voice >= t.bars[target.bar].voices.len() { return .None }
     let beats: [core.Beat] = t.bars[target.bar].voices[target.voice].beats
@@ -60,7 +60,7 @@ fn Ties.stub_from(t: Ties, source: core.Address) -> Option<DrawItem> {
 
 /// The height of a tied head, and the side of its tie.
 @derive(Copy)
-struct TieEnd { y: f64, side: f64 }
+priv struct TieEnd { y: f64, side: f64 }
 
 /// -1 for a tie over its heads: the voice's side, or away from the middle of the staff.
 fn Ties.end_of(t: Ties, at: core.Address) -> Option<TieEnd> {
@@ -72,7 +72,7 @@ fn Ties.end_of(t: Ties, at: core.Address) -> Option<TieEnd> {
 }
 
 /// The x of the middle of the head at `at`, which stands on this system.
-fn Ties.centre(t: Ties, at: core.Address) -> Option<f64> {
+priv fn Ties.centre(t: Ties, at: core.Address) -> Option<f64> {
     let .Some(voice) = t.prepared[at.bar].voice_at(at.voice) else { return .None }
     let .Some(head) = t.prepared[at.bar].voices[voice].beats[at.beat].head(at.string ?? 0) else { return .None }
     for column in t.columns {
@@ -84,10 +84,10 @@ fn Ties.centre(t: Ties, at: core.Address) -> Option<f64> {
 }
 
 /// Points along each side of a tie.
-const TIE_SAMPLES: u64 = 12
+priv const TIE_SAMPLES: u64 = 12
 
 /// One filled tie outline with 26 points.
-fn tie_item(x0: f64, x2: f64, end: TieEnd, target: core.Address) -> DrawItem {
+priv fn tie_item(x0: f64, x2: f64, end: TieEnd, target: core.Address) -> DrawItem {
     let middle = (x0 + x2) / 2.0
     let y0 = end.y + 0.6 * end.side
     let height = std.f64.clamp(0.12 * (x2 - x0), 0.5, 1.2)
@@ -99,7 +99,7 @@ fn tie_item(x0: f64, x2: f64, end: TieEnd, target: core.Address) -> DrawItem {
     .Polygon { points: move outline, address: .Some(beat_address(target.voice, target.bar, target.beat).on(target.string ?? 0)) }
 }
 
-fn tie_point(x0: f64, y0: f64, control: Point, x2: f64, t: f64) -> Point {
+priv fn tie_point(x0: f64, y0: f64, control: Point, x2: f64, t: f64) -> Point {
     let u = 1.0 - t
     Point { x: u * u * x0 + 2.0 * u * t * control.x + t * t * x2, y: u * u * y0 + 2.0 * u * t * control.y + t * t * y0 }
 }

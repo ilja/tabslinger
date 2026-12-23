@@ -37,7 +37,7 @@ struct Glyph {
 }
 
 @derive(Copy, Eq)
-enum SpaceWidth {
+priv enum SpaceWidth {
     Own
     /// This share of an em.
     Share { parts: i64 }
@@ -47,9 +47,9 @@ enum SpaceWidth {
     Narrow
 }
 
-const ZWNJ: u32 = 0x200C
-const ZWJ: u32 = 0x200D
-const GRAPHEME_JOINER: u32 = 0x34F
+priv const ZWNJ: u32 = 0x200C
+priv const ZWJ: u32 = 0x200D
+priv const GRAPHEME_JOINER: u32 = 0x34F
 
 /// Reads what `character` is into the glyph.
 fn Glyph.describe(mut g: Glyph, character: u32) {
@@ -81,9 +81,9 @@ fn Glyph.mark_component(g: Glyph) -> u8 { if g.components != 0 { 0 } else { g.co
 
 fn Glyph.component_count(g: Glyph) -> u8 { if g.class & LIGATURE != 0 && g.components != 0 { g.components } else { 1 } }
 
-const MAX_DEPTH: u64 = 64
+priv const MAX_DEPTH: u64 = 64
 /// The longest pattern that is matched.
-const MAX_PATTERN: u64 = 64
+priv const MAX_PATTERN: u64 = 64
 
 struct Shaping {
     glyphs: Vec<Glyph>
@@ -110,9 +110,9 @@ struct Shaping {
 }
 
 /// Whether the lookup looks at the glyph at all.
-fn Shaping.sees(s: Shaping, font: Font, g: Glyph) -> bool { is_seen(font, g, s.flag, s.mark_set) }
+priv fn Shaping.sees(s: Shaping, font: Font, g: Glyph) -> bool { is_seen(font, g, s.flag, s.mark_set) }
 
-fn is_seen(font: Font, g: Glyph, flag: u64, mark_set: u64) -> bool {
+priv fn is_seen(font: Font, g: Glyph, flag: u64, mark_set: u64) -> bool {
     if g.class & flag & IGNORED_KINDS != 0 { return false }
     if g.class & MARK != 0 {
         if flag & USES_MARK_SET != 0 { return font.classes.is_in_mark_set(font.data, mark_set, g.id.to_u64()) }
@@ -122,7 +122,7 @@ fn is_seen(font: Font, g: Glyph, flag: u64, mark_set: u64) -> bool {
 }
 
 @derive(Copy)
-enum PatternKind {
+priv enum PatternKind {
     /// The values are glyphs.
     Glyphs
     /// The values are classes of the definition at `at`.
@@ -148,7 +148,7 @@ fn Pattern.fits(p: Pattern, d: [u8], index: u64, glyph: u64) -> bool {
 }
 
 @derive(Copy, Eq)
-enum Fit { Yes, No, Skip }
+priv enum Fit { Yes, No, Skip }
 
 /// How the glyph fits value `index` of the pattern. Context is looked at whatever its mask.
 fn Shaping.fit(s: Shaping, font: Font, g: Glyph, p: Pattern, index: u64, is_context: bool) -> Fit {
@@ -168,7 +168,7 @@ fn Shaping.fit_seen(s: Shaping, font: Font, g: Glyph, p: Pattern, index: u64, is
     if may_skip { .Skip } else { .No }
 }
 
-const ANY: Pattern = Pattern { kind: .Any, at: 0, count: 1 }
+priv const ANY: Pattern = Pattern { kind: .Any, at: 0, count: 1 }
 
 /// The next glyph after `from` that fits.
 fn Shaping.next(s: Shaping, font: Font, from: u64, p: Pattern, index: u64, is_context: bool) -> Option<u64> {
@@ -244,7 +244,7 @@ fn Shaping.matches(s: Shaping, font: Font, p: Pattern, mut places: [u64; 64]) ->
     true
 }
 
-fn Shaping.passes_ligature(s: Shaping, font: Font, ligature: u8) -> bool {
+priv fn Shaping.passes_ligature(s: Shaping, font: Font, ligature: u8) -> bool {
     let i = s.at
     while i > 0 && s.glyphs[i - 1].ligature == ligature {
         i -= 1
@@ -292,7 +292,7 @@ fn Shaping.run(mut s: Shaping, font: Font, step: Step) {
     }
 }
 
-fn Shaping.try_lookup(mut s: Shaping, font: Font, lookup: Lookup) -> bool {
+priv fn Shaping.try_lookup(mut s: Shaping, font: Font, lookup: Lookup) -> bool {
     let g = s.glyphs[s.at]
     g.mask & s.mask != 0 && lookup.digest.may_have(g.id.to_u64()) && s.sees(font, g) && s.apply(font, lookup)
 }
@@ -324,12 +324,12 @@ fn Shaping.apply(mut s: Shaping, font: Font, lookup: Lookup) -> bool {
 
 /// A rule that matches in a context and calls other lookups: where its parts lie.
 @derive(Copy)
-struct ContextRule { before: Pattern, input: Pattern, after: Pattern, calls: u64, call_count: u64 }
+priv struct ContextRule { before: Pattern, input: Pattern, after: Pattern, calls: u64, call_count: u64 }
 
-const NOTHING: Pattern = Pattern { kind: .Glyphs, at: 0, count: 0 }
+priv const NOTHING: Pattern = Pattern { kind: .Glyphs, at: 0, count: 0 }
 
 /// The rules for the glyph or class `index` of the table at `at`, whose list is at `list`.
-fn Shaping.apply_rule_set(mut s: Shaping, font: Font, at: u64, list: u64, index: u64, kinds: [PatternKind; 3], chained: bool) -> bool {
+priv fn Shaping.apply_rule_set(mut s: Shaping, font: Font, at: u64, list: u64, index: u64, kinds: [PatternKind; 3], chained: bool) -> bool {
     let d: [u8] = font.data
     if index >= u16_at(d, list) { return false }
     let set = offset_at(d, at, list - at + 2 + 2 * index)
@@ -341,7 +341,7 @@ fn Shaping.apply_rule_set(mut s: Shaping, font: Font, at: u64, list: u64, index:
     false
 }
 
-fn context_rule(d: [u8], at: u64, kind: PatternKind) -> ContextRule {
+priv fn context_rule(d: [u8], at: u64, kind: PatternKind) -> ContextRule {
     let count = u16_at(d, at)
     let more = count - std.num.min(count, 1)
     ContextRule {
@@ -353,7 +353,7 @@ fn context_rule(d: [u8], at: u64, kind: PatternKind) -> ContextRule {
 
 /// Reads three lists of values one after the other. Only coverages list the first glyph of the
 /// input, which is known to fit; it is counted in any case.
-fn chained_rule(d: [u8], at: u64, kinds: [PatternKind; 3]) -> ContextRule {
+priv fn chained_rule(d: [u8], at: u64, kinds: [PatternKind; 3]) -> ContextRule {
     let before = Pattern { kind: kinds[0], at: at + 2, count: u16_at(d, at) }
     let input_at = before.at + 2 * before.count
     let count = u16_at(d, input_at)
@@ -366,7 +366,7 @@ fn chained_rule(d: [u8], at: u64, kinds: [PatternKind; 3]) -> ContextRule {
     ContextRule { before, input, after, calls: calls_at + 2, call_count: u16_at(d, calls_at) }
 }
 
-fn Shaping.apply_rule(mut s: Shaping, font: Font, rule: ContextRule) -> bool {
+priv fn Shaping.apply_rule(mut s: Shaping, font: Font, rule: ContextRule) -> bool {
     let places: [u64; 64] = [0; 64]
     if !s.matches(font, rule.input, mut places) { return false }
     let end = places[rule.input.count] + 1
@@ -375,7 +375,7 @@ fn Shaping.apply_rule(mut s: Shaping, font: Font, rule: ContextRule) -> bool {
     true
 }
 
-fn Shaping.apply_context(mut s: Shaping, font: Font, at: u64) -> bool {
+priv fn Shaping.apply_context(mut s: Shaping, font: Font, at: u64) -> bool {
     let d: [u8] = font.data
     let glyph = s.glyphs[s.at].id.to_u64()
     match u16_at(d, at) {
@@ -401,7 +401,7 @@ fn Shaping.apply_context(mut s: Shaping, font: Font, at: u64) -> bool {
     }
 }
 
-fn Shaping.apply_chained_context(mut s: Shaping, font: Font, at: u64) -> bool {
+priv fn Shaping.apply_chained_context(mut s: Shaping, font: Font, at: u64) -> bool {
     let d: [u8] = font.data
     let glyph = s.glyphs[s.at].id.to_u64()
     match u16_at(d, at) {
@@ -426,7 +426,7 @@ fn Shaping.apply_chained_context(mut s: Shaping, font: Font, at: u64) -> bool {
 }
 
 /// Applies the lookups that a rule calls at the places it matched.
-fn Shaping.call_lookups(mut s: Shaping, font: Font, rule: ContextRule, mut places: [u64; 64], matched_end: u64) {
+priv fn Shaping.call_lookups(mut s: Shaping, font: Font, rule: ContextRule, mut places: [u64; 64], matched_end: u64) {
     let d: [u8] = font.data
     let count = rule.input.count + 1
     let end = matched_end

@@ -35,7 +35,7 @@ struct Options {
 
 fn Options.is_offscreen(o: Options) -> bool { o.measure || o.serve || !o.snap.is_empty() || !o.script.is_empty() }
 
-fn read_options(args: [str]) -> Options {
+priv fn read_options(args: [str]) -> Options {
     let o = Options {}
     let at: u64 = 0
     if args.len == 1 && args[0] == "mcp" { return Options { bridge: true } }
@@ -74,7 +74,7 @@ fn Options.take(mut o: Options, name: str, value: str) {
     }
 }
 
-fn parse_size(text: str) -> Option<ui.Size> {
+priv fn parse_size(text: str) -> Option<ui.Size> {
     let parts = text.split("x")
     if parts.len() != 2 { return .None }
     let w = std.num.parse_u64(parts[0]) ?? return .None
@@ -89,7 +89,7 @@ bundle AppHost = {
     std.tasks.Tasks, ui.desktop.Host, ui.WindowHost
 }
 
-fn run() -> u8 needs { AppHost } {
+priv fn run() -> u8 needs { AppHost } {
     let options = read_options(std.os.args())
     if !options.fault.is_empty() { return refuse(options.fault) }
     if options.bridge {
@@ -104,17 +104,17 @@ fn run() -> u8 needs { AppHost } {
     if options.is_offscreen() { run_offscreen(options, found) } else { run_app(options, found) }
 }
 
-fn say(text: str) -> u8 needs { std.sys.Stdio } {
+priv fn say(text: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.write_out("$text\n") catch { std.sys.IoError { .. } => return 1 }
     0
 }
 
-fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
+priv fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("tabslinger: $reason")
     2
 }
 
-fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
+priv fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
     let .Some(named) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
     let state = move named
     state.program = ProgramInfo.read(found)
@@ -125,7 +125,7 @@ fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
 }
 
 /// Runs the event loop of the app in a window that never shows.
-fn serve_offscreen(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
+priv fn serve_offscreen(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
     // The default socket is the user's.
     if (std.sys.Env.var(mcp.SOCKET_ENV) ?? "").is_empty() { return refuse("--serve needs ${mcp.SOCKET_ENV}") }
     let .Some(opened) = Offscreen.open(move state, found, size, true) else { return refuse("no window offscreen") }
@@ -136,7 +136,7 @@ fn serve_offscreen(move state: AppState, found: Resources, size: ui.Size) -> u8 
 }
 
 /// Runs the window with the agents' socket until it is closed.
-fn run_app_loop(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources) needs { AppHost } {
+priv fn run_app_loop(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources) needs { AppHost } {
     // An agent that has gone must not end the app.
     std.sys.Process.ignore_sigpipe()
     let path = try mcp.socket_path()
@@ -144,7 +144,7 @@ fn run_app_loop(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>,
 }
 
 /// The app's folder of settings, themes and recovered songs; none without a home folder.
-fn data_dir() -> Option<str> needs { std.sys.Env } {
+priv fn data_dir() -> Option<str> needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? return .None
     if home.is_empty() { return .None }
     if std.os.macos() { return .Some(std.path.join(home, "Library/Application Support/$APP_ID")) }
@@ -152,7 +152,7 @@ fn data_dir() -> Option<str> needs { std.sys.Env } {
     .Some(std.path.join(shared, APP_ID))
 }
 
-fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
+priv fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
     // Before the first window, or a file the app was started with is lost.
     kit.start_native()
     let dir = data_dir()
@@ -179,7 +179,7 @@ fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
 }
 
 /// The song named on the command line, as an absolute path.
-fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
+priv fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
     let .Some(path) = named else { return .None }
     if path.starts_with("/") { return .Some(path.clone()) }
     let here = std.sys.Env.var("PWD") ?? return .Some(path.clone())

@@ -1,7 +1,7 @@
 /// The drafts one by one: what their keys do and which commands they make.
 namespace core
 
-fn curve_on(tab: CurveTab, targets: LensTargets) -> CurveLensDraft needs { std.test.Asserts } {
+priv fn curve_on(tab: CurveTab, targets: LensTargets) -> CurveLensDraft needs { std.test.Asserts } {
     let .Some(draft) = CurveLensDraft.open(targets.clone(), tab) else {
         std.test.fail_msg("the curve lens does not open")
         return CurveLensDraft { targets: LensTargets {}, tab }
@@ -152,7 +152,7 @@ test "only as many raked strings as there is room for can be chosen" {
     assert draft.strings() == 1
 }
 
-fn slide_on(targets: LensTargets) -> SlideDraft needs { std.test.Asserts } {
+priv fn slide_on(targets: LensTargets) -> SlideDraft needs { std.test.Asserts } {
     let .Some(draft) = SlideDraft.open(targets.clone()) else {
         std.test.fail_msg("the slide lens does not open")
         return SlideDraft { targets: LensTargets {}, initial: .None }
@@ -221,10 +221,10 @@ test "remove takes every tuplet of the selection out, the later ones first" {
     for bar in commands_on(s.document().song().to_owned(), removal).tracks[0].bars { for beat in bar.voices[0].beats { assert beat.duration.tuplets.is_empty() } }
 }
 
-const ONE: Fraction = Fraction { num: 1, den: 1 }
+priv const ONE: Fraction = Fraction { num: 1, den: 1 }
 
 /// The tuplet that typing `keys` asks for on bar 1.
-fn typed_tuplet(keys: str) -> str {
+priv fn typed_tuplet(keys: str) -> str {
     let .Some(draft) = TupletDraft.open(lens_targets_at(0, 0, 1, 5)) else { return "no lens" }
     for key in keys.chars() { let _ = draft.press(.Char(key)) }
     if draft.choice() is .Some(tuplet) { "${tuplet}" } else { "none" }

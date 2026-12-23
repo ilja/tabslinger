@@ -2,56 +2,56 @@
 namespace mcp
 
 /// The guard of `open`, then the members `more`.
-fn with_guard(open: core.OpenDocument, more: str) -> str {
+priv fn with_guard(open: core.OpenDocument, more: str) -> str {
     "{\"document\":\"${open.id()}\",\"expected_revision\":${open.document().revision()}${if more == "" { "" } else { "," }}${more}}"
 }
 
 /// Calls `tool` with the guard before the members `more`.
-fn guarded(mut open: core.OpenDocument, tool: str, more: str) -> ToolReply {
+priv fn guarded(mut open: core.OpenDocument, tool: str, more: str) -> ToolReply {
     let arguments = with_guard(open, more)
     provide { std.sys.Fs.Empty } { call_tool(mut open, true, tool, arguments) }
 }
 
 /// Calls a read tool without a document.
-fn reads(mut open: core.OpenDocument, tool: str, arguments: str) -> ToolReply {
+priv fn reads(mut open: core.OpenDocument, tool: str, arguments: str) -> ToolReply {
     provide { std.sys.Fs.Empty } { call_tool(mut open, true, tool, arguments) }
 }
 
-fn sample_document() -> core.OpenDocument { core.OpenDocument.new(core.sample_song()) }
+priv fn sample_document() -> core.OpenDocument { core.OpenDocument.new(core.sample_song()) }
 
 /// The member `key` of a reply as JSON; empty when it is left out.
-fn member(reply: ToolReply, key: str) -> str {
+priv fn member(reply: ToolReply, key: str) -> str {
     let value = std.json.Value.parse(reply.result) catch { std.json.Bad { .. } => return "" }
     if value.get_view(key) is .Some(found) { value_text(found) } else { "" }
 }
 
 /// The text in the member `key` of a reply; empty when there is none.
-fn word(reply: ToolReply, key: str) -> str {
+priv fn word(reply: ToolReply, key: str) -> str {
     let value = std.json.Value.parse(reply.result) catch { std.json.Bad { .. } => return "" }
     if value.get_view(key) is .Some(.Str(text)) { text.clone() } else { "" }
 }
 
 /// Calls `tool` as `guarded` does; the call has to succeed.
-fn edits(mut open: core.OpenDocument, tool: str, more: str) -> ToolReply needs { std.test.Asserts } {
+priv fn edits(mut open: core.OpenDocument, tool: str, more: str) -> ToolReply needs { std.test.Asserts } {
     let reply = guarded(mut open, tool, more)
     if reply.is_error { std.test.fail_msg("${tool} ${more}: ${reply.result}") }
     reply
 }
 
 /// The code with which a call is refused; empty when it is not.
-fn refused_code(mut open: core.OpenDocument, tool: str, more: str) -> str {
+priv fn refused_code(mut open: core.OpenDocument, tool: str, more: str) -> str {
     let reply = guarded(mut open, tool, more)
     if reply.is_error { word(reply, "code") } else { "" }
 }
 
 /// The lines of bar `bar` in get_bars, without the first three.
-fn bar_lines(mut open: core.OpenDocument, bar: u32) -> Vec<str> {
+priv fn bar_lines(mut open: core.OpenDocument, bar: u32) -> Vec<str> {
     let lines = word(reads(mut open, "get_bars", "{\"first_bar\":${bar},\"last_bar\":${bar}}"), "text").lines()
     [lines[i].clone() for i in 3..std.num.max(lines.len(), 3)]
 }
 
 /// Calls with a key that has no place: tool, arguments, message.
-const MISPLACED: [(str, str, str); 6] = [
+priv const MISPLACED: [(str, str, str); 6] = [
     ("write_beat", r#""bar":1,"pos":"0","length":"1/4","notes":[{"string":1,"fret":5,"tied":true,"vibrato":"wide"}]"#
         "write_beat has no argument notes[0].tied, notes[0].vibrato. The keys of notes[0] are fret, string.")
     ("set_mark", r#""bar":1,"pos":"0","mark":{"type":"swell","shape":"in","too":"2"}"#
@@ -88,7 +88,7 @@ test "an unknown argument is refused with the valid ones" {
     assert member(reads(mut open, "get_bars", r#"{"to":3,"from":2}"#), "message") == "\"get_bars has no argument from, to. Its arguments are document, first_bar, format, last_bar, track.\""
 }
 
-fn takes_step_arguments(tool: str, step: str) -> bool fails { std.json.Bad, std.NotFound } {
+priv fn takes_step_arguments(tool: str, step: str) -> bool fails { std.json.Bad, std.NotFound } {
     let at = tool_index(tool) ?? fail std.NotFound {}
     unknown_in_step(TOOLS[at], read_arguments(step)?).is_none()
 }
@@ -107,7 +107,7 @@ test "every shape of a nested argument is taken" {
 }
 
 /// True when every object schema in `value` takes the keys it names and no others, in one part.
-fn is_closed(value: std.json.Value) -> bool {
+priv fn is_closed(value: std.json.Value) -> bool {
     match value {
         .Object { keys, values } => {
             if value.get_view("properties") is .Some(.Object { .. }) {

@@ -1,7 +1,7 @@
 /// Where there is no private local socket yet, such as Windows, agents cannot reach the app.
 namespace mcp
 
-fn unsupported() -> std.sys.IoError { std.sys.io_of(std.os.ENOSYS, "") }
+priv fn unsupported() -> std.sys.IoError { std.sys.io_of(std.os.ENOSYS, "") }
 
 /// Without a socket there is nobody to call and nobody to tell.
 pub layer Link.Unsupported: Link {

@@ -4,7 +4,7 @@ namespace engrave
 
 /// FNV-1a, 64 bits.
 @overflow(wrap)
-fn checksum(text: str) -> u64 {
+priv fn checksum(text: str) -> u64 {
     let hash: u64 = 0xcbf2_9ce4_8422_2325
     let bytes: [u8] = text
     for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x100_0000_01b3 }
@@ -12,7 +12,7 @@ fn checksum(text: str) -> u64 {
 }
 
 /// The page line of the dump, then the checksum of each system.
-fn summary(layout: ScoreLayout) -> str {
+priv fn summary(layout: ScoreLayout) -> str {
     let text = dump_layout(ScoreLayout { options: layout.options, track: layout.track, height: layout.height, systems: [] }).trim()
     for i in 0..layout.systems.len() {
         let system = ""

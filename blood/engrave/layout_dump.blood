@@ -15,7 +15,7 @@ pub fn dump_layout(layout: ScoreLayout) -> str {
 }
 
 /// One system as `dump_layout` writes it: its line, its items and its columns.
-fn dump_system(mut out: str, system: SystemLayout, track: u64) {
+priv fn dump_system(mut out: str, system: SystemLayout, track: u64) {
     out.push("system ${system.bars.start} ${system.bars.end}")
     for value in [system.y, system.height, system.width] { dump_length(mut out, value) }
     out.push(if system.overfull { " true\n" } else { " false\n" })
@@ -31,7 +31,7 @@ fn dump_system(mut out: str, system: SystemLayout, track: u64) {
     }
 }
 
-fn dump_item(mut out: str, item: DrawItem, track: u64) {
+priv fn dump_item(mut out: str, item: DrawItem, track: u64) {
     match item {
         .Line { from, to, role, thickness, address } => {
             out.push("line ${line_role(role)}")
@@ -116,26 +116,26 @@ fn dump_item(mut out: str, item: DrawItem, track: u64) {
 }
 
 /// Nothing for the first voice.
-fn dump_voice(mut out: str, voice: u64) { if voice > 0 { out.push(" voice ${voice}") } }
+priv fn dump_voice(mut out: str, voice: u64) { if voice > 0 { out.push(" voice ${voice}") } }
 
 /// Rounded to three decimals, without a negative zero.
-fn dump_length(mut out: str, value: f64) {
+priv fn dump_length(mut out: str, value: f64) {
     out.push(" ")
     std.text.push_f64_ties_even(mut out, if value < 0.0 && value >= -0.0005 { 0.0 } else { value + 0.0 }, 3)
 }
 
-fn dump_point(mut out: str, point: Point) {
+priv fn dump_point(mut out: str, point: Point) {
     dump_length(mut out, point.x)
     dump_length(mut out, point.y)
 }
 
-fn dump_box(mut out: str, b: Bounds) {
+priv fn dump_box(mut out: str, b: Bounds) {
     dump_point(mut out, b.at)
     dump_length(mut out, b.width)
     dump_length(mut out, b.height)
 }
 
-fn dump_segment(mut out: str, segment: Segment) {
+priv fn dump_segment(mut out: str, segment: Segment) {
     match segment {
         .Line(end) => {
             out.push(" line")
@@ -149,16 +149,16 @@ fn dump_segment(mut out: str, segment: Segment) {
     }
 }
 
-const HEX_DIGITS: str = "0123456789ABCDEF"
+priv const HEX_DIGITS: str = "0123456789ABCDEF"
 
-fn dump_glyph(mut out: str, kind: str, codepoint: u32, origin: Point, em: f64) {
+priv fn dump_glyph(mut out: str, kind: str, codepoint: u32, origin: Point, em: f64) {
     out.push("${kind} ${code_name(codepoint)}")
     dump_point(mut out, origin)
     dump_length(mut out, em)
 }
 
 /// "U+E0A4", with at least four digits.
-fn code_name(codepoint: u32) -> str {
+priv fn code_name(codepoint: u32) -> str {
     let name = "U+"
     for i in 0..8u32 {
         let place = 7 - i
@@ -169,7 +169,7 @@ fn code_name(codepoint: u32) -> str {
     name
 }
 
-fn dump_address(mut out: str, address: Option<ItemAddress>, track: u64) {
+priv fn dump_address(mut out: str, address: Option<ItemAddress>, track: u64) {
     if address is .Some(at) {
         out.push(" ${track}/${at.bar}/${at.voice}/${at.beat}/")
         if at.string == 0 { out.push("-") } else { std.text.push_u64(mut out, at.string.to_u64()) }
@@ -178,7 +178,7 @@ fn dump_address(mut out: str, address: Option<ItemAddress>, track: u64) {
     }
 }
 
-fn line_role(role: LineRole) -> str {
+priv fn line_role(role: LineRole) -> str {
     match role {
         .String => "String"
         .Barline => "Barline"
@@ -189,7 +189,7 @@ fn line_role(role: LineRole) -> str {
     }
 }
 
-fn text_role(role: TextRole) -> str {
+priv fn text_role(role: TextRole) -> str {
     match role {
         .Fret => "Fret"
         .BarNumber => "BarNumber"

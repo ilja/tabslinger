@@ -2,7 +2,7 @@
 namespace engrave
 
 /// Quarter notes on string 3, frets 5, 7, 9 and 7, with these marks on those `on` names by "x".
-fn marked_bar(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> core.Bar {
+priv fn marked_bar(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> core.Bar {
     let frets: [u8; 4] = [5, 7, 9, 7]
     let beats: Vec<core.Beat> = []
     for i in 0..4u64 {
@@ -14,18 +14,18 @@ fn marked_bar(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> core.Bar {
     bar_of(move beats)
 }
 
-fn marked_layout(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> ScoreLayout { laid_out(song_of([marked_bar(on, note, beat)])) }
+priv fn marked_layout(on: str, note: core.NoteMarks, beat: core.BeatMarks) -> ScoreLayout { laid_out(song_of([marked_bar(on, note, beat)])) }
 
 /// The class, bar and beat of every mark but the bar number lines.
-fn marks_of(layout: ScoreLayout) -> Vec<(MarkClass, u64, u64)> {
+priv fn marks_of(layout: ScoreLayout) -> Vec<(MarkClass, u64, u64)> {
     let marks: Vec<(MarkClass, u64, u64)> = []
     for system in layout.systems { for mark in system.marks { if mark.class != .BarLine { marks.push((mark.class, mark.bar, mark.beat)) } } }
     marks
 }
 
-const WORD_ROLES: [TextRole; 3] = [.Label, .Italic, .BoldItalic]
+priv const WORD_ROLES: [TextRole; 3] = [.Label, .Italic, .BoldItalic]
 
-const NOTHING: core.NoteMarks = core.NoteMarks {}
+priv const NOTHING: core.NoteMarks = core.NoteMarks {}
 
 test "each mark of a note stacks at its beat" {
     let cases: [(core.NoteMarks, MarkClass, str); 8] = [
@@ -139,7 +139,7 @@ test "sound marks stand clear of a crowd and show once for two voices" {
 }
 
 /// Whether an edge of the outline crosses the upright line at `x` from `top` to `bottom`.
-fn crosses(outline: [Point], x: f64, top: f64, bottom: f64) -> bool {
+priv fn crosses(outline: [Point], x: f64, top: f64, bottom: f64) -> bool {
     for i in 0..outline.len {
         let from = outline[i]
         let to = outline[(i + 1) % outline.len]
@@ -204,14 +204,14 @@ test "a legato note joins only the note in the beat right after it" {
 }
 
 /// Four quarter chords on strings 6 and 3, with these marks.
-fn chords_layout(marks: [core.BeatMarks], scrape: Option<core.Strum>) -> ScoreLayout {
+priv fn chords_layout(marks: [core.BeatMarks], scrape: Option<core.Strum>) -> ScoreLayout {
     let low = if scrape.is_some() { core.Note { string: 6, fret: .Muted, marks: core.NoteMarks { pick_scrape: scrape } } } else { note_at(6, 3) }
     one_bar([with_marks(beat_with(4, [low, note_at(3, 12)]), own.clone()) for own in marks])
 }
 
-fn unmarked() -> Vec<core.BeatMarks> { [core.BeatMarks {} for _ in 0..4] }
+priv fn unmarked() -> Vec<core.BeatMarks> { [core.BeatMarks {} for _ in 0..4] }
 
-fn strokes_of(layout: ScoreLayout) -> u64 { solid_strokes(layout.systems[0].items, .None) }
+priv fn strokes_of(layout: ScoreLayout) -> u64 { solid_strokes(layout.systems[0].items, .None) }
 
 test "an arpeggio draws an arrow on the tab and the staff, and so does a scrape its line" {
     let plain = strokes_of(chords_layout(unmarked(), .None))
@@ -244,10 +244,10 @@ test "each wah mark stands over its beat" {
 }
 
 /// Four quarter notes on string 1 with these marks.
-fn high_layout(marks: [core.BeatMarks]) -> ScoreLayout { one_bar([with_marks(single(4, 1, 12), own.clone()) for own in marks]) }
+priv fn high_layout(marks: [core.BeatMarks]) -> ScoreLayout { one_bar([with_marks(single(4, 1, 12), own.clone()) for own in marks]) }
 
 /// The height of the first notehead on the staff.
-fn first_head_y(layout: ScoreLayout) -> f64 {
+priv fn first_head_y(layout: ScoreLayout) -> f64 {
     glyphs_between(layout.systems[0].items, 0xE0A2, 0xE0A4)[0].at.y - layout.systems[0].frame.staff_top
 }
 

@@ -18,7 +18,7 @@ fn GraceTarget.stopped_at(t: GraceTarget, x: f64) -> GraceTarget {
     GraceTarget { head: Point { x, y: t.head.y }, head_left: x + 0.15, number: Point { x, y: t.number.y }, number_left: x, ..t }
 }
 
-fn grace_target(next: GraceHead, centre: Point) -> GraceTarget {
+priv fn grace_target(next: GraceHead, centre: Point) -> GraceTarget {
     GraceTarget {
         head: centre
         head_left: centre.x - GRACE_HALF_HEAD - grace_sign_room(next.accidental)
@@ -29,7 +29,7 @@ fn grace_target(next: GraceHead, centre: Point) -> GraceTarget {
 }
 
 /// The beat's note on `string`, or its nearest one.
-fn main_target(main: [MainNote], string: u8, x: f64) -> Option<GraceTarget> {
+priv fn main_target(main: [MainNote], string: u8, x: f64) -> Option<GraceTarget> {
     if main.len == 0 { return .None }
     let note = main[0]
     for other in main { if string_distance(other.string, string) < string_distance(note.string, string) { note = other } }
@@ -42,9 +42,9 @@ fn main_target(main: [MainNote], string: u8, x: f64) -> Option<GraceTarget> {
     })
 }
 
-fn string_distance(a: u8, b: u8) -> u8 { if a > b { a - b } else { b - a } }
+priv fn string_distance(a: u8, b: u8) -> u8 { if a > b { a - b } else { b - a } }
 
-fn draw_transition(
+priv fn draw_transition(
     head: GraceHead, centre: Point, kind: core.GraceTransition, target: GraceTarget, address: Option<ItemAddress>, mut ink: GraceInk,
 ) {
     let y = string_y(head.note.string.value())

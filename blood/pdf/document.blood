@@ -38,7 +38,7 @@ fn PdfFile.stream(mut file: PdfFile, number: u64, about: str, data: Vec<u8>) {
 }
 
 /// A text of the metadata: letters of ASCII as they are, others in UTF-16.
-fn push_text(mut out: std.bytes.Bytes, text: str) {
+priv fn push_text(mut out: std.bytes.Bytes, text: str) {
     let is_plain = for character in text.chars() { if character < 0x20 || character > 0x7E { break false } } else { true }
     if !is_plain {
         out.push_str("<feff")
@@ -61,11 +61,11 @@ pub fn Document.new(move metadata: Metadata) -> Document { Document { metadata: 
 pub fn Document.push(mut document: Document, move page: FinishedPage) { document.pages.push(page) }
 
 // The first objects of a file.
-const CATALOG: u64 = 1
-const PAGES: u64 = 2
-const ABOUT: u64 = 3
-const RESOURCES: u64 = 4
-const FIRST_PAGE: u64 = 5
+priv const CATALOG: u64 = 1
+priv const PAGES: u64 = 2
+priv const ABOUT: u64 = 3
+priv const RESOURCES: u64 = 4
+priv const FIRST_PAGE: u64 = 5
 
 /// The file. It fails only for a font whose outlines are broken.
 pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadFont } {
@@ -122,7 +122,7 @@ pub fn Document.finish(document: Document, fonts: Fonts) -> Vec<u8> fails { BadF
     file.out.into_vec()
 }
 
-fn PdfFile.write_about(mut file: PdfFile, about: Metadata) {
+priv fn PdfFile.write_about(mut file: PdfFile, about: Metadata) {
     file.begin(ABOUT)
     file.out.push_str("<<")
     if !about.title.is_empty() {
@@ -142,7 +142,7 @@ fn PdfFile.write_about(mut file: PdfFile, about: Metadata) {
 }
 
 /// The table of where the objects start, and the number that tells this file from others.
-fn PdfFile.write_end(mut file: PdfFile) {
+priv fn PdfFile.write_end(mut file: PdfFile) {
     let start = file.out.len()
     let hash = std.hash.xxh64(file.out, 0)
     let again = std.hash.xxh64(file.out, 1)

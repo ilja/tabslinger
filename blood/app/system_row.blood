@@ -3,22 +3,22 @@
 namespace app
 
 /// The playhead reaches past the staves by this many staff spaces.
-const PLAYHEAD_OVERHANG: f64 = 1.5
+priv const PLAYHEAD_OVERHANG: f64 = 1.5
 /// Width of the playhead in points.
-const PLAYHEAD_WIDTH: f32 = 2.0
+priv const PLAYHEAD_WIDTH: f32 = 2.0
 
 /// What every system of a page is drawn with.
 struct SystemPen { p: f32, paper: kit.Palette, active: u64, cursor: Option<engrave.ItemAddress> }
 
 /// The address the items of the page have for the cursor's note.
-fn item_address(at: core.Address) -> engrave.ItemAddress {
+priv fn item_address(at: core.Address) -> engrave.ItemAddress {
     engrave.ItemAddress { bar: at.bar.to_u32(), beat: at.beat.to_u32(), voice: at.voice.to_u8(), string: at.string ?? 0 }
 }
 
 /// Whether something of voice `voice` is dimmed; what all voices share never is.
-fn SystemPen.dims(pen: SystemPen, voice: Option<u64>) -> bool { voice is .Some(own) && own != pen.active }
+priv fn SystemPen.dims(pen: SystemPen, voice: Option<u64>) -> bool { voice is .Some(own) && own != pen.active }
 
-fn SystemPen.voiced(pen: SystemPen, voice: Option<u64>) -> ui.Color { if pen.dims(voice) { pen.paper.text_faint } else { pen.paper.black } }
+priv fn SystemPen.voiced(pen: SystemPen, voice: Option<u64>) -> ui.Color { if pen.dims(voice) { pen.paper.text_faint } else { pen.paper.black } }
 
 /// The cursor's note is in the accent colour, the other voices than the cursor's are dimmed.
 fn SystemPen.ink(pen: SystemPen, address: Option<engrave.ItemAddress>) -> ui.Color {
@@ -27,7 +27,7 @@ fn SystemPen.ink(pen: SystemPen, address: Option<engrave.ItemAddress>) -> ui.Col
 }
 
 /// A box around a line, its short side in whole device pixels.
-fn line_box(from: engrave.Point, to: engrave.Point, thickness: f64, p: f32, m: WindowMeasures) -> ui.Rect {
+priv fn line_box(from: engrave.Point, to: engrave.Point, thickness: f64, p: f32, m: WindowMeasures) -> ui.Rect {
     let x1 = from.x.to_f32() * p
     let y1 = from.y.to_f32() * p
     let x2 = to.x.to_f32() * p
@@ -40,7 +40,7 @@ fn line_box(from: engrave.Point, to: engrave.Point, thickness: f64, p: f32, m: W
     }
 }
 
-fn paint_boxes(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
+priv fn paint_boxes(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
     let p = pen.p
     let c = pen.paper
     for item in system.items {
@@ -61,9 +61,9 @@ fn paint_boxes(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, 
 }
 
 /// Stems and barlines, which are as thin as they are dark: a tint over them would hide them.
-fn is_upright(role: engrave.LineRole) -> bool { role is .Barline | .Repeat | .Stem }
+priv fn is_upright(role: engrave.LineRole) -> bool { role is .Barline | .Repeat | .Stem }
 
-fn paint_uprights(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
+priv fn paint_uprights(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
     for item in system.items {
         if item is .Line { from, to, role, thickness, address } && is_upright(role) {
             let fill = if role == .Stem { pen.voiced(if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None }) } else { pen.paper.black }
@@ -73,7 +73,7 @@ fn paint_uprights(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayou
 }
 
 /// The barlines' top and bottom, in staff spaces.
-fn barline_extent(system: engrave.SystemLayout) -> Option<(f64, f64)> {
+priv fn barline_extent(system: engrave.SystemLayout) -> Option<(f64, f64)> {
     let extent: Option<(f64, f64)> = .None
     for item in system.items {
         if item is .Line { from, to, role, .. } && role == .Barline {
@@ -86,7 +86,7 @@ fn barline_extent(system: engrave.SystemLayout) -> Option<(f64, f64)> {
 }
 
 /// Lights up the bars `flash` that are on the system.
-fn paint_flash(pen: SystemPen, system: engrave.SystemLayout, flash: [u64], mut v: ui.View<Msg>) {
+priv fn paint_flash(pen: SystemPen, system: engrave.SystemLayout, flash: [u64], mut v: ui.View<Msg>) {
     let .Some((top, bottom)) = barline_extent(system) else { return }
     for span in engrave.bar_spans(system) {
         let lit = false
@@ -97,7 +97,7 @@ fn paint_flash(pen: SystemPen, system: engrave.SystemLayout, flash: [u64], mut v
     }
 }
 
-fn text_face(role: engrave.TextRole) -> u8 {
+priv fn text_face(role: engrave.TextRole) -> u8 {
     match role {
         .Fret | .SectionLetter | .Label => kit.FACE_SANS_SEMIBOLD
         .BarNumber => kit.FACE_MONO_MEDIUM
@@ -109,7 +109,7 @@ fn text_face(role: engrave.TextRole) -> u8 {
 }
 
 /// The texts and glyphs of the dimmed voices, or of all others.
-fn paint_text(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, dimmed: bool, mut v: ui.View<Msg>) {
+priv fn paint_text(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, dimmed: bool, mut v: ui.View<Msg>) {
     let p = pen.p
     let c = pen.paper
     for item in system.items {
@@ -145,7 +145,7 @@ fn paint_text(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, d
     }
 }
 
-fn paint_outline(corners: [engrave.Point], ink: ui.Color, p: f32, mut v: ui.View<Msg>) {
+priv fn paint_outline(corners: [engrave.Point], ink: ui.Color, p: f32, mut v: ui.View<Msg>) {
     for t in triangles(corners) {
         let flags = (if t.inside[0] { ui.engine.TRI_SHARP_AB } else { 0 }) | (if t.inside[1] { ui.engine.TRI_SHARP_BC } else { 0 })
             | (if t.inside[2] { ui.engine.TRI_SHARP_CA } else { 0 })
@@ -156,7 +156,7 @@ fn paint_outline(corners: [engrave.Point], ink: ui.Color, p: f32, mut v: ui.View
     }
 }
 
-fn paint_filled(pen: SystemPen, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
+priv fn paint_filled(pen: SystemPen, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
     for item in system.items {
         match item {
             .Beam { beam, address } => paint_outline(beam.corners(), pen.voiced(if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None }), pen.p, mut v)
@@ -166,14 +166,14 @@ fn paint_filled(pen: SystemPen, system: engrave.SystemLayout, mut v: ui.View<Msg
     }
 }
 
-fn canvas_point(at: engrave.Point, p: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(at.x.to_f32() * p, at.y.to_f32() * p) }
+priv fn canvas_point(at: engrave.Point, p: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(at.x.to_f32() * p, at.y.to_f32() * p) }
 
-fn has_strokes(system: engrave.SystemLayout) -> bool {
+priv fn has_strokes(system: engrave.SystemLayout) -> bool {
     for item in system.items { if item is .Stroke { .. } | .Straight { .. } | .GhostRest { .. } { return true } }
     false
 }
 
-fn paint_strokes(pen: SystemPen, system: engrave.SystemLayout, from: u64, mut c: ui.canvas.Ctx) {
+priv fn paint_strokes(pen: SystemPen, system: engrave.SystemLayout, from: u64, mut c: ui.canvas.Ctx) {
     let p = pen.p
     for i in from..system.items.len() {
         match system.items[i] {
@@ -211,7 +211,7 @@ fn paint_strokes(pen: SystemPen, system: engrave.SystemLayout, from: u64, mut c:
 }
 
 /// Draws system `index` in the open group, which is as large as the system.
-fn draw_system(s: AppState, pen: SystemPen, index: u64, size: ui.Size, mut v: ui.View<Msg>) {
+priv fn draw_system(s: AppState, pen: SystemPen, index: u64, size: ui.Size, mut v: ui.View<Msg>) {
     let system: view engrave.SystemLayout = s.score.layout.systems[index]
     let m = s.measures
     paint_boxes(pen, m, system, mut v)
@@ -240,7 +240,7 @@ fn ScoreView.cursor_on(s: ScoreView, index: u64) -> Option<engrave.CursorGeometr
 }
 
 /// Where the playhead stands on system `index`, in staff spaces.
-fn playhead_on(song: core.Song, track: u64, system: engrave.SystemLayout, at: Playhead) -> Option<f64> {
+priv fn playhead_on(song: core.Song, track: u64, system: engrave.SystemLayout, at: Playhead) -> Option<f64> {
     if track >= song.tracks.len() || at.bar >= song.tracks[track].bars.len() || at.bar >= song.bars.len() { return .None }
     let bar: view core.Bar = song.tracks[track].bars[at.bar]
     let longest = song.bars[at.bar].meter.length()
@@ -249,7 +249,7 @@ fn playhead_on(song: core.Song, track: u64, system: engrave.SystemLayout, at: Pl
 }
 
 /// The start of the beat of a column, or the end of its voice.
-fn beat_onset(bar: core.Bar, column: engrave.BeatColumn) -> Option<f64> {
+priv fn beat_onset(bar: core.Bar, column: engrave.BeatColumn) -> Option<f64> {
     if column.voice >= bar.voices.len() { return .None }
     let at = core.ZERO
     let beats = bar.voices[column.voice].beats.view_of()

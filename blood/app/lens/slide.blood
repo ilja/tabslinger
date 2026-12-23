@@ -1,22 +1,22 @@
 /// The slide lens: one row of six slides, each with a picture.
 namespace app
 
-const SLIDE_PICTURE: ui.Size = ui.Size { w: 40.0, h: 22.0 }
-const SLIDE_HEAD: f32 = 3.0
+priv const SLIDE_PICTURE: ui.Size = ui.Size { w: 40.0, h: 22.0 }
+priv const SLIDE_HEAD: f32 = 3.0
 
-fn slide_look() -> LensLook { LensLook { title: "Slide", cap: "S", width: 560.0 } }
+priv fn slide_look() -> LensLook { LensLook { title: "Slide", cap: "S", width: 560.0 } }
 
-fn slide_hints() -> Vec<(str, str)> { [("1–6", "Slide type"), ("S", "Next type")] }
+priv fn slide_hints() -> Vec<(str, str)> { [("1–6", "Slide type"), ("S", "Next type")] }
 
 /// Why one of the slides cannot be picked.
-fn slide_block(d: core.SlideDraft) -> Option<core.TechniqueBlock> {
+priv fn slide_block(d: core.SlideDraft) -> Option<core.TechniqueBlock> {
     for choice in core.SLIDE_CHOICES { if d.blocked(choice) is .Some(reason) { return .Some(reason) } }
     .None
 }
 
-fn slide_height(d: core.SlideDraft) -> f32 { kit.SPACE_8 + CHOICE_TILE + (if slide_block(d).is_some() { kit.SPACE_4 + LENS_NOTE_LINE } else { 0.0 }) }
+priv fn slide_height(d: core.SlideDraft) -> f32 { kit.SPACE_8 + CHOICE_TILE + (if slide_block(d).is_some() { kit.SPACE_4 + LENS_NOTE_LINE } else { 0.0 }) }
 
-fn draw_slide(s: AppState, d: core.SlideDraft, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_slide(s: AppState, d: core.SlideDraft, pen: LensPen, mut v: ui.View<Msg>) {
     lens_column(mut v, kit.SPACE_4) { mut v =>
         v.row("tiles", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
             for i in 0..core.SLIDE_CHOICES.len() { draw_slide_tile(s, d, i, pen, mut v) }
@@ -25,7 +25,7 @@ fn draw_slide(s: AppState, d: core.SlideDraft, pen: LensPen, mut v: ui.View<Msg>
     }
 }
 
-fn draw_slide_tile(s: AppState, d: core.SlideDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
+priv fn draw_slide_tile(s: AppState, d: core.SlideDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
     let choice = core.SLIDE_CHOICES[index]
     let current = d.choice() == choice
     let ink = pen.choice_ink(current)
@@ -41,12 +41,12 @@ fn draw_slide_tile(s: AppState, d: core.SlideDraft, index: u64, pen: LensPen, mu
 }
 
 /// A filled circle: `ui` fills only triangles, but a dot is a line without length.
-fn paint_disc(mut c: ui.canvas.Ctx, x: f32, y: f32, radius: f32, ink: ui.Color) {
+priv fn paint_disc(mut c: ui.canvas.Ctx, x: f32, y: f32, radius: f32, ink: ui.Color) {
     c.line(ui.canvas.Pt.new(x - 0.005, y), ui.canvas.Pt.new(x + 0.005, y), ui.canvas.StrokeStyle { width: radius * 2.0, ink, caps: ui.CAP_ROUND })
 }
 
 /// Note heads and the line of the slide between or beside them.
-fn paint_slide(mut c: ui.canvas.Ctx, choice: core.SlideChoice, ink: ui.Color) {
+priv fn paint_slide(mut c: ui.canvas.Ctx, choice: core.SlideChoice, ink: ui.Color) {
     let low = SLIDE_PICTURE.h - SLIDE_HEAD - 2.0
     let high = SLIDE_HEAD + 2.0
     let middle = SLIDE_PICTURE.w * 0.5
@@ -77,6 +77,6 @@ fn paint_slide(mut c: ui.canvas.Ctx, choice: core.SlideChoice, ink: ui.Color) {
     }
 }
 
-fn slide_line(mut c: ui.canvas.Ctx, x1: f32, y1: f32, x2: f32, y2: f32, ink: ui.Color) {
+priv fn slide_line(mut c: ui.canvas.Ctx, x1: f32, y1: f32, x2: f32, y2: f32, ink: ui.Color) {
     c.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x2, y2), ui.canvas.StrokeStyle { width: 1.4, ink, caps: ui.CAP_ROUND })
 }

@@ -21,7 +21,7 @@ pub struct Facts {
 }
 
 /// Reads the facts of `open` anew.
-fn read_facts(mut open: core.OpenDocument) -> Facts {
+priv fn read_facts(mut open: core.OpenDocument) -> Facts {
     let techniques = open.edit_session({ mut session => read_techniques(mut session) })
     let session: view core.EditorSession = open.session()
     let song: view core.Song = open.document().song()
@@ -37,12 +37,12 @@ fn read_facts(mut open: core.OpenDocument) -> Facts {
     f
 }
 
-fn read_techniques(mut session: core.EditorSession) -> Vec<core.TechniqueStatus> {
+priv fn read_techniques(mut session: core.EditorSession) -> Vec<core.TechniqueStatus> {
     let targets = session.targets()
     [if action.run is .Key(key) { core.technique_status(key, targets) } else { core.TechniqueStatus {} } for action in ACTIONS]
 }
 
-fn read_place(open: core.OpenDocument) -> SongPlace {
+priv fn read_place(open: core.OpenDocument) -> SongPlace {
     let song: view core.Song = open.document().song()
     SongPlace {
         track: open.session().cursor().track
@@ -55,7 +55,7 @@ fn read_place(open: core.OpenDocument) -> SongPlace {
     }
 }
 
-fn Facts.stamp(mut f: Facts) {
+priv fn Facts.stamp(mut f: Facts) {
     let r: view core.CursorReadout = f.readout
     f.counter_stamp = Stamp {}.with(r.bar).with(r.beat).with(r.tick).with(f.tempo.to_u64())
     let tools = Stamp {}.with((r.length_key() ?? 0).to_u64()).with_flag(r.rest).with_flag(r.tied()).with_flag(r.on_beat).with_flag(r.dotted()).with_flag(r.in_tuplet())

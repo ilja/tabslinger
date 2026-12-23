@@ -4,7 +4,7 @@
 namespace kit
 
 /// Smallest contrast for frame text against its ground.
-const MIN_TEXT_CONTRAST: f32 = 3.0
+priv const MIN_TEXT_CONTRAST: f32 = 3.0
 
 /// The colours a theme file sets. Only the card colours are required.
 @derive(Copy, Eq)
@@ -105,18 +105,18 @@ pub struct ChromeColors {
 }
 
 /// A theme ground is used only when the panel's text stays readable on it.
-fn readable_ground(token: Option<ui.Color>, panel: ui.Color, text: ui.Color) -> Option<ui.Color> {
+priv fn readable_ground(token: Option<ui.Color>, panel: ui.Color, text: ui.Color) -> Option<ui.Color> {
     let .Some(color) = token else { return .None }
     let shown = opaque_over(color, panel)
     if contrast(shown, text) >= MIN_TEXT_CONTRAST { .Some(shown) } else { .None }
 }
 
-fn line_on(token: Option<ui.Color>, panel: ui.Color, fallback: ui.Color) -> ui.Color {
+priv fn line_on(token: Option<ui.Color>, panel: ui.Color, fallback: ui.Color) -> ui.Color {
     if token is .Some(color) { opaque_over(color, panel) } else { fallback }
 }
 
 /// The first of `token`, `fallback` and `text` that can be read on `ground`.
-fn label_on(token: Option<ui.Color>, ground: ui.Color, fallback: ui.Color, text: ui.Color) -> ui.Color {
+priv fn label_on(token: Option<ui.Color>, ground: ui.Color, fallback: ui.Color, text: ui.Color) -> ui.Color {
     if token is .Some(color) {
         let shown = opaque_over(color, ground)
         if contrast(shown, ground) >= MIN_TEXT_CONTRAST { return shown }
@@ -128,7 +128,7 @@ fn label_on(token: Option<ui.Color>, ground: ui.Color, fallback: ui.Color, text:
     black_or_white_on(ground)
 }
 
-fn accent_ink_on(token: Option<ui.Color>, accent: ui.Color) -> ui.Color {
+priv fn accent_ink_on(token: Option<ui.Color>, accent: ui.Color) -> ui.Color {
     if token is .Some(color) {
         let shown = opaque_over(color, accent)
         if contrast(shown, accent) >= 4.5 { return shown }

@@ -1,18 +1,18 @@
 /// The section strip, driven with the pointer over a song of 300 bars.
 namespace app
 
-fn long_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.long_sample_song(300))) }
+priv fn long_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.long_sample_song(300))) }
 
-const STRIP_AREA: str = "frame/strip/strip-area"
+priv const STRIP_AREA: str = "frame/strip/strip-area"
 
 /// The point of the strip in the middle of bar `bar`.
-fn Bench.over_bar(b: Bench, bar: u64) -> (f32, f32) {
+priv fn Bench.over_bar(b: Bench, bar: u64) -> (f32, f32) {
     let area = b.rect(STRIP_AREA)
     (area.x + MAP_GAP + b.r.state.map_width() / 300.0 * (bar.to_f32() + 0.5), area.y + 24.0)
 }
 
 /// The boundary before bar `bar`.
-fn Bench.before_bar(b: Bench, bar: u64) -> (f32, f32) {
+priv fn Bench.before_bar(b: Bench, bar: u64) -> (f32, f32) {
     let (x, y) = b.over_bar(bar)
     (x - b.r.state.map_width() / 600.0, y)
 }

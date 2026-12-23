@@ -1,9 +1,9 @@
 /// The export dialogs: what to write, then the progress, and for sound how it ended.
 namespace app
 
-const BIT_DEPTHS: [sound.BitDepth; 2] = [.Sixteen, .TwentyFour]
-const BIT_DEPTH_LABELS: [str; 2] = ["16-bit", "24-bit"]
-const RANGE_LABELS: [str; 2] = ["Whole song", "Selection"]
+priv const BIT_DEPTHS: [sound.BitDepth; 2] = [.Sixteen, .TwentyFour]
+priv const BIT_DEPTH_LABELS: [str; 2] = ["16-bit", "24-bit"]
+priv const RANGE_LABELS: [str; 2] = ["Whole song", "Selection"]
 
 /// What Export Audio asks for.
 @derive(Copy, Eq)
@@ -23,20 +23,20 @@ pub struct PdfDialog {
     progress: f64 = 0.0
 }
 
-const AUDIO_WIDTH: f32 = 420.0
-const PDF_WIDTH: f32 = 380.0
-const EXPORT_LABEL: f32 = 90.0
+priv const AUDIO_WIDTH: f32 = 420.0
+priv const PDF_WIDTH: f32 = 380.0
+priv const EXPORT_LABEL: f32 = 90.0
 
 /// A choice of an export with its name before it.
 @inline
-fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
+priv fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
     v.row(name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
         kit.text_line(mut v, "name", name, frame_style(13.0, 400), k.c.text_muted, points(EXPORT_LABEL))
         control(mut v)
     }
 }
 
-fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
+priv fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     if s.audio is .Some(audio) { return draw_audio_export(audio, k, mut v) }
@@ -57,7 +57,7 @@ fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
 }
 
 /// The progress of a running audio export, or how it ended.
-fn draw_audio_export(audio: AudioExport, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_audio_export(audio: AudioExport, k: kit.Kit, mut v: ui.View<Msg>) {
     let on = k.on_dialog()
     let running = audio.job.is_running()
     kit.dialog(mut v, "export", "Export Audio", "", kit.DialogSpec { width: AUDIO_WIDTH }, k, in_dialog(.Close), if running { .None } else { .Some(in_dialog(.Close)) }, { mut v =>
@@ -77,7 +77,7 @@ fn draw_audio_export(audio: AudioExport, k: kit.Kit, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_pdf_dialog(s: AppState, d: PdfDialog, mut v: ui.View<Msg>) {
+priv fn draw_pdf_dialog(s: AppState, d: PdfDialog, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let accept: Option<Msg> = if d.writing is .Some(_) { .None } else { .Some(in_dialog(.Accept)) }
@@ -102,7 +102,7 @@ fn draw_pdf_dialog(s: AppState, d: PdfDialog, mut v: ui.View<Msg>) {
 }
 
 /// How far a running export is.
-fn draw_progress(job: export.ExportJob, progress: f64, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_progress(job: export.ExportJob, progress: f64, k: kit.Kit, mut v: ui.View<Msg>) {
     v.col("progress", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
         let name: str = std.path.file_name(job.path) ?? job.path.clone()
         kit.text_line(mut v, "file", "Writing $name…", frame_style(13.0, 400), k.c.text_base, .Fill)

@@ -1,7 +1,7 @@
 /// The settings kept between runs: the themes, the zoom, typing and playback.
 namespace app
 
-const ALLOW_AGENT_EDITS_KEY: str = "allow_agent_edits"
+priv const ALLOW_AGENT_EDITS_KEY: str = "allow_agent_edits"
 
 /// Which sound is heard, over what the song says.
 @derive(Copy, Eq)
@@ -17,13 +17,13 @@ pub fn Listening.amp(l: Listening) -> Option<core.TrackSound> {
 
 /// The choices in the order the settings and the menu list them.
 pub const THEME_CHOICES: [kit.ThemeChoice; 3] = [.Light, .Dark, .System]
-const THEME_CHOICE_LABELS: [str; 3] = ["Light", "Dark", "System"]
+priv const THEME_CHOICE_LABELS: [str; 3] = ["Light", "Dark", "System"]
 
-fn theme_label(choice: kit.ThemeChoice) -> str { THEME_CHOICE_LABELS[choice_index(choice)] }
+priv fn theme_label(choice: kit.ThemeChoice) -> str { THEME_CHOICE_LABELS[choice_index(choice)] }
 
-fn choice_index(choice: kit.ThemeChoice) -> u64 { match choice { .Light => 0, .Dark => 1, .System => 2 } }
+priv fn choice_index(choice: kit.ThemeChoice) -> u64 { match choice { .Light => 0, .Dark => 1, .System => 2 } }
 
-fn theme_choice_named(name: str) -> Option<kit.ThemeChoice> {
+priv fn theme_choice_named(name: str) -> Option<kit.ThemeChoice> {
     for choice in THEME_CHOICES { if theme_label(choice).ascii_lower_str() == name.ascii_lower_str() { return .Some(choice) } }
     .None
 }

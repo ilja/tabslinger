@@ -16,10 +16,10 @@ struct LensWorld {
 }
 
 @derive(Copy, Eq, Hash)
-enum SlideWord { Shift, InBelow, OutDown }
+priv enum SlideWord { Shift, InBelow, OutDown }
 
 @derive(Copy, Eq, Hash)
-enum LensAct {
+priv enum LensAct {
     Open, PickInBelow, Enter, Leave, Cancel, Remove
     /// The agent changes the slide of the note, another bar, or takes the note away.
     AgentSlides, AgentClears, AgentElsewhere, AgentDeletes
@@ -27,7 +27,7 @@ enum LensAct {
 }
 
 @derive(Copy)
-struct LensModel {}
+priv struct LensModel {}
 
 /// The lens closes and leaves `slide` on the note.
 fn LensWorld.closed(w: LensWorld, slide: Option<SlideWord>) -> LensWorld {
@@ -35,7 +35,7 @@ fn LensWorld.closed(w: LensWorld, slide: Option<SlideWord>) -> LensWorld {
 }
 
 /// The agent gave the note `slide`: a draft nobody touched starts again from it.
-fn LensWorld.agent_gave(w: LensWorld, slide: Option<SlideWord>) -> LensWorld {
+priv fn LensWorld.agent_gave(w: LensWorld, slide: Option<SlideWord>) -> LensWorld {
     let next = LensWorld { slide, made_step: false, ..w }
     if w.lens.is_some() && !w.picked && slide != w.slide { next.lens = .Some(slide ?? .Shift) }
     next
@@ -81,7 +81,7 @@ impl verify.Named<LensAct> for LensModel {
 /// A document with a lens over it, as a window holds them.
 struct LensWindow { open: OpenDocument, lens: Option<OpenLens> = .None, made_step: bool = false, tempo: u16 = 100 }
 
-fn lens_window_document() -> OpenDocument {
+priv fn lens_window_document() -> OpenDocument {
     let open = OpenDocument.new(plain_sample_song())
     open.edit_session({ mut session => session.set_cursor(Cursor { bar: 4, string: 5 }) })
     open
@@ -103,7 +103,7 @@ fn LensWindow.close(mut w: LensWindow, edit: LensEdit) fails { verify.Refused } 
     w.made_step = outcome.changed
 }
 
-const SLIDE_NOTE: BeatPosition = BeatPosition { bar: 5, pos: ZERO }
+priv const SLIDE_NOTE: BeatPosition = BeatPosition { bar: 5, pos: ZERO }
 
 impl verify.Sut<LensWorld, LensAct> for LensWindow {
     fn reset(mut w: Self) { w = LensWindow { open: lens_window_document() } }
@@ -153,7 +153,7 @@ impl verify.Sut<LensWorld, LensAct> for LensWindow {
     }
 }
 
-fn slide_word(choice: Option<SlideChoice>) -> Option<SlideWord> {
+priv fn slide_word(choice: Option<SlideChoice>) -> Option<SlideWord> {
     match choice { .Some(.Shift) => .Some(.Shift), .Some(.InBelow) => .Some(.InBelow), .Some(.OutDown) => .Some(.OutDown), _ => .None }
 }
 

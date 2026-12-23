@@ -22,7 +22,7 @@ pub struct Shape {
 /// The named schemas that others refer to.
 pub struct Definitions { priv list: Vec<Member> = [] }
 
-fn put(mut members: Vec<Member>, key: str, move json: str) {
+priv fn put(mut members: Vec<Member>, key: str, move json: str) {
     for member in mut members {
         if member.key == key {
             member.json = move json
@@ -51,7 +51,7 @@ fn Shape.get(s: Shape, key: str) -> Option<view str> {
 }
 
 /// `{"a":1,"b":2}` with the keys in order.
-fn object_text(move members: Vec<Member>) -> str {
+priv fn object_text(move members: Vec<Member>) -> str {
     members.sort_by { (a: Member, b: Member) -> Ordering => a.key.cmp(b.key) }
     let out = "{"
     for i in 0..members.len() {
@@ -109,7 +109,7 @@ pub fn reference<T: JsonSchema>(mut definitions: Definitions, _sample: T) -> Sha
 }
 
 /// Where a field goes: into the last variant of a tagged enum, or into the struct.
-fn add_property(mut shape: Shape, name: str, move json: str, required: bool) {
+priv fn add_property(mut shape: Shape, name: str, move json: str, required: bool) {
     let last = shape.alternatives.len()
     if last > 0 {
         add_own_property(mut shape.alternatives[last - 1], name, move json, required)
@@ -118,12 +118,12 @@ fn add_property(mut shape: Shape, name: str, move json: str, required: bool) {
     }
 }
 
-fn add_own_property(mut shape: Shape, name: str, move json: str, required: bool) {
+priv fn add_own_property(mut shape: Shape, name: str, move json: str, required: bool) {
     put(mut shape.properties, name, move json)
     if required { shape.required.push(name.clone()) }
 }
 
-fn field_schema<T: JsonSchema>(mut definitions: Definitions, sample: T, doc: str, limit: Limit) -> Shape {
+priv fn field_schema<T: JsonSchema>(mut definitions: Definitions, sample: T, doc: str, limit: Limit) -> Shape {
     let field = reference(mut definitions, sample)
     if limit.all_of {
         let whole = Shape {}
@@ -201,7 +201,7 @@ pub fn add_fields_of<T: JsonSchema>(mut definitions: Definitions, mut shape: Sha
 
 /// `own` and `inner` as one object, which can be closed; two parts each would refuse the keys of
 /// the other. Every alternative of `inner` gets the keys of `own`.
-fn joined(own: Shape, move inner: Shape) -> Shape {
+priv fn joined(own: Shape, move inner: Shape) -> Shape {
     let Shape { members, properties, required, alternatives, .. } = move inner
     if alternatives.len() > 0 {
         let out = Shape {}

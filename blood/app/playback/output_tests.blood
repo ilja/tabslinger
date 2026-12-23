@@ -1,10 +1,10 @@
 /// The speakers as the window uses them, with a device that only remembers what it was told.
 namespace app
 
-struct FakeDevice { said: str, fault: str = "", missing: str = "", plays: u64 = 0 }
+priv struct FakeDevice { said: str, fault: str = "", missing: str = "", plays: u64 = 0 }
 
 /// What a test does with the device, and what it asks it.
-service DeviceControl {
+priv service DeviceControl {
     /// What the device was told since the last question.
     fn said() -> str
     /// The device stops working for `reason`; empty for a sound one.
@@ -15,7 +15,7 @@ service DeviceControl {
     fn render(seconds: f64)
 }
 
-layer FakeSpeakers(move device: std.sync.Mutex<FakeDevice>): SoundOutput, DeviceControl {
+priv layer FakeSpeakers(move device: std.sync.Mutex<FakeDevice>): SoundOutput, DeviceControl {
     fn open() -> std.Result<u32, str> {
         device.with() { mut d =>
             d.said.push("open ")
@@ -55,10 +55,10 @@ layer FakeSpeakers(move device: std.sync.Mutex<FakeDevice>): SoundOutput, Device
     }
 }
 
-fn fake_device() -> std.sync.Mutex<FakeDevice> { std.sync.Mutex.new(FakeDevice { said: "" }) }
+priv fn fake_device() -> std.sync.Mutex<FakeDevice> { std.sync.Mutex.new(FakeDevice { said: "" }) }
 
 /// The thread that prepares songs, which a test runs itself: what it was asked, and what it made.
-layer NoThread(move board: std.sync.Mutex<PlaybackBoard>): PlaybackDesk, PlaybackOrders {
+priv layer NoThread(move board: std.sync.Mutex<PlaybackBoard>): PlaybackDesk, PlaybackOrders {
     fn order(order: PlaybackOrder) { board.with() { mut b => b.waiting = .Some(order.clone()) } }
     fn ready() -> Option<PreparedSong> { board.with() { mut b => std.mem.replace(mut b.ready, .None) } }
     fn close() { board.with() { mut b => b.closed = true } }
@@ -69,10 +69,10 @@ layer NoThread(move board: std.sync.Mutex<PlaybackBoard>): PlaybackDesk, Playbac
     }
 }
 
-fn no_thread() -> std.sync.Mutex<PlaybackBoard> { std.sync.Mutex.new(PlaybackBoard {}) }
+priv fn no_thread() -> std.sync.Mutex<PlaybackBoard> { std.sync.Mutex.new(PlaybackBoard {}) }
 
 /// A turn of the window's loop after `seconds`, in which the device plays on.
-fn Bench.turn(mut b: Bench, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
+priv fn Bench.turn(mut b: Bench, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
     let _ = b.r.state.open_wanted_speakers()
     DeviceControl.render(seconds)
     b.r.state.now += seconds
@@ -81,9 +81,9 @@ fn Bench.turn(mut b: Bench, seconds: f64) needs { DeviceControl, PlaybackDesk, S
 }
 
 /// The number of the last command that went to the engine.
-fn Bench.commands_sent(b: Bench) -> u64 { std.hot.with_box<sound.Remote, u64>(b.r.state.player.line[0].remote) { r => r.sent() } }
+priv fn Bench.commands_sent(b: Bench) -> u64 { std.hot.with_box<sound.Remote, u64>(b.r.state.player.line[0].remote) { r => r.sent() } }
 
-fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
+priv fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     for track in mut song.tracks { track.mix.muted = true }
     let b = Bench.of(AppState.with_song(move song))
     b.r.state.player.speakers = true
@@ -218,7 +218,7 @@ test "the thread prepares what it is asked for, and ends with the window" {
     }
 }
 
-fn AppState.order_for_tests(mut s: AppState) -> PlaybackOrder {
+priv fn AppState.order_for_tests(mut s: AppState) -> PlaybackOrder {
     s.take_line(Line.silent())
     let order = s.playback_order()
     order.number = 7

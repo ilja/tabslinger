@@ -11,7 +11,7 @@ fn Glide.value(g: Glide) -> f64 {
     g.from + (g.to - g.from) * g.done.to_f64() / g.length.to_f64()
 }
 
-fn Glide.towards(g: Glide, to: f64, length: u64) -> Glide { Glide { from: g.value(), to, length } }
+priv fn Glide.towards(g: Glide, to: f64, length: u64) -> Glide { Glide { from: g.value(), to, length } }
 
 fn Glide.advance(mut g: Glide) {
     if g.done < g.length { g.done += 1 }
@@ -47,7 +47,7 @@ fn Finger.advance(mut f: Finger, fret_glide: f64, bend_glide: f64) {
 fn Finger.pitch(f: Finger) -> f64 { f.reached_fret + f.reached_bend }
 
 /// The node a touching finger settles on: the simplest fraction close to `node`.
-fn snapped_node(node: f64) -> f64 {
+priv fn snapped_node(node: f64) -> f64 {
     for partial in 2..=HIGHEST_NODE_PARTIAL {
         let fraction = (node * partial.to_f64()).round() / partial.to_f64()
         if fraction > 0.0 && fraction < 1.0 && (fraction - node).abs() <= NODE_TOLERANCE { return fraction }
@@ -57,7 +57,7 @@ fn snapped_node(node: f64) -> f64 {
 
 /// The node and firmness of the touch, `since` seconds after the string was let go, on a string
 /// of `frequency` hertz.
-fn harmonic_touch(harmonic: Option<Harmonic>, since: f64, frequency: f64) -> (f64, f64) {
+priv fn harmonic_touch(harmonic: Option<Harmonic>, since: f64, frequency: f64) -> (f64, f64) {
     let .Some(h) = harmonic else { return (0.5, 0.0) }
     match h {
         .Touched { node } => (node, 1.0)

@@ -1,7 +1,7 @@
 /// The file actions with files in memory and panels that answer as the test says.
 namespace app
 
-fn blank_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.blank()) }
+priv fn blank_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.blank()) }
 
 fn Bench.edit(mut b: Bench) {
     b.r.state.edit_note(1, 1, 3)
@@ -9,15 +9,15 @@ fn Bench.edit(mut b: Bench) {
     b.redraw()
 }
 
-fn Bench.asks(b: Bench) -> bool { b.has("unsaved") }
+priv fn Bench.asks(b: Bench) -> bool { b.has("unsaved") }
 
 fn Bench.answer(mut b: Bench, button: str) needs { BenchHost } { b.click("unsaved/panel/footer/$button") }
 
 fn Bench.path(b: Bench) -> str { b.r.state.window_chrome().file ?? "" }
 
-fn read_song(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "nothing" }
+priv fn read_song(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "nothing" }
 
-fn put_song(path: str) needs { std.sys.Fs } {
+priv fn put_song(path: str) needs { std.sys.Fs } {
     std.sys.Fs.make_dir_all("/songs") ?? ()
     std.sys.write_text(path, core.encode_song(core.sample_song())) ?? ()
 }
@@ -186,7 +186,7 @@ test "a panel that fails says so" {
 }
 
 /// A state with a panel up, as when the system's panel lets the window go on.
-fn with_open_panel() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn with_open_panel() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
     let s = AppState.blank()
     let tx = Tx {}
     s.request(.Browse, mut tx)

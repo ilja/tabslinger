@@ -11,7 +11,7 @@ pub struct StripWindow {
     grab: Option<Grab> = .None
 }
 
-enum Held {
+priv enum Held {
     /// Every bar, also those that are added later.
     Song
     /// These bars in the song's order, as far as the song still has them, and what is put between
@@ -21,7 +21,7 @@ enum Held {
 
 /// What is being dragged.
 @derive(Copy)
-enum Grab {
+priv enum Grab {
     /// The window, from the bars it framed and the place of the press.
     Window { grip: Grip, from: engrave.BarRange, x: f32 }
     Cursor
@@ -38,7 +38,7 @@ fn StripWindow.bars(w: StripWindow, document: core.Document, visible: engrave.Ba
     engrave.BarRange { start, end: start + size }
 }
 
-fn StripWindow.held_bars(w: StripWindow, document: core.Document) -> Option<engrave.BarRange> {
+priv fn StripWindow.held_bars(w: StripWindow, document: core.Document) -> Option<engrave.BarRange> {
     match w.held {
         .None => .None
         .Some(.Song) => .Some(engrave.BarRange { start: 0, end: document.song().bars.len() })
@@ -77,7 +77,7 @@ fn AppState.hold_whole_song(mut s: AppState) {
 }
 
 /// The window holds bars that the song still has.
-fn AppState.holds_window(s: AppState) -> bool { s.strip.window.held_bars(s.open.document()) is .Some(_) }
+priv fn AppState.holds_window(s: AppState) -> bool { s.strip.window.held_bars(s.open.document()) is .Some(_) }
 
 /// Scrolls the score, by the user or by the app. Loop holds the window; without it the window goes
 /// along once its first bar is out of sight.
@@ -136,7 +136,7 @@ fn AppState.drag_strip(mut s: AppState, by: StripMsg) {
 fn AppState.drags_strip(s: AppState) -> bool { s.strip.window.grab is .Some(_) }
 
 /// Where the pointer takes hold of what, first come first.
-fn AppState.strip_holds(s: AppState, bars: StripBars) -> Vec<HoldZone> { bars.holds(s.window_bars(), s.strip_playhead(bars), s.strip_cursor(bars)) }
+priv fn AppState.strip_holds(s: AppState, bars: StripBars) -> Vec<HoldZone> { bars.holds(s.window_bars(), s.strip_playhead(bars), s.strip_cursor(bars)) }
 
 /// The shape of the pointer over the strip at `x`, or during a drag.
 fn AppState.strip_pointer(s: AppState, x: f32, width: f32) -> ui.PointerCursor {
@@ -149,13 +149,13 @@ fn AppState.strip_pointer(s: AppState, x: f32, width: f32) -> ui.PointerCursor {
     if edge { .ResizeEW } else { .Pointer }
 }
 
-fn AppState.place_cursor_in(mut s: AppState, bar: u64) {
+priv fn AppState.place_cursor_in(mut s: AppState, bar: u64) {
     let cursor = s.open.session().cursor()
     if cursor.bar != bar { s.place_cursor(core.Cursor { bar, pos: core.ZERO, ..cursor }) }
 }
 
 /// Scrolls to the cursor's bar when the score does not show it.
-fn AppState.show_cursor_bar(mut s: AppState) {
+priv fn AppState.show_cursor_bar(mut s: AppState) {
     let bar = s.open.session().cursor().bar
     if !s.visible_bars().contains(bar) {
         s.scrolled_by_hand()
@@ -163,7 +163,7 @@ fn AppState.show_cursor_bar(mut s: AppState) {
     }
 }
 
-fn AppState.move_window(mut s: AppState, grip: Grip, to: engrave.BarRange) {
+priv fn AppState.move_window(mut s: AppState, grip: Grip, to: engrave.BarRange) {
     if to == s.window_bars() { return }
     s.strip.window.hold(s.open.document(), to)
     // The score goes along with the window's start; the end can be out of sight.
@@ -186,7 +186,7 @@ fn AppState.strip_playhead(s: AppState, bars: StripBars) -> Option<f32> {
 }
 
 /// Where `pos` whole notes into `bar` is on the strip.
-fn AppState.strip_x(s: AppState, bars: StripBars, bar: u64, pos: f64) -> f32 {
+priv fn AppState.strip_x(s: AppState, bars: StripBars, bar: u64, pos: f64) -> f32 {
     let song: view core.Song = s.song()
     if bar >= song.bars.len() { return bars.x(bars.count) }
     bars.x(bar) + std.f64.min(pos / song.bars[bar].meter.length().to_f64(), 1.0).to_f32() * bars.bar_width

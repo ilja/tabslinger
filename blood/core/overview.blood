@@ -2,7 +2,7 @@
 namespace core
 
 /// Most ticks of one bar; denser bars keep an even selection.
-const MAX_TICKS: u64 = 32
+priv const MAX_TICKS: u64 = 32
 
 @derive(Eq)
 pub struct OverviewBar {
@@ -31,7 +31,7 @@ pub struct OverviewTick {
 
 /// The lowest and highest sounding MIDI pitch.
 @derive(Copy, Eq)
-struct PitchRange { low: u8 = 255, high: u8 = 0 }
+priv struct PitchRange { low: u8 = 255, high: u8 = 0 }
 
 /// One entry per bar of the track at zero-based index `track`; none for a missing track.
 /// Muted notes have no pitch and give no tick.
@@ -41,7 +41,7 @@ pub fn overview(song: Song, track: u64) -> Vec<OverviewBar> {
     overview_in(song, track, tuning, pitch_range(song.tracks[track].bars, tuning))
 }
 
-fn overview_in(song: Song, track: u64, tuning: Tuning, range: PitchRange) -> Vec<OverviewBar> {
+priv fn overview_in(song: Song, track: u64, tuning: Tuning, range: PitchRange) -> Vec<OverviewBar> {
     let sections: u64 = 0
     let count = std.num.min(song.tracks[track].bars.len(), song.bars.len())
     let bars: Vec<OverviewBar> = Vec.with_capacity(count)
@@ -94,7 +94,7 @@ pub fn TrackOverview.follow(mut o: TrackOverview, song: Song, track: u64, touche
     true
 }
 
-fn pitch_range(bars: [Bar], tuning: Tuning) -> PitchRange {
+priv fn pitch_range(bars: [Bar], tuning: Tuning) -> PitchRange {
     let range = PitchRange {}
     for bar in bars { for voice in bar.voices { for beat in voice.beats { for note in beat.notes {
         let .Some(midi) = tuning.sounding_midi(note) else { continue }
@@ -104,7 +104,7 @@ fn pitch_range(bars: [Bar], tuning: Tuning) -> PitchRange {
 }
 
 /// Puts the ticks of `bar` in the place of what `ticks` holds.
-fn read_ticks(mut ticks: Vec<OverviewTick>, bar: Bar, meter: TimeSignature, tuning: Tuning, range: PitchRange) {
+priv fn read_ticks(mut ticks: Vec<OverviewTick>, bar: Bar, meter: TimeSignature, tuning: Tuning, range: PitchRange) {
     ticks.clear()
     // An overfull bar is drawn as long as it is.
     let longest = meter.length()
@@ -131,10 +131,10 @@ fn read_ticks(mut ticks: Vec<OverviewTick>, bar: Bar, meter: TimeSignature, tuni
     ticks.truncate(MAX_TICKS)
 }
 
-const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+priv const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 /// A for 0, Z for 25, AA for 26.
-fn section_letter(index: u64) -> str {
+priv fn section_letter(index: u64) -> str {
     let last = LETTERS[index % 26..index % 26 + 1]
     if index < 26 { last } else { "${section_letter(index / 26 - 1)}${last}" }
 }

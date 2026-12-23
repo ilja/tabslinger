@@ -9,7 +9,7 @@ struct TimeReach { den: u64 = 1, span: f64 = 0.0 }
 
 /// 2^63 less the room that sums, tuplets and note values take on top: 32 * 32 * 32 for the
 /// written length of three nested tuplets, and two for a sum.
-const TIME_ROOM: f64 = 140_737_488_355_328.0
+priv const TIME_ROOM: f64 = 140_737_488_355_328.0
 
 fn TimeReach.add(mut r: TimeReach, time: Fraction) {
     // Both denominators divide the time grid, and so does their common multiple.
@@ -33,10 +33,10 @@ pub fn Voice.has_exact_positions(v: Voice) -> bool {
 
 /// Where one piece of a beat goes.
 @derive(Copy)
-struct PieceLocation { bar: u64, start: Fraction, duration: Duration }
+priv struct PieceLocation { bar: u64, start: Fraction, duration: Duration }
 
 /// The pieces that a beat of `duration` at `pos` in bar `bar` is written as, split at barlines.
-fn plan_pieces(song: Song, bar: u64, pos: Fraction, duration: Duration, at: BeatPosition) -> Vec<PieceLocation> fails { CommandError } {
+priv fn plan_pieces(song: Song, bar: u64, pos: Fraction, duration: Duration, at: BeatPosition) -> Vec<PieceLocation> fails { CommandError } {
     let meter = song.bars[bar].meter.length()
     let length = duration.length()
     let reach = TimeReach {}
@@ -59,7 +59,7 @@ fn plan_pieces(song: Song, bar: u64, pos: Fraction, duration: Duration, at: Beat
     pieces
 }
 
-fn add_pieces(mut pieces: Vec<PieceLocation>, bar: u64, from: Fraction, span: Fraction, whole: Duration) {
+priv fn add_pieces(mut pieces: Vec<PieceLocation>, bar: u64, from: Fraction, span: Fraction, whole: Duration) {
     let start = from
     for duration in gap_durations(from, span, .None, .Some(whole)) {
         pieces.push(PieceLocation { bar, start, duration })
@@ -68,11 +68,11 @@ fn add_pieces(mut pieces: Vec<PieceLocation>, bar: u64, from: Fraction, span: Fr
 }
 
 /// A beat to write and where it goes.
-struct PlacedBeat { bar: u64, start: Fraction, beat: Beat }
+priv struct PlacedBeat { bar: u64, start: Fraction, beat: Beat }
 
 /// The beats to write for `beat` split into `pieces`: the first keeps what belongs to the
 /// start of the beat, the later ones are tied to it, and the last one leads to the next note.
-fn split_beat(beat: Beat, pieces: [PieceLocation]) -> Vec<PlacedBeat> {
+priv fn split_beat(beat: Beat, pieces: [PieceLocation]) -> Vec<PlacedBeat> {
     let placed: Vec<PlacedBeat> = Vec.with_capacity<PlacedBeat>(pieces.len())
     for i in 0..pieces.len() {
         let part = if i == 0 { beat.clone() } else { beat.tied_on() }
@@ -90,7 +90,7 @@ fn split_beat(beat: Beat, pieces: [PieceLocation]) -> Vec<PlacedBeat> {
 }
 
 /// A later piece of a split beat.
-fn Beat.tied_on(b: Beat) -> Beat {
+priv fn Beat.tied_on(b: Beat) -> Beat {
     Beat {
         duration: b.duration
         notes: [Note { tied: true, marks: note.marks.sustained(), ..note } for note in b.notes]
@@ -98,11 +98,11 @@ fn Beat.tied_on(b: Beat) -> Beat {
     }
 }
 
-fn rests(start: Fraction, span: Fraction, inside: Option<Duration>, beside: Option<Duration>) -> Vec<Beat> {
+priv fn rests(start: Fraction, span: Fraction, inside: Option<Duration>, beside: Option<Duration>) -> Vec<Beat> {
     [Beat.rest(duration) for duration in gap_durations(start, span, inside, beside)]
 }
 
-fn position_of(at: BeatPosition, bar: u64, pos: Fraction) -> BeatPosition { BeatPosition { bar: number_of(bar), pos, ..at } }
+priv fn position_of(at: BeatPosition, bar: u64, pos: Fraction) -> BeatPosition { BeatPosition { bar: number_of(bar), pos, ..at } }
 
 /// Writes beats into one voice of a track, over whatever is there. `at` gives the track and
 /// voice numbers the replies name.
@@ -161,7 +161,7 @@ fn Placement.place(mut p: Placement, mut song: Song, mut patch: Patch, bar: u64,
 
 /// The beats of `voice` from `end` on, where the voice stopped before, belong to a passage that
 /// runs on from the beat before them into the next bar.
-fn join_past(bars: [Bar], bar: u64, index: u64, end: Fraction, mut voice: Voice) {
+priv fn join_past(bars: [Bar], bar: u64, index: u64, end: Fraction, mut voice: Voice) {
     let from = voice.beats.len()
     let pos = voice.length()
     // Only the last beats can be past the end.
@@ -194,7 +194,7 @@ fn Placement.place_pieces(mut p: Placement, mut song: Song, mut patch: Patch, mo
 
 /// Give each new beat the barre and octave sign of the beat that held its start before, so
 /// that halving or retyping a beat leaves no hole in a marked passage.
-fn keep_staff_signs(mut new: Vec<Beat>, voice: Voice, starts: [Fraction], from: Fraction) {
+priv fn keep_staff_signs(mut new: Vec<Beat>, voice: Voice, starts: [Fraction], from: Fraction) {
     let pos = from
     let over: u64 = 0
     for i in 0..new.len() {
@@ -209,7 +209,7 @@ fn keep_staff_signs(mut new: Vec<Beat>, voice: Voice, starts: [Fraction], from: 
 }
 
 /// Write `beat` over `pieces`; `at` is where the command wrote it.
-fn apply_pieces(mut song: Song, mut patch: Patch, place: VoicePlace, at: BeatPosition, pieces: [PieceLocation], beat: Beat) -> Applied fails { CommandError } {
+priv fn apply_pieces(mut song: Song, mut patch: Patch, place: VoicePlace, at: BeatPosition, pieces: [PieceLocation], beat: Beat) -> Applied fails { CommandError } {
     let placement = Placement { track: place.track, voice: place.voice, at }
     placement.place_pieces(mut song, mut patch, split_beat(beat, pieces))?
     placement.applied

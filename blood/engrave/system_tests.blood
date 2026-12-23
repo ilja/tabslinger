@@ -2,7 +2,7 @@
 namespace engrave
 
 /// The items of a song of one system that is not stretched.
-fn items_of(move bars: Vec<core.Bar>) -> Vec<DrawItem> { laid_out(song_of(move bars)).systems[0].items.clone() }
+priv fn items_of(move bars: Vec<core.Bar>) -> Vec<DrawItem> { laid_out(song_of(move bars)).systems[0].items.clone() }
 
 test "staff, strings and barlines come first" {
     let items = items_of([bar_of([single(1, 1, 0)]), bar_of([single(1, 2, 3)])])
@@ -106,9 +106,9 @@ test "barlines and numbers belong to beats, and those of an empty bar to none" {
     assert first_item(items, { item => is_text(item, .BarNumber) }) < first_item(items, { item => is_text(item, .Fret) })
 }
 
-fn is_text(item: DrawItem, wanted: TextRole) -> bool { if item is .Text { role, .. } { role == wanted } else { false } }
-fn is_line(item: DrawItem, wanted: LineRole) -> bool { if item is .Line { role, .. } { role == wanted } else { false } }
-fn is_glyph(item: DrawItem, wanted: u32, owner: Option<ItemAddress>) -> bool {
+priv fn is_text(item: DrawItem, wanted: TextRole) -> bool { if item is .Text { role, .. } { role == wanted } else { false } }
+priv fn is_line(item: DrawItem, wanted: LineRole) -> bool { if item is .Line { role, .. } { role == wanted } else { false } }
+priv fn is_glyph(item: DrawItem, wanted: u32, owner: Option<ItemAddress>) -> bool {
     if item is .Glyph { codepoint, address, .. } { codepoint == wanted && address == owner } else { false }
 }
 

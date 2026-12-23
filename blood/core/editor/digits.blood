@@ -45,7 +45,7 @@ fn EditorSession.press_digit(mut s: EditorSession, digit: u8) -> KeyEffect fails
 }
 
 /// Writes the fret of `run` as a step, or with `amend` into the last one, and goes on from there.
-fn EditorSession.write_run(mut s: EditorSession, run: DigitRun, amend: bool) -> KeyEffect fails { EditError } {
+priv fn EditorSession.write_run(mut s: EditorSession, run: DigitRun, amend: bool) -> KeyEffect fails { EditError } {
     let label = "Write fret ${run.fret}"
     let outcome = if amend {
         s.document.amend_last(.User, label, run.command()) catch { e => fail EditError.Command(e) }

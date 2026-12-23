@@ -66,13 +66,13 @@ pub enum MenuEntry {
     Menu { title: str, enabled: bool = true, entries: Vec<MenuEntry> }
 }
 
-const ITEM_DISABLED: u32 = 1
-const ITEM_CHECKED: u32 = 2
-const ITEM_KEYS_FIRST: u32 = 4
+priv const ITEM_DISABLED: u32 = 1
+priv const ITEM_CHECKED: u32 = 2
+priv const ITEM_KEYS_FIRST: u32 = 4
 
 /// The key of a shortcut as AppKit wants it, and its modifiers: Command 1, Shift 2, Option 4,
 /// Control 8.
-fn key_equivalent(shortcut: str) -> (str, u32) {
+priv fn key_equivalent(shortcut: str) -> (str, u32) {
     let mods: u32 = 0
     let at: u64 = 0
     while at < shortcut.len() {
@@ -100,11 +100,11 @@ fn key_equivalent(shortcut: str) -> (str, u32) {
 }
 
 /// A title without the characters that part the fields of a line.
-fn menu_title(title: str) -> str { title.replace("\t", " ").replace("\n", " ") }
+priv fn menu_title(title: str) -> str { title.replace("\t", " ").replace("\n", " ") }
 
 /// The menus as lines, their fields parted by tabs: "menu", flags and title; "item", id, flags,
 /// title, key, modifiers and role; "line" for a separator; "end" after the entries of a menu.
-fn menu_lines(entries: Vec<MenuEntry>, mut out: str) {
+priv fn menu_lines(entries: Vec<MenuEntry>, mut out: str) {
     for entry in entries {
         match entry {
             .Separator => out.push("line\n")
@@ -268,11 +268,11 @@ pub enum NativeEvent {
     FullScreen { on: bool }
 }
 
-const EV_NATIVE_MENU: u32 = 0x5401
-const EV_NATIVE_APPEARANCE: u32 = 0x5402
-const EV_NATIVE_FILES: u32 = 0x5403
-const EV_NATIVE_SESSION: u32 = 0x5404
-const EV_NATIVE_FULL: u32 = 0x5405
+priv const EV_NATIVE_MENU: u32 = 0x5401
+priv const EV_NATIVE_APPEARANCE: u32 = 0x5402
+priv const EV_NATIVE_FILES: u32 = 0x5403
+priv const EV_NATIVE_SESSION: u32 = 0x5404
+priv const EV_NATIVE_FULL: u32 = 0x5405
 
 /// The event of this file in `ev`; `.None` is one for `ui`.
 pub fn native_event(ev: ui.engine.HostEvent) -> Option<NativeEvent> {

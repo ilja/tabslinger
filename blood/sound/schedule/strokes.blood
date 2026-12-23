@@ -3,7 +3,7 @@
 namespace sound
 
 /// Most notes of a beat: one on each string.
-const MOST_NOTES: u64 = instrument.STRINGS
+priv const MOST_NOTES: u64 = instrument.STRINGS
 
 /// One stroke of the picking hand.
 @derive(Copy)
@@ -19,10 +19,10 @@ struct Stroke {
 
 /// The seconds between two strings, and the part of the stroke the hand may take to reach its last.
 @derive(Copy)
-struct Spread { step: f64, share: f64 }
+priv struct Spread { step: f64, share: f64 }
 
 /// Writes the strokes of `strike` into `out`, in time order.
-fn fill_strokes(strike: Strike, track: core.Track, mut out: Vec<Stroke>) {
+priv fn fill_strokes(strike: Strike, track: core.Track, mut out: Vec<Stroke>) {
     out.clear()
     let (start, end) = (strike.start, strike.end)
     let strum = Spread { step: STRUM_STEP_S, share: STRUM_MAX_SHARE }
@@ -65,7 +65,7 @@ fn fill_strokes(strike: Strike, track: core.Track, mut out: Vec<Stroke>) {
     }
 }
 
-fn stroke_of(strike: Strike, track: core.Track, start: f64, end: f64, direction: Option<core.Strum>, spread: Spread) -> Stroke {
+priv fn stroke_of(strike: Strike, track: core.Track, start: f64, end: f64, direction: Option<core.Strum>, spread: Spread) -> Stroke {
     let stroke = Stroke { start, end, count: std.num.min(strike.note_count(track), MOST_NOTES) }
     for i in 0..stroke.count { stroke.order[i] = i }
     let .Some(way) = direction else { return stroke }
@@ -83,7 +83,7 @@ fn stroke_of(strike: Strike, track: core.Track, start: f64, end: f64, direction:
     stroke
 }
 
-fn Stroke.swap_notes(mut k: Stroke, a: u64, b: u64) {
+priv fn Stroke.swap_notes(mut k: Stroke, a: u64, b: u64) {
     let held = k.order[a]
     k.order[a] = k.order[b]
     k.order[b] = held
@@ -92,11 +92,11 @@ fn Stroke.swap_notes(mut k: Stroke, a: u64, b: u64) {
 /// The strokes of a rasgueado: how many, which go up, one bit for each, and whether the last takes
 /// two shares of the beat.
 @derive(Copy)
-struct FingerPattern { count: u64, ups: u64 = 0, long_last: bool = false }
+priv struct FingerPattern { count: u64, ups: u64 = 0, long_last: bool = false }
 
 /// The thumb goes up when it leads into the fingers; a finger goes down, and up again when it
 /// closes the pattern a second time.
-fn finger_pattern(pattern: core.Rasgueado) -> FingerPattern {
+priv fn finger_pattern(pattern: core.Rasgueado) -> FingerPattern {
     match pattern {
         .Ii => FingerPattern { count: 2, ups: 0b10 }
         .Mi => FingerPattern { count: 2 }

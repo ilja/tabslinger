@@ -3,11 +3,11 @@
 namespace core
 
 /// Bars `first ..= last` of track 1 as text.
-fn bars_of(song: Song, first: u32, last: u32) -> str {
+priv fn bars_of(song: Song, first: u32, last: u32) -> str {
     try { bars_text(bars_view(song, 1, first, .Some(last))?) } catch { e => "!${e}" }
 }
 
-fn bars_json_of(song: Song, first: u32, last: u32) -> str {
+priv fn bars_json_of(song: Song, first: u32, last: u32) -> str {
     try { bars_view(song, 1, first, .Some(last))?.json() } catch { e => "!${e}" }
 }
 
@@ -133,9 +133,9 @@ test "entries past the limit go from the end: playability first, then lost marks
 }
 
 /// "bar code message" of each sign warning.
-fn sign_lines(song: Song) -> Vec<str> { ["${w.bar} ${w.code} ${w.message}" for w in sign_warnings(song.bars)] }
+priv fn sign_lines(song: Song) -> Vec<str> { ["${w.bar} ${w.code} ${w.message}" for w in sign_warnings(song.bars)] }
 
-fn with_signs(signs: [(u32, Sign)]) -> Song needs { std.test.Asserts } {
+priv fn with_signs(signs: [(u32, Sign)]) -> Song needs { std.test.Asserts } {
     let song = new_document_song()
     for (bar, sign) in signs { assert takes(mut song, .SetSign(SetSign { bar, sign })) }
     song

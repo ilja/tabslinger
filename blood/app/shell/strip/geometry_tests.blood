@@ -24,7 +24,7 @@ test "narrow bars keep fewer ticks from all over the bar" {
     }
 }
 
-fn hold_of(x: f32, cursor: f32) -> Option<Hold> {
+priv fn hold_of(x: f32, cursor: f32) -> Option<Hold> {
     hold_at(StripBars.new(100, 1000.0).holds(engrave.BarRange { start: 20, end: 30 }, .Some(500.0), cursor), x)
 }
 
@@ -40,7 +40,7 @@ test "the pointer takes a mark before the window and an edge before the middle" 
     assert StripBars.new(100, 1000.0).holds(engrave.BarRange { start: 0, end: 0 }, .None, 0.0).len() == 1
 }
 
-fn window_dragged(grip: Grip, dx: f32) -> (u64, u64) {
+priv fn window_dragged(grip: Grip, dx: f32) -> (u64, u64) {
     let to = StripBars.new(100, 1000.0).dragged(engrave.BarRange { start: 20, end: 30 }, grip, dx)
     (to.start, to.end)
 }

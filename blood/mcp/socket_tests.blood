@@ -2,13 +2,13 @@
 /// every run. `socket_live_tests.blood` has the few that need the system.
 namespace mcp
 
-const PATH: str = "/run/app/mcp.sock"
-const SHORT: std.time.Duration = std.time.seconds(2)
+priv const PATH: str = "/run/app/mcp.sock"
+priv const SHORT: std.time.Duration = std.time.seconds(2)
 
-fn get_outline() -> Request { Request { tool: "get_outline" } }
+priv fn get_outline() -> Request { Request { tool: "get_outline" } }
 
 /// "ok", or why the call failed.
-fn outcome(request: Request, timeout: std.time.Duration) -> str needs { Link } {
+priv fn outcome(request: Request, timeout: std.time.Duration) -> str needs { Link } {
     match (try call(PATH, request, timeout)) {
         .Ok(response) => if response.is_error { "error" } else { "ok" }
         .Err(.NotRunning) => "not running"
@@ -18,17 +18,17 @@ fn outcome(request: Request, timeout: std.time.Duration) -> str needs { Link } {
     }
 }
 
-fn connected() -> std.os.Fd needs { Link, std.test.Asserts } {
+priv fn connected() -> std.os.Fd needs { Link, std.test.Asserts } {
     Link.connect(PATH) ?? {
         std.test.fail_msg("nobody listens")
         std.os.from_raw(-1)
     }
 }
 
-fn send_text(socket: std.os.Fd, text: str) needs { Link } { let _ = try Link.send(socket, text, SHORT) }
+priv fn send_text(socket: std.os.Fd, text: str) needs { Link } { let _ = try Link.send(socket, text, SHORT) }
 
 /// What the server answers to `text`.
-fn raw_call(text: str) -> str needs { Link, std.test.Asserts } {
+priv fn raw_call(text: str) -> str needs { Link, std.test.Asserts } {
     let socket = connected()
     send_text(socket, text)
     let _ = try Link.finish_sending(socket)
@@ -57,7 +57,7 @@ test "a call is answered, and nobody is there once the server closed" {
 }
 
 /// Why a server cannot listen on `path`.
-fn refusal_to_serve(path: str) -> str needs { Link, std.sys.Fs } {
+priv fn refusal_to_serve(path: str) -> str needs { Link, std.sys.Fs } {
     match move (try SocketServer.open(path)) {
         .Ok(server) => {
             server.close()
@@ -99,7 +99,7 @@ test "a request that is none is told what is wrong" {
 }
 
 /// The line a server reads when "abcdefg\nh" comes in two pieces.
-fn line_in_pieces(limit: u64) -> str needs { Link, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+priv fn line_in_pieces(limit: u64) -> str needs { Link, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     let listener = Link.listen(PATH)?
     defer Link.close(move listener)
     let client = connected()
@@ -176,7 +176,7 @@ test "connected agents take no call places, and closed connections free theirs" 
 }
 
 /// What a call makes of an app that answers `reply` and hangs up later.
-fn outcome_of(reply: str) -> str needs { Link, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn outcome_of(reply: str) -> str needs { Link, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = Link.listen(PATH)?
     let found = scope {
         let app = fork {
@@ -210,7 +210,7 @@ test "without sockets the call says that there is no agent access" {
     }
 }
 
-fn path_or_why(path: Option<str>, home: Option<str>) -> str { try { resolve_socket_path(path, home)? } catch { e => "$e" } }
+priv fn path_or_why(path: Option<str>, home: Option<str>) -> str { try { resolve_socket_path(path, home)? } catch { e => "$e" } }
 
 test "the socket is the override or depends on the home alone" {
     assert path_or_why(.Some("x.sock"), .Some("/home/a")) == "TABSLINGER_MCP_SOCKET must be an absolute path"

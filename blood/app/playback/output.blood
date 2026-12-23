@@ -44,9 +44,9 @@ pub layer DefaultSpeakers: SoundOutput needs { EngineEntry, speakers.SpeakersSys
     fn failure() -> Option<str> { std.sync.Shared.with_mutex(open_device, { mut d => if d is .Some(device) { device.failure() } else { .None } }) }
 }
 
-fn close_device(move device: Option<speakers.Speakers>) needs { speakers.SpeakersSys } { if move device is .Some(open) { speakers.Speakers.close(move open) } }
+priv fn close_device(move device: Option<speakers.Speakers>) needs { speakers.SpeakersSys } { if move device is .Some(open) { speakers.Speakers.close(move open) } }
 
-fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>>) needs { speakers.SpeakersSys } {
+priv fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>>) needs { speakers.SpeakersSys } {
     std.sync.Shared.release_mutex_with(move held) { move device => close_device(move device) }
 }
 
@@ -84,7 +84,7 @@ fn AppState.tend_sound(mut s: AppState) -> bool needs { PlaybackDesk, SoundOutpu
 }
 
 /// Lets go of a device that stopped working, and says why.
-fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutput } {
+priv fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutput } {
     if s.player.line.is_empty() || !s.player.line[0].is_device { return false }
     let .Some(reason) = SoundOutput.failure() else { return false }
     s.close_line()
@@ -96,7 +96,7 @@ fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutput } 
 }
 
 /// Starts the device after a command, and pauses it once the line rests.
-fn AppState.move_speakers(mut s: AppState) needs { SoundOutput } {
+priv fn AppState.move_speakers(mut s: AppState) needs { SoundOutput } {
     if s.player.line.is_empty() || !s.player.line[0].is_device { return }
     s.player.line[0].latency = SoundOutput.latency()
     let plays = !s.player.line[0].resting

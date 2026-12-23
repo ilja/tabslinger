@@ -1,21 +1,21 @@
 /// What the pages say, read from the file's own content, with small fonts in the places of the app's.
 namespace score_pdf
 
-fn unpacked(lines: [str]) -> Vec<u8> {
+priv fn unpacked(lines: [str]) -> Vec<u8> {
     let out: Vec<u8> = []
     // Lines are whole groups of letters, so that each can be read alone.
     for line in lines { out.push_bytes(std.enc.base64_decode_vec(line, .Standard) ?? Vec.new<u8>()) }
     out
 }
 
-fn small_fonts() -> pdf.Fonts fails { pdf.BadFont } {
+priv fn small_fonts() -> pdf.Fonts fails { pdf.BadFont } {
     let sans = unpacked(SMALL_SANS)
     let music = unpacked(SMALL_MUSIC)
     pdf.Fonts.load(pdf.BundledFonts { music, mono: sans, sans, sans_bold: sans }, .None)?
 }
 
 /// The glyphs of every text of the page, in hexadecimal digits, with a space between texts.
-fn page_glyphs(score: ScorePages, fonts: pdf.Fonts, index: u64) -> str fails { std.compress.deflate.Error, std.Malformed } {
+priv fn page_glyphs(score: ScorePages, fonts: pdf.Fonts, index: u64) -> str fails { std.compress.deflate.Error, std.Malformed } {
     let .Some(page) = draw_page(score, fonts, index) else { return "" }
     let content = std.text.from_utf8(std.compress.deflate.inflate_zlib(page.content, .default())?)?
     let glyphs = ""
@@ -29,14 +29,14 @@ fn page_glyphs(score: ScorePages, fonts: pdf.Fonts, index: u64) -> str fails { s
     " ${glyphs}"
 }
 
-fn glyphs_of(fonts: pdf.Fonts, style: pdf.Style, text: str) -> str {
+priv fn glyphs_of(fonts: pdf.Fonts, style: pdf.Style, text: str) -> str {
     let out = std.bytes.Bytes.new()
     for run in fonts.shape(style, text) { for glyph in run.glyphs { out.push_hex(glyph.id.to_u64(), 4, .Lower) } }
     " ${out.to_str() ?? ""} "
 }
 
 /// A song of `bars` bars in letters that the small sans has.
-fn signal_song(bars: u64) -> core.Song {
+priv fn signal_song(bars: u64) -> core.Song {
     let song = core.long_sample_song(bars)
     song.title = "Night Signal"
     song.subtitle = "Long"
@@ -45,7 +45,7 @@ fn signal_song(bars: u64) -> core.Song {
     song
 }
 
-fn occurrences(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+priv fn occurrences(text: str, part: str) -> u64 { text.split(part).len() - 1 }
 
 test "the file has every page and only the characters it uses" {
     let song = signal_song(60)

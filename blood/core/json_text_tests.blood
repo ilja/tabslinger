@@ -1,7 +1,7 @@
 /// Helpers for tests of values in JSON.
 namespace core
 
-fn refuses<T: std.Json>(text: str) -> bool {
+priv fn refuses<T: std.Json>(text: str) -> bool {
     try {
         let _ = std.json.decode<T>(text)?
         false
@@ -9,7 +9,7 @@ fn refuses<T: std.Json>(text: str) -> bool {
 }
 
 /// What is said of a refused `text`; empty when it is read.
-fn words_of<T: std.Json>(text: str) -> str {
+priv fn words_of<T: std.Json>(text: str) -> str {
     try {
         let _ = std.json.decode<T>(text)?
         ""

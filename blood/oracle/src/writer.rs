@@ -24,10 +24,10 @@ impl Golden {
         }
     }
 
-    /// `const NAME: [str; N]`.
+    /// `priv const NAME: [str; N]`.
     pub fn strings(&mut self, name: &str, values: &[String]) {
         let count = values.len();
-        writeln!(self.source, "\nconst {name}: [str; {count}] = [").expect("a string");
+        writeln!(self.source, "\npriv const {name}: [str; {count}] = [").expect("a string");
         for value in values {
             writeln!(self.source, "    {},", quoted(value)).expect("a string");
         }

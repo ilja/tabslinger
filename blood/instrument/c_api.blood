@@ -10,26 +10,26 @@
 ///   volume points and wah points it has. The rows of all tracks follow each other.
 namespace instrument
 
-const EVENT_ROW: u64 = 10
-const SOUND_ROW: u64 = 2
-const CONTROL_ROW: u64 = 3
-const TRACK_ROW: u64 = 10
+priv const EVENT_ROW: u64 = 10
+priv const SOUND_ROW: u64 = 2
+priv const CONTROL_ROW: u64 = 3
+priv const TRACK_ROW: u64 = 10
 
 /// A handle keeps its value in one heap cell, so that using it moves a pointer only.
-struct MixerCell { mixer: Vec<Mixer> }
-struct GuitarCell { guitar: Vec<Guitar> }
+priv struct MixerCell { mixer: Vec<Mixer> }
+priv struct GuitarCell { guitar: Vec<Guitar> }
 
-fn sound_of(code: f64) -> AmpSound { if code == 1.0 { .Distorted } else { .Clean } }
+priv fn sound_of(code: f64) -> AmpSound { if code == 1.0 { .Distorted } else { .Clean } }
 
-fn listening_of(code: i32) -> Option<AmpSound> {
+priv fn listening_of(code: i32) -> Option<AmpSound> {
     if code < 0 { .None } else { .Some(sound_of(code.to_f64())) }
 }
 
-fn style_of(code: f64) -> PickStyle {
+priv fn style_of(code: f64) -> PickStyle {
     if code == 1.0 { .Tap } else if code == 2.0 { .Slap } else if code == 3.0 { .Pop } else { .Pick }
 }
 
-fn harmonic_of(code: f64, node: f64) -> Option<Harmonic> {
+priv fn harmonic_of(code: f64, node: f64) -> Option<Harmonic> {
     if code == 1.0 { return .Some(.Touched { node }) }
     if code == 2.0 { return .Some(.Pinch) }
     if code == 3.0 { return .Some(.Semi) }
@@ -38,7 +38,7 @@ fn harmonic_of(code: f64, node: f64) -> Option<Harmonic> {
 }
 
 /// The kind and values of an event row, from its third number on.
-fn kind_of(row: [f64]) -> EventKind requires row.len == 8 {
+priv fn kind_of(row: [f64]) -> EventKind requires row.len == 8 {
     match row[0].to_u64() {
         0 => .Pick(Pick {
             pitch: row[1]
@@ -58,7 +58,7 @@ fn kind_of(row: [f64]) -> EventKind requires row.len == 8 {
     }
 }
 
-fn events_of(rows: [f64]) -> Vec<Event> {
+priv fn events_of(rows: [f64]) -> Vec<Event> {
     let events: Vec<Event> = Vec.with_capacity<Event>(rows.len / EVENT_ROW)
     for i in 0..rows.len / EVENT_ROW {
         let row = rows[i * EVENT_ROW..(i + 1) * EVENT_ROW]
@@ -67,7 +67,7 @@ fn events_of(rows: [f64]) -> Vec<Event> {
     events
 }
 
-fn sounds_of(rows: [f64]) -> Vec<SoundChange> {
+priv fn sounds_of(rows: [f64]) -> Vec<SoundChange> {
     let sounds: Vec<SoundChange> = Vec.with_capacity<SoundChange>(rows.len / SOUND_ROW)
     for i in 0..rows.len / SOUND_ROW {
         sounds.push(SoundChange { at: rows[i * SOUND_ROW], sound: sound_of(rows[i * SOUND_ROW + 1]) })
@@ -75,7 +75,7 @@ fn sounds_of(rows: [f64]) -> Vec<SoundChange> {
     sounds
 }
 
-fn controls_of(rows: [f64]) -> Vec<ControlPoint> {
+priv fn controls_of(rows: [f64]) -> Vec<ControlPoint> {
     let points: Vec<ControlPoint> = Vec.with_capacity<ControlPoint>(rows.len / CONTROL_ROW)
     for i in 0..rows.len / CONTROL_ROW {
         let row = rows[i * CONTROL_ROW..(i + 1) * CONTROL_ROW]

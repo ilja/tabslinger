@@ -2,7 +2,7 @@
 namespace instrument
 
 /// Filter memory below this is silence; clearing it keeps denormals away.
-const FILTER_SILENCE: f64 = 1e-20
+priv const FILTER_SILENCE: f64 = 1e-20
 
 @derive(Copy)
 struct Biquad {
@@ -15,7 +15,7 @@ struct Biquad {
     z1: f64 = 0.0
 }
 
-fn Biquad.normalised(b: [f64; 3], a: [f64; 3]) -> Biquad {
+priv fn Biquad.normalised(b: [f64; 3], a: [f64; 3]) -> Biquad {
     Biquad { b0: b[0] / a[0], b1: b[1] / a[0], b2: b[2] / a[0], a1: a[1] / a[0], a2: a[2] / a[0] }
 }
 
@@ -59,23 +59,23 @@ fn Biquad.clear(mut f: Biquad) {
     f.z1 = 0.0
 }
 
-fn flush_all(mut filters: [Biquad]) {
+priv fn flush_all(mut filters: [Biquad]) {
     for f in mut filters { f.flush() }
 }
 
-fn clear_all(mut filters: [Biquad]) {
+priv fn clear_all(mut filters: [Biquad]) {
     for f in mut filters { f.clear() }
 }
 
 /// The cascades run a few filters at a time over a whole block, in place. The filters are copied
 /// so their memory stays in registers.
-fn cascade1(mut f: Biquad, mut block: [f64]) {
+priv fn cascade1(mut f: Biquad, mut block: [f64]) {
     let a = f
     for x in mut block { x = a.process(x) }
     f = a
 }
 
-fn cascade2(mut fs: [Biquad], mut block: [f64]) requires fs.len == 2 {
+priv fn cascade2(mut fs: [Biquad], mut block: [f64]) requires fs.len == 2 {
     let a = fs[0]
     let b = fs[1]
     for x in mut block { x = b.process(a.process(x)) }
@@ -83,7 +83,7 @@ fn cascade2(mut fs: [Biquad], mut block: [f64]) requires fs.len == 2 {
     fs[1] = b
 }
 
-fn cascade3(mut fs: [Biquad], mut block: [f64]) requires fs.len == 3 {
+priv fn cascade3(mut fs: [Biquad], mut block: [f64]) requires fs.len == 3 {
     let a = fs[0]
     let b = fs[1]
     let c = fs[2]
@@ -93,7 +93,7 @@ fn cascade3(mut fs: [Biquad], mut block: [f64]) requires fs.len == 3 {
     fs[2] = c
 }
 
-fn cascade4(mut fs: [Biquad], mut block: [f64]) requires fs.len == 4 {
+priv fn cascade4(mut fs: [Biquad], mut block: [f64]) requires fs.len == 4 {
     let a = fs[0]
     let b = fs[1]
     let c = fs[2]

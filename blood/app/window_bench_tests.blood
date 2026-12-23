@@ -20,7 +20,7 @@ fn Bench.sized(move state: AppState, size: ui.Size) -> Bench {
 }
 
 /// No menus and no files from the system.
-layer NoNative: kit.Native {
+priv layer NoNative: kit.Native {
     fn start() {}
     fn attach(_host: u64) {}
     fn set_menus(_lines: str) -> bool { true }
@@ -77,7 +77,7 @@ fn Bench.pass(mut b: Bench, seconds: f64) needs { BenchHost } {
 }
 
 /// The id of a node by its keys from the root, such as "frame/strip"; "track#1" is a numbered one.
-fn node(path: str) -> ui.Id {
+priv fn node(path: str) -> ui.Id {
     let id = ui.key("root")
     // A name of its own can hold " / ".
     for part in path.replace(" / ", "\n").split("/") {

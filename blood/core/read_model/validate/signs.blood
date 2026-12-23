@@ -6,7 +6,7 @@ namespace core
 pub struct SignWarning { code: str, bar: u32, message: str }
 
 /// Which signs the song holds, and which bars its jumps lead to.
-struct SignUse {
+priv struct SignUse {
     /// For each bar, whether a D.S. or a To Coda leads to the sign at its start.
     led_to: Vec<bool>
     to_coda: bool = false
@@ -15,7 +15,7 @@ struct SignUse {
     al_coda: bool = false
 }
 
-fn sign_use(bars: [MasterBar]) -> SignUse {
+priv fn sign_use(bars: [MasterBar]) -> SignUse {
     let used = SignUse { led_to: [false for _ in 0..bars.len] }
     let segno: Option<u64> = .None
     let codas_wanted = false
@@ -40,7 +40,7 @@ fn sign_use(bars: [MasterBar]) -> SignUse {
 }
 
 /// Every jump without its target and every sign that no jump uses, in bar order.
-fn sign_warnings(bars: [MasterBar]) -> Vec<SignWarning> {
+priv fn sign_warnings(bars: [MasterBar]) -> Vec<SignWarning> {
     let signs = false
     for bar in bars { if bar.start_sign.is_some() || bar.end_sign.is_some() { signs = true } }
     if !signs { return [] }
@@ -60,7 +60,7 @@ fn sign_warnings(bars: [MasterBar]) -> Vec<SignWarning> {
 }
 
 /// What is wrong with `sign` at the end of bar `index`.
-fn end_warnings(bars: [MasterBar], index: u64, sign: EndSign, used: SignUse, mut warnings: Vec<SignWarning>) {
+priv fn end_warnings(bars: [MasterBar], index: u64, sign: EndSign, used: SignUse, mut warnings: Vec<SignWarning>) {
     let bar = number_of(index)
     let messages: Vec<(str, str)> = []
     match sign {

@@ -1,12 +1,12 @@
 /// The typed values of the settings dialogs.
 namespace core
 
-fn typed_strings(names: [str; 6]) -> TuningDraft { .Typed(names.clone()) }
+priv fn typed_strings(names: [str; 6]) -> TuningDraft { .Typed(names.clone()) }
 
 /// The commands as JSON, or why an entry is refused.
-fn song_draft_text(d: SongDraft, before: SongDraft) -> str { try { std.json.encode(d.commands(before)?) } catch { e => "!${e}" } }
+priv fn song_draft_text(d: SongDraft, before: SongDraft) -> str { try { std.json.encode(d.commands(before)?) } catch { e => "!${e}" } }
 
-fn bar_draft_text(d: BarDraft, before: BarDraft) -> str { try { std.json.encode(d.commands(before, 3)?) } catch { e => "!${e}" } }
+priv fn bar_draft_text(d: BarDraft, before: BarDraft) -> str { try { std.json.encode(d.commands(before, 3)?) } catch { e => "!${e}" } }
 
 test "an untouched draft and retyped values need no command" {
     let before = SongDraft.of(sample_song(), 0)

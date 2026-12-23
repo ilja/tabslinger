@@ -45,18 +45,18 @@ fn EditorSession.delete_time(mut s: EditorSession) -> KeyEffect fails { EditErro
 }
 
 /// The first and last bar the selection touches, else the cursor's, from 0.
-fn EditorSession.marked_bars(s: EditorSession) -> (u64, u64) {
+priv fn EditorSession.marked_bars(s: EditorSession) -> (u64, u64) {
     let .Some(selection) = s.selection else { return (s.cursor.bar, s.cursor.bar) }
     let (first, last) = selection.range()
     (first.bar, last.bar)
 }
 
-fn EditorSession.insert_bar_at(mut s: EditorSession, index: u64, label: str) -> KeyEffect fails { EditError } {
+priv fn EditorSession.insert_bar_at(mut s: EditorSession, index: u64, label: str) -> KeyEffect fails { EditError } {
     s.change_bars(index, label, .InsertBars(InsertBars { bar: number_of(index), count: 1 }))?
 }
 
 /// Run a bar command as one step and put the cursor at the start of bar `bar`.
-fn EditorSession.change_bars(mut s: EditorSession, bar: u64, label: str, move command: Command) -> KeyEffect fails { EditError } {
+priv fn EditorSession.change_bars(mut s: EditorSession, bar: u64, label: str, move command: Command) -> KeyEffect fails { EditError } {
     let outcome = s.apply_step(label, [command])?
     s.selection = .None
     s.cursor.bar = bar
@@ -65,4 +65,4 @@ fn EditorSession.change_bars(mut s: EditorSession, bar: u64, label: str, move co
     .Edited(move outcome)
 }
 
-fn counted_bars(verb: str, bars: u64) -> str { if bars == 1 { "${verb} bar" } else { "${verb} ${bars} bars" } }
+priv fn counted_bars(verb: str, bars: u64) -> str { if bars == 1 { "${verb} bar" } else { "${verb} ${bars} bars" } }

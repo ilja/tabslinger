@@ -33,9 +33,9 @@ pub fn long_sample_song(bars: u64) -> Song {
 }
 
 /// Cut time lasts as long as 4/4, so the repeated bars still fill it.
-const CUT_TIME: TimeSignature = TimeSignature { numerator: 2, denominator: 2 }
+priv const CUT_TIME: TimeSignature = TimeSignature { numerator: 2, denominator: 2 }
 
-fn long_master_bar(index: u64) -> MasterBar {
+priv fn long_master_bar(index: u64) -> MasterBar {
     let section: Option<str> = match index {
         0 => .Some("Intro")
         4 => .Some("Verse")
@@ -48,9 +48,9 @@ fn long_master_bar(index: u64) -> MasterBar {
 }
 
 /// One flat.
-const D_MINOR: Key = Key { fifths: -1, mode: .Minor }
+priv const D_MINOR: Key = Key { fifths: -1, mode: .Minor }
 
-fn sample_bars() -> Vec<Bar> {
+priv fn sample_bars() -> Vec<Bar> {
     let palm_mute = NoteMarks { palm_mute: true }
     let ring = NoteMarks { let_ring: true }
     [
@@ -93,29 +93,29 @@ fn sample_bars() -> Vec<Bar> {
 
 // The words the sample songs are written in.
 
-fn one_voice(move beats: Vec<Beat>) -> Bar { Bar { voices: [Voice { beats }] } }
+priv fn one_voice(move beats: Vec<Beat>) -> Bar { Bar { voices: [Voice { beats }] } }
 
-fn fretted(string: u8, fret: u8) -> Note { Note { string, fret: .Number(fret) } }
+priv fn fretted(string: u8, fret: u8) -> Note { Note { string, fret: .Number(fret) } }
 
 /// One beat holding `notes` at `denominator` of a whole note.
-fn chord(denominator: u64, notes: [Note]) -> Beat requires denominator > 0 {
+priv fn chord(denominator: u64, notes: [Note]) -> Beat requires denominator > 0 {
     Beat { duration: Duration.plain(denominator), notes: notes.to_vec() }
 }
 
 /// A beat of one note with marks.
-fn one(denominator: u64, string: u8, fret: u8, marks: NoteMarks) -> Beat {
+priv fn one(denominator: u64, string: u8, fret: u8, marks: NoteMarks) -> Beat {
     chord(denominator, [Note { string, fret: .Number(fret), marks }])
 }
 
-fn plain(denominator: u64, string: u8, fret: u8) -> Beat { one(denominator, string, fret, NoteMarks {}) }
+priv fn plain(denominator: u64, string: u8, fret: u8) -> Beat { one(denominator, string, fret, NoteMarks {}) }
 
-fn marked(move beat: Beat, move marks: BeatMarks) -> Beat {
+priv fn marked(move beat: Beat, move marks: BeatMarks) -> Beat {
     beat.marks = move marks
     beat
 }
 
 /// `levels` stay on the time grid.
-fn under_tuplets(move beat: Beat, levels: [Tuplet]) -> Beat {
+priv fn under_tuplets(move beat: Beat, levels: [Tuplet]) -> Beat {
     beat.duration.tuplets = Tuplets.new(levels) ?? Tuplets {}
     beat
 }

@@ -12,7 +12,7 @@ fn HeldKeys.of(mods: ui.Mods, platform: Platform) -> HeldKeys {
     HeldKeys { command: mods.cmd, control: if mac { mods.ctrl } else { mods.cmd }, option: mods.opt, shift: mods.shift, logo: !mac && mods.ctrl }
 }
 
-fn is_bare(mods: ui.Mods) -> bool { mods == ui.Mods {} }
+priv fn is_bare(mods: ui.Mods) -> bool { mods == ui.Mods {} }
 
 /// The editor key of a key of the window; none for one that is not the editor's.
 pub fn editor_key(key: ui.KeyIn, mods: ui.Mods, platform: Platform) -> Option<core.EditorKey> {
@@ -49,7 +49,7 @@ pub fn editor_key(key: ui.KeyIn, mods: ui.Mods, platform: Platform) -> Option<co
 
 /// The key of a typed character. Shift changes which sign a key types, so signs count with or
 /// without it.
-fn typed_editor_key(typed: u32, shift: bool) -> Option<core.EditorKey> {
+priv fn typed_editor_key(typed: u32, shift: bool) -> Option<core.EditorKey> {
     match typed {
         '[' => .Some(.Halve)
         ']' => .Some(.Double)
@@ -67,7 +67,7 @@ fn typed_editor_key(typed: u32, shift: bool) -> Option<core.EditorKey> {
     }
 }
 
-fn letter_key(letter: u32) -> Option<core.EditorKey> {
+priv fn letter_key(letter: u32) -> Option<core.EditorKey> {
     .Some(match letter {
         't' => .Tie
         'r' => .Rest
@@ -95,7 +95,7 @@ fn letter_key(letter: u32) -> Option<core.EditorKey> {
     })
 }
 
-fn shifted_letter_key(letter: u32) -> Option<core.EditorKey> {
+priv fn shifted_letter_key(letter: u32) -> Option<core.EditorKey> {
     .Some(match letter {
         't' => .Toggle(.Trill)
         'r' => .Toggle(.TremoloPicking)
@@ -133,7 +133,7 @@ fn AppState.press_window_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typi
 /// The keys of the frame itself: ⌘K and `?` open their popups and close them, Escape closes a popup,
 /// Space alone plays, and undo and redo reach the song under the track picker, to take a track change
 /// back.
-fn AppState.press_frame_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) -> bool needs { std.sys.Fs } {
+priv fn AppState.press_frame_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) -> bool needs { std.sys.Fs } {
     if s.has_modal() { return false }
     if key == .Char('k') && mods.cmd && !mods.shift {
         s.toggle_commands(mut tx)

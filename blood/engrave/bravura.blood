@@ -6,31 +6,31 @@
 namespace engrave
 
 /// Font size of every glyph, in staff spaces.
-const EM: f64 = 4.0
+priv const EM: f64 = 4.0
 
 /// Thickness of one staff line.
-const STAFF_LINE_THICKNESS: f64 = 0.13
-const STEM_THICKNESS: f64 = 0.12
-const THIN_BARLINE_THICKNESS: f64 = 0.16
-const BEAM_THICKNESS: f64 = 0.50
+priv const STAFF_LINE_THICKNESS: f64 = 0.13
+priv const STEM_THICKNESS: f64 = 0.12
+priv const THIN_BARLINE_THICKNESS: f64 = 0.16
+priv const BEAM_THICKNESS: f64 = 0.50
 /// Vertical distance between two beams.
-const BEAM_SPACING: f64 = 0.25
-const LEGER_LINE_THICKNESS: f64 = 0.16
+priv const BEAM_SPACING: f64 = 0.25
+priv const LEGER_LINE_THICKNESS: f64 = 0.16
 /// How far a ledger line reaches past a notehead on each side.
-const LEGER_LINE_EXTENSION: f64 = 0.40
+priv const LEGER_LINE_EXTENSION: f64 = 0.40
 
 /// A glyph's code point and the width of its ink.
 @derive(Copy, Eq)
-struct Glyph { codepoint: u32, ink_width: f64 }
+priv struct Glyph { codepoint: u32, ink_width: f64 }
 
 /// Where a stem meets a notehead, from its pen position.
 @derive(Copy, Eq)
-struct Anchor { x: f64, y: f64 }
+priv struct Anchor { x: f64, y: f64 }
 
 /// A notehead and its stem anchors: stem-up south-east and stem-down north-west. The heads of
 /// whole notes have none.
 @derive(Copy)
-struct HeadMetrics { glyph: Glyph, stem_up_se: Option<Anchor>, stem_down_nw: Option<Anchor> }
+priv struct HeadMetrics { glyph: Glyph, stem_up_se: Option<Anchor>, stem_down_nw: Option<Anchor> }
 
 @derive(Copy, Eq)
 enum Notehead {
@@ -45,7 +45,7 @@ enum Notehead {
     DiamondBlack
 }
 
-const HEADS: [HeadMetrics; 7] = [
+priv const HEADS: [HeadMetrics; 7] = [
     HeadMetrics { glyph: Glyph { codepoint: 0xE0A2, ink_width: 1.688 }, stem_up_se: .None, stem_down_nw: .None },
     HeadMetrics {
         glyph: Glyph { codepoint: 0xE0A3, ink_width: 1.180 }
@@ -102,31 +102,31 @@ fn Notehead.width(head: Notehead) -> f64 {
 }
 
 /// The guitar clef, with the 8 below the staff.
-const G_CLEF_8VB: u32 = 0xE052
+priv const G_CLEF_8VB: u32 = 0xE052
 /// The six-string tab clef.
-const TAB_CLEF: u32 = 0xE06D
+priv const TAB_CLEF: u32 = 0xE06D
 /// The quarter note of a metronome mark.
-const METRONOME_QUARTER: u32 = 0xECA5
-const AUGMENTATION_DOT: Glyph = Glyph { codepoint: 0xE1E7, ink_width: 0.400 }
+priv const METRONOME_QUARTER: u32 = 0xECA5
+priv const AUGMENTATION_DOT: Glyph = Glyph { codepoint: 0xE1E7, ink_width: 0.400 }
 
-const ACCIDENTAL_FLAT: Glyph = Glyph { codepoint: 0xE260, ink_width: 0.904 }
-const ACCIDENTAL_NATURAL: Glyph = Glyph { codepoint: 0xE261, ink_width: 0.672 }
-const ACCIDENTAL_SHARP: Glyph = Glyph { codepoint: 0xE262, ink_width: 0.996 }
-const ACCIDENTAL_DOUBLE_SHARP: Glyph = Glyph { codepoint: 0xE263, ink_width: 0.988 }
-const ACCIDENTAL_DOUBLE_FLAT: Glyph = Glyph { codepoint: 0xE264, ink_width: 1.644 }
+priv const ACCIDENTAL_FLAT: Glyph = Glyph { codepoint: 0xE260, ink_width: 0.904 }
+priv const ACCIDENTAL_NATURAL: Glyph = Glyph { codepoint: 0xE261, ink_width: 0.672 }
+priv const ACCIDENTAL_SHARP: Glyph = Glyph { codepoint: 0xE262, ink_width: 0.996 }
+priv const ACCIDENTAL_DOUBLE_SHARP: Glyph = Glyph { codepoint: 0xE263, ink_width: 0.988 }
+priv const ACCIDENTAL_DOUBLE_FLAT: Glyph = Glyph { codepoint: 0xE264, ink_width: 1.644 }
 
 /// The code point of the digit zero; the digits one to nine follow it.
-const TIME_SIGNATURE_ZERO: u32 = 0xE080
+priv const TIME_SIGNATURE_ZERO: u32 = 0xE080
 
 /// Advance widths of the time signature digits 0 to 9.
-const TIME_SIGNATURE_ADVANCES: [f64; 10] = [1.880, 1.336, 1.784, 1.684, 1.880, 1.612, 1.736, 1.764, 1.744, 1.736]
+priv const TIME_SIGNATURE_ADVANCES: [f64; 10] = [1.880, 1.336, 1.784, 1.684, 1.880, 1.612, 1.736, 1.764, 1.744, 1.736]
 
 /// A rest glyph and the distance from its left ink edge to its centre.
 @derive(Copy, Eq)
-struct Rest { codepoint: u32, ink_centre: f64 }
+priv struct Rest { codepoint: u32, ink_centre: f64 }
 
 /// Rests for a whole, half, quarter, 8th, 16th, 32nd, 64th and 128th note.
-const RESTS: [Rest; 8] = [
+priv const RESTS: [Rest; 8] = [
     Rest { codepoint: 0xE4E3, ink_centre: 0.564 }, Rest { codepoint: 0xE4E4, ink_centre: 0.564 },
     Rest { codepoint: 0xE4E5, ink_centre: 0.542 }, Rest { codepoint: 0xE4E6, ink_centre: 0.494 },
     Rest { codepoint: 0xE4E7, ink_centre: 0.640 }, Rest { codepoint: 0xE4E8, ink_centre: 0.726 },
@@ -135,10 +135,10 @@ const RESTS: [Rest; 8] = [
 
 /// One flag: its code point, ink width and the height at which it meets its stem.
 @derive(Copy, Eq)
-struct Flag { codepoint: u32, ink_width: f64, stem_y: f64 }
+priv struct Flag { codepoint: u32, ink_width: f64, stem_y: f64 }
 
 /// Flags on up stems, for an 8th, 16th, 32nd, 64th and 128th note.
-const FLAGS_UP: [Flag; 5] = [
+priv const FLAGS_UP: [Flag; 5] = [
     Flag { codepoint: 0xE240, ink_width: 1.056, stem_y: -0.040 },
     Flag { codepoint: 0xE242, ink_width: 1.116, stem_y: -0.088 },
     Flag { codepoint: 0xE244, ink_width: 1.044, stem_y: 0.376 },
@@ -147,7 +147,7 @@ const FLAGS_UP: [Flag; 5] = [
 ]
 
 /// The same on down stems.
-const FLAGS_DOWN: [Flag; 5] = [
+priv const FLAGS_DOWN: [Flag; 5] = [
     Flag { codepoint: 0xE241, ink_width: 1.224, stem_y: 0.132 },
     Flag { codepoint: 0xE243, ink_width: 1.164, stem_y: 0.128 },
     Flag { codepoint: 0xE245, ink_width: 1.092, stem_y: -0.448 },

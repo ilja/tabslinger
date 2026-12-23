@@ -1,21 +1,21 @@
 namespace app
 
-const NO_MODS: ui.Mods = ui.Mods {}
-const COMMAND: ui.Mods = ui.Mods { cmd: true }
-const COMMAND_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
-const SHIFT: ui.Mods = ui.Mods { shift: true }
-const CONTROL: ui.Mods = ui.Mods { ctrl: true }
+priv const NO_MODS: ui.Mods = ui.Mods {}
+priv const COMMAND: ui.Mods = ui.Mods { cmd: true }
+priv const COMMAND_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
+priv const SHIFT: ui.Mods = ui.Mods { shift: true }
+priv const CONTROL: ui.Mods = ui.Mods { ctrl: true }
 
-const NO_COMMANDS: [u32; 3] = ['c', 'h', '1']
-const NO_LENGTHS: [u32; 2] = ['0', '9']
-const NO_KEYS: [u32; 3] = ['q', '?', '-']
-const SIGNS: [u32; 7] = ['>', '<', '\'', '/', '[', ']', '.']
+priv const NO_COMMANDS: [u32; 3] = ['c', 'h', '1']
+priv const NO_LENGTHS: [u32; 2] = ['0', '9']
+priv const NO_KEYS: [u32; 3] = ['q', '?', '-']
+priv const SIGNS: [u32; 7] = ['>', '<', '\'', '/', '[', ']', '.']
 /// The letters that write on a string with Shift.
-const STRING_LETTERS: [(u32, u8); 5] = [('A', 1), ('S', 2), ('D', 3), ('G', 5), ('H', 6)]
+priv const STRING_LETTERS: [(u32, u8); 5] = [('A', 1), ('S', 2), ('D', 3), ('G', 5), ('H', 6)]
 
-fn on_mac(key: ui.KeyIn, mods: ui.Mods) -> Option<core.EditorKey> { editor_key(key, mods, .Mac) }
+priv fn on_mac(key: ui.KeyIn, mods: ui.Mods) -> Option<core.EditorKey> { editor_key(key, mods, .Mac) }
 
-fn typed_on_mac(sign: u32, mods: ui.Mods) -> Option<core.EditorKey> { on_mac(.Char(sign), mods) }
+priv fn typed_on_mac(sign: u32, mods: ui.Mods) -> Option<core.EditorKey> { on_mac(.Char(sign), mods) }
 
 test "undo, redo and select all follow the command key" {
     assert typed_on_mac('z', COMMAND) == .Some(.Undo) && typed_on_mac('z', COMMAND_SHIFT) == .Some(.Redo)
@@ -62,7 +62,7 @@ test "arrows, delete and escape move, select and clear" {
 }
 
 /// What the window makes of the key that the table shows for an action; "" when it is the same.
-fn wrong_action_key(action: Action) -> str {
+priv fn wrong_action_key(action: Action) -> str {
     let .Key(key) = action.run else { return "" }
     if action.keys.is_empty() { return "" }
     let .Some(press) = key_press(action.keys, .Mac) else { return "${action.id} has no key" }

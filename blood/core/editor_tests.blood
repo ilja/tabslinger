@@ -2,42 +2,42 @@
 namespace core
 
 /// Presses `key`, which the song has to take.
-fn pressed(mut s: EditorSession, key: EditorKey) -> KeyEffect needs { std.test.Asserts } {
+priv fn pressed(mut s: EditorSession, key: EditorKey) -> KeyEffect needs { std.test.Asserts } {
     try { s.press(key)? } catch { e => {
         std.test.fail_msg("a key is refused: ${e}")
         KeyEffect.Nothing
     } }
 }
 
-fn press_all(mut s: EditorSession, keys: [EditorKey]) needs { std.test.Asserts } { for key in keys { let _ = pressed(mut s, key) } }
+priv fn press_all(mut s: EditorSession, keys: [EditorKey]) needs { std.test.Asserts } { for key in keys { let _ = pressed(mut s, key) } }
 
 /// "" or why the song refuses `key`.
-fn key_refusal(mut s: EditorSession, key: EditorKey) -> str { try { let _ = s.press(key)?; "" } catch { e => "${e}" } }
+priv fn key_refusal(mut s: EditorSession, key: EditorKey) -> str { try { let _ = s.press(key)?; "" } catch { e => "${e}" } }
 
-fn sample_session() -> EditorSession { EditorSession.new(Document.new(sample_song())) }
+priv fn sample_session() -> EditorSession { EditorSession.new(Document.new(sample_song())) }
 
-fn blank_session() -> EditorSession { EditorSession.new(Document.new(new_document_song())) }
+priv fn blank_session() -> EditorSession { EditorSession.new(Document.new(new_document_song())) }
 
 /// The sample with the cursor in bar `bar`, from 0, at `num / den`, on `string`.
-fn session_at(bar: u64, num: i64, den: u64, string: u8) -> EditorSession requires den > 0 {
+priv fn session_at(bar: u64, num: i64, den: u64, string: u8) -> EditorSession requires den > 0 {
     let session = sample_session()
     session.set_cursor(Cursor { bar, pos: Fraction.new(num, den), string })
     session
 }
 
 /// Runs the command `json` of the agent.
-fn agent_edit(mut s: EditorSession, json: str) needs { std.test.Asserts } {
+priv fn agent_edit(mut s: EditorSession, json: str) needs { std.test.Asserts } {
     let refusal = try { let _ = s.edit_document({ mut document => document.apply(.Agent, "Agent", command_of(json))? })?; "" } catch { e => "${e}" }
     if refusal != "" { std.test.fail_msg("${json}: ${refusal}") }
 }
 
 /// The text of beat `beat` of bar `bar`, both from 0.
-fn cursor_track_text(s: EditorSession, bar: u64, beat: u64) -> str { beat_text(s.document().song().tracks[0].bars[bar].voices[0].beats[beat]) }
+priv fn cursor_track_text(s: EditorSession, bar: u64, beat: u64) -> str { beat_text(s.document().song().tracks[0].bars[bar].voices[0].beats[beat]) }
 
-fn step_labels(s: EditorSession) -> Vec<str> { [step.label.clone() for step in s.document().history()] }
+priv fn step_labels(s: EditorSession) -> Vec<str> { [step.label.clone() for step in s.document().history()] }
 
 /// "bar pos string" of the cursor, the bar from 0.
-fn cursor_text(s: EditorSession) -> str { "${s.cursor().bar} ${s.cursor().pos} ${s.cursor().string}" }
+priv fn cursor_text(s: EditorSession) -> str { "${s.cursor().bar} ${s.cursor().pos} ${s.cursor().string}" }
 
 test "typing bar one into a new document matches the sample" {
     let s = blank_session()
@@ -111,7 +111,7 @@ test "the cursor moves across positions, bars and edges" {
 }
 
 @budget(max_heap_allocs: 0)
-fn move_without_allocating(mut s: EditorSession) -> bool {
+priv fn move_without_allocating(mut s: EditorSession) -> bool {
     for key in [EditorKey.Right, EditorKey.Down, EditorKey.ExtendRight, EditorKey.SelectAll, EditorKey.ClearSelection, EditorKey.Left, EditorKey.Up] {
         if (try s.press(key)).is_err() { return false }
     }

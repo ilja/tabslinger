@@ -2,7 +2,7 @@
 namespace mcp
 
 /// The sample with every mark taken off.
-fn plain_document() -> core.OpenDocument {
+priv fn plain_document() -> core.OpenDocument {
     let song = core.sample_song()
     for bar in mut song.tracks[0].bars {
         for voice in mut bar.voices {
@@ -15,7 +15,7 @@ fn plain_document() -> core.OpenDocument {
     core.OpenDocument.new(move song)
 }
 
-const PLAIN_LAST_BAR: str = "pos 0 length 1 notes 3:9 4:9 5:7"
+priv const PLAIN_LAST_BAR: str = "pos 0 length 1 notes 3:9 4:9 5:7"
 
 test "tuplet and time tools reshape a bar" {
     let open = plain_document()

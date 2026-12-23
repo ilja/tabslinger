@@ -2,21 +2,21 @@
 namespace engrave
 
 /// Ends and apex of a tab arc above its string.
-const ARC_END: f64 = 0.9
-const ARC_BULGE: f64 = 0.55
+priv const ARC_END: f64 = 0.9
+priv const ARC_BULGE: f64 = 0.55
 /// Baseline of the letter above its string.
-const SLUR_LETTER_LIFT: f64 = 1.72
-const SLUR_LETTER_SIZE: f64 = 1.1
+priv const SLUR_LETTER_LIFT: f64 = 1.72
+priv const SLUR_LETTER_SIZE: f64 = 1.1
 /// How far a tab arc runs when its other note is on another system.
-const SLUR_STUB: f64 = 2.5
+priv const SLUR_STUB: f64 = 2.5
 /// Gap between a notehead and the end of its slur.
-const SLUR_HEAD_GAP: f64 = 0.75
+priv const SLUR_HEAD_GAP: f64 = 0.75
 /// Gap between a staccato or accent and a slur.
-const SLUR_SIGN_GAP: f64 = 0.25
+priv const SLUR_SIGN_GAP: f64 = 0.25
 /// Gap between a slur and the end of a stem or a beam.
-const SLUR_STEM_GAP: f64 = 0.35
+priv const SLUR_STEM_GAP: f64 = 0.35
 
-fn draw_slurs(system: System, links: [Link], mut ink: TechniqueInk) {
+priv fn draw_slurs(system: System, links: [Link], mut ink: TechniqueInk) {
     let slurred: Vec<Link> = []
     for link in links {
         let touches = system.range.contains(link.from.bar) || system.range.contains(link.to.bar)
@@ -39,20 +39,20 @@ fn draw_slurs(system: System, links: [Link], mut ink: TechniqueInk) {
 }
 
 /// By string, then by time.
-fn sources_in_order(a: NoteAt, b: NoteAt) -> Ordering {
+priv fn sources_in_order(a: NoteAt, b: NoteAt) -> Ordering {
     if a.string != b.string { return std.Ord.cmp(a.string, b.string) }
     if a.bar != b.bar { std.Ord.cmp(a.bar, b.bar) } else { std.Ord.cmp(a.beat, b.beat) }
 }
 
 /// The column of a beat of any voice; none when it is on another system.
-fn System.column_of(s: System, voice: u64, note: NoteAt) -> Option<f64> {
+priv fn System.column_of(s: System, voice: u64, note: NoteAt) -> Option<f64> {
     for placed in s.all { if placed.voice == voice && placed.bar == note.bar && placed.beat == note.beat { return .Some(placed.x) } }
     .None
 }
 
 /// Whether a voice before this one writes its letter where `link` would: over the same
 /// string at the same time, which no hand plays twice.
-fn lettered_before(system: System, links: [Link], link: Link) -> bool {
+priv fn lettered_before(system: System, links: [Link], link: Link) -> bool {
     if link.voice == 0 { return false }
     let .Some(x) = system.column_of(link.voice, link.from) else { return false }
     for other in links {
@@ -64,7 +64,7 @@ fn lettered_before(system: System, links: [Link], link: Link) -> bool {
 }
 
 /// A chord's letter stands over its highest string only.
-fn is_highest_slur(links: [Link], link: Link) -> bool {
+priv fn is_highest_slur(links: [Link], link: Link) -> bool {
     !links.any({ higher =>
         higher.kind.is_slurred() && higher.voice == link.voice && higher.from.bar == link.from.bar
             && higher.from.beat == link.from.beat && higher.from.string < link.from.string
@@ -72,7 +72,7 @@ fn is_highest_slur(links: [Link], link: Link) -> bool {
 }
 
 /// The span of an arc between the two numbers, cut at the system's edges.
-fn arc_span(system: System, link: Link) -> Option<LineSpan> {
+priv fn arc_span(system: System, link: Link) -> Option<LineSpan> {
     let start: Option<f64> = .None
     let end: Option<f64> = .None
     if system.find(link.from.bar, link.from.beat) is .Some(i) { start = .Some(system.beats[i].right_edge() - 0.15) }
@@ -84,7 +84,7 @@ fn arc_span(system: System, link: Link) -> Option<LineSpan> {
 
 /// Where the letter of an arc stands: in the gap right after the first number, at `x`, which
 /// stays clear when the arc passes further beats.
-fn letter_x(system: System, x: f64, span: LineSpan, width: f64) -> f64 {
+priv fn letter_x(system: System, x: f64, span: LineSpan, width: f64) -> f64 {
     // Past what another voice writes beside the first number.
     let shared_end = system.shared_column_end(x)
     let gap_start = if shared_end is .Some(edge) { std.f64.max(span.from, edge) } else { span.from }
@@ -93,7 +93,7 @@ fn letter_x(system: System, x: f64, span: LineSpan, width: f64) -> f64 {
     if shared_end.is_some() { std.f64.max(middle, gap_start + width / 2.0) } else { middle }
 }
 
-fn draw_tab_arc(system: System, link: Link, lettered: bool, mut ink: TechniqueInk) {
+priv fn draw_tab_arc(system: System, link: Link, lettered: bool, mut ink: TechniqueInk) {
     let .Some(span) = arc_span(system, link) else { return }
     let y = string_y(link.from.string)
     let address = system.source_address(link.from)
@@ -124,7 +124,7 @@ struct SlurHead {
 }
 
 /// The x of its stem, when a slur on side `side` would meet it.
-fn SlurHead.stem_in_the_way(h: SlurHead, side: f64) -> Option<f64> { if h.stem.q() == side { h.stem_x } else { .None } }
+priv fn SlurHead.stem_in_the_way(h: SlurHead, side: f64) -> Option<f64> { if h.stem.q() == side { h.stem_x } else { .None } }
 
 /// The y that clears the head and its staccato or accent on side `side`.
 fn SlurHead.past(h: SlurHead, side: f64) -> f64 {
@@ -134,7 +134,7 @@ fn SlurHead.past(h: SlurHead, side: f64) -> f64 {
     if side * beyond > side * near { beyond } else { near }
 }
 
-fn System.slur_head(s: System, note: NoteAt, string: u8) -> Option<SlurHead> {
+priv fn System.slur_head(s: System, note: NoteAt, string: u8) -> Option<SlurHead> {
     let .Some(i) = s.find(note.bar, note.beat) else { return .None }
     let beat = s.beats[i]
     let .Some(head) = beat.prepared.head(string) else { return .None }
@@ -145,7 +145,7 @@ fn System.slur_head(s: System, note: NoteAt, string: u8) -> Option<SlurHead> {
 
 /// One slur over a run of notes on one string, from the first head to the last, on the side
 /// away from the stems.
-fn draw_staff_slur(system: System, run: [Link], mut ink: TechniqueInk) requires run.len > 0 {
+priv fn draw_staff_slur(system: System, run: [Link], mut ink: TechniqueInk) requires run.len > 0 {
     let first = run[0].from
     let last = run[run.len - 1].to
     let first_head = system.slur_head(first, first.string)
@@ -182,7 +182,7 @@ fn draw_staff_slur(system: System, run: [Link], mut ink: TechniqueInk) requires 
 
 /// How deep a slur from `from` to `to` has to bulge to pass what stands between its notes: the
 /// end of each stem on its side, and otherwise the outer notehead.
-fn bulge_past(system: System, first: NoteAt, last: NoteAt, from: Point, to: Point, side: f64) -> f64 {
+priv fn bulge_past(system: System, first: NoteAt, last: NoteAt, from: Point, to: Point, side: f64) -> f64 {
     let deepest: f64 = 0.0
     for beat in system.beats {
         let after_first = beat.bar > first.bar || (beat.bar == first.bar && beat.beat > first.beat)
@@ -196,7 +196,7 @@ fn bulge_past(system: System, first: NoteAt, last: NoteAt, from: Point, to: Poin
     deepest
 }
 
-fn slur_obstacle(system: System, beat: PlacedBeat, side: f64) -> Option<Point> {
+priv fn slur_obstacle(system: System, beat: PlacedBeat, side: f64) -> Option<Point> {
     let .Some(outer) = outer_head(beat.prepared, side) else { return .None }
     let .Some(head) = beat.prepared.head(outer.string) else { return .None }
     let x = beat.x + head.pen_x + head.glyph.width() / 2.0
@@ -208,14 +208,14 @@ fn slur_obstacle(system: System, beat: PlacedBeat, side: f64) -> Option<Point> {
 
 /// The end of the stem at the place where the beat has its own: grace notes and voices before
 /// it may stand there too.
-fn stem_tip(system: System, beat: PlacedBeat) -> Option<Point> {
+priv fn stem_tip(system: System, beat: PlacedBeat) -> Option<Point> {
     let .Some(dx) = beat.prepared.stem_x() else { return .None }
     for stem in system.stems { if stem.voice == system.voice && (stem.at.x - beat.x - dx).abs() < 1e-6 { return .Some(stem.at) } }
     .None
 }
 
 /// An up stem stands right of its heads, a down stem left; a whole note has none.
-fn stem_side(beat: PlacedBeat, head_centre: f64) -> Direction {
+priv fn stem_side(beat: PlacedBeat, head_centre: f64) -> Direction {
     if beat.prepared.stem_x() is .Some(x) { if beat.x + x > head_centre { return .Up } }
     .Down
 }

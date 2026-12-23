@@ -2,7 +2,7 @@
 namespace pdf
 
 /// The value of the run in which `character` lies.
-fn run_value(runs: [u32], character: u32) -> u32 {
+priv fn run_value(runs: [u32], character: u32) -> u32 {
     let low: u64 = 0
     let high = runs.len()
     while low + 1 < high {
@@ -13,7 +13,7 @@ fn run_value(runs: [u32], character: u32) -> u32 {
 }
 
 /// The row of a table of `width` columns that starts with `key`: the index of its first value.
-fn row_of(table: [u32], width: u64, key: u32) -> Option<u64> requires width > 0 {
+priv fn row_of(table: [u32], width: u64, key: u32) -> Option<u64> requires width > 0 {
     let low: u64 = 0
     let high = table.len() / width
     while low < high {
@@ -29,9 +29,9 @@ fn row_of(table: [u32], width: u64, key: u32) -> Option<u64> requires width > 0 
 @derive(Copy, Eq)
 enum CharKind { Other, NonspacingMark, SpacingMark, EnclosingMark, Digit, Space, Format, Letter }
 
-const KINDS: [CharKind; 8] = [.Other, .NonspacingMark, .SpacingMark, .EnclosingMark, .Digit, .Space, .Format, .Letter]
+priv const KINDS: [CharKind; 8] = [.Other, .NonspacingMark, .SpacingMark, .EnclosingMark, .Digit, .Space, .Format, .Letter]
 
-fn char_kind(character: u32) -> CharKind {
+priv fn char_kind(character: u32) -> CharKind {
     if character >= 0x40 && character < 0x80 {
         // The two rows of ASCII letters, the most common characters.
         let letter = character & 0x1F
@@ -64,12 +64,12 @@ enum Script {
     Unlisted
 }
 
-const SCRIPTS: [Script; 16] = [
+priv const SCRIPTS: [Script; 16] = [
     .None, .Latin, .Greek, .Cyrillic, .Armenian, .Hebrew, .Arabic, .Georgian,
     .Hangul, .Hiragana, .Katakana, .Bopomofo, .Han, .Thai, .Lao, .Unlisted,
 ]
 
-fn script_of(character: u32) -> Script { SCRIPTS[run_value(SCRIPT_RUNS, character).to_u64() & 15] }
+priv fn script_of(character: u32) -> Script { SCRIPTS[run_value(SCRIPT_RUNS, character).to_u64() & 15] }
 
 /// The name of the script in a font.
 fn Script.tag(script: Script) -> u64 {
@@ -93,10 +93,10 @@ fn Script.tag(script: Script) -> u64 {
 
 /// The combining classes 10 to 35 in the order in which fonts expect the marks, not that of
 /// Unicode: a dagesh before the vowel, a shadda before the others.
-const MARK_ORDER: [u8; 27] = [22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26, 28, 29, 30, 31, 32, 33, 27, 34, 35, 36]
+priv const MARK_ORDER: [u8; 27] = [22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26, 28, 29, 30, 31, 32, 33, 27, 34, 35, 36]
 
 /// Where a mark stands among the marks of its letter, 0 for what is no such mark.
-fn mark_class(character: u32) -> u8 {
+priv fn mark_class(character: u32) -> u8 {
     if character < 0x300 { return 0 }
     match character {
         // Tibetan and Tai Tham signs that come after all others, and one that comes first.
@@ -114,29 +114,29 @@ fn mark_class(character: u32) -> u8 {
     }
 }
 
-fn mirrored(character: u32) -> Option<u32> {
+priv fn mirrored(character: u32) -> Option<u32> {
     let .Some(at) = row_of(MIRRORS, 2, character) else { return .None }
     .Some(MIRRORS[at + 1])
 }
 
 /// Characters that leave no mark on the page unless the font has a rule for them.
-fn is_default_ignorable(c: u32) -> bool {
+priv fn is_default_ignorable(c: u32) -> bool {
     c == 0xAD || c == 0x34F || c == 0x61C || c >= 0x17B4 && c <= 0x17B5 || c >= 0x180B && c <= 0x180E
         || c >= 0x200B && c <= 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x206F
         || c >= 0xFE00 && c <= 0xFE0F || c == 0xFEFF || c >= 0xFFF0 && c <= 0xFFF8
         || c >= 0x1D173 && c <= 0x1D17A || c >= 0xE0000 && c <= 0xE0FFF
 }
 
-const SYLLABLES: u32 = 0xAC00
-const LEADS: u32 = 0x1100
-const VOWELS: u32 = 0x1161
-const TAILS: u32 = 0x11A7
-const LEAD_COUNT: u32 = 19
-const VOWEL_COUNT: u32 = 21
-const TAIL_COUNT: u32 = 28
-const SYLLABLE_COUNT: u32 = 11_172
+priv const SYLLABLES: u32 = 0xAC00
+priv const LEADS: u32 = 0x1100
+priv const VOWELS: u32 = 0x1161
+priv const TAILS: u32 = 0x11A7
+priv const LEAD_COUNT: u32 = 19
+priv const VOWEL_COUNT: u32 = 21
+priv const TAIL_COUNT: u32 = 28
+priv const SYLLABLE_COUNT: u32 = 11_172
 
-fn composed_hangul(a: u32, b: u32) -> Option<u32> {
+priv fn composed_hangul(a: u32, b: u32) -> Option<u32> {
     if a >= LEADS && a < LEADS + LEAD_COUNT && b >= VOWELS && b < VOWELS + VOWEL_COUNT {
         return .Some(SYLLABLES + ((a - LEADS) * VOWEL_COUNT + (b - VOWELS)) * TAIL_COUNT)
     }
@@ -145,7 +145,7 @@ fn composed_hangul(a: u32, b: u32) -> Option<u32> {
 }
 
 /// The one character that `a` and `b` are equal to.
-fn composed(a: u32, b: u32) -> Option<u32> {
+priv fn composed(a: u32, b: u32) -> Option<u32> {
     if composed_hangul(a, b) is .Some(whole) { return .Some(whole) }
     // The table is sorted by both.
     let low: u64 = 0
@@ -161,7 +161,7 @@ fn composed(a: u32, b: u32) -> Option<u32> {
 }
 
 /// The two characters that `character` is equal to; the second is 0 where it is equal to one.
-fn decomposed(character: u32) -> Option<(u32, u32)> {
+priv fn decomposed(character: u32) -> Option<(u32, u32)> {
     if character >= SYLLABLES && character < SYLLABLES + SYLLABLE_COUNT {
         let index = character - SYLLABLES
         let tail = index % TAIL_COUNT

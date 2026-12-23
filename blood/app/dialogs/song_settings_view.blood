@@ -1,19 +1,19 @@
 /// How the settings dialogs look.
 namespace app
 
-const SONG_SETTINGS_WIDTH: f32 = 720.0
-const TRACK_SETTINGS_WIDTH: f32 = 420.0
-const UNFIT_WIDTH: f32 = 440.0
-const FORM_LIST_HEIGHT: f32 = 320.0
-const FORM_LIST_WIDTH: f32 = 160.0
-const TERM_WIDTH: f32 = 72.0
-const FORM_KEY: str = "song-dialog"
+priv const SONG_SETTINGS_WIDTH: f32 = 720.0
+priv const TRACK_SETTINGS_WIDTH: f32 = 420.0
+priv const UNFIT_WIDTH: f32 = 440.0
+priv const FORM_LIST_HEIGHT: f32 = 320.0
+priv const FORM_LIST_WIDTH: f32 = 160.0
+priv const TERM_WIDTH: f32 = 72.0
+priv const FORM_KEY: str = "song-dialog"
 /// The heights of an entry, of one that is a switch, and of a heading.
-const ENTRY_HEIGHT: f32 = 52.0
-const SWITCH_HEIGHT: f32 = 40.0
-const HEADING_HEIGHT: f32 = 20.0
+priv const ENTRY_HEIGHT: f32 = 52.0
+priv const SWITCH_HEIGHT: f32 = 40.0
+priv const HEADING_HEIGHT: f32 = 20.0
 /// What the dialog needs beside its body: the room around it, its header and its footer.
-const FORM_FRAME: f32 = 2.0 * kit.SPACE_16 + 52.0 + 57.0
+priv const FORM_FRAME: f32 = 2.0 * kit.SPACE_16 + 52.0 + 57.0
 
 fn SettingsForm.width(f: SettingsForm) -> f32 { if f.of is .Track { .. } { TRACK_SETTINGS_WIDTH } else { SONG_SETTINGS_WIDTH } }
 
@@ -26,13 +26,13 @@ fn SettingsForm.title(f: SettingsForm) -> str {
 }
 
 /// The height of the track's column.
-fn SettingsForm.track_height(f: SettingsForm, asks_to_keep: bool) -> f32 {
+priv fn SettingsForm.track_height(f: SettingsForm, asks_to_keep: bool) -> f32 {
     let entries: f32 = 6.0 + (if f.preset is .None { 1.0 } else { 0.0 }) + (if asks_to_keep { 1.0 } else { 0.0 })
     entries * (ENTRY_HEIGHT + kit.SPACE_12) + SWITCH_HEIGHT
 }
 
 /// The height of all entries, without a message.
-fn SettingsForm.entries_height(f: SettingsForm, asks_to_keep: bool) -> f32 {
+priv fn SettingsForm.entries_height(f: SettingsForm, asks_to_keep: bool) -> f32 {
     let next = ENTRY_HEIGHT + kit.SPACE_12
     match f.of {
         .Song { .. } => std.f32.max(6.0 * next - kit.SPACE_12, f.track_height(asks_to_keep))
@@ -45,7 +45,7 @@ fn SettingsForm.entries_height(f: SettingsForm, asks_to_keep: bool) -> f32 {
 fn SettingsForm.view_height(_f: SettingsForm, window: ui.Size) -> f32 { std.f32.max(window.h - FORM_FRAME, 100.0) }
 
 /// The part of the form that scrolls.
-fn form_content() -> ui.Id { kit.panel_id(ui.key("root"), FORM_KEY).child("body").child("form").child("view").child("content") }
+priv fn form_content() -> ui.Id { kit.panel_id(ui.key("root"), FORM_KEY).child("body").child("form").child("view").child("content") }
 
 /// The id of the field of an entry.
 fn SettingsForm.entry_id(f: SettingsForm, entry: Entry) -> ui.Id {
@@ -59,9 +59,9 @@ fn SettingsForm.entry_id(f: SettingsForm, entry: Entry) -> ui.Id {
     }
 }
 
-fn SettingsForm.track_column(f: SettingsForm) -> str { if f.of is .Track { .. } { "left" } else { "right" } }
+priv fn SettingsForm.track_column(f: SettingsForm) -> str { if f.of is .Track { .. } { "left" } else { "right" } }
 
-const ALL_ENTRIES: [Entry; 20] = [
+priv const ALL_ENTRIES: [Entry; 20] = [
     .Title, .Subtitle, .Artist, .Tempo, .Numerator, .Denominator, .Section, .Times, .Ending, .EndingLastBar, .TrackName, .Instrument, .Capo, .Volume,
     .String(0), .String(1), .String(2), .String(3), .String(4), .String(5),
 ]
@@ -80,7 +80,7 @@ fn SettingsForm.first_entry(f: SettingsForm) -> Entry {
     }
 }
 
-fn draw_settings_form(s: AppState, f: SettingsForm, mut v: ui.View<Msg>) {
+priv fn draw_settings_form(s: AppState, f: SettingsForm, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
     let asks_to_keep = f.asks_what_to_keep(s.song())
@@ -125,49 +125,49 @@ fn draw_settings_form(s: AppState, f: SettingsForm, mut v: ui.View<Msg>) {
 }
 
 @inline
-fn form_column(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+priv fn form_column(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12 }) { mut v => body(mut v) }
 }
 
 /// An entry with its text.
-fn typed_entry(f: SettingsForm, entry: Entry, placeholder: str, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn typed_entry(f: SettingsForm, entry: Entry, placeholder: str, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.field(mut v, entry.label(), entry.label(), "", k) { mut v => entry_input(f, entry, "input", placeholder, kit.TextInputSpec {}, k, mut v) }
 }
 
-fn entry_input(f: SettingsForm, entry: Entry, key: str, placeholder: str, spec: kit.TextInputSpec, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn entry_input(f: SettingsForm, entry: Entry, key: str, placeholder: str, spec: kit.TextInputSpec, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.text_input(mut v, key, entry.label(), placeholder, f.texts[entry.place()], spec, k) { move change => in_dialog(.Typed { entry, change: move change }) }
 }
 
-fn picker_label(picker: Picker) -> str {
+priv fn picker_label(picker: Picker) -> str {
     match picker { .Key => "Key", .Meter => "Time signature", .Tuning => "Tuning", .StartSign => "At the start", .EndSign => "At the end" }
 }
 
-fn draw_picker(f: SettingsForm, picker: Picker, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_picker(f: SettingsForm, picker: Picker, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.select(mut v, "select", picker_label(picker), f.chosen(picker), f.popup, kit.SelectSpec {}, k) { move msg => in_dialog(.Pick { picker, msg: move msg }) }
 }
 
-fn picked_entry(f: SettingsForm, picker: Picker, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn picked_entry(f: SettingsForm, picker: Picker, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.field(mut v, picker_label(picker), picker_label(picker), "", k) { mut v => draw_picker(f, picker, k, mut v) }
 }
 
-fn segments_entry(label: str, labels: [str], chosen: u64, of: FormSegments, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn segments_entry(label: str, labels: [str], chosen: u64, of: FormSegments, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.field(mut v, label, label, "", k) { mut v =>
         kit.segments(mut v, "segments", label, labels, .Some(chosen), kit.SegmentsSpec {}, k) { index => in_dialog(.Segment { of, index }) }
     }
 }
 
-fn switch_entry(label: str, is_on: bool, which: FormSwitch, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn switch_entry(label: str, is_on: bool, which: FormSwitch, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.field(mut v, label, label, "", k) { mut v => kit.switch(mut v, "switch", label, is_on, kit.ToggleSpec { hide_label: true }, k, in_dialog(.Flip { which })) }
 }
 
-fn draw_song_entries(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_song_entries(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     for entry in [Entry.Title, .Subtitle, .Artist, .Tempo] { typed_entry(f, entry, "", k, mut v) }
     picked_entry(f, .Key, k, mut v)
     draw_meter(f, k, mut v)
 }
 
 /// The list of time signatures, and the fields for one that is not on it.
-fn draw_meter(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_meter(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.field(mut v, "Time signature", "Time signature", "", k) { mut v =>
         v.row("meter", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8, align: .Center }) { mut v =>
             draw_picker(f, .Meter, k, mut v)
@@ -181,7 +181,7 @@ fn draw_meter(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_track_entries(f: SettingsForm, asks_to_keep: bool, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_track_entries(f: SettingsForm, asks_to_keep: bool, k: kit.Kit, mut v: ui.View<Msg>) {
     typed_entry(f, .TrackName, "", k, mut v)
     typed_entry(f, .Instrument, "", k, mut v)
     picked_entry(f, .Tuning, k, mut v)
@@ -194,7 +194,7 @@ fn draw_track_entries(f: SettingsForm, asks_to_keep: bool, k: kit.Kit, mut v: ui
 }
 
 /// The six note names, the lowest string first.
-fn draw_strings(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_strings(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     kit.field(mut v, "Strings", "Strings, low to high", "", k) { mut v =>
         v.row("strings", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
             for i in 0..STRINGS {
@@ -206,10 +206,10 @@ fn draw_strings(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_heading(title: str, k: kit.Kit, mut v: ui.View<Msg>) { kit.text_line(mut v, "heading", title, kit.TYPE_UI_MEDIUM, k.c.text_muted, .Fill) }
+priv fn draw_heading(title: str, k: kit.Kit, mut v: ui.View<Msg>) { kit.text_line(mut v, "heading", title, kit.TYPE_UI_MEDIUM, k.c.text_muted, .Fill) }
 
 /// How the bar is timed.
-fn draw_bar_time(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_bar_time(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     draw_heading("Time", k, mut v)
     typed_entry(f, .Tempo, "", k, mut v)
     picked_entry(f, .Key, k, mut v)
@@ -220,7 +220,7 @@ fn draw_bar_time(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
 }
 
 /// How the song goes through the bar.
-fn draw_bar_course(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_bar_course(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
     draw_heading("Repeats and signs", k, mut v)
     v.row("repeats", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16 }) { mut v =>
         switch_entry("Repeat start", f.repeat_start, .RepeatStart, k, mut v)
@@ -234,7 +234,7 @@ fn draw_bar_course(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
 }
 
 /// The report after a retune.
-fn draw_unfit(s: AppState, report: str, mut v: ui.View<Msg>) {
+priv fn draw_unfit(s: AppState, report: str, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     kit.dialog(mut v, "retune-report", "Some notes did not fit", report, kit.DialogSpec { width: UNFIT_WIDTH, alert: true }, k, in_dialog(.Close), .Some(in_dialog(.Accept)), { mut _v => }) { mut v =>
         kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, k.on_dialog(), in_dialog(.Accept))

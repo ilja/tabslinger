@@ -120,7 +120,7 @@ test "a warm frame with a lens open allocates nothing" {
 }
 
 /// The key of one character of a golden line.
-fn golden_lens_key(ch: u32) -> KeyPress {
+priv fn golden_lens_key(ch: u32) -> KeyPress {
     let plain = ui.Mods {}
     match ch {
         '<' => KeyPress { key: .Left, mods: plain }
@@ -137,22 +137,22 @@ fn golden_lens_key(ch: u32) -> KeyPress {
 }
 
 /// The lenses in the order of the golden lines.
-const GOLDEN_LENS_KINDS: [core.LensKind; 20] = [
+priv const GOLDEN_LENS_KINDS: [core.LensKind; 20] = [
     .Slide, .Bend, .Whammy, .Grace, .Harmonic, .Rasgueado, .Rake, .Arpeggio, .Scrape, .Swell, .Wah, .LeftFinger, .RightFinger, .Dynamic, .Sound
     .Tuplet, .Barre, .Octave, .ChordName, .Text,
 ]
-const GOLDEN_USES_OF_A_LENS: u64 = 8
+priv const GOLDEN_USES_OF_A_LENS: u64 = 8
 
 /// 64-bit FNV-1a of the text and a line end, as the oracle writes it.
 @overflow(wrap)
-fn golden_hash(text: str) -> u64 {
+priv fn golden_hash(text: str) -> u64 {
     let hash: u64 = 0xcbf29ce484222325
     let bytes: [u8] = text
     for b in bytes { hash = (hash ^ b.to_u64()) * 0x100000001b3 }
     (hash ^ 10) * 0x100000001b3
 }
 
-fn hex16(n: u64) -> str {
+priv fn hex16(n: u64) -> str {
     let digits = "0123456789abcdef"
     let text: str = ""
     for i in 0..16u64 {
@@ -163,7 +163,7 @@ fn hex16(n: u64) -> str {
 }
 
 /// Opens one lens, uses its keys and closes it, and answers the step it made and the song.
-fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost } {
+priv fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost } {
     let parts = line.split("\t")
     let place = [std.num.parse_u64(word) ?? 0 for word in parts[1].split(" ")]
     let song = if parts[0] == "1" { core.technique_song() } else { core.sample_song() }

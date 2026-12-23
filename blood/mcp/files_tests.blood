@@ -1,10 +1,10 @@
 /// Paths, and reads and writes in a file system in memory.
 namespace mcp
 
-fn failure_of_read(path: str) -> str needs { std.sys.Fs } { try { read_document(path)?; "" } catch { e => "$e" } }
+priv fn failure_of_read(path: str) -> str needs { std.sys.Fs } { try { read_document(path)?; "" } catch { e => "$e" } }
 
-fn refusal(path: str) -> str { try { check_path(path)?; "" } catch { e => "$e" } }
-fn wav_refusal(path: str) -> str { try { check_wav_path(path)?; "" } catch { e => "$e" } }
+priv fn refusal(path: str) -> str { try { check_path(path)?; "" } catch { e => "$e" } }
+priv fn wav_refusal(path: str) -> str { try { check_wav_path(path)?; "" } catch { e => "$e" } }
 
 test "a document path is absolute and ends in .tabslinger" {
     assert refusal("/tmp/a.tabslinger") == ""

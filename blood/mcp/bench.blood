@@ -1,9 +1,9 @@
 /// How long the bridge takes for a call, without the sockets. `mcp-check load` measures those.
 namespace mcp
 
-const BENCH_TOOLS: [str; 2] = ["get_outline", "write_beat"]
+priv const BENCH_TOOLS: [str; 2] = ["get_outline", "write_beat"]
 
-fn bench_session() -> Session {
+priv fn bench_session() -> Session {
     let tools: Vec<ToolDef> = [ToolDef { name: name.clone(), description: "", kind: .Write, schema: "{}" } for name in BENCH_TOOLS]
     let session = Session.new(server_info(), tools)
     let _ = session.read(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
@@ -36,7 +36,7 @@ pub fn bench_read_request(mut b: std.perf.Bencher) -> u64 {
 }
 
 /// A call from its text to that of the reply, on a song of 300 bars.
-fn bench_tool(mut b: std.perf.Bencher, name: str, text: str) -> u64 {
+priv fn bench_tool(mut b: std.perf.Bencher, name: str, text: str) -> u64 {
     let open = core.OpenDocument.new(core.long_sample_song(300))
     let bytes: u64 = 0
     provide { std.sys.Fs.Empty } {

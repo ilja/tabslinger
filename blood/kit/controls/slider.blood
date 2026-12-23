@@ -1,9 +1,9 @@
 /// A horizontal slider. `ui.kit` calculates its steps; the look and the keys are the Rust kit's.
 namespace kit
 
-const SLIDER_HEIGHT: f32 = 24.0
-const SLIDER_KNOB: f32 = 18.0
-const SLIDER_BAR: f32 = 4.0
+priv const SLIDER_HEIGHT: f32 = 24.0
+priv const SLIDER_KNOB: f32 = 18.0
+priv const SLIDER_BAR: f32 = 4.0
 
 @derive(Copy)
 pub struct SliderSpec {
@@ -25,7 +25,7 @@ fn SliderSpec.steps(s: SliderSpec, step: f32) -> ui.kit.SliderSpec {
 }
 
 /// The value `steps` arrow keys away, on the slider's own steps.
-fn SliderSpec.by_keys(s: SliderSpec, value: f32, steps: f32) -> SliderChange {
+priv fn SliderSpec.by_keys(s: SliderSpec, value: f32, steps: f32) -> SliderChange {
     SliderChange { value: ui.kit.slider_snap(value + steps * s.key_step, s.steps(s.step)), done: true }
 }
 

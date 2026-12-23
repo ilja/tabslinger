@@ -1,7 +1,7 @@
 /// The guard before a song is thrown away: its steps, and every order of what can happen.
 namespace core
 
-fn guard_asking(action: Pending) -> UnsavedGuard needs { std.test.Asserts } {
+priv fn guard_asking(action: Pending) -> UnsavedGuard needs { std.test.Asserts } {
     let guard: UnsavedGuard = .Idle
     assert guard.request(action.clone(), true) == .Ask
     guard
@@ -56,7 +56,7 @@ struct GuardWorld {
 }
 
 @derive(Copy, Eq, Hash)
-enum GuardPanel {
+priv enum GuardPanel {
     Closed
     Save
     /// `edited` when the song changed behind the panel, `given_up` when the user answered before it
@@ -65,15 +65,15 @@ enum GuardPanel {
 }
 
 @derive(Eq, Hash)
-enum GuardAct { Edit, Undo, Save, Ask(Pending), Answer(Answer), PanelChose { wrote: bool }, PanelCancelled }
+priv enum GuardAct { Edit, Undo, Save, Ask(Pending), Answer(Answer), PanelChose { wrote: bool }, PanelCancelled }
 
 /// The app's file actions with the real guard, cut down to what can lose a song. `broken` plants
 /// one fault, to show that the search finds it.
 @derive(Copy)
-struct GuardModel { broken: GuardFault = .None }
+priv struct GuardModel { broken: GuardFault = .None }
 
 @derive(Copy, Eq)
-enum GuardFault {
+priv enum GuardFault {
     None
     /// The guard is told a dirty song is clean.
     HidesEdits
@@ -184,7 +184,7 @@ impl verify.Named<GuardAct> for GuardModel {
     }
 }
 
-fn explored_guard(broken: GuardFault) -> verify.Proof<GuardAct> {
+priv fn explored_guard(broken: GuardFault) -> verify.Proof<GuardAct> {
     verify.spec<GuardModel, GuardWorld, GuardAct>(GuardModel { broken }).try_explore(.{ name: "unsaved_guard", deadlock: false }).verdict
 }
 

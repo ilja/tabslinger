@@ -4,12 +4,12 @@ namespace sound
 
 /// What one side of a ring does next.
 @derive(Copy, Eq, Hash)
-enum RingStep { LookForRoom, Fill, SayFilled, LookForItem, Empty, SayEmptied }
+priv enum RingStep { LookForRoom, Fill, SayFilled, LookForItem, Empty, SayEmptied }
 
 /// A ring of two slots as the memory of two threads sees it: each side reads the count of the other
 /// as it was published, or an older one. The counts and the slots are addresses.
 @derive(Eq, Hash)
-struct RingState {
+priv struct RingState {
     memory: verify.WeakMem
     putter: RingStep = .LookForRoom
     taker: RingStep = .LookForItem
@@ -20,23 +20,23 @@ struct RingState {
     wrong: bool = false
 }
 
-const PUTTER: u16 = 0
-const TAKER: u16 = 1
-const PUT_COUNT: u16 = 0
-const TAKEN_COUNT: u16 = 1
-const FIRST_SLOT: u16 = 2
-const SLOTS: u64 = 2
-const ITEMS: u64 = 4
+priv const PUTTER: u16 = 0
+priv const TAKER: u16 = 1
+priv const PUT_COUNT: u16 = 0
+priv const TAKEN_COUNT: u16 = 1
+priv const FIRST_SLOT: u16 = 2
+priv const SLOTS: u64 = 2
+priv const ITEMS: u64 = 4
 
 /// A step of one side; `version` picks which of the values it may see a look reads.
 @derive(Copy, Eq, Hash)
-struct RingAction { putter: bool, version: u32 }
+priv struct RingAction { putter: bool, version: u32 }
 
 /// `publish` is the order in which a count is stored.
 @derive(Copy)
-struct RingModel { publish: std.sync.Ordering }
+priv struct RingModel { publish: std.sync.Ordering }
 
-fn slot_address(count: u64) -> u16 { FIRST_SLOT + (count % SLOTS).to_u16() }
+priv fn slot_address(count: u64) -> u16 { FIRST_SLOT + (count % SLOTS).to_u16() }
 
 impl verify.Model<RingState, RingAction> for RingModel {
     fn init(_m: Self, mut out: Vec<RingState>) { out.push(RingState { memory: verify.WeakMem.new(2, 4) }) }
@@ -204,7 +204,7 @@ test "two threads pass every item on in order" {
     ring.release_with { move ring => ring.close() }
 }
 
-fn put_soon(ring: Shared<Ring<u64>>, item: u64) {
+priv fn put_soon(ring: Shared<Ring<u64>>, item: u64) {
     while true {
         let .Some(slot) = ring.with({ ring => ring.free_slot() }) else { continue }
         let _ = slot.exchange(.Some(item))
@@ -214,7 +214,7 @@ fn put_soon(ring: Shared<Ring<u64>>, item: u64) {
 }
 
 /// Takes `count` items and says how many were not the next.
-fn taken_wrong(ring: Shared<Ring<u64>>, count: u64) -> u64 {
+priv fn taken_wrong(ring: Shared<Ring<u64>>, count: u64) -> u64 {
     let wrong: u64 = 0
     let next: u64 = 0
     while next < count {
@@ -227,7 +227,7 @@ fn taken_wrong(ring: Shared<Ring<u64>>, count: u64) -> u64 {
 }
 
 /// Renders the engine it is sent until the remote stops it, and gives the most memory a block took.
-fn render_on_a_thread(engines: std.sync.Channel<Engine>) -> u64 fails { std.sync.ChannelClosed } {
+priv fn render_on_a_thread(engines: std.sync.Channel<Engine>) -> u64 fails { std.sync.ChannelClosed } {
     let engine = engines.recv()?
     let block: Vec<f32> = Vec.filled(256, 0.0f32)
     let most: u64 = 0

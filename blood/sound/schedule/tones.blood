@@ -4,11 +4,11 @@ namespace sound
 
 /// Where a voice left a string.
 @derive(Copy)
-struct LeftString { tone: u64, strike: u64, lead: Option<Lead> }
+priv struct LeftString { tone: u64, strike: u64, lead: Option<Lead> }
 
 /// A string of a strike's note.
 @derive(Copy)
-struct NoteOfStroke {
+priv struct NoteOfStroke {
     voice: u64
     strike: u64
     stroke: Stroke
@@ -37,10 +37,10 @@ struct Hands {
 
 /// A strike by its voice and place, and when it starts.
 @derive(Copy)
-struct StrikeRef { start: f64, voice: u64, index: u64 }
+priv struct StrikeRef { start: f64, voice: u64, index: u64 }
 
 /// The tones of the strikes of all voices.
-fn track_tones(track: core.Track, voices: [Vec<Strike>]) -> Tones {
+priv fn track_tones(track: core.Track, voices: [Vec<Strike>]) -> Tones {
     let tuning = track.sounding_tuning()
     let open: [f64; 6] = [0.0; 6]
     for i in 0..instrument.STRINGS { open[i] = tuning.open_midi[i].to_f64() }
@@ -162,7 +162,7 @@ fn Tones.hold(mut a: Tones, index: u64, note: core.Note, place: NoteOfStroke, en
 
 /// True when nothing but grace notes lies between the two strikes. A tie also holds over beats
 /// that leave its string alone.
-fn follows(track: core.Track, strikes: [Strike], before: u64, index: u64, note: core.Note) -> bool {
+priv fn follows(track: core.Track, strikes: [Strike], before: u64, index: u64, note: core.Note) -> bool {
     for i in before + 1..=index {
         if strikes[i].played > strikes[i - 1].played + 1 { return false }
         if i == index || strikes[i].grace.is_some() { continue }
@@ -174,7 +174,7 @@ fn follows(track: core.Track, strikes: [Strike], before: u64, index: u64, note: 
 
 /// Carry the tone the voice left into `note`, when it leads there or is tied. False when the note
 /// is picked.
-fn Hands.carry(mut h: Hands, left: LeftString, note: core.Note, raked: bool, at: f64, velocity: f64, end: f64) -> bool {
+priv fn Hands.carry(mut h: Hands, left: LeftString, note: core.Note, raked: bool, at: f64, velocity: f64, end: f64) -> bool {
     let string = h.all.tones[left.tone].string
     let fret = match note.fret { .Number(number) => number, .Muted => 0u8 }
     let pitch = h.open[string] + fret.to_f64()
@@ -220,7 +220,7 @@ fn Hands.carry(mut h: Hands, left: LeftString, note: core.Note, raked: bool, at:
 
 /// A tone, and until when it is heard.
 @derive(Copy)
-struct HeardTone { until: f64, start: f64, tone: u64 }
+priv struct HeardTone { until: f64, start: f64, tone: u64 }
 
 /// The bar moves every string that sounds while it moves.
 fn Tones.whammy(mut a: Tones, track: core.Track, voices: [Vec<Strike>]) {
@@ -244,7 +244,7 @@ fn Tones.whammy(mut a: Tones, track: core.Track, voices: [Vec<Strike>]) {
 }
 
 /// The tones of each string in time order, each heard until the next one takes the string.
-fn Tones.heard_tones(a: Tones) -> Vec<Vec<HeardTone>> {
+priv fn Tones.heard_tones(a: Tones) -> Vec<Vec<HeardTone>> {
     let strings: Vec<Vec<HeardTone>> = [[] for _ in 0..instrument.STRINGS]
     for tone in 0..a.tones.len() {
         strings[a.tones[tone].string].push(HeardTone { until: a.tones[tone].end, start: a.tones[tone].start, tone })
@@ -264,7 +264,7 @@ fn Tones.heard_tones(a: Tones) -> Vec<Vec<HeardTone>> {
 
 /// For each strike, the start of the voice's next beat without let ring, or else the end of the
 /// voice.
-fn voice_ring_ends(track: core.Track, strikes: [Strike]) -> Vec<f64> {
+priv fn voice_ring_ends(track: core.Track, strikes: [Strike]) -> Vec<f64> {
     let next: f64 = 0.0
     for strike in strikes { next = next.max(strike.end) }
     let ends: Vec<f64> = Vec.filled(strikes.len, 0.0)

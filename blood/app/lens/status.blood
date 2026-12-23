@@ -2,9 +2,9 @@
 namespace app
 
 /// How many of a lens's own keys a compact bar shows.
-const COMPACT_LENS_HINTS: u64 = 3
-const HINT_GAP: f32 = 6.0
-const HINT_MARGIN: f32 = 15.0
+priv const COMPACT_LENS_HINTS: u64 = 3
+priv const HINT_GAP: f32 = 6.0
+priv const HINT_MARGIN: f32 = 15.0
 
 /// What the status bar shows of a lens depends on this.
 fn LensState.status_code(l: LensState) -> u64 {
@@ -15,10 +15,10 @@ fn LensState.status_code(l: LensState) -> u64 {
 }
 
 /// The title of the lens says that it works on a selection.
-fn names_selection(draft: core.LensDraft) -> bool { match draft { .Chooser(d) => d.targets().selection, _ => false } }
+priv fn names_selection(draft: core.LensDraft) -> bool { match draft { .Chooser(d) => d.targets().selection, _ => false } }
 
 /// The mode of the window: writing notes, or the open lens.
-fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
+priv fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
     let (name, fill, ink) = if s.lens.open is .Some(open) {
         (std.text.ascii_upper_str(lens_look(open.draft()).title), chrome.accent, chrome.accent_ink)
     } else { ("NOTE", k.shown(k.c.border_base), k.c.text_base) }
@@ -28,7 +28,7 @@ fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, 
 }
 
 /// The keys of the open lens. A compact bar keeps the first ones beside Enter and Esc.
-fn draw_lens_hints(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_lens_hints(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let .Some(open) = s.lens.open else { return }
     let hints = lens_hints(open.draft())
     let shown = if s.is_compact() { std.num.min(COMPACT_LENS_HINTS, hints.len()) } else { hints.len() }
@@ -39,7 +39,7 @@ fn draw_lens_hints(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.
 }
 
 /// The line after the position takes a point of the first margin.
-fn draw_lens_hint(index: u64, key: str, action: str, cap: kit.KeyCapColors, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_lens_hint(index: u64, key: str, action: str, cap: kit.KeyCapColors, k: kit.Kit, mut v: ui.View<Msg>) {
     v.row_at("hint", index, ui.Box { w: .Hug, h: .Hug, gap: HINT_GAP, align: .Center, pad: left_right(if index == 0 { HINT_MARGIN - 1.0 } else { HINT_MARGIN }, 0.0) }) { mut v =>
         kit.key_cap(mut v, "cap", key, cap)
         kit.frame_text(mut v, "name", action, 12.0, 400, k.c.text_base)

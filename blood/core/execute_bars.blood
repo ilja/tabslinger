@@ -2,9 +2,9 @@
 namespace core
 
 /// The number of the last of `count` bars from `bar` on, as refusals name it; saturates.
-fn last_of(bar: u32, count: u32) -> u32 { bar.saturating_add(count).saturating_sub(1) }
+priv fn last_of(bar: u32, count: u32) -> u32 { bar.saturating_add(count).saturating_sub(1) }
 
-fn execute_insert_bars(mut song: Song, mut patch: Patch, command: InsertBars) -> Applied fails { CommandError } {
+priv fn execute_insert_bars(mut song: Song, mut patch: Patch, command: InsertBars) -> Applied fails { CommandError } {
     let bars = song.bars.len()
     let (bar, count) = (command.bar.to_u64(), command.count.to_u64())
     if count < 1 || bar < 1 || bar > bars + 1 || bars + count > MAX_BARS {
@@ -19,7 +19,7 @@ fn execute_insert_bars(mut song: Song, mut patch: Patch, command: InsertBars) ->
     Applied {}
 }
 
-fn execute_delete_bars(mut song: Song, mut patch: Patch, command: DeleteBars) -> Applied fails { CommandError } {
+priv fn execute_delete_bars(mut song: Song, mut patch: Patch, command: DeleteBars) -> Applied fails { CommandError } {
     let bars = song.bars.len()
     let (bar, count) = (command.bar.to_u64(), command.count.to_u64())
     if count < 1 || bar < 1 || bar + count - 1 > bars {
@@ -30,7 +30,7 @@ fn execute_delete_bars(mut song: Song, mut patch: Patch, command: DeleteBars) ->
     Applied {}
 }
 
-fn execute_clear_range(mut song: Song, mut patch: Patch, command: ClearRange) -> Applied fails { CommandError } {
+priv fn execute_clear_range(mut song: Song, mut patch: Patch, command: ClearRange) -> Applied fails { CommandError } {
     let track = track_index(song, command.track)?
     let voice = voice_index(command.voice)?
     let bars = song.tracks[track].bars.len()

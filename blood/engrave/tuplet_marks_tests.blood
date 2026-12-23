@@ -1,16 +1,16 @@
 /// The numbers and brackets of tuplets.
 namespace engrave
 
-fn tupled(string: u8, denominator: u64, levels: [core.Tuplet]) -> core.Beat requires denominator > 0 {
+priv fn tupled(string: u8, denominator: u64, levels: [core.Tuplet]) -> core.Beat requires denominator > 0 {
     let beat = single(denominator, string, 5)
     beat.duration.tuplets = core.Tuplets.new(levels) ?? core.Tuplets {}
     beat
 }
 
-const TRIPLETS: [core.Tuplet; 2] = [core.TRIPLET, core.TRIPLET]
+priv const TRIPLETS: [core.Tuplet; 2] = [core.TRIPLET, core.TRIPLET]
 
 /// The tuplet digits, with a colon as itself.
-fn written_digits(layout: ScoreLayout) -> str {
+priv fn written_digits(layout: ScoreLayout) -> str {
     let text = ""
     for glyph in glyphs_between(layout.systems[0].items, 0xE880, 0xE88A) {
         if glyph.codepoint == 0xE88A { text.push(":") } else { std.text.push_u64(mut text, (glyph.codepoint - 0xE880).to_u64()) }
@@ -18,7 +18,7 @@ fn written_digits(layout: ScoreLayout) -> str {
     text
 }
 
-fn bracket_lines(layout: ScoreLayout) -> u64 { solid_strokes(layout.systems[0].items, .Some(TUPLET_LINE)) }
+priv fn bracket_lines(layout: ScoreLayout) -> u64 { solid_strokes(layout.systems[0].items, .Some(TUPLET_LINE)) }
 
 test "a beamed triplet has a number under its down beam and no bracket" {
     let layout = one_bar([tupled(1, 8, [core.TRIPLET]) for _ in 0..3])

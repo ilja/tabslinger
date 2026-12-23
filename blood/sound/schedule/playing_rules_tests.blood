@@ -1,9 +1,9 @@
 /// How notes sound: the hands' techniques, loudness and pitch curves.
 namespace sound
 
-fn legato(string: u8, fret: u8) -> core.Beat { with(beat(4, [(string, fret)])) { mut marks => marks.legato = true } }
+priv fn legato(string: u8, fret: u8) -> core.Beat { with(beat(4, [(string, fret)])) { mut marks => marks.legato = true } }
 
-fn sliding(length: u64, fret: u8, out: core.SlideOut) -> core.Beat requires length > 0 {
+priv fn sliding(length: u64, fret: u8, out: core.SlideOut) -> core.Beat requires length > 0 {
     with(beat(length, [(1, fret)])) { mut marks => marks.slide_out = .Some(out) }
 }
 
@@ -59,11 +59,11 @@ test "the whammy bar moves every sounding string" {
     }
 }
 
-fn vibrating(length: u64, width: core.Vibrato) -> core.Beat requires length > 0 {
+priv fn vibrating(length: u64, width: core.Vibrato) -> core.Beat requires length > 0 {
     with(beat(length, [(3, 9)])) { mut marks => marks.vibrato = .Some(width) }
 }
 
-fn highest(moves: [SeenMove]) -> f64 {
+priv fn highest(moves: [SeenMove]) -> f64 {
     let top: f64 = 0.0
     for step in moves { top = top.max(step.value) }
     top
@@ -89,7 +89,7 @@ test "vibrato rides on top of a bend, and runs over a whole tremolo" {
     assert highest(bends(play(one_bar([move picked])))) > 0.9
 }
 
-fn trilled(length: u64, string: u8, speed: core.TrillSpeed) -> core.Beat fails { NotFound } requires length > 0 {
+priv fn trilled(length: u64, string: u8, speed: core.TrillSpeed) -> core.Beat fails { NotFound } requires length > 0 {
     let .Some(fret) = core.FretNumber.new(7) else { fail NotFound {} }
     with(beat(length, [(string, 5)])) { mut marks => marks.trill = .Some(core.Trill { fret, speed }) }
 }
@@ -121,9 +121,9 @@ test "a tie that adds palm mute presses the palm" {
     assert events.events.view_of().any({ event => event.kind is .Mute { .. } })
 }
 
-fn velocities(events: instrument.TrackEvents) -> Vec<f64> { [picked.pick.velocity for picked in picks(events)] }
+priv fn velocities(events: instrument.TrackEvents) -> Vec<f64> { [picked.pick.velocity for picked in picks(events)] }
 
-fn loud(dynamic: Option<core.Dynamic>, hairpin: Option<core.Hairpin>) -> core.Beat {
+priv fn loud(dynamic: Option<core.Dynamic>, hairpin: Option<core.Hairpin>) -> core.Beat {
     marked(beat(4, [(1, 0)])) { mut marks =>
         marks.dynamic = dynamic
         marks.hairpin = hairpin
@@ -156,7 +156,7 @@ test "accents are louder and ghost notes softer" {
 }
 
 /// The pick of one note on string 3 with this harmonic.
-fn harmonic_pick(fret: u8, harmonic: core.Harmonic) -> instrument.Pick {
+priv fn harmonic_pick(fret: u8, harmonic: core.Harmonic) -> instrument.Pick {
     picks(play(one_bar([with(beat(4, [(3, fret)])) { mut marks => marks.harmonic = .Some(harmonic) }])))[0].pick
 }
 

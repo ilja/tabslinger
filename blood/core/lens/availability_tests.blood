@@ -1,12 +1,12 @@
 /// Lit and blocked technique keys.
 namespace core
 
-fn status_text(key: EditorKey, targets: LensTargets) -> str {
+priv fn status_text(key: EditorKey, targets: LensTargets) -> str {
     let status = technique_status(key, targets)
     if status.lit { "lit" } else if status.blocked is .Some(reason) { "${reason}" } else { "-" }
 }
 
-fn status_at(bar: u64, num: i64, den: u64, string: u8, key: EditorKey) -> str requires den > 0 { status_text(key, lens_targets_at(bar, num, den, string)) }
+priv fn status_at(bar: u64, num: i64, den: u64, string: u8, key: EditorKey) -> str requires den > 0 { status_text(key, lens_targets_at(bar, num, den, string)) }
 
 test "a technique is lit when the note has it" {
     assert status_at(5, 1, 4, 2, .Lens(.Bend)) == "lit" && status_at(5, 0, 1, 3, .Lens(.Bend)) == "-"

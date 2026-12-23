@@ -2,18 +2,18 @@
 namespace kit
 
 /// Headroom above the asked floor, so that rounding keeps the contrast at it.
-const GOAL_HEADROOM: f64 = 1.01
+priv const GOAL_HEADROOM: f64 = 1.01
 /// The contrast of white on black.
-const MAX_CONTRAST: f64 = 21.0
+priv const MAX_CONTRAST: f64 = 21.0
 /// How far outside sRGB a round trip through OKLab may land.
-const GAMUT_EPS: f32 = 0.00001
+priv const GAMUT_EPS: f32 = 0.00001
 
 /// The grounds a text can lie on. More are never asked for.
-const MAX_FILLS: u64 = 3
+priv const MAX_FILLS: u64 = 3
 
 /// A range of luminance.
 @derive(Copy)
-struct Window { lo: f64, hi: f64 }
+priv struct Window { lo: f64, hi: f64 }
 
 @derive(Copy)
 struct Windows { open: [Window; 4] = [Window { lo: 0.0, hi: 0.0 }; 4], len: u64 = 0 }
@@ -23,10 +23,10 @@ fn Windows.contains(w: Windows, y: f64) -> bool {
     false
 }
 
-fn clamped_luminance(c: ui.Color) -> f64 { std.f64.clamp(luminance(c).to_f64(), 0.0, 1.0) }
+priv fn clamped_luminance(c: ui.Color) -> f64 { std.f64.clamp(luminance(c).to_f64(), 0.0, 1.0) }
 
 /// Where a colour reaches `min` on every ground; `lum` has their luminance, sorted.
-fn windows(lum: [f64; 3], min: f64) -> Windows {
+priv fn windows(lum: [f64; 3], min: f64) -> Windows {
     let out = Windows {}
     let lo: f64 = 0.0
     for y in lum {
@@ -45,7 +45,7 @@ fn windows(lum: [f64; 3], min: f64) -> Windows {
 }
 
 /// The highest contrast some colour reaches on every ground.
-fn highest_reach(lum: [f64; 3], cap: f64) -> f64 {
+priv fn highest_reach(lum: [f64; 3], cap: f64) -> f64 {
     let low: f64 = 1.0
     let high = std.f64.max(cap, 1.0)
     for _ in 0..36 {
@@ -55,20 +55,20 @@ fn highest_reach(lum: [f64; 3], cap: f64) -> f64 {
     low
 }
 
-fn worst_contrast(c: ui.Color, fills: [ui.Color; 3]) -> f32 {
+priv fn worst_contrast(c: ui.Color, fills: [ui.Color; 3]) -> f32 {
     let worst: f32 = std.f32.INFINITY
     for fill in fills { worst = std.f32.min(worst, contrast(opaque_over(c, fill), fill)) }
     worst
 }
 
-fn in_range(x: f32, lo: f32, hi: f32) -> bool { x >= lo && x <= hi }
+priv fn in_range(x: f32, lo: f32, hi: f32) -> bool { x >= lo && x <= hi }
 
-fn in_gamut(c: ui.Color, slack: f32) -> bool {
+priv fn in_gamut(c: ui.Color, slack: f32) -> bool {
     in_range(c.r, 0.0 - slack, 1.0 + slack) && in_range(c.g, 0.0 - slack, 1.0 + slack) && in_range(c.b, 0.0 - slack, 1.0 + slack)
 }
 
 /// `t` of the way from `a` to `b` in OKLab. A point outside sRGB loses chroma, not hue.
-fn mix_in_gamut(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+priv fn mix_in_gamut(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     let x = to_oklab(a)
     let y = to_oklab(b)
     let want = Oklab { l: ui.clamp01(toward(x.l, y.l, t)), a: toward(x.a, y.a, t), b: toward(x.b, y.b, t), alpha: ui.clamp01(toward(x.alpha, y.alpha, t)) }
@@ -108,7 +108,7 @@ priv fn moved_to(from: ui.Color, dark: bool, goal: f64, tight: bool, fills: [ui.
     there
 }
 
-fn oklab_distance(a: ui.Color, b: ui.Color) -> f32 {
+priv fn oklab_distance(a: ui.Color, b: ui.Color) -> f32 {
     let x = to_oklab(a)
     let y = to_oklab(b)
     let dl = x.l - y.l
@@ -118,7 +118,7 @@ fn oklab_distance(a: ui.Color, b: ui.Color) -> f32 {
 }
 
 /// `c` moved into the nearest open window.
-fn step_into(c: ui.Color, open: Windows, tight: bool, fills: [ui.Color; 3]) -> ui.Color {
+priv fn step_into(c: ui.Color, open: Windows, tight: bool, fills: [ui.Color; 3]) -> ui.Color {
     let y = clamped_luminance(c)
     if open.contains(y) { return c }
     let darker: Option<f64> = .None
@@ -140,7 +140,7 @@ fn step_into(c: ui.Color, open: Windows, tight: bool, fills: [ui.Color; 3]) -> u
 /// `c` as text that reads at `min` on every one of `fills`, all opaque. One that falls short moves
 /// in OKLab to black or white along its hue; when no colour reaches `min`, the one whose lowest
 /// contrast is highest comes back.
-fn legible_on_all(c: ui.Color, fills: [ui.Color; 3], min: f32) -> ui.Color {
+priv fn legible_on_all(c: ui.Color, fills: [ui.Color; 3], min: f32) -> ui.Color {
     if worst_contrast(c, fills) >= min { return c }
     let start = opaque_over(c, fills[0])
     let lum: [f64; 3] = [clamped_luminance(fills[0]), clamped_luminance(fills[1]), clamped_luminance(fills[2])]

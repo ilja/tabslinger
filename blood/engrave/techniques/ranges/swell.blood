@@ -2,18 +2,18 @@
 namespace engrave
 
 /// Half the height of the wedge, its box and its lines.
-const SWELL_OPENING: f64 = 0.6
-const SWELL_BOX: f64 = 1.3
-const SWELL_THICKNESS: f64 = 0.16
+priv const SWELL_OPENING: f64 = 0.6
+priv const SWELL_BOX: f64 = 1.3
+priv const SWELL_THICKNESS: f64 = 0.16
 
-fn draw_swells(system: System, shape: core.Swell, mut ink: TechniqueInk) {
+priv fn draw_swells(system: System, shape: core.Swell, mut ink: TechniqueInk) {
     for run in swell_runs(system, shape) {
         if !system.said_below(system.beats[run.first], { marks => marks.swell.is_some() }) { ink.marks.push(swell_mark(system, run, shape)) }
     }
 }
 
 /// The runs of `shape`, cut where a beat starts a swell of its own.
-fn swell_runs(system: System, shape: core.Swell) -> Vec<Run> {
+priv fn swell_runs(system: System, shape: core.Swell) -> Vec<Run> {
     let swells: Vec<Run> = []
     for run in runs(system, { beat => beat.marks.swell == .Some(shape) }) {
         let own = Run { first: run.first, last: run.last, from_before: run.from_before && system.beats[run.first].data.marks.swell_joined }
@@ -36,7 +36,7 @@ fn swell_runs(system: System, shape: core.Swell) -> Vec<Run> {
 struct SwellWedge { left: f64, right: f64, middle: Option<f64>, from: f64, to: f64, address: Option<ItemAddress> }
 
 /// The wedge over the tab: thin where the volume is silent.
-fn swell_mark(system: System, run: Run, shape: core.Swell) -> Mark {
+priv fn swell_mark(system: System, run: Run, shape: core.Swell) -> Mark {
     let first = system.beats[run.first]
     let last = system.beats[run.last]
     let start = first.x - 0.45

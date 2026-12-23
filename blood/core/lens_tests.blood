@@ -1,31 +1,31 @@
 /// Drafts of all lenses through `LensDraft`, and what the tests of single drafts share.
 namespace core
 
-fn lens_targets_at(bar: u64, num: i64, den: u64, string: u8) -> LensTargets requires den > 0 { LensTargets.of(session_at(bar, num, den, string)) }
+priv fn lens_targets_at(bar: u64, num: i64, den: u64, string: u8) -> LensTargets requires den > 0 { LensTargets.of(session_at(bar, num, den, string)) }
 
 /// The half note of bar 6: fret 10 on string 2, which bends up a whole tone and back.
-fn half_note_targets() -> LensTargets { lens_targets_at(5, 1, 4, 2) }
+priv fn half_note_targets() -> LensTargets { lens_targets_at(5, 1, 4, 2) }
 
 /// The lens of `kind` on the note or beat there; it has to open.
-fn opened_lens(kind: LensKind, bar: u64, num: i64, den: u64, string: u8) -> LensDraft needs { std.test.Asserts } requires den > 0 {
+priv fn opened_lens(kind: LensKind, bar: u64, num: i64, den: u64, string: u8) -> LensDraft needs { std.test.Asserts } requires den > 0 {
     let draft = LensDraft.open(kind, lens_targets_at(bar, num, den, string))
     assert draft != .None
     draft
 }
 
-fn half_note_lens(kind: LensKind) -> LensDraft needs { std.test.Asserts } { opened_lens(kind, 5, 1, 4, 2) }
+priv fn half_note_lens(kind: LensKind) -> LensDraft needs { std.test.Asserts } { opened_lens(kind, 5, 1, 4, 2) }
 
 /// Types `keys`, one after the other; false when one means nothing to the draft.
-fn type_text(mut d: LensDraft, keys: str) -> bool {
+priv fn type_text(mut d: LensDraft, keys: str) -> bool {
     let used = true
     for c in keys.chars() { if !d.press(.Char(c)) { used = false } }
     used
 }
 
-fn press_lens_keys(mut d: LensDraft, keys: [LensKey]) { for key in keys { let _ = d.press(key) } }
+priv fn press_lens_keys(mut d: LensDraft, keys: [LensKey]) { for key in keys { let _ = d.press(key) } }
 
 /// The song after `commands`, which it has to take.
-fn commands_on(move song: Song, commands: [Command]) -> Song needs { std.test.Asserts } {
+priv fn commands_on(move song: Song, commands: [Command]) -> Song needs { std.test.Asserts } {
     for command in commands {
         let refusal = try { let _ = execute(mut song, command)?; "" } catch { e => "${e}" }
         if refusal != "" { std.test.fail_msg("${std.json.encode(command)}: ${refusal}") }
@@ -34,17 +34,17 @@ fn commands_on(move song: Song, commands: [Command]) -> Song needs { std.test.As
 }
 
 /// The half note of bar 6 after `commands`.
-fn half_note_after(commands: [Command]) -> str needs { std.test.Asserts } { beat_text(commands_on(sample_song(), commands).tracks[0].bars[5].voices[0].beats[1]) }
+priv fn half_note_after(commands: [Command]) -> str needs { std.test.Asserts } { beat_text(commands_on(sample_song(), commands).tracks[0].bars[5].voices[0].beats[1]) }
 
 /// The sample after the commands `json`, with the cursor at the start on string 1.
-fn session_after(json: [str]) -> EditorSession needs { std.test.Asserts } {
+priv fn session_after(json: [str]) -> EditorSession needs { std.test.Asserts } {
     let s = sample_session()
     for command in json { agent_edit(mut s, command) }
     s
 }
 
 /// `mark` on the first beat of bar 1, carried by a second voice only.
-fn second_voice_session(mark: str) -> EditorSession needs { std.test.Asserts } {
+priv fn second_voice_session(mark: str) -> EditorSession needs { std.test.Asserts } {
     session_after([
         r#"{"tool":"set_voices_enabled","enabled":true}"#
         r#"{"tool":"write_beat","bar":1,"pos":"0","voice":2,"length":"1/2","notes":[{"string":6,"fret":0}]}"#
@@ -54,7 +54,7 @@ fn second_voice_session(mark: str) -> EditorSession needs { std.test.Asserts } {
 
 /// The first three beats of bar 1 after the lens of `kind` opened on the first two, with the
 /// cursor on the first, and was applied untouched.
-fn extended_marks(json: str, kind: LensKind) -> Vec<str> needs { std.test.Asserts } {
+priv fn extended_marks(json: str, kind: LensKind) -> Vec<str> needs { std.test.Asserts } {
     let s = session_after([json.clone()])
     s.select_range(s.cursor_at(0, 1, .None), s.cursor())
     let song = commands_on(s.document().song().to_owned(), LensDraft.open(kind, LensTargets.of(s)).commands())
@@ -110,13 +110,13 @@ test "every lens opens on a beat that takes it, and keeps its state on new targe
     }
 }
 
-const ALL_LENS_KINDS: [LensKind; 20] = [
+priv const ALL_LENS_KINDS: [LensKind; 20] = [
     .Slide, .Bend, .Whammy, .Grace, .Harmonic, .Rasgueado, .Rake, .Arpeggio, .Scrape, .Swell, .Wah, .LeftFinger, .RightFinger, .Dynamic, .Sound, .Tuplet
     .Barre, .Octave, .ChordName, .Text
 ]
 
 /// Every bar of `song`, as the engraver compares them.
-fn bars_that_differ(a: Song, b: Song) -> Vec<BarRef> { if diff_touched(a, b) is .Bars(refs) { refs.clone() } else { [BarRef { track: 99, bar: 99 }] } }
+priv fn bars_that_differ(a: Song, b: Song) -> Vec<BarRef> { if diff_touched(a, b) is .Bars(refs) { refs.clone() } else { [BarRef { track: 99, bar: 99 }] } }
 
 test "a draft shows over the document, which stays as it is" {
     let s = session_at(4, 0, 1, 5)

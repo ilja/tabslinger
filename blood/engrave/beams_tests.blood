@@ -1,18 +1,18 @@
 /// Beam groups, stem directions, flags and the beams themselves.
 namespace engrave
 
-const COMMON: core.TimeSignature = core.TimeSignature { numerator: 4, denominator: 4 }
+priv const COMMON: core.TimeSignature = core.TimeSignature { numerator: 4, denominator: 4 }
 
-fn meter(numerator: u8, denominator: u8) -> core.TimeSignature { core.TimeSignature { numerator, denominator } }
+priv fn meter(numerator: u8, denominator: u8) -> core.TimeSignature { core.TimeSignature { numerator, denominator } }
 
-fn prepared_bar(bar: core.Bar, meter: core.TimeSignature) -> PreparedBar { prepare_bar(bar, meter, core.STANDARD_TUNING, core.E_MINOR) }
+priv fn prepared_bar(bar: core.Bar, meter: core.TimeSignature) -> PreparedBar { prepare_bar(bar, meter, core.STANDARD_TUNING, core.E_MINOR) }
 
 /// The first beat of a bar of one beat.
-fn prepared_beat(beat: core.Beat) -> PreparedBeat { prepared_bar(bar_of([beat.clone()]), COMMON).voices[0].beats[0].clone() }
+priv fn prepared_beat(beat: core.Beat) -> PreparedBeat { prepared_bar(bar_of([beat.clone()]), COMMON).voices[0].beats[0].clone() }
 
 /// The plan of eighths whose heads stand at `steps`; none is a rest. A quarter is written 100
 /// further down than it stands.
-fn planned(steps: [Option<i64>], meter: core.TimeSignature) -> BarBeamPlan {
+priv fn planned(steps: [Option<i64>], meter: core.TimeSignature) -> BarBeamPlan {
     let beats: Vec<core.Beat> = []
     let reach: Vec<StepReach> = []
     for step in steps {
@@ -30,13 +30,13 @@ fn planned(steps: [Option<i64>], meter: core.TimeSignature) -> BarBeamPlan {
 }
 
 /// "U", "D" or "-" for each beat.
-fn directions(plan: BarBeamPlan) -> str {
+priv fn directions(plan: BarBeamPlan) -> str {
     let text = ""
     for beat in plan.beats { text.push(if beat.direction is .Some(d) { if d == .Up { "U" } else { "D" } } else { "-" }) }
     text
 }
 
-fn grouped(plan: BarBeamPlan) -> Vec<BeatRange> { [group.beats for group in plan.groups] }
+priv fn grouped(plan: BarBeamPlan) -> Vec<BeatRange> { [group.beats for group in plan.groups] }
 
 test "a stem points away from the side where its heads reach further" {
     assert directions(planned([.Some(7), .Some(5)], COMMON)) == "UU"

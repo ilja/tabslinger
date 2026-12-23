@@ -1,7 +1,7 @@
 /// The Connect an Agent dialog, opened and used with keys and clicks.
 namespace app
 
-fn Bench.setup(b: Bench) -> Option<mcp.SetupChoice> { if b.r.state.dialog is .Connect(d) { .Some(d.choice) } else { .None } }
+priv fn Bench.setup(b: Bench) -> Option<mcp.SetupChoice> { if b.r.state.dialog is .Connect(d) { .Some(d.choice) } else { .None } }
 
 test "the palette and the settings open it, and the settings open in its place" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {

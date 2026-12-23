@@ -5,7 +5,7 @@ namespace core
 @derive(Copy)
 struct BeatTarget { track: u64, bar: u64, voice: u64, beat: u64, at: BeatPosition }
 
-fn resolve_beat(song: Song, at: BeatPosition) -> BeatTarget fails { CommandError } {
+priv fn resolve_beat(song: Song, at: BeatPosition) -> BeatTarget fails { CommandError } {
     let place = resolve_voice(song, at)?
     BeatTarget { track: place.track, bar: place.bar, voice: place.voice, beat: existing_beat(song, place, at)?, at }
 }
@@ -15,7 +15,7 @@ fn BeatTarget.voice_of(t: BeatTarget, song: Song) -> view Voice from { song } { 
 fn BeatTarget.beat_of(t: BeatTarget, song: Song) -> view Beat from { song } { t.voice_of(song).beat_of(t.beat) }
 
 /// The index of the beat at `at`. A long bar holds beats past the end of its meter.
-fn existing_beat(song: Song, place: VoicePlace, at: BeatPosition) -> u64 fails { CommandError } {
+priv fn existing_beat(song: Song, place: VoicePlace, at: BeatPosition) -> u64 fails { CommandError } {
     if song.bar_at(place).find_beat(place.voice, at.pos) is .Some(beat) { return beat }
     validate_pos(song, place.bar, at.bar, at.pos)?
     fail no_beat_at(at, song.bar_at(place), place.voice)
@@ -23,7 +23,7 @@ fn existing_beat(song: Song, place: VoicePlace, at: BeatPosition) -> u64 fails {
 
 /// Every beat from the command's beat through the beat at `to`; just the command's beat without
 /// `to`.
-fn range_beats(song: Song, from: BeatTarget, to: Option<RangeEnd>) -> Vec<BeatPlace> fails { CommandError } {
+priv fn range_beats(song: Song, from: BeatTarget, to: Option<RangeEnd>) -> Vec<BeatPlace> fails { CommandError } {
     let .Some(end) = to else { return [BeatPlace { bar: from.bar, beat: from.beat }] }
     let last = resolve_beat(song, BeatPosition { bar: end.bar, pos: end.pos, ..from.at })?
     if last.bar < from.bar || (last.bar == from.bar && last.beat < from.beat) { fail .InvalidRange }

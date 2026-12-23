@@ -1,7 +1,7 @@
 /// The JSON of commands and positions.
 namespace core
 
-fn command_of(json: str) -> Command needs { std.test.Asserts } {
+priv fn command_of(json: str) -> Command needs { std.test.Asserts } {
     try { std.json.decode<Command>(json)? } catch { std.json.Bad { expected, .. } => {
         std.test.fail_msg("${json}: ${expected}")
         Command.SetVoicesEnabled(SetVoicesEnabled { enabled: false })
@@ -9,7 +9,7 @@ fn command_of(json: str) -> Command needs { std.test.Asserts } {
 }
 
 /// What is wrong with a command, or "" for one that reads.
-fn refusal_of(json: str) -> str {
+priv fn refusal_of(json: str) -> str {
     try { let _ = std.json.decode<Command>(json)?; "" } catch { std.json.Bad { expected, .. } => expected }
 }
 

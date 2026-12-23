@@ -2,23 +2,23 @@
 namespace sound
 
 /// Seconds of a quarter at 120 bpm.
-const QUARTER: f64 = 0.5
-const THIRD: f64 = QUARTER / 3.0
-const SIXTH: f64 = QUARTER / 6.0
+priv const QUARTER: f64 = 0.5
+priv const THIRD: f64 = QUARTER / 3.0
+priv const SIXTH: f64 = QUARTER / 6.0
 
-fn swung(move song: core.Song, swing: core.Swing) -> core.Song {
+priv fn swung(move song: core.Song, swing: core.Swing) -> core.Song {
     for bar in mut song.bars { bar.swing = swing }
     song
 }
 
-fn metered(move song: core.Song, numerator: u8, denominator: u8) -> core.Song {
+priv fn metered(move song: core.Song, numerator: u8, denominator: u8) -> core.Song {
     for bar in mut song.bars { bar.meter = core.TimeSignature.new(numerator, denominator) ?? core.COMMON_TIME }
     song
 }
 
-fn notes(denominator: u64, count: u64) -> Vec<core.Beat> requires denominator > 0 { [beat(denominator, [(1, 0)]) for _ in 0..count] }
+priv fn notes(denominator: u64, count: u64) -> Vec<core.Beat> requires denominator > 0 { [beat(denominator, [(1, 0)]) for _ in 0..count] }
 
-fn starts(song: core.Song) -> Vec<f64> { pick_times(play(song)) }
+priv fn starts(song: core.Song) -> Vec<f64> { pick_times(play(song)) }
 
 test "a swung off-beat sounds at two thirds of its pair" {
     assert all_near(starts(swung(one_bar(notes(8, 4)), .Eighths)), [0.0, 2.0 * THIRD, 3.0 * THIRD, 5.0 * THIRD])

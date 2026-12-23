@@ -9,7 +9,7 @@ shareable extern service WindowPost {
 }
 
 /// An event that only ends the wait of the window's loop. `kit` has the kinds from 0x5401 on.
-const EV_AGENTS: u32 = 0x5410
+priv const EV_AGENTS: u32 = 0x5410
 
 /// Wakes the window with the handle `host`.
 layer AppWindow.Posted(host: u64): mcp.AppWindow needs { WindowPost } {
@@ -83,7 +83,7 @@ fn Running.answer_agents(mut r: Running) -> bool needs { mcp.AgentDesk, SoundOut
 
 /// Runs the window, and listens to agents on the socket for as long. An app without a socket goes on
 /// without agents, and the setup dialog says why.
-fn run_with_agents(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, path: Result<str, mcp.SocketError>, found: Resources)
+priv fn run_with_agents(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, path: Result<str, mcp.SocketError>, found: Resources)
     needs { AudioDesk, AudioOrders, ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, mcp.AgentHost, mcp.Link, mcp.AppWindow, PlaybackDesk, PlaybackOrders, SoundOutput, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let opened = try mcp.SocketServer.open(match path { .Ok(at) => at, .Err(_) => "" })

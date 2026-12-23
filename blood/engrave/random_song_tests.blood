@@ -2,19 +2,19 @@
 namespace engrave
 
 /// Each mark is on about one note or beat in six, so that they combine a few.
-fn rare(mut t: std.Tape) -> bool { t.pick(100) < 16 }
+priv fn rare(mut t: std.Tape) -> bool { t.pick(100) < 16 }
 
-fn one_of<T: std.Copy>(mut t: std.Tape, values: [T]) -> T requires values.len > 0 { values[t.pick(values.len)] }
+priv fn one_of<T: std.Copy>(mut t: std.Tape, values: [T]) -> T requires values.len > 0 { values[t.pick(values.len)] }
 
-fn rarely<T: std.Copy>(mut t: std.Tape, values: [T]) -> Option<T> requires values.len > 0 {
+priv fn rarely<T: std.Copy>(mut t: std.Tape, values: [T]) -> Option<T> requires values.len > 0 {
     if rare(mut t) { .Some(one_of(mut t, values)) } else { .None }
 }
 
-const STRUMS: [core.Strum; 2] = [.Down, .Up]
+priv const STRUMS: [core.Strum; 2] = [.Down, .Up]
 /// A high fret for trills and touched harmonics.
-const HIGH_FRET: u8 = 19
+priv const HIGH_FRET: u8 = 19
 
-fn random_note_marks(mut t: std.Tape) -> core.NoteMarks {
+priv fn random_note_marks(mut t: std.Tape) -> core.NoteMarks {
     let high = core.FretNumber.new(HIGH_FRET)
     let marks = core.NoteMarks {
         palm_mute: rare(mut t), let_ring: rare(mut t), ghost: rare(mut t), staccato: rare(mut t)
@@ -37,7 +37,7 @@ fn random_note_marks(mut t: std.Tape) -> core.NoteMarks {
 }
 
 /// Up to three notes on different strings. A scraped string of the lower three is muted.
-fn random_notes(mut t: std.Tape) -> Vec<core.Note> {
+priv fn random_notes(mut t: std.Tape) -> Vec<core.Note> {
     let notes: Vec<core.Note> = []
     for _ in 0..t.pick(4) {
         let string = t.pick(6).to_u8() + 1
@@ -55,7 +55,7 @@ fn random_notes(mut t: std.Tape) -> Vec<core.Note> {
     notes
 }
 
-fn random_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
+priv fn random_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
     let grace: Vec<core.GraceNote> = []
     for _ in 0..t.pick(3) {
         let .Some(string) = core.StringNumber.new(t.pick(6).to_u8() + 1) else { continue }
@@ -69,14 +69,14 @@ fn random_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
     grace
 }
 
-fn random_barre(mut t: std.Tape) -> Option<core.Barre> {
+priv fn random_barre(mut t: std.Tape) -> Option<core.Barre> {
     if !rare(mut t) { return .None }
     let half = t.bool()
     let .Some(fret) = core.BarreFret.new(if half { HIGH_FRET } else { 3 }) else { return .None }
     .Some(core.Barre { fret, half })
 }
 
-fn random_beat_marks(mut t: std.Tape) -> core.BeatMarks {
+priv fn random_beat_marks(mut t: std.Tape) -> core.BeatMarks {
     let marks = core.BeatMarks {
         whammy: rarely<core.WhammyCurve>(mut t, [core.WhammyCurve.dip(), core.WhammyCurve.pre_dive_return()])
         strum: rarely(mut t, STRUMS)
@@ -110,9 +110,9 @@ fn random_beat_marks(mut t: std.Tape) -> core.BeatMarks {
     marks
 }
 
-const QUINTUPLET: core.Tuplet = core.Tuplet { n: 5, m: 3 }
+priv const QUINTUPLET: core.Tuplet = core.Tuplet { n: 5, m: 3 }
 
-fn random_beat(mut t: std.Tape) -> core.Beat {
+priv fn random_beat(mut t: std.Tape) -> core.Beat {
     let beat = beat_with(one_of<u64>(mut t, [1, 2, 4, 8, 16]), random_notes(mut t))
     beat.duration.tuplets = match t.pick(10) {
         0 | 1 => core.Tuplets.one(core.TRIPLET)
@@ -125,14 +125,14 @@ fn random_beat(mut t: std.Tape) -> core.Beat {
 }
 
 /// Mostly one voice, sometimes up to four that share the bar.
-fn random_bar(mut t: std.Tape) -> core.Bar {
+priv fn random_bar(mut t: std.Tape) -> core.Bar {
     let voices = one_of<u64>(mut t, [1, 1, 1, 2, 2, 3])
     if voices == 3 { voices += t.pick(2) }
     let most: u64 = if voices == 1 { 7 } else if voices == 2 { 6 } else { 4 }
     bar_of_voices([[random_beat(mut t) for _ in 0..t.pick(most)] for _ in 0..voices])
 }
 
-fn random_master(mut t: std.Tape) -> core.MasterBar {
+priv fn random_master(mut t: std.Tape) -> core.MasterBar {
     let master = core.MasterBar {
         tempo_bpm: 90 + t.pick(3).to_u16()
         repeat_start: rare(mut t)
@@ -155,7 +155,7 @@ fn random_master(mut t: std.Tape) -> core.MasterBar {
 }
 
 /// A song of one to `most` bars.
-fn random_song(mut t: std.Tape, most: u64) -> core.Song requires most > 0 {
+priv fn random_song(mut t: std.Tape, most: u64) -> core.Song requires most > 0 {
     let song = song_of([])
     song.voices_enabled = true
     for _ in 0..1 + t.pick(most) {

@@ -1,7 +1,7 @@
 /// What the Rust crate `tabslinger-mcp` gives. Written by `blood/oracle`.
 namespace mcp
 
-const GOLDEN_TOOLS: [str; 49] = [
+priv const GOLDEN_TOOLS: [str; 49] = [
     "get_outline\tRead\tDocument id, revision, path, dirty flag, title, subtitle, artist, bar count, voices_enabled, tracks (tuning, tuning_preset, capo), tempo_changes, key_changes, time_signatures, sections, swing_changes and signs, each with the bar where it starts. Call this first.\t{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"properties\":{\"document\":{\"default\":null,\"description\":\"Optional; when given it must be the open document.\",\"type\":[\"string\",\"null\"]}},\"type\":\"object\"}",
     "get_bars\tRead\tRead bars of one track. Meter, key and tempo are shown on the first bar read and where they change, a section on the bar it starts. format text (default) prints one line per beat starting with its pos; copy positions from here instead of computing them. A note prints as string:fret (x muted), ~ when tied, then its marks in braces separated by \"; \": legato, scrape down|up (pick scrape), slide shift|legato|down|up, slide-in below|above, vib slight|wide, pm, let-ring, ghost, staccato, accent [heavy], tap|slap|pop, trill <fret> <speed>, harm natural|artificial <semitones>|pinch|tapped <fret>|semi|feedback, lh T|1|2|3|4, rh p|i|m|a|c, bend <quarter tones>@<twelfths of the note> .... Marks of the whole beat follow the notes as beat{...}: whammy 0@0 -4@6 0@12, grace <string:fret length [legato|slide|bend]>, ... [on-beat], trem <speed>, strum down|up, rasg <pattern>, pick down|up, arpeggio down|up <time between strings>, rake down|up <strings asked>, ppp..fff, cresc|dim, fermata, barre <fret> or half barre <fret>, 8va|8vb|15ma|15mb (the staff only), swell in|out|both, wah open|closed|off, sound clean|distorted (the amp from this beat on), chord \"name\", text \"words\". A bar line also shows repeat-start, repeat-end x<plays>, ending 1,2, swing straight|eighths|sixteenths where the feel changes, and sign <name> as set_sign names it. format json returns the same as objects.\t{\"$$defs\":{\"BarsFormat\":{\"enum\":[\"text\",\"json\"],\"type\":\"string\"}},\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"properties\":{\"document\":{\"default\":null,\"type\":[\"string\",\"null\"]},\"first_bar\":{\"default\":1,\"format\":\"uint32\",\"minimum\":0,\"type\":\"integer\"},\"format\":{\"$$ref\":\"#/$$defs/BarsFormat\"},\"last_bar\":{\"default\":null,\"description\":\"Default: the last bar.\",\"format\":\"uint32\",\"minimum\":0,\"type\":[\"integer\",\"null\"]},\"track\":{\"default\":1,\"format\":\"uint32\",\"minimum\":0,\"type\":\"integer\"}},\"type\":\"object\"}",
     "get_cursor\tRead\tThe user's cursor: track, bar, voice, pos and string.\t{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"properties\":{\"document\":{\"default\":null,\"description\":\"Optional; when given it must be the open document.\",\"type\":[\"string\",\"null\"]}},\"type\":\"object\"}",
@@ -53,7 +53,7 @@ const GOLDEN_TOOLS: [str; 49] = [
     "export_audio\tWrite\tWrite the song, or bars from_bar to to_bar, as a 16-bit stereo WAV at an absolute path ending in .wav, with the ring of the last notes, always in the written sounds. Replies when the file is written, or with export.state exporting for a long one; then poll get_playback. An existing file is replaced only with overwrite true and only when it is a WAV file.\t{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"properties\":{\"document\":{\"description\":\"Id of the open document, from get_outline (\\\"d1\\\").\",\"type\":\"string\"},\"expected_revision\":{\"description\":\"The revision your last read or write returned. A stale value changes nothing.\",\"format\":\"uint64\",\"minimum\":0,\"type\":\"integer\"},\"from_bar\":{\"default\":null,\"description\":\"Default: the first bar.\",\"format\":\"uint32\",\"minimum\":0,\"type\":[\"integer\",\"null\"]},\"overwrite\":{\"default\":false,\"description\":\"Replace an existing WAV file at path.\",\"type\":\"boolean\"},\"path\":{\"description\":\"Absolute path ending in .wav.\",\"type\":\"string\"},\"to_bar\":{\"default\":null,\"description\":\"Default: the last bar.\",\"format\":\"uint32\",\"minimum\":0,\"type\":[\"integer\",\"null\"]},\"tracks\":{\"default\":null,\"description\":\"Track numbers to hear, muted or not. Default: the mix as the song plays it.\",\"items\":{\"format\":\"uint32\",\"minimum\":0,\"type\":\"integer\"},\"type\":[\"array\",\"null\"]}},\"required\":[\"document\",\"expected_revision\",\"path\"],\"type\":\"object\"}",
 ]
 
-const GOLDEN_VALUES: [str; 60] = [
+priv const GOLDEN_VALUES: [str; 60] = [
     "{\"b\":1,\"a\":{\"d\":[1, 2 ,{\"z\":null,\"y\":true}],\"c\":\"x\"}}",
     "{\"a\":1,\"b\":2,\"a\":3}",
     "{\"é\":1,\"z\":2,\"aa\":3,\"a\":4,\"\":5,\"A\":6}",
@@ -116,7 +116,7 @@ const GOLDEN_VALUES: [str; 60] = [
     "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
 ]
 
-const GOLDEN_VALUE_TEXTS: [str; 60] = [
+priv const GOLDEN_VALUE_TEXTS: [str; 60] = [
     "{\"a\":{\"c\":\"x\",\"d\":[1,2,{\"y\":true,\"z\":null}]},\"b\":1}",
     "{\"a\":3,\"b\":2}",
     "{\"\":5,\"A\":6,\"a\":4,\"aa\":3,\"z\":2,\"é\":1}",
@@ -179,7 +179,7 @@ const GOLDEN_VALUE_TEXTS: [str; 60] = [
     "error",
 ]
 
-const GOLDEN_PATHS: [str; 5] = [
+priv const GOLDEN_PATHS: [str; 5] = [
     "/opt/tabslinger",
     "/Applications/TabSlinger.app/Contents/MacOS/tabslinger",
     "/Users/a b/My Apps/tabslinger",
@@ -187,7 +187,7 @@ const GOLDEN_PATHS: [str; 5] = [
     "/tmp/é\nnew line/tabslinger",
 ]
 
-const GOLDEN_SETUP: [str; 20] = [
+priv const GOLDEN_SETUP: [str; 20] = [
     "Add a stdio MCP server named tabslinger to your own configuration, for all my projects.\nCommand: \"/opt/tabslinger\"\nArgument: \"mcp\"\nTell me if I need to start a new session.\nThen test it with its get_outline tool, and change nothing in the song.",
     "claude mcp add --scope user tabslinger -- /opt/tabslinger mcp",
     "codex mcp add tabslinger -- /opt/tabslinger mcp",
@@ -210,11 +210,11 @@ const GOLDEN_SETUP: [str; 20] = [
     "{\n  \"mcpServers\": {\n    \"tabslinger\": {\n      \"args\": [\n        \"mcp\"\n      ],\n      \"command\": \"/tmp/é\\nnew line/tabslinger\"\n    }\n  }\n}",
 ]
 
-const GOLDEN_INSTRUCTIONS: [str; 1] = [
+priv const GOLDEN_INSTRUCTIONS: [str; 1] = [
     "\"Edits the song open in the TabSlinger app while the user watches. Call get_outline first for the document id and revision; pass both as document and expected_revision to every call that changes something, and use the revision each reply returns. Positions are exact fractions of a whole note as text; copy them from get_bars.\"",
 ]
 
-const GOLDEN_SESSIONS: [str; 234] = [
+priv const GOLDEN_SESSIONS: [str; 234] = [
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
@@ -451,7 +451,7 @@ const GOLDEN_SESSIONS: [str; 234] = [
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2026-07-28\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"zz\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}",
 ]
 
-const GOLDEN_REPLIES: [str; 234] = [
+priv const GOLDEN_REPLIES: [str; 234] = [
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"tabslinger\",\"version\":\"0.1.0\"},\"instructions\":0}}\nok",
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"tabslinger\",\"version\":\"0.1.0\"},\"instructions\":0}}\nok",
     "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"tabslinger\",\"version\":\"0.1.0\"},\"instructions\":0}}\nok",

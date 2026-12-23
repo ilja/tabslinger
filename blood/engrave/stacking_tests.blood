@@ -1,13 +1,13 @@
 /// Marks in their places, and the room a system makes for them.
 namespace engrave
 
-fn box_at(x: f64, y: f64, width: f64, height: f64) -> Bounds { Bounds { at: Point { x, y }, width, height } }
+priv fn box_at(x: f64, y: f64, width: f64, height: f64) -> Bounds { Bounds { at: Point { x, y }, width, height } }
 
-fn waiting(class: MarkClass, left: f64, right: f64) -> Mark { Mark { class, left, right, height: 1.0, bar: 0, ink: .Nothing } }
+priv fn waiting(class: MarkClass, left: f64, right: f64) -> Mark { Mark { class, left, right, height: 1.0, bar: 0, ink: .Nothing } }
 
-fn stacked_boxes(stacked: Stacked, class: MarkClass) -> Vec<Bounds> { [mark.bounds for mark in stacked.boxes if mark.class == class] }
+priv fn stacked_boxes(stacked: Stacked, class: MarkClass) -> Vec<Bounds> { [mark.bounds for mark in stacked.boxes if mark.class == class] }
 
-const PLAIN: SystemFrame = SystemFrame { staff_top: T, tab_top: TOP, body: BODY }
+priv const PLAIN: SystemFrame = SystemFrame { staff_top: T, tab_top: TOP, body: BODY }
 
 test "a system without marks keeps the plain frame" { assert stack(Obstacles {}, []).frame == PLAIN }
 
@@ -50,7 +50,7 @@ test "marks below the tab make the row taller" {
 }
 
 /// A bar with a note so high that it reaches over the bar number line.
-fn high_note_layout() -> ScoreLayout { laid_out(song_of([bar_of([single(1, 1, 24)]), bar_of([single(1, 1, 5)])])) }
+priv fn high_note_layout() -> ScoreLayout { laid_out(song_of([bar_of([single(1, 1, 24)]), bar_of([single(1, 1, 5)])])) }
 
 test "a high note moves the staves down and the numbers clear of it" {
     let layout = high_note_layout()

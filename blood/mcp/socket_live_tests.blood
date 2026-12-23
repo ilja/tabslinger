@@ -3,17 +3,17 @@
 /// directories are in /tmp.
 namespace mcp
 
-const WAIT: std.time.Duration = std.time.seconds(5)
+priv const WAIT: std.time.Duration = std.time.seconds(5)
 
 /// The app's side of a pair of programs; tests of the real thing need real threads.
-layer Live = { std.sys.Host, std.os.Libc, Permissions, Link.Live, std.tasks.PoolTasks, AgentHost.Echo }
+priv layer Live = { std.sys.Host, std.os.Libc, Permissions, Link.Live, std.tasks.PoolTasks, AgentHost.Echo }
 
-fn mode_of(path: str) -> u16 needs { std.sys.Fs } { if (try std.sys.Fs.lstat(path)) is .Ok(stat) { stat.mode & 0o777 } else { 0 } }
+priv fn mode_of(path: str) -> u16 needs { std.sys.Fs } { if (try std.sys.Fs.lstat(path)) is .Ok(stat) { stat.mode & 0o777 } else { 0 } }
 
-fn answers(path: str) -> bool needs { Link } { (try call(path, get_outline(), WAIT)) is .Ok(_) }
+priv fn answers(path: str) -> bool needs { Link } { (try call(path, get_outline(), WAIT)) is .Ok(_) }
 
 /// Serves `path` while a call and hostile bytes come in; true when both are answered as they should.
-fn serves(server: SocketServer) -> bool needs { Link, AgentHost, std.tasks.Tasks } {
+priv fn serves(server: SocketServer) -> bool needs { Link, AgentHost, std.tasks.Tasks } {
     let listener = server.listener()
     scope {
         let task = fork { listener.run() }
@@ -52,7 +52,7 @@ test "a real server answers, is private and removes its file" {
 }
 
 /// Answers calls with the real tools, as a window does, until `closed` is set.
-fn run_live_window(closed: std.sync.Atomic<bool>) needs { AgentDesk, std.sys.Fs, std.tasks.Tasks } {
+priv fn run_live_window(closed: std.sync.Atomic<bool>) needs { AgentDesk, std.sys.Fs, std.tasks.Tasks } {
     let open = sample_document()
     while !closed.load(.Acquire) {
         while AgentDesk.next_call() is .Some(call) {
@@ -63,7 +63,7 @@ fn run_live_window(closed: std.sync.Atomic<bool>) needs { AgentDesk, std.sys.Fs,
     }
 }
 
-layer LiveApp = { std.sys.Host, std.os.Libc, Permissions, Link.Live, std.tasks.PoolTasks, AppWindow.Count, AgentHost.Desk }
+priv layer LiveApp = { std.sys.Host, std.os.Libc, Permissions, Link.Live, std.tasks.PoolTasks, AppWindow.Count, AgentHost.Desk }
 
 test "a window behind a real socket answers with the real tools" {
     provide { LiveApp } {
@@ -150,7 +150,7 @@ test "a document is not read from a device or when it is too large" {
 }
 
 /// The word that `sh` makes of the path in a setup command.
-fn read_by_shell(command: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.NotFound } {
+priv fn read_by_shell(command: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.NotFound } {
     let start = command.find(" -- ")? + 4
     let run = std.sys.command("sh")
     run.args = ["-c", "printf %s ${command[start..command.len() - 4]}"]

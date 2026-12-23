@@ -10,7 +10,7 @@ pub enum Outcome {
     Failed(str)
 }
 
-const WHOLE: f64 = 1000.0
+priv const WHOLE: f64 = 1000.0
 
 /// What the window and the thread share: one says how far it is, the other that it should stop.
 pub struct ExportSignals { priv permille: std.sync.Atomic<u32>, priv cancelled: std.sync.Atomic<bool> }
@@ -69,7 +69,7 @@ pub fn write_whole(path: str, write: (str) -> Outcome) -> Outcome needs { std.sy
 /// What went wrong, in the words that the user reads.
 pub fn failure(error: std.sys.IoError) -> Outcome { .Failed("${mcp.FileError.Io(error.clone())}") }
 
-fn temporary_beside(path: str) -> str needs { std.sys.Fs } {
+priv fn temporary_beside(path: str) -> str needs { std.sys.Fs } {
     let name = std.path.file_name(path) ?? ""
     let (pid, _) = std.sys.Fs.temp_seed(name)
     std.path.join(std.path.parent(path) ?? "", ".${name}.tmp-${pid}")

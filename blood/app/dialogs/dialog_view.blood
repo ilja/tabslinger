@@ -38,7 +38,7 @@ fn DialogState.first_stop(d: DialogState) -> Option<ui.Id> {
 }
 
 /// Whether the node `id` of the last frame lies in the node `around`.
-fn is_inside(scene: ui.Scene<Msg>, id: ui.Id, around: ui.Id) -> bool {
+priv fn is_inside(scene: ui.Scene<Msg>, id: ui.Id, around: ui.Id) -> bool {
     let decl = scene.slab.v.decl
     let .Some(node) = decl.find(id) else { return false }
     loop (at: u32 = node) {

@@ -2,14 +2,14 @@
 namespace instrument
 
 /// Samples a line keeps; the longest delay is a little less. A power of two.
-const CAPACITY: u64 = 8192
-const DELAY_MASK: u64 = 8191
+priv const CAPACITY: u64 = 8192
+priv const DELAY_MASK: u64 = 8191
 /// Samples rendered at a time: nothing about a string changes between two control periods.
-const CHUNK: u64 = 32
+priv const CHUNK: u64 = 32
 /// The first samples are kept a second time past the end, so every window is in one piece.
-const MIRROR: u64 = 35
-const SHORTEST_DELAY: f64 = 4.0
-const LONGEST_DELAY: f64 = 8188.0
+priv const MIRROR: u64 = 35
+priv const SHORTEST_DELAY: f64 = 4.0
+priv const LONGEST_DELAY: f64 = 8188.0
 
 /// A read position: whole samples back and the weights of third order Lagrange interpolation.
 @derive(Copy)
@@ -66,12 +66,12 @@ fn DelayLine.push(mut d: DelayLine, xs: [f64]) {
 
 /// A whole chunk goes without a call.
 @inline(always)
-fn copy_all(from: [f64], mut to: [f64]) requires to.len == from.len {
+priv fn copy_all(from: [f64], mut to: [f64]) requires to.len == from.len {
     if from.len == CHUNK { for i in 0..CHUNK { to[i] = from[i] } } else { for i in 0..from.len { to[i] = from[i] } }
 }
 
 @inline(always)
-fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len == out.len + 3 {
+priv fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len == out.len + 3 {
     for i in 0..out.len {
         out[i] = tap.w3.fma(window[i], tap.w2.fma(window[i + 1], tap.w1.fma(window[i + 2], tap.w0 * window[i + 3])))
     }

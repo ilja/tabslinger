@@ -4,13 +4,13 @@ namespace kit
 
 /// The cursor orange.
 pub const CURSOR_ORANGE: u32 = 0xf28519
-const CURSOR_INK: u32 = 0x1d1204
+priv const CURSOR_INK: u32 = 0x1d1204
 
-fn state_colors(bg: u32, fg: u32, border: u32) -> StateColors {
+priv fn state_colors(bg: u32, fg: u32, border: u32) -> StateColors {
     StateColors { bg: srgb(bg), fg: srgb(fg), border: srgb(border), icon: srgb(fg) }
 }
 
-fn Palette.with_orange_cursor(c: Palette) -> Palette {
+priv fn Palette.with_orange_cursor(c: Palette) -> Palette {
     Palette {
         bg_accent: srgb(CURSOR_ORANGE)
         text_accent: srgb(CURSOR_ORANGE)
@@ -21,7 +21,7 @@ fn Palette.with_orange_cursor(c: Palette) -> Palette {
     }
 }
 
-fn paper_red() -> StateColors { state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3) }
+priv fn paper_red() -> StateColors { state_colors(0xfbe7ec, 0xb3274c, 0xe3a3b3) }
 
 /// The colours the score page draws with on the beige paper of Default Light.
 ///
@@ -49,7 +49,7 @@ fn Palette.paper() -> Palette {
 
 /// `amount` of `ink` on `paper`. On light paper the same amount shows less than on dark, so there it
 /// grows until the contrast is `least`, or it is the ink itself.
-fn tint(paper: ui.Color, ink: ui.Color, amount: f32, least: f32) -> ui.Color {
+priv fn tint(paper: ui.Color, ink: ui.Color, amount: f32, least: f32) -> ui.Color {
     let shown = mix(paper, ink, amount)
     if contrast(paper, BLACK) < contrast(paper, WHITE) { return shown }
     let step: f32 = 1.0
@@ -60,7 +60,7 @@ fn tint(paper: ui.Color, ink: ui.Color, amount: f32, least: f32) -> ui.Color {
     shown
 }
 
-const TINT_STEPS: f32 = 16.0
+priv const TINT_STEPS: f32 = 16.0
 
 /// Paper in a theme's own colours: `paper` with `ink` on it. It paints the same things as
 /// `Palette.paper`; `theme` gives the rest.

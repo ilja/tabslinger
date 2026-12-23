@@ -2,7 +2,7 @@
 /// byte for byte.
 namespace mcp
 
-fn tool_line(t: ToolDef) -> str { "${t.name}\t${if t.kind == .Read { "Read" } else { "Write" }}\t${t.description}\t${t.schema}" }
+priv fn tool_line(t: ToolDef) -> str { "${t.name}\t${if t.kind == .Read { "Read" } else { "Write" }}\t${t.description}\t${t.schema}" }
 
 test "every tool has the name, kind, description and schema of Rust" {
     assert TOOLS.len() == GOLDEN_TOOLS.len()

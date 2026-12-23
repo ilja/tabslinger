@@ -2,7 +2,7 @@
 namespace pdf
 
 /// All that is done with a font; how many glyphs came out of it.
-fn use_font(file: [u8]) -> u64 fails { BadFont } {
+priv fn use_font(file: [u8]) -> u64 fails { BadFont } {
     let font = Font.parse(file, 0)?
     let count: u64 = 0
     let used: Vec<u64> = [1]
@@ -19,13 +19,13 @@ fn use_font(file: [u8]) -> u64 fails { BadFont } {
 }
 
 /// Either outcome is right; a trap would end the test.
-fn outcome(file: [u8]) -> bool {
+priv fn outcome(file: [u8]) -> bool {
     let result = try use_font(file)
     result.is_ok() || result.is_err()
 }
 
 /// The font with some of its bytes changed, most of them where the tables of rules lie.
-fn broken(mut t: std.Tape, file: Vec<u8>) -> Vec<u8> {
+priv fn broken(mut t: std.Tape, file: Vec<u8>) -> Vec<u8> {
     let out = file.clone()
     for _ in 0..t.pick(6) + 1 {
         let at = t.pick(out.len())

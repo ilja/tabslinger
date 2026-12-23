@@ -1,29 +1,29 @@
 /// Bend arrows on the tab: up, held, released and pre-bent, with the size at each peak.
 namespace engrave
 
-const BEND_THICKNESS: f64 = 0.17
-const BEND_LABEL_SIZE: f64 = 1.2
+priv const BEND_THICKNESS: f64 = 0.17
+priv const BEND_LABEL_SIZE: f64 = 1.2
 /// Height of the box above the tab, and the arrow tips above its bottom.
-const BEND_BOX: f64 = 2.2
-const BEND_TIP_LIFT: f64 = 0.85
+priv const BEND_BOX: f64 = 2.2
+priv const BEND_TIP_LIFT: f64 = 0.85
 /// Label baseline above its arrow tip.
-const BEND_LABEL_LIFT: f64 = 0.3
+priv const BEND_LABEL_LIFT: f64 = 0.3
 /// How much lower the smallest bend of a curve peaks than the largest.
-const PEAK_STEP: f64 = 1.0
+priv const PEAK_STEP: f64 = 1.0
 /// Where a stroke stops under its arrow head.
-const HEAD_OVERLAP: f64 = 0.6
+priv const HEAD_OVERLAP: f64 = 0.6
 /// Least width of a bend.
-const MIN_BEND: f64 = 3.0
+priv const MIN_BEND: f64 = 3.0
 /// Room before the next column.
-const BEND_END_GAP: f64 = 1.4
+priv const BEND_END_GAP: f64 = 1.4
 /// How much higher the arrows of another curve of a chord peak, and how much further left.
-const BEND_TIER_LIFT: f64 = 2.0
-const BEND_TIER_SHIFT: f64 = 2.3
+priv const BEND_TIER_LIFT: f64 = 2.0
+priv const BEND_TIER_SHIFT: f64 = 2.3
 
 /// The strings of a chord that bend the same way, the first `count` of `strings`, from the highest
 /// one down. Their arrows meet and share the sizes.
 @derive(Copy)
-struct BendTier {
+priv struct BendTier {
     curve: core.BendCurve
     highest: i8
     count: u64 = 0
@@ -36,7 +36,7 @@ struct BendTier {
 struct BendTiers { start: f64, tiers: Vec<BendTier>, address: ItemAddress }
 
 /// The bent notes of a beat, by curve, the group with the highest string first.
-fn bend_tiers(beat: PlacedBeat) -> Vec<BendTier> {
+priv fn bend_tiers(beat: PlacedBeat) -> Vec<BendTier> {
     let tiers: Vec<BendTier> = []
     let order = beat.order()
     for i in 0..order.count {
@@ -53,18 +53,18 @@ fn bend_tiers(beat: PlacedBeat) -> Vec<BendTier> {
 }
 
 /// The share of the run at which a curve reaches its highest pitch, after the start.
-fn peak_share(tier: BendTier) -> f64 {
+priv fn peak_share(tier: BendTier) -> f64 {
     for point in tier.curve.points() { if point.quarter_tones == tier.highest { return std.num.max(point.time, 3u8).to_f64() / 12.0 } }
     1.0
 }
 
-fn highest_of(curve: core.BendCurve) -> i8 {
+priv fn highest_of(curve: core.BendCurve) -> i8 {
     let highest: i8 = 0
     for point in curve.points() { highest = std.num.max(highest, point.quarter_tones) }
     highest
 }
 
-fn draw_bends(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+priv fn draw_bends(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
     if !beat.data.notes.any({ note => note.marks.bend.is_some() }) { return }
     let tiers = bend_tiers(beat)
     if tiers.is_empty() { return }
@@ -139,7 +139,7 @@ fn BendArrow.paint(b: BendArrow, with_sizes: bool, mut out: Vec<DrawItem>) {
 }
 
 /// True when the pitch changes after point `index`.
-fn moves_after(points: [core.CurvePoint], index: u64) -> bool {
+priv fn moves_after(points: [core.CurvePoint], index: u64) -> bool {
     points[index..points.len].any({ point => point.quarter_tones != points[index].quarter_tones })
 }
 
@@ -148,10 +148,10 @@ fn BendArrow.size(b: BendArrow, x: f64, tip: f64, quarter_tones: i8) -> DrawItem
     centred_text(x, tip - BEND_LABEL_LIFT, .BoldItalic, move words, BEND_LABEL_SIZE, b.address)
 }
 
-const TONE_PARTS: [str; 4] = ["", "\u{BC}", "\u{BD}", "\u{BE}"]
+priv const TONE_PARTS: [str; 4] = ["", "\u{BC}", "\u{BD}", "\u{BE}"]
 
 /// Quarter tones as whole tones: "½", "1¼", "-2".
-fn tones(quarter_tones: i8) -> str {
+priv fn tones(quarter_tones: i8) -> str {
     let size = quarter_tones.to_i64().abs().to_u64()
     let sign = if quarter_tones < 0 { "-" } else { "" }
     if size == 0 { return "0" }

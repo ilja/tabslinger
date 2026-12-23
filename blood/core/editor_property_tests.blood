@@ -2,18 +2,18 @@
 /// pointed at or edited by an agent, and what the keys made saves, loads and is taken back.
 namespace core
 
-const SELECTION_KEYS: [EditorKey; 17] = [
+priv const SELECTION_KEYS: [EditorKey; 17] = [
     .Left, .Right, .Up, .Down, .Halve, .Double, .Dot, .Tie, .Rest, .Delete, .Pad, .Undo, .Redo, .ExtendLeft, .ExtendRight, .SelectAll, .ClearSelection
 ]
 
-const BAR_KEYS: [EditorKey; 9] = [
+priv const BAR_KEYS: [EditorKey; 9] = [
     .InsertBarBefore, .InsertBarAfter, .DeleteBar, .ClearBar, .InsertTime, .DeleteTime, .PreviousTrack, .NextTrack, .ExtendString
 ]
 
 /// Keys that mean something to one lens or another, as `lens_key_of` reads them.
-const LENS_KEY_LETTERS: str = "<>^_()TBD1234567890xhoftu:"
+priv const LENS_KEY_LETTERS: str = "<>^_()TBD1234567890xhoftu:"
 
-fn draw_key(mut t: std.Tape) -> EditorKey {
+priv fn draw_key(mut t: std.Tape) -> EditorKey {
     match t.pick(8) {
         0 => .Digit(t.pick(11).to_u8())
         1 => .NoteLength(t.pick(10).to_u8())
@@ -26,7 +26,7 @@ fn draw_key(mut t: std.Tape) -> EditorKey {
 }
 
 /// A key, a pointer or an agent's command. Refused ones are part of the sequence.
-fn draw_session_step(mut t: std.Tape, mut s: EditorSession) {
+priv fn draw_session_step(mut t: std.Tape, mut s: EditorSession) {
     match t.pick(11) {
         6 => s.set_cursor(s.cursor_in(t.pick(4), t.pick(11), t.pick(10), .Some(t.uint_span(1, 6).to_u8())))
         7 => s.select_range(s.cursor_at(t.pick(10), t.pick(10), .None), s.cursor_at(t.pick(10), t.pick(10), .None))
@@ -52,7 +52,7 @@ fn draw_session_step(mut t: std.Tape, mut s: EditorSession) {
 
 /// The cursor stands on a place of its voice, and a selection on beats, with the cursor on its
 /// focus.
-fn stands_on_beats(s: EditorSession) -> bool {
+priv fn stands_on_beats(s: EditorSession) -> bool {
     let song = s.document().song()
     let cursor = s.cursor()
     if cursor.string < 1 || cursor.string > STRING_COUNT || !song.cursor_places(cursor).on_place { return false }

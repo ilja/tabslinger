@@ -7,7 +7,7 @@ fn Bench.first_bar(b: Bench) -> core.Bar { b.r.state.song().tracks[0].bars[0].cl
 
 fn Bench.first_note(b: Bench) -> core.Note { b.first_bar().voices[0].beats[0].notes[0] }
 
-fn Bench.has_pill(b: Bench) -> bool {
+priv fn Bench.has_pill(b: Bench) -> bool {
     for item in b.r.state.score.layout.systems[0].items { if item is .BarPill { bar, .. } && bar == 0 { return true } }
     false
 }
@@ -43,7 +43,7 @@ test "a note length and a dot from the tool bar change the beat, and the keys st
 }
 
 /// The tile of the technique `id`.
-fn tile_path(id: str) -> str {
+priv fn tile_path(id: str) -> str {
     let index = action_index(id)
     let group: u64 = 0
     for g in 0..PALETTE_RANGES.len() { if index >= PALETTE_RANGES[g].0 && index < PALETTE_RANGES[g].1 { group = g } }
@@ -119,7 +119,7 @@ test "right after a note in the last bar adds a bar, and command return and dele
 }
 
 /// Where the beat `beat` of `bar` crosses string `string` in the window.
-fn Bench.beat_point(b: Bench, bar: u64, beat: u64, string: u8) -> (f32, f32) {
+priv fn Bench.beat_point(b: Bench, bar: u64, beat: u64, string: u8) -> (f32, f32) {
     let layout: view engrave.ScoreLayout = b.r.state.score.layout
     let index = layout.system_of_bar(bar) ?? 0
     let x: f64 = 0.0
@@ -187,14 +187,14 @@ test "a fret typed draws only its own system, piece of the strip and words again
     }
 }
 
-fn agent_request(tool: str, arguments: str) -> mcp.Request { mcp.Request { tool: tool.clone(), arguments: arguments.clone() } }
+priv fn agent_request(tool: str, arguments: str) -> mcp.Request { mcp.Request { tool: tool.clone(), arguments: arguments.clone() } }
 
-fn AppState.agent_beat(mut s: AppState, more: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn AppState.agent_beat(mut s: AppState, more: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
     let revision = s.open.document().revision()
     s.agent_call(agent_request("write_beat", "{\"document\":\"d1\",\"expected_revision\":$revision,\"bar\":1,\"pos\":\"0\",\"length\":\"1/4\",$more}"))
 }
 
-const THIRD_FRET: str = "\"notes\":[{\"string\":1,\"fret\":3}]"
+priv const THIRD_FRET: str = "\"notes\":[{\"string\":1,\"fret\":3}]"
 
 test "an agent's edit shows with badge and flash, which go away" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {

@@ -24,9 +24,9 @@ pub fn Kit.standing_on(k: Kit, ground: ui.Color) -> Kit { Kit { ground, ..k } }
 pub enum State { Rest, Hover, Pressed, Disabled }
 
 /// What a control's colours keep of their strength while it is disabled.
-const DISABLED_STRENGTH: f32 = 0.5
+priv const DISABLED_STRENGTH: f32 = 0.5
 /// The same for the contrast button and for the buttons of the frame.
-const DISABLED_CONTRAST: f32 = 0.4
+priv const DISABLED_CONTRAST: f32 = 0.4
 
 /// `color` as it shows over the opaque `base`.
 pub fn Kit.over(_k: Kit, color: ui.Color, base: ui.Color) -> ui.Color { ui.Color.over_srgb(base, color, color.a) }
@@ -40,18 +40,18 @@ fn Kit.dim(k: Kit, color: ui.Color, strength: f32) -> ui.Color {
 }
 
 /// The opacity in linear light at which black darkens as it does at `a` in a browser.
-fn shade(a: f32) -> f32 { 1.0 - std.f32.pow(1.0 - a, 2.2) }
+priv fn shade(a: f32) -> f32 { 1.0 - std.f32.pow(1.0 - a, 2.2) }
 
 /// The drop shadow of a raised thing.
 @derive(Copy)
-struct Shadow { blur: f32, dy: f32 }
+priv struct Shadow { blur: f32, dy: f32 }
 
-const SHADOW_BUTTON: Shadow = Shadow { blur: 0.75, dy: 1.0 }
-const SHADOW_KNOB: Shadow = Shadow { blur: 1.5, dy: 1.0 }
-const SHADOW_FLOATING: Shadow = Shadow { blur: 4.0, dy: 4.0 }
-const SHADOW_OVERLAY: Shadow = Shadow { blur: 8.0, dy: 8.0 }
+priv const SHADOW_BUTTON: Shadow = Shadow { blur: 0.75, dy: 1.0 }
+priv const SHADOW_KNOB: Shadow = Shadow { blur: 1.5, dy: 1.0 }
+priv const SHADOW_FLOATING: Shadow = Shadow { blur: 4.0, dy: 4.0 }
+priv const SHADOW_OVERLAY: Shadow = Shadow { blur: 8.0, dy: 8.0 }
 
-fn Kit.shadow_alpha(k: Kit) -> f32 { shade(if k.dark { 0.30 } else { 0.12 }) }
+priv fn Kit.shadow_alpha(k: Kit) -> f32 { shade(if k.dark { 0.30 } else { 0.12 }) }
 
 /// `style` with a shadow under it, as faint as a control at `strength`.
 fn Kit.raised(k: Kit, style: ui.Style, shadow: Shadow, strength: f32) -> ui.Style {
@@ -59,4 +59,4 @@ fn Kit.raised(k: Kit, style: ui.Style, shadow: Shadow, strength: f32) -> ui.Styl
 }
 
 /// The style of nothing: room for a click, without a colour of its own.
-fn clear_style() -> ui.Style { ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) } }
+priv fn clear_style() -> ui.Style { ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) } }

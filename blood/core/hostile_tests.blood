@@ -3,7 +3,7 @@
 namespace core
 
 /// Values that belong nowhere, or at the edge of where they belong.
-const HOSTILE_VALUES: [str; 34] = [
+priv const HOSTILE_VALUES: [str; 34] = [
     "null", "true", "-1", "0", "1", "3", "7", "24", "255", "256", "4294967295", "18446744073709551615", "1.5", "1e30", "\"\"", "\"x\"", "\"0\"", "\"-1/8\""
     "\"1/0\"", "\"1/7\"", "\"31/32\"", "\"32\"", "\"33\"", "\"9223372036854775807/1\"", "\"1/9223372036854775783\"", "\"1/147869238163046400\""
     "\"147869238163046399/147869238163046400\"", "\"4731815621217484799/147869238163046400\"", "\"32:1/32:1/32:1\"", "\"1:32/1:32/1:32\""
@@ -11,14 +11,14 @@ const HOSTILE_VALUES: [str; 34] = [
 ]
 
 /// Durations a file may hold and no player writes, at the edges of the time grid.
-const HOSTILE_DURATIONS: [str; 9] = [
+priv const HOSTILE_DURATIONS: [str; 9] = [
     "1/147869238163046400", "4731815621217484799/147869238163046400", "32", "1/3", "147869238163046399/147869238163046400"
     "1/144403552893600", "1/128", "1/29", "73934619081523199/147869238163046400"
 ]
 
 /// Where each value of the JSON text `file` is that stands after a colon, a bracket or a comma:
 /// its first byte and the one past it.
-fn value_places(file: str) -> Vec<(u64, u64)> {
+priv fn value_places(file: str) -> Vec<(u64, u64)> {
     let bytes: [u8] = file
     let places: Vec<(u64, u64)> = []
     let at: u64 = 0
@@ -36,7 +36,7 @@ fn value_places(file: str) -> Vec<(u64, u64)> {
 }
 
 /// The file with some of its values replaced.
-fn draw_hostile_file(mut t: std.Tape, file: str, places: Vec<(u64, u64)>) -> str {
+priv fn draw_hostile_file(mut t: std.Tape, file: str, places: Vec<(u64, u64)>) -> str {
     let changes: Vec<(u64, u64)> = [(t.pick(places.len()), t.pick(34)) for _ in 0..t.uint_span(1, 3)]
     changes.sort()
     changes.dedup_by { a, b => a.0 == b.0 }
@@ -52,7 +52,7 @@ fn draw_hostile_file(mut t: std.Tape, file: str, places: Vec<(u64, u64)>) -> str
 }
 
 /// Everything a session and its lenses calculate for the screen.
-fn read_session(mut s: EditorSession) -> u64 {
+priv fn read_session(mut s: EditorSession) -> u64 {
     let song = s.document().song().to_owned()
     let targets = s.targets().to_owned()
     let size = fill_warnings(song, .AllBars).len() + lens_places_hash(targets, song).len() + session_state_text(mut s).len()
@@ -64,7 +64,7 @@ fn read_session(mut s: EditorSession) -> u64 {
 }
 
 /// Random keys, commands and lenses on `song`; what they leave has to load again.
-fn survives_use(mut t: std.Tape, move song: Song) -> bool {
+priv fn survives_use(mut t: std.Tape, move song: Song) -> bool {
     let s = EditorSession.new(Document.new(move song))
     s.set_string_keys(t.bool())
     let read = read_session(mut s)
@@ -89,7 +89,7 @@ test "songs from broken files take keys, commands and lenses" {
 
 /// Voices as only a file can hold them: any mix of lengths of the time grid, so long that no
 /// position in them fits 64 bits.
-fn draw_hostile_song(mut t: std.Tape) -> Song {
+priv fn draw_hostile_song(mut t: std.Tape) -> Song {
     let song = sample_song()
     song.voices_enabled = t.bool()
     if t.bool() { song.bars[t.pick(8)].meter = TimeSignature { numerator: 64, denominator: 1 } }
@@ -112,7 +112,7 @@ fn draw_hostile_song(mut t: std.Tape) -> Song {
     song
 }
 
-fn hostile_draw_master_bar(mut t: std.Tape) -> MasterBar {
+priv fn hostile_draw_master_bar(mut t: std.Tape) -> MasterBar {
     MasterBar {
         meter: METERS[t.pick(5)], key: Key.new(t.pick(15).to_i8() - 7, if t.bool() { .Major } else { .Minor }) ?? C_MAJOR
         tempo_bpm: t.uint_span(MIN_TEMPO.to_u64(), MAX_TEMPO.to_u64()).to_u16(), section: if t.bool() { .Some(draw_text(mut t)) } else { .None }

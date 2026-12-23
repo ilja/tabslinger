@@ -35,7 +35,7 @@ pub struct Running {
 
 /// A key with what held it, and whether a text field had the keys when it came.
 @derive(Copy)
-struct PressedKey { key: ui.KeyIn, mods: ui.Mods, typing: bool }
+priv struct PressedKey { key: ui.KeyIn, mods: ui.Mods, typing: bool }
 
 pub fn Running.of(move state: AppState, native: kit.NativeWindow) -> Running { Running { state: move state, native: native.clone() } }
 
@@ -120,15 +120,15 @@ fn Running.ask_window(mut r: Running) {
     }
 }
 
-fn panel_failure(error: ui.desktop.Error) -> Chosen { .Failed(std.text.show(error)) }
+priv fn panel_failure(error: ui.desktop.Error) -> Chosen { .Failed(std.text.show(error)) }
 
-fn ask_open(title: str, prompt: str, extension: str) -> Chosen needs { ui.desktop.Host } {
+priv fn ask_open(title: str, prompt: str, extension: str) -> Chosen needs { ui.desktop.Host } {
     let options = ui.desktop.OpenFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), allowed_extensions: [extension.clone()] }
     let files = ui.desktop.open_files(options) catch { error => return panel_failure(error) }
     if files is .Some(chosen) && !chosen.is_empty() { .File(chosen[0].clone()) } else { .Cancelled }
 }
 
-fn ask_save(title: str, prompt: str, name: str) -> Chosen needs { ui.desktop.Host } {
+priv fn ask_save(title: str, prompt: str, name: str) -> Chosen needs { ui.desktop.Host } {
     let options = ui.desktop.SaveFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), default_name: .Some(name.clone()), allowed_extensions: ["tabslinger"] }
     let file = ui.desktop.save_file(options) catch { error => return panel_failure(error) }
     if file is .Some(chosen) { .File(chosen.clone()) } else { .Cancelled }
@@ -148,7 +148,7 @@ pub fn native_msg(event: kit.NativeEvent) -> Option<Msg> needs { kit.Native } {
 }
 
 /// Puts the menus, the name and the colours of the window in step with the state.
-fn Running.sync_window(mut r: Running, mut window: ui.Window) needs { kit.Native, std.sys.Fs, ui.WindowHost } {
+priv fn Running.sync_window(mut r: Running, mut window: ui.Window) needs { kit.Native, std.sys.Fs, ui.WindowHost } {
     let menus = r.state.menu_state()
     if r.menus != .Some(menus) {
         r.menus = .Some(menus)
@@ -168,7 +168,7 @@ fn Running.sync_window(mut r: Running, mut window: ui.Window) needs { kit.Native
 }
 
 /// What a press beside the panel on top does: the key of the panel and its message.
-fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
+priv fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
     if s.files.blocks_keys() { return .None }
     // A press beside the open list closes only the list.
     if s.settings_dialog.open { return if s.settings_dialog.popup.menu.open { .None } else { .Some(("settings", .CloseSettings)) } }
@@ -204,7 +204,7 @@ fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
 }
 
 /// Remembers a key. A button that has the focus is pressed by Return and Space itself.
-fn Running.note_key(mut r: Running, scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) {
+priv fn Running.note_key(mut r: Running, scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) {
     let focus = scene.focused()
     let typing = scene.field_route(focus) is .Some(_)
     if !typing && !focus.is_none() && key is .Enter | .Space && is_bare(mods) { return }
@@ -223,13 +223,13 @@ fn Running.note_routed(mut r: Running, mut scene: ui.Scene<Msg>, input: ui.Input
 }
 
 /// Hands on the key when nothing in the window answered to it.
-fn Running.pass_key(mut r: Running) {
+priv fn Running.pass_key(mut r: Running) {
     if r.key is .Some(pressed) { if r.inbox.is_empty() { r.inbox.push(.Key { key: pressed.key, mods: pressed.mods, typing: pressed.typing }) } }
     r.key = .None
 }
 
 /// The shape of the pointer at a place of the window.
-fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
+priv fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
     let left = s.track_block_width() + MAP_GAP
     let over = y >= TOP_BAR_HEIGHT && y < TOP_BAR_HEIGHT + STRIP_HEIGHT && x >= left - MAP_GAP
     if s.drags_strip() || (over && !s.has_dialog()) { s.strip_pointer(x - left, s.map_width()) } else { .Default }
@@ -237,7 +237,7 @@ fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
 
 
 /// The window looks at these before `ui` gets them.
-fn is_noted_event(ev: ui.engine.HostEvent) -> bool {
+priv fn is_noted_event(ev: ui.engine.HostEvent) -> bool {
     ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT
 }
 
@@ -261,7 +261,7 @@ fn Running.hide_ring(mut r: Running, mut scene: ui.Scene<Msg>) -> bool {
 
 /// Hands one event of the window to what is under the pointer or has the keys. False when the
 /// window closes.
-fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.engine.HostEvent) -> bool needs { ui.WindowHost } {
+priv fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.engine.HostEvent) -> bool needs { ui.WindowHost } {
     window.route_event_with(event, mut scene, mut r, draw_running) { mut r, move msg, move cmds =>
         r.take(move msg)
         move cmds
@@ -323,7 +323,7 @@ fn AppState.idle_wait(s: AppState) -> u64 {
 }
 
 /// Answers the agents that wait, and draws what they changed.
-fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
+priv fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
     if !r.answer_agents() { return }
     r.ask_window()
     r.hand_over(mut scene)

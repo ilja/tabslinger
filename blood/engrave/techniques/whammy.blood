@@ -1,19 +1,19 @@
 /// The line graph of a whammy bar move over the tab.
 namespace engrave
 
-const WHAMMY_THICKNESS: f64 = 0.17
-const WHAMMY_LABEL_SIZE: f64 = 1.1
+priv const WHAMMY_THICKNESS: f64 = 0.17
+priv const WHAMMY_LABEL_SIZE: f64 = 1.1
 /// Room for a label above or below the graph.
-const WHAMMY_LABEL_ROOM: f64 = 1.1
-const GRAPH_PAD: f64 = 0.15
+priv const WHAMMY_LABEL_ROOM: f64 = 1.1
+priv const GRAPH_PAD: f64 = 0.15
 /// Least and most height of the graph.
-const MIN_GRAPH: f64 = 1.2
-const MAX_GRAPH: f64 = 2.4
+priv const MIN_GRAPH: f64 = 1.2
+priv const MAX_GRAPH: f64 = 2.4
 /// Least width of a graph, and the room before the next column.
-const MIN_GRAPH_RUN: f64 = 3.5
-const GRAPH_END_GAP: f64 = 1.2
+priv const MIN_GRAPH_RUN: f64 = 3.5
+priv const GRAPH_END_GAP: f64 = 1.2
 /// Room the box keeps beside the line; narrow, so that neighbouring graphs stay on one line.
-const GRAPH_SIDE: f64 = 0.1
+priv const GRAPH_SIDE: f64 = 0.1
 
 struct WhammyGraph {
     start: f64
@@ -27,9 +27,9 @@ struct WhammyGraph {
 
 /// The lowest and highest pitch of a curve, never past zero.
 @derive(Copy)
-struct PitchSpan { low: f64 = 0.0, high: f64 = 0.0 }
+priv struct PitchSpan { low: f64 = 0.0, high: f64 = 0.0 }
 
-fn pitch_span(curve: core.WhammyCurve) -> PitchSpan {
+priv fn pitch_span(curve: core.WhammyCurve) -> PitchSpan {
     let span = PitchSpan {}
     for point in curve.points() {
         span.low = std.f64.min(span.low, point.quarter_tones.to_f64())
@@ -38,11 +38,11 @@ fn pitch_span(curve: core.WhammyCurve) -> PitchSpan {
     span
 }
 
-fn graph_height(span: f64) -> f64 { std.f64.clamp(span * 0.25, MIN_GRAPH, MAX_GRAPH) }
+priv fn graph_height(span: f64) -> f64 { std.f64.clamp(span * 0.25, MIN_GRAPH, MAX_GRAPH) }
 
 /// The graphs of a system share the line of the unbent pitch, so that their depths compare.
 /// `marked` are the places of the beats with techniques.
-fn draw_whammy(system: System, marked: [u64], mut ink: TechniqueInk) {
+priv fn draw_whammy(system: System, marked: [u64], mut ink: TechniqueInk) {
     let deepest = GRAPH_PAD
     for i in marked {
         let .Some(curve) = system.beats[i].data.marks.whammy else { continue }
@@ -55,7 +55,7 @@ fn draw_whammy(system: System, marked: [u64], mut ink: TechniqueInk) {
     }
 }
 
-fn draw_graph(system: System, beat: PlacedBeat, curve: core.WhammyCurve, below: f64, mut ink: TechniqueInk) {
+priv fn draw_graph(system: System, beat: PlacedBeat, curve: core.WhammyCurve, below: f64, mut ink: TechniqueInk) {
     let span = pitch_span(curve)
     let range = span.high - span.low
     if range == 0.0 { return }

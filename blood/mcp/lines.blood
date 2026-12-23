@@ -2,11 +2,11 @@
 namespace mcp
 
 /// The longest line of a client, with its newline.
-const MAX_CLIENT_LINE: u64 = 16 * 1024 * 1024
+priv const MAX_CLIENT_LINE: u64 = 16 * 1024 * 1024
 /// How much of a longer one is kept, to answer it.
-const KEPT_PREFIX: u64 = 8 * 1024
+priv const KEPT_PREFIX: u64 = 8 * 1024
 
-enum Line {
+priv enum Line {
     /// Without its newline.
     Whole(std.bytes.Bytes)
     /// The start of a line that was too long.
@@ -43,7 +43,7 @@ fn Lines.add(mut lines: Lines, piece: [u8], ends: bool) {
 }
 
 /// The id of the request that starts with `prefix`, when both its id and its method are in there.
-fn request_id_in(prefix: [u8]) -> Option<str> {
+priv fn request_id_in(prefix: [u8]) -> Option<str> {
     let start = RequestStart {}
     // The prefix breaks off somewhere; what stands before that counts.
     if (try start.read(prefix)) is .Ok(false) { return .None }

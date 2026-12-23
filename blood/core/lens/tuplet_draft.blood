@@ -5,11 +5,11 @@ namespace core
 /// The n that a single number key picks.
 pub const TUPLET_PRESETS: [u8; 5] = [3, 5, 6, 7, 9]
 
-const MAX_TUPLET_TERM: u64 = 32
+priv const MAX_TUPLET_TERM: u64 = 32
 
 /// The notes whose time n notes take when only n is given: the largest note count of a power of
 /// two under n, and three for the duplet and quadruplet of compound time.
-fn usual_m(n: u8) -> u8 {
+priv fn usual_m(n: u8) -> u8 {
     if n <= 2 || n == 4 { return 3 }
     let m: u8 = 2
     while m < 128 && m * 2 < n { m = m * 2 }

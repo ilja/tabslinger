@@ -4,36 +4,36 @@
 namespace app
 
 pub const STRIP_HEIGHT: f32 = 50.0
-const TRACK_BLOCK_WIDTH: f32 = 188.0
-const COMPACT_TRACK_BLOCK_WIDTH: f32 = 150.0
-const TRACK_BLOCK_EDGE: f32 = 3.0
-const MAP_GAP: f32 = 6.0
-const MAP_END: f32 = 10.0
-const MAP_HEIGHT: f32 = STRIP_HEIGHT - 1.0
-const HEADER_TOP: f32 = 5.0
-const HEADER_HEIGHT: f32 = 15.0
+priv const TRACK_BLOCK_WIDTH: f32 = 188.0
+priv const COMPACT_TRACK_BLOCK_WIDTH: f32 = 150.0
+priv const TRACK_BLOCK_EDGE: f32 = 3.0
+priv const MAP_GAP: f32 = 6.0
+priv const MAP_END: f32 = 10.0
+priv const MAP_HEIGHT: f32 = STRIP_HEIGHT - 1.0
+priv const HEADER_TOP: f32 = 5.0
+priv const HEADER_HEIGHT: f32 = 15.0
 /// Narrower header boxes show no text, or only the letter.
-const LETTER_WIDTH: f32 = 14.0
-const NAME_WIDTH: f32 = 40.0
+priv const LETTER_WIDTH: f32 = 14.0
+priv const NAME_WIDTH: f32 = 40.0
 /// The notes of a bar are drawn between these heights.
-const NOTES_TOP: f32 = 24.0
-const NOTES_BOTTOM: f32 = 46.0
-const TICK_HEIGHT: f32 = 2.5
-const MIN_TICK_WIDTH: f32 = 1.5
-const STRIP_TINT: f32 = 0.14
-const CURSOR_WIDTH: f32 = 1.5
-const CURSOR_HEAD: f32 = 5.0
-const FRAME_RADIUS: f32 = 3.0
+priv const NOTES_TOP: f32 = 24.0
+priv const NOTES_BOTTOM: f32 = 46.0
+priv const TICK_HEIGHT: f32 = 2.5
+priv const MIN_TICK_WIDTH: f32 = 1.5
+priv const STRIP_TINT: f32 = 0.14
+priv const CURSOR_WIDTH: f32 = 1.5
+priv const CURSOR_HEAD: f32 = 5.0
+priv const FRAME_RADIUS: f32 = 3.0
 /// Width and height of the grips that size the window.
-const GRIP_WIDTH: f32 = 6.0
-const GRIP_HEIGHT: f32 = 20.0
+priv const GRIP_WIDTH: f32 = 6.0
+priv const GRIP_HEIGHT: f32 = 20.0
 
 fn AppState.track_block_width(s: AppState) -> f32 { if s.is_compact() { COMPACT_TRACK_BLOCK_WIDTH } else { TRACK_BLOCK_WIDTH } }
 
 /// The width of all bars of the strip together.
 fn AppState.map_width(s: AppState) -> f32 { std.f32.max(s.window.w - s.track_block_width() - MAP_GAP - MAP_END, 1.0) }
 
-fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
+priv fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.strip)
     let width = s.map_width()
@@ -67,7 +67,7 @@ fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The pointer over the strip.
-fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
+priv fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
     let drags = s.drags_strip()
     v.on_input { move e =>
         let x = e.x - MAP_GAP
@@ -81,7 +81,7 @@ fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let index = s.open.session().cursor().track
     let song: view core.Song = s.song()
     let track: view core.Track = song.tracks[index]
@@ -109,7 +109,7 @@ fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui
 }
 
 /// `kit.frame_text`'s style, for a text that ends in an ellipsis.
-fn frame_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, line: (size * 1.3).ceil(), face: kit.sans_face(weight) } }
+priv fn frame_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, line: (size * 1.3).ceil(), face: kit.sans_face(weight) } }
 
 /// What the track block says.
 fn AppState.track_stamp(s: AppState) -> Stamp {
@@ -119,7 +119,7 @@ fn AppState.track_stamp(s: AppState) -> Stamp {
 }
 
 /// The notes of the bars of one piece of the strip.
-fn draw_strip_piece(s: AppState, bars: StripBars, piece: u64, k: kit.Kit, mut v: ui.View<Msg>) {
+priv fn draw_strip_piece(s: AppState, bars: StripBars, piece: u64, k: kit.Kit, mut v: ui.View<Msg>) {
     let from = piece * STRIP_PIECE
     v.stack_at("notes", piece, ui.Box.fill()) { mut v =>
         paint_ticks(s.strip.bars().view_of(), bars, from, from + STRIP_PIECE, ui.Color.over_srgb(k.ground, k.c.text_muted, 0.55), mut v)
@@ -127,7 +127,7 @@ fn draw_strip_piece(s: AppState, bars: StripBars, piece: u64, k: kit.Kit, mut v:
 }
 
 /// The barlines and the sections, which no note changes.
-fn draw_strip_lines(s: AppState, bars: StripBars, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_strip_lines(s: AppState, bars: StripBars, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let overview = s.strip.bars().view_of()
     let spans = section_spans(overview)
     v.stack("strip-map", ui.Box.fill()) { mut v =>
@@ -160,7 +160,7 @@ fn draw_strip_lines(s: AppState, bars: StripBars, k: kit.Kit, chrome: kit.Chrome
 }
 
 /// One dash per note of the bars from `from` to `to`, higher for higher notes.
-fn paint_ticks(overview: [core.OverviewBar], bars: StripBars, from: u64, to: u64, ink: ui.Color, mut v: ui.View<Msg>) {
+priv fn paint_ticks(overview: [core.OverviewBar], bars: StripBars, from: u64, to: u64, ink: ui.Color, mut v: ui.View<Msg>) {
     let room = NOTES_BOTTOM - NOTES_TOP - TICK_HEIGHT
     for bar in from..std.num.min(to, overview.len) {
         let ticks = overview[bar].ticks.view_of()
@@ -176,7 +176,7 @@ fn paint_ticks(overview: [core.OverviewBar], bars: StripBars, from: u64, to: u64
 }
 
 /// The window with its notes lit: its frame, filled while its bars loop, with a grip on each edge.
-fn draw_window(s: AppState, bars: StripBars, window: engrave.BarRange, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_window(s: AppState, bars: StripBars, window: engrave.BarRange, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     if bar_count(window) == 0 { return }
     let link = chrome.link
     v.stack("strip-window", ui.Box.fill()) { mut v =>

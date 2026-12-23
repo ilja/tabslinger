@@ -2,10 +2,10 @@
 /// the sign that an agent edits.
 namespace kit
 
-const HELP_TEXT: f32 = 12.0
-const HELP_LINE: f32 = 16.0
-const HELP_WIDTH: f32 = 300.0
-const HELP_GAP: f32 = 6.0
+priv const HELP_TEXT: f32 = 12.0
+priv const HELP_LINE: f32 = 16.0
+priv const HELP_WIDTH: f32 = 300.0
+priv const HELP_GAP: f32 = 6.0
 
 /// The tooltip of the window. `ui.kit` counts the time before it shows.
 pub struct HelpState {
@@ -108,7 +108,7 @@ pub fn help_tip<Msg>(mut v: ui.View<Msg>, key: str, state: HelpState, k: Kit) {
     }
 }
 
-const TOAST_WIDTH: f32 = 360.0
+priv const TOAST_WIDTH: f32 = 360.0
 
 fn Kit.tone(k: Kit, tone: ui.kit.ToastTone) -> StateColors {
     match tone {
@@ -149,7 +149,7 @@ pub fn status_error<Msg>(mut v: ui.View<Msg>, key: str, message: str, k: Kit) {
     text_line(mut v, key, message, free_style(12.0, FACE_SANS_MEDIUM), k.c.danger.fg, .Fill)
 }
 
-const PROGRESS_HEIGHT: f32 = 8.0
+priv const PROGRESS_HEIGHT: f32 = 8.0
 
 /// How far a job is, 0 to 1.
 pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, k: Kit) {
@@ -166,8 +166,8 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, k: K
     }
 }
 
-const BADGE_HEIGHT: f32 = 28.0
-const BADGE_DOT: f32 = 8.0
+priv const BADGE_HEIGHT: f32 = 28.0
+priv const BADGE_DOT: f32 = 8.0
 
 /// The "Agent editing" pill: warning colours, a dot, label text.
 pub fn agent_badge<Msg>(mut v: ui.View<Msg>, key: str, k: Kit) {

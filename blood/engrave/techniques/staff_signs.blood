@@ -3,21 +3,21 @@
 namespace engrave
 
 /// The height of the octave glyphs, their baseline above the bottom of the box included.
-const OTTAVA_BOX: f64 = 1.95
-const OTTAVA_DESCENT: f64 = 0.06
+priv const OTTAVA_BOX: f64 = 1.95
+priv const OTTAVA_DESCENT: f64 = 0.06
 /// The dashed line of an octave sign under the top of its box.
-const OTTAVA_LINE: f64 = 0.35
-const PICK_SCALE: f64 = 0.75
-const PICK_BOX: f64 = 1.5
+priv const OTTAVA_LINE: f64 = 0.35
+priv const PICK_SCALE: f64 = 0.75
+priv const PICK_BOX: f64 = 1.5
 
 /// A place where something starts in any voice: its bar and time, its column and where the
 /// time of the sign there ends.
 @derive(Copy)
-struct SignColumn { bar: u64, start: core.Fraction, x: f64, end: f64, voice: u64, beat: u64 }
+priv struct SignColumn { bar: u64, start: core.Fraction, x: f64, end: f64, voice: u64, beat: u64 }
 
 /// Neighbouring columns that carry the same sign, `first` up to but not including `end`.
 @derive(Copy)
-struct SignRun<V> {
+priv struct SignRun<V> {
     value: V
     first: u64
     end: u64
@@ -27,7 +27,7 @@ struct SignRun<V> {
 }
 
 /// Adds the staff signs of the system, from the beats of every voice.
-fn draw_staff_signs(system: System, mut marks: Vec<Mark>) {
+priv fn draw_staff_signs(system: System, mut marks: Vec<Mark>) {
     draw_pick_strokes(system, mut marks)
     let barred = false
     let moved = false
@@ -50,7 +50,7 @@ fn draw_staff_signs(system: System, mut marks: Vec<Mark>) {
 }
 
 /// The columns of the system in time order.
-fn sign_columns(all: [PlacedBeat]) -> Vec<SignColumn> {
+priv fn sign_columns(all: [PlacedBeat]) -> Vec<SignColumn> {
     let columns = [
         SignColumn { bar: beat.bar, start: beat.start, x: beat.x, end: beat.end, voice: beat.voice, beat: beat.beat } for beat in all
     ]
@@ -67,14 +67,14 @@ fn sign_columns(all: [PlacedBeat]) -> Vec<SignColumn> {
     kept
 }
 
-fn sign_columns_in_order(a: SignColumn, b: SignColumn) -> Ordering {
+priv fn sign_columns_in_order(a: SignColumn, b: SignColumn) -> Ordering {
     if a.bar != b.bar { return std.Ord.cmp(a.bar, b.bar) }
     let by_start = std.Ord.cmp(a.start, b.start)
     if by_start != .Equal { by_start } else { std.Ord.cmp(a.voice, b.voice) }
 }
 
 /// The runs of the sign that `at` finds at a time of a bar.
-fn sign_runs<V: std.Copy + std.Eq>(system: System, columns: [SignColumn], at: (view core.Bar, core.Fraction) -> Option<V>) -> Vec<SignRun<V>> {
+priv fn sign_runs<V: std.Copy + std.Eq>(system: System, columns: [SignColumn], at: (view core.Bar, core.Fraction) -> Option<V>) -> Vec<SignRun<V>> {
     let values: Vec<Option<V>> = Vec.with_capacity(columns.len)
     for column in columns { values.push(at(system.bars[column.bar], column.start)) }
     let before: Option<V> = .None
@@ -98,7 +98,7 @@ fn sign_runs<V: std.Copy + std.Eq>(system: System, columns: [SignColumn], at: (v
 }
 
 /// The latest start of a beat of any voice.
-fn last_start(bar: core.Bar) -> Option<core.Fraction> {
+priv fn last_start(bar: core.Bar) -> Option<core.Fraction> {
     let latest: Option<core.Fraction> = .None
     for voice in bar.voices {
         let start = core.ZERO
@@ -111,9 +111,9 @@ fn last_start(bar: core.Bar) -> Option<core.Fraction> {
 
 /// Where the sign of a run stands: its left edge, and the dashed line when there is room.
 @derive(Copy)
-struct SignExtent { left: f64, right: f64, line: Option<LineSpan> }
+priv struct SignExtent { left: f64, right: f64, line: Option<LineSpan> }
 
-fn sign_extent(system: System, columns: [SignColumn], width: f64, goes_on: bool) -> SignExtent requires columns.len > 0 {
+priv fn sign_extent(system: System, columns: [SignColumn], width: f64, goes_on: bool) -> SignExtent requires columns.len > 0 {
     let last = columns[columns.len - 1]
     let left = system.fit(columns[0].x - 1.0, width)
     let start = left + width + MARK_LINE_GAP
@@ -123,7 +123,7 @@ fn sign_extent(system: System, columns: [SignColumn], width: f64, goes_on: bool)
 }
 
 /// `columns` are those of the run.
-fn barre_mark(system: System, columns: [SignColumn], run: SignRun<core.Barre>) -> Mark requires columns.len > 0 {
+priv fn barre_mark(system: System, columns: [SignColumn], run: SignRun<core.Barre>) -> Mark requires columns.len > 0 {
     let words = if run.from_before { "(${run.value.label()})" } else { run.value.label() }
     let extent = sign_extent(system, columns, text_width(.BoldItalic, words, LINE_WORD_SIZE), run.goes_on)
     let first = columns[0]
@@ -143,7 +143,7 @@ fn barre_mark(system: System, columns: [SignColumn], run: SignRun<core.Barre>) -
 }
 
 /// The glyph of an octave sign and its width.
-fn ottava_glyph(sign: core.Ottava) -> Glyph {
+priv fn ottava_glyph(sign: core.Ottava) -> Glyph {
     match sign {
         .Up8 => Glyph { codepoint: 0xE511, ink_width: 3.54 }
         .Down8 => Glyph { codepoint: 0xE51C, ink_width: 3.184 }
@@ -156,7 +156,7 @@ fn ottava_glyph(sign: core.Ottava) -> Glyph {
 @derive(Copy)
 struct OctaveLine { sign: core.Ottava, left: f64, line: Option<LineSpan>, goes_on: bool, address: Option<ItemAddress> }
 
-fn octave_mark(system: System, columns: [SignColumn], sign: core.Ottava, goes_on: bool) -> Mark requires columns.len > 0 {
+priv fn octave_mark(system: System, columns: [SignColumn], sign: core.Ottava, goes_on: bool) -> Mark requires columns.len > 0 {
     let extent = sign_extent(system, columns, ottava_glyph(sign).ink_width, goes_on)
     let first = columns[0]
     Mark {
@@ -185,7 +185,7 @@ fn OctaveLine.paint(l: OctaveLine, edge: f64, mut out: Vec<DrawItem>) {
 
 /// The down and up bow signs over the columns, each direction once however many voices
 /// write it.
-fn draw_pick_strokes(system: System, mut marks: Vec<Mark>) {
+priv fn draw_pick_strokes(system: System, mut marks: Vec<Mark>) {
     for i in 0..system.all.len {
         let beat = system.all[i]
         let .Some(direction) = beat.data.marks.played_pick_stroke() else { continue }

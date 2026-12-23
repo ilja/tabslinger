@@ -2,7 +2,7 @@
 namespace engrave
 
 /// Keeps a clamped point inside the half-open system area.
-const INSIDE: f64 = 1e-6
+priv const INSIDE: f64 = 1e-6
 
 /// What a point of a system stands on.
 @derive(Copy, Eq)
@@ -16,11 +16,11 @@ pub struct SystemHit {
 }
 
 /// Above this y a point is on the notation staff, from it down on the tab.
-fn tab_split(frame: SystemFrame) -> f64 { (frame.staff_bottom() + frame.tab_top) / 2.0 }
+priv fn tab_split(frame: SystemFrame) -> f64 { (frame.staff_bottom() + frame.tab_top) / 2.0 }
 
 /// Half the width and height of the room a note takes for a click.
-const NOTE_REACH_X: f64 = 0.8
-const NOTE_REACH_Y: f64 = 0.6
+priv const NOTE_REACH_X: f64 = 0.8
+priv const NOTE_REACH_Y: f64 = 0.6
 
 /// The voice of the note under `at`: `active` when it has one there, else the first other
 /// voice that does. None where no note is.
@@ -102,7 +102,7 @@ pub fn bar_spans(system: SystemLayout) -> Vec<BarSpan> {
 
 /// A place on a system that the playhead passes at a time.
 @derive(Copy)
-struct PlayAnchor { time: f64, x: f64 }
+priv struct PlayAnchor { time: f64, x: f64 }
 
 /// Where a playhead stands `pos` whole notes into `bar`, between the columns of its beats and
 /// the barlines; none when the bar is on another system. `onset` gives where the beat of a

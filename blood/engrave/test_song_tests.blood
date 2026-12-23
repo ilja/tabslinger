@@ -1,15 +1,15 @@
 /// Songs and ways to look at their layouts, for the tests: 4/4 bars in E minor at 96 bpm.
 namespace engrave
 
-fn masters(count: u64) -> Vec<core.MasterBar> { [core.MasterBar { key: core.E_MINOR, tempo_bpm: 96 } for _ in 0..count] }
+priv fn masters(count: u64) -> Vec<core.MasterBar> { [core.MasterBar { key: core.E_MINOR, tempo_bpm: 96 } for _ in 0..count] }
 
 /// One standard-tuned track with these bars.
-fn song_of(move bars: Vec<core.Bar>) -> core.Song {
+priv fn song_of(move bars: Vec<core.Bar>) -> core.Song {
     core.Song { title: "Test", bars: masters(bars.len()), tracks: [core.Track { name: "Guitar", instrument: "", bars }] }
 }
 
 /// The sample with every technique taken off, for tests of spacing and notation.
-fn plain_sample() -> core.Song {
+priv fn plain_sample() -> core.Song {
     let song = core.sample_song()
     for bar in mut song.tracks[0].bars {
         for voice in mut bar.voices {
@@ -22,78 +22,78 @@ fn plain_sample() -> core.Song {
     song
 }
 
-fn note_at(string: u8, fret: u8) -> core.Note { core.Note { string, fret: .Number(fret) } }
+priv fn note_at(string: u8, fret: u8) -> core.Note { core.Note { string, fret: .Number(fret) } }
 
-fn marked_note(string: u8, fret: u8, marks: core.NoteMarks) -> core.Note { core.Note { marks, ..note_at(string, fret) } }
+priv fn marked_note(string: u8, fret: u8, marks: core.NoteMarks) -> core.Note { core.Note { marks, ..note_at(string, fret) } }
 
 /// A beat of 1/`denominator` with these notes, or a rest without any.
-fn beat_with(denominator: u64, notes: [core.Note]) -> core.Beat requires denominator > 0 {
+priv fn beat_with(denominator: u64, notes: [core.Note]) -> core.Beat requires denominator > 0 {
     core.Beat { duration: core.Duration.plain(denominator), notes: notes.to_vec() }
 }
 
-fn single(denominator: u64, string: u8, fret: u8) -> core.Beat requires denominator > 0 { beat_with(denominator, [note_at(string, fret)]) }
+priv fn single(denominator: u64, string: u8, fret: u8) -> core.Beat requires denominator > 0 { beat_with(denominator, [note_at(string, fret)]) }
 
-fn rest_beat(denominator: u64) -> core.Beat requires denominator > 0 { beat_with(denominator, []) }
+priv fn rest_beat(denominator: u64) -> core.Beat requires denominator > 0 { beat_with(denominator, []) }
 
-fn with_marks(move beat: core.Beat, move marks: core.BeatMarks) -> core.Beat {
+priv fn with_marks(move beat: core.Beat, move marks: core.BeatMarks) -> core.Beat {
     beat.marks = move marks
     beat
 }
 
-fn bar_of(move beats: Vec<core.Beat>) -> core.Bar { core.Bar { voices: [core.Voice { beats }] } }
+priv fn bar_of(move beats: Vec<core.Beat>) -> core.Bar { core.Bar { voices: [core.Voice { beats }] } }
 
 /// A bar with these voices, the first one first.
-fn bar_of_voices(move voices: Vec<Vec<core.Beat>>) -> core.Bar {
+priv fn bar_of_voices(move voices: Vec<Vec<core.Beat>>) -> core.Bar {
     let bar = core.Bar { voices: [] }
     for beats in move voices { bar.voices.push(core.Voice { beats: move beats }) }
     bar
 }
 
-fn laid_out(song: core.Song) -> ScoreLayout { laid_out_on(song, LayoutOptions {}) }
+priv fn laid_out(song: core.Song) -> ScoreLayout { laid_out_on(song, LayoutOptions {}) }
 
-fn laid_out_on(song: core.Song, options: LayoutOptions) -> ScoreLayout {
+priv fn laid_out_on(song: core.Song, options: LayoutOptions) -> ScoreLayout {
     let engraver = Engraver.new()
     engraver.engrave_here(song, 0, options, [])
 }
 
 /// The layout of one bar of these beats.
-fn one_bar(move beats: Vec<core.Beat>) -> ScoreLayout { laid_out(song_of([bar_of(move beats)])) }
+priv fn one_bar(move beats: Vec<core.Beat>) -> ScoreLayout { laid_out(song_of([bar_of(move beats)])) }
 
 /// The layout of one bar with these voices, whose cursor can go to all four.
-fn voices_layout(move voices: Vec<Vec<core.Beat>>) -> ScoreLayout {
+priv fn voices_layout(move voices: Vec<Vec<core.Beat>>) -> ScoreLayout {
     let song = song_of([bar_of_voices(move voices)])
     song.bars[0].key = core.C_MAJOR
     song.voices_enabled = true
     laid_out(song)
 }
 
-fn close(actual: f64, expected: f64) -> bool { (actual - expected).abs() < 1e-9 }
-fn near(actual: f64, expected: f64) -> bool { (actual - expected).abs() < 1e-3 }
+priv fn close(actual: f64, expected: f64) -> bool { (actual - expected).abs() < 1e-9 }
+priv fn near(actual: f64, expected: f64) -> bool { (actual - expected).abs() < 1e-3 }
 
 /// The place of a beat of the first voice, or of one string of it.
-fn place(bar: u32, beat: u32, string: u8) -> Option<ItemAddress> { .Some(ItemAddress { bar, beat, voice: 0, string }) }
+priv fn place(bar: u32, beat: u32, string: u8) -> Option<ItemAddress> { .Some(ItemAddress { bar, beat, voice: 0, string }) }
 
 @derive(Copy, Eq)
-struct SeenGlyph { codepoint: u32, at: Point, em: f64, address: Option<ItemAddress> }
+priv struct SeenGlyph { codepoint: u32, at: Point, em: f64, address: Option<ItemAddress> }
 
 @derive(Copy, Eq)
-struct SeenLine { role: LineRole, from: Point, to: Point, thickness: f64, address: Option<ItemAddress> }
+priv struct SeenLine { role: LineRole, from: Point, to: Point, thickness: f64, address: Option<ItemAddress> }
 
 @derive(Eq)
-struct SeenText { role: TextRole, value: str, at: Point, size: f64, address: Option<ItemAddress> }
+priv struct SeenText { role: TextRole, value: str, at: Point, size: f64, address: Option<ItemAddress> }
 
-fn glyphs_of(items: [DrawItem]) -> Vec<SeenGlyph> {
+priv fn glyphs_of(items: [DrawItem]) -> Vec<SeenGlyph> {
     let seen: Vec<SeenGlyph> = []
     for item in items { if item is .Glyph { origin, codepoint, em, address } { seen.push(SeenGlyph { codepoint, at: origin, em, address }) } }
     seen
 }
 
 /// The glyphs from `first` to `last`.
-fn glyphs_between(items: [DrawItem], first: u32, last: u32) -> Vec<SeenGlyph> {
+priv fn glyphs_between(items: [DrawItem], first: u32, last: u32) -> Vec<SeenGlyph> {
     glyphs_of(items).filter({ glyph => glyph.codepoint >= first && glyph.codepoint <= last })
 }
 
-fn lines_of(items: [DrawItem], wanted: LineRole) -> Vec<SeenLine> {
+priv fn lines_of(items: [DrawItem], wanted: LineRole) -> Vec<SeenLine> {
     let seen: Vec<SeenLine> = []
     for item in items {
         if item is .Line { from, to, role, thickness, address } { if role == wanted { seen.push(SeenLine { role, from, to, thickness, address }) } }
@@ -101,7 +101,7 @@ fn lines_of(items: [DrawItem], wanted: LineRole) -> Vec<SeenLine> {
     seen
 }
 
-fn texts_of(items: [DrawItem], wanted: TextRole) -> Vec<SeenText> {
+priv fn texts_of(items: [DrawItem], wanted: TextRole) -> Vec<SeenText> {
     let seen: Vec<SeenText> = []
     for item in items {
         if item is .Text { at, role, value, size, address } { if role == wanted { seen.push(SeenText { role, value: value.clone(), at, size, address }) } }
@@ -110,14 +110,14 @@ fn texts_of(items: [DrawItem], wanted: TextRole) -> Vec<SeenText> {
 }
 
 /// The outlines of the filled polygons.
-fn polygons_of(items: [DrawItem]) -> Vec<Vec<Point>> {
+priv fn polygons_of(items: [DrawItem]) -> Vec<Vec<Point>> {
     let seen: Vec<Vec<Point>> = []
     for item in items { if item is .Polygon { points, .. } { seen.push(points.clone()) } }
     seen
 }
 
 /// How many strokes are drawn without a dash, of any thickness or of one.
-fn solid_strokes(items: [DrawItem], wanted: Option<f64>) -> u64 {
+priv fn solid_strokes(items: [DrawItem], wanted: Option<f64>) -> u64 {
     let count: u64 = 0
     for item in items {
         let thickness = match item {
@@ -130,23 +130,23 @@ fn solid_strokes(items: [DrawItem], wanted: Option<f64>) -> u64 {
     count
 }
 
-fn beams_of(items: [DrawItem]) -> Vec<Beam> {
+priv fn beams_of(items: [DrawItem]) -> Vec<Beam> {
     let seen: Vec<Beam> = []
     for item in items { if item is .Beam { beam, .. } { seen.push(beam) } }
     seen
 }
 
 /// The place of the first item for which `wanted` holds; past the end without one.
-fn first_item(items: [DrawItem], wanted: view DrawItem -> bool) -> u64 {
+priv fn first_item(items: [DrawItem], wanted: view DrawItem -> bool) -> u64 {
     for i in 0..items.len { if wanted(items[i]) { return i } }
     items.len
 }
 
 /// The boxes of the marks of one class on the first system.
-fn boxes_of(layout: ScoreLayout, class: MarkClass) -> Vec<Bounds> { [mark.bounds for mark in layout.systems[0].marks if mark.class == class] }
+priv fn boxes_of(layout: ScoreLayout, class: MarkClass) -> Vec<Bounds> { [mark.bounds for mark in layout.systems[0].marks if mark.class == class] }
 
 /// The words of every system in these roles.
-fn words_of(layout: ScoreLayout, roles: [TextRole]) -> Vec<str> {
+priv fn words_of(layout: ScoreLayout, roles: [TextRole]) -> Vec<str> {
     let words: Vec<str> = []
     for system in layout.systems {
         for item in system.items { if item is .Text { role, value, .. } { if roles.any({ wanted => wanted == role }) { words.push(value.clone()) } } }

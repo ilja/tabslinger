@@ -23,10 +23,10 @@ pub enum Replaced {
 }
 
 @derive(std.Json)
-struct ReplacedBeatJson { at: BeatPosition, was: str }
+priv struct ReplacedBeatJson { at: BeatPosition, was: str }
 
 @derive(std.Json)
-struct ReplacedNoteJson { at: NotePosition, was: str }
+priv struct ReplacedNoteJson { at: NotePosition, was: str }
 
 impl std.Json for Replaced {
     fn to_json(r: Self, mut out: [u8], mut at: u64) {
@@ -51,7 +51,7 @@ pub fn execute(mut song: Song, command: Command) -> Applied fails { CommandError
 
 /// Run `command` on `song` and leave what was there before in `patch`. On error the song may be
 /// partly changed: swapping the patch takes that back.
-fn execute_onto(mut song: Song, mut patch: Patch, command: Command) -> Applied fails { CommandError } {
+priv fn execute_onto(mut song: Song, mut patch: Patch, command: Command) -> Applied fails { CommandError } {
     match command {
         .WriteBeat(c) => execute_write_beat(mut song, mut patch, c)?
         .SetNote(c) => execute_set_note(mut song, mut patch, c)?
@@ -89,27 +89,27 @@ fn execute_onto(mut song: Song, mut patch: Patch, command: Command) -> Applied f
     }
 }
 
-fn track_index(song: Song, track: u32) -> u64 fails { CommandError } {
+priv fn track_index(song: Song, track: u32) -> u64 fails { CommandError } {
     if track == 0 || track.to_u64() > song.tracks.len() { fail .NoTrack { track } }
     track.to_u64() - 1
 }
 
 /// The index of bar `bar`; every track has the same bars.
-fn bar_index(song: Song, bar: u32) -> u64 fails { CommandError } {
+priv fn bar_index(song: Song, bar: u32) -> u64 fails { CommandError } {
     if bar == 0 || bar.to_u64() > song.bars.len() { fail .NoBar { bar, bars: song.bars.len() } }
     bar.to_u64() - 1
 }
 
-fn voice_index(voice: u32) -> u64 fails { CommandError } {
+priv fn voice_index(voice: u32) -> u64 fails { CommandError } {
     if voice == 0 || voice.to_u64() > MAX_VOICES { fail .NoVoice { voice } }
     voice.to_u64() - 1
 }
 
 /// The voice of a bar that a command names. The bar may have fewer voices.
 @derive(Copy)
-struct VoicePlace { track: u64, bar: u64, voice: u64 }
+priv struct VoicePlace { track: u64, bar: u64, voice: u64 }
 
-fn resolve_voice(song: Song, at: BeatPosition) -> VoicePlace fails { CommandError } {
+priv fn resolve_voice(song: Song, at: BeatPosition) -> VoicePlace fails { CommandError } {
     let place = VoicePlace { track: track_index(song, at.track)?, bar: bar_index(song, at.bar)?, voice: voice_index(at.voice)? }
     if place.voice > 0 && !song.voices_enabled { fail .VoicesDisabled { voice: at.voice } }
     place
@@ -124,13 +124,13 @@ fn Bar.voice_of(b: Bar, voice: u64) -> view Voice { b.voices[voice] }
 
 fn Voice.beat_of(v: Voice, beat: u64) -> view Beat { v.beats[beat] }
 
-fn validate_string(string: u8) fails { CommandError } { if string < 1 || string > STRING_COUNT { fail .InvalidString { string } } }
+priv fn validate_string(string: u8) fails { CommandError } { if string < 1 || string > STRING_COUNT { fail .InvalidString { string } } }
 
-fn validate_fret(fret: Fret) fails { CommandError } {
+priv fn validate_fret(fret: Fret) fails { CommandError } {
     if fret is .Number(number) { if number > MAX_FRET { fail .InvalidFret { fret: number } } }
 }
 
-fn validate_notes(notes: [NoteInput]) fails { CommandError } {
+priv fn validate_notes(notes: [NoteInput]) fails { CommandError } {
     let seen: [bool; 7] = [false; 7]
     for note in notes {
         validate_string(note.string)?
@@ -141,13 +141,13 @@ fn validate_notes(notes: [NoteInput]) fails { CommandError } {
 }
 
 /// `pos` is a time inside bar `bar`, which the command calls `number`.
-fn validate_pos(song: Song, bar: u64, number: u32, pos: Fraction) fails { CommandError } {
+priv fn validate_pos(song: Song, bar: u64, number: u32, pos: Fraction) fails { CommandError } {
     if !pos.is_on_time_grid() { fail .InvalidPos { bar: number, pos } }
     let length = song.bars[bar].meter.length()
     if pos < ZERO || pos >= length { fail .PosOutsideBar { bar: number, pos, length } }
 }
 
-fn no_beat_at(at: BeatPosition, bar: Bar, voice: u64) -> CommandError {
+priv fn no_beat_at(at: BeatPosition, bar: Bar, voice: u64) -> CommandError {
     let starts = if voice < bar.voices.len() { bar.voices[voice].starts() } else { [] }
     .NoBeatAt { bar: at.bar, pos: at.pos, voice: at.voice, starts }
 }

@@ -6,7 +6,7 @@ shareable extern service TestRender {
     @c_symbol("ts_speakers_test_trap") fn trap() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
 }
 
-struct Counter { calls: u64, samples: Vec<f32>, allocations: u64 }
+priv struct Counter { calls: u64, samples: Vec<f32>, allocations: u64 }
 
 /// Counts, and keeps what the heap was asked for on this thread.
 @c_fn("ts_speakers_test_count")
@@ -29,7 +29,7 @@ fn render_trap(context: u64, mut out: [f32]) {
     }
 }
 
-fn counter() -> u64 { std.hot.box_new_shared(Counter { calls: 0, samples: [0.0, 0.1, 0.2], allocations: 0 }) }
+priv fn counter() -> u64 { std.hot.box_new_shared(Counter { calls: 0, samples: [0.0, 0.1, 0.2], allocations: 0 }) }
 
 test "a thread of the system calls into Blood without a trip to the heap" {
     provide { SpeakersSys, TestRender } {

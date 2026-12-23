@@ -1,10 +1,10 @@
 /// The status bar: mode, cursor position, the last error, and the button for all keys.
 namespace app
 
-const STATUS_HEIGHT: f32 = 30.0
-const STATUS_PADDING: f32 = 14.0
+priv const STATUS_HEIGHT: f32 = 30.0
+priv const STATUS_PADDING: f32 = 14.0
 
-fn draw_status_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
+priv fn draw_status_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.status_bar)
     let line = k.shown(k.c.border_base)
@@ -40,7 +40,7 @@ fn draw_status_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
 }
 
 /// Opens the list of playability notes. A compact bar shows only their number.
-fn draw_playability_button(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+priv fn draw_playability_button(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let count = s.playability.warnings.len()
     if count == 0 { return }
     let name = "$count playability ${if count == 1 { "note" } else { "notes" }}"

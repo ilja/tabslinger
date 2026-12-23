@@ -2,8 +2,8 @@
 /// axis under it.
 namespace core
 
-const QUARTERS_PER_TONE: i64 = 4
-const TIME_STEPS: f64 = 12.0
+priv const QUARTERS_PER_TONE: i64 = 4
+priv const TIME_STEPS: f64 = 12.0
 
 /// "string 2 · fret 10", or "5 notes" for a selection.
 pub fn note_place(targets: LensTargets) -> str {
@@ -25,12 +25,12 @@ pub fn shown_beat_place(targets: LensTargets, song: Song) -> str {
 }
 
 /// The denominator of the time signature of bar `number`, from 1.
-fn Song.beats_per_whole(s: Song, number: u32) -> f64 {
+priv fn Song.beats_per_whole(s: Song, number: u32) -> f64 {
     let bar = number.to_u64().saturating_sub(1)
     if bar < s.bars.len() { s.bars[bar].meter.denominator.to_f64() } else { 4.0 }
 }
 
-fn counted_things(count: u64, thing: str) -> str { if count == 1 { "1 ${thing}" } else { "${count} ${thing}s" } }
+priv fn counted_things(count: u64, thing: str) -> str { if count == 1 { "1 ${thing}" } else { "${count} ${thing}s" } }
 
 /// A bend or whammy height: "0", "¼", "½", "Full", "1½", "−2".
 pub fn pitch_label(tab: CurveTab, quarter_tones: i8) -> str {
@@ -57,7 +57,7 @@ pub fn curve_path(tab: CurveTab, points: [CurvePoint], targets: LensTargets, son
 }
 
 /// The sounding name of the shown note raised by `quarter_tones`.
-fn bent_pitch(targets: LensTargets, song: Song, quarter_tones: i8) -> Option<str> {
+priv fn bent_pitch(targets: LensTargets, song: Song, quarter_tones: i8) -> Option<str> {
     let .Some(target) = targets.note() else { return .None }
     let (track, bar) = (target.at.track.to_u64().saturating_sub(1), target.at.bar.to_u64().saturating_sub(1))
     if track >= song.tracks.len() || bar >= song.bars.len() { return .None }

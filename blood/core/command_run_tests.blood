@@ -16,7 +16,7 @@ fn LineHash.add(mut h: LineHash, line: str) {
 
 fn LineHash.text(h: LineHash) -> str { std.text.fmt_hex_u64(h.value, 16) }
 
-fn beat_line(beat: Beat) -> str {
+priv fn beat_line(beat: Beat) -> str {
     let line = "${beat.duration.base} ${beat.duration.dots} ${beat.duration.tuplets}"
     for note in beat.notes { line.push("|${note.string} ${note.fret} ${if note.tied { "~" } else { "-" }} ${std.json.encode(note.marks)}") }
     line.push("|")
@@ -31,7 +31,7 @@ fn LineHash.add_bar(mut h: LineHash, bar: Bar) {
     }
 }
 
-fn LineHash.add_song(mut h: LineHash, song: Song) {
+priv fn LineHash.add_song(mut h: LineHash, song: Song) {
     h.add("${std.json.encode(song.title)}|${std.json.encode(song.subtitle)}|${std.json.encode(song.artist)}|${song.voices_enabled}")
     for bar in song.bars {
         h.add(std.text.join([
@@ -49,14 +49,14 @@ fn LineHash.add_song(mut h: LineHash, song: Song) {
     }
 }
 
-fn song_hash(song: Song) -> str {
+priv fn song_hash(song: Song) -> str {
     let hash = LineHash {}
     hash.add_song(song)
     hash.text()
 }
 
 /// The song that `GOLDEN_TECHNIQUE_LINES` writes out: lines as `add_song` makes them.
-fn technique_golden_song() -> Song fails { std.json.Bad } {
+priv fn technique_golden_song() -> Song fails { std.json.Bad } {
     let song = Song { title: "Techniques", subtitle: "One bar for each group", bars: [], tracks: [Track { name: "Guitar", instrument: "", bars: [] }] }
     for line in GOLDEN_TECHNIQUE_LINES[1..GOLDEN_TECHNIQUE_LINES.len()] {
         let part = line.split("|")
@@ -82,12 +82,12 @@ fn technique_golden_song() -> Song fails { std.json.Bad } {
     song
 }
 
-fn touched_text(touched: Touched) -> str {
+priv fn touched_text(touched: Touched) -> str {
     if touched is .Bars(refs) { std.text.join(["${at.track}:${at.bar}" for at in refs], ",") } else { "*" }
 }
 
 /// "3+ 0:1 <hash>", as the oracle writes an outcome.
-fn outcome_text(outcome: Outcome, song: Song) -> str {
+priv fn outcome_text(outcome: Outcome, song: Song) -> str {
     let hash = LineHash {}
     hash.add(std.json.encode(outcome.created))
     hash.add(std.json.encode(outcome.replaced))
@@ -98,7 +98,7 @@ fn outcome_text(outcome: Outcome, song: Song) -> str {
     "${outcome.revision}${if outcome.changed { "+" } else { "=" }} ${touched_text(outcome.touched)} ${hash.text()}"
 }
 
-fn history_hash(doc: Document) -> str {
+priv fn history_hash(doc: Document) -> str {
     let hash = LineHash {}
     for info in doc.history() {
         let kind = match info.kind { .Edit => "edit", .Undo(of) => "undo ${of}", .Redo(of) => "redo ${of}" }
@@ -107,13 +107,13 @@ fn history_hash(doc: Document) -> str {
     hash.text()
 }
 
-fn apply_batch(mut doc: Document, commands: [str]) -> Outcome needs { std.test.Asserts } fails { StepError } {
+priv fn apply_batch(mut doc: Document, commands: [str]) -> Outcome needs { std.test.Asserts } fails { StepError } {
     let batch: Vec<Command> = [command_of(json) for json in commands]
     doc.apply_all(.Agent, "batch", batch)?
 }
 
 /// One step of a run: its result as the oracle writes it.
-fn run_step(mut doc: Document, how: str, commands: [str]) -> str needs { std.test.Asserts } {
+priv fn run_step(mut doc: Document, how: str, commands: [str]) -> str needs { std.test.Asserts } {
     let outcome = match how {
         "undo" => try { doc.undo()? } catch { e => return "!${e}" }
         "redo" => try { doc.redo()? } catch { e => return "!${e}" }
@@ -127,7 +127,7 @@ fn run_step(mut doc: Document, how: str, commands: [str]) -> str needs { std.tes
 }
 
 /// Runs `golden` and says where it first comes out otherwise.
-fn check_run(index: u64, golden: str) needs { std.test.Asserts } {
+priv fn check_run(index: u64, golden: str) needs { std.test.Asserts } {
     let song = match index % 3 { 0 => sample_song(), 1 => technique_golden_song() ?? new_document_song(), _ => new_document_song() }
     let doc = Document.new(move song)
     for line in golden.split("\n") {

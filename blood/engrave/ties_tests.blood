@@ -1,7 +1,7 @@
 /// Ties within a system and over its end, and the curves they are made of.
 namespace engrave
 
-fn tied(denominator: u64, string: u8, fret: u8) -> core.Beat requires denominator > 0 {
+priv fn tied(denominator: u64, string: u8, fret: u8) -> core.Beat requires denominator > 0 {
     beat_with(denominator, [core.Note { tied: true, ..note_at(string, fret) }])
 }
 
