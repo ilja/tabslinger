@@ -1,0 +1,226 @@
+/// The queue between the app and the audio thread, and the status word, with the steps of the two
+/// sides in every order.
+namespace sound
+
+/// What one side of a ring does next.
+@derive(Copy, Eq, Hash)
+enum RingStep { LookForRoom, Fill, SayFilled, LookForItem, Empty, SayEmptied }
+
+/// A ring of two slots as the memory of two threads sees it: each side reads the count of the other
+/// as it was published, or an older one. The counts and the slots are addresses.
+@derive(Eq, Hash)
+struct RingState {
+    memory: verify.WeakMem
+    putter: RingStep = .LookForRoom
+    taker: RingStep = .LookForItem
+    /// Items put and taken, as each side counts them.
+    put: u64 = 0
+    taken: u64 = 0
+    /// The last item taken, and whether one ever came out wrong.
+    wrong: bool = false
+}
+
+const PUTTER: u16 = 0
+const TAKER: u16 = 1
+const PUT_COUNT: u16 = 0
+const TAKEN_COUNT: u16 = 1
+const FIRST_SLOT: u16 = 2
+const SLOTS: u64 = 2
+const ITEMS: u64 = 4
+
+/// A step of one side; `version` picks which of the values it may see a look reads.
+@derive(Copy, Eq, Hash)
+struct RingAction { putter: bool, version: u32 }
+
+/// `publish` is the order in which a count is stored.
+struct RingModel { publish: std.sync.Ordering }
+
+fn slot_address(count: u64) -> u16 { FIRST_SLOT + (count % SLOTS).to_u16() }
+
+impl verify.Model<RingState, RingAction> for RingModel {
+    fn init(_m: Self, mut out: Vec<RingState>) { out.push(RingState { memory: verify.WeakMem.new(2, 4) }) }
+    fn actions(_m: Self, s: RingState, mut out: Vec<RingAction>) {
+        for putter in [true, false] {
+            let looks = if putter { s.putter == .LookForRoom } else { s.taker == .LookForItem }
+            let empties = !putter && s.taker == .Empty
+            if putter && looks && s.put == ITEMS { continue }
+            let address = if empties { slot_address(s.taken) } else if putter { TAKEN_COUNT } else { PUT_COUNT }
+            let order: std.sync.Ordering = if empties { .Relaxed } else { .Acquire }
+            if !looks && !empties {
+                out.push(RingAction { putter, version: 0 })
+                continue
+            }
+            for version in s.memory.read_versions(if putter { PUTTER } else { TAKER }, address, order) { out.push(RingAction { putter, version }) }
+        }
+    }
+    fn step(m: Self, s: RingState, a: RingAction) -> Option<RingState> {
+        let next = s.clone()
+        if a.putter {
+            match s.putter {
+                .LookForRoom => {
+                    let taken = next.memory.apply_read(PUTTER, TAKEN_COUNT, a.version, .Acquire)
+                    if s.put - taken < SLOTS { next.putter = .Fill }
+                }
+                .Fill => {
+                    // Items count from 1, so that a slot never filled is seen.
+                    next.memory.write(PUTTER, slot_address(s.put), s.put + 1, .Relaxed)
+                    next.putter = .SayFilled
+                }
+                _ => {
+                    next.put += 1
+                    next.memory.write(PUTTER, PUT_COUNT, next.put, m.publish)
+                    next.putter = .LookForRoom
+                }
+            }
+        } else {
+            match s.taker {
+                .LookForItem => {
+                    let put = next.memory.apply_read(TAKER, PUT_COUNT, a.version, .Acquire)
+                    if put != s.taken { next.taker = .Empty }
+                }
+                .Empty => {
+                    let item = next.memory.apply_read(TAKER, slot_address(s.taken), a.version, .Relaxed)
+                    next.wrong = next.wrong || item != s.taken + 1
+                    next.taker = .SayEmptied
+                }
+                _ => {
+                    next.taken += 1
+                    next.memory.write(TAKER, TAKEN_COUNT, next.taken, m.publish)
+                    next.taker = .LookForItem
+                }
+            }
+        }
+        .Some(next)
+    }
+    fn check(_m: Self, s: RingState, mut broken: Vec<verify.FailureId>) {
+        if s.wrong { broken.push(verify.FailureId.invariant("item", .Custom("the oldest item comes out"))) }
+        // A slot is worked on by one side at a time.
+        let both = s.putter == .Fill && s.taker is .Empty && s.put % SLOTS == s.taken % SLOTS
+        if both { broken.push(verify.FailureId.invariant("slot", .Custom("a slot has one owner"))) }
+    }
+}
+
+test "items come out in order and no slot has two owners, in every order of the steps" {
+    let space = verify.spec<RingModel, RingState, RingAction>(RingModel { publish: .Release }).explore(.{ name: "ring", deadlock: false })
+    assert space.states_len() > 300
+}
+
+test "the proof sees a count that says too early that its slot is done with" {
+    let loose = verify.spec<RingModel, RingState, RingAction>(RingModel { publish: .Relaxed })
+    let found = loose.try_explore(.{ name: "ring", deadlock: false })
+    assert found.verdict is .Violated { .. }
+}
+
+test "a full ring has no free slot, and closing one frees what is in it" {
+    let ring = Ring.new<Vec<u64>>(3)
+    assert ring.filled_slot().is_none()
+    for round in 0..10u64 {
+        for i in 0..3 {
+            let .Some(slot) = ring.free_slot() else { return assert false }
+            assert slot.exchange(.Some([round, i])).is_none()
+            ring.slot_filled()
+        }
+        assert ring.free_slot().is_none()
+        for i in 0..3 {
+            let .Some(slot) = ring.filled_slot() else { return assert false }
+            assert slot.exchange(.None) == .Some([round, i])
+            ring.slot_emptied()
+        }
+    }
+    let .Some(slot) = ring.free_slot() else { return assert false }
+    let _ = slot.exchange(.Some([7]))
+    ring.slot_filled()
+    ring.close()
+}
+
+test "the status word keeps its state, its number and its frame" {
+    let states: [PlayState; 4] = [.Stopped, .Paused, .CountingIn, .Playing]
+    for state in states {
+        for serial in [0u64, 1, SERIALS - 1] {
+            for frame in [0u64, 12_345, FRAME_MASK] { assert Status.unpack(Status { state, serial, frame }.pack()) == Status { state, serial, frame } }
+        }
+    }
+    assert is_taken(5, 5) && is_taken(5, 6) && !is_taken(6, 5) && is_taken(SERIALS - 1, 0) && !is_taken(0, SERIALS - 1)
+}
+
+/// The app side and the audio side in random orders of their steps: the app is told what the engine
+/// took, the timeline of the song it plays is there, and everything used up comes back.
+test "the app and the engine agree in every order of their steps" (seed: u64) {
+    verify.property(seed: seed, trials: 2) { mut t =>
+        let (remote, engine) = link(22_050)
+        let song = one_bar([rest(4)])
+        let open = core.Document.new(song.clone())
+        let block: Vec<f32> = Vec.filled(64, 0.0f32)
+        let good = true
+        let newest: u64 = 0
+        for _ in 0..150 {
+            match t.pick(5) {
+                0 | 1 => {
+                    song.bars[0].tempo_bpm = (60 + t.pick(100)).to_u16()
+                    let source = PlaybackSource { seed: song.bars[0].tempo_bpm.to_u64(), ..source_of(open, song, .None) }
+                    remote.send(.Load(Playback.new(move source, 22_050)))
+                    newest = remote.sent()
+                }
+                2 => {
+                    for _ in 0..t.pick(80) { remote.send(if t.bool() { play_from(0.0) } else { .Stop }) }
+                }
+                3 => remote.collect()
+                _ => {
+                    engine.render(mut block)
+                    let status = remote.status()
+                    if remote.has_taken(status, newest) && newest > 0 && engine.next.is_empty() {
+                        // The song on the deck is the one whose timeline the app reads.
+                        let .Some(timeline) = remote.timeline(status) else { break }
+                        good = good && timeline.total() == engine.deck.slot[0].timeline.total()
+                    }
+                }
+            }
+            let waiting = remote.wire.with({ wire => wire.retired.put.value.load(.Relaxed) - wire.retired.taken.value.load(.Relaxed) })
+            good = good && waiting <= COMMANDS + 3
+        }
+        for _ in 0..200 {
+            remote.collect()
+            engine.render(mut block)
+        }
+        remote.collect()
+        good = good && remote.is_current(remote.status()) && remote.backlog.is_empty() && remote.loads.len() <= 1
+        close_both(move remote, move engine)
+        good
+    }
+}
+
+test "two threads pass every item on in order" {
+    let ring = Shared.new(Ring.new<u64>(4))
+    let count: u64 = 20_000
+    let wrong: u64 = provide { std.tasks.PoolTasks } {
+        scope {
+            let taker = fork { taken_wrong(ring, count) }
+            for i in 0..count { put_soon(ring, i) }
+            std.tasks.Task.join_ok(move taker)
+        }
+    }
+    assert wrong == 0
+    ring.release_with { move ring => ring.close() }
+}
+
+fn put_soon(ring: Shared<Ring<u64>>, item: u64) {
+    while true {
+        let .Some(slot) = ring.with({ ring => ring.free_slot() }) else { continue }
+        let _ = slot.exchange(.Some(item))
+        ring.with({ ring => ring.slot_filled() })
+        return
+    }
+}
+
+/// Takes `count` items and says how many were not the next.
+fn taken_wrong(ring: Shared<Ring<u64>>, count: u64) -> u64 {
+    let wrong: u64 = 0
+    let next: u64 = 0
+    while next < count {
+        let .Some(slot) = ring.with({ ring => ring.filled_slot() }) else { continue }
+        if slot.exchange(.None) != .Some(next) { wrong += 1 }
+        ring.with({ ring => ring.slot_emptied() })
+        next += 1
+    }
+    wrong
+}

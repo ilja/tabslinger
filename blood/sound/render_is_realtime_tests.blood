@@ -1,16 +1,77 @@
 /// Rendering is safe on an audio thread: no memory is taken or given back, whatever arrives.
 namespace sound
 
-/// A trap here names the allocation.
+/// The first allocation in here traps.
 @budget(max_heap_allocs: 0)
 fn render_without_memory(mut engine: Engine, mut block: [f32], times: u64) { for _ in 0..times { engine.render(mut block) } }
 
-test "a play takes no memory" {
+test "the engine takes every command without memory" {
+    let song = core.sample_song()
+    song.tracks[0].bars[1].voices[0].beats[0].marks.grace = [grace_note(1, .Number(3), .ThirtySecond, .None)?]
+    let edited = song.clone()
+    edited.tracks[0].bars[1] = edited.tracks[0].bars[0].clone()
+    let distorted = song.clone()
+    distorted.tracks[0].mix.sound = .Distorted
+    let muted = edited.clone()
+    muted.tracks[0].mix.muted = true
+    // Bars that are gone, where play stands.
+    let shorter = song.clone()
+    shorter.bars.truncate(2)
+    shorter.tracks[0].bars.truncate(2)
+
     let (remote, engine) = link(RATE)
     let block: Vec<f32> = Vec.filled(1024, 0.0f32)
-    remote.send(.Load(playback_of(core.sample_song())))
-    render_without_memory(mut engine, mut block, 1)
-    remote.send(play_from(1.0))
-    render_without_memory(mut engine, mut block, 1)
+    let range = PlayRange { from: at_quarter(1, 0), to: .Some(at_quarter(1, 1)) }
+    let steps: Vec<Vec<Command>> = [
+        [.Metronome(true), .Loop(true), .Load(playback_of(song)), .Play { from: 0.0, count_in: true }, preview_note(.Clean, true)],
+        [.Load(playback_of(edited)), play_from(2.5)], [.Load(playback_of(distorted))], [preview_note(.Distorted, true), .Pause],
+        [.Load(playback_of(song)), .Resume], [.Seek(1.0), .Volume(40)], [.Listen(.Some(.Distorted))], [.Listen(.None)],
+        [.Load(playback_of(muted))], [.Load(playback_of(edited))], [.Load(ranged_playback(song, .Some(range))), play_from(2.5)],
+        [.Load(playback_of(shorter))], [.Load(playback_of(song)), .Load(playback_of(song)), .Load(playback_of(song))],
+        [.Stop, .Load(playback_of(song)), play_from(19.0)],
+    ]
+    for step in move steps {
+        for command in move step { remote.send(move command) }
+        render_without_memory(mut engine, mut block, 6)
+        render_without_memory(mut engine, mut block[0..0], 1)
+    }
     close_both(move remote, move engine)
+}
+
+test "times and numbers no app should send do not stop the engine" {
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(playback_of(quarters(2))))
+    remote.send(.Metronome(true))
+    let block: Vec<f32> = Vec.filled(256, 0.0f32)
+    let times: [f64; 7] = [std.f64.NAN, std.f64.INFINITY, -std.f64.INFINITY, -1.0, 1e300, -1e300, 1e-300]
+    for looping in [false, true] {
+        remote.send(.Loop(looping))
+        for time in times {
+            let commands: Vec<Command> = [
+                .Play { from: time, count_in: true }, .Seek(time), .Pause, .Seek(time), .Resume, .Volume(255),
+                .Preview { guitars: .None, sound: .Clean, string: std.u64.MAX, pick: test_pick(time) },
+            ]
+            for command in move commands {
+                remote.send(move command)
+                render_without_memory(mut engine, mut block, 1)
+                for x in block { assert x.abs() <= 1.0 }
+            }
+            remote.send(preview_note(.Clean, true))
+        }
+    }
+    close_both(move remote, move engine)
+}
+
+test "an engine at the rate of no device still renders" {
+    for rate in [0u32, std.u32.MAX] {
+        let (remote, engine) = link(rate)
+        let song = quarters(1)
+        remote.send(.Loop(true))
+        remote.send(.Metronome(true))
+        remote.send(.Load(Playback.new(source_of(core.Document.new(song.clone()), song, .None), rate)))
+        remote.send(.Play { from: 0.0, count_in: true })
+        let block: Vec<f32> = Vec.filled(512, 0.0f32)
+        for _ in 0..4 { engine.render(mut block) }
+        close_both(move remote, move engine)
+    }
 }

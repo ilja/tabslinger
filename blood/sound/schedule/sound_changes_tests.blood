@@ -1,0 +1,93 @@
+/// Sound marks in a song: where the schedule changes the amp, and how the engine plays them.
+namespace sound
+
+/// `bars` bars of two half notes, each bar two seconds long.
+fn halves(bars: u64) -> core.Song { song_of([[beat(2, [(4, 5)]), beat(2, [(3, 5)])] for _ in 0..bars]) }
+
+fn mark_sound(mut song: core.Song, bar: u64, beat: u64, sound: core.TrackSound) {
+    song.tracks[0].bars[bar].voices[0].beats[beat].marks.sound = .Some(sound)
+}
+
+fn change_times(events: instrument.TrackEvents) -> Vec<f64> { [change.at for change in events.sounds] }
+fn turns_distorted(events: instrument.TrackEvents) -> Vec<bool> { [change.sound == .Distorted for change in events.sounds] }
+
+test "repeats and endings play each bar in the sound written there" {
+    // Bar 1, then bar 2 (ending 1) and back, then bar 3 (ending 2).
+    let song = halves(3)
+    mark_bar(mut song.bars[0], "|:")
+    mark_bar(mut song.bars[1], ":|")
+    mark_bar(mut song.bars[1], "1")
+    mark_bar(mut song.bars[2], "2")
+    mark_sound(mut song, 1, 0, .Distorted)
+    mark_sound(mut song, 2, 1, .Clean)
+    // Bar 1 clean at 0, bar 2 at 2 s, bar 1 again at 4 s: before every mark, so clean.
+    // Bar 3 at 6 s follows bar 2 in the score, so it starts distorted.
+    let whole = play(song)
+    assert change_times(whole) == [2.0, 4.0, 6.0, 7.0] && turns_distorted(whole) == [true, false, true, false]
+    let third = schedule(song, 0, ScheduleOptions { from: SongPos { bar: 2 } })
+    assert change_times(third) == [0.0, 1.0] && turns_distorted(third) == [true, false]
+}
+
+test "grace notes take their beat's sound" {
+    let song = halves(1)
+    assert play(song).sounds.is_empty()
+    mark_sound(mut song, 0, 1, .Distorted)
+    song.tracks[0].bars[0].voices[0].beats[1].marks.grace.push(grace_note(3, .Number(3), .ThirtySecond, .None)?)
+    let events = play(song)
+    let at = events.sounds[0].at
+    assert events.sounds.len() == 1 && at < 1.0 && events.events.view_of().any({ event => near(event.at, at) })
+}
+
+test "a loop jumps back to the sound written at its start" {
+    let song = halves(2)
+    for bar in mut song.bars { bar.tempo_bpm = 400 }
+    let clean = ranged_take(song, .None, 0.0, 0.6)
+    mark_sound(mut song, 0, 1, .Distorted)
+    let looped = ranged_take(song, bars_range(0, 0), 0.0, 1.2)
+    // The second round is clean again up to the change, as the first was.
+    assert furthest_apart(part_of(looped, 0.65, 0.85), part_of(clean, 0.05, 0.25)) < 0.03
+}
+
+test "a song played with the switch sounds as a song written that way" {
+    let song = halves(1)
+    mark_sound(mut song, 0, 1, .Distorted)
+    song.bars[0].tempo_bpm = 400
+    for sound in SOUNDS {
+        let plain = halves(1)
+        plain.bars[0].tempo_bpm = 400
+        plain.tracks[0].mix.sound = if sound == .Distorted { .Distorted } else { .Clean }
+        let (remote, engine) = link(RATE)
+        remote.send(.Listen(.Some(sound)))
+        remote.send(.Load(playback_of(song)))
+        remote.send(play_from(0.0))
+        assert rendered(mut engine, 0.5, 512) == ranged_take(plain, .None, 0.0, 0.5)
+        close_both(move remote, move engine)
+    }
+}
+
+test "switching while the song plays does not click" {
+    let song = halves(1)
+    let distorted = song.clone()
+    distorted.tracks[0].mix.sound = .Distorted
+    let allowed = 1.2 * steepest(ranged_take(song, .None, 0.0, 0.5)).max(steepest(ranged_take(distorted, .None, 0.0, 0.5)))
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(playback_of(song)))
+    remote.send(play_from(0.0))
+    let out = rendered(mut engine, 0.1, 512)
+    let switches: [Option<instrument.AmpSound>; 5] = [.Some(.Distorted), .None, .Some(.Distorted), .None, .Some(.Distorted)]
+    for i in 0..5u64 {
+        remote.send(.Listen(switches[i]))
+        // Some in quick succession, so that one change turns back half way.
+        for x in rendered(mut engine, if i % 2 == 0 { 0.08 } else { 0.029 }, 512) { out.push(x) }
+    }
+    assert steepest(out) <= allowed
+    close_both(move remote, move engine)
+}
+
+test "a play that starts just before a mark starts in the sound written there" {
+    // A 128th note is 16 ms here.
+    let song = one_bar([beat(128, [(4, 5)]), beat(128, [(3, 5)])])
+    let plain = ranged_take(song, .None, 0.0, 0.0125)
+    mark_sound(mut song, 0, 1, .Distorted)
+    assert ranged_take(song, .None, 0.0, 0.0125) == plain
+}

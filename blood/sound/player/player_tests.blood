@@ -1,0 +1,242 @@
+/// The engine as an app drives it, without a device: where it is, what it plays, and edits while it
+/// plays.
+namespace sound
+
+fn silent_bar() -> core.Bar { bar_of([rest(1)]) }
+
+/// Where sound starts after at least half a second of near silence, in seconds.
+fn onsets(samples: [f32]) -> Vec<f64> {
+    let found: Vec<f64> = []
+    let quiet: u64 = RATE.to_u64()
+    for i in 0..samples.len {
+        quiet += 1
+        if samples[i].abs() <= 0.02 { continue }
+        if quiet > RATE.to_u64() / 2 { found.push(i.to_f64() / RATE.to_f64()) }
+        quiet = 0
+    }
+    found
+}
+
+test "the position names the sounding bar through a repeat and a tempo change" {
+    // A short note on the first beat of bar 2, which is played twice; bar 1 is twice as fast.
+    let song = song_of([[rest(1)], [beat(8, [(1, 12)]), rest(8), rest(4), rest(2)], [rest(1)]])
+    song.bars[0].tempo_bpm = 400
+    song.bars[1].tempo_bpm = 200
+    song.bars[1].repeat_start = true
+    song.bars[1].repeat_end = core.PlayCount.new(2)
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(playback_of(song)))
+    remote.send(play_from(0.0))
+    let heard = onsets(rendered(mut engine, 2.2, 512))
+    assert heard.len() == 2 && (heard[0] - 0.6).abs() < 0.03 && (heard[1] - 1.8).abs() < 0.03
+    let .Some(timeline) = remote.newest() else { return assert false }
+    let .Some(place) = timeline.map().at(1.801) else { return assert false }
+    assert (place.bar, place.played) == (1, 2) && place.pos < 0.01
+    close_both(move remote, move engine)
+}
+
+test "the position counts the samples rendered and pause holds it" {
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(playback_of(core.sample_song())))
+    remote.send(play_from(2.5))
+    let _ = rendered(mut engine, 0.2, 333)
+    assert remote.is_current(remote.status()) && remote.status().state == .Playing
+    assert (reported_seconds(remote) - 2.7).abs() < 1e-4
+    remote.send(.Pause)
+    assert !remote.is_current(remote.status()) && !remote.has_taken(remote.status(), remote.sent())
+    let paused = rendered(mut engine, 0.2, 333)
+    assert remote.status().state == .Paused && (reported_seconds(remote) - 2.7).abs() < 1e-4
+    assert loudest_within(paused, 0.1, 0.2) == 0.0
+    remote.send(.Resume)
+    let _ = rendered(mut engine, 0.1, 333)
+    assert (reported_seconds(remote) - 2.8).abs() < 1e-4
+    close_both(move remote, move engine)
+}
+
+/// A play with clicks and a count, in blocks of `block`.
+fn counted_take(block: u64) -> Vec<f32> requires block > 0 {
+    let (remote, engine) = link(RATE)
+    remote.send(.Metronome(true))
+    let song = core.sample_song()
+    for bar in mut song.bars { bar.tempo_bpm = 400 }
+    remote.send(.Load(playback_of(song)))
+    remote.send(.Play { from: 0.0, count_in: true })
+    let out = rendered(mut engine, 0.8, block)
+    close_both(move remote, move engine)
+    out
+}
+
+test "the samples do not depend on the block size" {
+    // The instrument's samples differ by a last bit between some block sizes.
+    let whole = counted_take(4096)
+    for block in [31u64, 512] { assert furthest_apart(whole, counted_take(block)) < 1e-6 }
+}
+
+test "a count in clicks one bar before the song moves" {
+    let song = quarters(2)
+    for bar in mut song.bars { bar.tempo_bpm = 240 }
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(playback_of(song)))
+    remote.send(.Play { from: 1.0, count_in: true })
+    let clicks = rendered(mut engine, 0.5, 512)
+    assert remote.status().state == .CountingIn && (reported_seconds(remote) - 1.0).abs() < 1e-4
+    assert loudest_within(clicks, 0.0, 0.005) > 0.1 && loudest_within(clicks, 0.25, 0.255) > 0.1
+    assert loudest_within(clicks, 0.1, 0.25) == 0.0
+    // One second of count, then the song.
+    let _ = rendered(mut engine, 0.6, 512)
+    assert remote.status().state == .Playing && (reported_seconds(remote) - 1.1).abs() < 1e-4
+    close_both(move remote, move engine)
+}
+
+test "a loop goes round the range and play stops at its end without one" {
+    let song = quarters(4)
+    for bar in mut song.bars { bar.tempo_bpm = 400 }
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(ranged_playback(song, .Some(PlayRange { from: at_quarter(1, 0), to: .Some(at_quarter(2, 0)) }))))
+    remote.send(.Loop(true))
+    remote.send(play_from(0.6))
+    let out = rendered(mut engine, 1.5, 512)
+    // One and a half seconds round a range of 0.6.
+    assert remote.status().state == .Playing && (reported_seconds(remote) - 0.9).abs() < 0.02
+    assert loudest_within(out, 1.3, 1.5) > 0.05
+    remote.send(.Loop(false))
+    let _ = rendered(mut engine, 0.6, 512)
+    assert remote.status().state == .Stopped
+    close_both(move remote, move engine)
+}
+
+test "play stops by itself after the last note has rung out" {
+    let song = one_bar([with(beat(64, [(1, 5)])) { mut marks => marks.staccato = true }])
+    song.bars[0].meter = core.TimeSignature.new(1, 16) ?? core.COMMON_TIME
+    let (remote, engine) = link(22_050)
+    remote.send(.Load(Playback.new(source_of(core.Document.new(song.clone()), song, .None), 22_050)))
+    remote.send(play_from(0.0))
+    let _ = rendered(mut engine, 0.1, 512)
+    assert remote.status().state == .Playing
+    let block: Vec<f32> = Vec.filled(2 * 8192, 0.0f32)
+    let blocks: u64 = 0
+    while remote.status().state == .Playing && blocks < 60 {
+        engine.render(mut block)
+        blocks += 1
+    }
+    assert remote.status().state == .Stopped && blocks > 1
+    close_both(move remote, move engine)
+}
+
+/// One second from 1.5 s on, with `edited` loaded half way.
+fn swapped_take(song: core.Song, edited: Option<core.Song>) -> Vec<f32> needs { std.test.Asserts } {
+    let open = core.Document.new(song.clone())
+    let (remote, engine) = link(RATE)
+    remote.send(.Load(Playback.new(source_of(open, song, .None), RATE)))
+    remote.send(play_from(2.0))
+    let out = rendered(mut engine, 0.5, 512)
+    if edited is .Some(next) { remote.send(.Load(Playback.new(source_of(open, next, .None), RATE))) }
+    for x in rendered(mut engine, 0.4, 512) { out.push(x) }
+    assert remote.status().state == .Playing && (reported_seconds(remote) - 2.9).abs() < 1e-4
+    close_both(move remote, move engine)
+    out
+}
+
+test "an edit ahead of the playhead leaves the sound as it was, and one under it makes no click" {
+    let song = core.sample_song()
+    let plain = swapped_take(song, .None)
+    let ahead = song.clone()
+    ahead.tracks[0].bars[6] = bar_of([beat(1, [(1, 3)])])
+    assert swapped_take(song, .Some(ahead)) == plain
+    // The attacks of the rest of the song step up to this much further.
+    let bound = steepest(plain) * 1.4
+    let silent = song.clone()
+    silent.tracks[0].bars[1] = silent_bar()
+    let distorted = song.clone()
+    distorted.tracks[0].mix.sound = .Distorted
+    let doubled = song.clone()
+    doubled.tracks[0].mix.double_take = true
+    for edited in [move silent, move distorted, move doubled] {
+        let out = swapped_take(song, .Some(edited.clone()))
+        assert steepest(out) <= bound && out != plain
+    }
+}
+
+fn timeline_without(open: core.Document, skipped: Option<u64>, speed: Speed) -> Timeline {
+    let song = quarters(if skipped.is_some() { 3 } else { 4 })
+    Timeline.new(song, [id for i in 0..4u64 if skipped != .Some(i) && open.bar_id(i) is .Some(id)], speed)
+}
+
+test "deleting the sounding bar moves on and a new tempo keeps the written place" {
+    let open = core.Document.new(quarters(4))
+    let old = timeline_without(open, .None, Speed {})
+    let without_second = timeline_without(open, .Some(1), Speed {})
+    assert relocate(old, without_second, 3.0) == .Some(2.0) && relocate(old, without_second, 5.0) == .Some(3.0)
+    assert relocate(old, timeline_without(open, .Some(3), Speed {}), 7.0).is_none()
+    assert relocate(old, timeline_without(open, .None, Speed.new(0.5) ?? Speed {}), 3.0) == .Some(6.0)
+}
+
+test "an edit during play keeps the place on the same side of the jump" {
+    // Played bars are 1 2 3 1 2 3 4.
+    let song = signed_song(["segno", "", "ds", ""])
+    let open = core.Document.new(song.clone())
+    let ids = [id for i in 0..4u64 if open.bar_id(i) is .Some(id)]
+    let old = Timeline.new(song, ids.clone(), Speed {})
+    song.bars.push(core.MasterBar {})
+    song.tracks[0].bars.push(core.Bar.empty())
+    let again = relocate(old, Timeline.new(song, ids, Speed {}), 9.0) ?? 0.0
+    assert near(again, 9.0)
+}
+
+test "the metronome clicks with the swung notes" {
+    let song = swung(metered(quarters(1), 5, 8), .Eighths)
+    let timeline = Timeline.new(song, [], Speed {})
+    let times = [click.at for click in timeline.clicks()]
+    assert all_near(times, [0.0, 2.0 * THIRD, 3.0 * THIRD, 5.0 * THIRD, 1.0])
+    assert [click.accent for click in timeline.clicks()] == [true, false, false, false, false]
+}
+
+test "a typed note sounds shortly while the song stands" {
+    let (remote, engine) = link(RATE)
+    remote.send(preview_note(.Clean, true))
+    let out = rendered(mut engine, 0.9, 512)
+    assert loudest_within(out, 0.0, 0.4) > 0.05 && loudest_within(out, 0.85, 0.9) < 0.02
+    assert remote.status().state == .Stopped
+    close_both(move remote, move engine)
+}
+
+test "a typed note in another sound starts in its own amp" {
+    let (remote, engine) = link(RATE)
+    remote.send(preview_note(.Distorted, true))
+    let wanted = loudest(rendered(mut engine, 0.025, 512))
+    remote.send(preview_note(.Clean, true))
+    let _ = rendered(mut engine, 0.6, 512)
+    remote.send(preview_note(.Distorted, false))
+    // Each note is picked a little differently, so compare how loud the attacks are.
+    let got = loudest(rendered(mut engine, 0.025, 512))
+    assert got < wanted * 1.2 && got > wanted * 0.8
+    close_both(move remote, move engine)
+}
+
+test "a volume set before anything sounds holds from the first sample" {
+    let (remote, engine) = link(RATE)
+    remote.send(.Volume(0))
+    remote.send(.Metronome(true))
+    remote.send(.Load(playback_of(quarters(1))))
+    remote.send(play_from(0.0))
+    assert loudest(rendered(mut engine, 0.1, 512)) == 0.0
+    close_both(move remote, move engine)
+}
+
+test "a loop strikes its downbeat once and on time" {
+    let song = quarters(1)
+    song.tracks[0].mix.muted = true
+    song.bars[0].tempo_bpm = 400
+    for block in [64u64, 441] {
+        let (remote, engine) = link(RATE)
+        remote.send(.Loop(true))
+        remote.send(.Metronome(true))
+        remote.send(.Load(playback_of(song)))
+        remote.send(play_from(0.0))
+        let out = rendered(mut engine, 0.8, block)
+        // A click is over within a tenth of a second.
+        let (first, again) = (part_of(out, 0.0, 0.1), part_of(out, 0.6, 0.7))
+        assert loudest(first) > 0.1 && furthest_apart(first, again) < 1e-6 && loudest_within(out, 0.56, 0.6) == 0.0
+        close_both(move remote, move engine)
+    }
+}
