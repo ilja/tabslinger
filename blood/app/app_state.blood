@@ -1,7 +1,6 @@
 /// The window state: the open document, the score currently shown, the appearance and the marks of
-/// agent edits. An edit goes through `open.session`; `refresh_score` then brings everything that
-/// follows the song up to date. The open lens will be one more field, whose draft `refresh_score`
-/// puts into the song it engraves.
+/// agent edits. An edit goes through `open.edit_session`; `refresh_score` then brings everything that
+/// follows the song up to date.
 namespace app
 
 /// The app's own settings folder until the Rust app goes.
@@ -26,13 +25,16 @@ pub struct AgentMarks {
 }
 
 pub struct AppState {
-    pub open: later.OpenDocument
+    pub open: core.OpenDocument
     pub score: ScoreView
     /// The open lens, whose draft the score shows.
     pub lens: LensState = LensState {}
-    /// What `score` was engraved from.
+    /// What `score` was engraved from: the song, and the draft of the open lens over it.
     priv shown: ShownSong
+    priv shown_preview: u64 = 0
     pub allow_agent_edits: bool = true
+    /// Which agents are connected, or why none can.
+    pub agents: AgentAccess = AgentAccess {}
     pub settings: AppSettings = AppSettings {}
     pub themes: kit.ThemeRegistry
     pub appearance: kit.AppAppearance
@@ -61,8 +63,8 @@ pub struct AppState {
     score_bar_until: Option<f64> = .None
     pub marks: AgentMarks = AgentMarks {}
     pub help: kit.HelpState = kit.HelpState.new()
-    /// Differs when what the bars say about the cursor does.
-    facts: Stamp = Stamp {}
+    /// What the bars say about the cursor.
+    said: Facts
     /// Seconds since the app started, as the event loop last read its clock.
     pub now: f64 = 0.0
     /// The size of the window in points.
@@ -73,13 +75,14 @@ pub struct AppState {
 
 /// `song` in memory: settings that are not kept, agent edits allowed.
 pub fn AppState.with_song(move song: core.Song) -> AppState needs { std.tasks.Tasks } {
-    let open = later.OpenDocument.new(move song)
+    let open = core.OpenDocument.new(move song)
     let score = ScoreView.open(open.document().song(), 0)
     let themes = kit.ThemeRegistry.builtin()
     let settings = AppSettings {}
     let appearance = kit.AppAppearance.new(settings.theme, settings.light_theme, settings.dark_theme, themes)
     let shown = ShownSong { id: open.id(), revision: 0, track: 0 }
-    let s = AppState { open: move open, score: move score, shown, themes: move themes, appearance, prefs: Prefs.memory() }
+    let said = read_facts(mut open)
+    let s = AppState { open: move open, score: move score, shown, said: move said, themes: move themes, appearance, prefs: Prefs.memory() }
     s.refresh_score()
     s
 }
@@ -94,7 +97,7 @@ pub fn AppState.launch(move prefs: Prefs, themes_dir: Option<str>) -> (AppState,
     let faults: Vec<str> = []
     s.allow_agent_edits = prefs.flag(ALLOW_AGENT_EDITS_KEY, true)
     s.settings = AppSettings.load(prefs)
-    s.open.session.set_string_keys(s.settings.string_keys)
+    s.set_string_keys()
     s.files.recent = RecentSongs.load(prefs)
     s.prefs = move prefs
     if themes_dir is .Some(dir) {
@@ -113,7 +116,13 @@ pub fn AppState.song(s: AppState) -> view core.Song { s.open.document().song() }
 pub fn AppState.has_dialog(s: AppState) -> bool { s.popup is .Some(_) || s.has_modal() }
 
 /// A dialog or a file question that holds the window until it is answered.
-pub fn AppState.has_modal(s: AppState) -> bool { s.settings_dialog.open || s.files.blocks_keys() }
+pub fn AppState.has_modal(s: AppState) -> bool { s.settings_dialog.open || s.has_draft_dialog() || s.files.blocks_keys() }
+
+/// Hands the session the setting of the string keys.
+fn AppState.set_string_keys(mut s: AppState) {
+    let on = s.settings.string_keys
+    s.open.edit_session({ mut session => session.set_string_keys(on) })
+}
 
 /// The size of the score's viewport.
 fn AppState.score_size(s: AppState) -> ui.Size {
@@ -136,27 +145,31 @@ pub fn AppState.resize(mut s: AppState, window: ui.Size) {
 
 /// Places the cursor or selects beats as the pointer asked.
 pub fn AppState.point(mut s: AppState, gesture: ScoreGesture) {
+    s.leave_lens_or_report()
     match gesture {
-        .Click(hit) => s.open.session.set_cursor(s.cursor_on(hit))
-        .Extend(hit) => s.open.session.extend_to(s.cursor_on(hit))
+        .Click(hit) => {
+            let at = s.cursor_on(hit)
+            s.open.edit_session({ mut session => session.set_cursor(at) })
+        }
+        .Extend(hit) => {
+            let to = s.cursor_on(hit)
+            s.open.edit_session({ mut session => session.extend_to(to) })
+        }
         .Drag { anchor, focus } => {
             let from = s.cursor_on(anchor)
-            s.open.session.select_range(from, s.cursor_on(focus))
+            let to = s.cursor_on(focus)
+            s.open.edit_session({ mut session => session.select_range(from, to) })
         }
-        // It opens the song settings, which come with the editor's drafts.
-        .TitleDoubleClick => {
-            s.report("This version cannot do that yet.")
-            return
-        }
+        .TitleDoubleClick => return s.open_dialog(.SongSettings)
     }
     s.refresh_score()
 }
 
-fn AppState.cursor_on(s: AppState, hit: engrave.SystemHit) -> later.Cursor { s.open.session.cursor_in(hit.voice, hit.bar, hit.beat, hit.string) }
+fn AppState.cursor_on(s: AppState, hit: engrave.SystemHit) -> core.Cursor { s.open.session().cursor_in(hit.voice, hit.bar, hit.beat, hit.string) }
 
 /// Starts the badge and the flash after an agent edited `touched`; none is a whole new song.
 pub fn AppState.mark_agent_edit(mut s: AppState, touched: Option<core.Touched>) {
-    let track = s.open.session.cursor().track
+    let track = s.open.session().cursor().track
     s.marks = AgentMarks { badge_until: .Some(s.now + BADGE_SECONDS), track }
     if touched is .Some(bars) { s.marks.bars = bars_of_track(bars, s.song(), track) }
     if !s.marks.bars.is_empty() { s.marks.flash_until = .Some(s.now + FLASH_SECONDS) }
@@ -205,7 +218,7 @@ pub fn AppState.toggle_agent_edits(mut s: AppState) needs { std.sys.Fs } {
 /// for this run.
 fn AppState.keep_settings(mut s: AppState) needs { std.sys.Fs } {
     s.settings.save(mut s.prefs)
-    s.open.session.set_string_keys(s.settings.string_keys)
+    s.set_string_keys()
 }
 
 /// `keep_settings` after a change of the theme or of its names.
@@ -229,33 +242,42 @@ pub fn AppState.observe_system_dark(mut s: AppState, dark: bool) {
     s.look += 1
 }
 
-/// Engraves again when the document, its revision or the track changed, then brings the cursor and
-/// everything else that follows the song up to date.
+/// Engraves again when the document, its revision, the track or the draft changed, then brings the
+/// cursor and everything else that follows the song up to date.
 pub fn AppState.refresh_score(mut s: AppState) {
-    let track = s.open.session.cursor().track
+    if s.lens.follow(mut s.open) is .Some(lost) { s.report_until_a_key(lost) }
+    s.follow_dialog()
+    let track = s.open.session().cursor().track
     let now = ShownSong { id: s.open.id(), revision: s.open.document().revision(), track }
-    if now != s.shown {
-        s.score.engrave(s.open.document().song(), track)
+    if now != s.shown || s.lens.preview() != s.shown_preview {
+        s.lens.engrave(mut s.open, mut s.score, track)
         s.shown = now
+        s.shown_preview = s.lens.preview()
         s.score.scroll = s.score_place().held(s.score.scroll)
     }
-    s.score.cursor = .Some(s.open.session.cursor_address())
-    s.score.selection = s.open.session.selected_beats()
+    s.score.cursor = .Some(s.open.session().cursor_address())
+    s.score.selection = s.open.session().selected_beats()
     s.score.flash = if s.marks.track == track { s.marks.bars.clone() } else { [] }
     s.strip.follow(s.open, now)
-    s.playability.follow(s.open.document().song(), now)
-    s.facts = facts_stamp(s.facts()).with_flag(s.song().voices_enabled)
-    if s.voice_switch() is .Some(voices) { for filled in voices.has_notes { s.facts = s.facts.with_flag(filled) } }
+    s.playability.follow(s.open.document(), now)
+    s.said = read_facts(mut s.open)
 }
 
 /// Shows another song from its start.
 fn AppState.replace_song(mut s: AppState, move song: core.Song, move path: Option<str>) needs { std.tasks.Tasks } {
-    let id = s.open.replace(move song, move path)
+    let _ = s.open.replace(move song, move path)
+    s.show_replaced_song()
+}
+
+/// Shows the document that took the place of the one before.
+fn AppState.show_replaced_song(mut s: AppState) needs { std.tasks.Tasks } {
     s.marks = AgentMarks {}
     s.stop_playback()
     s.renaming = .None
+    let _ = s.lens.finish(mut s.open, .Cancel)
     // A whole song is engraved on all cores.
     s.score = ScoreView.open(s.open.document().song(), 0)
-    s.shown = ShownSong { id, revision: 0, track: 0 }
+    s.shown = ShownSong { id: s.open.id(), revision: 0, track: 0 }
+    s.shown_preview = s.lens.preview()
     s.refresh_score()
 }

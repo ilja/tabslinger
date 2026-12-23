@@ -20,7 +20,10 @@ const PALETTE_FADE: f32 = 28.0
 /// The groups of the palette, in order; their tiles are the actions of the group.
 const PALETTE_GROUPS: [Group; 5] = [.LeftHand, .RightHand, .Controls, .Fingering, .Marks]
 
-/// The places in `ACTIONS` of the actions of a group: they stand together.
+/// The places in `ACTIONS` of the tiles of each group: they stand together. They are found when the
+/// app is built, as a look at the table while it runs copies it.
+const PALETTE_RANGES: [(u64, u64); 5] = [group_range(.LeftHand), group_range(.RightHand), group_range(.Controls), group_range(.Fingering), group_range(.Marks)]
+
 fn group_range(group: Group) -> (u64, u64) {
     let from: u64 = 0
     while from < ACTIONS.len() && ACTIONS[from].group != group { from += 1 }
@@ -32,8 +35,8 @@ fn group_range(group: Group) -> (u64, u64) {
 /// The palette's width: every tile has room for its name and key.
 fn measure_palette(mut v: ui.View<Msg>) -> f32 {
     let widest: f32 = 0.0
-    for group in PALETTE_GROUPS {
-        let (from, to) = group_range(group)
+    for range in PALETTE_RANGES {
+        let (from, to) = range
         for i in from..to { widest = std.f32.max(widest, tile_need(mut v, ACTIONS[i])) }
     }
     std.f32.max(2.0 * (widest.ceil() + kit.SPACE_12) + TILE_GAP + PALETTE_EDGE, PALETTE_MIN_WIDTH)
@@ -45,14 +48,11 @@ fn tile_need(mut v: ui.View<Msg>, a: Action) -> f32 {
     TILE_LEFT + kit.frame_text_width(mut v, a.label, TILE_TEXT, 400) + key + TILE_RIGHT
 }
 
-fn tile_rows(group: Group) -> u64 {
-    let (from, to) = group_range(group)
-    (to - from + 1) / 2
-}
+fn tile_rows(range: (u64, u64)) -> u64 { (range.1 - range.0 + 1) / 2 }
 
 fn palette_height() -> f32 {
     let height = PALETTE_TOP + GROUP_LABEL + kit.SPACE_8 + CARD_HEIGHT
-    for group in PALETTE_GROUPS { height += GROUP_GAP + GROUP_LABEL + tile_rows(group).to_f32() * (TILE_HEIGHT + TILE_GAP) }
+    for range in PALETTE_RANGES { height += GROUP_GAP + GROUP_LABEL + tile_rows(range).to_f32() * (TILE_HEIGHT + TILE_GAP) }
     height
 }
 
@@ -69,8 +69,10 @@ fn draw_technique_palette(s: AppState, mut v: ui.View<Msg>) {
             let offset = std.f32.clamp(s.palette_scroll.offset, 0.0, std.f32.max(content - size.h, 0.0))
             v.list("view", ui.Box.fill(), ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - offset, sticky: .None, count: 1 }) { mut v =>
                 v.col("content", ui.Box { w: .Fill, h: points(content), pad: ui.Insets { left: kit.SPACE_12 - PALETTE_EDGE, top: PALETTE_TOP, right: kit.SPACE_12, bottom: 0.0 } }) { mut v =>
-                    draw_palette_head(s.readout(), k, chrome, mut v)
-                    draw_palette_groups(s, k, chrome, mut v)
+                    // The next note says something else, and mostly takes the same techniques.
+                    v.memo("note", s.frame_stamp().with(s.facts().note_stamp.value).value) { mut v => draw_palette_head(s.readout(), k, chrome, mut v) }
+                    let tiles = s.frame_stamp().with(s.facts().techniques_stamp.value).with(lens_code(s.lens_kind()))
+                    v.memo("tiles", tiles.value) { mut v => draw_palette_groups(s, k, chrome, mut v) }
                 }
             }
             if offset + size.h < content { fade(mut v, "fade", chrome.panel, false) }
@@ -89,37 +91,40 @@ fn fade(mut v: ui.View<Msg>, key: str, ground: ui.Color, at_top: bool) {
 }
 
 /// The title and the note under the cursor.
-fn draw_palette_head(readout: later.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    v.row("header", ui.Box { w: .Fill, h: points(GROUP_LABEL), align: .Center }) { mut v =>
-        kit.section_label(mut v, "title", "Techniques", k.c.text_muted)
-        v.spacer("room", .Fill, points(1.0))
-        kit.frame_text(mut v, "hint", "press the key or click", 10.5, 500, chrome.faint_text)
+fn draw_palette_head(readout: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    v.col("head", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.row("header", ui.Box { w: .Fill, h: points(GROUP_LABEL), align: .Center }) { mut v =>
+            kit.section_label(mut v, "title", "Techniques", k.c.text_muted)
+            v.spacer("room", .Fill, points(1.0))
+            kit.frame_text(mut v, "hint", "press the key or click", 10.5, 500, chrome.faint_text)
+        }
+        v.spacer("gap", .Fill, points(kit.SPACE_8))
+        draw_cursor_card(readout, k, chrome, mut v)
     }
-    v.spacer("gap", .Fill, points(kit.SPACE_8))
-    draw_cursor_card(readout, k, chrome, mut v)
 }
 
-/// The tiles, group by group. What a technique is to the note will be part of their stamp.
+/// The tiles, group by group.
 fn draw_palette_groups(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let width = (s.measures.palette_width - PALETTE_EDGE - 2.0 * kit.SPACE_12 - TILE_GAP) / 2.0
-    for g in 0..PALETTE_GROUPS.len() {
-        let group = PALETTE_GROUPS[g]
-        let (from, to) = group_range(group)
-        v.col_ix(g, ui.Box { w: .Fill, h: .Hug, gap: TILE_GAP, pad: ui.Insets { left: 0.0, top: GROUP_GAP, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.row("name", ui.Box { w: .Fill, h: points(GROUP_LABEL), align: .Center }) { mut v => kit.section_label(mut v, "label", group.name(), k.c.text_muted) }
-            let i = from
-            while i < to {
-                v.row_ix(i, ui.Box { w: .Fill, h: points(TILE_HEIGHT), gap: TILE_GAP }) { mut v =>
-                    draw_tile(s, i, width, k, chrome, mut v)
-                    if i + 1 < to { draw_tile(s, i + 1, width, k, chrome, mut v) }
+    v.col("groups", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for g in 0..PALETTE_GROUPS.len() {
+            let (from, to) = PALETTE_RANGES[g]
+            v.col_ix(g, ui.Box { w: .Fill, h: .Hug, gap: TILE_GAP, pad: ui.Insets { left: 0.0, top: GROUP_GAP, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.row("name", ui.Box { w: .Fill, h: points(GROUP_LABEL), align: .Center }) { mut v => kit.section_label(mut v, "label", PALETTE_GROUPS[g].name(), k.c.text_muted) }
+                let i = from
+                while i < to {
+                    v.row_ix(i, ui.Box { w: .Fill, h: points(TILE_HEIGHT), gap: TILE_GAP }) { mut v =>
+                        draw_tile(s, i, width, k, chrome, mut v)
+                        if i + 1 < to { draw_tile(s, i + 1, width, k, chrome, mut v) }
+                    }
+                    i += 2
                 }
-                i += 2
             }
         }
     }
 }
 
-fn draw_cursor_card(r: later.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+fn draw_cursor_card(r: core.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let muted = k.c.text_muted
     let card = v.style(ui.Style { bg: .Some(chrome.inset_well), radius: 6.0, border_w: 1.0, border: .Some(k.shown(k.c.border_base)) })
     v.col("cursor-card", ui.Box { w: .Fill, h: points(CARD_HEIGHT), gap: 2.0, justify: .Center, style: card, pad: left_right(9.0, 9.0) }) { mut v =>
@@ -132,20 +137,26 @@ fn draw_cursor_card(r: later.CursorReadout, k: kit.Kit, chrome: kit.ChromeColors
     }
 }
 
-/// How a tile draws: `lit` when the technique is on the note.
+/// A tile: lit when the technique is on the note, filled while its lens is open.
 fn draw_tile(s: AppState, index: u64, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let entry: view Action = ACTIONS[index]
-    let status = if entry.run is .Key(key) { technique_status(key) } else { TechniqueStatus {} }
+    let status = s.facts().techniques[index]
+    let current = if s.lens_kind() is .Some(kind) { entry.run == .Key(.Lens(kind)) } else { false }
+    // The open lens's tile stays pressable, to close it.
+    let blocked = !current && status.blocked is .Some(_)
     let spec = kit.BarButtonSpec {
-        w: points(width), h: TILE_HEIGHT, radius: 5.0, checked: .Some(status.lit), disabled: status.blocked is .Some(_)
-        fill: chrome.control_fill, border: if status.lit { chrome.accent } else { chrome.control_border }
+        w: points(width), h: TILE_HEIGHT, radius: 5.0, checked: .Some(current || status.lit), disabled: blocked
+        fill: if current { chrome.accent } else { chrome.control_fill }
+        border: if current || status.lit { chrome.accent } else { chrome.control_border }
     }
-    let help: str = if status.blocked is .Some(reason) { reason.to_owned() } else { help_text(entry.label.replace("…", ""), entry.keys) }
+    let ink = if current { chrome.accent_ink } else if status.lit { chrome.accent_weak } else { k.c.text_base }
+    let cap = if current { kit.KeyCapColors { fill: chrome.accent_ink, border: chrome.accent_ink, text: chrome.accent_soft } } else { kit.KeyCapColors.of(chrome) }
+    let help: str = if blocked && status.blocked is .Some(reason) { "$reason" } else { help_text(entry.label.replace("…", ""), entry.keys) }
     helped(s, mut v, entry.id, entry.label, help, spec, k, .Run { action: index }) { mut v =>
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(TILE_LEFT, TILE_RIGHT) }) { mut v =>
-            kit.frame_text(mut v, "name", entry.label, TILE_TEXT, 400, if status.lit { chrome.accent_weak } else { k.c.text_base })
+            kit.frame_text(mut v, "name", entry.label, TILE_TEXT, 400, ink)
             v.spacer("room", .Fill, points(1.0))
-            if !entry.keys.is_empty() { kit.key_cap(mut v, "cap", entry.keys, kit.KeyCapColors.of(chrome)) }
+            if !entry.keys.is_empty() { kit.key_cap(mut v, "cap", entry.keys, cap) }
         }
     }
 }

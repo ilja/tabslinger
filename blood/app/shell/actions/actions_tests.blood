@@ -30,7 +30,7 @@ test "every key cap names a key the window knows" {
 test "a cap is the chord it shows" {
     assert key_press("⇧⌘↑", .Mac) == .Some(KeyPress { key: .Up, mods: ui.Mods { cmd: true, shift: true } })
     assert key_press("⌃⌥1", .Mac) == .Some(KeyPress { key: .Char('1'), mods: ui.Mods { ctrl: true, opt: true } })
-    assert key_press("⌘S", .Linux) == .Some(KeyPress { key: .Char('s'), mods: ui.Mods { ctrl: true } })
+    assert key_press("⌘S", .Linux) == .Some(KeyPress { key: .Char('s'), mods: ui.Mods { cmd: true } })
     assert key_press("", .Mac) is .None
 }
 

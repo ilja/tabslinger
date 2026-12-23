@@ -1,0 +1,136 @@
+/// Runs of keys, presses on the score and calls of agents on the whole state of the window, against
+/// the Rust one: what the status bar says after each step, the selection, the flash and the saved song.
+namespace app
+
+/// The song that run `run` starts from, as the oracle picks it.
+fn key_run_song(run: u64) -> core.Song {
+    match run % 4 {
+        0 => core.new_document_song()
+        1 => core.sample_song()
+        2 => core.technique_song()
+        _ => core.long_sample_song(12)
+    }
+}
+
+/// "cs-z" is ⇧⌘Z: the modifiers c, s, o for option and t for control, and the name of the key or what
+/// it types. The scripts are written on a Mac; elsewhere the one Ctrl key is ⌘ and ⌃.
+fn script_key(word: str) -> KeyPress {
+    let dash = word.find("-") ?? 0
+    let held: view str = word[0..dash]
+    let name = word[dash + 1..word.len()]
+    let mac = Platform.current() == .Mac
+    let control = held.contains("t")
+    KeyPress {
+        key: match name {
+            "left" => .Left, "right" => .Right, "up" => .Up, "down" => .Down, "esc" => .Escape, "del" => .Backspace, "enter" => .Enter, "space" => .Space
+            _ => .Char(std.text.decode_char(name, 0).c)
+        }
+        mods: ui.Mods { cmd: held.contains("c") || (control && !mac), shift: held.contains("s"), opt: held.contains("o"), ctrl: control && mac }
+    }
+}
+
+fn word_at(words: [str], index: u64) -> u64 { if index < words.len { std.num.parse_u64(words[index]) ?? 0 } else { 0 } }
+
+fn script_hit(s: AppState, words: [str], at: u64, string: Option<u8>) -> engrave.SystemHit {
+    engrave.SystemHit { bar: word_at(words, at), voice: s.open.session().cursor().voice, beat: word_at(words, at + 1), string }
+}
+
+/// A key as the window hands it on: the open lens has bound all but Space and those with a command key.
+fn AppState.press_run_key(mut s: AppState, press: KeyPress) needs { std.sys.Fs, std.tasks.Tasks } {
+    let tx = Tx {}
+    let plain = !press.mods.cmd && !press.mods.ctrl && !press.mods.opt
+    if s.lens.is_open() && plain && !(press.key is .Space) { s.update(.Lens { by: .Key { key: press.key, mods: press.mods } }, mut tx) } else {
+        s.update(.Key { key: press.key, mods: press.mods, typing: false }, mut tx)
+    }
+}
+
+/// Every step but a key.
+fn AppState.run_key_step(mut s: AppState, words: [str]) needs { std.sys.Fs, std.tasks.Tasks } {
+    match words[0] {
+        "click" => {
+            let hit = script_hit(s, words, 1, .Some(word_at(words, 3).to_u8()))
+            s.point(.Click(hit))
+        }
+        "extend" => {
+            let hit = script_hit(s, words, 1, .None)
+            s.point(.Extend(hit))
+        }
+        "drag" => {
+            let anchor = script_hit(s, words, 1, .None)
+            let focus = script_hit(s, words, 3, .None)
+            s.point(.Drag { anchor, focus })
+        }
+        "agent" => {
+            let revision = s.open.document().revision()
+            let arguments = "{\"document\":\"d1\",\"expected_revision\":$revision,\"bar\":${words[1]},\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":${words[2]}}]}"
+            let _ = s.agent_call(mcp.Request { tool: "write_beat", arguments })
+        }
+        _ => {
+            s.settings.string_keys = words[1] == "true"
+            s.keep_settings()
+        }
+    }
+}
+
+fn AppState.key_run_text(s: AppState) -> str {
+    let error: str = if s.status_error is .Some(error) { error.message.clone() } else { "-" }
+    let flash = std.text.join(["$bar" for bar in s.score.flash], " ")
+    "${s.readout().position_text()}\t$error\t${s.open.session().selected_beats().len()}\t$flash\t${s.open.document().revision()}\t${if s.lens.is_open() { "lens" } else { "-" }}"
+}
+
+/// 64-bit FNV-1a of `text` and a line end.
+@overflow(wrap)
+fn text_hash(text: str) -> str {
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    let bytes: [u8] = text
+    for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x0100_0000_01b3 }
+    std.text.fmt_hex_u64((hash ^ 10) * 0x0100_0000_01b3, 16)
+}
+
+/// The first step of a run that goes another way than in Rust; empty when none does.
+fn wrong_step(s: AppState, line: str, what: str) -> str {
+    let shown = "$what\t${s.key_run_text()}"
+    if shown == line { "" } else { "$line\n$shown" }
+}
+
+test "keys, presses and agents do to the whole window what they do in Rust" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        for run in 0..GOLDEN_KEY_RUNS.len {
+            let s = AppState.with_song(key_run_song(run))
+            for line in GOLDEN_KEY_RUNS[run].split("\n") {
+                let fields = line.split("\t")
+                if fields[0] == "saved" {
+                    assert text_hash(core.encode_song(s.song())) == fields[1]
+                    continue
+                }
+                let words = fields[0].split(" ")
+                if words[0] == "key" {
+                    let press = script_key(words[1])
+                    s.press_run_key(press)
+                } else { s.run_key_step(words) }
+                assert wrong_step(s, line, fields[0]) == ""
+            }
+        }
+    }
+}
+
+test "the keys of a run go the same way through the window" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for run in 0..2u64 {
+            let b = Bench.of(AppState.with_song(key_run_song(run)))
+            for line in GOLDEN_KEY_RUNS[run].split("\n") {
+                let fields = line.split("\t")
+                if fields[0] == "saved" { continue }
+                let words = fields[0].split(" ")
+                if words[0] == "key" {
+                    let press = script_key(words[1])
+                    b.input(.Key { key: press.key, mods: press.mods })
+                } else {
+                    b.r.state.run_key_step(words)
+                    b.redraw()
+                }
+                assert wrong_step(b.r.state, line, fields[0]) == ""
+            }
+        }
+    }
+}

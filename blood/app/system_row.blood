@@ -1,5 +1,5 @@
-/// One system: rules, masks and boxes as rectangles, then text and music glyphs, then beams and
-/// ties as triangles, then stroked paths.
+/// One system: rules, masks and boxes as rectangles, then the marks for editing, stems and barlines,
+/// then text and music glyphs, then beams and ties as triangles, then stroked paths.
 namespace app
 
 /// The playhead reaches past the staves by this many staff spaces.
@@ -45,13 +45,9 @@ fn paint_boxes(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, 
     let c = pen.paper
     for item in system.items {
         match item {
-            .Line { from, to, role, thickness, address } => {
-                let fill = match role {
-                    .String | .Staff | .Ledger => c.icon_muted
-                    .Barline | .Repeat => c.black
-                    .Stem => pen.voiced(if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None })
-                }
-                let _ = v.paint_rect(ui.PaintRect { at: line_box(from, to, thickness, p, m), fill })
+            .Line { from, to, role, thickness, .. } => {
+                if is_upright(role) { continue }
+                let _ = v.paint_rect(ui.PaintRect { at: line_box(from, to, thickness, p, m), fill: c.icon_muted })
             }
             .Rect { at, width, height, .. } => { let _ = v.paint_rect(ui.PaintRect { at: scaled_box(at, width, height, p), fill: c.white }) }
             .SectionBox { at, width, height, .. } => {
@@ -60,6 +56,18 @@ fn paint_boxes(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, 
             .GhostRest { ghost } => paint_ghost(mut v, ghost.view(), c, p)
             .BarPill { at, width, tone, label, voice, .. } => paint_pill(mut v, at, width, tone, label, PillInk.of(voice.to_u64() == pen.active, c), p)
             .Glyph { .. } | .Text { .. } | .BarRest { .. } | .Beam { .. } | .Polygon { .. } | .Stroke { .. } | .Straight { .. } => {}
+        }
+    }
+}
+
+/// Stems and barlines, which are as thin as they are dark: a tint over them would hide them.
+fn is_upright(role: engrave.LineRole) -> bool { role is .Barline | .Repeat | .Stem }
+
+fn paint_uprights(pen: SystemPen, m: WindowMeasures, system: engrave.SystemLayout, mut v: ui.View<Msg>) {
+    for item in system.items {
+        if item is .Line { from, to, role, thickness, address } && is_upright(role) {
+            let fill = if role == .Stem { pen.voiced(if address is .Some(at) { .Some(at.voice.to_u64()) } else { .None }) } else { pen.paper.black }
+            let _ = v.paint_rect(ui.PaintRect { at: line_box(from, to, thickness, pen.p, m), fill })
         }
     }
 }
@@ -212,6 +220,7 @@ fn draw_system(s: AppState, pen: SystemPen, index: u64, size: ui.Size, mut v: ui
     paint_selection(mut v, system, s.score.selection, pen.paper, pen.p)
     let geometry = s.score.cursor_on(index)
     if geometry is .Some(cursor) { paint_cursor(mut v, cursor, pen.paper, pen.p) }
+    paint_uprights(pen, m, system, mut v)
     // Dimmed voices first, so that a head two voices share shows in full ink.
     if s.song().voices_enabled { paint_text(pen, m, system, true, mut v) }
     paint_text(pen, m, system, false, mut v)

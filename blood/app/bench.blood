@@ -30,16 +30,45 @@ pub fn bench_scrolled_frame(mut b: std.perf.Bencher) -> u64 {
     scene.node_count()
 }
 
-/// One note of a song of 300 bars changes: the command, the engraver, and what follows the song.
-pub fn bench_edit_note(mut b: std.perf.Bencher) -> u64 {
+/// A digit typed on a note of a song of 300 bars: the command, the engraver, and what follows the song.
+pub fn bench_type_fret(mut b: std.perf.Bencher) -> u64 {
     let state = bench_state()
     let fret: u8 = 0
-    let at = core.NotePosition { beat: core.BeatPosition { bar: 1, pos: core.ZERO }, string: 1 }
     while b.step() {
-        fret = (fret + 1) % 12
-        state.scene_edit("Fret", [.SetNote(core.SetNote { at, fret: .Number(fret) })])
+        fret = 3 + (fret + 1) % 6
+        state.press_key(.Digit(fret))
     }
     state.open.document().revision()
+}
+
+/// The same with its frame.
+pub fn bench_type_fret_frame(mut b: std.perf.Bencher) -> u64 {
+    let state = bench_state()
+    let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
+    let window = ui.Window.headless(.Dark)
+    let fret: u8 = 0
+    while b.step() {
+        fret = 3 + (fret + 1) % 6
+        state.press_key(.Digit(fret))
+        scene.invalidate()
+        let _ = scene.step_with(state, mut window, ui.OutlineText {}, draw_app)
+    }
+    scene.node_count()
+}
+
+/// An arrow key with its frame.
+pub fn bench_move_cursor_frame(mut b: std.perf.Bencher) -> u64 {
+    let state = bench_state()
+    let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
+    let window = ui.Window.headless(.Dark)
+    let right = false
+    while b.step() {
+        right = !right
+        state.press_key(if right { .Right } else { .Left })
+        scene.invalidate()
+        let _ = scene.step_with(state, mut window, ui.OutlineText {}, draw_app)
+    }
+    scene.node_count()
 }
 
 /// The command palette ranks all its lines against a query.
@@ -51,30 +80,26 @@ pub fn bench_rank_commands(mut b: std.perf.Bencher) -> u64 {
 }
 
 /// The bend lens open in the long song.
-fn bench_lens() -> (AppState, core.OpenDocument) {
+fn bench_lens() -> AppState {
     let state = bench_state()
-    let open = core.OpenDocument.new(core.long_sample_song(300))
-    open.edit_session({ mut session => session.set_cursor(core.Cursor { bar: 5, pos: core.Fraction.new(1, 4), string: 2 }) })
-    state.show_open(mut open)
-    state.open_lens_or_report(mut open, .Bend)
-    state.show_open(mut open)
-    (move state, move open)
+    state.place_cursor(core.Cursor { bar: 5, pos: core.Fraction.new(1, 4), string: 2 })
+    state.open_lens(.Bend)
+    state
 }
 
 /// The pointer drags a point of the bend lens in a song of 300 bars: the draft, its preview on the
 /// score, and the frame.
 pub fn bench_lens_drag(mut b: std.perf.Bencher) -> u64 {
-    let (state, open) = bench_lens()
+    let state = bench_lens()
     let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
     let window = ui.Window.headless(.Dark)
     let hold = PitchScale { low: 0, high: 6 }.place(core.CurvePoint { time: 8, quarter_tones: 4 })
-    let _ = lens_message(mut state.lens, mut open, .Graph { drag: .PressGraph { x: hold.x, y: hold.y } })
+    state.answer_lens(.Graph { drag: .PressGraph { x: hold.x, y: hold.y } })
     let up = false
     while b.step() {
         up = !up
         let y = if up { hold.y - PLOT_HEIGHT / 6.0 } else { hold.y }
-        let _ = lens_message(mut state.lens, mut open, .Graph { drag: .Move { x: hold.x, y, dx: 0.0 } })
-        state.lens.engrave(mut open, mut state.score, 0)
+        state.answer_lens(.Graph { drag: .Move { x: hold.x, y, dx: 0.0 } })
         scene.invalidate()
         let _ = scene.step_with(state, mut window, ui.OutlineText {}, draw_app)
     }
@@ -83,7 +108,7 @@ pub fn bench_lens_drag(mut b: std.perf.Bencher) -> u64 {
 
 /// A frame drawn anew with a lens open, while nothing in it changed.
 pub fn bench_lens_frame(mut b: std.perf.Bencher) -> u64 {
-    let (state, _) = bench_lens()
+    let state = bench_lens()
     let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
     let window = ui.Window.headless(.Dark)
     while b.step() {

@@ -1,0 +1,151 @@
+namespace app
+
+const NO_MODS: ui.Mods = ui.Mods {}
+const COMMAND: ui.Mods = ui.Mods { cmd: true }
+const COMMAND_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
+const SHIFT: ui.Mods = ui.Mods { shift: true }
+const CONTROL: ui.Mods = ui.Mods { ctrl: true }
+
+const NO_COMMANDS: [u32; 3] = ['c', 'h', '1']
+const NO_LENGTHS: [u32; 2] = ['0', '9']
+const NO_KEYS: [u32; 3] = ['q', '?', '-']
+const SIGNS: [u32; 7] = ['>', '<', '\'', '/', '[', ']', '.']
+/// The letters that write on a string with Shift.
+const STRING_LETTERS: [(u32, u8); 5] = [('A', 1), ('S', 2), ('D', 3), ('G', 5), ('H', 6)]
+
+fn on_mac(key: ui.KeyIn, mods: ui.Mods) -> Option<core.EditorKey> { editor_key(key, mods, .Mac) }
+
+fn typed_on_mac(sign: u32, mods: ui.Mods) -> Option<core.EditorKey> { on_mac(.Char(sign), mods) }
+
+test "undo, redo and select all follow the command key" {
+    assert typed_on_mac('z', COMMAND) == .Some(.Undo) && typed_on_mac('z', COMMAND_SHIFT) == .Some(.Redo)
+    assert typed_on_mac('a', COMMAND) == .Some(.SelectAll)
+    for sign in NO_COMMANDS { assert typed_on_mac(sign, COMMAND) is .None }
+    assert typed_on_mac('a', ui.Mods { opt: true }) is .None
+}
+
+test "control and a digit set the note length, with option the voice" {
+    for i in 1..=8u32 { assert typed_on_mac('0' + i, CONTROL) == .Some(.NoteLength(i.to_u8())) }
+    for sign in NO_LENGTHS { assert typed_on_mac(sign, CONTROL) is .None }
+    assert typed_on_mac('4', ui.Mods { ctrl: true, cmd: true }) == .Some(.NoteLength(4))
+    assert typed_on_mac('1', ui.Mods { ctrl: true, shift: true }) is .None
+    for i in 1..=4u32 { assert typed_on_mac('0' + i, ui.Mods { ctrl: true, opt: true }) == .Some(.Voice(i.to_u8())) }
+    assert typed_on_mac('5', ui.Mods { ctrl: true, opt: true }) is .None
+}
+
+test "command with an arrow, return or delete works on tracks and bars" {
+    assert on_mac(.Up, COMMAND_SHIFT) == .Some(.PreviousTrack) && on_mac(.Down, COMMAND_SHIFT) == .Some(.NextTrack)
+    assert on_mac(.Up, COMMAND) is .None
+    assert on_mac(.Enter, COMMAND) == .Some(.InsertBarAfter) && on_mac(.Enter, COMMAND_SHIFT) == .Some(.InsertBarBefore)
+    assert on_mac(.Backspace, COMMAND) == .Some(.ClearBar) && on_mac(.Delete, COMMAND_SHIFT) == .Some(.DeleteBar)
+    assert on_mac(.Enter, ui.Mods { cmd: true, ctrl: true }) is .None && on_mac(.Enter, NO_MODS) is .None
+}
+
+test "off the mac the one control key does both" {
+    for platform in [Platform.Linux, Platform.Windows] {
+        assert editor_key(.Char('z'), COMMAND, platform) == .Some(.Undo)
+        assert editor_key(.Char('3'), COMMAND, platform) == .Some(.NoteLength(3))
+        assert editor_key(.Enter, COMMAND, platform) == .Some(.InsertBarAfter)
+        // `ui` calls the logo key control.
+        assert editor_key(.Char('a'), CONTROL, platform) is .None && editor_key(.Char('3'), CONTROL, platform) is .None
+    }
+}
+
+test "arrows, delete and escape move, select and clear" {
+    let keys: [(ui.KeyIn, core.EditorKey, core.EditorKey); 4] = [
+        (.Left, .Left, .ExtendLeft), (.Right, .Right, .ExtendRight), (.Up, .Up, .ExtendString), (.Down, .Down, .ExtendString),
+    ]
+    for key in keys { assert on_mac(key.0, NO_MODS) == .Some(key.1) && on_mac(key.0, SHIFT) == .Some(key.2) }
+    assert on_mac(.Delete, NO_MODS) == .Some(.Delete) && on_mac(.Backspace, NO_MODS) == .Some(.Delete)
+    assert on_mac(.Escape, NO_MODS) == .Some(.ClearSelection)
+    assert on_mac(.Space, NO_MODS) is .None && on_mac(.Space, SHIFT) == .Some(.Pad)
+}
+
+/// What the window makes of the key that the table shows for an action; "" when it is the same.
+fn wrong_action_key(action: Action) -> str {
+    let .Key(key) = action.run else { return "" }
+    if action.keys.is_empty() { return "" }
+    let .Some(press) = key_press(action.keys, .Mac) else { return "${action.id} has no key" }
+    if editor_key(press.key, press.mods, .Mac) != .Some(key) { return action.id.clone() }
+    let .Char(letter) = press.key else { return "" }
+    if letter < 'a' || letter > 'z' || !(is_bare(press.mods) || press.mods == SHIFT) { return "" }
+    // With Shift the window reports a capital, and so it does with Caps Lock.
+    if typed_on_mac(letter - 32, press.mods) == .Some(key) { "" } else { "${action.id} as a capital" }
+}
+
+test "every editor key of the table is that key of the window, with caps lock too" {
+    for action in ACTIONS { assert wrong_action_key(action) == "" }
+}
+
+test "signs count with or without shift, digits only without" {
+    for sign in SIGNS { assert typed_on_mac(sign, NO_MODS) is .Some(_) && typed_on_mac(sign, NO_MODS) == typed_on_mac(sign, SHIFT) }
+    for i in 0..=9u32 { assert typed_on_mac('0' + i, NO_MODS) == .Some(.Digit(i.to_u8())) && typed_on_mac('0' + i, SHIFT) is .None }
+    for string in STRING_LETTERS { assert typed_on_mac(string.0, SHIFT) == .Some(.StringChord(string.1)) }
+    for sign in NO_KEYS { assert typed_on_mac(sign, NO_MODS) is .None }
+}
+
+test "a key in a text field, behind a dialog or behind a popup leaves the song alone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.key("3")
+        b.run("rename-track")
+        for cap in ["⌘Z", "7", "⌫", "Space"] { b.key(cap) }
+        assert b.r.state.open.document().revision() == 1 && b.r.state.status_error is .None
+        b.key("Esc")
+        b.key("Esc")
+        assert b.r.state.popup is .None
+        for id in ["settings", "keyboard-shortcuts", "about"] {
+            b.run(id)
+            for cap in ["3", "Space", "⌘Z"] { b.key(cap) }
+            assert b.r.state.open.document().revision() == 1 && b.r.state.status_error is .None
+            b.key("Esc")
+            assert !b.r.state.has_dialog()
+        }
+        b.key("⌘Z")
+        assert b.r.state.open.document().revision() == 2
+    }
+}
+
+test "the command key opens and closes the palette, and the keys go back to the song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.key("3")
+        b.key("⌘K")
+        assert b.r.state.popup == .Some(.Commands)
+        b.type_text("palm")
+        b.key("↩")
+        assert b.r.state.popup is .None
+        assert b.first_note().marks.palm_mute
+        b.key("→")
+        b.key("5")
+        assert b.r.state.song().tracks[0].bars[0].voices[0].beats.len() == 2
+        for _ in 0..2u64 { b.key("⌘K") }
+        assert b.r.state.popup is .None
+        b.key("⌘K")
+        b.type_text("insert bar after")
+        b.key("↩")
+        assert b.r.state.song().bars.len() == 5
+    }
+}
+
+test "a typed note is handed to the player unless it is switched off" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.key("3")
+        assert b.r.state.player.typed == .Some(HeardNote { midi: 67, string: 1, sound: .Clean })
+        b.r.state.player.typed = .None
+        for cap in ["→", "R", "←", "V"] { b.key(cap) }
+        assert b.r.state.player.typed is .None
+        // A string key puts the fret on another string.
+        b.r.state.settings.string_keys = true
+        b.r.state.keep_settings()
+        b.key("→")
+        b.key("5")
+        b.key("H")
+        assert b.r.state.player.typed == .Some(HeardNote { midi: 45, string: 6, sound: .Clean })
+        b.r.state.player.typed = .None
+        b.r.state.settings.sound_typing = false
+        b.key("7")
+        assert b.r.state.player.typed is .None
+    }
+}

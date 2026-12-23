@@ -1,0 +1,49 @@
+/// The open lens in the window: how it opens on the document of the state, how it closes, and what
+/// its keys and controls do there.
+namespace app
+
+/// What the actions say whose panel is not there yet.
+const NOT_YET: str = "This version cannot do that yet."
+
+/// Opens the lens of `kind` on the cursor's note or the selection, or says why not.
+pub fn AppState.open_lens(mut s: AppState, kind: core.LensKind) {
+    app.open_lens(mut s.lens, mut s.open, kind) catch { reason => return s.report("$reason") }
+    s.refresh_score()
+}
+
+/// The kind of the open lens.
+pub fn AppState.lens_kind(s: AppState) -> Option<core.LensKind> { s.lens.kind() }
+
+/// Closes an open lens; answers why the song refused its draft.
+fn AppState.end_lens(mut s: AppState, how: LensClose) -> Option<str> {
+    if !s.lens.is_open() { return .None }
+    let refused = (try close_lens(mut s.lens, mut s.open, how)).err()
+    s.refresh_score()
+    if refused is .Some(error) { .Some("$error") } else { .None }
+}
+
+/// Leaves the lens where nothing can show an error at once, as for a press beside it: the error
+/// stays until a key.
+pub fn AppState.leave_lens_or_report(mut s: AppState) {
+    if s.end_lens(.Leave) is .Some(error) { s.report_until_a_key(error) }
+}
+
+/// Does what a control or a key of the open lens says.
+fn AppState.answer_lens(mut s: AppState, move msg: LensMsg) {
+    if msg is .KeepKeys { return }
+    if msg is .Close { how } && how == .Leave { return s.leave_lens_or_report() }
+    let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }
+    // Any key ends the time of an error.
+    if pressed is .Some(_) { s.status_error = .None }
+    let answer = lens_message(mut s.lens, mut s.open, move msg)
+    s.refresh_score()
+    match answer {
+        .Done | .Passed => {}
+        .Failed(reason) => s.report(reason)
+        .Unused => {
+            // The key of another lens moves on to that one.
+            let .Some(press) = pressed else { return }
+            if editor_key(press.key, press.mods, Platform.current()) is .Some(key) && key is .Lens(_) { s.press_key(key) }
+        }
+    }
+}

@@ -19,6 +19,11 @@ pub struct CommandSearch {
 /// The field for the query.
 fn query_field_id() -> ui.Id { ui.key("root").child("commands").child("panel").child("body").child("query") }
 
+/// Opens the palette, or closes it again.
+fn AppState.toggle_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
+    if s.popup == .Some(.Commands) { s.close_popup() } else { s.show_commands(mut tx) }
+}
+
 fn AppState.show_commands(mut s: AppState, mut tx: Tx) needs { std.sys.Fs } {
     s.show_popup(.Commands)
     if s.popup != .Some(.Commands) { return }

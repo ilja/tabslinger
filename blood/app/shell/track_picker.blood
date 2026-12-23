@@ -36,7 +36,6 @@ fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
     let anchor = ui.Rect.new(0.0, TOP_BAR_HEIGHT, s.track_block_width(), STRIP_HEIGHT)
     let spec = kit.PopoverSpec { width: PICKER_WIDTH, height: rows + kit.SPACE_4 + PICKER_FOOTER + 2.0 * kit.SPACE_8, pad: kit.SPACE_8 }
     kit.popover(mut v, "tracks", "Tracks", anchor, spec, k, .ClosePopup) { mut v =>
-        if s.renaming is .None { bind_history(mut v) }
         let size = ui.Size { w: PICKER_WIDTH - 2.0 * kit.SPACE_8, h: rows }
         kit.scroll_area(mut v, "track-rows", s.popup_scroll, size, content, on) { mut v =>
             for index in 0..count {
@@ -58,8 +57,9 @@ fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
 
 /// `scrolls` keeps the buttons clear of the scroll bar.
 fn draw_track_row(s: AppState, index: u64, scrolls: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let track: view core.Track = s.song().tracks[index]
-    let current = s.open.session.cursor().track == index
+    let song: view core.Song = s.song()
+    let track: view core.Track = song.tracks[index]
+    let current = s.open.session().cursor().track == index
     let count = s.song().tracks.len()
     let renaming = if s.renaming is .Some(asked) { s.open.document().track_id(index) == .Some(asked.track) && asked.document == s.open.id() } else { false }
     let ground = if current { chrome.selected_fill } else { ui.Color.clear() }
@@ -97,7 +97,7 @@ fn draw_track_words(s: AppState, track: core.Track, current: bool, renaming: boo
             return
         }
         kit.text_line(mut v, "name", track.name, frame_style(13.0, 650), k.c.text_base, .Fill)
-        let tuning = later.tuning_name(track.tuning)
+        let tuning = core.tuning_name(track.tuning)
         if track.capo > 0 { tuning.push(" · Capo ${track.capo}") }
         kit.text_line(mut v, "tuning", tuning, frame_style(11.0, 400), k.c.text_muted, .Fill)
     }

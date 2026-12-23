@@ -1,10 +1,11 @@
-"""Feeds the same lines to the Rust bridge and to the Blood one and compares what they answer, before
-a scripted app and before the real tools of Rust and of Blood.
+"""Feeds the same lines to the Rust bridge and to that of the Blood app and compares what they answer,
+before a scripted app, before the real tools of Rust and before the whole Blood app in a window that
+never shows.
 
     cargo build -p tabslinger                                 # in the repository
     cargo build --release                                     # in blood/oracle
-    blood build mcp_check.main -o /tmp/mcp_check              # in blood
-    python3 mcp-check/compare.py ../target/debug/tabslinger /tmp/mcp_check oracle/target/release/oracle
+    blood build --release app.main -o /tmp/tabslinger         # in blood
+    python3 mcp-check/compare.py ../target/debug/tabslinger /tmp/tabslinger oracle/target/release/oracle
 
 Every socket is in a new private directory; the one of the user's app is never touched.
 """
@@ -87,12 +88,13 @@ class App:
 
 
 class Program:
-    """An app without a window, with the real tools, of Rust or of Blood."""
+    """The real tools without a window: the oracle's, or the Blood app."""
 
     heard, clients = [], []
 
     def __init__(self, command, path):
-        self.process = subprocess.Popen(command + [path], stderr=subprocess.DEVNULL)
+        environment = {**os.environ, "HOME": WORK, "TABSLINGER_MCP_SOCKET": path}
+        self.process = subprocess.Popen(command, stderr=subprocess.DEVNULL, env=environment)
         while not os.path.exists(path):
             time.sleep(0.01)
         self.listener = self
@@ -125,7 +127,7 @@ def run(command, lines, path, pause=PAUSE):
 
 def both(name, lines, with_app=False, pause=PAUSE, any_order=False):
     found = []
-    for kind, command in (("rust", [RUST, "mcp"]), ("blood", [BLOOD, "bridge"])):
+    for kind, command in (("rust", [RUST, "mcp"]), ("blood", [BLOOD, "mcp"])):
         directory = tempfile.mkdtemp(dir=WORK)
         path = os.path.join(directory, "app", "mcp.sock")
         app = with_app(path) if with_app else None
@@ -203,18 +205,20 @@ def with_real_tools(lines):
     """Both bridges before both apps: four times the same replies, and the same files."""
     found = {}
     for app in (ORACLE, BLOOD):
-        for command in ([RUST, "mcp"], [BLOOD, "bridge"]):
+        for command in ([RUST, "mcp"], [BLOOD, "mcp"]):
             subprocess.run(["rm", "-rf", SONGS], check=True)
             os.makedirs(SONGS)
             with open(os.path.join(SONGS, "notes.tabslinger"), "w") as file:
                 file.write("hello")
             path = os.path.join(tempfile.mkdtemp(dir=WORK), "app", "mcp.sock")
-            program = Program([app, "app"], path)
+            program = Program([app, "app", path] if app == ORACLE else [app, "--serve", "--scene", "sample"], path)
             replies, code = run_in_turn(command, lines, path)
             program.close()
             files = {name: open(os.path.join(SONGS, name), "rb").read() for name in sorted(os.listdir(SONGS))}
             pair = "%s bridge, %s app" % ("Blood" if command[0] == BLOOD else "Rust", "Blood" if app == BLOOD else "Rust")
             # The port has words of its own for what is wrong with JSON.
+            # The app says why there is no sound yet; the oracle has no player at all.
+            replies = [line if b"no_audio" not in line and b'"id":22,' not in line else b'{"no":"sound"}' for line in replies]
             replies = [re.sub(rb"(is not a TabSlinger document: ).*?( at line)", rb"\1~\2", line) for line in replies]
             found[pair] = [*replies, code, files]
     first = found["Rust bridge, Rust app"]

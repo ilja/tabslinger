@@ -60,7 +60,7 @@ fn draw_warnings(s: AppState, mut v: ui.View<Msg>) {
 }
 
 fn draw_warning(s: AppState, index: u64, height: f32, text_width: f32, k: kit.Kit, mut v: ui.View<Msg>) {
-    let warning: view later.PlayabilityWarning = s.playability.warnings[index]
+    let warning: view core.PlayabilityWarning = s.playability.warnings[index]
     let place = warning_place(s.song(), warning)
     v.row_at("warning", index, ui.Box { w: .Fill, h: points(height) }) { mut v =>
         kit.bar_button(mut v, "go", place, kit.BarButtonSpec { w: .Fill, h: height }, k, .GoToWarning { index }) { mut v =>

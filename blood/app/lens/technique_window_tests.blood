@@ -27,7 +27,7 @@ test "a selection gets the technique on every note as one step" {
         l.key("↩")
         let harmonics: u64 = 0
         for index in 0..2u64 { for note in l.beat(1, index).notes { if note.marks.harmonic == .Some(.Natural) { harmonics += 1 } } }
-        assert harmonics == 5 && l.open.document().history().len() == 1
+        assert harmonics == 5 && l.b.r.state.open.document().history().len() == 1
     }
 }
 
@@ -327,20 +327,14 @@ test "a sound on a selection ends with the selection" {
         l.click("body/row#0/choice-2")
         l.key("↩")
         assert l.sound(1) == .Some(.Distorted) && l.sound(2) is .None
-        assert l.open.document().song().tracks[0].sound_at(6, core.ZERO) == .Clean && l.revision() == 1
+        assert l.b.r.state.open.document().song().tracks[0].sound_at(6, core.ZERO) == .Clean && l.revision() == 1
     }
 }
 
 test "a tile of the palette opens its lens" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let l = bent_note()
-        let index = action_index("Harmonic…")
-        let (from, _) = group_range(ACTIONS[index].group)
-        let row = from + (index - from) / 2 * 2
-        let id = node("frame/middle/palette/list/view/content").index(0).index(row).child("Harmonic…")
-        let r = l.b.scene.rect_of(id) ?? ui.Rect.zero()
-        assert r.w > 0.0
-        l.click_at(r.x + 10.0, r.y + 10.0)
+        l.b.click(tile_path("Harmonic…"))
         assert l.kind() == .Some(.Harmonic)
     }
 }

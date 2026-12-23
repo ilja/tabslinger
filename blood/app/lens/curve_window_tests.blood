@@ -36,7 +36,7 @@ test "dragging a bend point snaps it to the grid" {
         assert l.b.shows("edited")
         l.key("↩")
         assert l.bend() == [(0, 0), (4, 4), (7, 5), (12, 0)]
-        assert l.open.document().history().len() == 1
+        assert l.b.r.state.open.document().history().len() == 1
         l.edit(.Undo)
         assert l.bend() == [(0, 0), (4, 4), (8, 4), (12, 0)]
     }
@@ -127,7 +127,7 @@ test "presets answer to keys and clicks and Escape drops them" {
         l.click("body/presets/list/preset-4")
         assert l.drafted() == [(0, 4), (12, 4)]
         l.key("Esc")
-        assert l.revision() == 0 && l.open.document().song() == core.sample_song()
+        assert l.revision() == 0 && l.b.r.state.open.document().song() == core.sample_song()
     }
 }
 

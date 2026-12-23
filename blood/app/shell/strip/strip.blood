@@ -38,16 +38,20 @@ fn draw_strip(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit().standing_on(chrome.strip)
     let width = s.map_width()
     v.row("strip", ui.Box { w: .Fill, h: points(STRIP_HEIGHT), style: fill_style(mut v, chrome.strip) }) { mut v =>
-        let block_stamp = s.frame_stamp().with(s.strip.version).with_flag(s.popup == .Some(.Tracks))
+        let block_stamp = s.track_stamp().with_flag(s.popup == .Some(.Tracks))
         v.memo("track-block", block_stamp.value) { mut v => draw_track_block(s, k, chrome, mut v) }
         v.stack("strip-area", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.describe(0, "Song overview")
             touch_ground(mut v)
             on_strip_input(s, width, mut v)
-            let bars = StripBars.new(s.strip.bars.len(), width)
-            v.memo("song", s.frame_stamp().with(s.strip.version).with_f32(width).value) { mut v => draw_song_picture(s, bars, width, k, chrome, mut v) }
+            let bars = StripBars.new(s.strip.bars().len(), width)
+            let picture = s.frame_stamp().with(s.strip.version).with_f32(width)
+            for piece in 0..s.strip.pieces.len() {
+                v.memo_prefixed("notes", piece, picture.with(s.strip.pieces[piece]).value) { mut v => draw_strip_piece(s, bars, piece, k, mut v) }
+            }
+            v.memo("song", picture.value) { mut v => draw_strip_lines(s, bars, k, chrome, mut v) }
             let window = s.window_bars()
-            let lit = s.frame_stamp().with(s.strip.version).with_f32(width).with(window.start).with(window.end).with_flag(s.settings.looping)
+            let lit = s.frame_stamp().with(s.strip.version).with(s.strip.edits).with_f32(width).with(window.start).with(window.end).with_flag(s.settings.looping)
             v.memo("window", lit.value) { mut v => draw_window(s, bars, window, k, chrome, mut v) }
             v.stack("marks", ui.Box.fill()) { mut v =>
                 let x = MAP_GAP + s.strip_cursor(bars)
@@ -78,8 +82,9 @@ fn on_strip_input(s: AppState, width: f32, mut v: ui.View<Msg>) {
 }
 
 fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let index = s.open.session.cursor().track
-    let track: view core.Track = s.song().tracks[index]
+    let index = s.open.session().cursor().track
+    let song: view core.Song = s.song()
+    let track: view core.Track = song.tracks[index]
     let number = "Track ${index + 1}"
     let under = if track.instrument.is_empty() { number } else { "$number · ${track.instrument}" }
     let width = s.track_block_width()
@@ -106,12 +111,26 @@ fn draw_track_block(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui
 /// `kit.frame_text`'s style, for a text that ends in an ellipsis.
 fn frame_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, line: (size * 1.3).ceil(), face: kit.sans_face(weight) } }
 
-/// The parts that only change with the song, the width or the theme.
-fn draw_song_picture(s: AppState, bars: StripBars, width: f32, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let overview = s.strip.bars.view_of()
+/// What the track block says.
+fn AppState.track_stamp(s: AppState) -> Stamp {
+    let song: view core.Song = s.song()
+    let index = s.open.session().cursor().track
+    s.frame_stamp().with(index).with_text(song.tracks[index].name).with_text(song.tracks[index].instrument).with_flag(s.is_compact())
+}
+
+/// The notes of the bars of one piece of the strip.
+fn draw_strip_piece(s: AppState, bars: StripBars, piece: u64, k: kit.Kit, mut v: ui.View<Msg>) {
+    let from = piece * STRIP_PIECE
+    v.stack_at("notes", piece, ui.Box.fill()) { mut v =>
+        paint_ticks(s.strip.bars().view_of(), bars, from, from + STRIP_PIECE, ui.Color.over_srgb(k.ground, k.c.text_muted, 0.55), mut v)
+    }
+}
+
+/// The barlines and the sections, which no note changes.
+fn draw_strip_lines(s: AppState, bars: StripBars, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let overview = s.strip.bars().view_of()
     let spans = section_spans(overview)
     v.stack("strip-map", ui.Box.fill()) { mut v =>
-        paint_ticks(overview, bars, 0, overview.len, ui.Color.over_srgb(k.ground, k.c.text_muted, 0.55), mut v)
         let line = k.shown(k.c.border_base)
         let next: u64 = 0
         for bar in 0..overview.len + 1 {
@@ -164,7 +183,7 @@ fn draw_window(s: AppState, bars: StripBars, window: engrave.BarRange, k: kit.Ki
         let start = MAP_GAP + bars.x(window.start)
         let end = MAP_GAP + bars.x(window.end)
         let fill = if s.settings.looping { glaze(k.ground, link, STRIP_TINT) } else { ui.Color.clear() }
-        paint_ticks(s.strip.bars, bars, window.start, window.end, link, mut v)
+        paint_ticks(s.strip.bars().view_of(), bars, window.start, window.end, link, mut v)
         let _ = v.paint_rect(ui.PaintRect {
             at: ui.Rect.new(start, 2.0, end - start, MAP_HEIGHT - 4.0), fill, radius: FRAME_RADIUS, border_w: 2.0, border_color: link
         })

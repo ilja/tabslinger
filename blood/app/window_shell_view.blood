@@ -6,6 +6,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, k.c.page) }) { mut v =>
         draw_frame(s, mut v)
         lens_view(s, mut v)
+        draw_draft_dialog(s, mut v)
         if s.settings_dialog.open { draw_settings(s, mut v) }
         match s.popup {
             .Some(.Tracks) => draw_track_picker(s, mut v)
@@ -25,22 +26,25 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
 /// The bars of the frame are drawn once and shown again until something in them changes.
 fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
     v.col("frame", ui.Box.fill()) { mut v =>
-        // The tempo in the top bar follows the cursor's bar.
-        let song = s.frame_stamp().with(s.facts.value).with(s.cursor_tempo().to_u64())
+        let said: view Facts = s.facts()
         let settings = s.settings
-        let bar = song.with(s.player.speed.to_u64()).with(play_code(s.player)).with(settings.zoom.percent().to_u64()).with(settings.volume.to_u64())
+        let bar = s.frame_stamp().with(said.counter_stamp.value).with(s.player.speed.to_u64()).with(play_code(s.player)).with(settings.zoom.percent().to_u64()).with(settings.volume.to_u64())
             .with_flag(settings.looping).with_flag(settings.metronome).with_flag(settings.count_in)
         v.memo("top", bar.value) { mut v => draw_top_bar(s, mut v) }
         draw_strip(s, mut v)
-        v.memo("tools", song.value) { mut v => draw_tool_bar(s, s.facts(), mut v) }
+        v.memo("tools", s.frame_stamp().with(said.tools_stamp.value).value) { mut v => draw_tool_bar(s, said, mut v) }
         v.row("middle", ui.Box { w: .Fill, h: points(s.score_size().h) }) { mut v =>
             draw_score_area(s, mut v)
-            v.memo("techniques", song.with_f32(s.palette_scroll.offset).value) { mut v => draw_technique_palette(s, mut v) }
+            let palette = s.frame_stamp().with(said.note_stamp.value).with(said.techniques_stamp.value).with_f32(s.palette_scroll.offset).with(lens_code(s.lens_kind()))
+            v.memo("techniques", palette.value) { mut v => draw_technique_palette(s, mut v) }
         }
-        let status = song.with(s.playability.warnings.len()).with_text(if s.status_error is .Some(error) { error.message } else { "" }).with(s.lens.status_code())
-        v.memo("status", status.value) { mut v => draw_status_bar(s, s.facts(), mut v) }
+        let status = s.frame_stamp().with(said.position_stamp.value).with(s.playability.warnings.len()).with_text(if s.status_error is .Some(error) { error.message } else { "" })
+            .with(s.lens.status_code())
+        v.memo("status", status.value) { mut v => draw_status_bar(s, said, mut v) }
     }
 }
+
+fn lens_code(open: Option<core.LensKind>) -> u64 { if open is .Some(kind) { std.Hash.hash(kind) } else { 0 } }
 
 /// What the top bar shows of the player: its state, and its place in ticks of the counter.
 fn play_code(p: Player) -> u64 {

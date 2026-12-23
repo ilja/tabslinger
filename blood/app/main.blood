@@ -1,13 +1,17 @@
 /// The `tabslinger` command in Blood:
 ///
 ///     tabslinger [FILE]
+///     tabslinger mcp
 ///     tabslinger --snap OUT.png --scene NAME [--scale 1|2] [--size WxH]
 ///     tabslinger --script FILE [--out PREFIX] [--scene NAME] [--scale 1|2] [--size WxH]
 ///     tabslinger --measure [--scene NAME] [--size WxH]
+///     tabslinger --serve [--scene NAME] [--size WxH]
 ///     tabslinger --list-scenes
 ///     tabslinger --version
 ///
-/// With one of the first flags no window shows and no setting of the user is read or written.
+/// `mcp` is the bridge that an agent starts: it hands the agent's calls to the running app. With one
+/// of the first flags no window shows and no setting of the user is read or written. `--serve` runs
+/// such an app for agents until it is killed, on the socket that TABSLINGER_MCP_SOCKET names.
 namespace app
 
 struct Options {
@@ -16,6 +20,8 @@ struct Options {
     out: str = "frame"
     scene: str = "sample"
     measure: bool = false
+    serve: bool = false
+    bridge: bool = false
     list_scenes: bool = false
     version: bool = false
     retina: bool = true
@@ -24,16 +30,18 @@ struct Options {
     fault: str = ""
 }
 
-fn Options.is_offscreen(o: Options) -> bool { o.measure || !o.snap.is_empty() || !o.script.is_empty() }
+fn Options.is_offscreen(o: Options) -> bool { o.measure || o.serve || !o.snap.is_empty() || !o.script.is_empty() }
 
 fn read_options(args: [str]) -> Options {
     let o = Options {}
     let at: u64 = 0
+    if args.len == 1 && args[0] == "mcp" { return Options { bridge: true } }
     while at < args.len {
         let name = args[at].clone()
         at += 1
         match name {
             "--measure" => { o.measure = true }
+            "--serve" => { o.serve = true }
             "--list-scenes" => { o.list_scenes = true }
             "--version" => { o.version = true }
             "--snap" | "--script" | "--out" | "--scene" | "--scale" | "--size" => {
@@ -72,13 +80,17 @@ fn parse_size(text: str) -> Option<ui.Size> {
 }
 
 /// Everything the app reaches outside itself.
-bundle AppHost = { kit.Native, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+bundle AppHost = { mcp.Link, mcp.ToolTable, std.sys.Clock, std.sys.Process, WindowPost, kit.Native, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 
 fn run() -> u8 needs { AppHost } {
     let options = read_options(std.os.args())
     if !options.fault.is_empty() { return refuse(options.fault) }
+    if options.bridge {
+        std.sys.Process.ignore_sigpipe()
+        return mcp.run_bridge()
+    }
     if options.version { return say("tabslinger $VERSION") }
-    if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}") }
+    if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in EDIT_SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}") }
     let .Some(found) = find_resources() else { return refuse("no fonts beside the program") }
     if options.is_offscreen() { run_offscreen(options, found) } else { run_app(options, found) }
 }
@@ -95,9 +107,29 @@ fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
 
 fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
     let .Some(state) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
+    if options.serve { return serve_offscreen(state.clone(), found, options.size) }
     if options.measure { return measure(state.clone(), found, options.size) }
     if !options.script.is_empty() { return play_script(state.clone(), found, options) }
     if snap(state.clone(), found, options.size, options.retina, options.snap) { 0 } else { refuse("no picture at ${options.snap}") }
+}
+
+/// Runs the event loop of the app in a window that never shows.
+fn serve_offscreen(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { AppHost } {
+    // The default socket is the user's.
+    if (std.sys.Env.var(mcp.SOCKET_ENV) ?? "").is_empty() { return refuse("--serve needs ${mcp.SOCKET_ENV}") }
+    let .Some(opened) = Offscreen.open(move state, found, size, true) else { return refuse("no window offscreen") }
+    let o = move opened
+    defer o.close()
+    run_app_loop(mut o.running, mut o.window, mut o.scene)
+    0
+}
+
+/// Runs the window with the agents' socket until it is closed.
+fn run_app_loop(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>) needs { AppHost } {
+    // An agent that has gone must not end the app.
+    std.sys.Process.ignore_sigpipe()
+    let path = try mcp.socket_path()
+    provide { AppWindow.Posted(window.host_handle()), mcp.AgentHost.Desk } { run_with_agents(mut r, mut window, mut scene, path) }
 }
 
 /// The app's folder of settings, themes and recovered songs; none without a home folder.
@@ -129,7 +161,7 @@ fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
     let r = Running.of(move state, kit.NativeWindow.attach(window))
     let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
     defer scene.close()
-    run_window(mut r, mut window, mut scene)
+    run_app_loop(mut r, mut window, mut scene)
     0
 }
 
@@ -142,5 +174,8 @@ fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys } { run() }
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys, mcp.ToolTable.Live, mcp.Link.Live
+        mcp.Permissions, WindowPost
+    } { run() }
 }

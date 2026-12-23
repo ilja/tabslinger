@@ -82,10 +82,10 @@ test "a zoomed score follows the cursor sideways" {
         let s = AppState.with_song(core.sample_song())
         s.set_zoom(Zoom.nearest(200))
         for bar in [3u64, 0, 7, 4] {
-            s.place_cursor(later.Cursor { bar, string: 3 })
+            s.place_cursor(core.Cursor { bar, string: 3 })
             s.reveal_cursor()
             let place = s.score_place()
-            let .Some(at) = s.score.layout.locate_cursor(s.open.session.cursor_address()) else { assert false; return }
+            let .Some(at) = s.score.layout.locate_cursor(s.open.session().cursor_address()) else { assert false; return }
             let x = place.paper.x + at.column.at.x.to_f32() * place.points_per_space - s.score.scroll.x
             assert x >= 0.0 && x + at.column.width.to_f32() * place.points_per_space <= place.view.w
             assert s.visible_bars().contains(bar)
@@ -132,11 +132,11 @@ test "a stretch is counted, and its note takes the cursor there" {
         b.r.state.scene_edit("Stretch", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes })])
         b.redraw()
         assert b.shows("1 playability note")
-        b.r.state.place_cursor(later.Cursor { bar: 2 })
+        b.r.state.place_cursor(core.Cursor { bar: 2 })
         b.redraw()
         b.click("frame/status-bar/parts/status-playability")
         b.click("warnings/panel/warning-list/view/content/warning#0")
-        assert b.cursor() == later.Cursor {}
+        assert b.cursor() == core.Cursor {}
         assert b.r.state.popup is .None
     }
 }

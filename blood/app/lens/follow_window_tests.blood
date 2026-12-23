@@ -40,8 +40,8 @@ test "picking what the cursor note has gives it to the rest of the selection" {
         l.key("D")
         l.keys("8")
         l.key("↩")
-        l.open.edit_session({ mut session => session.select_range(session.cursor_at(1, 1, .None), session.cursor_at(1, 0, .None)) })
-        l.b.r.state.show_open(mut l.open)
+        l.b.r.state.open.edit_session({ mut session => session.select_range(session.cursor_at(1, 1, .None), session.cursor_at(1, 0, .None)) })
+        l.b.r.state.refresh_score()
         l.key("D")
         l.keys("8")
         l.key("↩")
@@ -63,8 +63,8 @@ test "a lens stays on screen when its note scrolls away" {
         l.key("Esc")
         l.key("D")
         l.edit(.ClearSelection)
-        l.open.edit_session({ mut session => session.set_cursor(core.Cursor { bar: 299 }) })
-        l.b.r.state.show_open(mut l.open)
+        l.b.r.state.open.edit_session({ mut session => session.set_cursor(core.Cursor { bar: 299 }) })
+        l.b.r.state.refresh_score()
         l.key("D")
         l.b.r.state.scroll_to_bar(0)
         l.settle()
@@ -168,11 +168,11 @@ fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost } {
     let place = [std.num.parse_u64(word) ?? 0 for word in parts[1].split(" ")]
     let song = if parts[0] == "1" { core.technique_song() } else { core.sample_song() }
     let l = LensBench.of(move song, core.Cursor {})
-    l.open.edit_session({ mut session =>
+    l.b.r.state.open.edit_session({ mut session =>
         session.set_cursor(session.cursor_at(place[0], place[1], .Some(place[2].to_u8())))
         if place.len() == 5 { session.extend_to(session.cursor_at(place[3], place[4], .None)) }
     })
-    l.b.r.state.show_open(mut l.open)
+    l.b.r.state.refresh_score()
     l.edit(.Lens(kind))
     if l.kind().is_none() { return ("no lens: ${l.error()}", "") }
     if l.state().lens.has_field() { if !parts[3].is_empty() { l.input(.Commit { text: parts[3].clone() }) } } else {
@@ -188,10 +188,10 @@ fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost } {
         "leave" => l.edit(.ClearSelection)
         _ => if !l.state().lens.has_field() { l.key("⇧⌫") } else if l.b.has(on_panel("title/remove")) { l.click("title/remove") } else { l.key("Esc") }
     }
-    let history = l.open.document().history()
+    let history = l.b.r.state.open.document().history()
     let step = if history.is_empty() { "-" } else { history[history.len() - 1].label.clone() }
     if !l.error().is_empty() { step = "!" }
-    (step, hex16(golden_hash(core.encode_song(l.open.document().song()))))
+    (step, hex16(golden_hash(core.encode_song(l.b.r.state.open.document().song()))))
 }
 
 test "every lens leaves in the song what the Rust one leaves" {

@@ -1,73 +1,14 @@
-/// Lenses driven in the whole window, with key and pointer events. The document is that of `core`,
-/// beside the state, until the state holds it.
+/// Lenses driven in the whole window, with key and pointer events.
 namespace app
 
-/// Presses an editing key: an open lens is left first; its own key only applies and closes it, and
-/// undo and redo drop its draft.
-fn AppState.press_over_lens(mut s: AppState, mut open: core.OpenDocument, key: core.EditorKey) {
-    s.status_error = .None
-    let closes = if s.lens.kind() is .Some(kind) { key == .Lens(kind) } else { false }
-    let how: LensClose = if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave }
-    close_lens(mut s.lens, mut open, how) catch { error => {
-        s.report("$error")
-        s.show_open(mut open)
-        return
-    } }
-    if !closes {
-        let effect = open.edit_session({ mut session => session.press(key)? }) catch { error => {
-            s.report("$error")
-            s.show_open(mut open)
-            return
-        } }
-        if effect is .OpenLens { lens, .. } { s.open_lens_or_report(mut open, lens) }
-        else if key is .Lens(kind) { s.open_lens_or_report(mut open, kind) }
-    }
-    s.show_open(mut open)
-}
-
-/// Does what a control or a key of the open lens says.
-fn AppState.answer_lens(mut s: AppState, mut open: core.OpenDocument, move msg: LensMsg) {
-    let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }
-    if pressed.is_some() { s.status_error = .None }
-    match lens_message(mut s.lens, mut open, move msg) {
-        .Done => {}
-        .Failed(reason) => s.report(reason)
-        .Unused | .Passed => {
-            // The key of another lens moves on to that one.
-            if pressed is .Some(press) { if lens_of_key(press) is .Some(kind) { s.press_over_lens(mut open, .Lens(kind)) } }
-        }
-    }
-    s.show_open(mut open)
-}
-
-/// The lens that a key opens.
-fn lens_of_key(press: KeyPress) -> Option<core.LensKind> {
-    let plain = press
-    if press.key is .Char(ch) { if ch >= 'A' && ch <= 'Z' { plain.key = .Char(ch + 32) } }
-    for i in 0..ACTIONS.len() {
-        if ACTION_KEYS[i] == .Some(plain) { if ACTIONS[i].run is .Key(.Lens(kind)) { return .Some(core_lens(kind)) } }
-    }
-    .None
-}
-
-fn core_lens(kind: later.LensKind) -> core.LensKind {
-    match kind {
-        .Slide => .Slide, .Bend => .Bend, .Whammy => .Whammy, .Grace => .Grace, .Harmonic => .Harmonic, .Rasgueado => .Rasgueado, .Rake => .Rake
-        .Arpeggio => .Arpeggio, .Scrape => .Scrape, .Swell => .Swell, .Wah => .Wah, .LeftFinger => .LeftFinger, .RightFinger => .RightFinger
-        .Dynamic => .Dynamic, .Sound => .Sound, .Tuplet => .Tuplet, .Barre => .Barre, .Octave => .Octave, .ChordName => .ChordName, .Text => .Text
-    }
-}
-
-struct LensBench { b: Bench, open: core.OpenDocument }
+struct LensBench { b: Bench }
 
 fn LensBench.of(move song: core.Song, cursor: core.Cursor) -> LensBench needs { std.tasks.Tasks } { LensBench.sized(move song, cursor, WINDOW_SIZE) }
 
 fn LensBench.sized(move song: core.Song, cursor: core.Cursor, size: ui.Size) -> LensBench needs { std.tasks.Tasks } {
-    let state = AppState.with_song(song.clone())
-    let open = core.OpenDocument.new(move song)
-    open.edit_session({ mut session => session.set_cursor(cursor) })
-    state.show_open(mut open)
-    LensBench { b: Bench.sized(move state, size), open: move open }
+    let state = AppState.with_song(move song)
+    state.place_cursor(cursor)
+    LensBench { b: Bench.sized(move state, size) }
 }
 
 /// The sample song with the cursor on beat `pos` of bar `bar`, from 0.
@@ -81,49 +22,17 @@ fn bent_note() -> LensBench needs { std.tasks.Tasks } { lens_at(5, core.Fraction
 
 fn LensBench.state(l: LensBench) -> view AppState { l.b.r.state }
 
-/// One input, as the window's loop hands it on.
-fn LensBench.input(mut l: LensBench, input: ui.Input) needs { BenchHost } {
-    l.b.r.note_input(l.b.scene, input)
-    l.b.scene.input_with(mut l.b.r, input, draw_running) { mut r, move msg, move cmds =>
-        r.take(move msg)
-        move cmds
-    }
-    l.b.r.note_routed(l.b.scene, input)
-    let answered = !l.b.r.inbox.is_empty()
-    let others: Vec<Msg> = []
-    for msg in std.mem.replace(mut l.b.r.inbox, []) {
-        match msg {
-            .Lens { by } => l.b.r.state.answer_lens(mut l.open, by.clone())
-            .Run { action } => if ACTIONS[action].run is .Key(.Lens(kind)) { l.b.r.state.press_over_lens(mut l.open, .Lens(core_lens(kind))) } else { others.push(msg.clone()) }
-            _ => others.push(msg.clone())
-        }
-    }
-    l.b.r.inbox = move others
-    l.b.r.settle(mut l.b.scene)
-    l.settle()
-    // As `Running.handle` does.
-    if answered && l.b.r.by_pointer && !l.state().has_dialog() { l.focus(l.state().lens.keys_id()) }
-}
-
-fn LensBench.focus(mut l: LensBench, id: ui.Id) needs { BenchHost } {
-    l.b.scene.input_with(mut l.b.r, .Focus { id }, draw_running) { mut _r, move _msg, move cmds => move cmds }
-    l.b.redraw()
-}
+fn LensBench.input(mut l: LensBench, input: ui.Input) needs { BenchHost } { l.b.input(input) }
 
 /// Draws what changed, and gives a new field the keys.
-fn LensBench.settle(mut l: LensBench) needs { BenchHost } {
+fn LensBench.settle(mut l: LensBench) {
+    l.b.r.ask_window()
+    l.b.r.hand_over(mut l.b.scene)
     l.b.redraw()
-    if l.b.r.state.lens.take_keys() is .Some(field) { l.focus(field) }
 }
 
-/// Presses a key as its cap shows it. Without a lens it goes to the editor.
-fn LensBench.key(mut l: LensBench, cap: str) needs { BenchHost } {
-    let .Some(press) = key_press(cap, Platform.current()) else {
-        assert cap == "a known key"
-        return
-    }
-    if l.state().lens.is_open() { l.input(.Key { key: press.key, mods: press.mods }) } else if lens_of_key(press) is .Some(kind) { l.edit(.Lens(kind)) }
-}
+/// Presses a key as its cap shows it.
+fn LensBench.key(mut l: LensBench, cap: str) needs { BenchHost } { l.b.key(cap) }
 
 /// Presses the characters of `keys` one by one.
 fn LensBench.keys(mut l: LensBench, keys: str) needs { BenchHost } {
@@ -131,15 +40,15 @@ fn LensBench.keys(mut l: LensBench, keys: str) needs { BenchHost } {
 }
 
 /// Presses a key of the editor.
-fn LensBench.edit(mut l: LensBench, key: core.EditorKey) needs { BenchHost } {
-    l.b.r.state.press_over_lens(mut l.open, key)
+fn LensBench.edit(mut l: LensBench, key: core.EditorKey) {
+    l.b.r.state.press_key(key)
     l.settle()
 }
 
-fn LensBench.agent(mut l: LensBench, command: core.Command) needs { BenchHost } {
-    let done = (try l.open.edit_session({ mut session => session.edit_document({ mut document => document.apply(.Agent, "Agent", command)? })? })).is_ok()
+fn LensBench.agent(mut l: LensBench, command: core.Command) {
+    let done = (try l.b.r.state.open.edit_session({ mut session => session.edit_document({ mut document => document.apply(.Agent, "Agent", command)? })? })).is_ok()
     assert done
-    l.b.r.state.show_open(mut l.open)
+    l.b.r.state.refresh_score()
     l.settle()
 }
 
@@ -167,9 +76,9 @@ fn LensBench.drag(mut l: LensBench, from: (f32, f32), by: (f32, f32)) needs { Be
 
 fn LensBench.kind(l: LensBench) -> Option<core.LensKind> { l.state().lens.kind() }
 
-fn LensBench.revision(l: LensBench) -> u64 { l.open.document().revision() }
+fn LensBench.revision(l: LensBench) -> u64 { l.b.r.state.open.document().revision() }
 
-fn LensBench.beat(l: LensBench, bar: u64, beat: u64) -> core.Beat { l.open.document().song().tracks[0].bars[bar].voices[0].beats[beat].clone() }
+fn LensBench.beat(l: LensBench, bar: u64, beat: u64) -> core.Beat { l.b.r.state.open.document().song().tracks[0].bars[bar].voices[0].beats[beat].clone() }
 
 fn LensBench.marks(l: LensBench, bar: u64, beat: u64) -> core.NoteMarks { l.beat(bar, beat).notes[0].marks }
 
@@ -205,7 +114,7 @@ test "a lens opens beside the note and keeps the song until applied" {
         assert !l.state().lens.commands.is_empty()
         l.keys("2")
         assert l.revision() == 0 && l.marks(4, 0).slide_out is .None
-        assert core.encode_song(l.open.document().song()) == core.encode_song(core.sample_song())
+        assert core.encode_song(l.b.r.state.open.document().song()) == core.encode_song(core.sample_song())
         assert l.b.shows("SLIDE") && l.b.shows("Next type")
         l.key("Esc")
         assert !l.b.has("lens/panel") && !l.b.has("lens-arrow/sign")
@@ -235,7 +144,7 @@ test "applying is one step that undo takes back" {
         l.keys("2")
         l.key("↩")
         assert l.kind() is .None && l.marks(4, 0).slide_out == .Some(.Legato)
-        let history = l.open.document().history()
+        let history = l.b.r.state.open.document().history()
         assert history.len() == 1 && history[0].label == "Slide"
         l.edit(.Undo)
         assert l.marks(4, 0).slide_out is .None
@@ -275,7 +184,7 @@ test "the lens takes the keys from the song" {
         l.key("→")
         l.keys("p.[<")
         assert l.revision() == 0 && l.kind() == .Some(.Slide)
-        assert l.open.session().cursor().pos == core.ZERO
+        assert l.b.r.state.open.session().cursor().pos == core.ZERO
     }
 }
 

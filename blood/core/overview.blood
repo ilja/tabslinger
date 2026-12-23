@@ -30,7 +30,7 @@ pub struct OverviewTick {
 }
 
 /// The lowest and highest sounding MIDI pitch.
-@derive(Copy)
+@derive(Copy, Eq)
 struct PitchRange { low: u8 = 255, high: u8 = 0 }
 
 /// One entry per bar of the track at zero-based index `track`; none for a missing track.
@@ -38,7 +38,10 @@ struct PitchRange { low: u8 = 255, high: u8 = 0 }
 pub fn overview(song: Song, track: u64) -> Vec<OverviewBar> {
     if track >= song.tracks.len() { return [] }
     let tuning = song.tracks[track].sounding_tuning()
-    let range = pitch_range(song.tracks[track].bars, tuning)
+    overview_in(song, track, tuning, pitch_range(song.tracks[track].bars, tuning))
+}
+
+fn overview_in(song: Song, track: u64, tuning: Tuning, range: PitchRange) -> Vec<OverviewBar> {
     let sections: u64 = 0
     let count = std.num.min(song.tracks[track].bars.len(), song.bars.len())
     let bars: Vec<OverviewBar> = Vec.with_capacity(count)
@@ -48,9 +51,47 @@ pub fn overview(song: Song, track: u64) -> Vec<OverviewBar> {
             section = .Some(OverviewSection { letter: section_letter(sections), name: name.clone() })
             sections += 1
         }
-        bars.push(OverviewBar { section: move section, ticks: bar_ticks(song.tracks[track].bars[i], song.bars[i].meter, tuning, range) })
+        let bar = OverviewBar { section: move section, ticks: [] }
+        read_ticks(mut bar.ticks, song.tracks[track].bars[i], song.bars[i].meter, tuning, range)
+        bars.push(move bar)
     }
     bars
+}
+
+/// The overview of one track, kept while the song is edited.
+pub struct TrackOverview { pub bars: Vec<OverviewBar> = [], range: PitchRange = PitchRange {} }
+
+/// Reads track `track` of `song` anew.
+pub fn TrackOverview.read(mut o: TrackOverview, song: Song, track: u64) {
+    o.range = PitchRange {}
+    o.bars = []
+    if track >= song.tracks.len() { return }
+    let tuning = song.tracks[track].sounding_tuning()
+    o.range = pitch_range(song.tracks[track].bars, tuning)
+    o.bars = overview_in(song, track, tuning, o.range)
+}
+
+/// Reads the bars again that an edit of `song` touched; false when it had to read every bar. The
+/// overview has to be of the same track before the edit.
+pub fn TrackOverview.follow(mut o: TrackOverview, song: Song, track: u64, touched: Touched) -> bool {
+    let .Bars(refs) = touched else {
+        o.read(song, track)
+        return false
+    }
+    if track >= song.tracks.len() || refs.find_index({ at => at.track == track }).is_none() { return true }
+    let tuning = song.tracks[track].sounding_tuning()
+    // Every tick stands by the lowest and the highest note of the track.
+    let range = pitch_range(song.tracks[track].bars, tuning)
+    if range != o.range {
+        o.range = range
+        for i in 0..o.bars.len() { read_ticks(mut o.bars[i].ticks, song.tracks[track].bars[i], song.bars[i].meter, tuning, range) }
+        return false
+    }
+    for at in refs {
+        if at.track != track || at.bar >= o.bars.len() { continue }
+        read_ticks(mut o.bars[at.bar].ticks, song.tracks[track].bars[at.bar], song.bars[at.bar].meter, tuning, o.range)
+    }
+    true
 }
 
 fn pitch_range(bars: [Bar], tuning: Tuning) -> PitchRange {
@@ -62,12 +103,13 @@ fn pitch_range(bars: [Bar], tuning: Tuning) -> PitchRange {
     range
 }
 
-fn bar_ticks(bar: Bar, meter: TimeSignature, tuning: Tuning, range: PitchRange) -> Vec<OverviewTick> {
+/// Puts the ticks of `bar` in the place of what `ticks` holds.
+fn read_ticks(mut ticks: Vec<OverviewTick>, bar: Bar, meter: TimeSignature, tuning: Tuning, range: PitchRange) {
+    ticks.clear()
     // An overfull bar is drawn as long as it is.
     let longest = meter.length()
     for voice in bar.voices { longest = longest.max(voice.length()) }
     let length = longest.to_f64()
-    let ticks: Vec<OverviewTick> = []
     for voice in bar.voices {
         let start: f64 = 0.0
         for beat in voice.beats {
@@ -82,8 +124,11 @@ fn bar_ticks(bar: Bar, meter: TimeSignature, tuning: Tuning, range: PitchRange) 
             start += duration
         }
     }
-    if ticks.len() <= MAX_TICKS { return ticks }
-    [ticks[i * ticks.len() / MAX_TICKS] for i in 0..MAX_TICKS]
+    let count = ticks.len()
+    if count <= MAX_TICKS { return }
+    // Each is taken from its own place or from one after it.
+    for i in 0..MAX_TICKS { ticks[i] = ticks[i * count / MAX_TICKS] }
+    ticks.truncate(MAX_TICKS)
 }
 
 const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"

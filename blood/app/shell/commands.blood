@@ -11,31 +11,49 @@ pub struct StatusError { message: str, until: f64 }
 /// Runs an action from a menu, a button or a key. It closes the popup first; a dialog keeps the
 /// song to itself.
 pub fn AppState.run_action(mut s: AppState, run: Run, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    // Its own key and item close the command palette again.
+    if run is .Call(.CommandPalette) { return s.toggle_commands(mut tx) }
     s.close_popup()
     match run {
-        .Key(key) => { if !s.has_modal() { s.press_key(key) } }
+        .Key(key) => {
+            if s.has_modal() { return }
+            // It is never read as a key typed after a fret number.
+            s.open.edit_session({ mut session => session.end_digit_run() })
+            s.press_key(key)
+        }
         .Call(call) => s.call(call, mut tx)
         .Course(mark) => { if !s.has_modal() { s.mark_course(mark) } }
     }
 }
 
-/// Presses one editing key: keeps the cursor in view and shows what went wrong.
-pub fn AppState.press_key(mut s: AppState, key: later.EditorKey) {
-    s.open.session.end_digit_run()
-    let effect = s.open.session.press(key) catch {
-        error => {
-            s.report("$error")
-            return
-        }
-    }
+/// Presses one editing key, as the keyboard and the toolbar do: keeps the cursor in view and shows
+/// what went wrong. An open lens is left first; its own key only applies and closes it, and undo and
+/// redo drop its draft.
+pub fn AppState.press_key(mut s: AppState, key: core.EditorKey) {
+    let open_lens = s.lens_kind()
+    let closes = if open_lens is .Some(kind) { key == .Lens(kind) } else { false }
+    let refused = s.end_lens(if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave })
     s.status_error = .None
-    if effect == .Nothing { return }
-    s.refresh_score()
+    if refused is .Some(error) { s.report(error) } else if !closes {
+        let before = s.listen_for(key)
+        s.press_editor_key(key)
+        s.hear(before)
+    }
     s.reveal_cursor()
 }
 
+/// The key as the editor takes it, and the lens it opens.
+fn AppState.press_editor_key(mut s: AppState, key: core.EditorKey) {
+    let effect = try { s.open.edit_session({ mut session => session.press(key)? })? } catch { error => return s.report("$error") }
+    s.refresh_score()
+    if effect is .OpenLens { lens, .. } { return s.open_lens(lens) }
+    // The key of a technique that the note does not take says why. As in Rust it does so too where the
+    // key has just moved a typed fret to its string.
+    if key is .Lens(_) && s.technique_of(key).blocked is .Some(reason) { s.report("$reason") }
+}
+
 fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
-    let track = s.open.session.cursor().track
+    let track = s.open.session().cursor().track
     match call {
         .NewSong => s.request(.NewSong, mut tx)
         .OpenSong => s.request(.Browse, mut tx)
@@ -52,7 +70,7 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .DeleteTrack => s.delete_track(track)
         .ChooseTrack => s.show_popup(.Tracks)
         .ToggleVoices => s.toggle_voices()
-        .PlayStop => { if s.player.state.is_running() { s.stop_playback() } else { s.play_or_pause() } }
+        .PlayStop => s.play_or_stop()
         .PlayPause => s.play_or_pause()
         .Stop => s.stop_playback()
         .ReturnToStart => s.return_to_start()
@@ -85,11 +103,14 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .ZoomReset => s.set_zoom(Zoom {})
         .About => s.show_popup(.About)
         .KeySheet => s.show_popup(.Keys)
-        .CommandPalette => s.show_commands(mut tx)
-        // The dialogs that need the editor's drafts, the sound or the agent's socket.
-        .ExportAudio | .ExportPdf | .Print | .SongSettings | .TrackSettings | .BarSettings | .ConnectAgent => {
-            s.report("This version cannot do that yet.")
-        }
+        .CommandPalette => s.toggle_commands(mut tx)
+        .SongSettings => s.open_dialog(.SongSettings)
+        .TrackSettings => s.open_dialog(.TrackSettings)
+        .BarSettings => s.open_dialog(.BarSettings)
+        .ConnectAgent => s.open_dialog(.ConnectAgent)
+        .ExportAudio => s.open_dialog(.ExportAudio)
+        .ExportPdf => s.open_dialog(.ExportPdf)
+        .Print => s.open_dialog(.Print)
     }
 }
 
@@ -132,9 +153,10 @@ pub fn AppState.reveal_cursor(mut s: AppState) {
     if to != kept { s.scroll_score(to, false) }
 }
 
-/// Puts the cursor at `cursor`.
-pub fn AppState.place_cursor(mut s: AppState, cursor: later.Cursor) {
-    s.open.session.set_cursor(cursor)
+/// Leaves an open lens, then puts the cursor at `cursor`.
+pub fn AppState.place_cursor(mut s: AppState, cursor: core.Cursor) {
+    s.leave_lens_or_report()
+    s.open.edit_session({ mut session => session.set_cursor(cursor) })
     s.refresh_score()
 }
 
@@ -146,10 +168,6 @@ pub fn AppState.scroll_to_bar(mut s: AppState, bar: u64) {
 
 /// Puts the cursor at the start of `bar` and shows it.
 pub fn AppState.go_to_bar(mut s: AppState, bar: u64) {
-    s.place_cursor(later.Cursor { bar, pos: core.ZERO, ..s.open.session.cursor() })
+    s.place_cursor(core.Cursor { bar, pos: core.ZERO, ..s.open.session().cursor() })
     s.scroll_to_bar(bar)
-}
-
-pub fn AppState.readout(s: AppState) -> later.CursorReadout {
-    later.cursor_readout(s.song(), s.open.session.cursor(), s.open.session.note_value())
 }

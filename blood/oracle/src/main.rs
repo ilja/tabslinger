@@ -7,6 +7,7 @@
 //!
 //! One module writes the goldens of one Blood package part.
 
+mod app;
 mod app_lens;
 mod calls;
 mod commands;
@@ -51,6 +52,7 @@ fn main() -> ExitCode {
 }
 
 fn write() -> std::io::Result<()> {
+    app::write()?;
     app_lens::write()?;
     calls::write()?;
     commands::write()?;

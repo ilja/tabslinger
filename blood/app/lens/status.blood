@@ -11,7 +11,7 @@ fn LensState.status_code(l: LensState) -> u64 {
     let .Some(kind) = l.kind() else { return 0 }
     let .Some(open) = l.open else { return 0 }
     let selection = names_selection(open.draft())
-    Stamp {}.with(kind.hash()).with_flag(selection).value
+    Stamp {}.with(std.Hash.hash(kind)).with_flag(selection).value
 }
 
 /// The title of the lens says that it works on a selection.

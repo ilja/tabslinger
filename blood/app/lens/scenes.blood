@@ -39,63 +39,17 @@ pub fn lens_scene(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
         "text" => (.Text, half, "")
         _ => return .None
     }
-    let song = if kind is .Arpeggio | .Scrape | .Swell | .Wah { gestures_song() } else { core.sample_song() }
-    let s = themed_scene(song.clone(), if light { .Light } else { .Dark })
-    let open = core.OpenDocument.new(move song)
-    open.edit_session({ mut session => session.set_cursor(cursor) })
-    s.show_open(mut open)
-    s.open_lens_or_report(mut open, kind)
-    for ch in typed.chars() { let _ = lens_key(mut s.lens, mut open, if ch == '>' { .Right } else { .Char(ch) }, ui.Mods {}) }
+    let theme: kit.ThemeChoice = if light { .Light } else { .Dark }
+    let s = if kind is .Arpeggio | .Scrape | .Swell | .Wah { blank_scene_with(theme, gesture_commands()) } else { themed_scene(core.sample_song(), theme) }
+    s.place_cursor(cursor)
+    s.open_lens(kind)
+    for ch in typed.chars() { s.answer_lens(.Key { key: if ch == '>' { .Right } else { .Char(ch) }, mods: ui.Mods {} }) }
     if kind == .Bend {
         // The end of the hold is being dragged earlier.
         let scale = PitchScale { low: 0, high: 6 }
         let hold = scale.place(core.CurvePoint { time: 8, quarter_tones: 4 })
-        let _ = lens_message(mut s.lens, mut open, .Graph { drag: .PressGraph { x: hold.x, y: hold.y } })
-        let _ = lens_key(mut s.lens, mut open, .Left, ui.Mods {})
+        s.answer_lens(.Graph { drag: .PressGraph { x: hold.x, y: hold.y } })
+        s.answer_lens(.Key { key: .Left, mods: ui.Mods {} })
     }
-    s.show_open(mut open)
     .Some(s)
-}
-
-/// Four bars: arpeggios, pick scrapes, volume swells and wah signs.
-fn gestures_song() -> core.Song {
-    let song = core.new_document_song()
-    for command in gestures_commands() { if (try core.execute(mut song, command)).is_err() { return song } }
-    song
-}
-
-fn gestures_commands() -> Vec<core.Command> {
-    let commands: Vec<core.Command> = [
-        .InsertBars(core.InsertBars { bar: 2, count: 2 })
-        write_chord(1, 0, 2, [(1, 0), (2, 0), (3, 0), (4, 2), (5, 2), (6, 0)])
-        write_chord(1, 2, 2, [(1, 0), (2, 1), (3, 0), (4, 2), (5, 3)])
-        .WriteBeat(core.WriteBeat { at: at_beat(2, 1, core.ZERO), value: core.NoteValue.plain(2), notes: [core.NoteInput { string: 6, fret: .Muted }] })
-        .WriteBeat(core.WriteBeat { at: at_beat(2, 1, core.Fraction.new(1, 2)), value: core.NoteValue.plain(4), notes: [core.NoteInput { string: 5, fret: .Muted }] })
-        write_chord(2, 3, 4, [(6, 0), (5, 2)])
-        .SetTechnique(core.SetTechnique { at: at_beat(1, 1, core.ZERO), technique: .Arpeggio { direction: .Down, speed: .ThirtySecond } })
-        .SetTechnique(core.SetTechnique { at: at_beat(1, 1, core.Fraction.new(1, 2)), technique: .Arpeggio { direction: .Up, speed: .ThirtySecond } })
-        .SetTechnique(core.SetTechnique { at: at_beat(2, 1, core.ZERO), string: .Some(6), technique: .PickScrape(.Down) })
-        .SetTechnique(core.SetTechnique { at: at_beat(2, 1, core.Fraction.new(1, 2)), string: .Some(5), technique: .PickScrape(.Up) })
-    ]
-    for quarter in 0..4i64 { commands.push(write_chord(3, quarter, 4, [(3, 7), (2, 8)])) }
-    for eighth in 0..8i64 {
-        let fret: u8 = if eighth % 2 == 0 { 7 } else { 9 }
-        commands.push(.WriteBeat(core.WriteBeat { at: at_beat(4, 1, core.Fraction.new(eighth, 8)), value: core.NoteValue.plain(8), notes: [core.NoteInput { string: 3, fret: .Number(fret) }] }))
-    }
-    commands.push(.SetMark(core.SetMark { at: at_beat(3, 1, core.ZERO), mark: .Swell(.In) }))
-    commands.push(.SetMark(core.SetMark { at: at_beat(3, 1, core.Fraction.new(1, 4)), mark: .Swell(.Out) }))
-    commands.push(.SetMark(core.SetMark { at: at_beat(3, 1, core.Fraction.new(1, 2)), to: .Some(core.RangeEnd { bar: 3, pos: core.Fraction.new(3, 4) }), mark: .Swell(.Both) }))
-    for eighth in 0..7i64 {
-        let pedal: core.Wah = if eighth == 6 { .Off } else if eighth % 2 == 0 { .Closed } else { .Open }
-        commands.push(.SetMark(core.SetMark { at: at_beat(4, 1, core.Fraction.new(eighth, 8)), mark: .Wah(pedal) }))
-    }
-    commands
-}
-
-/// A beat at a quarter of a bar, its notes as string and fret.
-fn write_chord(bar: u32, quarter: i64, value: u64, notes: [(u8, u8)]) -> core.Command {
-    .WriteBeat(core.WriteBeat {
-        at: at_beat(bar, 1, core.Fraction.new(quarter, 4)), value: core.NoteValue.plain(value)
-        notes: [core.NoteInput { string: note.0, fret: .Number(note.1) } for note in notes]
-    })
 }

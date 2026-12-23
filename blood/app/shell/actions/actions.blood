@@ -97,7 +97,7 @@ pub enum Call {
 @derive(Copy, Eq)
 pub enum Run {
     /// The editor key, as the keyboard presses it.
-    Key(later.EditorKey)
+    Key(core.EditorKey)
     Call(Call)
     /// A mark of the cursor's bar.
     Course(CourseMark)
@@ -133,17 +133,6 @@ pub struct SongPlace {
     can_select_all: bool = false
 }
 
-/// How a technique stands to the cursor's note: `lit` while it has it, `blocked` with the reason
-/// it cannot have it.
-@derive(Copy)
-pub struct TechniqueStatus { lit: bool = false, blocked: Option<view str> = .None }
-
-/// Until core has it: every technique can be put on, and none is on the note.
-fn technique_status(_key: later.EditorKey) -> TechniqueStatus { TechniqueStatus {} }
-
-/// What the rules look at.
-pub struct Facts { readout: later.CursorReadout, place: SongPlace }
-
 /// Why the song's tracks or voices rule the action out; empty for the other rules.
 fn Rule.blocked_by_song(r: Rule, place: SongPlace) -> str {
     let (allowed, reason): (bool, str) = match r {
@@ -173,17 +162,14 @@ pub struct Action {
     pub run: Run
 }
 
-/// Why the action cannot run now; empty when it can.
-pub fn Action.blocked(a: Action, facts: Facts) -> str {
-    let (allowed, reason): (bool, str) = match a.rule {
-        .Technique => {
-            let .Key(key) = a.run else { return "" }
-            return if technique_status(key).blocked is .Some(reason) { reason.to_owned() } else { "" }
-        }
-        .Halve => (facts.readout.can_halve(), "No shorter note value")
-        .Double => (facts.readout.can_double(), "No longer note value")
-        .OnBeat => (facts.readout.on_beat, "Put the cursor on a beat")
-        rule => return rule.blocked_by_song(facts.place)
+/// Why the action at `index` of `ACTIONS` cannot run now; empty when it can.
+pub fn Facts.blocked(f: Facts, index: u64) -> str {
+    let (allowed, reason): (bool, str) = match ACTIONS[index].rule {
+        .Technique => return if f.techniques[index].blocked is .Some(reason) { "$reason" } else { "" }
+        .Halve => (f.readout.can_halve(), "No shorter note value")
+        .Double => (f.readout.can_double(), "No longer note value")
+        .OnBeat => (f.readout.on_beat, "Put the cursor on a beat")
+        rule => return rule.blocked_by_song(f.place)
     }
     if allowed { "" } else { reason }
 }
@@ -212,14 +198,12 @@ pub fn AppState.song_place(s: AppState) -> SongPlace {
     let song: view core.Song = s.song()
     let d: view core.Document = s.open.document()
     SongPlace {
-        track: s.open.session.cursor().track
+        track: s.open.session().cursor().track
         tracks: song.tracks.len()
         bars: song.bars.len()
         voices_enabled: song.voices_enabled
         can_undo: d.can_undo()
         can_redo: d.can_redo()
-        can_select_all: s.open.session.has_beats()
+        can_select_all: s.open.session().has_beats()
     }
 }
-
-pub fn AppState.facts(s: AppState) -> Facts { Facts { readout: s.readout(), place: s.song_place() } }

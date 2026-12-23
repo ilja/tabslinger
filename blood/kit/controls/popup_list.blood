@@ -127,7 +127,12 @@ pub fn popup_list<Msg: std.Clone>(
         v.key(.End, ui.Mods {}, send(.Last))
         v.key(.Enter, ui.Mods {}, send(.Choose { row: .None }))
         v.key(.Space, ui.Mods {}, send(.Choose { row: .None }))
-        for letter in 0..26u8 { v.key(.Char { ch: 'a' + letter.to_u32() }, ui.Mods {}, send(.Letter { letter: 'a' + letter })) }
+        // Shift and Caps Lock type a capital.
+        for shift in [false, true] {
+            for letter in 0..26u8 {
+                for ch in ['a' + letter.to_u32(), 'A' + letter.to_u32()] { v.key(.Char { ch }, ui.Mods { shift }, send(.Letter { letter: 'a' + letter })) }
+            }
+        }
         let box = v.style(k.raised(ui.Style {
             overlay: true
             bg: .Some(c.layer_01)

@@ -1,0 +1,22 @@
+/// Where the dialogs with a draft join the window: song, track and bar settings, the setup for
+/// agents, and the exports.
+///
+/// Until their views are there, every body is a stand-in: none is ever open.
+namespace app
+
+@derive(Copy, Eq)
+pub enum DraftDialog { SongSettings, TrackSettings, BarSettings, ConnectAgent, ExportAudio, ExportPdf, Print }
+
+/// Opens a dialog, unless another one holds the window.
+pub fn AppState.open_dialog(mut s: AppState, _which: DraftDialog) {
+    if s.has_modal() { return }
+    s.report(NOT_YET)
+}
+
+/// One of these dialogs holds the window.
+fn AppState.has_draft_dialog(_s: AppState) -> bool { false }
+
+/// Keeps the open dialog true to a song that changed under it.
+fn AppState.follow_dialog(mut _s: AppState) {}
+
+fn draw_draft_dialog(_s: AppState, mut _v: ui.View<Msg>) {}
