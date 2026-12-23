@@ -1,0 +1,143 @@
+/// How loud each beat is, from the dynamics and hairpins in score order, so a repeated bar and
+/// a start in the middle sound as written.
+namespace sound
+
+/// A level from a position on, counted from ppp (0) to fff (7).
+@derive(Copy)
+struct LevelStep { at: core.Fraction, level: f64 }
+
+/// A hairpin over neighbouring beats, from one level to another.
+@derive(Copy)
+struct Wedge {
+    from: core.Fraction
+    to: core.Fraction
+    start: f64
+    end: f64
+    /// The latest end of it and those before.
+    latest_end: core.Fraction
+}
+
+/// Where the dynamics of a track change.
+struct Loudness {
+    /// Start of each bar in whole notes from the start of the score.
+    bar_starts: Vec<core.Fraction>
+    /// The dynamics written, by position.
+    written: Vec<LevelStep> = []
+    /// Where each hairpin arrived, by position; none where a dynamic is written.
+    arrived: Vec<LevelStep> = []
+    /// In the order of their starts.
+    wedges: Vec<Wedge> = []
+}
+
+/// The level of a track without any dynamic: mf.
+const PLAIN_LEVEL: f64 = 4.0
+
+/// Neighbouring beats with the same hairpin.
+@derive(Copy)
+struct HairpinRun { from: core.Fraction, to: core.Fraction, hairpin: core.Hairpin }
+
+@derive(Copy, Eq, Hash)
+struct HairpinEnd { at: core.Fraction, hairpin: core.Hairpin }
+
+fn dynamic_level(dynamic: core.Dynamic) -> f64 {
+    match dynamic { .Ppp => 0.0, .Pp => 1.0, .P => 2.0, .Mp => 3.0, .Mf => 4.0, .F => 5.0, .Ff => 6.0, .Fff => 7.0 }
+}
+
+fn Loudness.of(track: core.Track) -> Loudness {
+    let loudness = Loudness { bar_starts: Vec.with_capacity<core.Fraction>(track.bars.len()) }
+    let at = core.ZERO
+    let hairpins: Vec<HairpinRun> = []
+    // The run of each direction that ends at a position.
+    let ending: Map<HairpinEnd, u64> = Map.new()
+    for bar in track.bars {
+        loudness.bar_starts.push(at)
+        let end_of_bar = at
+        for voice in bar.voices {
+            let pos = at
+            for beat in voice.beats {
+                let end = pos.add(beat.duration.length())
+                if beat.marks.dynamic is .Some(dynamic) { loudness.written.push(LevelStep { at: pos, level: dynamic_level(dynamic) }) }
+                if beat.marks.hairpin is .Some(hairpin) {
+                    let index = ending.remove(HairpinEnd { at: pos, hairpin }) ?? hairpins.len()
+                    if index < hairpins.len() { hairpins[index].to = end } else { hairpins.push(HairpinRun { from: pos, to: end, hairpin }) }
+                    if !ending.contains(HairpinEnd { at: end, hairpin }) { ending.insert(HairpinEnd { at: end, hairpin }, index) }
+                }
+                pos = end
+            }
+            end_of_bar = end_of_bar.max(pos)
+        }
+        at = end_of_bar
+    }
+    loudness.sort_written()
+    hairpins.sort_by { a, b => std.Ord.cmp(a.from, b.from) }
+    for run in hairpins { loudness.add_wedge(run) }
+    loudness
+}
+
+/// Puts the written dynamics in order. Of several at one position the last read counts.
+fn Loudness.sort_written(mut l: Loudness) {
+    l.written.sort_by { a, b => std.Ord.cmp(a.at, b.at) }
+    let kept: u64 = 0
+    for i in 0..l.written.len() {
+        let step = l.written[i]
+        if kept > 0 && l.written[kept - 1].at == step.at { kept -= 1 }
+        l.written[kept] = step
+        kept += 1
+    }
+    l.written.truncate(kept)
+}
+
+/// The velocity of a plain note at `pos` of bar `bar`.
+fn Loudness.velocity(l: Loudness, bar: u64, pos: core.Fraction) -> f64 {
+    let level = if l.written.is_empty() && l.wedges.is_empty() { PLAIN_LEVEL } else { l.level(l.bar_starts[bar].add(pos)).clamp(0.0, 7.0) }
+    let below = level.floor()
+    let (low, high) = (DYNAMIC_VELOCITY[below.to_u64()], DYNAMIC_VELOCITY[level.ceil().to_u64()])
+    low + (high - low) * (level - below)
+}
+
+/// How many of `steps` lie at or before `at`.
+fn steps_until(steps: [LevelStep], at: core.Fraction) -> u64 { steps.partition_point({ step => step.at <= at }) }
+
+fn Loudness.level(l: Loudness, at: core.Fraction) -> f64 {
+    let i = l.wedges.view_of().partition_point({ wedge => wedge.from <= at })
+    while i > 0 && at < l.wedges[i - 1].latest_end {
+        i -= 1
+        let wedge = l.wedges[i]
+        if at >= wedge.to { continue }
+        let share = at.sub(wedge.from).to_f64() / wedge.to.sub(wedge.from).to_f64()
+        return wedge.start + (wedge.end - wedge.start) * share
+    }
+    let written = steps_until(l.written, at)
+    let arrived = steps_until(l.arrived, at)
+    if arrived > 0 && (written == 0 || l.arrived[arrived - 1].at > l.written[written - 1].at) { return l.arrived[arrived - 1].level }
+    if written > 0 { l.written[written - 1].level } else { PLAIN_LEVEL }
+}
+
+/// The first level in the direction of the hairpin that is reached after its start and until its
+/// end.
+fn next_level(steps: [LevelStep], run: HairpinRun, start: f64) -> Option<LevelStep> {
+    for i in steps_until(steps, run.from)..steps.len {
+        if steps[i].at > run.to { return .None }
+        let louder = steps[i].level > start
+        if steps[i].level != start && louder == (run.hairpin == .Crescendo) { return .Some(steps[i]) }
+    }
+    .None
+}
+
+/// A wedge goes to the next dynamic when one is written in its direction before it ends, else two
+/// steps.
+fn Loudness.add_wedge(mut l: Loudness, run: HairpinRun) {
+    let start = l.level(run.from)
+    let plain = if run.hairpin == .Crescendo { start + HAIRPIN_STEPS } else { start - HAIRPIN_STEPS }
+    let written = next_level(l.written, run, start)
+    let arrived = next_level(l.arrived, run, start)
+    let next = if written is .Some(a) && arrived is .Some(b) && b.at < a.at { arrived } else if written.is_some() { written } else { arrived }
+    let end = (if next is .Some(step) { step.level } else { plain }).clamp(0.0, 7.0)
+    let latest_end = if l.wedges.is_empty() { run.to } else { l.wedges[l.wedges.len() - 1].latest_end.max(run.to) }
+    l.wedges.push(Wedge { from: run.from, to: run.to, start, end, latest_end })
+    // The level stays where the wedge arrived, unless a dynamic is written there.
+    let known = steps_until(l.written, run.to)
+    if known > 0 && l.written[known - 1].at == run.to { return }
+    let place = steps_until(l.arrived, run.to)
+    if place == 0 || l.arrived[place - 1].at != run.to { l.arrived.insert_copy(place, LevelStep { at: run.to, level: end }) ?? () }
+}

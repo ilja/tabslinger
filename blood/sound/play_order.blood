@@ -1,0 +1,117 @@
+/// The order in which the bars are played: repeats and endings, as Guitar Pro reads them, and
+/// the signs and jumps.
+namespace sound
+
+/// Most bars one run of a song plays, however its repeat signs look.
+pub const MAX_PLAYED_BARS: u64 = 4 * core.MAX_BARS
+
+/// One bar as it is played.
+@derive(Copy, Eq)
+pub struct PlayedBar {
+    /// Index of the bar in the song, from 0.
+    bar: u64
+    /// Which time through its repeated passage this is, from 1.
+    pass: u64
+    /// Played after the D.C. or D.S.
+    after_jump: bool
+}
+
+/// The repeated passage the player is in.
+@derive(Copy)
+struct Passage {
+    /// Where its repeat signs go back to.
+    start: u64
+    pass: u64 = 1
+    /// A repeat sign of an ending lies behind: the next bar outside an ending leaves the passage.
+    closed: bool = false
+}
+
+/// Every bar of the song in playing order.
+///
+/// A repeat sign at the end goes back to the last repeat start, or to the bar after the last
+/// finished passage, or to the start of the song. A bar with ending numbers plays only on those
+/// passes; its repeat sign brings the passage round again while a later ending waits.
+///
+/// A D.C. or D.S. is taken once, when the player leaves its bar forward. After it no repeat is
+/// taken and only the last ending of a passage plays; "al Fine" stops after the Fine bar and
+/// "al Coda" goes from To Coda to the Coda behind it.
+///
+/// The order ends: before the jump a passage starts ever later and is played at most 16 times,
+/// the largest play count, and after it the player only goes forward. A song of `n` bars so
+/// plays at most `17 * n`.
+pub fn play_order(song: core.Song) -> Vec<PlayedBar> {
+    let bars: [core.MasterBar] = song.bars
+    let order: Vec<PlayedBar> = Vec.with_capacity<PlayedBar>(bars.len)
+    let passage = Passage { start: 0 }
+    let jumped: Option<core.Until> = .None
+    let index: u64 = 0
+    while index < bars.len && order.len() < MAX_PLAYED_BARS {
+        let in_ending = !bars[index].ending.is_empty()
+        let new_start = bars[index].repeat_start && index != passage.start
+        if new_start || (passage.closed && !in_ending) { passage = Passage { start: index } }
+        let plays = if !in_ending {
+            true
+        } else if jumped.is_some() {
+            !ending_waits(bars, index + 1, last_number(bars[index].ending))
+        } else {
+            has_number(bars[index].ending, passage.pass)
+        }
+        if !plays {
+            passage.closed = passage.closed || bars[index].repeat_end.is_some()
+            index += 1
+            continue
+        }
+        order.push(PlayedBar { bar: index, pass: passage.pass, after_jump: jumped.is_some() })
+        if jumped is .Some(until) {
+            if until == .Fine && bars[index].end_sign == .Some(core.EndSign.Fine) { break }
+            let to_coda = until == .Coda && bars[index].end_sign == .Some(core.EndSign.ToCoda)
+            index = if to_coda { core.coda_for(bars, index) ?? index + 1 } else { index + 1 }
+            continue
+        }
+        if bars[index].repeat_end is .Some(count) {
+            if passage.pass < count.value().to_u64() || (in_ending && ending_waits(bars, index + 1, passage.pass)) {
+                passage.pass += 1
+                passage.closed = false
+                index = passage.start
+                continue
+            }
+            if in_ending { passage.closed = true } else { passage = Passage { start: index + 1 } }
+        }
+        if jump_from(bars, index) is .Some(jump) {
+            jumped = .Some(jump.1)
+            passage = Passage { start: jump.0 }
+            index = jump.0
+        } else {
+            index += 1
+        }
+    }
+    order
+}
+
+/// Where the D.C. or D.S. at the end of bar `index` goes and up to where it plays; None
+/// without a jump or without its Segno.
+fn jump_from(bars: [core.MasterBar], index: u64) -> Option<(u64, core.Until)> {
+    let .Some(sign) = bars[index].end_sign else { return .None }
+    let .Some(until) = sign.jump_until() else { return .None }
+    if !sign.goes_to_segno() { return .Some((0, until)) }
+    let .Some(segno) = core.segno_for(bars, index) else { return .None }
+    .Some((segno, until))
+}
+
+fn has_number(ending: core.Endings, pass: u64) -> bool { pass <= 8 && (ending.bits.to_u64() << 1) & (1u64 << pass) != 0 }
+
+/// The highest ending number; 0 without any.
+fn last_number(ending: core.Endings) -> u64 {
+    let last: u64 = 0
+    for number in 1..=8u64 { if has_number(ending, number) { last = number } }
+    last
+}
+
+/// True when the endings right after a repeat sign, from bar `from` on, hold a pass after `pass`.
+fn ending_waits(bars: [core.MasterBar], from: u64, pass: u64) -> bool {
+    for i in from..bars.len {
+        if bars[i].ending.is_empty() || bars[i].repeat_start { return false }
+        if last_number(bars[i].ending) > pass { return true }
+    }
+    false
+}

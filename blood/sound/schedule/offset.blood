@@ -1,0 +1,163 @@
+/// How far a sounding string is pulled from its fretted pitch over time: bends, the whammy bar
+/// and vibrato, each a chain of straight lines, summed.
+namespace sound
+
+/// Semitones at a time.
+@derive(Copy)
+struct PullPoint { at: f64, semitones: f64 }
+
+/// Points joined by straight lines, one or more. Two points at one time are a jump. The points lie
+/// in one list for the whole track.
+@derive(Copy)
+struct PullLine {
+    first: u64
+    end: u64
+    /// Semitones the whole line lies higher than its points.
+    raised: f64 = 0.0
+}
+
+/// The points of all lines.
+struct PullPoints { points: Vec<PullPoint> = [] }
+
+/// A bend or whammy curve drawn over a note from `start` to `end`.
+fn PullPoints.curve(mut p: PullPoints, points: [core.CurvePoint], start: f64, end: f64) -> PullLine {
+    let first = p.points.len()
+    let until = end.max(start)
+    for point in points {
+        let at = start + (until - start) * point.time.to_f64() / 12.0
+        p.points.push(PullPoint { at, semitones: point.quarter_tones.to_f64() / 2.0 })
+    }
+    PullLine { first, end: p.points.len() }
+}
+
+/// A straight line from no pull to `semitones`.
+fn PullPoints.rise(mut p: PullPoints, semitones: f64, start: f64, end: f64) -> PullLine {
+    let first = p.points.len()
+    p.points.push(PullPoint { at: start, semitones: 0.0 })
+    p.points.push(PullPoint { at: end.max(start), semitones })
+    PullLine { first, end: first + 2 }
+}
+
+/// A vibrato of a note from `start` to `end`: it pushes up from the note to `depth` semitones,
+/// starting a little late and growing.
+fn PullPoints.vibrato(mut p: PullPoints, depth: f64, start: f64, end: f64) -> PullLine {
+    let first = p.points.len()
+    let onset = start + VIBRATO_DELAY_S.min((end - start) * VIBRATO_DELAY_SHARE)
+    let step = 1.0 / VIBRATO_HZ / VIBRATO_STEPS
+    let steps = ((end - onset) / step).ceil().max(0.0).to_u64()
+    for i in 0..=steps {
+        let at = (onset + step * i.to_f64()).min(end)
+        let grown = ((at - onset) / VIBRATO_FADE_S).min(1.0)
+        let swing = 0.5 * (1.0 - (std.f64.TAU * VIBRATO_HZ * (at - onset)).cos())
+        p.points.push(PullPoint { at, semitones: depth * grown * swing })
+    }
+    PullLine { first, end: p.points.len() }
+}
+
+fn PullPoints.start_of(p: PullPoints, line: PullLine) -> f64 { p.points[line.first].at }
+fn PullPoints.end_of(p: PullPoints, line: PullLine) -> f64 { p.points[line.end - 1].at }
+
+/// The value of `line` at `at`, holding the first and last value outside it.
+fn PullPoints.value(p: PullPoints, line: PullLine, at: f64) -> f64 {
+    let points = p.points[line.first..line.end]
+    let next = points.partition_point({ point => point.at <= at })
+    if next == 0 { return points[0].semitones + line.raised }
+    let from = points[next - 1]
+    let low = from.semitones + line.raised
+    if next == points.len { return low }
+    let to = points[next]
+    low + (to.semitones + line.raised - low) * (at - from.at) / (to.at - from.at)
+}
+
+/// The value of `line` at `at`, and nothing outside it.
+fn PullPoints.value_within(p: PullPoints, line: PullLine, at: f64) -> f64 {
+    if at >= p.start_of(line) && at < p.end_of(line) { p.value(line, at) } else { 0.0 }
+}
+
+/// Everything that pulls one tone.
+struct Offsets {
+    /// The note's own bends; a later one takes over from the earlier, and the last value holds.
+    bends: Vec<PullLine> = []
+    /// Vibrato and whammy, each pulling only while it lasts.
+    added: Vec<PullLine> = []
+}
+
+/// An event of a tone, at its time in the song.
+@derive(Copy)
+struct TimedKind { at: f64, kind: instrument.EventKind }
+
+/// Lists that `Offsets.add_events` fills for each tone anew.
+struct OffsetScratch {
+    times: Vec<f64> = []
+    waiting: Vec<PullLine> = []
+    /// The added lines that pull somewhere in the part at hand.
+    running: Vec<PullLine> = []
+}
+
+/// The pull at `at`, of the bends and the lines `running`.
+fn Offsets.value(o: Offsets, points: PullPoints, running: [PullLine], at: f64) -> f64 {
+    // Bends are added as time goes, so their starts are in order.
+    let begun = o.bends.view_of().partition_point({ line => points.start_of(line) <= at + SAME_TIME_S })
+    let bend = if begun == 0 { 0.0 } else { points.value(o.bends[begun - 1], at) }
+    let added: f64 = 0.0
+    for line in running { added += points.value_within(line, at) }
+    bend + added
+}
+
+/// Adds the bend events from `start` to `end` to `out`.
+fn Offsets.add_events(o: Offsets, points: PullPoints, start: f64, end: f64, mut room: OffsetScratch, mut out: Vec<TimedKind>) {
+    if o.bends.is_empty() && o.added.is_empty() { return }
+    collect_times(points, o, start, end, mut room.times)
+    room.waiting.clear()
+    room.waiting.append_copy(o.added)
+    room.waiting.sort_by { a, b => compare_times(points.start_of(a), points.start_of(b)) }
+    room.running.clear()
+    let next: u64 = 0
+    let current: f64 = 0.0
+    for i in 1..room.times.len() {
+        let (from, to) = (room.times[i - 1], room.times[i])
+        // Each part is straight, so two points inside give its ends without touching the jumps at
+        // them.
+        let quarter = (to - from) / 4.0
+        while next < room.waiting.len() && points.start_of(room.waiting[next]) < to {
+            room.running.push(room.waiting[next])
+            next += 1
+        }
+        room.running.retain({ line => points.end_of(line) > from })
+        let early = o.value(points, room.running, from + quarter)
+        let late = o.value(points, room.running, to - quarter)
+        let first = rounded_pull(1.5 * early - 0.5 * late)
+        let last = rounded_pull(1.5 * late - 0.5 * early)
+        if first != current { out.push(TimedKind { at: from, kind: .Bend { semitones: first, over: 0.0 } }) }
+        if last != first { out.push(TimedKind { at: from, kind: .Bend { semitones: last, over: to - from } }) }
+        current = last
+    }
+}
+
+/// The times between `start` and `end` where a line turns, and those two, in order.
+fn collect_times(points: PullPoints, o: Offsets, start: f64, end: f64, mut times: Vec<f64>) {
+    times.clear()
+    for line in o.bends { add_inner_times(points.points[line.first..line.end], start, end, mut times) }
+    for line in o.added { add_inner_times(points.points[line.first..line.end], start, end, mut times) }
+    times.push(start)
+    times.push(end)
+    times.sort_unstable_by { a, b => compare_times(a, b) }
+    let kept: u64 = 1
+    for i in 1..times.len() {
+        if times[i] - times[kept - 1] < 1e-6 { continue }
+        times[kept] = times[i]
+        kept += 1
+    }
+    times.truncate(kept)
+}
+
+fn add_inner_times(points: [PullPoint], start: f64, end: f64, mut times: Vec<f64>) {
+    for point in points { if point.at > start && point.at < end { times.push(point.at) } }
+}
+
+/// The order of two times; none is ever other than a number.
+@inline
+fn compare_times(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Without the noise of float arithmetic, and without a negative zero.
+fn rounded_pull(semitones: f64) -> f64 { (semitones * 1e6).round() / 1e6 + 0.0 }

@@ -1,0 +1,108 @@
+/// The points of one track's volume knob and wah pedal. They follow the written places, so a
+/// repeated bar moves them the same way each time.
+namespace sound
+
+/// What the volume knob and the wah pedal of a track do.
+struct Controls {
+    volume: Vec<instrument.ControlPoint> = []
+    wah: Vec<instrument.ControlPoint> = []
+    /// Where a fade out has turned the knob down, in the order of play.
+    fade_ends: Vec<FadeEnd> = []
+}
+
+/// A time of the map at which a fade out ends.
+@derive(Copy)
+struct FadeEnd {
+    at: f64
+    /// A fade in starts right here, so the knob comes up slowly instead of jumping back.
+    fade_in_follows: bool
+}
+
+/// The controls of `track` within `span`, their points counted from its zero; none for a control
+/// the track never marks.
+fn track_controls(song: core.Song, track: core.Track, map: TimeMap, span: Span) -> Controls {
+    let (swells, wahs) = (false, false)
+    for bar in track.bars {
+        for voice in bar.voices {
+            for beat in voice.beats {
+                swells = swells || beat.marks.swell.is_some()
+                wahs = wahs || beat.marks.wah.is_some()
+            }
+        }
+    }
+    let controls = Controls {}
+    if !swells && !wahs { return controls }
+    let meters = [bar.meter.length() for bar in song.bars]
+    if swells {
+        let line = track.volume_line(meters)
+        controls.volume = control_points(line, map, span)
+        controls.fade_ends = fade_ends(line, map, span)
+    }
+    if wahs { controls.wah = control_points(track.wah_line(meters), map, span) }
+    controls
+}
+
+/// True for a played bar that starts too late to be heard.
+fn TimeMap.starts_after(m: TimeMap, played: u64, span: Span) -> bool { m.seconds(played, core.ZERO) >= span.end - SAME_TIME_S }
+
+fn is_silent_value(value: Option<f64>) -> bool { if value is .Some(v) { v == 0.0 } else { false } }
+fn is_heard_value(value: Option<f64>) -> bool { if value is .Some(v) { v > 0.0 } else { false } }
+
+fn fade_ends(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<FadeEnd> {
+    let ends: Vec<FadeEnd> = []
+    let fade_ins: Vec<f64> = []
+    for played in 0..map.played.len() {
+        if map.starts_after(played, span) { continue }
+        for segment in line.in_bar(map.played[played].bar) {
+            if is_silent_value(segment.end) && is_heard_value(segment.start) {
+                ends.push(FadeEnd { at: map.seconds(played, segment.to), fade_in_follows: false })
+            }
+            if is_silent_value(segment.start) && is_heard_value(segment.end) { fade_ins.push(map.seconds(played, segment.from)) }
+        }
+    }
+    for end in mut ends {
+        let next = fade_ins.view_of().partition_point({ start => start < end.at - SAME_TIME_S })
+        end.fade_in_follows = next < fade_ins.len() && fade_ins[next] <= end.at + SAME_TIME_S
+    }
+    ends
+}
+
+fn control_points(line: core.PedalLine, map: TimeMap, span: Span) -> Vec<instrument.ControlPoint> {
+    let points: Vec<instrument.ControlPoint> = []
+    for played in 0..map.played.len() {
+        if map.starts_after(played, span) { continue }
+        for segment in line.in_bar(map.played[played].bar) {
+            let start = instrument.ControlPoint { at: map.seconds(played, segment.from), value: segment.start }
+            let count = points.len()
+            if count == 0 {
+                points.push(start)
+            } else if points[count - 1].value != start.value {
+                // A jump goes ahead of its place, but not past the point before.
+                let at = (start.at - PEDAL_LEAD_S).max(if count >= 2 { points[count - 2].at } else { 0.0 })
+                points[count - 1].at = at
+                points.push(instrument.ControlPoint { at, ..start })
+                points.push(start)
+            }
+            points.push(instrument.ControlPoint { at: map.seconds(played, segment.to), value: segment.end })
+        }
+    }
+    shifted_points(points, span.zero)
+}
+
+/// `points` counted from `zero`, with those before it gathered into one at zero.
+fn shifted_points(points: [instrument.ControlPoint], zero: f64) -> Vec<instrument.ControlPoint> {
+    let first = points.partition_point({ point => point.at <= zero })
+    let shifted: Vec<instrument.ControlPoint> = Vec.with_capacity<instrument.ControlPoint>(points.len - first + 1)
+    if first > 0 {
+        let from = points[first - 1]
+        let value = from.value
+        if first < points.len && value is .Some(start) {
+            if points[first].value is .Some(target) {
+                value = .Some(start + (target - start) * (zero - from.at) / (points[first].at - from.at))
+            }
+        }
+        shifted.push(instrument.ControlPoint { at: 0.0, value })
+    }
+    for i in first..points.len { shifted.push(instrument.ControlPoint { at: points[i].at - zero, value: points[i].value }) }
+    shifted
+}

@@ -1,0 +1,26 @@
+/// How long what leads into a beat takes before it: a rake, or grace notes before the beat.
+namespace sound
+
+/// The written length of a grace note, where a whole note lasts `whole` seconds.
+fn grace_seconds(grace: core.GraceNote, whole: f64) -> f64 {
+    whole / match grace.length { .Sixteenth => 16.0, .ThirtySecond => 32.0, .SixtyFourth => 64.0 }
+}
+
+/// The longest lead-in of the beats of all tracks at `pos` in bar `bar`.
+fn lead_in_seconds(song: core.Song, bar: u64, pos: core.Fraction, whole: f64) -> f64 {
+    let longest: f64 = 0.0
+    for track in song.tracks {
+        for voice in track.bars[bar].voices {
+            if voice.beat_at(pos) is .Some(i) { longest = longest.max(before_beat(voice.beats[i], whole)) }
+        }
+    }
+    longest
+}
+
+fn before_beat(beat: core.Beat, whole: f64) -> f64 {
+    let rake = beat.raked_strings().len()
+    if rake > 0 { return RAKE_STEP_S * rake.to_f64() }
+    let seconds: f64 = 0.0
+    if !beat.marks.grace_on_beat { for grace in beat.marks.grace { seconds += grace_seconds(grace, whole) } }
+    seconds
+}

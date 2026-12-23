@@ -1,0 +1,99 @@
+/// The events of the tones: a tone is cut where the next one takes its string.
+namespace sound
+
+/// Lists that `add_tone` fills for each tone anew.
+struct EmitScratch { within: Vec<TimedKind> = [], offsets: OffsetScratch = OffsetScratch {} }
+
+/// The events of `tones` in time order, counted from the zero of `span`. `fade_ends` are, in
+/// order, where a fade out has turned the volume knob down.
+fn tone_events(move all: Tones, fade_ends: [FadeEnd], span: Span) -> instrument.TrackEvents {
+    let strings = all.tones_by_string()
+    let out = instrument.TrackEvents {}
+    out.events.reserve(2 * all.tones.len())
+    // Ahead of the tones, so that a pick at the same time keeps sounding.
+    if !fade_ends.is_empty() { for string in 0..strings.len() { add_damps(mut out, all.tones, strings[string], string, fade_ends, span.zero) } }
+    let room = EmitScratch {}
+    for on_string in strings {
+        for i in 0..on_string.len() {
+            let tone: view Tone = all.tones[on_string[i]]
+            let limit = if i + 1 < on_string.len() { all.tones[on_string[i + 1]].start } else { std.f64.INFINITY }
+            if limit - tone.start < SAME_TIME_S { continue }
+            add_tone(mut out, tone, all.points, limit.min(damped_at(tone, fade_ends)), span.zero, mut room)
+        }
+    }
+    // With the last note let go nothing is left to stop.
+    let end = out.end
+    if !fade_ends.is_empty() { out.events.retain({ event => !(event.kind is .Damp) || event.at <= end }) }
+    // Stable, so events of one time keep the order their tone gave them.
+    out.events.sort_by { a, b => compare_times(a.at, b.at) }
+    out
+}
+
+/// The tones of each string by index, in the order of their picks. Of two tones written at one
+/// time the later voice keeps the string.
+fn Tones.tones_by_string(a: Tones) -> Vec<Vec<u64>> {
+    let strings: Vec<Vec<u64>> = [[] for _ in 0..instrument.STRINGS]
+    for i in 0..a.tones.len() { strings[a.tones[i].string].push(i) }
+    for string in mut strings {
+        string.sort_by { x, y =>
+            let order = compare_times(a.tones[x].start, a.tones[y].start)
+            if order == .Equal { std.Ord.cmp(a.tones[x].voice, a.tones[y].voice) } else { order }
+        }
+    }
+    strings
+}
+
+/// Stop string `string` before the knob comes back up, so that nothing faded out is heard again.
+/// `picks` are its tones in the order of their picks.
+fn add_damps(mut out: instrument.TrackEvents, tones: [Tone], picks: [u64], string: u64, fade_ends: [FadeEnd], zero: f64) {
+    let picked: u64 = 0
+    for end in fade_ends {
+        let at = end.at - DAMP_LEAD_S
+        if at <= zero { continue }
+        while picked < picks.len && tones[picks[picked]].start < at { picked += 1 }
+        if picked > 0 && !outlasts(tones[picks[picked - 1]], end) {
+            out.events.push(instrument.Event { at: at - zero, string, kind: .Damp })
+        }
+    }
+}
+
+/// When the first fade out over `tone` stops it.
+fn damped_at(tone: Tone, fade_ends: [FadeEnd]) -> f64 {
+    for i in fade_ends.partition_point({ end => end.at - DAMP_LEAD_S <= tone.start })..fade_ends.len {
+        if !outlasts(tone, fade_ends[i]) { return fade_ends[i].at - DAMP_LEAD_S }
+    }
+    std.f64.INFINITY
+}
+
+/// True when `tone` keeps sounding past `end`: it hammers or slides on out of the fade, or it is
+/// held into a fade in.
+fn outlasts(tone: Tone, end: FadeEnd) -> bool {
+    tone.plays_on_past(end.at) || (end.fade_in_follows && tone.end > end.at + SAME_TIME_S)
+}
+
+/// Adds the events of `tone`, which ends before `limit`, with times counted from `zero`.
+fn add_tone(mut out: instrument.TrackEvents, tone: Tone, points: PullPoints, limit: f64, zero: f64, mut room: EmitScratch) {
+    let start = tone.start
+    let end = tone.end.min(limit)
+    let first: instrument.EventKind = if tone.scrape is .Some(direction) {
+        .Scrape { up: direction == .Up, over: end - start, velocity: tone.pick.velocity, pitch: tone.pick.pitch }
+    } else {
+        .Pick(tone.pick)
+    }
+    add_event(mut out, tone.string, start - zero, first)
+
+    room.within.clear()
+    room.within.append_copy(tone.changes)
+    tone.offsets.add_events(points, start, end, mut room.offsets, mut room.within)
+    for change in mut room.within { change.at = change.at.max(start) }
+    room.within.sort_by { a, b => compare_times(a.at, b.at) }
+    for change in room.within { if change.at < end - SAME_TIME_S { add_event(mut out, tone.string, change.at - zero, change.kind) } }
+    // A pick right after lets go of the string itself.
+    if limit - end > SAME_TIME_S { add_event(mut out, tone.string, end - zero, .Release) }
+    out.end = out.end.max(end - zero)
+}
+
+@inline
+fn add_event(mut out: instrument.TrackEvents, string: u64, at: f64, kind: instrument.EventKind) {
+    out.events.push(instrument.Event { at: at.max(0.0), string, kind })
+}

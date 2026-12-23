@@ -1,0 +1,103 @@
+/// What one string does from a pick until it is let go.
+namespace sound
+
+/// A vibrato that runs on across tied notes.
+@derive(Copy)
+struct Shake { from: f64, to: f64, depth: f64 }
+
+struct Tone {
+    /// 0 to 5.
+    string: u64
+    voice: u64
+    /// The time of the pick.
+    start: f64
+    end: f64
+    pick: instrument.Pick
+    /// Hammers, slides and palm changes, with their times.
+    changes: Vec<TimedKind> = []
+    /// The pitch of the last hammer in `changes`.
+    hammered: Option<f64> = .None
+    offsets: Offsets = Offsets {}
+    /// The fretted pitch now.
+    fretted: f64
+    /// Semitones a grace bend pushed the string above it, for good.
+    raised: f64 = 0.0
+    /// The fret now, for the room a slide has below.
+    fret: u8
+    mute: f64
+    /// The vibrato running now.
+    vibrato: Option<Shake> = .None
+    slide_out: Option<core.SlideOut> = .None
+    /// The pick is dragged along the string instead: down or up.
+    scrape: Option<core.Strum>
+}
+
+/// True when a hammer or a slide reaches another note at `at` or later.
+fn Tone.plays_on_past(t: Tone, at: f64) -> bool {
+    for change in t.changes {
+        let reached = match change.kind {
+            .Hammer { .. } => change.at
+            .Slide { over, .. } => change.at + over
+            _ => continue
+        }
+        if reached >= at - SAME_TIME_S { return true }
+    }
+    false
+}
+
+/// End the running vibrato and slide out of the note.
+fn Tone.finish(mut t: Tone, mut points: PullPoints) {
+    t.close_vibrato(mut points)
+    let frets = match t.slide_out {
+        .Some(.Down) => -std.num.min(SLIDE_OUT_FRETS, t.fret).to_f64()
+        .Some(.Up) => SLIDE_OUT_FRETS.to_f64()
+        _ => return
+    }
+    if frets != 0.0 { t.slide(t.fretted + frets, SLIDE_OUT_S, t.end) }
+}
+
+/// Glide to `pitch`, arriving at `arrival`.
+fn Tone.slide(mut t: Tone, pitch: f64, seconds: f64, arrival: f64) {
+    let over = seconds.min((arrival - t.start).max(0.0) * SLIDE_MAX_SHARE)
+    t.changes.push(TimedKind { at: arrival - over, kind: .Slide { pitch, over } })
+}
+
+fn Tone.close_vibrato(mut t: Tone, mut points: PullPoints) {
+    if t.vibrato is .Some(shake) { t.offsets.added.push(points.vibrato(shake.depth, shake.from, shake.to)) }
+    t.vibrato = .None
+}
+
+/// Carry the vibrato of `note` over `from .. to`, one vibrato across tied notes.
+fn Tone.shake(mut t: Tone, mut points: PullPoints, note: core.Note, from: f64, to: f64) {
+    let .Some(width) = note.marks.vibrato else { return t.close_vibrato(mut points) }
+    let depth = match width { .Slight => VIBRATO_SLIGHT, .Wide => VIBRATO_WIDE }
+    if t.vibrato is .Some(running) {
+        if running.depth == depth {
+            t.vibrato = .Some(Shake { to, ..running })
+            return
+        }
+    }
+    t.close_vibrato(mut points)
+    t.vibrato = .Some(Shake { from, to, depth })
+}
+
+fn Tone.hammer(mut t: Tone, at: f64, pitch: f64, velocity: f64) {
+    t.hammered = .Some(pitch)
+    t.changes.push(TimedKind { at, kind: .Hammer { pitch, velocity } })
+}
+
+/// Put the finger back on the written note when a trill left it on the other fret.
+fn Tone.end_trill(mut t: Tone, at: f64, velocity: f64) {
+    if t.hammered is .Some(pitch) { if pitch != t.fretted { t.hammer(at, t.fretted, velocity * TRILL_SCALE) } }
+}
+
+/// Hammer between the note and the trill's fret for as long as the stroke lasts.
+fn Tone.trill(mut t: Tone, trill: core.Trill, open: f64, stroke: Stroke, whole: f64, velocity: f64) {
+    let step = whole / match trill.speed { .Sixteenth => 16.0, .ThirtySecond => 32.0, .SixtyFourth => 64.0 }
+    let other = open + trill.fret.value().to_f64()
+    let count = ((stroke.end - stroke.start) / step).round().max(0.0).to_u64()
+    for i in 1..count {
+        let pitch = if i % 2 == 1 { other } else { t.fretted }
+        t.hammer(stroke.start + step * i.to_f64(), pitch, velocity * TRILL_SCALE)
+    }
+}

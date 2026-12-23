@@ -1,0 +1,83 @@
+/// How a pick starts a tone: its pitch, strength, mute, attack and harmonic.
+namespace sound
+
+/// A tone that starts with a pick. `open` is the pitch of the open string.
+fn picked_tone(open: f64, string: u64, voice: u64, note: core.Note, at: f64, velocity: f64) -> Tone {
+    let (fret, dead) = match note.fret { .Number(number) => (number, false), .Muted => (0u8, true) }
+    let fretted = open + fret.to_f64()
+    let mute = mute_depth(note)
+    let pick = instrument.Pick {
+        // A natural harmonic rings on the whole open string.
+        pitch: if note.marks.harmonic == .Some(core.Harmonic.Natural) { open } else { fretted }
+        velocity
+        mute
+        style: pick_style(note.marks)
+        dead
+        harmonic: if note.marks.harmonic is .Some(written) { sounding_harmonic(written, fret) } else { .None }
+    }
+    let changes: Vec<TimedKind> = []
+    let slide_from = match note.marks.slide_in {
+        .Some(.Below) => -std.num.min(SLIDE_IN_FRETS, fret).to_f64()
+        .Some(.Above) => SLIDE_IN_FRETS.to_f64()
+        .None => 0.0
+    }
+    if slide_from != 0.0 && !dead {
+        pick.pitch = fretted + slide_from
+        changes.push(TimedKind { at, kind: .Slide { pitch: fretted, over: SLIDE_IN_S } })
+    }
+    Tone {
+        string
+        voice
+        start: at
+        end: at
+        pick
+        changes
+        fretted
+        fret
+        mute
+        scrape: if note.tied { .None } else { note.marks.pick_scrape }
+    }
+}
+
+fn pick_style(marks: core.NoteMarks) -> instrument.PickStyle {
+    if marks.attack is .Some(attack) { return match attack { .Tap => .Tap, .Slap => .Slap, .Pop => .Pop } }
+    if marks.harmonic is .Some(.Tapped { .. }) { .Tap } else { .Pick }
+}
+
+/// The velocity of `note` where a plain one has `plain`.
+fn note_strength(plain: f64, note: core.Note) -> f64 {
+    let accent = match note.marks.accent { .Some(.Normal) => ACCENT_BOOST, .Some(.Heavy) => HEAVY_ACCENT_BOOST, .None => 0.0 }
+    (plain + accent) * (if note.marks.ghost { GHOST_SCALE } else { 1.0 })
+}
+
+fn mute_depth(note: core.Note) -> f64 { if note.marks.palm_mute { PALM_MUTE_DEPTH } else { 0.0 } }
+
+/// The harmonic of a note on fret `fret`.
+fn sounding_harmonic(written: core.Harmonic, fret: u8) -> Option<instrument.Harmonic> {
+    let above = match written {
+        .Natural => fret
+        .Artificial { touch } => touch.value()
+        .Tapped { fret: tapped } => if tapped.value() > fret { tapped.value() - fret } else { 0u8 }
+        .Pinch => return .Some(.Pinch)
+        .Semi => return .Some(.Semi)
+        .Feedback => return .Some(.Feedback)
+    }
+    if above == 0 { .None } else { .Some(.Touched { node: node_above(above) }) }
+}
+
+/// The node a finger touches `frets` above the sounding end, as a part of the length from the
+/// bridge. The usual frets lie a little off their node; the finger finds it.
+fn node_above(frets: u8) -> f64 {
+    match frets {
+        3 => 5.0 / 6.0
+        4 => 4.0 / 5.0
+        5 => 3.0 / 4.0
+        7 => 2.0 / 3.0
+        9 => 3.0 / 5.0
+        12 => 1.0 / 2.0
+        16 => 2.0 / 5.0
+        19 => 1.0 / 3.0
+        24 => 1.0 / 4.0
+        _ => std.f64.pow(2.0, -(frets.to_f64()) / 12.0)
+    }
+}

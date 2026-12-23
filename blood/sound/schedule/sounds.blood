@@ -1,0 +1,60 @@
+/// Where the amp of one track changes. It follows the written place, so a repeated bar plays
+/// with the sound written there each time.
+namespace sound
+
+/// A written place in a played bar.
+@derive(Copy, Eq, Hash)
+struct PlayedPos { played: u64, pos: core.Fraction }
+
+/// The changes within `span`, counted from its zero, after the sound the track is mixed with.
+fn sound_changes(track: core.Track, voices: [Vec<Strike>], map: TimeMap, span: Span) -> Vec<instrument.SoundChange> {
+    let written = track.sounds()
+    if !written.changes() { return [] }
+    let earliest = earliest_strikes(voices)
+    let changes: Vec<instrument.SoundChange> = []
+    for played in 0..map.played.len() {
+        let bar = map.played[played].bar
+        let entering = core.SoundMark { pos: core.ZERO, sound: written.at(bar, core.ZERO) }
+        add_change(mut changes, entering, played, earliest, map, span)
+        for mark in written.marks(bar) { add_change(mut changes, mark, played, earliest, map, span) }
+    }
+    let holds = amp_sound(track.mix.sound)
+    let kept: Vec<instrument.SoundChange> = Vec.with_capacity<instrument.SoundChange>(changes.len())
+    for change in changes {
+        if change.sound != holds { kept.push(change) }
+        holds = change.sound
+    }
+    kept
+}
+
+fn add_change(
+    mut changes: Vec<instrument.SoundChange>,
+    mark: core.SoundMark,
+    played: u64,
+    earliest: Map<PlayedPos, f64>,
+    map: TimeMap,
+    span: Span,
+) {
+    let at = map.seconds(played, mark.pos)
+    // Grace notes before a marked beat belong to it, and so does a voice that plays a swung pair as
+    // written.
+    if earliest.get_view(PlayedPos { played, pos: mark.pos }) is .Some(first) { at = at.min(first) }
+    if at >= span.end - SAME_TIME_S { return }
+    let change = instrument.SoundChange { at: (at - span.zero).max(0.0), sound: amp_sound(mark.sound) }
+    // Of what lies before the start, and at one time, the last counts.
+    let count = changes.len()
+    if count > 0 && change.at - changes[count - 1].at < SAME_TIME_S { changes[count - 1] = change } else { changes.push(change) }
+}
+
+/// When the first note of each written place sounds.
+fn earliest_strikes(voices: [Vec<Strike>]) -> Map<PlayedPos, f64> {
+    let earliest: Map<PlayedPos, f64> = Map.new()
+    for strikes in voices {
+        for strike in strikes {
+            let place = PlayedPos { played: strike.played, pos: strike.pos }
+            let first = if earliest.get_view(place) is .Some(at) { strike.start.min(at) } else { strike.start }
+            earliest.insert(place, first)
+        }
+    }
+    earliest
+}
