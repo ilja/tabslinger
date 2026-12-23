@@ -121,19 +121,20 @@ priv enum SharedReply { None, Changed, Unchanged, Refused }
 
 priv fn note_cell(low: u8) -> TinyCell { TinyCell { beat: true, low } }
 
-/// Two tracks of two bars, with another fret in each.
+/// Two tracks of three bars, with another fret in each: a bar less leaves a selection of two bars numbers
+/// that name others.
 priv fn first_song() -> TinySong {
     TinySong {
-        title: 'S', tracks: [TinyPart { id: 0, word: 'A' }, TinyPart { id: 1, word: 'B' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }]
-        cells: [[note_cell(3), note_cell(5)], [note_cell(7), note_cell(9)]]
+        title: 'S', tracks: [TinyPart { id: 0, word: 'A' }, TinyPart { id: 1, word: 'B' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }, TinyPart { id: 2, word: BLANK }]
+        cells: [[note_cell(3), note_cell(5), note_cell(10)], [note_cell(7), note_cell(9), note_cell(11)]]
     }
 }
 
 /// The song that the agent opens: at each place it has something else than the first.
 priv fn other_song() -> TinySong {
     TinySong {
-        title: 'O', tracks: [TinyPart { id: 0, word: 'C' }, TinyPart { id: 1, word: 'D' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }]
-        cells: [[note_cell(2), note_cell(4)], [note_cell(6), note_cell(8)]]
+        title: 'O', tracks: [TinyPart { id: 0, word: 'C' }, TinyPart { id: 1, word: 'D' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }, TinyPart { id: 2, word: BLANK }]
+        cells: [[note_cell(2), note_cell(4), note_cell(12)], [note_cell(6), note_cell(8), note_cell(13)]]
     }
 }
 
@@ -184,7 +185,7 @@ fn TinyTouch.overlaps(a: TinyTouch, b: TinyTouch) -> bool {
 
 // The world.
 
-priv fn SharedWorld.started() -> SharedWorld { SharedWorld { song: first_song(), next_id: 2, at: TinyPlace { track: 1, bar: 1 }, track_id: 1 } }
+priv fn SharedWorld.started() -> SharedWorld { SharedWorld { song: first_song(), next_id: 3, at: TinyPlace { track: 1, bar: 1 }, track_id: 1 } }
 
 fn SharedWorld.dirty(w: SharedWorld) -> bool { w.revision != w.clean }
 
@@ -302,7 +303,7 @@ fn SharedWorld.accept(mut w: SharedWorld) -> bool {
             }
         }
         .Form { of, document, track, bar, before, typed, .. } => {
-            if typed && document != w.document {
+            if typed && before != MINE && document != w.document {
                 w.open = .Form { of, document, track, bar, before, typed, error: true }
                 return false
             }
@@ -532,7 +533,7 @@ fn SharedWorld.agent(mut w: SharedWorld, act: SharedAct) -> SharedNews {
             if w.dirty() { return SharedNews { reply: .Refused } }
             let closes = w.open is .Lens { .. } | .Rename { .. }
             w = SharedWorld {
-                song: other_song(), next_id: 2, document: w.document + 1, open: if closes { .Nothing } else { w.open }, file: w.file.clone()
+                song: other_song(), next_id: 3, document: w.document + 1, open: if closes { .Nothing } else { w.open }, file: w.file.clone()
                 agent_left: w.agent_left, person_left: w.person_left
             }
             return SharedNews { told: closes, reply: .Unchanged }
@@ -617,10 +618,12 @@ fn SharedWorld.short_run(w: SharedWorld, plan: SharedPlan, mut out: Vec<SharedAc
         // They change nothing, so that what follows them is the same: once is enough at each place.
         out.append_copy([SharedAct.AgentIsLate, .AgentIsOff])
     }
+    // A save at every place would double the run: the long runs have it anywhere.
+    if w.agent_left == 0 && !(w.open is .Nothing) { out.push(.Save) }
     match w.open {
-        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .Cancel, .Save, .Undo])
-        .Form { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel, .Save])
-        .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel, .Save])
+        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .Cancel, .Undo])
+        .Form { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
+        .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
         .Nothing => {
             if w.person_left == 0 { return }
             out.push(.Undo)
@@ -634,7 +637,7 @@ fn SharedWorld.short_run(w: SharedWorld, plan: SharedPlan, mut out: Vec<SharedAc
 fn SharedWorld.long_run(w: SharedWorld, mut out: Vec<SharedAct>) {
     let (tracks, bars) = (w.song.tracks.len(), w.song.bars.len())
     out.append_copy([SharedAct.AgentIsLate, .AgentIsOff, .AgentOnlyTries, .AgentUndoes, .AgentRedoes, .AgentSaves, .AgentOpens, .AgentMovesTrack, .AgentNamesSong])
-    if bars < 4 { out.push(.AgentInsertsBar) }
+    if bars < 5 { out.push(.AgentInsertsBar) }
     if tracks < 4 { out.push(.AgentAddsTrack) }
     for bar in 0..bars { out.append_copy([SharedAct.AgentDeletesBar(bar), .AgentNamesBar(bar)]) }
     for track in 0..tracks {
