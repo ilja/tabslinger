@@ -8,7 +8,8 @@ pub struct SelectSpec {
     pub state: State = .Rest
 }
 
-/// The closed part. `value` is the choice in words. Enter, Space and the arrows open the list,
+/// The closed part. `value` is the choice in words. Space and the arrows open the list, and Return
+/// where no dialog has a default button for it,
 /// which `popup_list` draws.
 pub fn select<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -35,8 +36,8 @@ pub fn select<Msg: std.Clone>(
             hover_bg: if disabled { .None } else { .Some(hover) }
             border_w: if spec.invalid { 1.0 } else { HAIRLINE }
             border: .Some(k.dim(edge, strength))
-            pressed_border: if disabled || spec.invalid { .None } else { .Some(c.border_focus) }
-            radius: RADIUS_MD
+            focus_for: owner
+            radius: inside_ring_radius(RADIUS_MD, true)
             pad: ui.Insets.zero()
         }
         let look = v.style(k.raised(shape, SHADOW_BUTTON, strength))
@@ -48,7 +49,7 @@ pub fn select<Msg: std.Clone>(
             v.on_input { move e =>
                 let opens = match e.kind {
                     .Down { button, .. } => button is .Left
-                    .Key { key: pressed, .. } => pressed is .Enter | .Space | .Down | .Up
+                    .Key { key: pressed, .. } => pressed is .Space | .Down | .Up
                     _ => false
                 }
                 if opens { .Send(send(.Toggle { owner, anchor: e.rect })) } else { .Pass }

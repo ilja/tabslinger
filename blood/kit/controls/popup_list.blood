@@ -19,10 +19,15 @@ pub struct PopupState {
     pub menu: ui.kit.MenuState = ui.kit.MenuState {}
     priv anchor: ui.Rect = ui.Rect.zero()
     priv scroll: ScrollState = ScrollState {}
+    /// The greatest height of the list.
+    priv most: f32 = POPUP_HEIGHT
 }
 
 /// Nothing is open.
 pub fn PopupState.new() -> PopupState { PopupState {} }
+
+/// Nothing is open, and what opens is at most `most` points high.
+pub fn PopupState.up_to(most: f32) -> PopupState { PopupState { most } }
 
 @derive(Copy)
 pub enum PopupMsg {
@@ -61,11 +66,11 @@ fn PopupState.reveal(mut s: PopupState, entries: [ui.kit.MenuEntry], view: f32) 
 
 /// Takes `msg`; answers the row that was chosen. `selected` is the row a list opens on.
 pub fn PopupState.update(mut s: PopupState, entries: [ui.kit.MenuEntry], selected: Option<u32>, msg: PopupMsg) -> Option<u32> {
-    let view = std.f32.min(popup_height(entries), POPUP_HEIGHT)
+    let view = std.f32.min(popup_height(entries), s.most)
     match msg {
         .Toggle { owner, anchor } => {
             if s.is_open(owner) { s.menu.close(); return .None }
-            s = PopupState { owner, anchor, menu: ui.kit.MenuState { open: true, highlighted: selected } }
+            s = PopupState { owner, anchor, most: s.most, menu: ui.kit.MenuState { open: true, highlighted: selected } }
             s.menu.clamp(entries)
         }
         .Close => s.menu.close()
@@ -115,7 +120,7 @@ pub fn popup_list<Msg: std.Clone>(
     let c = k.c
     let content = popup_height(entries)
     let width = if spec.width > 0.0 { spec.width } else { std.f32.clamp(state.anchor.w, 160.0, 720.0) }
-    let height = std.f32.min(content, POPUP_HEIGHT)
+    let height = std.f32.min(content, state.most)
     let at = placed(state.anchor, ui.Size { w: width, h: height }, v.vp(), spec.placement, 2.0)
     let layer = v.style(ui.Style { overlay: true, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>

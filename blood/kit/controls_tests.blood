@@ -380,10 +380,10 @@ test "a dialog keeps the keys to itself: Tab goes round in it, Enter and Escape 
     let c = Bench.open(.Dialog)
     c.key(.Enter)
     c.key(.Escape)
-    // On a button Enter presses that button.
+    // Return is for the default button, also when another button has the keys.
     while c.scene.focused() != dialog_button_id(ui.key("root"), "ask", "cancel") { c.key(.Tab) }
     c.key(.Enter)
-    assert c.app.log == ["save", "cancel", "cancel"]
+    assert c.app.log == ["save", "cancel", "save"]
 }
 
 test "a press in a popover stays there, and one beside it or Escape closes it" {
@@ -423,6 +423,73 @@ test "what floats stays in the window, on the side with room" {
     assert placed(ui.Rect.new(380.0, 20.0, 20.0, 20.0), size, window, .BottomStart, 4.0).x == 292.0
     let tall = placed(ui.Rect.new(50.0, 100.0, 60.0, 20.0), ui.Size { w: 100.0, h: 900.0 }, window, .Bottom, 4.0)
     assert tall.y == 124.0 && tall.bottom() == 292.0
+}
+
+/// The quads that have `ink` as their border or their fill.
+fn painted(b: Bench, ink: ui.Color, border: bool) -> Vec<ui.engine.QuadInst> {
+    let like = ui.engine.quad(ui.Rect.zero(), ui.Rect.zero(), ui.engine.QUAD_RECT, 0, 0.0, 1.0, ink, ink, 0.0, 0.0, 0.0, 1.0)
+    let found: Vec<ui.engine.QuadInst> = []
+    for q in b.window.core.fb.quads {
+        if border && std.simd.f16x4.to_array(q.border)[0].to_f32() == 0.0 { continue }
+        if same_ink(if border { q.second_ink } else { q.fill }, like.fill) { found.push(q) }
+    }
+    found
+}
+
+fn rect_of_quad(q: ui.engine.QuadInst) -> ui.Rect {
+    let at = std.simd.f32x4.to_array(q.rect)
+    ui.Rect.new(at[0], at[1], at[2], at[3])
+}
+
+test "the ring of the keys has the accent and stands as far off as in the Rust kit" {
+    // How many points the ring's outer edge is outside its control: a button, a select, a segment.
+    let cases: [(Page, ui.Id, f32); 3] = [
+        (.Buttons, page().child("save"), 4.0), (.Select, page().child("tuning").child("action"), 0.0), (.Choices, page().child("theme").child("groove").child("plate"), 0.0),
+    ]
+    for case in cases {
+        let b = Bench.open(case.0)
+        b.key(.Tab)
+        paint_own_colors(mut b.window, b.app.k)
+        let rings = painted(b, b.app.k.c.border_focus, true)
+        let .Some(control) = b.scene.rect_of(case.1) else { assert false; return }
+        assert rings.len() == 1 && rect_of_quad(rings[0]) == control.inset(0.0 - case.2)
+    }
+}
+
+/// The lines of `value` where every letter is one point wide.
+fn lines_of(value: str, width: f32) -> Vec<str> {
+    let lines: Vec<str> = []
+    let start: u64 = 0
+    loop {
+        let (end, next) = next_line(value, start, width) { from, to =>
+            let letters: f32 = 0.0
+            for _ in value[from..to].chars() { letters += 1.0 }
+            letters
+        }
+        lines.push(value[start..end].clone())
+        start = next ?? return lines
+    }
+}
+
+test "text wraps at spaces, and at hyphens and slashes before a letter" {
+    assert lines_of("", 10.0) == [""]
+    assert lines_of("one two  three", 7.0) == ["one two", "three"]
+    assert lines_of("one\ntwo three", 5.0) == ["one", "two", "three"]
+    assert lines_of("claude mcp --scope user", 13.0) == ["claude mcp", "--scope user"]
+    assert lines_of("5ff9-ca67/target 1/2", 10.0) == ["5ff9-ca67/", "target 1/2"]
+    assert lines_of("Überlänge é", 4.0) == ["Über", "läng", "e é"]
+}
+
+test "selected text stands on the accent" {
+    let b = Bench.open(.Fields)
+    let light = b.app.k.over(faded(b.app.k.c.text_accent, SELECTION_STRENGTH), b.app.k.c.bg_base)
+    // Without a window no letter has a place, so the mark that `ui` would paint is put in by hand.
+    let clear = ui.Color.clear()
+    let at = ui.Rect.new(8.0, 8.0, 30.0, 16.0)
+    b.window.core.fb.quads.push(ui.engine.quad(at, at, ui.engine.QUAD_RECT, ui.engine.QUAD_FIELD_MARK, 0.0, 0.0, UI_SELECTION, clear, 0.0, 0.0, 0.0, 1.0))
+    assert painted(b, light, false).is_empty()
+    paint_own_colors(mut b.window, b.app.k)
+    assert painted(b, light, false).len() == 1
 }
 
 test "a warm frame of the controls makes no allocation" {
