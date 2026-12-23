@@ -25,7 +25,7 @@ pub fn State.poll_playback(mut s: State) -> bool {
     s.player.keep_moved()
     let before = s.player.playhead
     s.place_playhead()
-    if s.player.is_running() { s.follow_playhead() }
+    s.follow_playhead()
     look.ended || before != s.player.playhead
 }
 
@@ -71,9 +71,12 @@ fn State.playhead_counter(s: State) -> Option<(str, u16)> {
     .Some((core.counter_at(at.bar, at.pos, song.bars[at.bar].meter), song.bars[at.bar].tempo_bpm))
 }
 
+/// The score scrolls along with the playhead.
+fn State.follows_playhead(s: State) -> bool { s.player.is_running() && s.settings.follow_playhead && !s.player.follow.let_go && !s.drags_strip() }
+
 /// Scrolls the score to the playhead's system when it comes to another one.
 fn State.follow_playhead(mut s: State) {
-    if !s.settings.follow_playhead || s.player.follow.let_go || s.drags_strip() { return }
+    if !s.follows_playhead() { return }
     let .Some(playhead) = s.player.playhead else { return }
     let .Some(system) = s.score.layout.system_of_bar(playhead.bar) else { return }
     if s.player.follow.system == .Some(system) { return }
