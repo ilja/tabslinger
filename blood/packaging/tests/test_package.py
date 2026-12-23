@@ -76,13 +76,15 @@ class PackageTests(unittest.TestCase):
         return subprocess.run(["sh", "blood/packaging/package.sh", *flags], cwd=self.root,
                               env=environment, capture_output=True, text=True)
 
-    def test_a_release_is_a_whole_signed_bundle(self):
+    def test_a_release_is_trained_and_a_whole_signed_bundle(self):
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         work = self.root.resolve() / "target/package/blood"
         self.assertEqual(self.log.read_text().splitlines(), [
-            f"build --lto thin app.main -o {work}/app",
+            f"build --lto thin --pgo generate={work}/counts app.main -o {work}/training-app",
+            f"build --lto thin --pgo use={work}/app.profdata app.main -o {work}/app",
         ])
+        self.assertTrue((work / "app.profdata").is_file())
         self.assert_whole()
 
     def test_a_debug_bundle_is_built_once(self):

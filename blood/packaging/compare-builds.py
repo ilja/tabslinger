@@ -4,9 +4,8 @@
     blood/packaging/compare-builds.py [--rounds N] [--scene NAME]... BUILD BUILD...
 
 Run it in blood/ for programs outside a bundle: they look for the fonts there. `start` is the whole
-life of a process that opens a scene and draws its first frames. `editing` and `lenses` count the
-instructions of a whole training script, which other work on the machine does not change. The
-others are the `made` medians of `--measure`: the update with its drawing list, without what the
+life of a process that opens a scene and draws its first frames. `editing`, `lenses` and `playing` count the instructions of a whole training script,
+which other work on the machine does not change. The others are the `made` medians of `--measure`: the update with its drawing list, without what the
 GPU does. Each number is the median over the rounds, and after the slash the least.
 """
 import argparse
@@ -58,6 +57,8 @@ def main():
                         build, "--script", TRAINING / "editing.script", "--scene", "editing")
                     found["lenses, M instructions"] = instructions(
                         build, "--script", TRAINING / "bend.script", "--scene", "lens-bend")
+                    found["playing, M instructions"] = instructions(
+                        build, "--script", TRAINING / "playing.script", "--scene", "sample")
                     found.update(frame_ms(build, scene))
                     for name, value in found.items():
                         times.setdefault(name, {}).setdefault(build, []).append(value)

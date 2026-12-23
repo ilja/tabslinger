@@ -208,11 +208,14 @@ fn Mixer.render_span(mut m: Mixer, mut out: [f32]) {
         for i in 0..len { gains[i] = channel.gain.next() }
         for take in mut channel.takes {
             take.voice.render(mut dry[0..len], mut room[0..len])
+            // Once for the block, not `??` for each sample: that loop crashes Apple's linker in a
+            // build with both `--lto` and `--pgo generate`.
+            if channel.doubled_send is .Some(send) { room.fill(send) }
             for i in 0..len {
                 let y = dry[i] * gains[i]
                 left[i] += y * take.left
                 right[i] += y * take.right
-                sent[i] += y * (channel.doubled_send ?? room[i])
+                sent[i] += y * room[i]
             }
         }
     }
