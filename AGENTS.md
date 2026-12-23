@@ -20,7 +20,7 @@ Use only the packages that come with Blood. Add one only when both hold: we use 
 
 Run `just install-hooks` once per clone. Before a commit, run `just qa` (and `just test-packaging` when touching `blood/packaging/`). Run one `blood` command at a time in a checkout.
 
-`just qa` compares the app with approved pictures. When a change in looks is meant, open `target/pictures/index.html`, then run `blood/pictures.sh --approve`.
+`just qa` compares the app with approved pictures. When a change in looks is meant, open `target/pictures/index.html`, then run `blood/pictures.sh --approve`. When a change of recorded results is meant (`*/golden/`, tests named "… as recorded"), run `blood/goldens.sh [NAME...]` and read the diff.
 
 | Rule | Enforced by |
 |---|---|
