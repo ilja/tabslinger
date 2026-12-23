@@ -57,7 +57,9 @@ priv fn EditorSession.insert_bar_at(mut s: EditorSession, index: u64, label: str
 
 /// Run a bar command as one step and put the cursor at the start of bar `bar`.
 priv fn EditorSession.change_bars(mut s: EditorSession, bar: u64, label: str, move command: Command) -> KeyEffect fails { EditError } {
+    let before = s.held_bars()
     let outcome = s.apply_step(label, [command])?
+    s.remember_cursor(before, false)
     s.selection = .None
     s.cursor.bar = bar
     s.cursor.pos = ZERO

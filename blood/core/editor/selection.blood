@@ -148,6 +148,7 @@ fn EditorSession.normalize_selection(mut s: EditorSession) {
 
 /// The bars the cursor and the selection stand on, by id, to find them again after an edit.
 struct HeldBars {
+    cursor: Cursor
     /// The cursor's bar and every bar after it.
     onward: Vec<BarId>
     /// From the first selected bar to the last; empty without a selection.
@@ -156,7 +157,14 @@ struct HeldBars {
 
 fn EditorSession.held_bars(s: EditorSession) -> HeldBars {
     let selected: Vec<BarId> = if s.selection is .Some(selection) { s.document.bar_ids_between(selection.range().0.bar, selection.range().1.bar + 1) } else { [] }
-    HeldBars { onward: s.document.bar_ids_between(s.cursor.bar, s.bar_count()), selected }
+    HeldBars { cursor: s.cursor, onward: s.document.bar_ids_between(s.cursor.bar, s.bar_count()), selected }
+}
+
+/// Notes on the newest step, or on the one just `undone`, where the cursor stood, when that took its bar
+/// away.
+fn EditorSession.remember_cursor(mut s: EditorSession, before: HeldBars, undone: bool) {
+    if before.onward.is_empty() || s.document.bar_index(before.onward[0]) is .Some(_) { return }
+    s.document.remember_cursor(if undone { s.document.applied } else { s.document.applied - 1 }, before.cursor)
 }
 
 /// After an edit that may have moved bars: the cursor stays with its bar. When that is gone it goes
