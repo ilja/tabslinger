@@ -1,0 +1,25 @@
+/// The chord name and text lenses: one field for the words above a beat.
+namespace app
+
+const TEXT_LENS_FIELD: f32 = 28.0
+const TEXT_LENS_HEIGHT: f32 = kit.SPACE_8 + TEXT_LENS_FIELD + kit.SPACE_4 + LENS_NOTE_LINE
+
+fn text_look(d: core.TextDraft) -> LensLook {
+    LensLook { title: if d.kind() == .ChordName { "Chord name" } else { "Text" }, width: 340.0, hints: [("A–Z", "Type")] }
+}
+
+fn text_words(d: core.TextDraft) -> str { if d.value() is .Some(text) { text.as_str().to_owned() } else { "none" } }
+
+fn lens_field_id() -> ui.Id { lens_panel_id().child("body").child("field") }
+
+fn draw_text_lens(s: AppState, d: core.TextDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let (label, placeholder) = if d.kind() == .ChordName { ("Chord name", "Am7") } else { ("Text", "let it breathe") }
+    lens_column(mut v, kit.SPACE_4) { mut v =>
+        kit.text_input(mut v, "field", label, placeholder, s.lens.field, kit.TextInputSpec {}, pen.k) { move change => .Lens { by: .Typed { change: move change } } }
+        let count = d.typed_chars()
+        let most = core.MAX_MARK_CHARS
+        if count > most { lens_note(mut v, "count", "Only the first $most characters are kept", LENS_NOTE, 400, pen.k.c.danger.fg) } else {
+            lens_note(mut v, "count", "$count of $most characters", LENS_NOTE, 400, pen.k.c.text_muted)
+        }
+    }
+}

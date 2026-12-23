@@ -1,0 +1,61 @@
+/// The tuplet lens: the n:m as it is typed, the common ones as tiles, and the nesting of the beat
+/// it starts on.
+namespace app
+
+const TUPLET_FIELD: ui.Size = ui.Size { w: 92.0, h: 34.0 }
+const TUPLET_TILE: f32 = 46.0
+
+fn tuplet_look() -> LensLook { LensLook { title: "Tuplet", cap: "/", width: 400.0, hints: [("3 5 6 7 9", "Common"), (":", "Any n:m"), ("← →", "Choose")] } }
+
+fn tuplet_words(d: core.TupletDraft) -> str { if d.choice() is .Some(tuplet) { "$tuplet" } else { "…" } }
+
+/// Why the song would not take the open draft.
+fn LensState.refusal(l: LensState) -> Option<core.CommandError> { if l.bars is .Some(bars) { bars.refused } else { .None } }
+
+fn tuplet_height(refused: Option<core.CommandError>, width: f32, mut v: ui.View<Msg>) -> f32 {
+    let height = kit.SPACE_8 + TUPLET_TILE + kit.SPACE_8 + TUPLET_FIELD.h
+    let .Some(error) = refused else { return height }
+    height + kit.SPACE_8 + LENS_NOTE_LINE * note_lines(mut v, "$error", 500, width - 2.0 * kit.SPACE_12)
+}
+
+fn draw_tuplet(d: core.TupletDraft, refused: Option<core.CommandError>, pen: LensPen, mut v: ui.View<Msg>) {
+    let base = pen.k.c.text_base
+    lens_column(mut v, kit.SPACE_8) { mut v =>
+        v.row("tiles", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
+            for n in core.TUPLET_PRESETS {
+                let alone = d.clone()
+                alone.pick(n)
+                let label = tuplet_words(alone)
+                let current = d.choice() == alone.choice()
+                choice_tile(pen, mut v, "tuplet-$n", label, TUPLET_TILE, current, .Tuplet { n }) { mut v =>
+                    v.col("column", ui.Box { w: .Hug, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
+                        kit.mono_text(mut v, "label", label, 13.0, 700, pen.choice_ink(current))
+                        kit.key_cap(mut v, "cap", "$n", kit.KeyCapColors.of(pen.chrome))
+                    }
+                }
+            }
+        }
+        v.row("asked", ui.Box { w: .Fill, h: points(TUPLET_FIELD.h), gap: kit.SPACE_12, align: .Center }) { mut v =>
+            let well = v.style(ui.Style { bg: .Some(pen.chrome.inset_well), radius: 6.0, border_w: 1.0, border: .Some(pen.chrome.accent) })
+            v.row("typed", ui.Box { w: points(TUPLET_FIELD.w), h: .Fill, align: .Center, justify: .Center, style: well }) { mut v =>
+                kit.mono_text(mut v, "text", if d.text().is_empty() { tuplet_words(d) } else { d.text().to_owned() }, 16.0, 700, base)
+            }
+            v.col("meaning", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4 }) { mut v =>
+                let meaning = if d.choice() is .Some(tuplet) { "${tuplet.n} notes in the time of ${tuplet.m}" } else { "Type a number, or n:m" }
+                kit.text_line(mut v, "words", meaning, kit.TextStyle { size: 12.0, line: 15.0, face: kit.sans_face(500) }, base, .Fill)
+                lens_note(mut v, "nesting", tuplet_nesting(d), LENS_NOTE, 400, pen.k.c.text_muted)
+            }
+        }
+        if refused is .Some(error) { kit.paragraph(mut v, "refusal", "$error", note_style(LENS_NOTE, 500), pen.k.c.danger.fg) }
+    }
+}
+
+/// Where the beat stands now, and that another tuplet goes inside.
+fn tuplet_nesting(d: core.TupletDraft) -> str {
+    let .Some(target) = d.targets().beat() else { return "Not in a tuplet yet" }
+    let tuplets = target.beat.duration.tuplets
+    if tuplets.is_empty() { return "Not in a tuplet yet" }
+    let levels: Vec<str> = []
+    for level in 0..tuplets.depth() { if tuplets.at(level) is .Some(tuplet) { levels.push("$tuplet") } }
+    "In ${std.text.join(levels, " › ")}; a new one goes inside"
+}

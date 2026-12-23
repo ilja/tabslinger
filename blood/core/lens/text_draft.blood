@@ -31,6 +31,9 @@ pub fn TextDraft.text(d: TextDraft) -> view str { d.text }
 
 pub fn TextDraft.set_text(mut d: TextDraft, text: str) { d.text = text.clone() }
 
+/// How many characters were typed, without the space around them.
+pub fn TextDraft.typed_chars(d: TextDraft) -> u64 { char_count(trimmed(d.text)) }
+
 /// The text the song gets: trimmed and cut to the length a beat holds.
 pub fn TextDraft.value(d: TextDraft) -> Option<MarkText> {
     let kept: view str = trimmed(d.text)

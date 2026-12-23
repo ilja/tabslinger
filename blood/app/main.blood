@@ -78,7 +78,7 @@ fn run() -> u8 needs { AppHost } {
     let options = read_options(std.os.args())
     if !options.fault.is_empty() { return refuse(options.fault) }
     if options.version { return say("tabslinger $VERSION") }
-    if options.list_scenes { return say(std.text.join([name.clone() for name in SCENES], "\n")) }
+    if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}") }
     let .Some(found) = find_resources() else { return refuse("no fonts beside the program") }
     if options.is_offscreen() { run_offscreen(options, found) } else { run_app(options, found) }
 }

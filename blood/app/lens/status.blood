@@ -1,0 +1,43 @@
+/// The open lens in the status bar: its name as the mode, and its keys.
+namespace app
+
+/// How many of a lens's own keys a compact bar shows.
+const COMPACT_LENS_HINTS: u64 = 3
+const HINT_GAP: f32 = 6.0
+const HINT_MARGIN: f32 = 15.0
+
+/// What the status bar shows of a lens depends on this.
+fn LensState.status_code(l: LensState) -> u64 {
+    let .Some(kind) = l.kind() else { return 0 }
+    let selection = if l.open is .Some(open) && open.draft() is .Chooser(draft) { draft.targets().selection } else { false }
+    Stamp {}.with(kind.hash()).with_flag(selection).value
+}
+
+/// The mode of the window: writing notes, or the open lens.
+fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
+    let (name, fill, ink) = if s.lens.open is .Some(open) {
+        (std.text.ascii_upper_str(lens_look(open.draft()).title), chrome.accent, chrome.accent_ink)
+    } else { ("NOTE", k.shown(k.c.border_base), k.c.text_base) }
+    v.row("mode", ui.Box { w: .Hug, h: .Fill, align: .Center, pad, style: fill_style(mut v, fill) }) { mut v =>
+        kit.mono_text(mut v, "name", name, 11.0, 700, ink)
+    }
+}
+
+/// The keys of the open lens. A compact bar keeps the first ones beside Enter and Esc.
+fn draw_lens_hints(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let .Some(open) = s.lens.open else { return }
+    let look = lens_look(open.draft())
+    let shown = if s.is_compact() { std.num.min(COMPACT_LENS_HINTS, look.hints.len()) } else { look.hints.len() }
+    let cap = kit.KeyCapColors { fill: chrome.kbd_bg, border: ui.Color.over_srgb(chrome.status_bar, chrome.accent, 0.35), text: chrome.accent_text }
+    for i in 0..shown { draw_lens_hint(i, look.hints[i].0, look.hints[i].1, cap, k, mut v) }
+    draw_lens_hint(shown, "Enter", "Apply", cap, k, mut v)
+    draw_lens_hint(shown + 1, "Esc", "Close", cap, k, mut v)
+}
+
+/// The line after the position takes a point of the first margin.
+fn draw_lens_hint(index: u64, key: str, action: str, cap: kit.KeyCapColors, k: kit.Kit, mut v: ui.View<Msg>) {
+    v.row_at("hint", index, ui.Box { w: .Hug, h: .Hug, gap: HINT_GAP, align: .Center, pad: left_right(if index == 0 { HINT_MARGIN - 1.0 } else { HINT_MARGIN }, 0.0) }) { mut v =>
+        kit.key_cap(mut v, "cap", key, cap)
+        kit.frame_text(mut v, "name", action, 12.0, 400, k.c.text_base)
+    }
+}

@@ -1,0 +1,29 @@
+/// The barre lens: the fret the finger lies on, and full or half.
+namespace app
+
+const BARRE_STEP_WIDTH: f32 = 44.0
+
+fn barre_look() -> LensLook { LensLook { title: "Barre", cap: "⇧B", width: 360.0, hints: [("0–9 ← →", "Fret"), ("F H", "Full or half")] } }
+
+fn draw_barre(d: core.BarreDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let barre = d.barre()
+    let fret = barre.fret.value()
+    lens_column(mut v, kit.SPACE_4) { mut v =>
+        named_row(pen, mut v, "fret", "Fret", LENS_ROW_LABEL, LENS_ROW) { mut v =>
+            draw_barre_step(pen, mut v, "lower", "Lower fret", "−", fret - 1)
+            v.row("number", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.frame_text(mut v, "fret", "$fret", 17.0, 700, pen.k.c.text_base) }
+            draw_barre_step(pen, mut v, "higher", "Higher fret", "+", fret + 1)
+        }
+        named_row(pen, mut v, "strings", "Strings", LENS_ROW_LABEL, LENS_ROW) { mut v =>
+            choice_tile(pen, mut v, "full", "Full", LENS_ROW, !barre.half, .BarreHalf { half: false }) { mut v => draw_key_and_name(pen, mut v, "F", "Full", !barre.half) }
+            choice_tile(pen, mut v, "half", "Half", LENS_ROW, barre.half, .BarreHalf { half: true }) { mut v => draw_key_and_name(pen, mut v, "H", "Half", barre.half) }
+        }
+    }
+}
+
+fn draw_barre_step(pen: LensPen, mut v: ui.View<Msg>, key: str, name: str, sign: str, fret: u8) {
+    let spec = kit.BarButtonSpec { w: points(BARRE_STEP_WIDTH), h: LENS_ROW, fill: pen.choice_fill(false), border: pen.choice_border(false) }
+    kit.bar_button(mut v, key, name, spec, pen.k, lens_pick(.BarreFret { fret })) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.frame_text(mut v, "sign", sign, 14.0, 600, pen.k.c.text_base) }
+    }
+}

@@ -43,7 +43,7 @@ const TOGGLES: [Toggle; 18] = [
     Toggle::AlternatePicking,
 ];
 
-const LENSES: [LensKind; 20] = [
+pub const LENSES: [LensKind; 20] = [
     LensKind::Slide,
     LensKind::Bend,
     LensKind::Whammy,
@@ -328,7 +328,7 @@ fn step(random: &mut Random, session: &mut EditorSession) -> String {
             let targets = LensTargets::of(session);
             let count = random.below(5);
             let keys = lens_keys(random, kind, count);
-            let result = match open(kind, targets) {
+            let result = match open_draft(kind, targets) {
                 None => "closed".into(),
                 Some(mut lens) => {
                     for key in &keys {
@@ -364,7 +364,8 @@ fn run_lines(run: u64) -> Vec<String> {
     lines
 }
 
-fn open(kind: LensKind, targets: LensTargets) -> Option<Box<dyn LensDraft>> {
+/// The draft that the lens of `kind` starts with.
+pub fn open_draft(kind: LensKind, targets: LensTargets) -> Option<Box<dyn LensDraft>> {
     fn boxed<L: LensDraft + 'static>(draft: Option<L>) -> Option<Box<dyn LensDraft>> {
         draft.map(|draft| Box::new(draft) as Box<dyn LensDraft>)
     }
@@ -417,7 +418,7 @@ fn lens_chars(kind: LensKind) -> &'static str {
     }
 }
 
-fn lens_keys(random: &mut Random, kind: LensKind, count: usize) -> Vec<LensKey> {
+pub fn lens_keys(random: &mut Random, kind: LensKind, count: usize) -> Vec<LensKey> {
     let keys = [
         LensKey::Left,
         LensKey::Right,
@@ -442,7 +443,7 @@ fn lens_keys(random: &mut Random, kind: LensKind, count: usize) -> Vec<LensKey> 
 }
 
 /// One character for each key.
-fn keys_text(keys: &[LensKey]) -> String {
+pub fn keys_text(keys: &[LensKey]) -> String {
     let char = |key: &LensKey| match key {
         LensKey::Left => '<',
         LensKey::Right => '>',
@@ -542,7 +543,7 @@ fn lens_round(round: u64) -> String {
     for kind in LENSES {
         let keys = lens_keys(&mut random, kind, 6);
         write!(out, "\n{kind:?}\t{}\t", keys_text(&keys)).expect("a string");
-        let Some(mut draft) = open(kind, targets.clone()) else {
+        let Some(mut draft) = open_draft(kind, targets.clone()) else {
             out.push_str("closed\t");
             continue;
         };

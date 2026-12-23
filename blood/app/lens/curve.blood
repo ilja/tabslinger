@@ -1,0 +1,161 @@
+/// The bend and whammy lens: the curve graph with draggable points and stretches, and the presets
+/// it starts from. A switch in the title moves between the two.
+namespace app
+
+/// Between `SPACE_4` and `SPACE_8`, as the mockup sets the lens.
+const CURVE_HALF_STEP: f32 = 6.0
+const CURVE_HEIGHT: f32 = CURVE_HALF_STEP + 150.0
+const CURVE_COLUMN_GAP: f32 = 14.0
+const CURVE_SWITCH: f32 = 22.0
+const CURVE_SWITCH_RADIUS: f32 = 6.0
+
+/// A pointer that holds something on the graph.
+struct CurveGesture {
+    /// The draft before the press, for a cancelled gesture.
+    before: core.CurveLensDraft
+    /// The graph's scale at the press; it stays while the pointer moves.
+    scale: PitchScale
+    held: CurveHold
+}
+
+@derive(Copy, Eq)
+enum CurveHold {
+    Point(u64)
+    /// The stretch that starts at this point.
+    Stretch(u64)
+}
+
+/// What the pointer does on the graph or on the strip under it, in the graph's points.
+@derive(Copy, Eq)
+pub enum CurveDrag {
+    PressGraph { x: f32, y: f32 }
+    PressStrip { x: f32 }
+    /// The pointer is at `x`, `y`, having travelled `dx` since the press.
+    Move { x: f32, y: f32, dx: f32 }
+    Release { cancelled: bool }
+}
+
+fn LensState.curve_scale(l: LensState, d: core.CurveLensDraft) -> PitchScale {
+    if l.gesture is .Some(gesture) { return gesture.scale }
+    let curve = d.curve()
+    PitchScale.of(d.tab(), curve.points())
+}
+
+/// Follows the pointer on the graph of an open curve lens.
+fn LensState.drag_curve(mut l: LensState, drag: CurveDrag) {
+    let .Some(lens) = std.mem.replace(mut l.open, Option<core.OpenLens>.None) else { return }
+    if lens.draft() is .Curve(before) {
+        let draft = before.clone()
+        match drag {
+            .PressGraph { x, y } => l.press_graph(mut draft, ui.canvas.Pt.new(x, y))
+            .PressStrip { x } => l.press_strip(mut draft, x)
+            .Move { x, y, dx } => l.move_curve(mut draft, x, y, dx)
+            .Release { cancelled } => {
+                if std.mem.replace(mut l.gesture, Option<CurveGesture>.None) is .Some(gesture) { if cancelled { draft = gesture.before.clone() } }
+            }
+        }
+        lens.set_draft(.Curve(move draft))
+    }
+    l.open = .Some(move lens)
+}
+
+fn LensState.hold_curve(mut l: LensState, d: core.CurveLensDraft, held: CurveHold) {
+    l.gesture = .Some(CurveGesture { scale: l.curve_scale(d), before: d.clone(), held })
+}
+
+/// A press on the graph takes the point there, or puts a new one on the line.
+fn LensState.press_graph(mut l: LensState, mut d: core.CurveLensDraft, at: ui.canvas.Pt) {
+    let curve = d.curve()
+    match plot_hit(curve.points(), l.curve_scale(d), at) {
+        .Some(.Point(index)) => {
+            l.hold_curve(d, .Point(index))
+            curve.select(index)
+        }
+        .Some(.Line { time, pitch }) => {
+            let added = curve.add_point(time, pitch)
+            // The draft is still without the point, so that a cancelled press takes it out.
+            if added { l.hold_curve(d, .Point(curve.selected())) }
+        }
+        .None => {}
+    }
+    d.set_curve(curve)
+}
+
+/// A press on the strip under the graph takes the stretch above that time.
+fn LensState.press_strip(mut l: LensState, mut d: core.CurveLensDraft, x: f32) {
+    let curve = d.curve()
+    for segment in curve.segments() {
+        if x < plot_x(segment.from.time.to_f32()) || x > plot_x(segment.to.time.to_f32()) { continue }
+        l.hold_curve(d, .Stretch(segment.first))
+        curve.select(segment.first)
+        d.set_curve(curve)
+        return
+    }
+}
+
+fn LensState.move_curve(mut l: LensState, mut d: core.CurveLensDraft, x: f32, y: f32, dx: f32) {
+    let .Some(gesture) = l.gesture else { return }
+    match gesture.held {
+        .Point(index) => {
+            let curve = d.curve()
+            curve.move_point(index, plot_time(x), gesture.scale.pitch_at(y))
+            d.set_curve(curve)
+        }
+        .Stretch(first) => {
+            let curve = gesture.before.curve()
+            curve.select(first)
+            curve.move_segment(first, whole_steps(dx / PLOT_STEP))
+            d.set_curve(curve)
+        }
+    }
+}
+
+fn curve_look(d: core.CurveLensDraft) -> LensLook {
+    if d.tab() == .Bend {
+        return LensLook {
+            title: "Bend", cap: "B", width: 592.0
+            hints: [("1–5", "Start from"), ("Tab", "Next point"), ("↑ ↓", "¼ tone"), ("← →", "Time"), ("⇧ ← →", "Move hold or release"), ("W", "Whammy")]
+        }
+    }
+    LensLook {
+        title: "Whammy", cap: "W", width: 592.0
+        hints: [("1–5", "Start from"), ("Tab", "Next point"), ("↑ ↓", "¼ tone"), ("← →", "Time"), ("⇧ ← →", "Move hold or return"), ("B", "Bend")]
+    }
+}
+
+fn curve_words(d: core.CurveLensDraft, song: core.Song) -> (str, str) {
+    let place = if d.tab() == .Bend { core.note_place(d.targets()) } else { core.beat_place(d.targets(), song) }
+    let curve = d.curve()
+    (place, core.curve_path(d.tab(), curve.points(), d.targets(), song))
+}
+
+fn draw_curve(s: AppState, d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    v.row("body", ui.Box { w: .Fill, h: points(CURVE_HEIGHT), gap: CURVE_COLUMN_GAP, pad: ui.Insets { left: 0.0, top: CURVE_HALF_STEP, right: 0.0, bottom: 0.0 } }) { mut v =>
+        draw_curve_graph(s, d, pen, mut v)
+        draw_curve_presets(d, pen, mut v)
+    }
+}
+
+/// The switch between the bend and the whammy bar, in the title.
+fn draw_curve_switch(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { radius: CURVE_SWITCH_RADIUS, border_w: 1.0, border: .Some(pen.chrome.strong_border), pad: ui.Insets.all(1.0) })
+    v.row("switch", ui.Box { w: .Hug, h: .Hug, style: frame }) { mut v =>
+        draw_curve_tab(d, .Bend, "Bend", "B", pen, mut v)
+        draw_curve_tab(d, .Whammy, "Whammy", "W", pen, mut v)
+    }
+}
+
+fn draw_curve_tab(d: core.CurveLensDraft, tab: core.CurveTab, name: str, cap: str, pen: LensPen, mut v: ui.View<Msg>) {
+    let chrome = pen.chrome
+    let on = d.tab() == tab
+    let caps = if on { kit.KeyCapColors { fill: chrome.accent_ink, border: chrome.accent_ink, text: chrome.accent_soft } } else { kit.KeyCapColors.of(chrome) }
+    let spec = kit.BarButtonSpec {
+        h: CURVE_SWITCH, radius: CURVE_SWITCH_RADIUS - 1.0, checked: .Some(on), disabled: !d.has(tab), fill: if on { chrome.accent } else { ui.Color.clear() }
+    }
+    kit.bar_button(mut v, name, name, spec, pen.k, lens_pick(.CurveTab { tab })) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, gap: CURVE_HALF_STEP, align: .Center, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v =>
+            kit.frame_text(mut v, "name", name, 11.5, if on { 700 } else { 400 }, if on { chrome.accent_ink } else { pen.k.c.text_muted })
+            kit.key_cap(mut v, "cap", cap, caps)
+        }
+    }
+}

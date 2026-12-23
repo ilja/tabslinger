@@ -10,6 +10,8 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
             let place = s.score_place()
             if s.score.point(gesture, place) is .Some(asked) { s.point(asked) }
         }
+        // Until the state holds the document of `core`: `LensHost` answers it.
+        .Lens { .. } => {}
         .ScrollScore { dx, dy } => {
             if !dx.is_finite() || !dy.is_finite() { return }
             s.scroll_score(ScoreScroll { x: s.score.scroll.x + dx, y: s.score.scroll.y + dy }, true)

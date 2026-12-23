@@ -13,16 +13,17 @@ fn draw_status_bar(s: AppState, facts: Facts, mut v: ui.View<Msg>) {
         v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
             // The texts are in the middle of the bar with its line.
             let side = ui.Insets { left: STATUS_PADDING, top: 0.0, right: STATUS_PADDING, bottom: 1.0 }
-            v.row("mode", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: side, style: fill_style(mut v, line) }) { mut v =>
-                kit.mono_text(mut v, "name", "NOTE", 11.0, 700, k.c.text_base)
-            }
+            draw_mode(s, k, chrome, side, mut v)
             v.row("position", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: side }) { mut v =>
                 kit.mono_text(mut v, "place", facts.readout.position_text(), 11.0, 400, k.c.text_muted)
             }
             block(mut v, "after-position", points(1.0), .Fill, line)
             if s.status_error is .Some(error) {
                 v.row("error-room", ui.Box { w: .Fill, h: .Hug, pad: left_right(15.0, 0.0) }) { mut v => kit.status_error(mut v, "status-error", error.message, k) }
-            } else { v.spacer("room", .Fill, points(1.0)) }
+            } else {
+                draw_lens_hints(s, k, chrome, mut v)
+                v.spacer("room", .Fill, points(1.0))
+            }
             draw_playability_button(s, k, chrome, mut v)
             block(mut v, "before-keys", points(1.0), .Fill, line)
             let spec = kit.BarButtonSpec { h: STATUS_HEIGHT - 1.0, radius: 0.0 }

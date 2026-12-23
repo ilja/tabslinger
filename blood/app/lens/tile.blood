@@ -1,0 +1,74 @@
+/// What the bodies of the lenses share: how a lens names itself, its colours, and the tiles, rows
+/// and small lines it is made of.
+namespace app
+
+/// How a lens names itself in its title and in the status bar.
+struct LensLook {
+    title: str
+    /// The key that opens the lens, such as "B" or "⇧F"; empty without one.
+    cap: str = ""
+    width: f32
+    /// Its keys for the status bar, before Enter and Esc, and what each does.
+    hints: Vec<(str, str)>
+}
+
+/// The colours a lens draws with.
+struct LensPen { k: kit.Kit, chrome: kit.ChromeColors }
+
+const LENS_ROW: f32 = 30.0
+const LENS_ROW_LABEL: f32 = 70.0
+/// The size of the small lines in a lens, and their height.
+const LENS_NOTE: f32 = 10.6
+const LENS_NOTE_LINE: f32 = 13.0
+
+/// The ink of a choice: the chosen one is tinted.
+fn LensPen.choice_ink(p: LensPen, current: bool) -> ui.Color { if current { p.chrome.accent_weak } else { p.k.c.text_base } }
+
+fn LensPen.choice_fill(p: LensPen, current: bool) -> ui.Color { if current { p.chrome.selected_fill } else { p.chrome.control_fill } }
+
+fn LensPen.choice_border(p: LensPen, current: bool) -> ui.Color { if current { p.chrome.accent } else { p.chrome.control_border } }
+
+fn LensPen.choice_spec(p: LensPen, height: f32, current: bool) -> kit.BarButtonSpec {
+    kit.BarButtonSpec { w: .Fill, h: height, fill: p.choice_fill(current), border: p.choice_border(current), checked: .Some(current) }
+}
+
+/// One of the choices that share a row. `body` draws in the middle of it.
+@inline
+fn choice_tile(p: LensPen, mut v: ui.View<Msg>, key: str, name: str, height: f32, current: bool, pick: LensPick, body: |mut ui.View<Msg>| -> ()) {
+    kit.bar_button(mut v, key, name, p.choice_spec(height, current), p.k, lens_pick(pick)) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_8, align: .Center, justify: .Center }) { mut v => body(mut v) }
+    }
+}
+
+/// The key and the name of a choice, side by side.
+fn draw_key_and_name(p: LensPen, mut v: ui.View<Msg>, key: str, name: str, current: bool) {
+    kit.key_cap(mut v, "cap", key, kit.KeyCapColors.of(p.chrome))
+    kit.frame_text(mut v, "name", name, 12.0, 600, p.choice_ink(current))
+}
+
+/// A row of choices behind its name.
+@inline
+fn named_row(p: LensPen, mut v: ui.View<Msg>, key: str, label: str, label_width: f32, height: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: points(height), gap: kit.SPACE_4, align: .Center }) { mut v =>
+        kit.text_line(mut v, "label", label, note_style(11.0, 400), p.k.c.text_muted, points(label_width))
+        body(mut v)
+    }
+}
+
+/// The body of a lens: its rows under the title.
+@inline
+fn lens_column(mut v: ui.View<Msg>, gap: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col("body", ui.Box { w: .Fill, h: .Hug, gap, pad: ui.Insets { left: 0.0, top: kit.SPACE_8, right: 0.0, bottom: 0.0 } }) { mut v => body(mut v) }
+}
+
+/// Small text on a line of 13 points.
+fn note_style(size: f32, weight: u32) -> kit.TextStyle { kit.TextStyle { size, line: LENS_NOTE_LINE, face: kit.sans_face(weight) } }
+
+fn lens_note(mut v: ui.View<Msg>, key: str, text: str, size: f32, weight: u32, ink: ui.Color) {
+    kit.text_line(mut v, key, text, note_style(size, weight), ink, .Fill)
+}
+
+/// How many small lines `text` takes at `width`.
+fn note_lines(mut v: ui.View<Msg>, text: str, weight: u32, width: f32) -> f32 {
+    std.f32.max((v.measure_text(text, note_style(LENS_NOTE, weight).font(.Left)) / width).ceil(), 1.0)
+}
