@@ -20,8 +20,9 @@ pub struct PlaybackOrder {
 /// A song that is ready, and the number of its order.
 pub struct PreparedSong { number: u64, playback: Box<sound.Playback> }
 
-/// About a millisecond of work, in beats of all tracks. Measured by `bench_prepare_playback`.
-const QUICK_BEATS: u64 = 200
+/// Under a millisecond of work, in beats of all tracks: the benches of `prepare` give 0.76 ms for 1,700
+/// beats on one track and 0.91 ms for 1,440 on 32.
+const QUICK_BEATS: u64 = 1_400
 
 /// Making `song` ready takes longer than an edit may hold the window up.
 fn is_slow_to_prepare(song: core.Song) -> bool {

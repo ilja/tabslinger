@@ -28,21 +28,27 @@ fn Offscreen.close(mut o: Offscreen) needs { ui.WindowHost } {
     o.window.close()
 }
 
-/// Makes one frame, as the event loop does, without showing it. Answers whether anything was drawn.
+/// Lets the time of one frame pass and makes it, as the event loop does, without showing it. Answers
+/// whether anything was drawn.
 fn Offscreen.frame(mut o: Offscreen) -> bool needs { ui.WindowHost } {
     o.running.state.now += DEVICE_FRAME
     if o.running.state.poll_playback() { o.scene.invalidate() }
+    o.draw()
+}
+
+/// Makes a frame of this moment.
+fn Offscreen.draw(mut o: Offscreen) -> bool needs { ui.WindowHost } {
     let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
     o.running.paint_colors(mut o.window, mut o.scene)
     let _ = o.window.present_offscreen(mut o.scene, kind, false)
     !(kind is .Idle)
 }
 
-/// Frames until the texts are measured and nothing moves.
+/// Frames of this moment until the texts are measured and nothing moves.
 fn Offscreen.rest(mut o: Offscreen) needs { ui.WindowHost } {
     for _ in 0..4u64 {
         o.scene.invalidate()
-        let _ = o.frame()
+        let _ = o.draw()
     }
 }
 

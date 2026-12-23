@@ -167,6 +167,8 @@ pub linear struct Engine {
     paused_at: f64 = 0.0
     /// Samples of the count-in that are left.
     counting: u64 = 0
+    /// Something of the song sounded in the last block.
+    sounds: bool = false
     looping: bool = false
     volume: f32 = 1.0
     listening: Option<instrument.AmpSound> = .None
@@ -202,6 +204,7 @@ pub fn Engine.render(mut e: Engine, mut out: [f32]) {
     let done: u64 = 0
     while done < out.len {
         let end = std.num.min(done + 512, out.len)
+        if e.status.state == .CountingIn { end = std.num.min(end, done + 2 * std.num.max(e.counting, 1u64)) }
         e.render_block(mut out[done..end])
         done = end
     }
@@ -269,13 +272,14 @@ fn Engine.take(mut e: Engine, move command: Command, mut retired: Vec<Retired>) 
 
 fn Engine.start(mut e: Engine, from: f64) {
     if e.deck.is_empty() { return }
-    e.deck[0].slot[0].mixer.restart(from)
+    if e.sounds { e.deck[0].slot[0].mixer.seek(from) } else { e.deck[0].slot[0].mixer.restart(from) }
     e.status.state = .Playing
     e.status.frame = e.deck[0].slot[0].mixer.frame()
 }
 
 fn Engine.render_block(mut e: Engine, mut out: [f32]) {
     for i in 0..out.len { out[i] = 0.0 }
+    e.sounds = e.status.state == .Playing
     if e.status.state == .CountingIn {
         e.counting = e.counting.saturating_sub(out.len / 2)
         if e.counting == 0 { e.status.state = .Playing }

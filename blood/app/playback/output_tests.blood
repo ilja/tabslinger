@@ -89,6 +89,20 @@ fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     b
 }
 
+test "the window sleeps long when nothing winds down, and looks often while something does" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.player.line.clear()
+        assert b.r.state.idle_wait() == 1_000
+        b.tap("Space")
+        assert b.r.state.idle_wait() == 100
+        b.tap("Space")
+        b.wait(IDLE)
+        assert b.r.state.idle_wait() == 1_000
+        assert b.r.state.start_audio_export("/a.wav", AudioDialog {}) && b.r.state.idle_wait() == 100
+    }
+}
+
 test "the speakers open for the first sound, rest when it is quiet, and wake for the next" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
         let b = speakers_bench(core.sample_song())
@@ -161,7 +175,7 @@ test "a device that stops working ends the song with the reason, and the next pl
 
 test "an edit of a long song is made ready beside the window while the song before plays on" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
-        let b = speakers_bench(core.long_sample_song(60))
+        let b = speakers_bench(core.long_sample_song(300))
         assert is_slow_to_prepare(b.r.state.song()) && !is_slow_to_prepare(core.sample_song())
         b.key("Space")
         b.turn(0.0)
@@ -172,7 +186,7 @@ test "an edit of a long song is made ready beside the window while the song befo
         // Nothing went to the engine yet, and the song goes on.
         assert b.commands_sent() == sent && b.doing() == .Playing
         let .Some(first) = PlaybackOrders.next() else { assert "an order" == ""; return }
-        assert first.number == 1 && first.bars.len() == 62
+        assert first.number == 1 && first.bars.len() == 302
         // A newer edit makes the first song useless.
         let _ = b.agent("insert_bars", "\"bar\":1,\"count\":1")
         b.turn(0.1)

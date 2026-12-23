@@ -217,8 +217,11 @@ def with_real_tools(lines):
             files = {name: open(os.path.join(SONGS, name), "rb").read() for name in sorted(os.listdir(SONGS))}
             pair = "%s bridge, %s app" % ("Blood" if command[0] == BLOOD else "Rust", "Blood" if app == BLOOD else "Rust")
             # The port has words of its own for what is wrong with JSON.
-            # The app says why there is no sound yet; the oracle has no player at all.
-            replies = [line if b"no_audio" not in line and b'"id":22,' not in line else b'{"no":"sound"}' for line in replies]
+            # The oracle has no player: what the app answers while it plays and exports is held against
+            # the Rust app by a test of `app`.
+            replies = [b'{"no":"sound"}' if re.search(rb'"id":(18|20|22),', line) else line for line in replies]
+            if app == BLOOD and not files.pop("a.wav", b"").startswith(b"RIFF"):
+                replies.append(b"no sound file")
             replies = [re.sub(rb"(is not a TabSlinger document: ).*?( at line)", rb"\1~\2", line) for line in replies]
             found[pair] = [*replies, code, files]
     first = found["Rust bridge, Rust app"]

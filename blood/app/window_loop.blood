@@ -286,7 +286,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         was_active = active
         if scene.quit { return }
         // An event ends the wait, and so does the call of an agent; a timer does not.
-        let wait: u64 = if active { 16 } else { 100 }
+        let wait = if active { 16 } else { r.state.idle_wait() }
         let count = window.poll_window(wait, mut events, mut scene, ui.OutlineText {})
         for i in 0..count {
             r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
@@ -305,6 +305,14 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         }
         r.show_agents(mut scene)
     }
+}
+
+/// Milliseconds the window may sleep while nothing moves: short while a thread writes a file or the
+/// speakers are about to rest, which only the loop looks at.
+fn AppState.idle_wait(s: AppState) -> u64 {
+    let winds_down = !s.player.line.is_empty() && !s.player.line[0].resting
+    let writes = s.exports_audio() || (s.dialog is .Pdf(d) && d.writing is .Some(_))
+    if winds_down || writes { 100 } else { 1_000 }
 }
 
 /// Answers the agents that wait, and draws what they changed.
