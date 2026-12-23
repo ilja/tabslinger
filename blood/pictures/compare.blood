@@ -1,0 +1,53 @@
+/// What differs between a new picture and the approved one.
+namespace pictures
+
+@derive(Copy, Eq)
+enum State {
+    Same
+    Changed
+    New
+    Gone
+}
+
+fn State.word(s: State) -> str {
+    match s {
+        .Same => "same"
+        .Changed => "changed"
+        .New => "new"
+        .Gone => "gone"
+    }
+}
+
+/// How two pictures differ. Without a place they have different sizes.
+@derive(Copy)
+priv struct Difference { pixels: u64, strongest: u8 = 0, place: Option<image.Rect> = .None }
+
+/// The same build draws the same bytes on one machine, in one process or many, so nothing is
+/// allowed to differ.
+priv fn difference_of(approved: image.Image, drawn: image.Image) -> Option<Difference> {
+    let whole = Difference { pixels: drawn.w.to_u64() * drawn.h.to_u64() }
+    let .Some(report) = (try image.diff(approved, drawn, image.DiffOptions.exact())).ok() else { return .Some(whole) }
+    if report.passed() { .None } else { .Some(Difference { pixels: report.mismatched, strongest: report.max_delta, place: report.dirty }) }
+}
+
+priv const MARK: [u8; 4] = [255, 0, 128, 255]
+
+/// The pixels that differ in one strong colour, and nothing elsewhere.
+priv fn marked(approved: image.Image, drawn: image.Image) -> image.Image {
+    let marks = image.Image { w: drawn.w, h: drawn.h, pixels: Vec.filled(drawn.pixels.len(), 0) }
+    for at in 0..drawn.pixels.len() / 4 {
+        if !same_pixel(approved.pixels, drawn.pixels, at * 4) { for i in 0..4u64 { marks.pixels[at * 4 + i] = MARK[i] } }
+    }
+    marks
+}
+
+priv fn same_pixel(a: [u8], b: [u8], at: u64) -> bool { a[at] == b[at] && a[at + 1] == b[at + 1] && a[at + 2] == b[at + 2] && a[at + 3] == b[at + 3] }
+
+/// Whether a window is dark, by the middle of the green of its pixels: a dialog dims what is behind
+/// it, but a light window stays the lighter one.
+priv fn is_dark(picture: image.Image) -> bool {
+    let sum: u64 = 0
+    let count = picture.pixels.len() / 4
+    for at in 0..count { sum += picture.pixels[at * 4 + 1].to_u64() }
+    sum < count * 100
+}

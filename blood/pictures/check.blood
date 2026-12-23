@@ -1,0 +1,82 @@
+/// Compares every scene with its approved picture.
+namespace pictures
+
+priv struct PageFile { name: str, bytes: Vec<u8> }
+
+/// One scene after the comparison, with the files the page needs beside the approved ones.
+priv struct SceneResult {
+    name: str
+    state: State
+    dark: bool
+    width: u32
+    height: u32
+    difference: Option<Difference> = .None
+    files: Vec<PageFile> = []
+}
+
+/// What the last check saw, for an approval after it.
+@derive(std.Json)
+priv struct SeenScenes { machine: str = "", scenes: Vec<str> = [] }
+
+priv const SEEN_FILE: str = "scenes.json"
+
+priv fn drawn_path(out: str, name: str) -> str { std.path.join(out, "drawn/$name.bmp") }
+
+priv fn new_dir(out: str) -> str { std.path.join(out, "new") }
+
+priv fn compare_scene(name: str, drawn: image.Image, approved: Option<image.Image>) -> SceneResult fails { image.Error } {
+    let r = SceneResult { name: name.clone(), state: .Same, dark: is_dark(drawn), width: drawn.w, height: drawn.h }
+    if approved is .Some(before) {
+        r.difference = difference_of(before, drawn)
+        if r.difference is .None { return r }
+        r.state = .Changed
+        if before.w == drawn.w && before.h == drawn.h { r.files.push(PageFile { name: "difference/$name", bytes: image.webp_encode(marked(before, drawn))? }) }
+    } else { r.state = .New }
+    r.files.push(PageFile { name: "new/$name", bytes: image.webp_encode(drawn)? })
+    r
+}
+
+/// The approved picture of a scene the app has no more.
+priv fn gone_scene(name: str, approved: image.Image) -> SceneResult {
+    SceneResult { name: name.clone(), state: .Gone, dark: is_dark(approved), width: approved.w, height: approved.h }
+}
+
+/// The results of `scenes`, then of the approved pictures without a scene. A name fails when its
+/// picture cannot be read.
+priv fn compare_all(scenes: Vec<str>, approved: Approved, out: str) -> Vec<Result<SceneResult, str>> needs { std.sys.Fs, std.tasks.Tasks } {
+    let names = scenes.clone()
+    for stored in approved.index.pictures { if !scenes.contains(stored.name) { names.push(stored.name.clone()) } }
+    std.tasks.par_map_dynamic(names.view_of(), 1) { name =>
+        // A broken approved picture counts as none, so that an approval mends it.
+        let before: Option<image.Image> = if approved.place(name) is .Some(i) { approved.picture(i) } else { .None }
+        if !scenes.contains(name) {
+            if before is .Some(picture) { .Ok(gone_scene(name, picture)) } else { .Err(name.clone()) }
+        } else {
+            try { .Ok(compare_scene(name, image.decode(std.sys.Fs.read(drawn_path(out, name))?, image.Caps.default())?, before)?) } catch {
+                std.sys.IoError { .. } => .Err(name.clone())
+                image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Err(name.clone())
+            }
+        }
+    }
+}
+
+/// Keeps the new pictures for an approval, in place of those of the check before.
+priv fn keep_new(out: str, machine: str, scenes: Vec<str>, results: Vec<SceneResult>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = new_dir(out)
+    if std.sys.Fs.exists(dir)? { std.sys.Fs.remove_tree(dir)? }
+    std.sys.Fs.make_dir_all(dir)?
+    for r in results {
+        for file in r.files { if file.name.starts_with("new/") { std.sys.Fs.write(picture_path(dir, r.name), file.bytes)? } }
+    }
+    std.sys.write_text(std.path.join(dir, SEEN_FILE), std.json.encode(SeenScenes { machine: machine.clone(), scenes: scenes.clone() }))?
+}
+
+/// One line on a scene that is not as approved.
+priv fn result_line(r: SceneResult) -> str {
+    let more = match r.difference {
+        .Some(Difference { pixels, strongest, place: .Some(at) }) => ": $pixels pixels, by up to $strongest of 255, in ${at.w}x${at.h} at ${at.x},${at.y}"
+        .Some(_) => ": another size, ${r.width}x${r.height}"
+        .None => ""
+    }
+    "  ${r.state.word()} ${r.name}$more"
+}

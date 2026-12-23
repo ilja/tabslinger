@@ -1,0 +1,144 @@
+/// Draws every scene of the app and compares it with the approved picture, or approves:
+///
+///     pictures check APP OUT MACHINE
+///     pictures approve OUT [NAME...]
+///
+/// `blood/pictures.sh` calls it from `blood/`. APP draws, OUT gets the page and the new pictures,
+/// and MACHINE says what draws here. The status is 1 when a scene is not as approved.
+namespace pictures
+
+priv const HOME: str = "pictures"
+priv const APPROVED: str = "pictures/approved"
+/// The app hangs when it takes longer.
+priv const DRAW_LIMIT: u64 = 60_000_000_000
+
+/// What cannot be done, in words.
+priv struct Refused { why: str }
+
+bundle PicturesHost = { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+
+/// Runs the app and answers what it says.
+priv fn run_drawer(app: str, args: Vec<str>) -> str needs { PicturesHost } fails { std.sys.IoError, Refused } {
+    let ran = std.sys.run_bytes(std.sys.Command { args: args.clone(), timeout_ns: DRAW_LIMIT, ..std.sys.command(app) }, 1 << 20)?
+    if !(ran.status is .Code { code: 0 }) { fail Refused { why: "the app does not draw: ${std.bytes.to_str(ran.stderr) ?? ""}" } }
+    std.bytes.to_str(ran.stdout) ?? ""
+}
+
+priv fn check(app: str, out: str, machine: str) -> u8 needs { PicturesHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, Refused } {
+    let start = std.perf.now_ns()
+    let drawn = std.path.join(out, "drawn")
+    std.sys.Fs.make_dir_all(drawn)?
+    let scenes = [line.clone() for line in run_drawer(app, ["--list-scenes"])?.lines()]
+    let _ = run_drawer(app, ["--snap-all", drawn.clone(), "--scale", "1"])?
+    let drawn_at = std.perf.now_ns()
+
+    let approved = read_approved(APPROVED)?
+    let results: Vec<SceneResult> = []
+    for result in move compare_all(scenes, approved, out) {
+        match move result {
+            .Ok(r) => results.push(move r)
+            .Err(name) => fail Refused { why: "there is no picture of $name" }
+        }
+    }
+    // Uncompressed, they are 370 MB.
+    std.sys.Fs.remove_tree(drawn)?
+    keep_new(out, machine, scenes, results)?
+    let page = std.path.join(out, "index.html")
+    std.sys.write_text(page, page_text(std.sys.Fs.read_text(std.path.join(HOME, "page.html"))?, machine, results, approved))?
+    let done = std.perf.now_ns()
+
+    let done_in = "${scenes.len()} scenes in ${seconds(done - start)} s, ${seconds(drawn_at - start)} of it drawing"
+    let different: Vec<str> = []
+    for r in results { if r.state != .Same { different.push(result_line(r)) } }
+    report(different, approved.index.machine, Run { machine: machine.clone(), done_in, page })?
+}
+
+/// What drew, how long it took and where the page is.
+priv struct Run { machine: str, done_in: str, page: str }
+
+/// Says what differs, and answers the status.
+priv fn report(different: Vec<str>, approved_on: str, run: Run) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if different.is_empty() {
+        std.sys.Stdio.write_out("ok: pictures, ${run.done_in}\n")?
+        return 0
+    }
+    let foreign = !approved_on.is_empty() && approved_on != run.machine
+    std.sys.Stdio.write_out("${different.len()} pictures are not as approved; ${run.done_in}\n${std.text.join(different, "\n")}\n")?
+    std.sys.Stdio.write_out("See them in blood/pictures.sh --open, or in ${run.page}\n")?
+    if foreign {
+        std.sys.Stdio.write_out("This is no failure: they were approved on $approved_on, and this is ${run.machine}, where edges of letters can differ.\n")?
+        std.sys.Stdio.write_out("To compare here, approve all anew from a commit that is known to be right: blood/pictures.sh --approve\n")?
+        return 0
+    }
+    std.sys.Stdio.write_out("When they are right: blood/pictures.sh --approve [NAME...]\n")?
+    1
+}
+
+/// Tenths of a second would hide that a run got half as fast.
+priv fn seconds(ns: u64) -> str {
+    let hundredths = (ns + 5_000_000) / 10_000_000
+    "${hundredths / 100}.${hundredths / 10 % 10}${hundredths % 10}"
+}
+
+priv fn approve(out: str, names: Vec<str>) -> u8 needs { PicturesHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, image.Error, Refused } {
+    let seen_path = std.path.join(new_dir(out), SEEN_FILE)
+    if !std.sys.Fs.exists(seen_path)? { fail Refused { why: "run blood/pictures.sh first: it draws what there is to approve" } }
+    let seen = std.json.decode<SeenScenes>(std.sys.Fs.read_text(seen_path)?)?
+    let before = read_approved(APPROVED)?
+    let pictures = approved_pictures(before, seen, out, names)?
+    let after = pack(pictures, seen.machine)?
+    let written = write_approved(APPROVED, before, after)?
+    let bytes: u64 = 0
+    for file in after.files { bytes += file.len() }
+    std.sys.Stdio.write_out("${after.files.len()} pictures approved for ${seen.machine}: $written files written, ${bytes / 1000} kB in all\n")?
+    0
+}
+
+/// Every picture that is approved once those of `names` are, or all of the last check without names.
+priv fn approved_pictures(before: Approved, seen: SeenScenes, out: str, names: Vec<str>) -> Vec<NamedPicture>
+    needs { std.sys.Fs } fails { std.sys.IoError, image.Error, Refused }
+{
+    if !names.is_empty() && !before.index.machine.is_empty() && before.index.machine != seen.machine {
+        fail Refused { why: "the others were approved on ${before.index.machine}; on ${seen.machine} approve all of them, without a name" }
+    }
+    let scenes = seen.scenes.clone()
+    for stored in before.index.pictures { if !scenes.contains(stored.name) { scenes.push(stored.name.clone()) } }
+    for name in names { if !scenes.contains(name) { fail Refused { why: "there is no scene $name" } } }
+    let pictures: Vec<NamedPicture> = []
+    for name in scenes {
+        let asked = names.is_empty() || names.contains(name)
+        if asked && !seen.scenes.contains(name) { continue }
+        let fresh = picture_path(new_dir(out), name)
+        if asked && std.sys.Fs.exists(fresh)? {
+            pictures.push(NamedPicture { name: name.clone(), picture: image.decode(std.sys.Fs.read(fresh)?, image.Caps.default())? })
+            continue
+        }
+        let .Some(i) = before.place(name) else { continue }
+        let .Some(picture) = before.picture(i) else { fail Refused { why: "the approved picture of $name is broken; approve it anew" } }
+        pictures.push(NamedPicture { name: name.clone(), picture: move picture })
+    }
+    pictures
+}
+
+priv fn run(args: Vec<str>) -> u8 needs { PicturesHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, image.Error, Refused } {
+    if args.len() == 4 && args[0] == "check" { return check(args[1], args[2], args[3])? }
+    if args.len() >= 2 && args[0] == "approve" { return approve(args[1], args.slice(2, args.len()))? }
+    fail Refused { why: "check APP OUT MACHINE, or approve OUT [NAME...]" }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try { run(std.os.args())? } catch {
+            Refused { why } => failed(why)
+            std.sys.IoError { .. } => failed("a file cannot be read or written, or the app cannot be run")
+            std.Malformed { .. } => failed("a file is no text")
+            std.json.Bad { .. } => failed("the list of the approved pictures cannot be read")
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => failed("a picture cannot be packed or read")
+        }
+    }
+}
+
+priv fn failed(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("pictures: $why")
+    2
+}

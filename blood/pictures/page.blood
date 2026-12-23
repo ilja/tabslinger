@@ -1,0 +1,53 @@
+/// The page that shows the pictures: `page.html` with the results and all pictures in it.
+namespace pictures
+
+@derive(std.Json)
+priv struct PageScene {
+    name: str
+    theme: str
+    state: str
+    /// The approved picture below the approved one of this scene.
+    on: str
+    width: u32
+    height: u32
+    pixels: u64 = 0
+    strongest: u8 = 0
+    /// Left, top, width and height of what differs; empty when nothing does or the sizes differ.
+    place: Vec<u32> = []
+}
+
+@derive(std.Json)
+priv struct PageData {
+    machine: str
+    approved_on: str
+    scenes: Vec<PageScene>
+    /// The pictures as WebP in base64.
+    files: Map<str, str>
+}
+
+priv fn page_scene(r: SceneResult, approved: Approved) -> PageScene {
+    let s = PageScene {
+        name: r.name.clone()
+        theme: if r.dark { "dark" } else { "light" }
+        state: r.state.word()
+        on: if approved.place(r.name) is .Some(i) { approved.index.pictures[i].on.clone() } else { "" }
+        width: r.width
+        height: r.height
+    }
+    if r.difference is .Some(d) {
+        s.pixels = d.pixels
+        s.strongest = d.strongest
+        if d.place is .Some(at) { s.place = [at.x, at.y, at.w, at.h] }
+    }
+    s
+}
+
+priv const DATA_MARK: str = "__DATA__"
+
+priv fn page_text(template: str, machine: str, results: Vec<SceneResult>, approved: Approved) -> str {
+    let data = PageData { machine: machine.clone(), approved_on: approved.index.machine.clone(), scenes: [page_scene(r, approved) for r in results], files: Map.new() }
+    for i in 0..approved.files.len() { data.files.insert("approved/${approved.index.pictures[i].name}", std.enc.base64_str(approved.files[i], .Standard)) }
+    for r in results { for file in r.files { data.files.insert(file.name.clone(), std.enc.base64_str(file.bytes, .Standard)) } }
+    // A script ends at `</`, also in a text.
+    template.replace(DATA_MARK, std.json.encode(data).replace("<", "\\u003c"))
+}

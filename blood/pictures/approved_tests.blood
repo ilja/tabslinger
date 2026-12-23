@@ -1,0 +1,47 @@
+/// Approved pictures in a file system in memory.
+namespace pictures
+
+priv const TEST_DIR: str = "/approved"
+
+/// Three pictures that share most, and a light one that shares nothing.
+priv fn four_pictures() -> Vec<NamedPicture> {
+    let light = image.Image { w: 24, h: 16, pixels: Vec.filled(24 * 16 * 4, 255) }
+    [
+        NamedPicture { name: "plain", picture: sketch(0, 0, 0) }
+        NamedPicture { name: "row", picture: sketch(3, 4, 5) }
+        NamedPicture { name: "light", picture: move light }
+        NamedPicture { name: "edge", picture: sketch(20, 15, 4) }
+    ]
+}
+
+test "pictures come back as they were approved, each on the one it shares most with" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let pictures = four_pictures()
+        assert write_approved(TEST_DIR, Approved {}, pack(pictures, "a Mac")?)? == 4
+        let read = read_approved(TEST_DIR)?
+        assert read.index.machine == "a Mac"
+        assert [p.on.clone() for p in read.index.pictures] == ["", "plain", "", "plain"]
+        for i in 0..pictures.len() {
+            let .Some(back) = read.picture(i) else { fail std.NotFound {} }
+            assert difference_of(pictures[i].picture, back) is .None
+        }
+    }
+}
+
+test "an approval writes only the files that change, and removes what is gone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let pictures = four_pictures()
+        let before = pack(pictures, "a Mac")?
+        write_approved(TEST_DIR, Approved {}, before)?
+        pictures[1].picture = sketch(4, 4, 5)
+        let _ = try pictures.pop()
+        assert write_approved(TEST_DIR, before, pack(pictures, "a Mac")?)? == 1
+        let names = [entry.name.clone() for entry in std.sys.Fs.list(TEST_DIR)?]
+        names.sort()
+        assert names == ["index.json", "light.webp", "plain.webp", "row.webp"]
+    }
+}
+
+test "nothing is approved in an empty folder" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { assert read_approved(TEST_DIR)?.files.is_empty() }
+}

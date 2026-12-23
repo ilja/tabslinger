@@ -1,0 +1,151 @@
+/// The approved pictures as git holds them.
+///
+/// Many scenes share most of their window, so a picture that has half of its pixels from an earlier
+/// one holds only the rest and lies on that one. A change of the frame around the score then changes
+/// the few pictures below, and not all.
+namespace pictures
+
+@derive(std.Json)
+struct StoredPicture {
+    name: str
+    /// The picture this one lies on, or nothing.
+    on: str = ""
+}
+
+@derive(std.Json)
+struct ApprovedIndex {
+    /// What drew the pictures. Another macOS or GPU can draw other edges of letters.
+    machine: str = ""
+    pictures: Vec<StoredPicture> = []
+}
+
+struct Approved {
+    index: ApprovedIndex = ApprovedIndex {}
+    /// The WebP file of each picture.
+    files: Vec<Vec<u8>> = []
+    /// The pictures others lie on.
+    whole: Map<str, image.Image> = Map.new()
+}
+
+priv const INDEX_FILE: str = "index.json"
+
+priv fn picture_path(dir: str, name: str) -> str { std.path.join(dir, "$name.webp") }
+
+/// The pictures in the folder `dir`; none of them when nothing is approved yet.
+priv fn read_approved(dir: str) -> Approved needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let index_path = std.path.join(dir, INDEX_FILE)
+    if !std.sys.Fs.exists(index_path)? { return Approved {} }
+    let index = std.json.decode<ApprovedIndex>(std.sys.Fs.read_text(index_path)?)?
+    let files = [std.sys.Fs.read(picture_path(dir, stored.name))? for stored in index.pictures]
+    approved_of(move index, move files)
+}
+
+priv fn approved_of(move index: ApprovedIndex, move files: Vec<Vec<u8>>) -> Approved needs { std.tasks.Tasks } {
+    let below: Vec<u64> = []
+    for i in 0..index.pictures.len() {
+        let name: view str = index.pictures[i].name
+        if index.pictures.view_of().any({ other => other.on == name }) { below.push(i) }
+    }
+    let whole: Map<str, image.Image> = Map.new()
+    let pictures = std.tasks.par_map(below.view_of()) { i => unpack(files[i]) }
+    for i in 0..below.len() { if pictures[i] is .Some(picture) { whole.insert(index.pictures[below[i]].name.clone(), picture.clone()) } }
+    Approved { index: move index, files: move files, whole: move whole }
+}
+
+priv fn unpack(file: [u8]) -> Option<image.Image> { (try image.decode(file, image.Caps.default())).ok() }
+
+fn Approved.place(a: Approved, name: str) -> Option<u64> { a.index.pictures.find_index({ stored => stored.name == name }) }
+
+/// The whole picture at place `i`; none when its file is broken.
+fn Approved.picture(a: Approved, i: u64) -> Option<image.Image> {
+    let stored: view StoredPicture = a.index.pictures[i]
+    if a.whole.get_view(stored.name) is .Some(whole) { return .Some(whole.to_owned()) }
+    let picture = unpack(a.files[i])
+    if stored.on.is_empty() { return move picture }
+    let .Some(below) = a.whole.get_view(stored.on) else { return .None }
+    let .Some(top) = picture else { return .None }
+    .Some(laid_on(below, top))
+}
+
+/// `top` with the pixels of `below` where it has none.
+priv fn laid_on(below: image.Image, top: image.Image) -> image.Image {
+    let whole = top.clone()
+    if below.pixels.len() != whole.pixels.len() { return whole }
+    for at in 0..whole.pixels.len() / 4 {
+        if whole.pixels[at * 4 + 3] == 0 { for i in 0..4u64 { whole.pixels[at * 4 + i] = below.pixels[at * 4 + i] } }
+    }
+    whole
+}
+
+/// Pixels of a tile's side. Taking out single pixels would leave grit between those that stay, which
+/// packs badly.
+priv const TILE: u64 = 8
+
+/// `picture` without the tiles that `below`, of the same size, has too.
+priv fn rest_of(below: image.Image, picture: image.Image) -> image.Image {
+    let rest = picture.clone()
+    let (w, h) = (picture.w.to_u64(), picture.h.to_u64())
+    for row in 0..(h + TILE - 1) / TILE {
+        for column in 0..(w + TILE - 1) / TILE {
+            let (left, right) = (column * TILE * 4, std.num.min((column + 1) * TILE, w) * 4)
+            let (top, bottom) = (row * TILE, std.num.min((row + 1) * TILE, h))
+            let same = true
+            for y in top..bottom { same = same && below.pixels.view_of()[y * w * 4 + left..y * w * 4 + right] == picture.pixels.view_of()[y * w * 4 + left..y * w * 4 + right] }
+            if !same { continue }
+            for y in top..bottom { for at in y * w * 4 + left..y * w * 4 + right { rest.pixels[at] = 0 } }
+        }
+    }
+    rest
+}
+
+priv struct NamedPicture { name: str, picture: image.Image }
+
+/// The earlier picture of `below` that shares most pixels with `picture`, if that is half of them.
+priv fn best_below(pictures: [NamedPicture], below: [u64], picture: image.Image) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most = picture.w.to_u64() * picture.h.to_u64() / 2
+    for i in below {
+        if (try image.diff(pictures[i].picture, picture, image.DiffOptions.exact())).ok() is .Some(report) && report.exact > most {
+            best = .Some(i)
+            most = report.exact
+        }
+    }
+    best
+}
+
+/// Packs `pictures`, each as small as the ones before it allow.
+priv fn pack(pictures: [NamedPicture], machine: str) -> Approved needs { std.tasks.Tasks } fails { image.Error } {
+    let index = ApprovedIndex { machine: machine.clone() }
+    let whole: Vec<u64> = []
+    let below: Vec<Option<u64>> = []
+    for i in 0..pictures.len() {
+        let found = best_below(pictures, whole, pictures[i].picture)
+        if found is .None { whole.push(i) }
+        below.push(found)
+        index.pictures.push(StoredPicture { name: pictures[i].name.clone(), on: if found is .Some(at) { pictures[at].name.clone() } else { "" } })
+    }
+    let places = [i for i in 0..pictures.len()]
+    let packed = std.tasks.par_map(places.view_of()) { i => try {
+        if below[i] is .Some(at) { image.webp_encode(rest_of(pictures[at].picture, pictures[i].picture))? } else { image.webp_encode(pictures[i].picture)? }
+    } }
+    let files: Vec<Vec<u8>> = []
+    for file in move packed { files.push((move file)?) }
+    approved_of(move index, move files)
+}
+
+/// Writes the pictures whose file changed, and removes those that are gone. Answers how many files
+/// it wrote.
+priv fn write_approved(dir: str, before: Approved, after: Approved) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let written: u64 = 0
+    for i in 0..after.files.len() {
+        let name: view str = after.index.pictures[i].name
+        if before.place(name) is .Some(old) && before.files[old] == after.files[i] { continue }
+        std.sys.Fs.write(picture_path(dir, name), after.files[i])?
+        written += 1
+    }
+    for stored in before.index.pictures { if after.place(stored.name) is .None { std.sys.Fs.remove(picture_path(dir, stored.name))? } }
+    // One picture on a line, so that branches that approve different scenes merge.
+    std.sys.write_text(std.path.join(dir, INDEX_FILE), std.json.encode_pretty(after.index))?
+    written
+}

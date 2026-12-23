@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>TabSlinger pictures</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f4f4f2, #18191b);
+  --panel: light-dark(#fff, #232528);
+  --line: light-dark(#d5d5d0, #3a3d42);
+  --text: light-dark(#1c1d1f, #e8e8e6);
+  --quiet: light-dark(#5f6368, #a2a6ad);
+  --mark: light-dark(#c2185b, #ff6aa2);
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1800px; padding: 24px; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+h1 { margin: 0; font-size: 20px; }
+h2 { margin: 32px 0 12px; font-size: 16px; }
+h3 { margin: 0; font-size: 14px; }
+p { margin: 4px 0; color: var(--quiet); }
+button, input, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+button { cursor: pointer; }
+button[aria-pressed=true] { border-color: var(--mark); color: var(--mark); }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.filter { position: sticky; top: 0; z-index: 1; display: flex; gap: 8px; align-items: center; padding: 10px 0; background: var(--page); }
+.filter input { width: 260px; }
+.scene { margin-bottom: 20px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.open { display: block; width: 100%; padding: 0; overflow: hidden; background: none; text-align: left; }
+.name { display: block; padding: 6px 10px; }
+.state { color: var(--mark); }
+figure { margin: 0; }
+figcaption { padding: 4px 0; color: var(--quiet); }
+.picture { position: relative; overflow: hidden; }
+.layers, .picture img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.faded { opacity: .25; }
+.box { position: absolute; border: 2px solid var(--mark); }
+.close-up { position: relative; overflow: hidden; border: 1px solid var(--line); max-height: 420px; }
+.close-up .picture { position: absolute; }
+.close-up img { image-rendering: pixelated; }
+dialog { width: 100vw; height: 100vh; max-width: none; max-height: none; padding: 12px; border: 0; background: var(--page); color: var(--text); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: var(--page); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 34px; margin-bottom: 10px; }
+.tools h3 { margin-right: 12px; }
+.tools input { width: 220px; }
+.stage { flex: 1; min-height: 0; container-type: size; }
+.over { position: absolute; inset: 0; }
+.line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mark); }
+</style>
+</head>
+<body>
+<h1>TabSlinger pictures</h1>
+<p id="summary"></p>
+<p id="machine"></p>
+<div class="filter">
+  <input id="name" type="search" placeholder="Filter by name" aria-label="Filter by name">
+  <select id="theme" aria-label="Light or dark"><option value="">Light and dark</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  <span id="count"></span>
+</div>
+<section id="changed"></section>
+<h2>All scenes</h2>
+<section id="all" class="grid"></section>
+<dialog id="viewer"><div class="tools" id="tools"></div><div class="stage" id="stage"></div></dialog>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const { machine, approved_on, scenes, files } = JSON.parse(document.getElementById('data').textContent)
+const find = id => document.getElementById(id)
+const byName = new Map(scenes.map(s => [s.name, s]))
+const urls = new Map()
+
+function make(tag, className, text) {
+  const el = document.createElement(tag)
+  if (className) el.className = className
+  if (text !== undefined) el.textContent = text
+  return el
+}
+
+function url(file) {
+  if (!urls.has(file)) urls.set(file, URL.createObjectURL(new Blob([Uint8Array.from(atob(files[file]), c => c.charCodeAt(0))], { type: 'image/webp' })))
+  return urls.get(file)
+}
+
+// An approved picture may hold only what differs from another one, which then lies below it.
+function layers(scene, which) {
+  if (which === 'difference') return [`difference/${scene.name}`]
+  const approved = scene.state === 'new' ? [] : scene.on ? [`approved/${scene.on}`, `approved/${scene.name}`] : [`approved/${scene.name}`]
+  if (which === 'approved') return approved
+  return `new/${scene.name}` in files ? [`new/${scene.name}`] : approved
+}
+
+function picture(scene, which) {
+  const el = make('div', 'picture')
+  el.style.aspectRatio = `${scene.width} / ${scene.height}`
+  if (which === 'difference') el.append(stack(scene, 'approved', 'layers faded'))
+  el.append(stack(scene, which, 'layers'))
+  return el
+}
+
+function stack(scene, which, className) {
+  const el = make('div', className)
+  for (const file of layers(scene, which)) {
+    const img = make('img')
+    img.alt = ''
+    img.src = url(file)
+    el.append(img)
+  }
+  return el
+}
+
+const views = scene => ({ changed: ['approved', 'new', 'difference'], new: ['new'], gone: ['approved'], same: ['new'] })[scene.state]
+const latest = scene => scene.state === 'gone' ? 'approved' : 'new'
+const hasPlace = scene => scene.place.length === 4
+const facts = scene => {
+  if (scene.state === 'new') return 'New: there is no approved picture.'
+  if (scene.state === 'gone') return 'Gone: the app has no such scene any more.'
+  if (!hasPlace(scene)) return 'The picture has another size.'
+  const [x, y, w, h] = scene.place
+  return `${scene.pixels.toLocaleString('en')} pixels differ, by up to ${scene.strongest} of 255, all in ${w} × ${h} at ${x}, ${y}.`
+}
+
+// The place of the change with some room around it, large enough to see single pixels.
+function closeUp(scene, which) {
+  const [px, py, pw, ph] = scene.place
+  const w = Math.min(scene.width, Math.max(pw + 24, 96)), h = Math.min(scene.height, Math.max(ph + 24, 48))
+  const x = Math.max(0, Math.min(scene.width - w, px - (w - pw) / 2)), y = Math.max(0, Math.min(scene.height - h, py - (h - ph) / 2))
+  const el = make('div', 'close-up')
+  el.style.aspectRatio = `${w} / ${h}`
+  const all = picture(scene, which)
+  Object.assign(all.style, { width: `${scene.width / w * 100}%`, left: `${-x / w * 100}%`, top: `${-y / h * 100}%` })
+  el.append(all)
+  return el
+}
+
+function article(scene) {
+  const el = make('article', 'scene')
+  el.append(make('h3', '', scene.name), make('p', '', facts(scene)))
+  const row = make('div', 'three')
+  for (const which of views(scene)) {
+    const figure = make('figure'), button = make('button', 'open')
+    const shown = picture(scene, which)
+    if (which === 'difference' && hasPlace(scene)) {
+      const [x, y, w, h] = scene.place, box = make('div', 'box')
+      Object.assign(box.style, { left: `calc(${x / scene.width * 100}% - 4px)`, top: `calc(${y / scene.height * 100}% - 4px)`, width: `calc(${w / scene.width * 100}% + 8px)`, height: `calc(${h / scene.height * 100}% + 8px)` })
+      shown.append(box)
+    }
+    button.setAttribute('aria-label', `${scene.name}, ${which}, enlarged`)
+    button.append(shown)
+    button.onclick = () => view(scene, which)
+    figure.append(make('figcaption', '', which[0].toUpperCase() + which.slice(1)), button)
+    if (scene.state === 'changed' && hasPlace(scene) && scene.place[2] < scene.width / 2) figure.append(make('figcaption', '', 'Close up'), closeUp(scene, which))
+    row.append(figure)
+  }
+  el.append(row)
+  return el
+}
+
+function card(scene) {
+  const button = make('button', 'open'), name = make('span', 'name', scene.name)
+  if (scene.state !== 'same') name.append(' ', make('span', 'state', scene.state))
+  button.append(name)
+  button.onclick = () => view(scene)
+  // A picture is unpacked when its card comes near the window.
+  button.style.minHeight = '205px'
+  button.scene = scene
+  near.observe(button)
+  return button
+}
+
+const near = new IntersectionObserver(entries => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue
+    near.unobserve(target)
+    target.prepend(picture(target.scene, latest(target.scene)))
+    target.style.minHeight = ''
+  }
+}, { rootMargin: '600px' })
+
+let listed = [], at = 0, which = 'new', split = 100
+function list() {
+  const words = find('name').value.trim().toLowerCase(), theme = find('theme').value
+  const fits = scenes.filter(s => s.name.includes(words) && (!theme || s.theme === theme))
+  const different = fits.filter(s => s.state !== 'same')
+  listed = [...different, ...fits.filter(s => s.state === 'same')]
+  find('count').textContent = `${fits.length} of ${scenes.length}`
+  near.disconnect()
+  find('changed').replaceChildren(...(different.length ? [make('h2', '', 'Different')] : []), ...different.map(article))
+  find('all').replaceChildren(...fits.map(card))
+}
+
+function view(scene, asked) {
+  at = Math.max(0, listed.indexOf(scene))
+  which = asked ?? latest(scene)
+  split = 100
+  show()
+  if (!find('viewer').open) find('viewer').showModal()
+}
+
+function show() {
+  const scene = listed[at], tools = find('tools'), stage = find('stage')
+  tools.replaceChildren(make('h3', '', scene.name))
+  const shown = picture(scene, which)
+  Object.assign(shown.style, { width: `min(100cqw, 100cqh * ${scene.width / scene.height})`, margin: '0 auto' })
+  stage.replaceChildren(shown)
+  if (scene.state === 'changed') {
+    for (const name of views(scene)) {
+      const button = make('button', '', name[0].toUpperCase() + name.slice(1))
+      button.setAttribute('aria-pressed', name === which)
+      button.onclick = () => { which = name; split = 100; show() }
+      tools.append(button)
+    }
+    const slider = make('input'), over = make('div', 'over'), line = make('div', 'line')
+    Object.assign(slider, { type: 'range', min: 0, max: 100, value: split })
+    slider.setAttribute('aria-label', 'Where the new picture ends and the approved one starts')
+    const cut = () => {
+      over.style.clipPath = `inset(0 0 0 ${split}%)`
+      line.style.left = `${split}%`
+    }
+    slider.oninput = () => {
+      split = slider.value
+      if (which !== 'new') { which = 'new'; show(); find('tools').querySelector('input').focus() } else cut()
+    }
+    over.append(picture(scene, 'approved'))
+    cut()
+    if (which === 'new') shown.append(over, line)
+    tools.append(slider, make('span', '', 'New left of the line, approved right of it.'), make('span', '', facts(scene)))
+  }
+  const close = make('button', '', 'Close')
+  close.onclick = () => find('viewer').close()
+  tools.append(make('span', '', `${at + 1} of ${listed.length}`), close)
+}
+
+addEventListener('keydown', event => {
+  const typing = event.target.matches('input, select')
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+  if (!find('viewer').open || typing) return
+  if (step) {
+    event.preventDefault()
+    const next = at + step
+    if (next >= 0 && next < listed.length) view(listed[next])
+  }
+  if (event.key === ' ' && listed[at].state === 'changed') {
+    event.preventDefault()
+    which = which === 'new' ? 'approved' : 'new'
+    split = 100
+    show()
+  }
+})
+
+const different = scenes.filter(s => s.state !== 'same').length
+find('summary').textContent = different
+  ? `${different} of ${scenes.length} scenes differ from the approved pictures. blood/pictures.sh --approve [NAME...] takes the new ones.`
+  : `All ${scenes.length} scenes are as approved.`
+find('machine').textContent = !approved_on || approved_on === machine
+  ? `Drawn on ${machine}. In an enlarged picture the arrows step, and the space bar switches between new and approved.`
+  : `Drawn on ${machine}, but approved on ${approved_on}: edges of letters can differ between the two.`
+find('name').oninput = list
+find('theme').onchange = list
+list()
+</script>
+</body>
+</html>
