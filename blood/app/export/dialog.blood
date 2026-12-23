@@ -1,0 +1,91 @@
+/// The export dialogs: what to write, then the progress. The audio one shows its choices and cannot
+/// export until the app has its sound.
+namespace app
+
+@derive(Copy, Eq)
+pub enum BitDepth { Sixteen, TwentyFour }
+
+const BIT_DEPTHS: [BitDepth; 2] = [.Sixteen, .TwentyFour]
+const BIT_DEPTH_LABELS: [str; 2] = ["16-bit", "24-bit"]
+const RANGE_LABELS: [str; 2] = ["Whole song", "Selection"]
+
+/// What Export Audio asks for.
+@derive(Copy, Eq)
+pub struct AudioDialog {
+    /// The selected beats rather than the whole song.
+    selection: bool = false
+    depth: BitDepth = .Sixteen
+}
+
+pub struct PdfDialog {
+    /// The number of the document that the file panel was opened for.
+    asked_for: u64 = 0
+    /// The file that is written.
+    writing: Option<export.ExportJob> = .None
+    progress: f64 = 0.0
+}
+
+const AUDIO_WIDTH: f32 = 420.0
+const PDF_WIDTH: f32 = 380.0
+const EXPORT_LABEL: f32 = 90.0
+
+/// A choice of an export with its name before it.
+@inline
+fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.View<Msg>| -> ()) {
+    v.row(name, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
+        kit.text_line(mut v, "name", name, frame_style(13.0, 400), k.c.text_muted, points(EXPORT_LABEL))
+        control(mut v)
+    }
+}
+
+fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let ranges: u64 = if s.open.session().selection().is_some() { 2 } else { 1 }
+    kit.dialog(mut v, "export", "Export Audio", "", kit.DialogSpec { width: AUDIO_WIDTH }, k, in_dialog(.Close), .None, { mut v =>
+        export_choice(mut v, "Range", k) { mut v =>
+            let chosen: u64 = if d.selection && ranges == 2 { 1 } else { 0 }
+            kit.segments(mut v, "range", "Range", RANGE_LABELS[0..ranges], .Some(chosen), kit.SegmentsSpec { width: .Fit }, on) { index => in_dialog(.AudioRange { index }) }
+        }
+        export_choice(mut v, "WAV", k) { mut v =>
+            let chosen: u64 = if d.depth == .Sixteen { 0 } else { 1 }
+            kit.segments(mut v, "depth", "Format", BIT_DEPTH_LABELS, .Some(chosen), kit.SegmentsSpec { width: .Fit }, on) { index => in_dialog(.AudioDepth { index }) }
+        }
+    }) { mut v =>
+        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec { variant: .Ghost }, on, in_dialog(.Close))
+        kit.button(mut v, "choose", "Export…", kit.ButtonSpec { variant: .Contrast, state: .Disabled }, on, in_dialog(.Accept))
+    }
+}
+
+fn draw_pdf_dialog(s: AppState, d: PdfDialog, mut v: ui.View<Msg>) {
+    let k = s.appearance.kit()
+    let on = k.on_dialog()
+    let accept: Option<Msg> = if d.writing is .Some(_) { .None } else { .Some(in_dialog(.Accept)) }
+    kit.dialog(mut v, "export-pdf", "Export PDF", "", kit.DialogSpec { width: PDF_WIDTH }, k, in_dialog(.Close), move accept, { mut v =>
+        if d.writing is .Some(job) {
+            draw_progress(job, d.progress, on, mut v)
+            return
+        }
+        export_choice(mut v, "Paper", k) { mut v =>
+            let labels: [str; 2] = [score_pdf.PAPERS[0].label(), score_pdf.PAPERS[1].label()]
+            let chosen: u64 = if s.settings.paper == score_pdf.PAPERS[0] { 0 } else { 1 }
+            kit.segments(mut v, "paper", "Paper", labels, .Some(chosen), kit.SegmentsSpec { width: .Fit }, on) { index => in_dialog(.Paper { index }) }
+        }
+    }) { mut v =>
+        if d.writing is .Some(_) {
+            kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, in_dialog(.Close))
+            return
+        }
+        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec { variant: .Ghost }, on, in_dialog(.Close))
+        kit.button(mut v, "choose", "Export…", kit.ButtonSpec { variant: .Contrast }, on, in_dialog(.Accept))
+    }
+}
+
+/// How far a running export is.
+fn draw_progress(job: export.ExportJob, progress: f64, k: kit.Kit, mut v: ui.View<Msg>) {
+    v.col("progress", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
+        let name: str = std.path.file_name(job.path) ?? job.path.clone()
+        kit.text_line(mut v, "file", "Writing $name…", frame_style(13.0, 400), k.c.text_base, .Fill)
+        kit.progress(mut v, "bar", "Progress", progress.to_f32(), k)
+    }
+}

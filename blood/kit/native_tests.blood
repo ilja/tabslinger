@@ -68,3 +68,22 @@ test "a refused menu bar is not taken for shown, and a long file name comes whol
         assert take_opened_files().is_empty()
     }
 }
+
+/// Answers every print with `answer`, and refuses a name of more than one line.
+layer FakePrinter(answer: u32): Printer {
+    fn print_pdf(_pdf: [u8], name: str, _width: f64, _height: f64) -> u32 { if name == "Night Signal" { answer } else { 9 } }
+}
+
+test "a print says what became of it" {
+    let answers: [(u32, str); 6] = [
+        (0, "submitted"), (1, "cancelled"), (2, "unsupported"), (3, "invalid print input: PDFKit could not parse PDF document"),
+        (4, "print failed: NSPrintOperation creation returned nil"), (77, "unsupported"),
+    ]
+    for (answer, wanted) in answers {
+        let said = provide { FakePrinter(answer) } {
+            try { match print_pdf("%PDF-1.7", " Night\n Signal\t", 612.0, 792.0)? { .Submitted => "submitted", .Cancelled => "cancelled", .Unsupported => "unsupported" } } catch { error => "$error" }
+        }
+        assert said == wanted
+    }
+    assert job_name("\r\n") == "Document" && job_name("Nächte") == "Nächte"
+}

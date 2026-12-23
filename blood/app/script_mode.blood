@@ -3,7 +3,7 @@
 /// A script has one event on a line. `down X Y`, `move X Y` and `up X Y` are the pointer, `wheel X
 /// Y DX DY` scrolls, `key ⇧⌘Z` presses a key as a cap shows it, `type TEXT` types into a field,
 /// `run ID` runs an action, `size W H` resizes the window, `agent BAR` marks a bar as an agent's
-/// edit does, `frames N` lets N frames pass, `snap
+/// edit does, `export FILE` writes the open Export PDF dialog to a file, `frames N` lets N frames pass, `snap
 /// NAME` takes a picture. A `#` starts a remark.
 namespace app
 
@@ -12,6 +12,7 @@ pub enum ScriptStep {
     Run(u64)
     /// The bar, from 0.
     AgentEdit(u64)
+    Export(str)
     Frames(u64)
     Snap(str)
 }
@@ -54,6 +55,7 @@ fn parse_step(line: str) -> ScriptStep fails { std.Malformed } {
             fail std.Malformed { at: 0 }
         }
         "agent" => .AgentEdit(std.num.clamp(script_number(numbers, 0)? - 1.0, 0.0, 100_000.0).to_u64())
+        "export" => if rest.is_empty() { fail std.Malformed { at: 0 } } else { .Export(rest) }
         "frames" => .Frames(std.num.clamp(script_number(numbers, 0)?, 0.0, 100_000.0).to_u64())
         "snap" => if rest.is_empty() { fail std.Malformed { at: 0 } } else { .Snap(rest) }
         _ => fail std.Malformed { at: 0 }
@@ -75,6 +77,7 @@ fn play_script(move state: AppState, found: Resources, options: Options) -> u8 n
     let o = move opened
     defer o.close()
     o.rest()
+    o.focus_dialog()
     for step in steps {
         match step {
             .Input(input) => o.input(input)
@@ -84,6 +87,7 @@ fn play_script(move state: AppState, found: Resources, options: Options) -> u8 n
                 o.running.state.mark_agent_edit(.Some(.Bars([core.BarRef { track, bar }])))
                 o.scene.invalidate()
             }
+            .Export(path) => o.export_to(path, found)
             .Frames(count) => { for _ in 0..count { let _ = o.frame() } }
             .Snap(name) => {
                 o.rest()

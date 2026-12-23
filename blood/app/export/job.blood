@@ -1,0 +1,122 @@
+/// The thread that writes exports: one at a time, for as long as the window is there. The window
+/// gives it an order, looks how far it is, and waits for it before the app ends.
+namespace app
+
+/// How far the last order is, 0 to 1, and how it ended.
+@derive(Eq)
+pub struct ExportLook { progress: f64 = 0.0, outcome: Option<export.Outcome> = .None }
+
+/// What the window and the thread know of each other.
+struct ExportBoard {
+    waiting: Option<PdfOrder> = .None
+    /// The order that is being written is not wanted any more.
+    stop: bool = false
+    closed: bool = false
+    look: ExportLook = ExportLook {}
+}
+
+/// The next to write, in place of the one that is being written. A script gives orders to one thread
+/// after the other, so the end of the one before does not count.
+fn ExportBoard.start(mut b: ExportBoard, move order: PdfOrder) {
+    b.closed = false
+    b.waiting = .Some(move order)
+    b.stop = true
+    b.look = ExportLook {}
+}
+
+fn ExportBoard.cancel(mut b: ExportBoard) {
+    b.waiting = .None
+    b.stop = true
+}
+
+fn ExportBoard.close(mut b: ExportBoard) {
+    b.cancel()
+    b.closed = true
+}
+
+fn ExportBoard.take(mut b: ExportBoard) -> Option<PdfOrder> {
+    let order = std.mem.replace(mut b.waiting, .None)
+    if order is .Some(_) { b.stop = false }
+    order
+}
+
+/// The thread is so far; answers whether it goes on.
+fn ExportBoard.report(mut b: ExportBoard, progress: f64) -> bool {
+    if b.stop { return false }
+    b.look.progress = progress
+    true
+}
+
+fn ExportBoard.ended(mut b: ExportBoard, move outcome: export.Outcome) { if !b.stop { b.look = ExportLook { progress: 1.0, outcome: .Some(move outcome) } } }
+
+/// The window's side.
+pub shareable service ExportDesk {
+    fn start(order: PdfOrder)
+    fn cancel()
+    fn look() -> ExportLook
+    /// The window is gone: what is being written is cancelled, and the thread ends.
+    fn close()
+}
+
+/// The thread's side.
+pub shareable service ExportOrders {
+    /// The next order; it waits for one. None when the window is gone.
+    fn next() -> Option<PdfOrder>
+    fn report(progress: f64) -> bool
+    fn ended(outcome: export.Outcome)
+}
+
+pub layer ExportThread: ExportDesk, ExportOrders {
+    let board: std.sync.Shared<std.sync.Mutex<ExportBoard>> = std.sync.Shared.new_mutex<ExportBoard>(ExportBoard {})
+    let bell: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
+    fn start(order: PdfOrder) {
+        std.sync.Shared.with_mutex(board, { mut b => b.start(order.clone()) })
+        std.sync.Shared.with(bell, { bell => bell.release(1) })
+    }
+    fn cancel() { std.sync.Shared.with_mutex(board, { mut b => b.cancel() }) }
+    fn look() -> ExportLook { std.sync.Shared.with_mutex(board, { mut b => b.look.clone() }) }
+    fn close() {
+        std.sync.Shared.with_mutex(board, { mut b => b.close() })
+        std.sync.Shared.with(bell, { bell => bell.release(1) })
+    }
+    fn next() -> Option<PdfOrder> {
+        loop {
+            std.sync.Shared.with(bell, { bell => bell.acquire(1) })
+            let (order, closed) = std.sync.Shared.with_mutex(board, { mut b => (b.take(), b.closed) })
+            if closed {
+                // Whoever asks again hears the same.
+                std.sync.Shared.with(bell, { bell => bell.release(1) })
+                return .None
+            }
+            if order is .Some(_) { return order }
+        }
+    }
+    fn report(progress: f64) -> bool { std.sync.Shared.with_mutex(board, { mut b => b.report(progress) }) }
+    fn ended(outcome: export.Outcome) { std.sync.Shared.with_mutex(board, { mut b => b.ended(outcome.clone()) }) }
+}
+
+/// Making the pages is this much of the work; the rest is the file.
+const PAGES_SHARE: f64 = 0.9
+
+/// Puts the file that `make` gives in the place `path`. Nothing half written stays.
+@inline
+fn write_made(path: str, make: () -> std.Result<Option<Vec<u8>>, NoPdf>) -> export.Outcome needs { ExportOrders, std.sys.Fs } {
+    let file = match make() {
+        .Ok(.Some(made)) => move made
+        .Ok(.None) => return .Cancelled
+        .Err(failure) => return .Failed(failure.reason.clone())
+    }
+    export.write_whole(path) { temp =>
+        try { mcp.write_synced(temp, file)? } catch { error => return export.failure(error) }
+        // The last moment at which nothing has the chosen name.
+        if ExportOrders.report(1.0) { .Done(0.0) } else { .Cancelled }
+    }
+}
+
+/// What the thread does.
+pub fn run_exports(found: Resources) needs { ExportOrders, std.sys.Fs, std.tasks.Tasks } {
+    while ExportOrders.next() is .Some(order) {
+        let outcome = write_made(order.path) { => try make_pdf(order, found, { done => ExportOrders.report(done * PAGES_SHARE) }) }
+        ExportOrders.ended(outcome)
+    }
+}

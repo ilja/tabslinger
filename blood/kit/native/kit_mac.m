@@ -2,6 +2,7 @@
 // marks on the window. All of it runs on the main thread, except what it posts.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#include <mach-o/dyld.h>
 
 #include "kit_native.h"
 
@@ -277,4 +278,9 @@ void ts_kit_set_file(uint64_t host, const uint8_t *path, uint64_t len) {
 
 void ts_kit_set_edited(uint64_t host, uint32_t edited) {
     @autoreleasepool { window_of(host).documentEdited = edited != 0; }
+}
+
+uint64_t ts_kit_program_path(uint8_t *out, uint64_t cap) {
+    uint32_t size = cap > UINT32_MAX ? UINT32_MAX : (uint32_t)cap;
+    return _NSGetExecutablePath((char *)out, &size) == 0 ? strlen((char *)out) : 0;
 }

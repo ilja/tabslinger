@@ -1,0 +1,90 @@
+/// Text over several lines at the line height of its style. `ui` sets the lines of a paragraph as
+/// close as the font allows, so here each line is a text of its own.
+namespace kit
+
+fn is_word_byte(c: u8) -> bool { (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') }
+
+/// Where a line can end after byte `at`: behind a space, and behind a hyphen or a slash between a
+/// word and a letter. `at` is not the last byte.
+fn breaks_after(value: str, at: u64) -> bool {
+    let c = value.byte(at)
+    if c == ' ' { return value.byte(at + 1) != ' ' }
+    (c == '-' || c == '/') && at > 0 && is_word_byte(value.byte(at - 1)) && value.byte(at + 1) > '9' && is_word_byte(value.byte(at + 1))
+}
+
+/// The end of the piece that starts at `from`: the next place where a line can end, or a line
+/// break, which is no part of it.
+fn piece_end(value: str, from: u64) -> u64 {
+    let at = from
+    while at < value.len() {
+        if value.byte(at) == '\n' { return at }
+        if at + 1 < value.len() && breaks_after(value, at) { return at + 1 }
+        at += 1
+    }
+    at
+}
+
+fn without_end_spaces(value: str, from: u64, to: u64) -> u64 {
+    let end = to
+    while end > from && value.byte(end - 1) == ' ' { end -= 1 }
+    end
+}
+
+/// The line of `value` that starts at `from`, `width` wide: past its last byte, and where the next
+/// one starts, none after the last. `measure` tells how wide the part from one byte to another is.
+/// A piece wider than a line is cut between letters.
+fn next_line(value: str, from: u64, width: f32, measure: |u64, u64| -> f32) -> (u64, Option<u64>) {
+    let used: f32 = 0.0
+    let at = from
+    while at < value.len() {
+        if value.byte(at) == '\n' { return (without_end_spaces(value, from, at), .Some(at + 1)) }
+        let end = piece_end(value, at)
+        let seen = without_end_spaces(value, at, end)
+        if used + measure(at, seen) <= width {
+            used += measure(at, end)
+            at = end
+            continue
+        }
+        if at > from { return (without_end_spaces(value, from, at), .Some(at)) }
+        let cut = value.next_grapheme(at)
+        while cut < seen && measure(at, value.next_grapheme(cut)) <= width { cut = value.next_grapheme(cut) }
+        return (cut, if cut < value.len() { .Some(cut) } else { .None })
+    }
+    (value.len(), .None)
+}
+
+fn drawn_line<Msg>(mut v: ui.View<Msg>, value: str, from: u64, width: f32, font: ui.Font) -> (u64, Option<u64>) {
+    next_line(value, from, width) { a, b => v.measure_text(value[a..b], font) }
+}
+
+/// `value` in lines `width` wide, each as high as `style` says. A screen reader reads it as one text.
+pub fn wrapped_text<Msg>(mut v: ui.View<Msg>, key: str, value: str, style: TextStyle, ink: ui.Color, width: f32) {
+    let font = style.font(.Left)
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug }) { mut v =>
+        v.describe(0, value)
+        let tall = std.f32.max(style.line, style.size * 2.0)
+        let start: u64 = 0
+        loop {
+            let (end, next) = drawn_line(mut v, value, start, width, font)
+            v.row_ix(start, ui.Box { w: .Fill, h: .Fixed { pt: style.line } }) { mut v =>
+                v.decorative()
+                // `ui` cuts letters at the box of their text, so it is higher than the line.
+                let box = ui.Rect.new(0.0, (style.line - tall) * 0.5, width, tall)
+                let _ = v.paint_text(value[start..end], ui.PaintText { at: box, color: ink, font })
+            }
+            start = next ?? break
+        }
+    }
+}
+
+/// How many lines `wrapped_text` makes of `value`.
+pub fn wrapped_lines<Msg>(mut v: ui.View<Msg>, value: str, style: TextStyle, width: f32) -> u64 {
+    let font = style.font(.Left)
+    let count: u64 = 1
+    let start: u64 = 0
+    loop {
+        let (_, next) = drawn_line(mut v, value, start, width, font)
+        start = next ?? return count
+        count += 1
+    }
+}

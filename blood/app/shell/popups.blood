@@ -9,7 +9,7 @@ const WARNINGS_WIDTH: f32 = 440.0
 const WARNINGS_HEIGHT: f32 = 280.0
 const WARNING_LINE: f32 = 15.0
 
-/// The About box: the logo and the app's version.
+/// The About box: the logo, the app's version and the commit it was built from.
 fn draw_about(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
@@ -18,7 +18,7 @@ fn draw_about(s: AppState, mut v: ui.View<Msg>) {
             draw_logo(mut v, "logo", s.measures.large_logo, 96.0)
             v.spacer("gap", points(1.0), points(kit.SPACE_8))
             kit.frame_text(mut v, "name", "TabSlinger", 20.0, 700, k.c.text_base)
-            kit.frame_text(mut v, "version", "Version $VERSION", 13.0, 400, k.c.text_muted)
+            kit.frame_text(mut v, "version", "Version ${version_text(s.program.commit)}", 13.0, 400, k.c.text_muted)
         }
     }) { mut v =>
         kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, .ClosePopup)

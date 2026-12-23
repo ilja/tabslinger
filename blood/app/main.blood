@@ -80,7 +80,10 @@ fn parse_size(text: str) -> Option<ui.Size> {
 }
 
 /// Everything the app reaches outside itself.
-bundle AppHost = { mcp.Link, mcp.ToolTable, std.sys.Clock, std.sys.Process, WindowPost, kit.Native, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+bundle AppHost = {
+    ExportDesk, ExportOrders, mcp.Link, mcp.ToolTable, std.sys.Clock, std.sys.Process, WindowPost, kit.Clipboard, kit.Native, kit.NativeSys, kit.Printer, std.sys.Env, std.sys.Fs, std.sys.Stdio,
+    std.tasks.Tasks, ui.desktop.Host, ui.WindowHost
+}
 
 fn run() -> u8 needs { AppHost } {
     let options = read_options(std.os.args())
@@ -89,9 +92,10 @@ fn run() -> u8 needs { AppHost } {
         std.sys.Process.ignore_sigpipe()
         return mcp.run_bridge()
     }
-    if options.version { return say("tabslinger $VERSION") }
-    if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in EDIT_SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}") }
-    let .Some(found) = find_resources() else { return refuse("no fonts beside the program") }
+    if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in EDIT_SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}\n${std.text.join([name.clone() for name in DIALOG_SCENES], "\n")}") }
+    let resources = find_resources()
+    if options.version { return say("tabslinger ${version_text(if resources is .Some(found) { read_commit(found) } else { "unknown" })}") }
+    let .Some(found) = resources else { return refuse("no fonts beside the program") }
     if options.is_offscreen() { run_offscreen(options, found) } else { run_app(options, found) }
 }
 
@@ -106,7 +110,9 @@ fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
 }
 
 fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
-    let .Some(state) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
+    let .Some(named) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
+    let state = move named
+    state.program = ProgramInfo.read(found)
     if options.serve { return serve_offscreen(state.clone(), found, options.size) }
     if options.measure { return measure(state.clone(), found, options.size) }
     if !options.script.is_empty() { return play_script(state.clone(), found, options) }
@@ -120,16 +126,16 @@ fn serve_offscreen(move state: AppState, found: Resources, size: ui.Size) -> u8 
     let .Some(opened) = Offscreen.open(move state, found, size, true) else { return refuse("no window offscreen") }
     let o = move opened
     defer o.close()
-    run_app_loop(mut o.running, mut o.window, mut o.scene)
+    run_app_loop(mut o.running, mut o.window, mut o.scene, found)
     0
 }
 
 /// Runs the window with the agents' socket until it is closed.
-fn run_app_loop(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>) needs { AppHost } {
+fn run_app_loop(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources) needs { AppHost } {
     // An agent that has gone must not end the app.
     std.sys.Process.ignore_sigpipe()
     let path = try mcp.socket_path()
-    provide { AppWindow.Posted(window.host_handle()), mcp.AgentHost.Desk } { run_with_agents(mut r, mut window, mut scene, path) }
+    provide { AppWindow.Posted(window.host_handle()), mcp.AgentHost.Desk } { run_with_agents(mut r, mut window, mut scene, path, found) }
 }
 
 /// The app's folder of settings, themes and recovered songs; none without a home folder.
@@ -151,6 +157,7 @@ fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
     for fault in faults { std.sys.Stdio.eprintln("tabslinger: $fault") }
     if dir is .Some(data) { state.files.recovery_dir = .Some(std.path.join(data, "Recovered")) }
     state.observe_system_dark(kit.system_is_dark())
+    state.program = ProgramInfo.read(found)
     let mode: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: MIN_WINDOW_SIZE.w, min_h_pt: MIN_WINDOW_SIZE.h }
     let window = ui.Window.open(WINDOW_SIZE.w, WINDOW_SIZE.h, "TabSlinger", state.appearance.window_theme(), mode)
     if !window.is_open() { return refuse("no window") }
@@ -161,7 +168,7 @@ fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
     let r = Running.of(move state, kit.NativeWindow.attach(window))
     let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
     defer scene.close()
-    run_app_loop(mut r, mut window, mut scene)
+    run_app_loop(mut r, mut window, mut scene, found)
     0
 }
 
@@ -175,7 +182,7 @@ fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
 
 pub fn main() -> u8 {
     provide {
-        std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys, mcp.ToolTable.Live, mcp.Link.Live
-        mcp.Permissions, WindowPost
+        std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys, kit.LiveClipboard, kit.LivePrinter, kit.PrintSys, mcp.ToolTable.Live
+        mcp.Link.Live, mcp.Permissions, WindowPost, ExportThread
     } { run() }
 }

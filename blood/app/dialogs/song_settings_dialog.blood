@@ -1,0 +1,419 @@
+/// The Song Settings and Bar Settings dialogs: what they hold, and what OK does with it.
+namespace app
+
+/// What is typed in the dialogs.
+@derive(Copy, Eq)
+pub enum Entry {
+    Title, Subtitle, Artist, Tempo, Numerator, Denominator, Section, Times, Ending, EndingLastBar, TrackName, Instrument, Capo, Volume
+    /// A note name. The lowest string is 0.
+    String(u64)
+}
+
+const ENTRIES: u64 = 20
+const STRINGS: u64 = 6
+
+/// Its place among the texts of the form.
+fn Entry.place(e: Entry) -> u64 {
+    match e {
+        .Title => 0
+        .Subtitle => 1
+        .Artist => 2
+        .Tempo => 3
+        .Numerator => 4
+        .Denominator => 5
+        .Section => 6
+        .Times => 7
+        .Ending => 8
+        .EndingLastBar => 9
+        .TrackName => 10
+        .Instrument => 11
+        .Capo => 12
+        .Volume => 13
+        .String(index) => 14 + index % STRINGS
+    }
+}
+
+fn Entry.label(e: Entry) -> str {
+    match e {
+        .Title => "Title"
+        .Subtitle => "Subtitle"
+        .Artist => "Artist"
+        .Tempo => "Tempo"
+        .Numerator => "Beats per bar"
+        .Denominator => "Beat value"
+        .Section => "Section name"
+        .Times => "Times played"
+        .Ending => "Ending numbers"
+        .EndingLastBar => "Ending's last bar"
+        .TrackName => "Track name"
+        .Instrument => "Instrument"
+        .Capo => "Capo"
+        .Volume => "Volume"
+        .String(index) => "String ${STRINGS - index % STRINGS}"
+    }
+}
+
+/// What is chosen from a list that opens.
+@derive(Copy, Eq)
+pub enum Picker { Key, Meter, Tuning, StartSign, EndSign }
+
+/// What is one of a few segments.
+@derive(Copy, Eq)
+pub enum FormSegments { Swing, Sound, Keep }
+
+@derive(Copy, Eq)
+pub enum FormSwitch { RepeatStart, RepeatEnd, DoubleTake }
+
+/// What the settings are of, with the values the dialog opened with: OK sends what differs from them.
+pub enum SettingsOf {
+    Song { before: core.SongDraft, track: core.TrackId }
+    /// The current track's part of the song settings.
+    Track { before: core.SongDraft, track: core.TrackId }
+    /// The bar's number counts from 1.
+    Bar { before: core.BarDraft, bar: u32, id: core.BarId }
+}
+
+/// The entries of the open dialog. Bar Settings uses the bar values and the section.
+pub struct SettingsForm {
+    /// The number of the document it was opened on.
+    document: u64
+    of: SettingsOf
+    texts: Vec<ui.TextField>
+    key: core.Key
+    /// None while the time signature is typed.
+    meter: Option<core.TimeSignature> = .None
+    swing: core.Swing = .Straight
+    start_sign: Option<core.StartSign> = .None
+    end_sign: Option<core.EndSign> = .None
+    repeat_start: bool = false
+    repeat_end: bool = false
+    /// The place in `core.TUNING_PRESETS`; none while the tuning is typed.
+    preset: Option<u64> = .None
+    keep: core.KeepOnRetune = .Frets
+    sound: core.TrackSound = .Clean
+    double_take: bool = false
+    /// The open list, and what it is of.
+    popup: kit.PopupState = kit.PopupState.up_to(FORM_LIST_HEIGHT)
+    picker: Picker = .Key
+    scroll: kit.ScrollState = kit.ScrollState.new()
+    error: str = ""
+}
+
+fn SettingsForm.new(document: u64, move of: SettingsOf, key: core.Key) -> SettingsForm {
+    SettingsForm { document, of: move of, texts: Vec.filled(ENTRIES, ui.TextField {}), key }
+}
+
+fn SettingsForm.text(f: SettingsForm, entry: Entry) -> str { f.texts[entry.place()].value.clone() }
+
+/// Puts `text` into an entry, all of it selected, so that typing replaces it.
+fn SettingsForm.set_text(mut f: SettingsForm, entry: Entry, text: str) {
+    f.texts[entry.place()].set(text)
+    f.texts[entry.place()].select_all()
+}
+
+fn SettingsForm.set_bar_values(mut f: SettingsForm, values: core.BarValues) {
+    f.set_text(.Tempo, values.tempo)
+    f.key = values.key
+    if values.meter is .Listed(sig) {
+        f.set_meter_terms(sig)
+        f.meter = if common_meter(sig) is .Some(_) { .Some(sig) } else { .None }
+    }
+}
+
+/// Fills the typed fields, so that "Other…" starts from the listed time signature.
+fn SettingsForm.set_meter_terms(mut f: SettingsForm, sig: core.TimeSignature) {
+    f.set_text(.Numerator, "${sig.numerator}")
+    f.set_text(.Denominator, "${sig.denominator}")
+}
+
+fn SettingsForm.set_strings(mut f: SettingsForm, tuning: core.Tuning) {
+    for i in 0..STRINGS { f.set_text(.String(i), core.pitch_name(tuning.open_midi[STRINGS - 1 - i])) }
+}
+
+/// Fills the track's part from `draft`, whose track has `tuning`.
+fn SettingsForm.set_track_values(mut f: SettingsForm, tuning: core.Tuning, draft: core.SongDraft) {
+    f.set_text(.TrackName, draft.track_name)
+    f.set_text(.Instrument, draft.instrument)
+    f.set_text(.Capo, draft.capo)
+    f.set_text(.Volume, draft.volume)
+    f.sound = draft.sound
+    f.double_take = draft.double_take
+    f.preset = preset_place(tuning)
+    f.set_strings(tuning)
+}
+
+fn SettingsForm.set_repeats(mut f: SettingsForm, repeats: core.RepeatDraft) {
+    f.repeat_start = repeats.start
+    f.repeat_end = repeats.end
+    f.set_text(.Times, repeats.times)
+    f.set_text(.Ending, repeats.ending)
+    f.set_text(.EndingLastBar, repeats.ending_last_bar)
+}
+
+fn preset_place(tuning: core.Tuning) -> Option<u64> {
+    for i in 0..core.TUNING_PRESETS.len() { if core.TUNING_PRESETS[i].tuning == tuning { return .Some(i) } }
+    .None
+}
+
+/// The settings of the song with those of track `index`, or of that track alone; none without it.
+pub fn SettingsForm.of_song(document: u64, doc: core.Document, index: u64, track_only: bool) -> Option<SettingsForm> {
+    let .Some(track) = doc.track_id(index) else { return .None }
+    let before = core.SongDraft.of(doc.song(), index)
+    let of: SettingsOf = if track_only { .Track { before: before.clone(), track } } else { .Song { before: before.clone(), track } }
+    let f = SettingsForm.new(document, move of, before.opening.key)
+    f.set_text(.Title, before.title)
+    f.set_text(.Subtitle, before.subtitle)
+    f.set_text(.Artist, before.artist)
+    f.set_bar_values(before.opening)
+    f.set_track_values(doc.song().tracks[index].tuning, before)
+    .Some(f)
+}
+
+/// The settings of bar `index`, from 0; none without it.
+pub fn SettingsForm.of_bar(document: u64, doc: core.Document, index: u64) -> Option<SettingsForm> {
+    let .Some(id) = doc.bar_id(index) else { return .None }
+    let before = core.BarDraft.of(doc.song(), index)
+    let f = SettingsForm.new(document, .Bar { before: before.clone(), bar: bar_number(index), id }, before.values.key)
+    f.set_text(.Section, before.section)
+    f.set_bar_values(before.values)
+    f.set_repeats(before.repeats)
+    f.swing = before.swing
+    f.start_sign = before.start_sign
+    f.end_sign = before.end_sign
+    .Some(f)
+}
+
+/// A bar number as commands count it, from 1.
+fn bar_number(index: u64) -> u32 { index.to_u32() + 1 }
+
+fn SettingsForm.bar_values(f: SettingsForm) -> core.BarValues {
+    core.BarValues {
+        tempo: f.text(.Tempo)
+        key: f.key
+        meter: if f.meter is .Some(sig) { .Listed(sig) } else { .Typed { numerator: f.text(.Numerator), denominator: f.text(.Denominator) } }
+    }
+}
+
+fn SettingsForm.tuning_draft(f: SettingsForm) -> core.TuningDraft {
+    if f.preset is .Some(place) { return .Preset(core.TUNING_PRESETS[place].tuning) }
+    .Typed([f.text(.String(0)), f.text(.String(1)), f.text(.String(2)), f.text(.String(3)), f.text(.String(4)), f.text(.String(5))])
+}
+
+/// The entries as a draft for the track of `before`.
+fn SettingsForm.song_draft(f: SettingsForm, before: core.SongDraft) -> core.SongDraft {
+    core.SongDraft {
+        track: before.track, title: f.text(.Title), subtitle: f.text(.Subtitle), artist: f.text(.Artist), opening: f.bar_values()
+        track_name: f.text(.TrackName), instrument: f.text(.Instrument), tuning: f.tuning_draft(), capo: f.text(.Capo), keep: f.keep
+        sound: f.sound, double_take: f.double_take, volume: f.text(.Volume)
+    }
+}
+
+fn SettingsForm.repeat_draft(f: SettingsForm) -> core.RepeatDraft {
+    core.RepeatDraft { start: f.repeat_start, end: f.repeat_end, times: f.text(.Times), ending: f.text(.Ending), ending_last_bar: f.text(.EndingLastBar) }
+}
+
+fn SettingsForm.bar_draft(f: SettingsForm) -> core.BarDraft {
+    core.BarDraft { values: f.bar_values(), section: f.text(.Section), repeats: f.repeat_draft(), swing: f.swing, start_sign: f.start_sign, end_sign: f.end_sign }
+}
+
+/// The label of the undo step.
+fn SettingsForm.label(f: SettingsForm) -> str {
+    match f.of {
+        .Song { .. } => "Song settings"
+        .Track { .. } => "Track settings"
+        .Bar { .. } => "Bar settings"
+    }
+}
+
+/// The commands for what the user changed.
+pub fn SettingsForm.commands(f: SettingsForm) -> Vec<core.Command> fails { core.InvalidEntry } {
+    match f.of {
+        .Song { before, .. } | .Track { before, .. } => f.song_draft(before).commands(before)?
+        .Bar { before, bar, .. } => f.bar_draft().commands(before, bar)?
+    }
+}
+
+/// True when OK would retune a track with notes.
+fn SettingsForm.asks_what_to_keep(f: SettingsForm, song: core.Song) -> bool {
+    match f.of {
+        .Song { before, .. } | .Track { before, .. } => f.song_draft(before).asks_what_to_keep(before, song)
+        .Bar { .. } => false
+    }
+}
+
+/// Keeps the dialog on its track or bar after the song changed under it. False when that is gone;
+/// Song Settings moves to track `current` instead. A dialog of another song says so on OK.
+pub fn SettingsForm.follow(mut f: SettingsForm, document: u64, doc: core.Document, current: u64) -> bool {
+    if f.document != document { return true }
+    match f.of {
+        .Song { track, .. } => {
+            let .Some(index) = doc.track_index(track) else {
+                f.repoint_track(doc, current)
+                return true
+            }
+            f.move_to_track(index)
+        }
+        .Track { track, .. } => f.move_to_track(doc.track_index(track) ?? return false)
+        .Bar { id, .. } => f.move_to_bar(bar_number(doc.bar_index(id) ?? return false))
+    }
+    true
+}
+
+fn SettingsForm.move_to_track(mut f: SettingsForm, index: u64) {
+    match f.of {
+        .Song { before, track } => { if before.track != index { f.of = .Song { before: core.SongDraft { track: index, ..before.clone() }, track } } }
+        .Track { before, track } => { if before.track != index { f.of = .Track { before: core.SongDraft { track: index, ..before.clone() }, track } } }
+        .Bar { .. } => {}
+    }
+}
+
+/// Moves the track's part of Song Settings to another track; the song's entries stay.
+fn SettingsForm.repoint_track(mut f: SettingsForm, doc: core.Document, index: u64) {
+    let .Some(id) = doc.track_id(index) else { return }
+    let .Song { before, .. } = f.of else { return }
+    let fresh = core.SongDraft.of(doc.song(), index)
+    let old = before.clone()
+    f.set_track_values(doc.song().tracks[index].tuning, fresh)
+    f.of = .Song { before: core.SongDraft { title: old.title, subtitle: old.subtitle, artist: old.artist, opening: old.opening, ..fresh }, track: id }
+    f.error = "Its track is gone. The track fields now show another track."
+}
+
+/// Keeps the dialog's bar numbers on their bars when its bar moved to `bar`.
+fn SettingsForm.move_to_bar(mut f: SettingsForm, bar: u32) {
+    let .Bar { before, bar: at, id } = f.of else { return }
+    let by = bar.to_i64() - at.to_i64()
+    if by == 0 { return }
+    let moved = before.clone()
+    moved.repeats.move_bars(by)
+    let bar_id = id
+    f.of = .Bar { before: move moved, bar, id: bar_id }
+    let typed = f.repeat_draft()
+    typed.move_bars(by)
+    f.set_text(.EndingLastBar, typed.ending_last_bar)
+}
+
+const COMMON_METERS: [(u8, u8); 8] = [(4, 4), (3, 4), (2, 4), (2, 2), (6, 8), (12, 8), (5, 4), (7, 8)]
+
+/// The place of `sig` in the list.
+fn common_meter(sig: core.TimeSignature) -> Option<u64> {
+    for i in 0..COMMON_METERS.len() { if COMMON_METERS[i] == (sig.numerator, sig.denominator) { return .Some(i) } }
+    .None
+}
+
+fn meter_text(sig: core.TimeSignature) -> str { "${sig.numerator}/${sig.denominator}" }
+
+/// Circle-of-fifths positions that list the keys of one mode in the order of their names, C♭ to B
+/// for major and A♭ to G♯ for minor.
+const KEYS_BY_NAME: [i8; 15] = [-7, 0, 7, -5, 2, -3, 4, -1, 6, -6, 1, -4, 3, -2, 5]
+/// The rows of one mode in the list of keys: its heading and its keys.
+const MODE_ROWS: u64 = 16
+
+const START_SIGNS: [core.StartSign; 2] = [.Segno, .Coda]
+const END_SIGNS: [core.EndSign; 8] = [.ToCoda, .Fine, .Dc, .DcAlFine, .DcAlCoda, .Ds, .DsAlFine, .DsAlCoda]
+const TYPED_VALUE: str = "Other…"
+const NO_SIGN: str = "None"
+
+fn key_at_row(row: u64) -> Option<core.Key> {
+    if row % MODE_ROWS == 0 || row >= 2 * MODE_ROWS { return .None }
+    core.Key.new(KEYS_BY_NAME[row % MODE_ROWS - 1], if row < MODE_ROWS { .Major } else { .Minor })
+}
+
+fn choice_entry(label: str) -> ui.kit.MenuEntry {
+    .Action { id: label.clone(), label: label.clone(), shortcut: "", disabled: false, destructive: false }
+}
+
+/// The rows of a list, and the one that is chosen now.
+fn SettingsForm.rows(f: SettingsForm, picker: Picker) -> (Vec<ui.kit.MenuEntry>, Option<u32>) {
+    let rows: Vec<ui.kit.MenuEntry> = []
+    let chosen: Option<u64> = .None
+    match picker {
+        .Key => {
+            for row in 0..2 * MODE_ROWS {
+                if key_at_row(row) is .Some(key) {
+                    if key == f.key { chosen = .Some(row) }
+                    rows.push(choice_entry(key.label()))
+                } else { rows.push(.SectionHeader { label: if row == 0 { "Major" } else { "Minor" } }) }
+            }
+        }
+        .Meter => {
+            for meter in COMMON_METERS { rows.push(choice_entry("${meter.0}/${meter.1}")) }
+            rows.push(choice_entry(TYPED_VALUE))
+            chosen = .Some(if f.meter is .Some(sig) { common_meter(sig) ?? COMMON_METERS.len() } else { COMMON_METERS.len() })
+        }
+        .Tuning => {
+            for i in 0..core.TUNING_PRESETS.len() { rows.push(choice_entry(core.TUNING_PRESETS[i].label)) }
+            rows.push(choice_entry("Custom"))
+            chosen = .Some(f.preset ?? core.TUNING_PRESETS.len())
+        }
+        .StartSign => {
+            rows.push(choice_entry(NO_SIGN))
+            chosen = .Some(0)
+            for i in 0..START_SIGNS.len() {
+                rows.push(choice_entry("${START_SIGNS[i].sign()}"))
+                if f.start_sign == .Some(START_SIGNS[i]) { chosen = .Some(i + 1) }
+            }
+        }
+        .EndSign => {
+            rows.push(choice_entry(NO_SIGN))
+            chosen = .Some(0)
+            for i in 0..END_SIGNS.len() {
+                rows.push(choice_entry("${END_SIGNS[i].sign()}"))
+                if f.end_sign == .Some(END_SIGNS[i]) { chosen = .Some(i + 1) }
+            }
+        }
+    }
+    (move rows, if chosen is .Some(row) { .Some(row.to_u32()) } else { .None })
+}
+
+/// What the closed list says.
+fn SettingsForm.chosen(f: SettingsForm, picker: Picker) -> str {
+    match picker {
+        .Key => f.key.label()
+        .Meter => if f.meter is .Some(sig) { meter_text(sig) } else { TYPED_VALUE }
+        .Tuning => if f.preset is .Some(place) { core.TUNING_PRESETS[place].label.clone() } else { "Custom" }
+        .StartSign => if f.start_sign is .Some(sign) { "${sign.sign()}" } else { NO_SIGN }
+        .EndSign => if f.end_sign is .Some(sign) { "${sign.sign()}" } else { NO_SIGN }
+    }
+}
+
+/// Takes the row that was chosen from a list.
+fn SettingsForm.choose(mut f: SettingsForm, picker: Picker, row: u64) {
+    match picker {
+        .Key => f.key = key_at_row(row) ?? f.key
+        .Meter => {
+            f.meter = if row < COMMON_METERS.len() { core.TimeSignature.new(COMMON_METERS[row].0, COMMON_METERS[row].1) } else { .None }
+            if f.meter is .Some(sig) { f.set_meter_terms(sig) }
+        }
+        .Tuning => {
+            f.preset = if row < core.TUNING_PRESETS.len() { .Some(row) } else { .None }
+            if f.preset is .Some(place) { f.set_strings(core.TUNING_PRESETS[place].tuning) }
+        }
+        .StartSign => f.start_sign = if row >= 1 && row <= START_SIGNS.len() { .Some(START_SIGNS[row - 1]) } else { .None }
+        .EndSign => f.end_sign = if row >= 1 && row <= END_SIGNS.len() { .Some(END_SIGNS[row - 1]) } else { .None }
+    }
+}
+
+/// The list of `picker` was opened, moved in or chosen from. Answers what gets the keys back when it
+/// closed.
+fn SettingsForm.pick(mut f: SettingsForm, picker: Picker, msg: kit.PopupMsg) -> Option<ui.Id> {
+    let (rows, chosen) = f.rows(picker)
+    f.picker = picker
+    if f.popup.update(rows, chosen, msg) is .Some(row) { f.choose(picker, row.to_u64()) }
+    if f.popup.menu.open { .None } else { .Some(f.popup.owner) }
+}
+
+fn SettingsForm.choose_segment(mut f: SettingsForm, of: FormSegments, index: u64) {
+    match of {
+        .Swing => { if index < core.SWINGS.len() { f.swing = core.SWINGS[index] } }
+        .Sound => f.sound = if index == 0 { .Clean } else { .Distorted }
+        .Keep => f.keep = if index == 0 { .Frets } else { .Pitches }
+    }
+}
+
+fn SettingsForm.flip(mut f: SettingsForm, which: FormSwitch) {
+    match which {
+        .RepeatStart => f.repeat_start = !f.repeat_start
+        .RepeatEnd => f.repeat_end = !f.repeat_end
+        .DoubleTake => f.double_take = !f.double_take
+    }
+}

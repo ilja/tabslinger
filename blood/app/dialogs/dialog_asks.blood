@@ -1,0 +1,58 @@
+/// What the dialogs ask of the window, the system and the thread that writes files, done by the
+/// event loop between two events.
+namespace app
+
+/// Does what the updates asked for, and hands in how far the export is. Call it on the window's
+/// thread, once for each turn of the loop. `host` is the handle of the window.
+fn Running.run_dialog_asks(mut r: Running, host: u64, found: Resources, mut scene: ui.Scene<Msg>)
+    needs { ExportDesk, kit.Clipboard, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
+{
+    while !r.state.dialog_asks.is_empty() {
+        for ask in std.mem.replace(mut r.state.dialog_asks, []) {
+            match ask {
+                .ExportPanel { title, name, extension } => r.inbox.push(in_dialog(.ExportFile { file: ask_export_path(title, name, extension) }))
+                .WritePdf { order } => ExportDesk.start(order)
+                .CancelExport => ExportDesk.cancel()
+                .Print { order } => r.inbox.push(in_dialog(.Printed { problem: print_problem(print_order(order, found)) }))
+                .Copy { choice, text } => r.inbox.push(in_dialog(.Copied { choice, done: kit.Clipboard.write(host, text) }))
+            }
+        }
+        r.settle(mut scene)
+    }
+    if r.state.dialog is .Pdf(d) && d.writing is .Some(_) {
+        let look = ExportDesk.look()
+        if look.outcome is .Some(_) || look.progress != d.progress {
+            r.inbox.push(in_dialog(.ExportGot { look }))
+            r.settle(mut scene)
+        }
+    }
+}
+
+fn ask_export_path(title: str, name: str, extension: str) -> Chosen needs { ui.desktop.Host } {
+    let options = ui.desktop.SaveFileOptions {
+        title: .Some(title.clone()), prompt: .Some("Export"), default_name: .Some(name.clone()), allowed_extensions: [extension.clone()]
+    }
+    let file = ui.desktop.save_file(options) catch { error => return panel_failure(error) }
+    if file is .Some(chosen) { .File(chosen.clone()) } else { .Cancelled }
+}
+
+fn print_order(order: PdfOrder, found: Resources) -> std.Result<kit.PrintOutcome, str> needs { kit.Printer, std.sys.Fs, std.tasks.Tasks } {
+    let made = make_pdf(order, found) { _done => true } catch { NoPdf { reason } => return .Err(reason) }
+    let .Some(file) = made else { return .Ok(.Cancelled) }
+    let paper = order.paper.points()
+    let printed = kit.print_pdf(file, order.name, paper.x.to_f64(), paper.y.to_f64()) catch { error => return .Err("$error") }
+    .Ok(printed)
+}
+
+/// Runs the window until it is closed, with the thread of the exports beside it. An export that still
+/// runs then is cancelled, and the app waits until its file is gone.
+pub fn run_window_with_exports(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources)
+    needs { ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+{
+    scope {
+        let writer = fork { run_exports(found) }
+        run_window(mut r, mut window, mut scene, found)
+        ExportDesk.close()
+        std.tasks.Task.join_ok(move writer)
+    }
+}

@@ -32,6 +32,7 @@ fn Offscreen.close(mut o: Offscreen) needs { ui.WindowHost } {
 fn Offscreen.frame(mut o: Offscreen) -> bool needs { ui.WindowHost } {
     o.running.state.now += DEVICE_FRAME
     let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
+    o.running.paint_colors(mut o.window, mut o.scene)
     let _ = o.window.present_offscreen(mut o.scene, kind, false)
     !(kind is .Idle)
 }
@@ -73,5 +74,6 @@ fn snap(move state: AppState, found: Resources, size: ui.Size, retina: bool, pat
         o.input(.Focus { id: field })
         o.rest()
     }
+    o.focus_dialog()
     o.window.screenshot(path)
 }

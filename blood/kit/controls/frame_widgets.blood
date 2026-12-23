@@ -114,7 +114,7 @@ pub fn bar_button<Msg: std.Clone>(
     body: |mut ui.View<Msg>| -> (),
 ) {
     v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(spec.room()) }) { mut v =>
-        framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, move msg, { mut _v => }) { mut v => body(mut v) }
+        framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, true, move msg, { mut _v => }) { mut v => body(mut v) }
     }
 }
 
@@ -134,7 +134,7 @@ pub fn helped_bar_button<Msg: std.Clone>(
     body: |mut ui.View<Msg>| -> (),
 ) {
     v.row(key, ui.Box { w: spec.w, h: .Hug, style: v.style(spec.room()) }) { mut v =>
-        framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, move msg, { mut v =>
+        framed_button(mut v, "button", label, spec.w, spec.h, spec.style(k), spec.disabled, spec.checked, true, move msg, { mut v =>
             with_help(mut v, "action", help, state) { move asked => send(move asked) }
         }) { mut v => body(mut v) }
     }

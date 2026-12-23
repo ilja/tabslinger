@@ -132,10 +132,8 @@ pub fn button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, spec: B
         still_label(mut v, key, label, spec.w, m.height, style)
         return
     }
-    // Enter presses the button with the keys, not the default button of its dialog.
-    let on_enter = msg.clone()
+    // Return is left to the default button of the dialog. Without one `ui` presses this button.
     v.button_box(key, label, spec.w, .Fixed { pt: m.height }, style, move msg)
-    v.on_key(.Enter, ui.Mods {}, move on_enter)
 }
 
 /// What a button that cannot be pressed looks like: the same box and words without a route.
@@ -155,14 +153,15 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, gl
     let ink = if spec.variant == .GhostMuted { k.c.icon_muted } else { skin.ink }
     let strength = if spec.state == .Disabled { DISABLED_STRENGTH } else { 1.0f32 }
     let radius = if side < 24.0 { RADIUS_SM } else { RADIUS_MD }
-    framed_button(mut v, key, label, .Fixed { pt: side }, side, k.button_style(skin, spec.state, strength, radius), spec.state == .Disabled, .None, move msg, { mut _v => }) { mut v =>
+    framed_button(mut v, key, label, .Fixed { pt: side }, side, k.button_style(skin, spec.state, strength, radius), spec.state == .Disabled, .None, false, move msg, { mut _v => }) { mut v =>
         draw_glyph(mut v, "glyph", glyph, size, k.dim(ink, strength))
     }
 }
 
 /// A button around what `body` draws, centred on it. The button is one node over the whole box, so
-/// that it has the name, the focus and the clicks. With `checked` it is a switch, on or off. `on_node`
-/// adds to that node what else it answers to.
+/// that it has the name, the focus and the clicks. With `checked` it is a switch, on or off. With
+/// `takes_return` Return presses it before the default button of a dialog. `on_node` adds to that node
+/// what else it answers to.
 @inline
 fn framed_button<Msg: std.Clone>(
     mut v: ui.View<Msg>,
@@ -173,6 +172,7 @@ fn framed_button<Msg: std.Clone>(
     style: ui.Style,
     disabled: bool,
     checked: Option<bool>,
+    takes_return: bool,
     move msg: Msg,
     on_node: |mut ui.View<Msg>| -> (),
     body: |mut ui.View<Msg>| -> (),
@@ -184,9 +184,9 @@ fn framed_button<Msg: std.Clone>(
             let _ = move msg
             v.row("action", ui.Box { w: .Fill, h: .Fill, style: face }) { mut v => v.describe(ui.DISABLED, label) }
         } else {
-            let on_enter = msg.clone()
+            let on_return = msg.clone()
             v.button_box("action", label, .Fill, .Fill, face, move msg)
-            v.on_key(.Enter, ui.Mods {}, move on_enter)
+            if takes_return { v.on_key(.Enter, ui.Mods {}, move on_return) }
             if checked is .Some(on) { v.describe_switch(on) }
         }
         on_node(mut v)

@@ -51,7 +51,9 @@ pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.
         "playing-dark" => playing_scene(.Dark)
         _ => {
             let edited = edit_scene_state(name)
-            return if edited is .Some(_) { edited } else { lens_scene(name) }
+            if edited is .Some(_) { return edited }
+            let lens = lens_scene(name)
+            return if lens is .Some(_) { lens } else { dialog_scene(name) }
         }
     })
 }
