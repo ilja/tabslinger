@@ -29,7 +29,10 @@ fn Stage.new(pickup_lowpass: (f64, f64), rate: f64) -> Stage {
 @inline
 fn Stage.enter(mut s: Stage, mut block: [f64]) {
     cascade2(mut s.pickup, mut block)
-    for y in mut block { y = (y + PICKUP_CURVE * y * y.abs().min(2.0)) * AMP_INPUT }
+    for y in mut block {
+        let level = y.abs()
+        y = (y + PICKUP_CURVE * y * (if level < 2.0 { level } else { 2.0 })) * AMP_INPUT
+    }
 }
 
 @inline

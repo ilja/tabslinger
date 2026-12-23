@@ -41,11 +41,12 @@ fn Biquad.peak(frequency: f64, q: f64, decibels: f64, rate: f64) -> Biquad {
     )
 }
 
+/// The memory waits for one sum of the sample before, not for three.
 @inline(always)
 fn Biquad.process(mut f: Biquad, x: f64) -> f64 {
-    let y = f.b0 * x + f.z0
-    f.z0 = f.b1 * x - f.a1 * y + f.z1
-    f.z1 = f.b2 * x - f.a2 * y
+    let y = f.b0.fma(x, f.z0)
+    f.z0 = (-f.a1).fma(y, f.b1.fma(x, f.z1))
+    f.z1 = (-f.a2).fma(y, f.b2 * x)
     y
 }
 

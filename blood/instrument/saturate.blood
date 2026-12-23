@@ -4,8 +4,9 @@ namespace instrument
 /// `tanh(x)` within 1e-12.
 @inline(always)
 fn fast_tanh(x: f64) -> f64 {
-    // Beyond 20 the result is 1 to the last bit.
-    let e = fast_exp(2.0 * std.f64.max(std.f64.min(x, 20.0), -20.0))
+    // Beyond 20 the result is 1 to the last bit. `std.f64.min` branches; this is one instruction.
+    let below = if x < 20.0 { x } else { 20.0 }
+    let e = fast_exp(2.0 * (if below > -20.0 { below } else { -20.0 }))
     (e - 1.0) / (e + 1.0)
 }
 
@@ -14,24 +15,19 @@ const LN_2: f64 = 0.6931471805599453
 /// Adding it rounds to a whole number, which then sits in the low bits.
 const ROUND: f64 = 6_755_399_441_055_744.0
 
-/// `e^y` for `|y| <= 40`: a power of two times a series on the rest. No calls and no branches.
+/// `e^y` within 1e-12 of its value, for `|y| <= 700`: a power of two times a series on the rest. No
+/// calls and no branches.
 @inline(always)
 @overflow(wrap)
 fn fast_exp(y: f64) -> f64 {
     let shifted = y * LOG2_E + ROUND
     let whole = shifted - ROUND
-    let r = y - whole * LN_2
-    let s = 1.0 / 3_628_800.0
-    s = s * r + 1.0 / 362_880.0
-    s = s * r + 1.0 / 40_320.0
-    s = s * r + 1.0 / 5_040.0
-    s = s * r + 1.0 / 720.0
-    s = s * r + 1.0 / 120.0
-    s = s * r + 1.0 / 24.0
-    s = s * r + 1.0 / 6.0
-    s = s * r + 0.5
-    s = s * r + 1.0
-    s = s * r + 1.0
+    let r = (-whole).fma(LN_2, y)
+    // Even and odd terms side by side: half the wait for one long chain.
+    let r2 = r * r
+    let even = r2.fma(r2.fma(r2.fma(r2.fma(r2.fma(1.0 / 3_628_800.0, 1.0 / 40_320.0), 1.0 / 720.0), 1.0 / 24.0), 0.5), 1.0)
+    let odd = r2.fma(r2.fma(r2.fma(r2.fma(1.0 / 362_880.0, 1.0 / 5_040.0), 1.0 / 120.0), 1.0 / 6.0), 1.0)
+    let s = r.fma(odd, even)
     s * std.f64.from_bits((shifted.to_bits() + 1023u64) << 52)
 }
 

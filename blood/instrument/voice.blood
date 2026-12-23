@@ -310,7 +310,6 @@ fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
     }
     v.still = 0
 
-    let excitations: [Excitation; 6] = [Excitation {}; 6]
     let awake: [bool; 6] = [false; 6]
     let excited: [bool; 6] = [false; 6]
     let any_excited = false
@@ -320,17 +319,23 @@ fn Voice.play_chunk(mut v: Voice, mut out: [f64], mut room: [f64]) {
         any_excited = any_excited || excited[i]
     }
     if any_excited {
-        for sample in 0..len {
-            for i in 0..STRINGS {
-                if excited[i] { v.strings[i].excite(sample, mut v.noise, mut excitations[i]) }
-            }
-        }
-    }
-    for i in 0..STRINGS {
-        if awake[i] { v.strings[i].sound(excitations[i], mut out) }
+        v.sound_excited(awake, excited, mut out)
+    } else {
+        let still = Excitation {}
+        for i in 0..STRINGS { if awake[i] { v.strings[i].sound(still, mut out) } }
     }
     v.pedals.process(mut out, start)
     v.rig.process(mut out, mut room)
+}
+
+/// The awake strings, some of them under the hands.
+@inline(never)
+fn Voice.sound_excited(mut v: Voice, awake: [bool; 6], excited: [bool; 6], mut out: [f64]) {
+    let excitations: [Excitation; 6] = [Excitation {}; 6]
+    for sample in 0..out.len {
+        for i in 0..STRINGS { if excited[i] { v.strings[i].excite(sample, mut v.noise, mut excitations[i]) } }
+    }
+    for i in 0..STRINGS { if awake[i] { v.strings[i].sound(excitations[i], mut out) } }
 }
 
 fn Voice.control(mut v: Voice) {
