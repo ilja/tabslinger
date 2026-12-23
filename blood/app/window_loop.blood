@@ -322,9 +322,10 @@ fn AppState.idle_wait(s: AppState) -> u64 {
     if winds_down || writes { 100 } else { 1_000 }
 }
 
-/// Answers the agents that wait, and draws what they changed.
-priv fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
-    if !r.answer_agents() { return }
+/// Answers the agents that wait, and draws what they changed. A window that closes answers no more: the
+/// song is settled, and an edit now would be lost.
+fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
+    if scene.quit || !r.answer_agents() { return }
     r.ask_window()
     r.hand_over(mut scene)
 }

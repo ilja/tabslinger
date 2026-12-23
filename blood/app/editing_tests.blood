@@ -276,3 +276,30 @@ test "the window hears who is connected, once" {
         assert !b.r.answer_agents()
     }
 }
+
+/// One agent that waits with an edit, and counts its answers.
+priv service WaitingAgent { fn answers() -> u64 }
+
+priv layer OneWaitingCall(move answered: std.sync.Mutex<u64>): mcp.AgentDesk, WaitingAgent {
+    fn next_call() -> Option<mcp.AgentCall> {
+        if answered.with({ mut n => n }) > 0 { return .None }
+        .Some(mcp.AgentCall { number: 1, request: agent_request("set_tempo", "{\"document\":\"d1\",\"expected_revision\":0,\"bpm\":90}") })
+    }
+    fn answer(_number: u64, _response: mcp.Response) { answered.with() { mut n => n += 1 } }
+    fn export_ended(_end: mcp.ExportEnd) {}
+    fn new_agents() -> Option<Vec<str>> { .None }
+    fn answers() -> u64 { answered.with() { mut n => n } }
+}
+
+test "a window that closes takes no more edits of an agent" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), OneWaitingCall(move std.sync.Mutex.new(0u64)) } {
+        let b = Bench.of(AppState.blank())
+        b.send(.QuitRequested)
+        assert b.scene.quit
+        b.r.show_agents(mut b.scene)
+        assert WaitingAgent.answers() == 0 && !b.r.state.open.is_dirty()
+        let open = Bench.of(AppState.blank())
+        open.r.show_agents(mut open.scene)
+        assert WaitingAgent.answers() == 1 && open.r.state.open.is_dirty()
+    }
+}
