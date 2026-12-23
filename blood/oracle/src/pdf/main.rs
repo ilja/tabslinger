@@ -31,7 +31,7 @@ fn main() -> std::io::Result<()> {
         scores::measure();
         return Ok(());
     }
-    let blood = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let blood = writer::blood_dir();
     unicode_data::write(&blood.join("pdf/unicode_data.blood"))?;
     golden::write()?;
     let files = blood.join("oracle/target/pdf");
