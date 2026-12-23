@@ -10,6 +10,13 @@ pub struct Running {
     dark: Option<bool> = .None
     /// The time a tick is on its way for.
     tick_at: Option<f64> = .None
+    /// What had the keys last.
+    focus: ui.Id = ui.NO_KEY
+    /// The keys came with a press that is not let go yet.
+    fresh_focus: bool = false
+    /// The app moved the keys, and the ring has to go.
+    hides_ring: bool = false
+    released: bool = false
     /// The event that is being handled came from the pointer.
     by_pointer: bool = false
     /// The key of the event, for the song when nothing in the window takes it.
@@ -35,6 +42,7 @@ pub fn draw_running(r: Running, mut v: ui.View<Msg>) { draw_app(r.state, mut v) 
 /// Takes a message from `ui`. A field has to have its text before `ui` goes on.
 fn Running.take(mut r: Running, move msg: Msg) {
     if msg is .NameEdited { change } { let _ = r.state.track_name.apply_change(change) }
+    if msg is .Dialog { msg: asked } && asked is .Typed { entry, change } { r.state.type_in_dialog(entry, change) }
     if msg is .QueryEdited { change } { let _ = r.state.commands.query.apply_change(change) }
     if msg is .Lens { by: .Typed { change } } { let _ = r.state.lens.field.apply_change(change) }
     r.inbox.push(move msg)
@@ -42,6 +50,7 @@ fn Running.take(mut r: Running, move msg: Msg) {
 
 /// Updates the state with what came in, then hands `ui` what the updates asked of it.
 fn Running.settle(mut r: Running, mut scene: ui.Scene<Msg>) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    r.follow_focus(mut scene)
     if r.inbox.is_empty() { return }
     for msg in std.mem.replace(mut r.inbox, []) { r.handle(msg.clone()) }
     r.hand_over(mut scene)
@@ -51,6 +60,7 @@ fn Running.settle(mut r: Running, mut scene: ui.Scene<Msg>) needs { std.sys.Fs, 
 fn Running.hand_over(mut r: Running, mut scene: ui.Scene<Msg>) {
     // `ui` draws at once for a message, and again for the frame.
     if r.outbox.is_empty() { return scene.invalidate() }
+    for effect in r.outbox { if effect is .Focus { .. } && !r.state.shows_ring { r.hides_ring = true } }
     // `Tick` is only the carrier: it is not taken in.
     ui.dispatch_with(mut scene, mut r, .Tick, draw_running) { mut r, move _msg, move cmds =>
         for effect in move std.mem.replace(mut r.outbox, []) { cmds.push(move effect) }
@@ -97,6 +107,7 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
 /// Asks for the keys of a new field, and for a tick when the state next has something to take away.
 fn Running.ask_window(mut r: Running) {
     if r.state.lens.take_keys() is .Some(field) { r.outbox.push(.Focus { key: field }) }
+    if std.mem.replace(mut r.state.wants_keys, .None) is .Some(id) { r.outbox.push(.Focus { key: id }) }
     if r.state.next_deadline() is .Some(due) {
         let sooner = if r.tick_at is .Some(at) { due < at } else { true }
         if sooner {
@@ -157,6 +168,7 @@ fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
     if s.files.blocks_keys() { return .None }
     // A press beside the open list closes only the list.
     if s.settings_dialog.open { return if s.settings_dialog.popup.menu.open { .None } else { .Some(("settings", .CloseSettings)) } }
+    if s.dialog.is_open() { return if s.dialog.panel().is_empty() { .None } else { .Some((s.dialog.panel(), in_dialog(.Close))) } }
     match s.popup {
         .Some(.Tracks) => .Some(("tracks", .ClosePopup))
         .Some(.Warnings) => .Some(("warnings", .ClosePopup))
@@ -170,12 +182,16 @@ fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
 fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
     r.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
     r.key = .None
+    r.released = input is .Up { .. }
     match input {
         .Down { x, y } | .Move { x, y } | .Up { x, y } => {
             r.pointer_x = x
             r.pointer_y = y
         }
-        .Key { key, mods } => r.note_key(scene, key, mods)
+        .Key { key, mods } => {
+            if key is .Tab { r.state.shows_ring = true }
+            r.note_key(scene, key, mods)
+        }
         _ => {}
     }
     if r.state.top_panel() is .Some((panel, msg)) {
@@ -214,9 +230,28 @@ fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
     if s.drags_strip() || (over && !s.has_dialog()) { s.strip_pointer(x - left, s.map_width()) } else { .Default }
 }
 
+
 /// The window looks at these before `ui` gets them.
 fn is_noted_event(ev: ui.engine.HostEvent) -> bool {
     ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT
+}
+
+/// Gives the frame that was just made the colours of the theme where `ui` has its own.
+fn Running.paint_colors(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>) {
+    // The ring and the light behind selected text are where the keys are.
+    if scene.focused().is_none() { return }
+    let quiet = r.hide_ring(mut scene)
+    kit.paint_own_colors(mut window, r.state.appearance.kit(), !quiet)
+}
+
+/// `ui` shows the ring also for keys that the app moved, and learns where they are only as the frame is
+/// made. It is for Tab: this hides it from the next frame on, and answers whether this one has it.
+fn Running.hide_ring(mut r: Running, mut scene: ui.Scene<Msg>) -> bool {
+    if !r.hides_ring || scene.focused().is_none() { return false }
+    r.hides_ring = false
+    scene.eph.pointer_focus = true
+    scene.invalidate()
+    true
 }
 
 /// Hands one event of the window to what is under the pointer or has the keys. False when the
@@ -229,8 +264,8 @@ fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.
 }
 
 /// Runs the window until it is closed. The calls of agents run between two frames.
-pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>)
-    needs { kit.Native, mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources)
+    needs { ExportDesk, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let started = std.perf.now_ns()
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
@@ -240,7 +275,9 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
         r.state.resize(scene.vp())
         r.sync_window(mut window)
+        r.run_dialog_asks(window.host_handle(), found, mut scene)
         let kind = scene.step_host_with(r, mut window, draw_running)
+        r.paint_colors(mut window, mut scene)
         let active = scene.wants_frame()
         if !(kind is .Idle) || window.has_pending_submit() || active != was_active { let _ = window.present(mut scene, kind, active) }
         was_active = active

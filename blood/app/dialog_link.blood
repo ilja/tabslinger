@@ -1,22 +1,59 @@
 /// Where the dialogs with a draft join the window: song, track and bar settings, the setup for
-/// agents, and the exports.
-///
-/// Until their views are there, every body is a stand-in: none is ever open.
+/// agents, and the exports. `dialogs/dialog_state.blood` has what is in them.
 namespace app
 
-@derive(Copy, Eq)
-pub enum DraftDialog { SongSettings, TrackSettings, BarSettings, ConnectAgent, ExportAudio, ExportPdf, Print }
-
-/// Opens a dialog, unless another one holds the window.
-pub fn AppState.open_dialog(mut s: AppState, _which: DraftDialog) {
+/// Opens a dialog, or the system's panel for a print. A dialog that is up keeps the window, but Connect an Agent takes the place of Settings.
+pub fn AppState.open_dialog(mut s: AppState, kind: DraftDialog) {
+    if kind == .ConnectAgent && !s.dialog.is_open() && !s.files.blocks_keys() { s.settings_dialog = SettingsDialogState {} }
     if s.has_modal() { return }
-    s.report(NOT_YET)
+    s.leave_lens_or_report()
+    let document = s.open.id().number()
+    let cursor = s.open.session().cursor()
+    let form: Option<SettingsForm> = match kind {
+        .SongSettings => SettingsForm.of_song(document, s.open.document(), cursor.track, false)
+        .TrackSettings => SettingsForm.of_song(document, s.open.document(), cursor.track, true)
+        .BarSettings => SettingsForm.of_bar(document, s.open.document(), cursor.bar)
+        .ExportAudio | .ExportPdf | .ConnectAgent | .Print => .None
+    }
+    s.close_popup()
+    if kind == .Print { return s.dialog_asks.push(.Print { order: s.pdf_order("") }) }
+    s.dialog = match kind {
+        .ExportAudio => .Audio(AudioDialog { selection: s.open.session().selection().is_some() })
+        .ExportPdf => .Pdf(PdfDialog {})
+        .ConnectAgent => .Connect(ConnectDialog {})
+        .SongSettings | .TrackSettings | .BarSettings => if form is .Some(opened) { .Settings(opened.clone()) } else { .Closed }
+        .Print => .Closed
+    }
+    if s.dialog.first_stop() is .Some(id) { s.focus_first(id) }
+}
+
+/// Gives the keys to `id` as a dialog opens. The ring around them shows from the first Tab on.
+fn AppState.focus_first(mut s: AppState, id: ui.Id) {
+    s.shows_ring = false
+    s.wants_keys = .Some(id)
 }
 
 /// One of these dialogs holds the window.
-fn AppState.has_draft_dialog(_s: AppState) -> bool { false }
+fn AppState.has_draft_dialog(s: AppState) -> bool { s.dialog.is_open() }
 
-/// Keeps the open dialog true to a song that changed under it.
-fn AppState.follow_dialog(mut _s: AppState) {}
+/// Keeps the settings that are open on their track or bar after the song changed under them, and
+/// closes them when that is gone.
+fn AppState.follow_dialog(mut s: AppState) {
+    if !(s.dialog is .Settings(_)) { return }
+    let document = s.open.id().number()
+    let track = s.open.session().cursor().track
+    let doc: view core.Document = s.open.document()
+    let kept = true
+    let taken = std.mem.replace(mut s.dialog, .Closed)
+    match move taken {
+        .Settings(form) => {
+            let f = move form
+            kept = f.follow(document, doc, track)
+            if kept { s.dialog = .Settings(move f) }
+        }
+        other => s.dialog = move other
+    }
+    if !kept { s.report_until_a_key("The settings closed: what they were for is gone.") }
+}
 
-fn draw_draft_dialog(_s: AppState, mut _v: ui.View<Msg>) {}
+fn draw_draft_dialog(s: AppState, mut v: ui.View<Msg>) { dialog_view(s, mut v) }

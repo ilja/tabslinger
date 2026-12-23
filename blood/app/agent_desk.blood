@@ -2,15 +2,6 @@
 /// flash for what they changed.
 namespace app
 
-/// Which agents are connected, for the dialog that sets one up.
-@derive(Eq)
-pub struct AgentAccess {
-    /// The names of the connected agents; empty for one that gave none.
-    pub clients: Vec<str> = []
-    /// Why no agent can connect; empty while they can.
-    pub failure: str = ""
-}
-
 /// The window's queue, which any thread may put an event in: `ui.WindowHost` is for the window's
 /// own thread.
 shareable extern service WindowPost {
@@ -79,22 +70,22 @@ fn Running.answer_agents(mut r: Running) -> bool needs { mcp.AgentDesk, std.sys.
 
 /// Runs the window, and listens to agents on the socket for as long. An app without a socket goes on
 /// without agents, and the setup dialog says why.
-fn run_with_agents(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, path: Result<str, mcp.SocketError>)
-    needs { kit.Native, mcp.AgentDesk, mcp.AgentHost, mcp.Link, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+fn run_with_agents(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, path: Result<str, mcp.SocketError>, found: Resources)
+    needs { ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, mcp.AgentHost, mcp.Link, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let opened = try mcp.SocketServer.open(match path { .Ok(at) => at, .Err(_) => "" })
     match move opened {
         .Err(error) => {
             r.state.agents.failure = match path { .Ok(at) => "$error ($at)", .Err(reason) => "$reason" }
             std.sys.Stdio.eprintln("tabslinger: agent server not started: ${r.state.agents.failure}")
-            run_window(mut r, mut window, mut scene)
+            run_window_with_exports(mut r, mut window, mut scene, found)
         }
         .Ok(server) => {
             scope {
                 let listener = server.listener()
                 let token = std.tasks.scope_token()
                 let serving = fork { listener.run() }
-                run_window(mut r, mut window, mut scene)
+                run_window_with_exports(mut r, mut window, mut scene, found)
                 token.cancel()
                 std.tasks.Task.join_ok(move serving)
             }

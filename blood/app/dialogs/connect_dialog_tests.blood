@@ -1,0 +1,107 @@
+/// The Connect an Agent dialog, opened and used with keys and clicks.
+namespace app
+
+fn Bench.setup(b: Bench) -> Option<mcp.SetupChoice> { if b.r.state.dialog is .Connect(d) { .Some(d.choice) } else { .None } }
+
+test "the palette and the settings open it, and the settings open in its place" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.choose("connect an")
+        assert b.setup() == .Some(.Prompt) && b.r.state.popup is .None
+        b.key("Esc")
+        assert b.setup() is .None
+
+        b.run("settings")
+        b.click("settings/panel/body/Agents/controls/connect")
+        assert b.setup() == .Some(.Prompt) && !b.r.state.settings_dialog.open
+        b.run("settings")
+        assert b.setup() is .None && b.r.state.settings_dialog.open
+    }
+}
+
+test "no other dialog gives way to it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for id in ["song-settings", "export-audio", "export-pdf"] {
+            let b = Bench.of(AppState.blank())
+            b.run(id)
+            b.run("connect-agent")
+            assert b.is_open() && b.setup() is .None
+        }
+    }
+}
+
+test "arrows choose, and Copy puts that text on the clipboard" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        let b = Bench.of(AppState.blank())
+        b.r.state.program.path = "/Applications/Tab Slinger.app/tabslinger"
+        b.run("connect-agent")
+        b.key("→")
+        assert b.setup() == .Some(.ClaudeCode)
+        b.click("connect-agent/panel/body/copy")
+        b.run_asks()
+        assert ClipboardText.text() == "claude mcp add --scope user tabslinger -- '/Applications/Tab Slinger.app/tabslinger' mcp"
+        assert b.shows("Copied")
+        let choices = b.rect("connect-agent/panel/body/choices")
+        b.click_at(choices.x + choices.w * 0.6, choices.y + 10.0)
+        assert b.setup() == .Some(.Codex) && !b.shows("Copied")
+    }
+}
+
+test "the switch is the setting, and keys stay out of the song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("connect-agent")
+        b.type_text("3")
+        b.click("connect-agent/panel/body/allow")
+        assert !b.r.state.allow_agent_edits && b.setup() is .Some(_)
+        b.key("↩")
+        assert b.setup() is .None && b.r.state.open.document().revision() == 0
+    }
+}
+
+test "the status follows the agents, and says why none can connect" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("connect-agent")
+        assert b.shows("No agent is connected yet.")
+        b.r.state.agents.clients = ["Codex", "", "Claude", "Codex"]
+        b.redraw()
+        assert b.shows("Connected: Claude, Codex, an agent.")
+        b.r.state.agents.failure = "another TabSlinger is listening"
+        b.redraw()
+        assert b.shows("Agents cannot connect: another TabSlinger is listening")
+    }
+}
+
+test "tab goes through it from the choices to Done and round again" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("connect-agent")
+        let names = b.tab_round()
+        assert names.len() == 4
+        assert names[0].contains("Set up with") && names[1].contains("Copy") && names[2].contains("Allow agent edits") && names[3].contains("Done")
+    }
+}
+
+test "a replaced executable keeps its path, and a path that will not last is told" {
+    assert shown_path("/usr/bin/tabslinger (deleted)") == "/usr/bin/tabslinger"
+    assert shown_path("/opt/a (deleted)/tabslinger") == "/opt/a (deleted)/tabslinger"
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("connect-agent")
+        assert !b.shows("TabSlinger runs from")
+        b.r.state.program.path = "/src/target/release/tabslinger"
+        b.redraw()
+        assert b.shows("TabSlinger runs from a build folder")
+    }
+}
+
+test "the commit is read beside the pictures, and unknown without it" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app")?
+        let found = Resources { fonts: "/app", assets: "/app" }
+        assert version_text(read_commit(found)) == "$VERSION (unknown)"
+        std.sys.write_text("/app/commit.txt", "0e5e8a249d\n")?
+        assert version_text(read_commit(found)) == "$VERSION (0e5e8a249d)"
+    }
+}

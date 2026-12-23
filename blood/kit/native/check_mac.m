@@ -1,9 +1,10 @@
-// Checks `kit_mac.m` without a window or an application on the screen:
+// Checks `kit_mac.m` and `print_mac.m` without a window or an application on the screen:
 //
-//     clang -std=c23 -fobjc-arc -framework AppKit -o /tmp/check_mac native/check_mac.m native/kit_mac.m && /tmp/check_mac
+//     clang -std=c23 -fobjc-arc -framework AppKit -o /tmp/check_mac native/check_mac.m native/kit_mac.m native/print_mac.m && /tmp/check_mac [FILE.pdf]
 //
 // The lines are those of the test in `native_tests.blood`.
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 #include "kit_native.h"
 
@@ -33,7 +34,38 @@ static BOOL press(NSString *chars, NSEventModifierFlags mods, unsigned short cod
 @implementation PlainDelegate
 @end
 
-int main(void) {
+static NSPrintOperation *g_print = nil;
+
+// Stands in for a print, so that no panel shows.
+static BOOL print_nothing(id self, SEL sel) { (void)sel; g_print = self; return NO; }
+static NSInteger cancel_panel(id self, SEL sel, id info) { (void)self; (void)sel; (void)info; return NSModalResponseCancel; }
+
+static int check_print(const char *path) {
+    CHECK(ts_kit_print_pdf((const uint8_t *)"no pdf", 6, (const uint8_t *)"a", 1, 612, 792) == TS_PRINT_UNREADABLE);
+    if (!path) return 0;
+    // AppKit runs a subclass of its own.
+    unsigned int classes = 0;
+    Class *all = objc_copyClassList(&classes);
+    for (unsigned int i = 0; i < classes; i++) {
+        for (Class c = all[i]; c; c = class_getSuperclass(c)) {
+            if (c != NSPrintOperation.class) continue;
+            method_setImplementation(class_getInstanceMethod(all[i], @selector(runOperation)), (IMP)print_nothing);
+            break;
+        }
+    }
+    free(all);
+    method_setImplementation(class_getInstanceMethod(NSPrintPanel.class, @selector(runModalWithPrintInfo:)), (IMP)cancel_panel);
+    NSData *pdf = [NSData dataWithContentsOfFile:@(path)];
+    CHECK(pdf.length > 0);
+    CHECK(ts_kit_print_pdf(pdf.bytes, pdf.length, (const uint8_t *)"Night Signal", 12, 595.28, 841.89) == TS_PRINT_CANCELLED);
+    CHECK(g_print && [g_print.jobTitle isEqualToString:@"Night Signal"] && g_print.showsPrintPanel);
+    // AppKit takes the paper of that size by its name, in whole points.
+    CHECK(fabs(g_print.printInfo.paperSize.width - 595.28) < 1 && fabs(g_print.printInfo.paperSize.height - 841.89) < 1);
+    CHECK(g_print.printInfo.topMargin == 36 && g_print.printInfo.orientation == NSPaperOrientationPortrait);
+    return 0;
+}
+
+int main(int count, char **args) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
@@ -101,6 +133,7 @@ int main(void) {
         CHECK(g_posts > before && g_kind == TS_EV_APPEARANCE && g_a == 1 && ts_kit_system_is_dark() == 1);
         NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         CHECK(g_a == 0 && ts_kit_system_is_dark() == 0);
+        if (check_print(count > 1 ? args[1] : NULL)) return 1;
         puts("ok");
     }
     return 0;

@@ -43,6 +43,14 @@ pub struct AppState {
     /// Where imported themes are kept; none without a home folder.
     pub themes_dir: Option<str> = .None
     pub settings_dialog: SettingsDialogState = SettingsDialogState {}
+    /// The dialog about the song, an export or the agents that is open.
+    pub dialog: DialogState = .Closed
+    pub program: ProgramInfo = ProgramInfo {}
+    /// What the dialogs want done after the event, and what the keys go to.
+    dialog_asks: Vec<DialogAsk> = []
+    wants_keys: Option<ui.Id> = .None
+    /// The ring around what has the keys shows: Tab moved them there.
+    shows_ring: bool = false
     /// The last error, shown in the status bar.
     pub status_error: Option<StatusError> = .None
     pub prefs: Prefs

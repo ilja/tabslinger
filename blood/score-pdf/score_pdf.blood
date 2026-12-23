@@ -50,6 +50,23 @@ pub fn ScorePages.write(score: ScorePages, fonts: pdf.Fonts) -> Vec<u8> needs { 
     score.bind(fonts, std.tasks.par_map(numbers.view_of()) { i => draw_page(score, fonts, i) })?
 }
 
+/// The file, unless `go_on` stops it: after every few pages it hears how far they are, 0 to 1, and
+/// answers whether to go on.
+pub fn ScorePages.write_while(score: ScorePages, fonts: pdf.Fonts, go_on: |f64| -> bool) -> Option<Vec<u8>> needs { std.tasks.Tasks } fails { pdf.BadFont } {
+    let count = score.count()
+    // So many that every core has work, and few enough that stopping is felt at once.
+    let step = std.num.max(std.tasks.Tasks.width(), 1u64)
+    let pages: Vec<Option<pdf.FinishedPage>> = Vec.with_capacity(count)
+    let from: u64 = 0
+    while from < count {
+        if !go_on(from.to_f64() / count.to_f64()) { return .None }
+        let numbers: Vec<u64> = [i for i in from..std.num.min(from + step, count)]
+        pages.append_move(std.tasks.par_map(numbers.view_of()) { i => draw_page(score, fonts, i) })
+        from += step
+    }
+    if go_on(1.0) { .Some(score.bind(fonts, move pages)?) } else { .None }
+}
+
 /// The file of the drawn pages.
 fn ScorePages.bind(score: ScorePages, fonts: pdf.Fonts, move pages: Vec<Option<pdf.FinishedPage>>) -> Vec<u8> fails { pdf.BadFont } {
     let about = pdf.Metadata { title: score.name.to_owned(), creator: "TabSlinger" }

@@ -60,7 +60,14 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .Save => s.save(mut tx)
         .SaveAs => s.save_as(mut tx)
         .Quit => s.request(.Quit, mut tx)
-        .ShowSettings => { if !s.has_modal() { s.settings_dialog = SettingsDialogState { open: true } } }
+        .ShowSettings => {
+            // It takes the place of Connect an Agent.
+            if s.dialog is .Connect(_) { s.close_dialog() }
+            if !s.has_modal() {
+                s.settings_dialog = SettingsDialogState { open: true }
+                s.focus_first(kit.dialog_cross_id(ui.key("root"), "settings"))
+            }
+        }
         .ToggleAgentEdits => s.toggle_agent_edits()
         .AddTrack => s.add_track()
         .DuplicateTrack => s.duplicate_track(track)
@@ -101,7 +108,10 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .ZoomIn => s.set_zoom(s.settings.zoom.stepped_in())
         .ZoomOut => s.set_zoom(s.settings.zoom.stepped_out())
         .ZoomReset => s.set_zoom(Zoom {})
-        .About => s.show_popup(.About)
+        .About => {
+            s.show_popup(.About)
+            if s.popup == .Some(.About) { s.focus_first(kit.dialog_button_id(ui.key("root"), "about", "ok")) }
+        }
         .KeySheet => s.show_popup(.Keys)
         .CommandPalette => s.toggle_commands(mut tx)
         .SongSettings => s.open_dialog(.SongSettings)

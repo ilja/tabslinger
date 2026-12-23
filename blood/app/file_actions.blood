@@ -34,7 +34,7 @@ pub fn AppState.request(mut s: AppState, move action: core.Pending, mut tx: Tx) 
         .Ask => {
             s.settings_dialog = SettingsDialogState {}
             s.popup = .None
-            tx.ask(.Focus { id: unsaved_save_id() })
+            s.focus_first(unsaved_save_id())
         }
         .Run(next) => s.run_pending(move next, mut tx)
         .Save | .Stay => {}

@@ -1,0 +1,159 @@
+/// The dialogs about the song, the exports and the agents: which one is open, and what its keys and
+/// buttons do. One can be open at a time.
+namespace app
+
+/// What a menu item asks for.
+@derive(Copy, Eq)
+pub enum DraftDialog { SongSettings, TrackSettings, BarSettings, ConnectAgent, ExportAudio, ExportPdf, Print }
+
+pub enum DialogState {
+    Closed
+    Settings(SettingsForm)
+    /// Notes a retune could not keep, in words.
+    Unfit(str)
+    Audio(AudioDialog)
+    Pdf(PdfDialog)
+    Connect(ConnectDialog)
+}
+
+pub fn DialogState.is_open(d: DialogState) -> bool { !(d is .Closed) }
+
+/// What the dialogs hear. One that is not for the open dialog does nothing.
+pub enum DialogMsg {
+    /// Escape, the cross, Cancel, or a press beside the dialog.
+    Close
+    /// Return, or the button it stands for.
+    Accept
+    Typed { entry: Entry, change: ui.FieldChange }
+    Pick { picker: Picker, msg: kit.PopupMsg }
+    Segment { of: FormSegments, index: u64 }
+    Flip { which: FormSwitch }
+    ScrollForm { by: kit.ScrollMsg }
+    AudioRange { index: u64 }
+    AudioDepth { index: u64 }
+    Paper { index: u64 }
+    /// The file for the open export.
+    ExportFile { file: Chosen }
+    /// The thread that writes got on.
+    ExportGot { look: ExportLook }
+    Setup { index: u64 }
+    CopySetup
+    /// The setup text for `choice` is on the clipboard, or could not be put there.
+    Copied { choice: mcp.SetupChoice, done: bool }
+    Printed { problem: str }
+}
+
+fn in_dialog(move msg: DialogMsg) -> Msg { .Dialog { msg: move msg } }
+
+/// What the dialogs ask of the window, the system or the thread that writes files.
+pub enum DialogAsk {
+    /// Where to write an export; `DialogMsg.ExportFile` answers.
+    ExportPanel { title: str, name: str, extension: str }
+    WritePdf { order: PdfOrder }
+    CancelExport
+    Print { order: PdfOrder }
+    /// Put the text on the clipboard; `DialogMsg.Copied` answers.
+    Copy { choice: mcp.SetupChoice, text: str }
+}
+
+pub fn AppState.close_dialog(mut s: AppState) { s.dialog = .Closed }
+
+/// What a message to a dialog does.
+pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg) needs { std.sys.Fs } {
+    match move msg {
+        .Close => {
+            if s.dialog is .Pdf(d) && d.writing is .Some(_) { s.dialog_asks.push(.CancelExport) }
+            s.close_dialog()
+        }
+        .Accept => s.accept_dialog()
+        // The window has put it into the field already.
+        .Typed { .. } => {}
+        .Pick { picker, msg: asked } => {
+            let owner: Option<ui.Id> = .None
+            s.change_form() { mut f => owner = f.pick(picker, asked) }
+            if owner is .Some(id) { s.wants_keys = .Some(id) }
+        }
+        .Segment { of, index } => s.change_form() { mut f => f.choose_segment(of, index) }
+        .Flip { which } => s.change_form() { mut f => f.flip(which) }
+        .ScrollForm { by } => {
+            let window = s.window
+            s.change_form() { mut f => f.scroll.update(by, f.view_height(window)) }
+        }
+        .AudioRange { index } => { if s.dialog is .Audio(d) { s.dialog = .Audio(AudioDialog { selection: index == 1, ..d }) } }
+        .AudioDepth { index } => { if s.dialog is .Audio(d) && index < BIT_DEPTHS.len() { s.dialog = .Audio(AudioDialog { depth: BIT_DEPTHS[index], ..d }) } }
+        .Paper { index } => {
+            if index >= score_pdf.PAPERS.len() { return }
+            s.settings.paper = score_pdf.PAPERS[index]
+            s.keep_settings()
+        }
+        .ExportFile { file } => s.export_file_chosen(move file)
+        .ExportGot { look } => s.export_got(look)
+        .Setup { index } => {
+            if s.dialog is .Connect(d) && index < mcp.SETUP_CHOICES.len() {
+                s.dialog = .Connect(ConnectDialog { choice: mcp.SETUP_CHOICES[index] })
+            }
+        }
+        .CopySetup => { if s.dialog is .Connect(d) { s.dialog_asks.push(.Copy { choice: d.choice, text: d.choice.text(s.program.path) }) } }
+        .Copied { choice, done } => {
+            if s.dialog is .Connect(d) { s.dialog = .Connect(ConnectDialog { choice: d.choice, copied: done && d.choice == choice }) }
+        }
+        // Without a problem, an error that shows stays to be read.
+        .Printed { problem } => { if !problem.is_empty() { s.report(problem) } }
+    }
+}
+
+/// Return, or the button it stands for.
+fn AppState.accept_dialog(mut s: AppState) {
+    match s.dialog {
+        .Settings(_) => s.accept_settings()
+        .Unfit(_) | .Connect(_) => s.close_dialog()
+        .Pdf(d) => { if d.writing is .None { s.ask_export_file("Export PDF", "pdf") } }
+        .Audio(_) | .Closed => {}
+    }
+}
+
+/// Changes the settings that are open, if any. They are taken out and put back, as a payload cannot be
+/// changed in its place.
+@inline
+fn AppState.change_form(mut s: AppState, change: |mut SettingsForm| -> ()) {
+    match move std.mem.replace(mut s.dialog, .Closed) {
+        .Settings(form) => {
+            let f = move form
+            change(mut f)
+            s.dialog = .Settings(move f)
+        }
+        other => s.dialog = move other
+    }
+}
+
+/// Takes what was typed in a dialog: a field has to have its text before `ui` goes on.
+fn AppState.type_in_dialog(mut s: AppState, entry: Entry, change: ui.FieldChange) {
+    s.change_form() { mut f => { let _ = f.texts[entry.place()].apply_change(change) } }
+}
+
+/// Applies the changed entries as one undo step; the dialog stays open with a message when they
+/// cannot be applied.
+fn AppState.accept_settings(mut s: AppState) {
+    let applied = s.apply_settings()
+    match move applied {
+        .Ok(unfit) => {
+            s.dialog = if unfit is .Some(report) { .Unfit(report.clone()) } else { .Closed }
+            s.refresh_score()
+        }
+        .Err(reason) => s.change_form() { mut f => f.error = reason.clone() }
+    }
+}
+
+/// Runs the commands of the form. Answers what to tell about notes that did not fit, or what is
+/// wrong with an entry.
+fn AppState.apply_settings(mut s: AppState) -> std.Result<Option<str>, str> {
+    let .Settings(form) = s.dialog else { return .Ok(.None) }
+    let commands = form.commands() catch { error => return .Err("$error") }
+    if commands.is_empty() { return .Ok(.None) }
+    if form.document != s.open.id().number() { return .Err("Another song is open now. Cancel and open the settings again.") }
+    let label = form.label()
+    let outcome = try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply_all(.User, label, commands)? })? })? } catch {
+        core.StepError { error, .. } => return .Err("$error")
+    }
+    .Ok(core.unfit_message(outcome.unfit))
+}

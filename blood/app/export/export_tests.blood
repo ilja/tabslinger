@@ -1,0 +1,202 @@
+/// Exports and prints: the dialogs, the thread that writes, and what is left when it is stopped.
+namespace app
+
+/// What the thread would write, without fonts.
+fn some_pdf(size: u64) -> std.Result<Option<Vec<u8>>, NoPdf> { .Ok(.Some(Vec.filled(size, 0x25u8))) }
+
+fn names_in(folder: str) -> str needs { std.sys.Fs } { std.text.join([entry.name.clone() for entry in std.sys.Fs.list(folder) ?? []], " ") }
+
+fn order_to(path: str) -> PdfOrder { PdfOrder { song: core.sample_song(), track: 0, name: "Night Signal", paper: .A4, path: path.clone() } }
+
+/// The export dialog with the panel's answer `chosen`, up to where the thread takes over.
+fn exporting_bench(chosen: str) -> Bench needs { BenchHost, DialogHost, ui.desktop.MemoryDesktopCtrl } {
+    let b = sample_bench()
+    b.run("export-pdf")
+    ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some(chosen.clone()))
+    b.click("export-pdf/panel/footer/choose")
+    b.run_asks()
+    b
+}
+
+test "the dialog asks for a file, shows the progress, and closes when the file is there" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        std.sys.Fs.make_dir_all("/x")?
+        let b = exporting_bench("/x/song")
+        let asked = ui.desktop.MemoryDesktopCtrl.save_calls()
+        assert asked.len() == 1 && asked[0].default_name == .Some("Night Signal.pdf") && asked[0].allowed_extensions == ["pdf"]
+        assert b.shows("Writing song.pdf…")
+        let .Some(order) = ExportOrders.next() else { assert false; return }
+        assert order.path == "/x/song.pdf" && order.name == "Night Signal" && order.song == core.sample_song()
+        assert ExportOrders.report(0.5)
+        b.run_asks()
+        assert b.r.state.dialog is .Pdf(d) && d.progress == 0.5
+        ExportOrders.ended(write_made(order.path) { => some_pdf(9) })
+        b.run_asks()
+        assert !b.is_open() && b.r.state.files.error is .None
+        assert names_in("/x") == "song.pdf" && std.sys.Fs.read("/x/song.pdf")?.len() == 9
+    }
+}
+
+test "cancelling in the middle closes the dialog and leaves no file" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        std.sys.Fs.make_dir_all("/x")?
+        // While the pages are made, and at the last moment.
+        for pages_done in [false, true] {
+            let b = exporting_bench("/x/song.pdf")
+            let .Some(order) = ExportOrders.next() else { assert false; return }
+            if !pages_done { b.click("export-pdf/panel/footer/cancel") }
+            let outcome = write_made(order.path) { =>
+                if ExportOrders.report(0.5) { some_pdf(9) } else { .Ok(.None) }
+            }
+            if pages_done { assert outcome is .Done(_) } else {
+                b.run_asks()
+                assert !b.is_open()
+            }
+            let _ = std.sys.Fs.remove("/x/song.pdf") ?? ()
+        }
+        let b = exporting_bench("/x/song.pdf")
+        let .Some(order) = ExportOrders.next() else { assert false; return }
+        let outcome = write_made(order.path) { =>
+            b.key("Esc")
+            b.run_asks()
+            some_pdf(9)
+        }
+        assert outcome == .Cancelled && !b.is_open() && names_in("/x") == ""
+    }
+}
+
+test "a file that cannot be written says why, and one without fonts too" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        let b = exporting_bench("/missing/song.pdf")
+        let .Some(order) = ExportOrders.next() else { assert false; return }
+        ExportOrders.ended(write_made(order.path) { => some_pdf(9) })
+        b.run_asks()
+        assert b.shows("Couldn’t export “song.pdf”") && b.shows("No such file or directory (os error 2)")
+        assert (try make_pdf(order, nowhere(), { _done => true })) == .Err(NoPdf { reason: "No such file or directory (os error 2)" })
+    }
+}
+
+test "a name that the panel did not ask about is refused, and a failed panel is told" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        std.sys.Fs.make_dir_all("/x")?
+        std.sys.write_text("/x/song.pdf", "old")?
+        let b = exporting_bench("/x/song")
+        assert b.shows("A file with that name exists. Choose it in the panel to replace it.")
+        assert b.is_open() && !b.shows("Writing")
+        b.send(in_dialog(.ExportFile { file: .Cancelled }))
+        b.send(in_dialog(.ExportFile { file: .Failed("no panel") }))
+        assert b.is_open() && b.shows("no panel")
+        // The song was opened behind the panel.
+        b.r.state.replace_song(core.sample_song(), .None)
+        b.send(in_dialog(.ExportFile { file: .File("/x/other.pdf") }))
+        assert !b.shows("Writing") && b.r.state.dialog_asks.is_empty()
+    }
+}
+
+test "the paper is a setting that lasts, and return exports on it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let (state, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let b = Bench.of(move state)
+        b.run("export-pdf")
+        for _ in 0..4u64 { if b.focused_name().contains("Paper") { break }; b.key("Tab") }
+        b.key("→")
+        assert b.r.state.settings.paper == .Letter
+        // With the keys on Cancel too.
+        b.key("Tab")
+        assert b.focused_name().contains("Cancel")
+        b.key("↩")
+        assert b.r.state.dialog_asks.len() == 1 && b.r.state.dialog_asks[0] is .ExportPanel { .. }
+        let (again, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        assert again.settings.paper == .Letter
+    }
+}
+
+test "tab goes through the export dialogs as in the Rust app" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for (id, wanted) in [("export-pdf", ["Close", "Paper", "Cancel", "Export"]), ("export-audio", ["Close", "Range", "Format", "Cancel"])] {
+            let b = sample_bench()
+            b.run(id)
+            let names = b.tab_round()
+            assert names.len() == wanted.len()
+            for i in 0..names.len() { assert names[i].contains(wanted[i]) }
+        }
+    }
+}
+
+test "the audio export shows its choices, and exports nothing yet" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("export-audio")
+        assert b.shows("Whole song") && !b.shows("Selection")
+        let depth = b.rect("export/panel/body/WAV/depth")
+        b.click_at(depth.right() - 10.0, depth.y + 10.0)
+        assert b.r.state.dialog is .Audio(d) && d == AudioDialog { depth: .TwentyFour }
+        b.key("↩")
+        b.click("export/panel/footer/choose")
+        assert b.is_open() && b.r.state.dialog_asks.is_empty()
+        b.key("Esc")
+        b.r.state.open.edit_session({ mut session => session.select_range(core.Cursor {}, core.Cursor { bar: 1 }) })
+        b.run("export-audio")
+        assert b.shows("Selection") && b.r.state.dialog is .Audio(d) && d.selection
+    }
+}
+
+test "a print goes to the panel, and only a problem is told" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        let b = sample_bench()
+        b.r.state.report_until_a_key("The lens could not be applied")
+        b.run("print")
+        assert b.r.state.dialog_asks.len() == 1 && b.r.state.dialog_asks[0] is .Print { order } && order.track == 0 && order.paper == .A4
+        b.r.state.dialog_asks.clear()
+        b.send(in_dialog(.Printed { problem: print_problem(.Ok(.Cancelled)) }))
+        assert b.shows("The lens could not be applied")
+        b.send(in_dialog(.Printed { problem: print_problem(.Ok(.Unsupported)) }))
+        assert b.shows("Printing is not available here.")
+        b.run("print")
+        b.run_asks()
+        assert b.shows("No such file or directory (os error 2)")
+    }
+}
+
+test "the thread writes what it is asked for, and ends with the window" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks, ExportThread } {
+        scope {
+            let writer = fork { run_exports(nowhere()) }
+            ExportDesk.start(order_to("/x/song.pdf"))
+            // It fails at once, as there are no fonts.
+            while ExportDesk.look().outcome is .None {}
+            assert ExportDesk.look().outcome == .Some(.Failed("No such file or directory (os error 2)"))
+            ExportDesk.close()
+            std.tasks.Task.join_ok(move writer)
+        }
+        // What is asked for after that is not taken.
+        assert ExportOrders.next() is .None
+    }
+}
+
+test "an order takes the place of the one before, and quitting stops what runs" {
+    let board = ExportBoard {}
+    board.start(order_to("/a.pdf"))
+    assert board.take() is .Some(first) && first.path == "/a.pdf"
+    assert board.report(0.4) && board.look.progress == 0.4
+    board.start(order_to("/b.pdf"))
+    assert !board.report(0.5) && board.look == ExportLook {}
+    board.ended(.Cancelled)
+    assert board.look.outcome is .None
+    assert board.take() is .Some(second) && second.path == "/b.pdf" && board.report(0.1)
+    board.close()
+    assert !board.report(0.2) && board.take() is .None
+}
+
+test "quitting stops a running export, which leaves no file" {
+    provide { std.sys.MemFs, ExportThread } {
+        std.sys.Fs.make_dir_all("/x")?
+        ExportDesk.start(order_to("/x/song.pdf"))
+        let .Some(order) = ExportOrders.next() else { assert false; return }
+        let outcome = write_made(order.path) { =>
+            ExportDesk.close()
+            some_pdf(9)
+        }
+        assert outcome == .Cancelled && names_in("/x") == "" && ExportOrders.next() is .None
+    }
+}
