@@ -155,3 +155,13 @@ test "voices with positions past 64 bits take keys, commands and lenses" {
         survives_use(mut t, move song)
     }
 }
+
+test "a gap beside deeply nested tuplets is not padded with thousands of rests" {
+    let song = sample_song()
+    song.bars[0].meter = TimeSignature { numerator: 64, denominator: 1 }
+    let deep = Duration { base: Fraction.new(1, 8), tuplets: Tuplets.parse("31:1/29:1/27:1") ?? Tuplets {} }
+    song.tracks[0].bars[0].voices = [Voice { beats: [Beat.rest(deep)] }]
+    let s = EditorSession.new(Document.new(song))
+    let _ = try s.press(.Pad)
+    assert s.document().song().tracks[0].bars[0].voices[0].beats.len() < 200
+}

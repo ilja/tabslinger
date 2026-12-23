@@ -144,11 +144,15 @@ priv fn multiple_below(value: Fraction, step: Fraction) -> Fraction requires ste
     Fraction { num: steps.num / steps.den.to_i64(), den: 1 }.mul(step)
 }
 
+/// The most whole notes that are written in a tuplet for a gap. Nested tuplets such as 31:1/29:1 would
+/// put thousands of rests in a gap of one beat, which nobody reads.
+priv const MOST_WRITTEN: Fraction = Fraction { num: 64, den: 1 }
+
 /// Note values in `tuplets` that last `span`, when there are such values.
 priv fn written_in(tuplets: Tuplets, span: Fraction) -> Option<Vec<Duration>> {
     if tuplets.is_empty() || span <= ZERO { return .None }
     let written = span.div(tuplets.ratio())
-    if written.den > 128 || !is_binary(written) { return .None }
+    if written.den > 128 || !is_binary(written) || written > MOST_WRITTEN { return .None }
     let durations = fill_durations(ZERO, written)
     for duration in mut durations { duration.tuplets = tuplets }
     .Some(durations)
