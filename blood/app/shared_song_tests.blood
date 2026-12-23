@@ -1,0 +1,398 @@
+/// The app held to `SharedWorld`: an agent's calls between any two inputs of a person who has a lens, a
+/// dialog, a name, a number or a selection in hand. The calls go through `AppState.agent_call`, the
+/// inputs through what the window calls, and after each the song, what is open, what the person is told
+/// and the reply have to be what the model says.
+namespace app
+
+priv const SHARED_FILE: str = "/songs/a.tabslinger"
+priv const OTHER_FILE: str = "/songs/b.tabslinger"
+
+/// One fault that a harness can plant, to show that the search finds it.
+@derive(Copy, Eq)
+priv enum SharedFault {
+    None
+    /// The window does not look at what the agent changed.
+    MissesEdits
+    /// The late call names the revision of now.
+    TrustsLateCalls
+    /// What the person is told is thrown away.
+    KeepsQuiet
+    /// The song is saved as the lens shows it.
+    SavesDraft
+    /// A lens writes where its beat stood when it opened.
+    WritesByNumber
+}
+
+struct SharedTable {
+    s: AppState
+    w: SharedWorld
+    plan: SharedPlan
+    fault: SharedFault = .None
+    /// The whole song before each step that is applied.
+    kept: Vec<core.Song> = []
+    drift: str = ""
+}
+
+priv fn word_text(word: u8, first: str) -> str {
+    match word {
+        BLANK => ""
+        MINE => "Mine"
+        THEIRS => "Theirs"
+        _ => first.clone()
+    }
+}
+
+priv fn first_letter(text: str) -> u8 { if text.is_empty() { BLANK } else { text.byte(0) } }
+
+priv fn letter_text(letter: u8) -> str { std.text.from_utf8([letter]) ?? "" }
+
+/// The song that a tiny one stands for.
+fn TinySong.whole(s: TinySong) -> core.Song {
+    let song = core.new_document_song()
+    song.title = letter_text(s.title)
+    song.bars = [core.MasterBar {} for _ in s.bars]
+    song.tracks = [core.Track { name: letter_text(s.tracks[t].word), instrument: "", bars: [whole_bar(cell) for cell in s.cells[t]] } for t in 0..s.tracks.len()]
+    song
+}
+
+priv fn whole_bar(cell: TinyCell) -> core.Bar {
+    let beat = core.Beat { duration: core.Duration.plain(1), notes: [core.Note { string: 2, fret: .Number(cell.low) }] }
+    core.Bar { voices: [core.Voice { beats: [beat] }] }
+}
+
+priv fn tiny_fret(beat: core.Beat, string: u8) -> u8 { if beat.note_on(string) is .Some(note) && note.fret is .Number(fret) { fret } else { 0 } }
+
+priv fn tiny_cell(bar: core.Bar) -> TinyCell {
+    if bar.voices[0].beats.is_empty() { return TinyCell {} }
+    let beat: view core.Beat = bar.voices[0].beats[0]
+    TinyCell { beat: true, low: tiny_fret(beat, 2), top: tiny_fret(beat, 1), text: if beat.marks.text is .Some(text) { first_letter(text.as_str().to_owned()) } else { BLANK } }
+}
+
+priv fn tiny_of(song: core.Song) -> TinySong {
+    TinySong {
+        title: first_letter(song.title)
+        tracks: [TinyPart { id: 0, word: first_letter(track.name) } for track in song.tracks]
+        bars: [TinyPart { id: 0, word: if bar.section is .Some(name) { first_letter(name) } else { BLANK } } for bar in song.bars]
+        cells: [[tiny_cell(bar) for bar in track.bars] for track in song.tracks]
+    }
+}
+
+priv fn SharedTable.of(plan: SharedPlan, fault: SharedFault) -> SharedTable {
+    let table = SharedTable { s: provide { std.tasks.Tasks.Deterministic } { AppState.with_song(first_song().whole()) }, w: plan.start(), plan, fault }
+    table.start_over()
+    table
+}
+
+/// The first song in its file, and what the plan opens on it.
+fn SharedTable.start_over(mut t: SharedTable) {
+    t.s.open = core.OpenDocument.new(first_song().whole())
+    let _ = t.s.open.mark_saved(SHARED_FILE.clone())
+    t.s.lens = LensState {}
+    t.s.dialog = .Closed
+    t.s.popup = .None
+    t.s.renaming = .None
+    t.s.status_error = .None
+    t.s.dialog_asks.clear()
+    t.s.files = FileState {}
+    t.kept.clear()
+    t.drift = ""
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        t.s.show_replaced_song()
+        t.s.place_cursor(core.Cursor { track: 1, bar: 1 })
+        if t.plan.opening() is .Some(act) { t.do_it(act) }
+        if t.s.open.document().can_undo() { t.kept.push(first_song().whole()) }
+    }
+    t.w = t.plan.start()
+    t.drift = t.differs()
+}
+
+/// What typing "Mine" over the selected text of a field sends.
+priv fn typed_mine(field: ui.TextField) -> ui.FieldChange {
+    ui.FieldChange { operation: .Commit, selection: ui.FieldSelection { anchor: 0, caret: field.value.len() }, text: "Mine" }
+}
+
+priv fn form_entry(of: SettingsOf) -> Entry { match of { .Song { .. } => .Title, .Track { .. } => .TrackName, .Bar { .. } => .Section } }
+
+fn SharedTable.type_mine(mut t: SharedTable) needs { std.sys.Fs, std.tasks.Tasks } {
+    let tx = Tx {}
+    if t.s.lens.is_open() {
+        let change = typed_mine(t.s.lens.field)
+        let _ = t.s.lens.field.apply_change(change)
+        return t.s.update(.Lens { by: .Typed { change } }, mut tx)
+    }
+    if t.s.dialog is .Settings(form) {
+        let entry = form_entry(form.of)
+        let change = typed_mine(form.texts[entry.place()])
+        return t.s.type_in_dialog(entry, change)
+    }
+    let change = typed_mine(t.s.track_name)
+    let _ = t.s.track_name.apply_change(change)
+}
+
+/// The input of the person as the window hands it on.
+fn SharedTable.do_it(mut t: SharedTable, act: SharedAct) needs { std.sys.Fs, std.tasks.Tasks } {
+    let tx = Tx {}
+    let lens = t.s.lens.is_open()
+    match act {
+        .OpenLens => t.s.press_key(.Lens(.Text))
+        .OpenForm(of) => t.s.open_dialog(match of { .Song => .SongSettings, .Track => .TrackSettings, .Bar => .BarSettings })
+        .OpenRename => t.s.rename_track(t.s.open.session().cursor().track, mut tx)
+        .Type => t.type_mine()
+        .Accept => {
+            if lens { t.s.update(lens_close(.Apply), mut tx) } else if t.s.dialog.is_open() { t.s.update(in_dialog(.Accept), mut tx) } else {
+                t.s.update(.CommitName, mut tx)
+                t.s.close_popup()
+            }
+        }
+        .Leave => t.s.update(lens_close(.Leave), mut tx)
+        .Cancel => {
+            if lens { t.s.update(lens_close(.Cancel), mut tx) } else if t.s.dialog.is_open() { t.s.update(in_dialog(.Close), mut tx) } else {
+                t.s.update(.CancelName, mut tx)
+                t.s.close_popup()
+            }
+        }
+        .Undo => t.s.press_key(.Undo)
+        .Redo => t.s.press_key(.Redo)
+        .Save => t.s.update(run_msg("file-save"), mut tx)
+        .Digit(digit) => t.s.press_key(.Digit(digit))
+        .Select => {
+            let (from, to) = (t.s.open.session().cursor_at(0, 0, .None), t.s.open.session().cursor_at(1, 0, .None))
+            t.s.open.edit_session({ mut session => session.select_range(from, to) })
+        }
+        .Erase => t.s.press_key(.Delete)
+        .Point(at) => t.s.place_cursor(core.Cursor { track: at.track, bar: at.bar })
+        _ => {}
+    }
+}
+
+/// The tool, and its arguments after the guard.
+priv fn call_text(act: SharedAct) -> (str, str) {
+    match act {
+        .AgentInsertsBar => ("insert_bars", "\"bar\":1,\"count\":1")
+        .AgentDeletesBar(bar) => ("delete_bars", "\"bar\":${bar + 1},\"count\":1")
+        .AgentMovesTrack => ("move_track", "\"track\":1,\"to\":2")
+        .AgentDeletesTrack(track) => ("delete_track", "\"track\":${track + 1}")
+        .AgentAddsTrack => ("add_track", "\"name\":\"Theirs\",\"at\":1")
+        .AgentMarks(at) => ("set_mark", "\"track\":${at.track + 1},\"bar\":${at.bar + 1},\"pos\":\"0\",\"mark\":{\"type\":\"text\",\"text\":\"Theirs\"}")
+        .AgentDropsNote(at) => ("delete_note", "\"track\":${at.track + 1},\"bar\":${at.bar + 1},\"pos\":\"0\",\"string\":2")
+        .AgentNamesBar(bar) => ("set_section", "\"bar\":${bar + 1},\"name\":\"Theirs\"")
+        .AgentNamesTrack(track) => ("set_track", "\"track\":${track + 1},\"name\":\"Theirs\"")
+        .AgentUndoes => ("undo", "")
+        .AgentRedoes => ("redo", "")
+        .AgentOpens => ("open", "\"path\":\"$OTHER_FILE\"")
+        .AgentSaves => ("save", "")
+        .AgentOnlyTries => ("batch", "\"dry_run\":true,\"steps\":[{\"tool\":\"set_song_info\",\"title\":\"Theirs\"}]")
+        // Late, off, or meant.
+        _ => ("set_song_info", "\"title\":\"Theirs\"")
+    }
+}
+
+fn SharedTable.call(mut t: SharedTable, act: SharedAct) -> SharedReply needs { std.sys.Fs, std.tasks.Tasks } {
+    let (tool, more) = call_text(act)
+    let revision = t.s.open.document().revision()
+    if act is .AgentIsLate && t.fault != .TrustsLateCalls { revision = if revision > 0 { revision - 1 } else { 1 } }
+    let request = mcp.Request { tool, arguments: "{\"document\":\"${t.s.open.id()}\",\"expected_revision\":$revision${if more.is_empty() { "" } else { "," }}$more}" }
+    t.s.allow_agent_edits = !(act is .AgentIsOff)
+    let response = if t.fault == .MissesEdits { mcp.call_tool(mut t.s.open, t.s.allow_agent_edits, request.tool, request.arguments).response() } else { t.s.agent_call(request) }
+    t.s.allow_agent_edits = true
+    if response.is_error { return .Refused }
+    if response.result.contains("\"changed\":true") && !(act is .AgentOnlyTries) { .Changed } else { .Unchanged }
+}
+
+priv fn applied_steps(document: core.Document) -> u64 {
+    let count: u64 = 0
+    for step in document.history() { if step.applied { count += 1 } }
+    count
+}
+
+/// Does `act` in the app and in the model, and notes the first thing they do not agree on.
+fn SharedTable.take(mut t: SharedTable, act: SharedAct) {
+    let before = t.s.song().to_owned()
+    let (steps, id) = (applied_steps(t.s.open.document()), t.s.open.id())
+    t.s.status_error = .None
+    let reply = SharedReply.None
+    let written: Option<TinySong> = .None
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let ready = try {
+            std.sys.Fs.make_dir_all("/songs")?
+            std.sys.write_text(OTHER_FILE, core.encode_song(other_song().whole()))?
+        }
+        assert_ready(ready.is_ok(), mut t.drift)
+        if act.is_agent() { reply = t.call(act) } else {
+            t.plant_before(act)
+            t.do_it(act)
+        }
+        if act is .Save | .AgentSaves { if t.s.open.path() is .Some(path) { written = tiny_file(path.to_owned()) } }
+    }
+    if t.fault == .KeepsQuiet { t.s.status_error = .None }
+    let told = t.s.status_error is .Some(_)
+    let news = t.w.take(act)
+    if told != news.told { t.note(if told { "told something" } else { "told nothing" }) }
+    if reply != news.reply { t.note("the reply is wrong") }
+    if written is .Some(song) { if !(t.w.file is .Some(meant) && looks_like(song, meant)) { t.note("the file holds another song") } }
+    t.check_undo(act, before, steps, id)
+    let differs = t.differs()
+    if !differs.is_empty() { t.note(differs) }
+}
+
+priv fn assert_ready(ready: bool, mut drift: str) { if !ready { drift = "no files" } }
+
+fn SharedTable.note(mut t: SharedTable, what: str) { if t.drift.is_empty() { t.drift = what.clone() } }
+
+priv fn tiny_file(path: str) -> Option<TinySong> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return .None
+    let song = core.decode_song(text) ?? return .None
+    .Some(tiny_of(song))
+}
+
+/// An undo of the person gives back the whole song from before the step, and not only its letters.
+fn SharedTable.check_undo(mut t: SharedTable, act: SharedAct, before: core.Song, steps: u64, id: core.DocumentId) {
+    if t.s.open.id() != id { return t.kept.clear() }
+    let now = applied_steps(t.s.open.document())
+    if act is .Undo && now < steps { if now >= t.kept.len() || t.kept[now] != t.s.song() { t.note("undo gave another song") } }
+    // The second digit of a number goes into the step of the first.
+    if now == steps + 1 {
+        t.kept.truncate(steps)
+        if act is .Redo && steps < t.kept.len() { return }
+        t.kept.push(before.clone())
+    }
+}
+
+/// Plants the faults that sit between the window and the song.
+fn SharedTable.plant_before(mut t: SharedTable, act: SharedAct) {
+    if t.fault == .SavesDraft && act is .Save && t.s.lens.is_open() { t.s.leave_lens_or_report() }
+    if t.fault == .WritesByNumber && act is .Accept && t.s.lens.is_open() {
+        let edit = core.LensEdit { label: "Text", commands: [.SetMark(core.SetMark { at: core.BeatPosition { track: 2, bar: 2, pos: core.ZERO }, mark: .Text(core.MarkText.new("Mine") ?? return) })] }
+        t.s.lens = LensState {}
+        let _ = try t.s.open.edit_session({ mut session => session.apply_lens(edit)? })
+    }
+}
+
+/// What the app holds that the model does not; empty when they agree.
+fn SharedTable.differs(t: SharedTable) -> str {
+    let document: view core.Document = t.s.open.document()
+    if !looks_like(tiny_of(document.song()), t.w.song) { return "the song" }
+    if document.revision() != t.w.revision || t.s.open.is_dirty() != t.w.dirty() { return "the revision" }
+    if document.can_undo() != !t.w.past.is_empty() || document.can_redo() != !t.w.future.is_empty() { return "the history" }
+    if t.s.open.id().number() != t.w.document { return "the document" }
+    let cursor = t.s.open.session().cursor()
+    if cursor.track != t.w.at.track || cursor.bar != t.w.at.bar || cursor.pos != core.ZERO { return "the cursor" }
+    let selected: Option<(u64, u64)> = if t.s.open.session().selection() is .Some(range) { .Some((range.range().0.bar, range.range().1.bar)) } else { .None }
+    if selected != t.w.selected { return "the selection" }
+    t.differs_open()
+}
+
+fn SharedTable.differs_open(t: SharedTable) -> str {
+    let lens = t.s.lens.is_open()
+    let form = t.s.dialog.is_open()
+    let rename = t.s.renaming is .Some(_)
+    match t.w.open {
+        .Nothing => if lens || form || rename { "something is open" } else { "" }
+        .Lens { text, .. } => {
+            if !lens || form || rename { return "the lens" }
+            let at = t.w.target()
+            let .Some(shown) = lens_beat(t.s.lens) else { return "no lens" }
+            if shown.track.to_u64() != at.track + 1 || shown.bar.to_u64() != at.bar + 1 { return "the beat of the lens" }
+            if first_letter(t.s.lens.field.value) != text { "the text of the lens" } else { "" }
+        }
+        .Form { of, document, track, bar, before, typed, error } => {
+            let .Settings(open) = t.s.dialog else { return "the dialog" }
+            if lens || rename { return "more than the dialog" }
+            if open.document != document || open.error.is_empty() == error { return "the message of the dialog" }
+            if first_letter(open.text(form_entry(open.of))) != (if typed { MINE } else { before }) { return "the entry of the dialog" }
+            if document != t.w.document { return "" }
+            let number = match open.of { .Song { before, .. } | .Track { before, .. } => before.track, .Bar { bar, .. } => bar.to_u64() - 1 }
+            let meant = if of == .Bar { place_of(t.w.song.bars, bar) } else { place_of(t.w.song.tracks, track) }
+            if meant != .Some(number) { "what the dialog is for" } else { "" }
+        }
+        .Rename { track, before, typed } => {
+            let .Some(renaming) = t.s.renaming else { return "the name" }
+            if lens || form { return "more than the name" }
+            if t.s.open.document().track_index(renaming.track) != place_of(t.w.song.tracks, track) { return "the track of the name" }
+            if first_letter(t.s.track_name.value) != (if typed { MINE } else { before }) { "the typed name" } else { "" }
+        }
+    }
+}
+
+/// The beat that the open text lens writes over.
+priv fn lens_beat(lens: LensState) -> Option<core.BeatPosition> {
+    let .Some(open) = lens.open else { return .None }
+    let .Text(draft) = open.draft() else { return .None }
+    let .Some(beat) = draft.targets().beat() else { return .None }
+    .Some(beat.at)
+}
+
+impl verify.Sut<SharedWorld, SharedAct> for SharedTable {
+    fn reset(mut t: Self) { t.start_over() }
+    fn apply(mut t: Self, act: SharedAct) fails { verify.Refused } {
+        t.w.spend(act)
+        t.take(act)
+    }
+    fn observe(t: Self) -> SharedWorld { SharedWorld { drift: t.drift.clone(), ..t.w.clone() } }
+}
+
+/// Plays the acts that led to a disagreement once more, and tells the story.
+priv fn told_story(plan: SharedPlan, fault: SharedFault, acts: Vec<SharedAct>) -> str {
+    let table = SharedTable.of(plan, fault)
+    let story: str = ""
+    for act in acts {
+        table.take(act)
+        story.push("${act.name()}; ")
+    }
+    "$story=> ${table.drift}"
+}
+
+/// Every order of what `plan` lets the two do, in the model and in the app.
+priv fn try_plan(plan: SharedPlan, fault: SharedFault) -> verify.Proof<SharedAct> {
+    let spec = verify.spec<SharedModel, SharedWorld, SharedAct>(SharedModel { plan })
+    let explored = spec.try_explore(.{ name: "shared_song", deadlock: false })
+    if !(explored.verdict is .Proved { .. }) { return explored.verdict }
+    let table = SharedTable.of(plan, fault)
+    let proof = spec.try_conform(explored.space, mut table, .{ name: "shared_song" })
+    if fault == .None { if proof is .Violated { witness, .. } && witness is .Edge { steps, .. } { let _ = dbg(told_story(plan, fault, steps)) } }
+    proof
+}
+
+test "a lens keeps its beat and its text in every order of an agent's calls" { try_plan(.Lens, .None).assert_proved() }
+
+test "the settings of a song keep what was typed in every order of an agent's calls" { try_plan(.SongForm, .None).assert_proved() }
+
+test "the settings of a track keep to it in every order of an agent's calls" { try_plan(.TrackForm, .None).assert_proved() }
+
+test "the settings of a bar keep to it in every order of an agent's calls" { try_plan(.BarForm, .None).assert_proved() }
+
+test "a name that is typed keeps to its track in every order of an agent's calls" { try_plan(.Rename, .None).assert_proved() }
+
+test "digits and an agent's calls in every order make the steps they should" { try_plan(.Typing, .None).assert_proved() }
+
+test "a selection never comes to name other notes in any order of an agent's calls" { try_plan(.Selecting, .None).assert_proved() }
+
+/// How long a mixed run is, and how many each seed makes: with the seeds of one test run some thousand
+/// acts, half of them of each side.
+priv const MIXED_ACTS: u64 = 60
+priv const MIXED_RUNS: u64 = 10
+
+test "a long day of an agent and a person leaves what the model says" (seed: u64) {
+    verify.property(seed: seed, trials: MIXED_RUNS) { mut tape =>
+        let model = SharedModel { plan: .Everything }
+        let table = SharedTable.of(.Everything, .None)
+        let done: Vec<SharedAct> = []
+        for _ in 0..MIXED_ACTS {
+            let acts: Vec<SharedAct> = []
+            verify.Model.actions(model, table.w, mut acts)
+            let act = acts[tape.pick(acts.len())]
+            done.push(act)
+            table.take(act)
+            if !table.drift.is_empty() { break }
+        }
+        if !table.drift.is_empty() { tape.show("story", told_story(.Everything, .None, done)) }
+        table.drift.is_empty()
+    }
+}
+
+test "the search finds an app that loses sight of the other one" {
+    for (fault, plan) in [
+        (SharedFault.MissesEdits, SharedPlan.Lens), (.MissesEdits, .TrackForm), (.MissesEdits, .BarForm), (.TrustsLateCalls, .Typing), (.KeepsQuiet, .Rename)
+        (.SavesDraft, .Lens), (.WritesByNumber, .Lens)
+    ] { try_plan(plan, fault).assert_violated() }
+}
