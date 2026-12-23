@@ -61,19 +61,20 @@ test "arrows, delete and escape move, select and clear" {
     assert on_mac(.Space, NO_MODS) is .None && on_mac(.Space, SHIFT) == .Some(.Pad)
 }
 
-test "every technique key of the table is that key of the window, with caps lock too" {
-    for i in 0..ACTIONS.len() {
-        let action: view Action = ACTIONS[i]
-        let .Key(key) = action.run else { continue }
-        if action.keys.is_empty() { continue }
-        let .Some(press) = key_press(action.keys, .Mac) else { assert action.keys == "a known key"; return }
-        assert editor_key(press.key, press.mods, .Mac) == .Some(key)
-        if press.key is .Char(letter) && is_bare(press.mods) && letter >= 'a' && letter <= 'z' {
-            assert typed_on_mac(letter - 32, NO_MODS) == .Some(key)
-        }
-        // Shift writes a capital, as the window reports it.
-        if press.key is .Char(letter) && press.mods == SHIFT && letter >= 'a' { assert typed_on_mac(letter - 32, SHIFT) == .Some(key) }
-    }
+/// What the window makes of the key that the table shows for an action; "" when it is the same.
+fn wrong_action_key(action: Action) -> str {
+    let .Key(key) = action.run else { return "" }
+    if action.keys.is_empty() { return "" }
+    let .Some(press) = key_press(action.keys, .Mac) else { return "${action.id} has no key" }
+    if editor_key(press.key, press.mods, .Mac) != .Some(key) { return action.id.clone() }
+    let .Char(letter) = press.key else { return "" }
+    if letter < 'a' || letter > 'z' || !(is_bare(press.mods) || press.mods == SHIFT) { return "" }
+    // With Shift the window reports a capital, and so it does with Caps Lock.
+    if typed_on_mac(letter - 32, press.mods) == .Some(key) { "" } else { "${action.id} as a capital" }
+}
+
+test "every editor key of the table is that key of the window, with caps lock too" {
+    for action in ACTIONS { assert wrong_action_key(action) == "" }
 }
 
 test "signs count with or without shift, digits only without" {

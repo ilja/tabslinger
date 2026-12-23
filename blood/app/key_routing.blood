@@ -119,7 +119,7 @@ fn shifted_letter_key(letter: u32) -> Option<core.EditorKey> {
 }
 
 /// A key that nothing in the window took; `typing` while a text field has the keys.
-fn AppState.press_window_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+fn AppState.press_window_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) needs { std.sys.Fs } {
     if s.press_frame_key(key, mods, typing, mut tx) || s.has_dialog() { return }
     if s.lens_kind() is .Some(_) {
         s.status_error = .None
@@ -137,7 +137,7 @@ fn AppState.press_window_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typi
 /// The keys of the frame itself: ⌘K and `?` open their popups and close them, Escape closes a popup,
 /// Space alone plays, and undo and redo reach the song under the track picker, to take a track change
 /// back.
-fn AppState.press_frame_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+fn AppState.press_frame_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) -> bool needs { std.sys.Fs } {
     if s.has_modal() { return false }
     if key == .Char('k') && mods.cmd && !mods.shift {
         s.toggle_commands(mut tx)

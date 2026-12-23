@@ -59,7 +59,7 @@ pub fn playability_after(move before: Vec<PlayabilityWarning>, song: Song, touch
         let report = PlayabilityReport { track: index, wanted: Vec.filled(track.bars.len(), false) }
         for at in refs { if at.track == index && at.bar < report.wanted.len() { report.wanted[at.bar] = true } }
         check_chords(track, mut report)
-        for bar in 0..report.wanted.len() { report.wanted[bar] = true }
+        for wanted in mut report.wanted { wanted = true }
         check_lines(song, track, mut report)
         let PlayabilityReport { found: of_track, .. } = move report
         found.append_move(move of_track)

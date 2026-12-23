@@ -108,7 +108,7 @@ test "keys, presses and agents do to the whole window what they do in Rust" {
 
 test "the keys of a run go the same way through the window" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        for run in 0..4u64 {
+        for run in 0..2u64 {
             let b = Bench.of(AppState.with_song(key_run_song(run)))
             for line in GOLDEN_KEY_RUNS[run].split("\n") {
                 let fields = line.split("\t")

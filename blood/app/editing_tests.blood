@@ -271,3 +271,18 @@ test "without sound an agent hears so, and nothing changes" {
         assert s.agent_call(agent_request("export_audio", guarded)).result.contains("This version cannot export audio yet.")
     }
 }
+
+/// Nobody waits for the window of a test.
+layer AppWindow.Still: mcp.AppWindow { fn wake() {} }
+
+// A call that waits for the window needs tasks beside the files of the tools, which the tests' tasks
+// cannot do; `mcp-check/compare.py` runs the loop with real agents.
+test "the window hears who is connected, once" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AppWindow.Still, mcp.AgentHost.Desk } {
+        let b = Bench.of(AppState.blank())
+        assert !b.r.answer_agents()
+        mcp.AgentHost.agents_changed(["An Agent", ""])
+        assert b.r.answer_agents() && b.r.state.agents == AgentAccess { clients: ["An Agent", ""] }
+        assert !b.r.answer_agents()
+    }
+}
