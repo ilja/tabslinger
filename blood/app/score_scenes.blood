@@ -1,7 +1,7 @@
 /// Named window states for `--scene`.
 namespace app
 
-/// The scenes that need no editor beyond a fixed place of the cursor.
+/// The scenes of the frame; `EDIT_SCENES` has those that commands make.
 pub const SCENES: [str; 22] = [
     "sample", "long", "techniques", "dark", "light", "blank", "long-title", "tracks", "tracks-many", "settings", "about", "unsaved", "playability"
     "voices", "track-two", "strip", "strip-long", "playing", "playing-dark", "keys", "editing", "commands",
@@ -49,7 +49,7 @@ pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.
         "strip-long" => sectioned_scene(300)
         "playing" => playing_scene(.Light)
         "playing-dark" => playing_scene(.Dark)
-        _ => return .None
+        _ => return edit_scene_state(name)
     })
 }
 
@@ -187,8 +187,7 @@ fn playability_scene() -> AppState needs { std.tasks.Tasks } {
 /// The sample with one edit and a request for a new song.
 fn unsaved_scene() -> AppState needs { std.sys.Fs, std.tasks.Tasks } {
     let s = AppState.with_song(core.sample_song())
-    let commands: Vec<core.Command> = [.SetNote(core.SetNote { at: core.NotePosition { beat: at_beat(1, 1, core.ZERO), string: 1 }, fret: .Number(3) })]
-    s.scene_edit("Fret", commands)
+    s.press_key(.Digit(3))
     let tx = Tx {}
     s.request(.NewSong, mut tx)
     s
