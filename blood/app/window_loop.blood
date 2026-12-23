@@ -286,7 +286,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         was_active = active
         if scene.quit { return }
         // An event ends the wait, and so does the call of an agent; a timer does not.
-        let wait = if active { 16 } else { r.state.idle_wait() }
+        let wait = if r.state.open_wanted_speakers() { 0 } else if active { 16 } else { r.state.idle_wait() }
         let count = window.poll_window(wait, mut events, mut scene, ui.OutlineText {})
         for i in 0..count {
             r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9

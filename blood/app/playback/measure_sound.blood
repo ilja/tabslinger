@@ -72,6 +72,7 @@ fn AppState.live_for(mut s: AppState, seconds: f64) needs { PlaybackDesk, SoundO
     let from = s.now
     while s.now < until {
         let _ = s.tend_sound()
+        let _ = s.open_wanted_speakers()
         std.sys.Clock.sleep(std.time.millis(16))
         s.now = from + (std.perf.now_ns() - began).to_f64() / 1e9
     }

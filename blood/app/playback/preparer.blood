@@ -86,7 +86,7 @@ pub layer PlaybackThread: PlaybackDesk, PlaybackOrders {
     fn made(move song: PreparedSong) { std.sync.Shared.with_mutex(board, { mut b => b.ready = .Some(move song) }) }
 }
 
-/// What the thread does. `wake` tells the window that a song is ready.
+/// What the thread does. It wakes the window for every song that is ready.
 pub fn prepare_playbacks() needs { mcp.AppWindow, PlaybackOrders } {
     while PlaybackOrders.next() is .Some(order) {
         PlaybackOrders.made(PreparedSong { number: order.number, playback: order.prepare() })

@@ -50,8 +50,15 @@ fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Speaker
     std.sync.Shared.release_mutex_with(move held) { move device => close_device(move device) }
 }
 
-/// Opens the speakers when something waits to be heard on them. What cannot be opened is told by the
-/// play that asked for it.
+/// Opens the speakers when something waits to be heard on them. The first time takes the system over
+/// a tenth of a second, so the window does it once what the user did shows. True when it tried.
+fn AppState.open_wanted_speakers(mut s: AppState) -> bool needs { SoundOutput } {
+    if !s.player.needs_speakers() || !(s.player.waits_to_play || s.player.typed is .Some(_)) { return false }
+    s.open_speakers()
+    true
+}
+
+/// Opens the speakers unless they are. What cannot be opened is told by the play that asked for it.
 fn AppState.open_speakers(mut s: AppState) needs { SoundOutput } {
     if !s.player.needs_speakers() { return }
     match SoundOutput.open() {
@@ -63,15 +70,17 @@ fn AppState.open_speakers(mut s: AppState) needs { SoundOutput } {
 /// Once for each turn of the window's loop: does what the updates asked of the device and of the
 /// thread that prepares songs, and takes what the engine says. True when something shown changed.
 fn AppState.tend_sound(mut s: AppState) -> bool needs { PlaybackDesk, SoundOutput } {
-    let waits = std.mem.replace(mut s.player.waits_to_play, false)
-    if waits || s.player.typed is .Some(_) { s.open_speakers() }
-    if waits { s.play_from_cursor() }
+    let starts = s.player.waits_to_play && !s.player.needs_speakers()
+    if starts {
+        s.player.waits_to_play = false
+        s.play_from_cursor()
+    }
     if PlaybackDesk.ready() is .Some(prepared) { s.take_prepared(move prepared) }
     if s.lose_failed_speakers() { return true }
     let changed = s.poll_playback()
     if std.mem.replace(mut s.player.order, .None) is .Some(order) { PlaybackDesk.order(order) }
     s.move_speakers()
-    changed || waits
+    changed || starts
 }
 
 /// Lets go of a device that stopped working, and says why.

@@ -379,6 +379,21 @@ test "a typed note is heard unless switched off" {
     }
 }
 
+test "a moving playhead draws only its line, the strip's marks and the counter anew" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_bench(core.long_sample_song(28))
+        b.tap("Space")
+        b.wait(1.0)
+        let s: view AppState = b.r.state
+        let (systems, frame, tools) = ([s.system_stamp(i, 8.0).value for i in 0..s.score.layout.systems.len()], s.frame_stamp().value, s.facts().tools_stamp.value)
+        let before = b.playhead()
+        b.frame(DISPLAY_FRAME)
+        assert b.playhead() != before
+        for i in 0..systems.len() { assert b.r.state.system_stamp(i, 8.0).value == systems[i] }
+        assert b.r.state.frame_stamp().value == frame && b.r.state.facts().tools_stamp.value == tools
+    }
+}
+
 test "the picker turns mute and solo of a track, each as one undo step, while the song plays" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let b = quiet_sample()

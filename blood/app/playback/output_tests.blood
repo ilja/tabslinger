@@ -73,6 +73,7 @@ fn no_thread() -> std.sync.Mutex<PlaybackBoard> { std.sync.Mutex.new(PlaybackBoa
 
 /// A turn of the window's loop after `seconds`, in which the device plays on.
 fn Bench.turn(mut b: Bench, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
+    let _ = b.r.state.open_wanted_speakers()
     DeviceControl.render(seconds)
     b.r.state.now += seconds
     if b.r.state.tend_sound() { b.scene.invalidate() }
