@@ -31,7 +31,7 @@ pub fn AppState.agent_call(mut s: AppState, request: mcp.Request) -> mcp.Respons
     let reply = mcp.call_tool(mut s.open, s.allow_agent_edits, request.tool, request.arguments)
     if reply.effect is .Host(asked) {
         let head = mcp.ReplyHead.of(s.open)
-        reply = mcp.host_call(mut s, head, asked)
+        reply = if asked is .Export { .. } { mcp.host_error(head, "export_failed", "This version cannot export audio yet.") } else { mcp.host_call(mut s, head, asked) }
     }
     match reply.effect {
         .Edited(touched) => s.mark_agent_edit(.Some(touched.clone()))
@@ -46,7 +46,7 @@ pub fn AppState.agent_call(mut s: AppState, request: mcp.Request) -> mcp.Respons
     reply.response()
 }
 
-/// Until there is sound, nothing plays and nothing is written; the rest is as the transport has it.
+/// Until there is sound, nothing plays; the rest is as the transport has it.
 impl mcp.SongPlayer for AppState {
     fn play(mut _s: Self, _bars: mcp.HostBars, _looping: Option<bool>, _speed: Option<u16>) fails { mcp.NoAudio } {
         fail mcp.NoAudio { reason: NO_SOUND }

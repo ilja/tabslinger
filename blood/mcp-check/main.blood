@@ -1,57 +1,6 @@
-/// `mcp_check bridge`: `tabslinger mcp`.
-/// `mcp_check app SOCKET`: an app without a window, on the sample song, until it is killed.
-/// `mcp_check load SOCKET TOOL CALLS TASKS`: calls get_outline, get_bars or set_note from several
-/// tasks and prints how long it took. Only one task can edit.
+/// `mcp_check SOCKET TOOL CALLS TASKS`: calls get_outline, get_bars or set_note from several tasks
+/// and prints how long it took. Only one task can edit.
 namespace mcp_check
-
-service Doorbell {
-    /// Returns once `AppWindow.wake` was called.
-    fn wait()
-}
-
-layer AppWindow.Doorbell: mcp.AppWindow, Doorbell {
-    let rings: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
-    fn wake() { std.sync.Shared.with(rings, { bell => bell.release(1) }) }
-    fn wait() { std.sync.Shared.with(rings, { bell => bell.acquire(1) }) }
-}
-
-/// No sound, as in `oracle app`.
-@derive(Copy)
-struct NoPlayer {}
-
-impl mcp.SongPlayer for NoPlayer {
-    fn play(mut _p: Self, _bars: mcp.HostBars, _looping: Option<bool>, _speed: Option<u16>) fails { mcp.NoAudio } { fail mcp.NoAudio { reason: "no speakers" } }
-    fn stop(mut _p: Self) {}
-    fn report(mut _p: Self) -> mcp.PlaybackReport {
-        mcp.PlaybackReport { state: "stopped", place: .None, speed: 100, looping: false, listening: "as_written", export_report: .None }
-    }
-    fn export_audio(mut _p: Self, _path: str, _tracks: Option<Vec<u64>>, _bars: mcp.HostBars) -> bool { false }
-}
-
-/// What the thread of the window does between two frames.
-fn run_calls() needs { mcp.AgentDesk, Doorbell, std.sys.Fs } {
-    let open = core.OpenDocument.new(core.sample_song())
-    let player = NoPlayer {}
-    while true {
-        Doorbell.wait()
-        while mcp.AgentDesk.next_call() is .Some(call) {
-            let reply = mcp.call_tool(mut open, true, call.request.tool, call.request.arguments)
-            if reply.effect is .Host(request) { reply = mcp.host_call(mut player, mcp.ReplyHead.of(open), request) }
-            mcp.AgentDesk.answer(call.number, reply.response())
-        }
-    }
-}
-
-fn run_app(path: str) needs { mcp.Link, mcp.AgentHost, mcp.AgentDesk, Doorbell, std.sys.Fs, std.tasks.Tasks } fails { mcp.SocketError } {
-    let server = mcp.SocketServer.open(path)?
-    scope {
-        let listener = server.listener()
-        let serving = fork { listener.run() }
-        run_calls()
-        std.tasks.Task.join_ok(move serving)
-    }
-    server.close()
-}
 
 /// A call that the app does not refuse, when it is made in the order of `index` on a fresh app.
 fn load_request(tool: str, index: u64) -> mcp.Request {
@@ -79,20 +28,9 @@ fn load(path: str, tool: str, calls: u64, tasks: u64) needs { mcp.Link, std.sys.
 fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.os.Libc } {
     std.sys.Process.ignore_sigpipe()
     let args = std.os.args()
+    if args.len() != 4 { return 2 }
     provide { std.tasks.PoolTasks, mcp.Link.Live, mcp.Permissions } {
-        match (if args.is_empty() { "" } else { args[0].clone() }, args.len()) {
-            ("bridge", 1) => provide { mcp.ToolTable.Live } { mcp.run_bridge() }
-            ("app", 2) => provide { AppWindow.Doorbell, mcp.AgentHost.Desk } {
-                if (try run_app(args[1])) is .Err(error) {
-                    std.sys.Stdio.eprintln("$error")
-                    1
-                } else { 0 }
-            }
-            ("load", 5) => {
-                load(args[1], args[2], std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 1)
-                0
-            }
-            _ => 2
-        }
+        load(args[0], args[1], std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 1)
     }
+    0
 }
