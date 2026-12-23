@@ -1,0 +1,71 @@
+/// The report of `blood --json test`: what each test calculated anew, and the tests that failed for another reason.
+namespace goldens_writer
+
+/// An entry that is not as recorded.
+struct Entry {
+    list: str
+    index: u64
+    /// How many entries the list has now.
+    count: u64
+    text: str
+}
+
+struct Report {
+    entries: Vec<Entry> = []
+    /// Tests whose failure is no difference of a list. What they calculated is not taken over.
+    broken: Vec<str> = []
+    tests: u64 = 0
+}
+
+priv fn broken_report() -> Refused { Refused { why: "the report of the tests is not as expected" } }
+
+priv fn text_of(v: std.json.Value, field: str) -> str { if v.get_view(field) is .Some(value) { value.as_str() ?? "" } else { "" } }
+
+/// What the harness says of the first check that failed, after all output of the test.
+priv fn failure_in(text: str) -> str {
+    let start: u64 = 0
+    while (try text.find_from("blood failure: ", start + 1)).ok() is .Some(at) { start = at }
+    text[start..text.floor_char_boundary(std.num.min(start + LONGEST_FAILURE, text.len()))].clone()
+}
+
+priv const LONGEST_FAILURE: u64 = 600
+
+/// Reads the entries that `goldens.check` reported to `output`.
+priv fn entries_in(output: str) -> Vec<Entry> fails { Refused } {
+    let entries: Vec<Entry> = []
+    let at: u64 = 0
+    while (try output.find_from(goldens.REPORT_MARK, at)).ok() is .Some(mark) {
+        let from = mark + goldens.REPORT_MARK.len()
+        let end = output.find_from("\n", from) catch { _ => fail broken_report() }
+        let head = output[from..end].clone()
+        let part = head.split(" ")
+        if part.len() != 4 { fail broken_report() }
+        let (index, count, bytes) = try { (std.num.parse_u64(part[1])?, std.num.parse_u64(part[2])?, std.num.parse_u64(part[3])?) } catch { _ => fail broken_report() }
+        at = end + 1 + bytes
+        if at > output.len() { fail broken_report() }
+        entries.push(Entry { list: part[0].clone(), index, count, text: output[end + 1..at].clone() })
+    }
+    entries
+}
+
+priv fn read_report(json: str) -> Report fails { std.json.Bad, Refused } {
+    let report = Report {}
+    let whole = std.json.Value.parse(json)?
+    let .Some(tests) = whole.get_view("choices") else { fail broken_report() }
+    for i in 0..tests.len() {
+        report.tests += 1
+        let .Some(one) = tests.at_view(i) else { fail broken_report() }
+        let .Some(seen) = one.get_view("observation") else { fail broken_report() }
+        let stop = text_of(seen, "stop")
+        if stop == "Complete" { continue }
+        let output = text_of(seen, "stderr")
+        let why = failure_in("${output}\n${text_of(seen, "detail")}")
+        let entries = entries_in(output)?
+        if entries.is_empty() || !why.contains(goldens.DIFFERS) {
+            report.broken.push("${text_of(one, "name")}: ${stop}, ${why}")
+            continue
+        }
+        report.entries.append_move(move entries)
+    }
+    report
+}

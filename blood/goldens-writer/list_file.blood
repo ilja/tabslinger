@@ -1,0 +1,110 @@
+/// The text of a file of recorded lists: Blood source with one entry on a line.
+namespace goldens_writer
+
+/// Where the entries of a list lie in the lines of its file.
+@derive(Copy)
+struct ListPlace {
+    /// The line `priv const NAME: [str; COUNT] = [`.
+    head: u64
+    /// The line `]`.
+    end: u64
+}
+
+/// "core.GOLDEN_RUNS" for each list of the file.
+priv fn lists_in(source: str) -> Vec<str> {
+    let namespace_name = ""
+    let lists: Vec<str> = []
+    for line in source.lines() {
+        if line.starts_with("namespace ") { namespace_name = line["namespace ".len()..line.len()] }
+        if list_named(line) is .Some(name) { lists.push("${namespace_name}.${name}") }
+    }
+    lists
+}
+
+/// The name of the list that starts on `line`.
+priv fn list_named(line: str) -> Option<str> {
+    let start = "priv const "
+    if !line.starts_with(start) || !line.ends_with("] = [") { return .None }
+    let end = line.find(": [str; ") catch { NotFound => return .None }
+    .Some(line[start.len()..end].clone())
+}
+
+priv fn place_of(lines: Vec<str>, name: str) -> Option<ListPlace> {
+    let head = lines.find_index({ line => list_named(line) == .Some(name.clone()) }) ?? return .None
+    let end = head + 1
+    while end < lines.len() && lines[end] != "]" { end += 1 }
+    if end == lines.len() { .None } else { .Some(ListPlace { head, end }) }
+}
+
+/// What happens to a list.
+@derive(Copy, Eq)
+struct ListChange {
+    changed: u64 = 0
+    added: u64 = 0
+    removed: u64 = 0
+}
+
+fn ListChange.text(c: ListChange) -> str {
+    let parts: Vec<str> = ["${c.changed} changed"]
+    if c.added > 0 { parts.push("${c.added} added") }
+    if c.removed > 0 { parts.push("${c.removed} removed") }
+    std.text.join(parts, ", ")
+}
+
+/// What cannot be done, in words.
+struct Refused { why: str }
+
+/// Puts `entries`, all of the list `name`, into `source`.
+priv fn take_over(mut source: str, name: str, entries: [Entry]) -> ListChange fails { Refused } {
+    let lines = source.split("\n")
+    let .Some(place) = place_of(lines, name) else { fail Refused { why: "the file has no list ${name}" } }
+    let count = entries[0].count
+    let before = place.end - place.head - 1
+    let change = ListChange { added: count.saturating_sub(before), removed: before.saturating_sub(count) }
+    let kept = std.num.min(before, count)
+    let written: Vec<Option<str>> = [if i < kept { .Some(lines[place.head + 1 + i].clone()) } else { .None } for i in 0..count]
+    for entry in entries {
+        if entry.count != count || entry.index >= count { fail Refused { why: "the tests give ${name} in two lengths" } }
+        let line = "    ${quoted(entry.text)},"
+        if entry.index < kept && written[entry.index] != .Some(line.clone()) { change.changed += 1 }
+        written[entry.index] = .Some(move line)
+    }
+    let out: Vec<str> = [line.clone() for line in lines.view_of()[0..place.head]]
+    out.push("priv const ${name}: [str; ${count}] = [")
+    for i in 0..count {
+        let .Some(line) = written[i] else { fail Refused { why: "the tests do not give entry ${i} of ${name}" } }
+        out.push(line.clone())
+    }
+    for line in lines.view_of()[place.end..lines.len()] { out.push(line.clone()) }
+    source = std.text.join(out, "\n")
+    change
+}
+
+/// A Blood literal: `$` starts an interpolation, so it is doubled.
+priv fn quoted(text: str) -> str {
+    let bytes: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + bytes.len() / 8 + 2)
+    out.push_byte('"')
+    for i in 0..bytes.len() {
+        let byte = bytes[i]
+        match byte {
+            '"' => out.push_str("\\\"")
+            '\\' => out.push_str("\\\\")
+            '$' => out.push_str("$$$$")
+            '\n' => out.push_str("\\n")
+            '\t' => out.push_str("\\t")
+            '\r' => out.push_str("\\r")
+            // The control characters from U+0080 to U+009F have two bytes, and the first is this one.
+            LEAD_OF_CONTROLS => if bytes[i + 1] >= FIRST_PAST_CONTROLS { out.push_byte(byte) }
+            _ => {
+                let late = byte >= 0x80 && byte < FIRST_PAST_CONTROLS && bytes[i - 1] == LEAD_OF_CONTROLS
+                if byte < ' ' || byte == 0x7f || late { out.push_str("\\u{${std.text.fmt_hex_u64(byte.to_u64(), 0)}}") } else { out.push_byte(byte) }
+            }
+        }
+    }
+    out.push_byte('"')
+    out.to_str() ?? ""
+}
+
+priv const LEAD_OF_CONTROLS: u8 = 0xc2
+priv const FIRST_PAST_CONTROLS: u8 = 0xa0

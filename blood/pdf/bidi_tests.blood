@@ -1,12 +1,14 @@
-/// The order of a line against `unicode-bidi`.
+/// The order of a line. The recorded orders were found equal to those of `unicode-bidi`.
 namespace pdf
 
-test "runs come in the order of Rust" {
+test "runs come in the order as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_RUNS {
-        let part = line.split("|")
-        let runs = ["${r.from} ${r.to} ${if r.backwards { 1u64 } else { 0u64 }}" for r in visual_runs(unhexed(part[0]))]
-        assert std.text.join(runs, ";") == part[1]
+        let text = line.split("|")[0].clone()
+        let runs = ["${r.from} ${r.to} ${if r.backwards { 1u64 } else { 0u64 }}" for r in visual_runs(unhexed(text))]
+        now.push("${text}|${std.text.join(runs, ";")}")
     }
+    goldens.check("pdf.GOLDEN_RUNS", now, GOLDEN_RUNS)
 }
 
 test "text after the end of a paragraph is not part of the line" {

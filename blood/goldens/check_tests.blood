@@ -1,0 +1,9 @@
+/// What a failed comparison says.
+namespace goldens
+
+test "a difference is shown where it is" {
+    let long = "${std.text.repeat("é", 60)}"
+    assert first_difference("a\nb ${long}1", "a\nb ${long}2").contains("line 2:")
+    assert first_difference("a\nxy", "a\nxz") == "line 2:\nnow xy\nwas xz"
+    assert first_difference("a", "a\nb") == "line 1:\nnow a\nwas a"
+}

@@ -13,7 +13,7 @@ priv fn two_voice_song() -> Song needs { std.test.Asserts } {
 priv fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
     match run % 5 {
         0 => sample_song()
-        1 => technique_golden_song() ?? new_document_song()
+        1 => technique_song()
         2 => new_document_song()
         3 => long_sample_song(12)
         _ => two_voice_song()
@@ -251,9 +251,10 @@ priv fn lens_places_hash(targets: LensTargets, song: Song) -> str {
     hash.text()
 }
 
-/// Every lens on one cursor or selection. Each draft is shown over the document after each key.
-priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
-    let lines = golden.split("\n")
+/// Every lens on one cursor or selection, `recorded` with the results of now. Each draft is shown over the
+/// document after each key.
+priv fn lens_round_again(recorded: str) -> str needs { std.test.Asserts } {
+    let lines = recorded.split("\n")
     let head = lines[0].split("\t")
     let at = head[1].split(" ")
     let s = EditorSession.new(Document.new(golden_run_song(word_number(head, 0))))
@@ -261,7 +262,7 @@ priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
     s.set_cursor(s.cursor_at(word_number(at, 0), word_number(at, 1), word_string(at, 2)))
     if at.len() > 3 { s.extend_to(s.cursor_at(word_number(at, 3), word_number(at, 4), .None)) }
     let targets = LensTargets.of(s)
-    if lens_places_hash(targets, s.document().song()) != head[2] { std.test.fail_msg("round ${index} at ${head[1]}: another place") }
+    let out: Vec<str> = ["${head[0]}\t${head[1]}\t${lens_places_hash(targets, s.document().song())}"]
     for i in 1..lines.len() {
         let part = lines[i].split("\t")
         let draft = LensDraft.open(lens_of_word(part[0]), targets.clone())
@@ -274,15 +275,14 @@ priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
         }
         let result = if draft == .None { "closed" } else { hash.text() }
         let commands = if draft == .None { "" } else { std.json.encode(draft.commands()) }
-        if result != part[2] || commands != part[3] {
-            std.test.fail_msg("round ${index} at ${head[1]}: ${part[0]} ${part[1]}\ngives ${result} ${commands}\nnot   ${part[2]} ${part[3]}")
-        }
+        out.push("${part[0]}\t${part[1]}\t${result}\t${commands}")
     }
     assert song_hash(s.document().song()) == before
+    std.text.join(out, "\n")
 }
 
-test "drafts of every lens under random keys come out as in Rust" {
-    for i in 0..GOLDEN_LENS_ROUNDS.len() { check_lens_round(i, GOLDEN_LENS_ROUNDS[i]) }
+test "drafts of every lens under random keys come out as recorded" {
+    goldens.check("core.GOLDEN_LENS_ROUNDS", [lens_round_again(round) for round in GOLDEN_LENS_ROUNDS], GOLDEN_LENS_ROUNDS)
 }
 
 /// What the dialog of `kind` makes of one typed field.
@@ -321,13 +321,12 @@ priv fn settings_result(kind: str, value: str) -> str {
     try { std.json.encode(draft.commands(before, 2)?) } catch { e => "!${e}" }
 }
 
-test "typed settings make the commands and refusals of Rust" {
-    let wrong: Vec<str> = []
+test "typed settings make the commands and refusals as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_SETTINGS {
-        let part = line.split("\t")
-        let field = part[0].split("|")
-        let result = settings_result(field[0], field[1].replace("\\t", "\t"))
-        if result != part[1] { wrong.push("${part[0]}\ngives ${result}\nnot   ${part[1]}") }
+        let typed = line.split("\t")[0].clone()
+        let field = typed.split("|")
+        now.push("${typed}\t${settings_result(field[0], field[1].replace("\\t", "\t"))}")
     }
-    assert std.text.join(wrong, "\n") == ""
+    goldens.check("core.GOLDEN_SETTINGS", now, GOLDEN_SETTINGS)
 }

@@ -22,14 +22,9 @@ test "accepts seven flats through seven sharps only" {
     for fifths in outside { assert Key.new(fifths, .Major).is_none() }
 }
 
-test "labels, text and spelling are those of Rust" {
-    let keys = every_key()
-    for i in 0..30 {
-        let part = GOLDEN_KEYS[i].split("|")
-        assert keys[i].label() == part[0]
-        assert std.json.encode(keys[i]) == part[1]
-        assert std.text.join([pitch_text(keys[i].spell(midi)) for midi in 60..72u8], " ") == part[2]
-    }
+test "labels, text and spelling are as recorded" {
+    let now = ["${key.label()}|${std.json.encode(key)}|${std.text.join([pitch_text(key.spell(midi)) for midi in 60..72u8], " ")}" for key in every_key()]
+    goldens.check("core.GOLDEN_KEYS", now, GOLDEN_KEYS)
 }
 
 test "alterations follow the order of sharps and flats" {

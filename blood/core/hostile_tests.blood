@@ -77,7 +77,7 @@ priv fn survives_use(mut t: std.Tape, move song: Song) -> bool {
 }
 
 test "songs from broken files take keys, commands and lenses" {
-    let file = encode_song(technique_golden_song()?)
+    let file = encode_song(technique_song())
     let places = value_places(file)
     assert places.len() > 500
     verify.property(seed: 12, trials: 250) { mut t =>

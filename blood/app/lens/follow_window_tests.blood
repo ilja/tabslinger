@@ -1,5 +1,4 @@
-/// A lens stays on its note through agent edits and scrolling, and leaves in the song what the Rust
-/// app leaves.
+/// A lens stays on its note through agent edits and scrolling, and what each lens leaves in the song.
 namespace app
 
 test "a text lens follows its beat past an inserted bar" {
@@ -153,25 +152,6 @@ priv const GOLDEN_LENS_KINDS: [core.LensKind; 20] = [
 ]
 priv const GOLDEN_USES_OF_A_LENS: u64 = 8
 
-/// 64-bit FNV-1a of the text and a line end, as the oracle writes it.
-@overflow(wrap)
-priv fn golden_hash(text: str) -> u64 {
-    let hash: u64 = 0xcbf29ce484222325
-    let bytes: [u8] = text
-    for b in bytes { hash = (hash ^ b.to_u64()) * 0x100000001b3 }
-    (hash ^ 10) * 0x100000001b3
-}
-
-priv fn hex16(n: u64) -> str {
-    let digits = "0123456789abcdef"
-    let text: str = ""
-    for i in 0..16u64 {
-        let at = (n >> (60 - 4 * i)) & 15
-        text.push(digits[at..at + 1])
-    }
-    text
-}
-
 /// Opens one lens, uses its keys and closes it, and answers the step it made and the song.
 priv fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost } {
     let parts = line.split("\t")
@@ -201,17 +181,25 @@ priv fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost
     let history = l.b.r.state.open.document().history()
     let step = if history.is_empty() { "-" } else { history[history.len() - 1].label.clone() }
     if !l.error().is_empty() { step = "!" }
-    (step, hex16(golden_hash(core.encode_song(l.b.r.state.open.document().song()))))
+    (step, goldens.line_hash(core.encode_song(l.b.r.state.open.document().song())))
 }
 
-test "every lens leaves in the song what the Rust one leaves" {
-    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        for i in 0..GOLDEN_LENS_USES.len() {
-            let line = GOLDEN_LENS_USES[i].clone()
-            let parts = line.split("\t")
-            let (step, song) = use_lens(GOLDEN_LENS_KINDS[i / GOLDEN_USES_OF_A_LENS], line)
-            if step != parts[5] || song != parts[6] { dbg("$line\n$step $song") }
-            assert step == parts[5] && song == parts[6]
-        }
+/// The uses of `LENSES_AT_ONCE` lenses from the lens `from` on.
+priv const LENSES_AT_ONCE: u64 = 5
+
+priv fn check_lens_uses(from: u64) needs { std.test.Asserts, BenchHost } {
+    let first = from * GOLDEN_USES_OF_A_LENS
+    let now: Vec<str> = []
+    for use_index in first..first + LENSES_AT_ONCE * GOLDEN_USES_OF_A_LENS {
+        let part = GOLDEN_LENS_USES[use_index].split("\t")
+        let (step, song) = use_lens(GOLDEN_LENS_KINDS[use_index / GOLDEN_USES_OF_A_LENS], GOLDEN_LENS_USES[use_index])
+        now.push("${std.text.join(part.slice(0, 5), "\t")}\t${step}\t${song}")
     }
+    goldens.check_part("app.GOLDEN_LENS_USES", first, now, GOLDEN_LENS_USES)
 }
+
+// In parts, so that they run side by side.
+test "uses of each lens leave the song as recorded, from lens 0" { provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } { check_lens_uses(0) } }
+test "uses of each lens leave the song as recorded, from lens 5" { provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } { check_lens_uses(5) } }
+test "uses of each lens leave the song as recorded, from lens 10" { provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } { check_lens_uses(10) } }
+test "uses of each lens leave the song as recorded, from lens 15" { provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } { check_lens_uses(15) } }

@@ -1,4 +1,4 @@
-/// What is read of songs against Rust: the fixed songs, the songs that runs of random commands
+/// What is read of songs, as recorded: the fixed songs, the songs that runs of random commands
 /// end in, and random fingerings.
 namespace core
 
@@ -47,7 +47,7 @@ priv fn add_controls(mut h: LineHash, song: Song) needs { std.test.Asserts } {
     }
 }
 
-/// "outline text json validate readout controls", a hash each, as the oracle writes them.
+/// "outline text json validate readout controls", a hash each.
 priv fn view_hashes(song: Song) -> str needs { std.test.Asserts } {
     let outlines = LineHash {}
     outlines.add(std.json.encode(outline(song)))
@@ -68,22 +68,18 @@ priv fn view_hashes(song: Song) -> str needs { std.test.Asserts } {
     std.text.join([outlines.text(), texts.text(), jsons.text(), checks.text(), readouts.text(), controls.text()], " ")
 }
 
-priv fn check_read(song: Song, golden: [str]) needs { std.test.Asserts } {
-    std.test.assert_eq("the text of the bars", try { bars_text(bars_view(song, 1, 1, .None)?) } catch { e => "${e}" }, golden[0])
-    std.test.assert_eq("the bars in JSON", try { bars_view(song, 1, 1, .None)?.json() } catch { e => "${e}" }, golden[1])
-    std.test.assert_eq("the outline", std.json.encode(outline(song)), golden[2])
-    std.test.assert_eq("the warnings", try { std.json.encode(validate(song, .None, .None)?) } catch { e => "${e}" }, golden[3])
+/// The text of the bars, the bars in JSON, the outline and the warnings.
+priv fn read_in_full(song: Song) -> Vec<str> {
+    let bars = try { bars_text(bars_view(song, 1, 1, .None)?) } catch { e => "${e}" }
+    let json = try { bars_view(song, 1, 1, .None)?.json() } catch { e => "${e}" }
+    [move bars, move json, std.json.encode(outline(song)), try { std.json.encode(validate(song, .None, .None)?) } catch { e => "${e}" }]
 }
 
-test "the sample and the technique song read as in Rust" {
-    check_read(sample_song(), GOLDEN_SAMPLE_READ)
-    check_read(technique_song(), GOLDEN_TECHNIQUE_READ)
-}
+test "the sample song reads as recorded" { goldens.check("core.GOLDEN_SAMPLE_READ", read_in_full(sample_song()), GOLDEN_SAMPLE_READ) }
+test "the technique song reads as recorded" { goldens.check("core.GOLDEN_TECHNIQUE_READ", read_in_full(technique_song()), GOLDEN_TECHNIQUE_READ) }
 
-test "any bars of the fixed songs read as in Rust" {
-    assert view_hashes(sample_song()) == GOLDEN_FIXED_VIEWS[0]
-    assert view_hashes(technique_song()) == GOLDEN_FIXED_VIEWS[1]
-    assert view_hashes(long_sample_song(40)) == GOLDEN_FIXED_VIEWS[2]
+test "any bars of the fixed songs read as recorded" {
+    goldens.check("core.GOLDEN_FIXED_VIEWS", [view_hashes(song) for song in [sample_song(), technique_song(), long_sample_song(40)]], GOLDEN_FIXED_VIEWS)
 }
 
 /// The song that run `index` of `GOLDEN_RUNS` ends in.
@@ -97,29 +93,26 @@ priv fn song_after_run(index: u64) -> Song needs { std.test.Asserts } {
     doc.song().to_owned()
 }
 
-/// Checks the songs of every fourth run from `first` on.
-priv fn check_run_views(first: u64) needs { std.test.Asserts } {
-    for i in 0..GOLDEN_RUN_VIEWS.len() / 4 {
-        let index = first + 4 * i
-        let views = view_hashes(song_after_run(index))
-        if views != GOLDEN_RUN_VIEWS[index] { std.test.fail_msg("run ${index} reads as\n${views}, not\n${GOLDEN_RUN_VIEWS[index]}") }
-    }
+/// Songs of runs that each of the tests below reads, so that they run side by side.
+priv const RUNS_READ_AT_ONCE: u64 = 30
+
+priv fn check_run_views(from: u64) needs { std.test.Asserts } {
+    goldens.check_part("core.GOLDEN_RUN_VIEWS", from, [view_hashes(song_after_run(run)) for run in from..from + RUNS_READ_AT_ONCE], GOLDEN_RUN_VIEWS)
 }
 
-// Four tests, so that they run side by side.
-test "songs of random runs read as in Rust, from run 0" { check_run_views(0) }
-test "songs of random runs read as in Rust, from run 1" { check_run_views(1) }
-test "songs of random runs read as in Rust, from run 2" { check_run_views(2) }
-test "songs of random runs read as in Rust, from run 3" { check_run_views(3) }
+test "songs of random runs read as recorded, from run 0" { check_run_views(0) }
+test "songs of random runs read as recorded, from run 30" { check_run_views(30) }
+test "songs of random runs read as recorded, from run 60" { check_run_views(60) }
+test "songs of random runs read as recorded, from run 90" { check_run_views(90) }
 
-test "random fingerings get the warnings of Rust" {
-    let wrong: Vec<str> = []
+test "random fingerings get the warnings as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_FINGERINGS {
-        let part = line.split("\t")
-        let song = decode_song(part[0])?
+        let file = line.split("\t")[0].clone()
+        let song = decode_song(file)?
         let all = std.json.encode(playability_warnings(song, .AllBars))
         let second = std.json.encode(playability_warnings(song, .Bars([BarRef { track: 0, bar: 1 }])))
-        if all != part[1] || second != part[2] { wrong.push("${part[0]}\ngives ${all}\nand ${second}\nnot   ${part[1]}\nand ${part[2]}") }
+        now.push("${file}\t${all}\t${second}")
     }
-    assert std.text.join(wrong, "\n") == ""
+    goldens.check("core.GOLDEN_FINGERINGS", now, GOLDEN_FINGERINGS)
 }

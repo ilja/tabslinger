@@ -1,5 +1,5 @@
-/// The read models of the sample and of small songs. `read_model_golden_tests.blood` compares
-/// them on many songs with those of Rust.
+/// The read models of the sample and of small songs. `read_model_run_tests.blood` has them of many
+/// songs.
 namespace core
 
 /// Bars `first ..= last` of track 1 as text.
@@ -186,6 +186,6 @@ test "a rake without a string beside its note is lost" {
     assert lost_rake(beat).is_none()
 }
 
-test "quoted text has the escapes of Rust" {
-    for i in 0..GOLDEN_UNQUOTED.len() { assert debug_text(GOLDEN_UNQUOTED[i]) == GOLDEN_QUOTED[i] }
+test "quoted text has the escapes as recorded" {
+    goldens.check("core.GOLDEN_QUOTED", [debug_text(text) for text in GOLDEN_UNQUOTED], GOLDEN_QUOTED)
 }

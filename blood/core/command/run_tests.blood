@@ -1,20 +1,13 @@
-/// Commands and documents against the Rust ones: the JSON of right and wrong commands, and runs of
-/// random commands with undo and redo.
+/// Commands and documents as recorded: the JSON of right and wrong commands, and runs of random
+/// commands with undo and redo.
 namespace core
 
-/// What a list of lines comes to, as `blood/oracle` calculates it: 64-bit FNV-1a of the lines,
-/// each closed by a line end.
+/// What a list of lines comes to.
 @derive(Copy)
-struct LineHash { value: u64 = 0xcbf2_9ce4_8422_2325 }
+struct LineHash { value: u64 = goldens.HASH_START }
 
-@overflow(wrap)
-fn LineHash.add(mut h: LineHash, line: str) {
-    let bytes: [u8] = line
-    for byte in bytes { h.value = (h.value ^ byte.to_u64()) * 0x0100_0000_01b3 }
-    h.value = (h.value ^ 10) * 0x0100_0000_01b3
-}
-
-fn LineHash.text(h: LineHash) -> str { std.text.fmt_hex_u64(h.value, 16) }
+fn LineHash.add(mut h: LineHash, line: str) { h.value = goldens.add_line(h.value, line) }
+fn LineHash.text(h: LineHash) -> str { goldens.hash_text(h.value) }
 
 priv fn beat_line(beat: Beat) -> str {
     let line = "${beat.duration.base} ${beat.duration.dots} ${beat.duration.tuplets}"
@@ -55,38 +48,11 @@ priv fn song_hash(song: Song) -> str {
     hash.text()
 }
 
-/// The song that `GOLDEN_TECHNIQUE_LINES` writes out: lines as `add_song` makes them.
-priv fn technique_golden_song() -> Song fails { std.json.Bad } {
-    let song = Song { title: "Techniques", subtitle: "One bar for each group", bars: [], tracks: [Track { name: "Guitar", instrument: "", bars: [] }] }
-    for line in GOLDEN_TECHNIQUE_LINES[1..GOLDEN_TECHNIQUE_LINES.len()] {
-        let part = line.split("|")
-        let bars = song.tracks[0].bars.len()
-        if line == "bar" { song.tracks[0].bars.push(Bar { voices: [] }) } else if line == "voice" { song.tracks[0].bars[bars - 1].voices.push(Voice {}) }
-        else if part.len() == 10 && bars == 0 {
-            song.bars.push(MasterBar {
-                tempo_bpm: 96, section: std.json.decode(part[3])?, repeat_start: part[4] == "true", repeat_end: std.json.decode(part[5])?
-                ending: std.json.decode(part[6])?
-            })
-        } else if bars > 0 {
-            let time = part[0].split(" ")
-            let beat = Beat { duration: Duration { base: Fraction.parse(time[0]) ?? ZERO, dots: parse_small(time[1]) ?? 0, tuplets: Tuplets.parse(time[2]) ?? Tuplets {} } }
-            beat.marks = std.json.decode(part[part.len() - 1])?
-            for text in part.slice(1, part.len() - 1) {
-                let field = text.split(" ")
-                let fret = if parse_small(field[1]) is .Some(number) { Fret.Number(number) } else { Fret.Muted }
-                beat.notes.push(Note { string: parse_small(field[0]) ?? 0, fret, marks: std.json.decode(field[3])? })
-            }
-            song.tracks[0].bars[bars - 1].voices[0].beats.push(move beat)
-        }
-    }
-    song
-}
-
 priv fn touched_text(touched: Touched) -> str {
     if touched is .Bars(refs) { std.text.join(["${at.track}:${at.bar}" for at in refs], ",") } else { "*" }
 }
 
-/// "3+ 0:1 <hash>", as the oracle writes an outcome.
+/// "3+ 0:1 <hash>": the revision, whether something changed, the bars and what is in them.
 priv fn outcome_text(outcome: Outcome, song: Song) -> str {
     let hash = LineHash {}
     hash.add(std.json.encode(outcome.created))
@@ -112,7 +78,7 @@ priv fn apply_batch(mut doc: Document, commands: [str]) -> Outcome needs { std.t
     doc.apply_all(.Agent, "batch", batch)?
 }
 
-/// One step of a run: its result as the oracle writes it.
+/// Does one step of a run and gives its result.
 priv fn run_step(mut doc: Document, how: str, commands: [str]) -> str needs { std.test.Asserts } {
     let outcome = match how {
         "undo" => try { doc.undo()? } catch { e => return "!${e}" }
@@ -126,43 +92,33 @@ priv fn run_step(mut doc: Document, how: str, commands: [str]) -> str needs { st
     outcome_text(outcome, doc.song())
 }
 
-/// Runs `golden` and says where it first comes out otherwise.
-priv fn check_run(index: u64, golden: str) needs { std.test.Asserts } {
-    let song = match index % 3 { 0 => sample_song(), 1 => technique_golden_song() ?? new_document_song(), _ => new_document_song() }
-    let doc = Document.new(move song)
-    for line in golden.split("\n") {
+/// The run `recorded` with the results it gives now: a line for each step with how, the commands and the result.
+priv fn run_again(index: u64, recorded: str) -> str needs { std.test.Asserts } {
+    let doc = Document.new(match index % 3 { 0 => sample_song(), 1 => technique_song(), _ => new_document_song() })
+    let lines: Vec<str> = []
+    for line in recorded.split("\n") {
         let part = line.split("\t")
-        if part[0] == "end" {
-            let history = history_hash(doc)
-            while undone(mut doc).is_empty() {}
-            let start = song_hash(doc.song())
-            while redone(mut doc).is_empty() {}
-            let end = "${history} ${start} ${song_hash(doc.song())}"
-            if end != part[2] { std.test.fail_msg("run ${index} ends with ${end}, not ${part[2]}") }
-            return
+        if part[0] != "end" {
+            lines.push("${part[0]}\t${part[1]}\t${run_step(mut doc, part[0], part[1].split("\r"))}")
+            continue
         }
-        let result = run_step(mut doc, part[0], part[1].split("\r"))
-        if result != part[2] {
-            std.test.fail_msg("run ${index}: ${part[0]} ${part[1]}\ngives ${result}\nnot   ${part[2]}")
-            return
-        }
+        let history = history_hash(doc)
+        while undone(mut doc).is_empty() {}
+        let start = song_hash(doc.song())
+        while redone(mut doc).is_empty() {}
+        lines.push("end\t\t${history} ${start} ${song_hash(doc.song())}")
     }
+    std.text.join(lines, "\n")
 }
 
-test "the technique song of the goldens is the Rust one" {
-    let hash = LineHash {}
-    for line in GOLDEN_TECHNIQUE_LINES { hash.add(line) }
-    assert song_hash(technique_golden_song()?) == hash.text()
-}
-
-test "commands read and write as in Rust, and are refused in the same words" {
-    let wrong: Vec<str> = []
+test "commands read, write and are refused as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_COMMAND_JSON {
-        let part = line.split("\t")
-        let result = try { std.json.encode(std.json.decode<Command>(part[0])?) } catch { std.json.Bad { expected, .. } => "!${expected}" }
-        if result != part[1] { wrong.push("${part[0]}\ngives ${result}\nnot   ${part[1]}") }
+        let json = line.split("\t")[0].clone()
+        let result = try { std.json.encode(std.json.decode<Command>(json)?) } catch { std.json.Bad { expected, .. } => "!${expected}" }
+        now.push("${json}\t${result}")
     }
-    assert std.text.join(wrong, "\n") == ""
+    goldens.check("core.GOLDEN_COMMAND_JSON", now, GOLDEN_COMMAND_JSON)
 }
 
 test "commands with values that no score has are run or refused" {
@@ -178,6 +134,6 @@ test "commands with values that no score has are run or refused" {
     assert run_count > 50 && fill_warnings(song, .AllBars).len() < 100
 }
 
-test "runs of random commands come out as in Rust" {
-    for i in 0..GOLDEN_RUNS.len() { check_run(i, GOLDEN_RUNS[i]) }
+test "runs of random commands come out as recorded" {
+    goldens.check("core.GOLDEN_RUNS", [run_again(run, GOLDEN_RUNS[run]) for run in 0..GOLDEN_RUNS.len()], GOLDEN_RUNS)
 }

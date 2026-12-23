@@ -1,8 +1,6 @@
 namespace mcp
 
-test "values are read and written as by serde_json" {
-    for i in 0..GOLDEN_VALUES.len() {
-        let text = try { value_text(parse_value(GOLDEN_VALUES[i])?) } catch { std.json.Bad { .. } => "error" }
-        std.test.assert_eq(GOLDEN_VALUES[i], text, GOLDEN_VALUE_TEXTS[i])
-    }
+test "values are read and written as recorded" {
+    let now = [try { value_text(parse_value(text)?) } catch { std.json.Bad { .. } => "error" } for text in GOLDEN_VALUES]
+    goldens.check("mcp.GOLDEN_VALUE_TEXTS", now, GOLDEN_VALUE_TEXTS)
 }

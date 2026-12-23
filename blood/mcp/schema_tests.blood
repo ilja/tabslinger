@@ -1,18 +1,10 @@
-/// The tools an agent is offered against those of Rust: names, order, kinds, words and schemas,
-/// byte for byte.
+/// The tools an agent is offered: names, order, kinds, words and schemas, byte for byte. Agents learn the
+/// tools from these, so a change of them is one that is meant.
 namespace mcp
 
 priv fn tool_line(t: ToolDef) -> str { "${t.name}\t${if t.kind == .Read { "Read" } else { "Write" }}\t${t.description}\t${t.schema}" }
 
-test "every tool has the name, kind, description and schema of Rust" {
-    assert TOOLS.len() == GOLDEN_TOOLS.len()
-    let wrong: Vec<str> = []
-    for i in 0..TOOLS.len() {
-        let line = tool_line(TOOLS[i])
-        if line != GOLDEN_TOOLS[i] { wrong.push("${line}\nnot\n${GOLDEN_TOOLS[i]}") }
-    }
-    assert std.text.join(wrong, "\n\n") == ""
-}
+test "every tool has the name, kind, description and schema as recorded" { goldens.check("mcp.GOLDEN_TOOLS", [tool_line(tool) for tool in TOOLS], GOLDEN_TOOLS) }
 
 test "the tools that edit are the commands" {
     let count: u64 = 0
