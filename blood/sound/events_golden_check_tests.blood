@@ -1,0 +1,64 @@
+/// The events of whole songs are those of the Rust schedule, to the last bit.
+namespace sound
+
+/// FNV-1a over whole words.
+@overflow(wrap)
+fn add_number(mut sum: u64, value: f64) { sum = (sum ^ value.to_bits()) * 0x100_0000_01b3u64 }
+
+fn add_numbers(mut sum: u64, values: [f64]) { for value in values { add_number(mut sum, value) } }
+
+/// The kind counted from 0, then its fields in order; a switch is 0 or 1 and none is -1.
+fn add_kind(mut sum: u64, kind: instrument.EventKind) {
+    let flag = if kind is .Scrape { up, .. } { up } else if kind is .Pick { pick } { pick.dead } else { false }
+    let on: f64 = if flag { 1.0 } else { 0.0 }
+    match kind {
+        .Pick { pick } => {
+            let style = match pick.style { .Pick => 0.0, .Tap => 1.0, .Slap => 2.0, .Pop => 3.0 }
+            let harmonic = match pick.harmonic {
+                .None => -1.0
+                .Some(.Touched { node }) => node
+                .Some(.Pinch) => 1.0
+                .Some(.Semi) => 2.0
+                .Some(.Feedback) => 3.0
+            }
+            add_numbers(mut sum, [0.0, pick.pitch, pick.velocity, pick.mute, style, on, harmonic])
+        }
+        .Hammer { pitch, velocity } => add_numbers(mut sum, [1.0, pitch, velocity])
+        .Slide { pitch, over } => add_numbers(mut sum, [2.0, pitch, over])
+        .Bend { semitones, over } => add_numbers(mut sum, [3.0, semitones, over])
+        .Mute { depth } => add_numbers(mut sum, [4.0, depth])
+        .Release => add_number(mut sum, 5.0)
+        .Damp => add_number(mut sum, 6.0)
+        .Scrape { over, velocity, pitch, .. } => add_numbers(mut sum, [7.0, on, over, velocity, pitch])
+    }
+}
+
+/// How many events all tracks have, and the sum of all their numbers.
+fn events_summary(song: core.Song) -> str {
+    let sum: u64 = 0xcbf2_9ce4_8422_2325
+    let count: u64 = 0
+    for track in 0..song.tracks.len() {
+        let events = schedule(song, track, ScheduleOptions {})
+        count += events.events.len()
+        for event in events.events {
+            add_numbers(mut sum, [event.at, event.string.to_f64()])
+            add_kind(mut sum, event.kind)
+        }
+        for change in events.sounds { add_numbers(mut sum, [change.at, if change.sound == .Distorted { 1.0 } else { 0.0 }]) }
+        for point in events.volume { add_numbers(mut sum, [point.at, point.value ?? -1.0]) }
+        for point in events.wah { add_numbers(mut sum, [point.at, point.value ?? -1.0]) }
+        add_number(mut sum, events.end)
+    }
+    "${count} ${sum}"
+}
+
+test "the sample song has the events of Rust" { assert describe(play(core.sample_song())) == GOLDEN_SAMPLE_EVENTS[0] }
+
+test "the sample, long and technique songs have the numbers of Rust" {
+    let songs = [core.sample_song(), core.long_sample_song(300), core.technique_song()]
+    for i in 0..3u64 { assert events_summary(songs[i]) == GOLDEN_SONG_SUMS[i] }
+}
+
+test "random songs have the numbers of Rust" {
+    for i in 0..GOLDEN_RANDOM_SONGS.len { assert events_summary(core.decode_song(GOLDEN_RANDOM_SONGS[i])?) == GOLDEN_RANDOM_SUMS[i] }
+}

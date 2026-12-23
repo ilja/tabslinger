@@ -1,0 +1,107 @@
+/// The times of a prepared song: its played bars, their beats, and the same written place in the
+/// song after an edit.
+namespace sound
+
+/// One beat of the meter, for the metronome.
+@derive(Copy, Eq)
+pub struct Click {
+    at: f64
+    /// The first beat of its bar.
+    accent: bool
+}
+
+/// The bar of clicks before play.
+@derive(Copy, Eq)
+pub struct CountIn {
+    beats: u8
+    /// Seconds of one beat.
+    beat: f64
+}
+
+/// A bar by its id: where it is in the song, and when it is played first.
+@derive(Copy)
+struct KnownBar { id: u64, bar: u64, first_played: Option<u64> }
+
+pub struct Timeline {
+    priv map: TimeMap
+    /// Per bar of the song.
+    priv bar_ids: Vec<core.BarId>
+    priv meters: Vec<core.TimeSignature>
+    priv clicks: Vec<Click>
+    /// The bars in the order of their ids.
+    priv known: Vec<KnownBar>
+}
+
+/// `bar_ids` names each bar of `song` across edits.
+pub fn Timeline.new(song: core.Song, move bar_ids: Vec<core.BarId>, speed: Speed) -> Timeline {
+    let map = TimeMap.new(song, speed)
+    let meters = [bar.meter for bar in song.bars]
+    let clicks: Vec<Click> = Vec.with_capacity<Click>(4 * map.played.len())
+    for played in 0..map.played.len() {
+        let meter = meters[map.played[played].bar]
+        for beat in 0..meter.numerator {
+            let pos = core.Fraction.new(beat.to_i64(), std.num.max(meter.denominator, 1).to_u64())
+            clicks.push(Click { at: map.seconds(played, pos), accent: beat == 0 })
+        }
+    }
+    let first_played: Vec<Option<u64>> = Vec.filled(song.bars.len(), Option<u64>.None)
+    for back in 0..map.played.len() {
+        let played = map.played.len() - 1 - back
+        first_played[map.played[played].bar] = .Some(played)
+    }
+    let known = [
+        KnownBar { id: bar_ids[bar].id, bar, first_played: first_played[bar] } for bar in 0..std.num.min(bar_ids.len(), song.bars.len())
+    ]
+    known.sort_by_key({ bar => bar.id })
+    Timeline { map, bar_ids, meters, clicks, known }
+}
+
+pub fn Timeline.map(t: Timeline) -> view TimeMap { t.map }
+
+pub fn Timeline.total(t: Timeline) -> f64 { t.map.total() }
+
+pub fn Timeline.clicks(t: Timeline) -> [Click] from { t } { t.clicks }
+
+/// One bar of beats in the meter and pace at `seconds`.
+pub fn Timeline.count_in(t: Timeline, seconds: f64) -> Option<CountIn> {
+    let .Some(place) = t.map.at(seconds) else { return .None }
+    let meter = t.meters[place.bar]
+    .Some(CountIn { beats: meter.numerator, beat: t.map.whole_seconds(place.played) / meter.denominator.to_f64() })
+}
+
+/// The time of `pos` the first time the repeats reach it; a bar they never reach counts as the
+/// next one they do, and the end of the song when there is none.
+pub fn Timeline.seconds_of(t: Timeline, pos: SongPos) -> f64 { t.map.span(pos, .None).0 }
+
+fn Timeline.known_bar(t: Timeline, id: core.BarId) -> Option<KnownBar> {
+    let place = t.known.view_of().partition_point({ bar => bar.id < id.id })
+    if place < t.known.len() && t.known[place].id == id.id { .Some(t.known[place]) } else { .None }
+}
+
+/// The time in `new` of the written place that sounds at `seconds` in `old`, on the same pass of
+/// its repeats. A deleted bar gives the start of the next bar that stayed, and None when none did.
+/// Never allocates.
+pub fn relocate(old: Timeline, new: Timeline, seconds: f64) -> Option<f64> {
+    let .Some(place) = old.map.at(seconds) else { return .Some((new.total() + (seconds - old.total())).max(0.0)) }
+    if place.bar >= old.bar_ids.len() { return .None }
+    let played = old.map.played[place.played]
+    if new.known_bar(old.bar_ids[place.bar]) is .Some(known) {
+        let found = known.first_played
+        for i in 0..new.map.played.len() {
+            let other = new.map.played[i]
+            if other.bar != known.bar || other.pass != played.pass || other.after_jump != played.after_jump { continue }
+            found = .Some(i)
+            break
+        }
+        if found is .Some(i) {
+            let time = new.map.seconds_within(i, place.pos)
+            // The same time to the sample when nothing before it changed.
+            return .Some(if (time - seconds).abs() < SAME_TIME_S * 1e3 { seconds } else { time })
+        }
+    }
+    for bar in place.bar + 1..old.bar_ids.len() {
+        let .Some(known) = new.known_bar(old.bar_ids[bar]) else { continue }
+        if known.first_played is .Some(i) { return .Some(new.map.seconds(i, core.ZERO)) }
+    }
+    .None
+}

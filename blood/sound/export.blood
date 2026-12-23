@@ -1,0 +1,93 @@
+/// Rendering a song or a part of it to samples for a file, with the ring of the last notes. No
+/// metronome and no playback volume.
+namespace sound
+
+/// Most seconds the strings and the room may ring after the last note.
+const LONGEST_RING: f64 = 30.0
+/// Samples between two looks for the end.
+const EXPORT_BLOCK: u64 = 1024
+
+/// What to render.
+pub struct ExportSource {
+    song: view core.Song
+    /// Indices of the tracks to hear, muted or not; None for the mix the song plays with.
+    tracks: Option<Vec<u64>> = .None
+    from: SongPos = SongPos {}
+    /// Where the music ends; None for the end of the song.
+    to: Option<SongPos> = .None
+    seed: u64
+    sample_rate: u32
+}
+
+/// A song being rendered block by block.
+pub struct Export {
+    priv mixer: instrument.Mixer
+    /// Seconds of music before the ring.
+    priv length: f64
+}
+
+pub fn Export.new(source: ExportSource) -> Export {
+    let song: view core.Song = source.song
+    let map = TimeMap.new(song, Speed {})
+    let (start, end) = map.span(source.from, source.to)
+    let zero = start - map.lead_in(song, source.from)
+    let chosen = if source.tracks is .Some(tracks) { tracks.clone() } else { [i for i in 0..song.tracks.len()] }
+    let parts: Vec<instrument.MixTrack> = []
+    let length = end - start + map.lead_in(song, source.from)
+    for i in chosen {
+        if i >= song.tracks.len() || parts.len() == instrument.MAX_TRACKS { continue }
+        let (events, _) = schedule_span(song, i, map, Span { zero, start, end })
+        length = length.max(events.end)
+        parts.push(mix_track(move events, song.tracks[i].mix, source.tracks.is_none()))
+    }
+    Export { mixer: instrument.Mixer.new(parts, source.seed, source.sample_rate), length }
+}
+
+/// True once the last note has rung out.
+fn Export.is_over(e: Export) -> bool {
+    let position = e.mixer.position()
+    position >= e.length && (e.mixer.is_finished() || position >= e.length + LONGEST_RING)
+}
+
+/// How many samples to render before the end is looked for again, at most `most`; 0 when the song is
+/// over. The end is looked for at every `EXPORT_BLOCK`th sample only, so the length of the file does
+/// not follow from the blocks it is rendered in.
+fn Export.stretch(e: Export, most: u64) -> u64 {
+    let into = e.mixer.frame() % EXPORT_BLOCK
+    if into > 0 { return std.num.min(most, EXPORT_BLOCK - into) }
+    if e.is_over() { return 0 }
+    // The music does not stop before its length.
+    let whole = e.mixer.samples_until(e.length) / EXPORT_BLOCK * EXPORT_BLOCK
+    std.num.min(most, std.num.max(whole, EXPORT_BLOCK))
+}
+
+/// Writes the next samples into `block`, left and right in turn, and returns how many; 0 when the
+/// song is over.
+pub fn Export.render(mut e: Export, mut block: [f32]) -> u64 {
+    let count = block.len / 2
+    let done: u64 = 0
+    while done < count {
+        let len = e.stretch(count - done)
+        if len == 0 { break }
+        e.mixer.render(mut block[2 * done..2 * (done + len)])
+        done += len
+    }
+    done
+}
+
+/// `Export.render` with the tracks side by side, which pays for blocks of some thousand samples.
+/// The samples are the same.
+pub fn Export.render_side_by_side(mut e: Export, mut block: [f32]) -> u64 needs { std.tasks.Tasks } {
+    let count = block.len / 2
+    let done: u64 = 0
+    while done < count {
+        let len = e.stretch(count - done)
+        if len == 0 { break }
+        e.mixer.render_side_by_side(mut block[2 * done..2 * (done + len)])
+        done += len
+    }
+    done
+}
+
+/// How far the music is rendered, 0 to 1.
+pub fn Export.progress(e: Export) -> f64 { if e.length <= 0.0 { 1.0 } else { (e.mixer.position() / e.length).min(1.0) } }

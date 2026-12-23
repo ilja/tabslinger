@@ -1,0 +1,38 @@
+/// Where the engine is, in one word of memory: its state, the last command it took and the next
+/// sample of the song.
+namespace sound
+
+@derive(Copy, Eq, Hash)
+pub enum PlayState { Stopped, Paused, CountingIn, Playing }
+
+/// The song moves or is about to.
+pub fn PlayState.is_running(s: PlayState) -> bool { s is .CountingIn | .Playing }
+
+const FRAME_BITS: u64 = 48
+const SERIAL_BITS: u64 = 14
+const FRAME_MASK: u64 = (1u64 << FRAME_BITS) - 1
+
+/// Commands are numbered around a circle of this many.
+const SERIALS: u64 = 1u64 << SERIAL_BITS
+
+@derive(Copy, Eq)
+pub struct Status {
+    state: PlayState = .Stopped
+    /// The number of the last command taken.
+    serial: u64 = 0
+    /// The next sample of the song.
+    frame: u64 = 0
+}
+
+fn Status.pack(s: Status) -> u64 {
+    let state: u64 = match s.state { .Stopped => 0, .Paused => 1, .CountingIn => 2, .Playing => 3 }
+    (state << (FRAME_BITS + SERIAL_BITS)) | ((s.serial & (SERIALS - 1)) << FRAME_BITS) | (s.frame & FRAME_MASK)
+}
+
+fn Status.unpack(word: u64) -> Status {
+    let state: PlayState = match word >> (FRAME_BITS + SERIAL_BITS) { 0 => .Stopped, 1 => .Paused, 2 => .CountingIn, _ => .Playing }
+    Status { state, serial: (word >> FRAME_BITS) & (SERIALS - 1), frame: word & FRAME_MASK }
+}
+
+/// Whether the engine that reports `last` has taken command `serial`.
+fn is_taken(serial: u64, last: u64) -> bool { (last + SERIALS - serial) % SERIALS < SERIALS / 2 }

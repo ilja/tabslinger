@@ -1,0 +1,162 @@
+/// Short songs for the tests: one track, 4/4 at 120 bpm, so a whole note lasts 2 s.
+namespace sound
+
+/// Times are exact but for float arithmetic; a human player's small differences are the
+/// instrument's.
+const EXACT: f64 = 1e-9
+
+fn near(actual: f64, expected: f64) -> bool { (actual - expected).abs() <= EXACT }
+
+fn all_near(actual: [f64], expected: [f64]) -> bool {
+    if actual.len != expected.len { return false }
+    for i in 0..actual.len { if !near(actual[i], expected[i]) { return false } }
+    true
+}
+
+/// A rest, or the notes `(string, fret)`, of length 1/`denominator`.
+fn beat(denominator: u64, notes: [(u8, u8)]) -> core.Beat requires denominator > 0 {
+    core.Beat {
+        duration: core.Duration.plain(denominator)
+        notes: [core.Note { string: note.0, fret: .Number(note.1) } for note in notes]
+    }
+}
+
+fn rest(denominator: u64) -> core.Beat requires denominator > 0 { beat(denominator, []) }
+
+fn triplet(denominator: u64, notes: [(u8, u8)]) -> core.Beat requires denominator > 0 {
+    let beat = beat(denominator, notes)
+    beat.duration.tuplets = core.Tuplets.one(core.TRIPLET)
+    beat
+}
+
+/// The beat with `mark` on every note.
+fn with(move beat: core.Beat, mark: (mut core.NoteMarks) -> ()) -> core.Beat {
+    for note in mut beat.notes { mark(mut note.marks) }
+    beat
+}
+
+fn tied(move beat: core.Beat) -> core.Beat {
+    for note in mut beat.notes { note.tied = true }
+    beat
+}
+
+fn marked(move beat: core.Beat, mark: (mut core.BeatMarks) -> ()) -> core.Beat {
+    mark(mut beat.marks)
+    beat
+}
+
+fn raked(move beat: core.Beat, direction: core.Strum, count: u8) -> core.Beat {
+    let .Some(strings) = core.RakeStrings.new(count) else { return beat }
+    marked(move beat) { mut marks => marks.rake = .Some(core.Rake { direction, strings }) }
+}
+
+fn swelled(move beat: core.Beat, shape: core.Swell) -> core.Beat { marked(move beat) { mut marks => marks.swell = .Some(shape) } }
+
+fn grace_note(string: u8, fret: core.Fret, length: core.GraceLength, transition: Option<core.GraceTransition>) -> core.GraceNote
+    fails { NotFound }
+{
+    let .Some(number) = core.StringNumber.new(string) else { fail NotFound {} }
+    core.GraceNote { string: number, fret, length, transition }
+}
+
+fn bend_points(points: [(u8, i8)]) -> Vec<core.CurvePoint> { [core.CurvePoint { time: point.0, quarter_tones: point.1 } for point in points] }
+
+fn bent(move beat: core.Beat, points: [(u8, i8)]) -> core.Beat {
+    let curve = core.BendCurve.new(bend_points(points)) ?? core.BendCurve.full()
+    with(move beat) { mut marks => marks.bend = .Some(curve) }
+}
+
+fn bar_of(move beats: Vec<core.Beat>) -> core.Bar { core.Bar { voices: [core.Voice { beats }] } }
+
+/// A song with one voice whose bars hold `bars`.
+fn song_of(move bars: Vec<Vec<core.Beat>>) -> core.Song {
+    let song = core.new_document_song()
+    song.bars = [core.MasterBar {} for _ in 0..bars.len()]
+    song.tracks[0].bars = []
+    for beats in move bars { song.tracks[0].bars.push(bar_of(move beats)) }
+    song
+}
+
+fn one_bar(move beats: Vec<core.Beat>) -> core.Song { song_of([move beats]) }
+
+/// `bars` bars of quarter notes: two seconds a bar.
+fn quarters(bars: u64) -> core.Song { song_of([[beat(4, [(1 + n, 5)]) for n in 0..4u8] for _ in 0..bars]) }
+
+fn play(song: core.Song) -> instrument.TrackEvents { schedule(song, 0, ScheduleOptions {}) }
+
+/// Position `quarter` of 4 in bar `bar`.
+fn at_quarter(bar: u64, quarter: i64) -> SongPos { SongPos { bar, pos: core.Fraction.new(quarter, 4) } }
+
+@derive(Copy)
+struct SeenPick { at: f64, string: u64, pick: instrument.Pick }
+
+fn picks(events: instrument.TrackEvents) -> Vec<SeenPick> {
+    let seen: Vec<SeenPick> = []
+    for event in events.events { if event.kind is .Pick { pick } { seen.push(SeenPick { at: event.at, string: event.string + 1, pick }) } }
+    seen
+}
+
+fn pick_times(events: instrument.TrackEvents) -> Vec<f64> { [pick.at for pick in picks(events)] }
+fn pick_strings(events: instrument.TrackEvents) -> Vec<u64> { [pick.string for pick in picks(events)] }
+
+@derive(Copy, Eq)
+struct SeenMove { at: f64, value: f64, over: f64 }
+
+fn bends(events: instrument.TrackEvents) -> Vec<SeenMove> {
+    let seen: Vec<SeenMove> = []
+    for event in events.events { if event.kind is .Bend { semitones, over } { seen.push(SeenMove { at: event.at, value: semitones, over }) } }
+    seen
+}
+
+fn slides(events: instrument.TrackEvents) -> Vec<SeenMove> {
+    let seen: Vec<SeenMove> = []
+    for event in events.events { if event.kind is .Slide { pitch, over } { seen.push(SeenMove { at: event.at, value: pitch, over }) } }
+    seen
+}
+
+fn hammers(events: instrument.TrackEvents) -> Vec<SeenMove> {
+    let seen: Vec<SeenMove> = []
+    for event in events.events { if event.kind is .Hammer { pitch, .. } { seen.push(SeenMove { at: event.at, value: pitch, over: 0.0 }) } }
+    seen
+}
+
+fn releases(events: instrument.TrackEvents) -> Vec<f64> { [event.at for event in events.events if event.kind is .Release] }
+
+/// The events of one string, counted 1 to 6 as in the tab.
+fn on_string(events: instrument.TrackEvents, string: u64) -> Vec<instrument.Event> {
+    [event for event in events.events if event.string + 1 == string]
+}
+
+/// One line per event.
+fn describe(events: instrument.TrackEvents) -> str {
+    let text = ""
+    for event in events.events { text.push("${padded(event.at)} s${event.string + 1} ${described_kind(event.kind)}\n") }
+    text.push("${padded(events.end)} end\n")
+    text
+}
+
+fn fixed(value: f64, digits: u64) -> str requires digits <= 18 { std.text.fmt_f64_fixed(value, digits) }
+
+fn padded(value: f64) -> str {
+    let text = fixed(value, 4)
+    while text.len() < 8 { text = " ${text}" }
+    text
+}
+
+fn described_kind(kind: instrument.EventKind) -> str {
+    match kind {
+        .Pick { pick } => {
+            let text = "pick ${fixed(pick.pitch, 2)} vel ${fixed(pick.velocity, 2)}"
+            if pick.mute > 0.0 { text.push(" mute ${fixed(pick.mute, 2)}") }
+            if pick.dead { text.push(" dead") }
+            text
+        }
+        .Hammer { pitch, velocity } => "hammer ${fixed(pitch, 2)} vel ${fixed(velocity, 2)}"
+        .Slide { pitch, over } => "slide ${fixed(pitch, 2)} over ${fixed(over, 4)}"
+        .Bend { semitones, over } => "bend ${fixed(semitones, 3)} over ${fixed(over, 4)}"
+        .Mute { depth } => "mute ${fixed(depth, 2)}"
+        .Release => "release"
+        .Damp => "damp"
+        .Scrape { over, velocity, .. } => "scrape over ${fixed(over, 4)} vel ${fixed(velocity, 2)}"
+    }
+}

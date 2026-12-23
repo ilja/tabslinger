@@ -84,28 +84,28 @@ fn Transport.advance(mut t: Transport) -> f64 {
 
 /// A gain that moves to its target in a straight line.
 @derive(Copy)
-struct Ramp { now: f64, target: f64, stride: f64 = 0.0, length: f64 }
+pub struct Ramp { now: f64, target: f64, stride: f64 = 0.0, length: f64 }
 
-fn Ramp.new(gain: f64, length: u64) -> Ramp {
+pub fn Ramp.new(gain: f64, length: u64) -> Ramp {
     Ramp { now: gain, target: gain, length: std.num.max(length, 1).to_f64() }
 }
 
-fn Ramp.head_for(mut r: Ramp, target: f64) {
+pub fn Ramp.head_for(mut r: Ramp, target: f64) {
     r.target = target
     r.stride = (target - r.now) / r.length
 }
 
 /// True when it stays at no gain.
-fn Ramp.is_silent(r: Ramp) -> bool { r.now == 0.0 && r.target == 0.0 }
+pub fn Ramp.is_silent(r: Ramp) -> bool { r.now == 0.0 && r.target == 0.0 }
 
 /// Goes to `gain` at once.
-fn Ramp.set(mut r: Ramp, gain: f64) {
+pub fn Ramp.set(mut r: Ramp, gain: f64) {
     r.now = gain
     r.target = gain
 }
 
 @inline
-fn Ramp.next(mut r: Ramp) -> f64 {
+pub fn Ramp.next(mut r: Ramp) -> f64 {
     if r.now != r.target {
         let next = r.now + r.stride
         let passed = (r.stride >= 0.0) == (next >= r.target)

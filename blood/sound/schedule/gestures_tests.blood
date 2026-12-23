@@ -1,0 +1,142 @@
+/// Arpeggio, pick scrape, volume swell and wah: their timing, and by measurement their sound.
+namespace sound
+
+fn arpeggio(length: u64, direction: core.Strum, speed: core.ArpeggioSpeed) -> core.Beat requires length > 0 {
+    marked(beat(length, [(1, 0), (2, 0), (3, 1), (4, 2), (5, 2), (6, 0)])) { mut marks => marks.arpeggio = .Some(core.Arpeggio { direction, speed }) }
+}
+
+fn pedalled(move beat: core.Beat, wah: core.Wah) -> core.Beat { marked(move beat) { mut marks => marks.wah = .Some(wah) } }
+
+/// A beat of length 1/`denominator` scraping string 6.
+fn scraped(denominator: u64, direction: core.Strum) -> core.Beat requires denominator > 0 {
+    let beat = with(beat(denominator, [(6, 0)])) { mut marks => marks.pick_scrape = .Some(direction) }
+    beat.notes[0].fret = .Muted
+    beat
+}
+
+test "an arpeggio rolls evenly from the beat and ends within it" {
+    let down = play(one_bar([arpeggio(4, .Down, .ThirtySecond)]))
+    assert pick_strings(down) == [6, 5, 4, 3, 2, 1] && all_near(pick_times(down), [0.0, 0.0625, 0.125, 0.1875, 0.25, 0.3125])
+    assert pick_strings(play(one_bar([arpeggio(4, .Up, .ThirtySecond)]))) == [1, 2, 3, 4, 5, 6]
+    // 1/16 would run past the quarter: the last string still starts three quarters in.
+    assert near(pick_times(play(one_bar([arpeggio(4, .Down, .Sixteenth)])))[5], 0.375)
+    // The fastest is still much slower than a strum.
+    assert near(pick_times(play(one_bar([arpeggio(4, .Down, .SixtyFourth)])))[1], 2.0 / 64.0)
+}
+
+test "a scrape runs for its beat instead of a pick, on the open string of the track" {
+    let song = one_bar([scraped(2, .Down)])
+    song.tracks[0].tuning = core.tuning_preset("drop_d") ?? core.STANDARD_TUNING
+    let events = play(song)
+    let .Scrape { up, over, pitch, .. } = events.events[0].kind else { return assert false }
+    assert !up && near(over, 1.0) && pitch == 38.0 && picks(events).is_empty()
+}
+
+test "a fade out stays down until the next pick" {
+    let beats: Vec<core.Beat> = [swelled(beat(4, [(3, 5)]), .Out), rest(4), beat(4, [(3, 5)]), swelled(beat(4, [(1, 3)]), .In)]
+    let volume = play(one_bar(move beats)).volume
+    let back = [point.at for point in volume if point.at > 0.6 && point.value == .Some(1.0)]
+    assert near(back[0], 1.0 - 0.012)
+}
+
+test "the pedal and the knob follow the written place over repeats and from the middle" {
+    let note = beat(4, [(1, 0)])
+    let song = one_bar([note.clone(), pedalled(note.clone(), .Open), swelled(note.clone(), .In), pedalled(note.clone(), .Off)])
+    song.bars[0].repeat_start = true
+    song.bars[0].repeat_end = core.PlayCount.new(2)
+    let wah = play(song).wah
+    let openings: Vec<f64> = []
+    for i in 1..wah.len() { if wah[i - 1].value.is_none() && wah[i].value == .Some(1.0) { openings.push(wah[i].at) } }
+    assert all_near(openings, [0.5 - 0.012, 2.5 - 0.012])
+    // Starting inside the swell and the open pedal.
+    let middle = schedule(song, 0, ScheduleOptions { from: SongPos { bar: 0, pos: core.Fraction.new(5, 8) } })
+    assert middle.wah[0].at == 0.0 && middle.wah[0].value == .Some(1.0)
+    assert middle.volume[0].at == 0.0 && middle.volume[0].value == .Some(0.5)
+}
+
+test "a song without marks moves no control" {
+    let events = play(one_bar([arpeggio(4, .Down, .Sixteenth)]))
+    assert events.volume.is_empty() && events.wah.is_empty() && events.sounds.is_empty()
+}
+
+fn damps(events: instrument.TrackEvents) -> Vec<f64> { [event.at for event in events.events if event.kind is .Damp] }
+
+test "a fade out stops the strings before the knob returns at each repeat" {
+    let song = one_bar([beat(4, [(1, 0)]), swelled(beat(4, [(6, 3)]), .Out)])
+    song.bars[0].repeat_start = true
+    song.bars[0].repeat_end = core.PlayCount.new(2)
+    let events = play(song)
+    let low = damps(instrument.TrackEvents { events: on_string(events, 6) })
+    assert low.len() == 2 && low[0] < 1.0 - 0.012 && low[1] < 3.0 - 0.012
+}
+
+test "a tied note rings on from a fade out only into a fade in" {
+    let follows: [(Option<core.Swell>, bool); 4] = [(.Some(.In), false), (.Some(.Both), false), (.None, true), (.Some(.Out), true)]
+    for (shape, stopped) in follows {
+        let second = marked(tied(beat(2, [(6, 3)]))) { mut marks => marks.swell = shape }
+        let events = play(one_bar([swelled(beat(2, [(6, 3)]), .Out), move second]))
+        assert [at for at in damps(events) if at < 1.5].is_empty() != stopped
+    }
+}
+
+test "a fade out past the last note adds no event after the end" {
+    let note = beat(4, [(6, 3)])
+    let trailing = play(one_bar([note.clone(), swelled(rest(4), .Out), rest(4)]))
+    let to = SongPos { bar: 0, pos: core.Fraction.new(1, 16) }
+    let cut = schedule(one_bar([note.clone(), swelled(note.clone(), .Out)]), 0, ScheduleOptions { to: .Some(to) })
+    assert near(trailing.end, 0.5) && near(cut.end, 0.125)
+    for event in trailing.events { assert event.at <= trailing.end }
+    for event in cut.events { assert event.at <= cut.end }
+}
+
+/// The left side of `seconds` of a guitar that plays `song`.
+fn heard(song: core.Song, sound: instrument.AmpSound, seconds: f64) -> Vec<f32> {
+    let guitar = instrument.Guitar.new(sound, instrument.GuitarOptions {}, RATE)
+    guitar.load(play(song))
+    let out: Vec<f32> = Vec.filled(2 * (seconds * RATE.to_f64()).to_u64(), 0.0f32)
+    guitar.render(mut out)
+    left_side(out)
+}
+
+const SOUNDS: [instrument.AmpSound; 2] = [.Clean, .Distorted]
+
+test "a fade in has no attack, and a fade out dies away" {
+    for sound in SOUNDS {
+        let attack = loudest_within(heard(one_bar([beat(2, [(3, 5)])]), sound, 0.1), 0.0, 0.05)
+        let rising = heard(one_bar([swelled(beat(2, [(3, 5)]), .In)]), sound, 1.0)
+        assert loudest_within(rising, 0.0, 0.05) < attack * 0.02
+        assert loudest_within(rising, 0.1, 0.2) < loudest_within(rising, 0.7, 0.8)
+        let falling = heard(one_bar([swelled(beat(2, [(3, 5)]), .Out)]), sound, 1.0)
+        assert loudest_within(falling, 0.98, 1.0) < loudest_within(falling, 0.0, 0.1) * 0.1
+    }
+}
+
+test "a hammer out of a fade out still sounds" {
+    let from = with(swelled(beat(4, [(3, 5)]), .Out)) { mut marks => marks.legato = true }
+    assert loudest_within(heard(one_bar([move from, beat(4, [(3, 7)])]), .Clean, 0.7), 0.52, 0.7) > 0.01
+}
+
+test "the wah is brighter open than closed" {
+    for sound in SOUNDS {
+        let closed = heard(one_bar([pedalled(beat(4, [(2, 5), (3, 5), (4, 7)]), .Closed)]), sound, 0.2)
+        let open = heard(one_bar([pedalled(beat(4, [(2, 5), (3, 5), (4, 7)]), .Open)]), sound, 0.2)
+        assert brightness(open, 0.05, 0.15) > 1.1 * brightness(closed, 0.05, 0.15)
+    }
+}
+
+test "a scrape falls or rises in pitch with its direction" {
+    for sound in SOUNDS {
+        let falling = heard(one_bar([scraped(4, .Down)]), sound, 0.5)
+        assert brightness(falling, 0.03, 0.13) > 1.2 * brightness(falling, 0.35, 0.45)
+        let rising = heard(one_bar([scraped(4, .Up)]), sound, 0.5)
+        assert brightness(rising, 0.03, 0.13) * 1.2 < brightness(rising, 0.35, 0.45)
+    }
+}
+
+test "the hits of a rake are heard below the target" {
+    for sound in SOUNDS {
+        let out = heard(rest_then_rake(.Down), sound, 0.7)
+        let (hits, target) = (loudest_within(out, 0.41, 0.495), loudest_within(out, 0.5, 0.7))
+        assert loudest_within(out, 0.0, 0.40) == 0.0 && hits > 0.02 * target && hits < 0.8 * target
+    }
+}

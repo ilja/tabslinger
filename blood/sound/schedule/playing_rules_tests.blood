@@ -1,0 +1,246 @@
+/// How notes sound: the hands' techniques, loudness and pitch curves.
+namespace sound
+
+fn legato(string: u8, fret: u8) -> core.Beat { with(beat(4, [(string, fret)])) { mut marks => marks.legato = true } }
+
+fn sliding(length: u64, fret: u8, out: core.SlideOut) -> core.Beat requires length > 0 {
+    with(beat(length, [(1, fret)])) { mut marks => marks.slide_out = .Some(out) }
+}
+
+test "a hammer-on or pull-off is not picked" {
+    let events = play(one_bar([legato(1, 3), legato(1, 5), beat(4, [(1, 3)])]))
+    assert picks(events).len() == 1 && releases(events).len() == 1
+    let hammered = hammers(events)
+    assert [step.value for step in hammered] == [69.0, 67.0] && near(hammered[1].at, 1.0)
+    // It holds through a tie to the next note.
+    assert near(hammers(play(one_bar([legato(1, 3), tied(beat(4, [(1, 3)])), beat(4, [(1, 5)])])))[0].at, 1.0)
+}
+
+test "a shift slide picks the target and a legato slide does not" {
+    let shift = play(one_bar([sliding(4, 3, .Shift), beat(4, [(1, 7)])]))
+    let glide = slides(shift)[0]
+    assert picks(shift).len() == 2 && glide.value == 71.0 && near(glide.at + glide.over, 0.5)
+    let legato = play(one_bar([sliding(4, 3, .Legato), beat(4, [(1, 7)])]))
+    assert picks(legato).len() == 1 && slides(legato)[0].value == 71.0 && near(releases(legato)[0], 1.0)
+}
+
+test "slides in and out move a few frets" {
+    let note = with(sliding(2, 7, .Down)) { mut marks => marks.slide_in = .Some(.Below) }
+    let events = play(one_bar([move note]))
+    let moved = slides(events)
+    assert picks(events)[0].pick.pitch == 68.0 && [step.value for step in moved] == [71.0, 66.0]
+    assert near(moved[1].at + moved[1].over, 1.0)
+}
+
+test "a slide from a ringing note arrives at the next note" {
+    let first = with(sliding(4, 3, .Legato)) { mut marks => marks.let_ring = true }
+    let second = with(beat(4, [(1, 7)])) { mut marks => marks.let_ring = true }
+    let glide = slides(play(one_bar([move first, move second, rest(2)])))[0]
+    assert near(glide.at + glide.over, 0.5)
+}
+
+test "a bend follows its curve in straight lines" {
+    let seen = bends(play(one_bar([bent(beat(2, [(2, 7)]), [(0, 0), (6, 4), (12, 4)])])))
+    assert seen.len() == 1 && near(seen[0].at, 0.0) && seen[0].value == 2.0 && near(seen[0].over, 0.5)
+}
+
+test "a pre-bend starts bent and a tie keeps the bent pitch" {
+    let events = play(one_bar([bent(beat(4, [(2, 7)]), [(0, 4), (12, 4)]), tied(beat(4, [(2, 7)]))]))
+    assert bends(events) == [SeenMove { at: 0.0, value: 2.0, over: 0.0 }] && events.events[0].kind is .Pick { .. }
+}
+
+test "the whammy bar moves every sounding string" {
+    let curve = core.WhammyCurve.new(bend_points([(0, 0), (6, -4), (12, 0)]))?
+    let events = play(one_bar([marked(beat(4, [(1, 0), (6, 0)])) { mut marks => marks.whammy = .Some(curve) }]))
+    let strings: [u64; 2] = [1, 6]
+    for string in strings {
+        let alone = instrument.TrackEvents { events: on_string(events, string) }
+        assert [bend.value for bend in bends(alone)] == [-2.0, 0.0]
+    }
+}
+
+fn vibrating(length: u64, width: core.Vibrato) -> core.Beat requires length > 0 {
+    with(beat(length, [(3, 9)])) { mut marks => marks.vibrato = .Some(width) }
+}
+
+fn highest(moves: [SeenMove]) -> f64 {
+    let top: f64 = 0.0
+    for step in moves { top = top.max(step.value) }
+    top
+}
+
+test "vibrato pushes up from the note and fades in" {
+    let widths: [core.Vibrato; 2] = [.Slight, .Wide]
+    for width in widths {
+        let seen = bends(play(one_bar([vibrating(1, width)])))
+        let top = highest(seen)
+        assert seen.view_of().all({ step => step.value >= 0.0 })
+        let early = [step.value for step in seen if step.value > 0.0]
+        assert early[0] < top / 2.0
+        let (low, high) = if width == .Slight { (0.25f64, 0.3f64) } else { (0.9f64, 1.0f64) }
+        assert top >= low && top <= high
+    }
+}
+
+test "vibrato rides on top of a bend, and runs over a whole tremolo" {
+    let seen = bends(play(one_bar([bent(vibrating(2, .Slight), [(0, 4), (12, 4)])])))
+    assert seen.view_of().all({ step => step.value >= 2.0 && step.value <= 2.3 }) && highest(seen) > 2.2
+    let picked = marked(vibrating(4, .Wide)) { mut marks => marks.tremolo = .Some(.ThirtySecond) }
+    assert highest(bends(play(one_bar([move picked])))) > 0.9
+}
+
+fn trilled(length: u64, string: u8, speed: core.TrillSpeed) -> core.Beat fails { NotFound } requires length > 0 {
+    let .Some(fret) = core.FretNumber.new(7) else { fail NotFound {} }
+    with(beat(length, [(string, 5)])) { mut marks => marks.trill = .Some(core.Trill { fret, speed }) }
+}
+
+test "a trill hammers between the note and its fret" {
+    let events = play(one_bar([trilled(4, 1, .Sixteenth)?]))
+    assert picks(events).len() == 1
+    assert [step.value for step in hammers(events)] == [71.0, 69.0, 71.0] && near(hammers(events)[0].at, 0.125)
+}
+
+test "a tie after a trill holds the written note, and a tied trill goes on" {
+    let held = hammers(play(one_bar([trilled(4, 1, .Sixteenth)?, tied(beat(4, [(1, 5)]))])))
+    assert held[held.len() - 1].value == 69.0 && near(held[held.len() - 1].at, 0.5)
+    let on = hammers(play(one_bar([trilled(8, 3, .Sixteenth)?, tied(trilled(8, 3, .Sixteenth)?)])))
+    assert [step.at for step in on] == [0.125, 0.25, 0.375] && [step.value for step in on] == [62.0, 60.0, 62.0]
+}
+
+test "palm mute and dead notes are picked so" {
+    let dead = beat(4, [(5, 0)])
+    dead.notes[0].fret = .Muted
+    let muted = with(beat(4, [(5, 0)])) { mut marks => marks.palm_mute = true }
+    let seen = picks(play(one_bar([move muted, move dead])))
+    assert (seen[0].pick.mute, seen[0].pick.dead) == (0.75, false) && (seen[1].pick.mute, seen[1].pick.dead) == (0.0, true)
+}
+
+test "a tie that adds palm mute presses the palm" {
+    let muted = with(tied(beat(4, [(5, 0)]))) { mut marks => marks.palm_mute = true }
+    let events = play(one_bar([beat(4, [(5, 0)]), move muted]))
+    assert events.events.view_of().any({ event => event.kind is .Mute { .. } })
+}
+
+fn velocities(events: instrument.TrackEvents) -> Vec<f64> { [picked.pick.velocity for picked in picks(events)] }
+
+fn loud(dynamic: Option<core.Dynamic>, hairpin: Option<core.Hairpin>) -> core.Beat {
+    marked(beat(4, [(1, 0)])) { mut marks =>
+        marks.dynamic = dynamic
+        marks.hairpin = hairpin
+    }
+}
+
+test "a dynamic holds until the next one" {
+    let song = song_of([[loud(.None, .None), loud(.Some(.Pp), .None)], [loud(.None, .None)]])
+    assert all_near(velocities(play(song)), [0.75, 0.32, 0.32])
+}
+
+test "a hairpin changes the loudness step by step to the next dynamic" {
+    let beats: Vec<core.Beat> = [loud(.Some(.P), .Some(.Crescendo)), loud(.None, .Some(.Crescendo)), loud(.Some(.F), .None), loud(.None, .None)]
+    let heard = velocities(play(one_bar(move beats)))
+    assert near(heard[0], 0.45) && heard[1] > 0.55 && heard[1] < 0.75 && near(heard[2], 0.85)
+}
+
+test "hairpins without a dynamic move two steps, and stay" {
+    let diminuendo = loud(.None, .Some(.Diminuendo))
+    let heard = velocities(play(one_bar([loud(.None, .Some(.Crescendo)), loud(.None, .None), move diminuendo, loud(.None, .None)])))
+    assert all_near(heard, [0.75, 0.93, 0.93, 0.75])
+}
+
+test "accents are louder and ghost notes softer" {
+    let beats: Vec<core.Beat> = [
+        beat(4, [(1, 0)]), with(beat(4, [(1, 0)])) { mut marks => marks.accent = .Some(.Normal) },
+        with(beat(4, [(1, 0)])) { mut marks => marks.accent = .Some(.Heavy) }, with(beat(4, [(1, 0)])) { mut marks => marks.ghost = true },
+    ]
+    assert all_near(velocities(play(one_bar(move beats))), [0.75, 0.87, 0.97, 0.75 * 0.55])
+}
+
+/// The pick of one note on string 3 with this harmonic.
+fn harmonic_pick(fret: u8, harmonic: core.Harmonic) -> instrument.Pick {
+    picks(play(one_bar([with(beat(4, [(3, fret)])) { mut marks => marks.harmonic = .Some(harmonic) }])))[0].pick
+}
+
+test "a natural harmonic touches the open string at its node" {
+    let nodes: [(u8, f64); 7] = [(12, 1.0 / 2.0), (7, 2.0 / 3.0), (5, 3.0 / 4.0), (4, 4.0 / 5.0), (3, 5.0 / 6.0), (9, 3.0 / 5.0), (24, 0.25)]
+    for (fret, node) in nodes {
+        let pick = harmonic_pick(fret, .Natural)
+        assert pick.pitch == 55.0 && pick.harmonic == .Some(instrument.Harmonic.Touched { node })
+    }
+    assert harmonic_pick(0, .Natural).harmonic.is_none()
+}
+
+test "the other harmonics sound above the fretted note" {
+    let half = instrument.Harmonic.Touched { node: 0.5 }
+    let .Some(octave) = core.Touch.new(12) else { return assert false }
+    let artificial = harmonic_pick(2, .Artificial { touch: octave })
+    assert artificial.pitch == 57.0 && artificial.harmonic == .Some(half)
+    let .Some(ninth) = core.FretNumber.new(9) else { return assert false }
+    let tapped = harmonic_pick(2, .Tapped { fret: ninth })
+    assert tapped.style == .Tap && tapped.harmonic == .Some(instrument.Harmonic.Touched { node: 2.0 / 3.0 })
+    // Nothing to touch below the fretted note.
+    assert harmonic_pick(9, .Tapped { fret: ninth }).harmonic.is_none() && harmonic_pick(12, .Tapped { fret: ninth }).harmonic.is_none()
+    assert harmonic_pick(2, .Pinch).harmonic == .Some(instrument.Harmonic.Pinch)
+    assert harmonic_pick(2, .Semi).harmonic == .Some(instrument.Harmonic.Semi)
+    assert harmonic_pick(2, .Feedback).harmonic == .Some(instrument.Harmonic.Feedback)
+}
+
+test "tap, slap and pop are their own attacks" {
+    let attacks: [(core.Attack, instrument.PickStyle); 3] = [(.Tap, .Tap), (.Slap, .Slap), (.Pop, .Pop)]
+    for (attack, style) in attacks {
+        assert picks(play(one_bar([with(beat(4, [(3, 2)])) { mut marks => marks.attack = .Some(attack) }])))[0].pick.style == style
+    }
+}
+
+test "tuning and capo give the pitch" {
+    let song = one_bar([beat(4, [(6, 3)])])
+    song.tracks[0].tuning = core.tuning_preset("drop_d") ?? core.STANDARD_TUNING
+    song.tracks[0].capo = 2
+    assert picks(play(song))[0].pick.pitch == 43.0
+}
+
+test "a bend on a note a grace bend leads into starts from that note" {
+    let grace = grace_note(1, .Number(2), .ThirtySecond, .Some(.Bend))?
+    let note = marked(bent(beat(2, [(1, 4)]), [(0, 0), (12, 2)])) { mut marks =>
+        marks.grace = [grace]
+        marks.grace_on_beat = true
+    }
+    // The grace note is fretted two below; the bend of one semitone comes on top.
+    let seen = bends(play(one_bar([move note])))
+    assert seen[seen.len() - 1].value == 3.0
+}
+
+test "a tremolo picked note bends and slides as one note" {
+    let note = with(bent(beat(4, [(6, 7)]), [(0, 0), (12, 4)])) { mut marks =>
+        marks.slide_in = .Some(.Below)
+        marks.slide_out = .Some(.Down)
+    }
+    let events = play(one_bar([marked(move note) { mut marks => marks.tremolo = .Some(.Eighth) }]))
+    // Two strokes: only the first scoops up, only the last falls off.
+    assert [picked.pick.pitch for picked in picks(events)] == [44.0, 47.0]
+    assert [slide.value for slide in slides(events)] == [47.0, 42.0]
+    // One bend over the whole quarter: halfway at the second stroke, which holds it there.
+    let second = [bend for bend in bends(events) if bend.at == 0.25]
+    assert second == [SeenMove { at: 0.25, value: 1.0, over: 0.0 }, SeenMove { at: 0.25, value: 2.0, over: 0.25 }]
+}
+
+test "a tie holds over a beat without its string" {
+    let low = on_string(play(one_bar([beat(4, [(6, 0), (1, 3)]), beat(4, [(1, 5)]), tied(beat(4, [(6, 0)]))])), 6)
+    assert low.len() == 2 && low[0].kind is .Pick { .. } && low[1].kind is .Release && low[1].at == 1.5
+}
+
+test "an up stroke is a little softer and no later" {
+    let strokes: [Option<core.Strum>; 3] = [.None, .Some(.Down), .Some(.Up)]
+    let heard = [
+        play(one_bar([marked(beat(4, [(1, 0), (3, 1), (6, 3)])) { mut marks => marks.pick_stroke = stroke }])) for stroke in strokes
+    ]
+    assert describe(heard[0]) == describe(heard[1]) && pick_times(heard[2]) == pick_times(heard[0])
+    for velocity in velocities(heard[2]) { assert near(velocity, 0.75 * 0.92) }
+    // Beside a down strum it changes nothing.
+    let strummed = [play(one_bar([
+        marked(beat(4, [(1, 0), (3, 1)])) { mut marks =>
+            marks.strum = .Some(.Down)
+            marks.pick_stroke = stroke
+        },
+    ])) for stroke in strokes]
+    assert describe(strummed[0]) == describe(strummed[2])
+}

@@ -1,0 +1,192 @@
+/// The beats of each voice in playing order, with their times in seconds. Grace notes are
+/// strikes of their own, with the time they take from a neighbour.
+namespace sound
+
+/// Something one voice does at one time: a beat, a rest or a grace note.
+@derive(Copy)
+struct Strike {
+    played: u64
+    /// Where its beat is in the track.
+    bar: u64
+    voice: u64
+    beat: u64
+    /// The written position of its beat in the bar.
+    pos: core.Fraction
+    /// The only note of a grace strike, which carries no marks of its beat.
+    grace: Option<core.Note> = .None
+    start: f64
+    /// When its time is up.
+    end: f64
+    /// Seconds of a whole note here.
+    whole: f64
+    /// How much longer than written it lasts; swing makes this other than 1.
+    stretch: f64
+    /// How the notes of a grace strike lead on; a beat's notes say it in their marks.
+    grace_lead: Option<core.GraceTransition> = .None
+    /// A rake is dragged onto this strike, so the pick starts its notes.
+    raked: bool = false
+    /// The velocity of a plain note.
+    velocity: f64
+}
+
+/// How a note connects into the next one on its string.
+@derive(Copy, Eq)
+enum Lead { Hammer, ShiftSlide, LegatoSlide, Bend }
+
+/// Its beat, lent by `track`: a view kept straight from three lists deep loses its lender.
+fn Strike.beat_in(s: Strike, track: core.Track) -> view core.Beat {
+    let beats: [core.Beat] = track.bars[s.bar].voices[s.voice].beats
+    beats[s.beat]
+}
+
+/// How many notes it has: none for a rest.
+fn Strike.note_count(s: Strike, track: core.Track) -> u64 { if s.grace.is_some() { 1 } else { s.beat_in(track).notes.len() } }
+
+fn Strike.note(s: Strike, track: core.Track, index: u64) -> core.Note {
+    if s.grace is .Some(note) { note } else { s.beat_in(track).notes[index] }
+}
+
+fn Strike.rings(s: Strike, track: core.Track) -> bool {
+    if s.grace.is_some() { return false }
+    for note in s.beat_in(track).notes { if note.marks.let_ring { return true } }
+    false
+}
+
+/// How `note` leads into the next note on its string.
+fn Strike.lead(s: Strike, note: core.Note) -> Option<Lead> {
+    if s.grace_lead is .Some(transition) {
+        return match transition { .Legato => .Some(.Hammer), .Slide => .Some(.LegatoSlide), .Bend => .Some(.Bend) }
+    }
+    if note.marks.legato { return .Some(.Hammer) }
+    if note.marks.slide_out == .Some(core.SlideOut.Shift) { return .Some(.ShiftSlide) }
+    if note.marks.slide_out == .Some(core.SlideOut.Legato) { return .Some(.LegatoSlide) }
+    .None
+}
+
+/// The strikes of `track` that start within `span`, voice by voice.
+fn track_strikes(track: core.Track, map: TimeMap, span: Span) -> Vec<Vec<Strike>> {
+    let loudness = Loudness.of(track)
+    let voices: u64 = 0
+    for bar in track.bars { voices = std.num.max(voices, bar.voices.len()) }
+    [voice_strikes(track, voice, map, span, loudness) for voice in 0..voices]
+}
+
+fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, loudness: Loudness) -> Vec<Strike> {
+    let count: u64 = 0
+    for bar in map.played { if voice < track.bars[bar.bar].voices.len() { count += track.bars[bar.bar].voices[voice].beats.len() } }
+    let strikes: Vec<Strike> = Vec.with_capacity<Strike>(count)
+    for played in 0..map.played.len() {
+        let bar = map.played[played].bar
+        if voice >= track.bars[bar].voices.len() { continue }
+        let data: view core.Voice = track.bars[bar].voices[voice]
+        let times = map.voice_times(played, data)
+        let pos = core.ZERO
+        for beat in 0..data.beats.len() {
+            // The span names written places, so the bar's time decides what is in it.
+            let in_bar = times.start + map.seconds_at(times.shape, pos)
+            let written = pos
+            pos = pos.add(data.beats[beat].duration.length())
+            if in_bar < span.start - SAME_TIME_S || in_bar >= span.end - SAME_TIME_S { continue }
+            let strike = Strike {
+                played
+                bar
+                voice
+                beat
+                pos: written
+                start: if times.as_written.is_empty() { in_bar } else { times.seconds(map, written) }
+                end: times.seconds(map, pos).min(span.end)
+                whole: times.shape.whole
+                stretch: times.stretch(written, pos)
+                velocity: loudness.velocity(bar, written)
+            }
+            if data.beats[beat].marks.rake.is_some() {
+                let rake = data.beats[beat].raked_strings()
+                if !rake.is_empty() {
+                    push_with_rake(mut strikes, strike, rake, span.zero)
+                    continue
+                }
+            }
+            // Only the beat where play starts has room ahead of it.
+            let room = if in_bar < span.start + SAME_TIME_S { strike.start - span.zero } else { 0.0 }
+            push_with_grace(mut strikes, strike, data.beats[beat], room)
+        }
+    }
+    strikes
+}
+
+/// Add `strike` of `beat` after its grace notes. Grace notes before the beat shorten the strike
+/// before them. With nothing before, they use the `room` seconds the sound starts ahead of the
+/// beat. On the beat, or without that room, they delay the beat.
+fn push_with_grace(mut strikes: Vec<Strike>, strike: Strike, beat: core.Beat, room: f64) {
+    if beat.marks.grace.is_empty() {
+        strikes.push(strike)
+        return
+    }
+    let wanted: f64 = 0.0
+    for grace in beat.marks.grace { wanted += grace_seconds(grace, strike.whole) }
+    let before = strikes.len()
+    let on_beat = beat.marks.grace_on_beat
+    let target = strike
+    let at = strike.start
+    let taken = wanted
+    if before > 0 && !on_beat && strikes[before - 1].end >= strike.start - SAME_TIME_S {
+        let last = strikes[before - 1]
+        taken = wanted.min((last.end - last.start) * GRACE_MAX_SHARE)
+        at = strike.start - taken
+        strikes[before - 1].end = at
+    } else if before == 0 && !on_beat && room >= wanted - SAME_TIME_S {
+        at = strike.start - wanted
+    } else {
+        taken = wanted.min((strike.end - strike.start) * GRACE_MAX_SHARE)
+        target.start += taken
+    }
+    let muted = beat.notes.view_of().any({ note => note.marks.palm_mute })
+    for grace in beat.marks.grace {
+        let length = grace_seconds(grace, strike.whole) * taken / wanted
+        let marks = core.NoteMarks { palm_mute: muted && grace.fret != .Muted }
+        strikes.push(Strike {
+            grace: .Some(core.Note { string: grace.string.value(), fret: grace.fret, marks })
+            start: at
+            end: at + length
+            grace_lead: grace.transition
+            velocity: strike.velocity * GRACE_SCALE
+            ..strike
+        })
+        at += length
+    }
+    strikes.push(target)
+}
+
+/// Add `strike` after the muted picks of its rake across `strings`. They take time from the strike
+/// before them, which keeps its first part and stops picking there, and never start before the
+/// sound does.
+fn push_with_rake(mut strikes: Vec<Strike>, strike: Strike, strings: [u8], play_from: f64) {
+    let before = strikes.len()
+    let floor = play_from
+    if before > 0 {
+        let last = strikes[before - 1]
+        floor = if last.end >= strike.start - SAME_TIME_S { last.start + (last.end - last.start) * RAKE_MAX_SHARE } else { last.end }
+    }
+    let count = strings.len.to_f64()
+    let taken = (RAKE_STEP_S * count).min(strike.start - floor)
+    let raked = taken > SAME_TIME_S
+    if raked {
+        let start = strike.start - taken
+        if before > 0 { strikes[before - 1].end = strikes[before - 1].end.min(start) }
+        let step = taken / count
+        let grow = (RAKE_LAST_SCALE - RAKE_FIRST_SCALE) / (count - 1.0).max(1.0)
+        for index in 0..strings.len {
+            let at = start + step * index.to_f64()
+            // The last hit, next to the note, is the loudest.
+            let from_last = (strings.len - 1 - index).to_f64()
+            strikes.push(Strike {
+                grace: .Some(core.Note { string: strings[index], fret: .Muted })
+                start: at
+                end: at + step
+                velocity: strike.velocity * (RAKE_LAST_SCALE - grow * from_last)
+                ..strike
+            })
+        }
+    }
+    strikes.push(Strike { raked, ..strike })
+}

@@ -1,0 +1,74 @@
+/// The guitars that sound typed notes, apart from the song.
+namespace sound
+
+/// How long a typed note is held, and how long it may ring after.
+const HELD_SECONDS: f64 = 0.45
+const RING_SECONDS: f64 = 1.5
+
+/// A guitar for each sound. None ever changes its amp, so a note starts in its own sound while the
+/// one before rings out in another.
+pub struct PreviewGuitars { priv clean: instrument.Guitar, priv distorted: instrument.Guitar }
+
+/// Allocates everything the preview needs.
+pub fn PreviewGuitars.new(sample_rate: u32) -> PreviewGuitars {
+    PreviewGuitars {
+        clean: instrument.Guitar.new(.Clean, instrument.GuitarOptions {}, sample_rate)
+        distorted: instrument.Guitar.new(.Distorted, instrument.GuitarOptions {}, sample_rate)
+    }
+}
+
+fn PreviewGuitars.release(mut g: PreviewGuitars) {
+    for string in 0..instrument.STRINGS {
+        g.clean.play(string, .Release)
+        g.distorted.play(string, .Release)
+    }
+}
+
+struct Preview {
+    /// Empty before the first note.
+    guitars: Box<PreviewGuitars>
+    listening: Option<instrument.AmpSound> = .None
+    /// Samples a note is held for, and then rings.
+    hold: u64
+    ring: u64
+    /// Samples left until the note is let go, and until the guitars are silent.
+    held: u64 = 0
+    ringing: u64 = 0
+}
+
+fn Preview.new(rate: f64) -> Preview {
+    Preview { guitars: empty_box(), hold: (HELD_SECONDS * rate).round().to_u64(), ring: (RING_SECONDS * rate).round().to_u64() }
+}
+
+fn Preview.is_silent(p: Preview) -> bool { p.ringing == 0 }
+
+/// Puts `guitars` in place of the ones there, and returns those.
+fn Preview.change_guitars(mut p: Preview, move guitars: Box<PreviewGuitars>) -> Box<PreviewGuitars> {
+    std.mem.replace(mut p.guitars, move guitars)
+}
+
+/// Sounds one note in `written`, or in what the user listens in.
+fn Preview.sound_note(mut p: Preview, written: instrument.AmpSound, string: u64, pick: instrument.Pick) {
+    if p.guitars.is_empty() { return }
+    p.guitars.slot[0].release()
+    match p.listening ?? written {
+        .Clean => p.guitars.slot[0].clean.play(string, .Pick(pick))
+        .Distorted => p.guitars.slot[0].distorted.play(string, .Pick(pick))
+    }
+    p.held = p.hold
+    p.ringing = p.hold + p.ring
+}
+
+/// Adds the note to `out`, at most one engine block.
+fn Preview.add(mut p: Preview, mut out: [f32]) {
+    if p.ringing == 0 || p.guitars.is_empty() { return }
+    let len = out.len / 2
+    let note: [f32; 512] = [0.0f32; 512]
+    p.guitars.slot[0].clean.render(mut note[0..out.len])
+    for i in 0..out.len { out[i] += note[i] }
+    p.guitars.slot[0].distorted.render(mut note[0..out.len])
+    for i in 0..out.len { out[i] += note[i] }
+    if p.held > 0 && p.held <= len { p.guitars.slot[0].release() }
+    p.held = p.held.saturating_sub(len)
+    p.ringing = p.ringing.saturating_sub(len)
+}

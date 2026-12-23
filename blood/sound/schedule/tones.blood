@@ -1,0 +1,277 @@
+/// The tones on the strings: each starts with a pick, and hammer-ons, slides, ties and bends
+/// carry it on.
+namespace sound
+
+/// Where a voice left a string.
+@derive(Copy)
+struct LeftString { tone: u64, strike: u64, lead: Option<Lead> }
+
+/// A string of a strike's note.
+@derive(Copy)
+struct NoteOfStroke {
+    voice: u64
+    strike: u64
+    stroke: Stroke
+    first: bool
+    last: bool
+    /// When the stroke reaches the note.
+    at: f64
+    /// When the first stroke reaches it: bend and vibrato run from here.
+    from: f64
+    /// Where let ring lets go.
+    ring_until: f64
+}
+
+/// The tones of a track, and the points of the lines that pull them.
+struct Tones { tones: Vec<Tone> = [], points: PullPoints = PullPoints {} }
+
+/// What both hands hold while the strikes are played in order.
+struct Hands {
+    open: [f64; 6]
+    all: Tones = Tones {}
+    /// The newest tone of each string.
+    holder: [Option<u64>; 6] = [.None; 6]
+    /// Per voice, where it left each string.
+    left: Vec<[Option<LeftString>; 6]>
+}
+
+/// A strike by its voice and place, and when it starts.
+@derive(Copy)
+struct StrikeRef { start: f64, voice: u64, index: u64 }
+
+/// The tones of the strikes of all voices.
+fn track_tones(track: core.Track, voices: [Vec<Strike>]) -> Tones {
+    let tuning = track.sounding_tuning()
+    let open: [f64; 6] = [0.0; 6]
+    for i in 0..instrument.STRINGS { open[i] = tuning.open_midi[i].to_f64() }
+    let nowhere: [Option<LeftString>; 6] = [.None; 6]
+    let hands = Hands { open, left: [nowhere for _ in 0..voices.len] }
+
+    let count: u64 = 0
+    for strikes in voices { count += strikes.len() }
+    let order: Vec<StrikeRef> = Vec.with_capacity<StrikeRef>(count)
+    for voice in 0..voices.len {
+        for index in 0..voices[voice].len() { order.push(StrikeRef { start: voices[voice][index].start, voice, index }) }
+    }
+    // Stable, so the first voice comes first of one time.
+    order.sort_by { a, b => compare_times(a.start, b.start) }
+    let ring_ends = [voice_ring_ends(track, strikes) for strikes in voices]
+    let strokes: Vec<Stroke> = []
+    hands.all.tones.reserve(count)
+    for next in order {
+        let strikes: [Strike] = voices[next.voice]
+        fill_strokes(strikes[next.index], track, mut strokes)
+        hands.strike(track, strikes, next, strokes, ring_ends[next.voice][next.index])
+    }
+    for tone in mut hands.all.tones { tone.finish(mut hands.all.points) }
+    hands.all.whammy(track, voices)
+    hands.all
+}
+
+/// The seconds from the start of `stroke` until it reaches the note on `string`; 0 without one.
+fn Stroke.delay_of(k: Stroke, strike: Strike, track: core.Track, string: u8) -> f64 {
+    for i in 0..k.count { if strike.note(track, k.order[i]).string == string { return k.step * i.to_f64() } }
+    0.0
+}
+
+fn Hands.strike(mut h: Hands, track: core.Track, strikes: [Strike], which: StrikeRef, strokes: [Stroke], ring_until: f64) {
+    let strike = strikes[which.index]
+    for number in 0..strokes.len {
+        let stroke = strokes[number]
+        for i in 0..stroke.count {
+            let note = strike.note(track, stroke.order[i])
+            if note.string < 1 || note.string > core.STRING_COUNT { continue }
+            let at = stroke.start + stroke.step * i.to_f64()
+            let from = if number == 0 { at } else { strokes[0].start + strokes[0].delay_of(strike, track, note.string) }
+            let place = NoteOfStroke {
+                voice: which.voice
+                strike: which.index
+                stroke
+                first: number == 0
+                last: number + 1 == strokes.len
+                at
+                from
+                ring_until
+            }
+            h.note(track, strikes, place, note)
+        }
+    }
+}
+
+fn Hands.note(mut h: Hands, track: core.Track, strikes: [Strike], place: NoteOfStroke, move note: core.Note) {
+    // Tremolo and rasgueado strokes are one note: it slides in once and out once.
+    if !place.first { note.marks.slide_in = .None }
+    let strike = strikes[place.strike]
+    let (string, at) = ((note.string - 1).to_u64(), place.at)
+    let up = place.first && strike.grace.is_none() && strike.beat_in(track).marks.played_pick_stroke() == .Some(core.Strum.Up)
+    let velocity = (note_strength(strike.velocity, note) * (if up { UP_STROKE_SCALE } else { 1.0 })).clamp(0.05, 1.0)
+    // A scrape lasts its beat.
+    let scraped = note.marks.pick_scrape.is_some() && !note.tied
+    let end = if note.marks.let_ring && !scraped {
+        place.ring_until.max(place.stroke.end)
+    } else if note.marks.staccato {
+        at + (place.stroke.end - at) * STACCATO_SHARE
+    } else {
+        place.stroke.end
+    }
+
+    // Only the first stroke can carry a note on.
+    let before = h.left[place.voice][string]
+    let from: Option<LeftString> = .None
+    if place.first && !scraped && before is .Some(left) {
+        if h.holder[string] == .Some(left.tone) && follows(track, strikes, left.strike, place.strike, note) { from = before }
+    }
+    let carried = false
+    let index = h.all.tones.len()
+    if from is .Some(left) {
+        carried = h.carry(left, note, strike.raked, at, velocity, end)
+        if carried { index = left.tone }
+    }
+    if !carried { h.all.tones.push(picked_tone(h.open[string], string, place.voice, note, at, velocity)) }
+    h.holder[string] = .Some(index)
+    let vibrato: Option<Shake> = .None
+    if !place.first && before is .Some(left) { vibrato = h.all.tones[left.tone].vibrato }
+
+    let lead = strike.lead(note)
+    // A tied note passes on how the first one leads.
+    if note.tied && lead.is_none() && from is .Some(left) { lead = left.lead }
+    h.left[place.voice][string] = .Some(LeftString { tone: index, strike: place.strike, lead })
+    h.all.hold(index, note, place, end, vibrato, strike)
+    if note.marks.trill is .Some(trill) {
+        h.all.tones[index].trill(trill, h.open[string], place.stroke, strike.whole, velocity)
+    }
+}
+
+/// Lets tone `index` sound `note` until `end`, with its vibrato and its bend.
+fn Tones.hold(mut a: Tones, index: u64, note: core.Note, place: NoteOfStroke, end: f64, vibrato: Option<Shake>, strike: Strike) {
+    let start = a.tones[index].start
+    let until = end.max(start)
+    a.tones[index].end = until
+    let slide_out = note.marks.slide_out
+    if slide_out.is_none() && note.tied { slide_out = a.tones[index].slide_out }
+    a.tones[index].slide_out = if place.last { slide_out } else { .None }
+    if vibrato.is_some() { a.tones[index].vibrato = vibrato }
+    a.tones[index].shake(mut a.points, note, place.at, if place.last { until } else { strike.end })
+    if note.marks.bend is .Some(bend) {
+        // From the pick as played, so the curve starts where it says.
+        let curve = a.points.curve(bend.points(), place.from, strike.end)
+        let raised = a.tones[index].raised
+        a.tones[index].offsets.bends.push(PullLine { raised, ..curve })
+    }
+}
+
+/// True when nothing but grace notes lies between the two strikes. A tie also holds over beats
+/// that leave its string alone.
+fn follows(track: core.Track, strikes: [Strike], before: u64, index: u64, note: core.Note) -> bool {
+    for i in before + 1..=index {
+        if strikes[i].played > strikes[i - 1].played + 1 { return false }
+        if i == index || strikes[i].grace.is_some() { continue }
+        if !note.tied || strikes[i].note_count(track) == 0 { return false }
+        for other in strikes[i].beat_in(track).notes { if other.string == note.string { return false } }
+    }
+    true
+}
+
+/// Carry the tone the voice left into `note`, when it leads there or is tied. False when the note
+/// is picked.
+fn Hands.carry(mut h: Hands, left: LeftString, note: core.Note, raked: bool, at: f64, velocity: f64, end: f64) -> bool {
+    let string = h.all.tones[left.tone].string
+    let fret = match note.fret { .Number(number) => number, .Muted => 0u8 }
+    let pitch = h.open[string] + fret.to_f64()
+    if !note.tied {
+        let .Some(lead) = left.lead else { return false }
+        // A rake ends on a picked note: nothing hammers or slides into it unpicked.
+        if raked && lead != .ShiftSlide { return false }
+        // A ringing note is still there when the next one comes.
+        let arrival = h.all.tones[left.tone].end.min(at)
+        match lead {
+            .ShiftSlide => {
+                h.all.tones[left.tone].slide(pitch, SLIDE_GLIDE_S, arrival)
+                return false
+            }
+            .LegatoSlide => h.all.tones[left.tone].slide(pitch, SLIDE_GLIDE_S, arrival)
+            .Hammer => h.all.tones[left.tone].hammer(at, pitch, velocity * HAMMER_SCALE)
+            .Bend => {
+                let raised = pitch - h.all.tones[left.tone].fretted
+                h.all.tones[left.tone].raised = raised
+                let line = h.all.points.rise(raised, at, at + (end - at) / 2.0)
+                h.all.tones[left.tone].offsets.bends.push(line)
+            }
+        }
+        // A bend of the note before ends here.
+        if lead != .Bend {
+            if !h.all.tones[left.tone].offsets.bends.is_empty() {
+                let flat = h.all.points.rise(0.0, at, at)
+                h.all.tones[left.tone].offsets.bends.push(flat)
+            }
+            h.all.tones[left.tone].fretted = pitch
+            h.all.tones[left.tone].fret = fret
+            h.all.tones[left.tone].raised = 0.0
+        }
+    }
+    if note.tied { h.all.tones[left.tone].end_trill(at, velocity) }
+    let mute = mute_depth(note)
+    if mute != h.all.tones[left.tone].mute {
+        h.all.tones[left.tone].mute = mute
+        h.all.tones[left.tone].changes.push(TimedKind { at, kind: .Mute { depth: mute } })
+    }
+    true
+}
+
+/// A tone, and until when it is heard.
+@derive(Copy)
+struct HeardTone { until: f64, start: f64, tone: u64 }
+
+/// The bar moves every string that sounds while it moves.
+fn Tones.whammy(mut a: Tones, track: core.Track, voices: [Vec<Strike>]) {
+    let used = voices.any({ strikes => strikes.view_of().any({ s => s.grace.is_none() && s.beat_in(track).marks.whammy.is_some() }) })
+    if !used { return }
+    let sounding = a.heard_tones()
+    for strikes in voices {
+        for strike in strikes {
+            if strike.grace.is_some() { continue }
+            let .Some(curve) = strike.beat_in(track).marks.whammy else { continue }
+            let line = a.points.curve(curve.points(), strike.start, strike.end)
+            for string in sounding {
+                let first = string.view_of().partition_point({ heard => heard.until <= strike.start + SAME_TIME_S })
+                for i in first..string.len() {
+                    if string[i].start >= strike.end - SAME_TIME_S { break }
+                    a.tones[string[i].tone].offsets.added.push(line)
+                }
+            }
+        }
+    }
+}
+
+/// The tones of each string in time order, each heard until the next one takes the string.
+fn Tones.heard_tones(a: Tones) -> Vec<Vec<HeardTone>> {
+    let strings: Vec<Vec<HeardTone>> = [[] for _ in 0..instrument.STRINGS]
+    for tone in 0..a.tones.len() {
+        strings[a.tones[tone].string].push(HeardTone { until: a.tones[tone].end, start: a.tones[tone].start, tone })
+    }
+    for string in mut strings {
+        string.sort_by { a, b => compare_times(a.start, b.start) }
+        let next = std.f64.INFINITY
+        for back in 0..string.len() {
+            let i = string.len() - 1 - back
+            // Tones picked at one time are all heard until the string's next pick.
+            string[i].until = string[i].until.min(next)
+            if next - string[i].start >= SAME_TIME_S { next = string[i].start }
+        }
+    }
+    strings
+}
+
+/// For each strike, the start of the voice's next beat without let ring, or else the end of the
+/// voice.
+fn voice_ring_ends(track: core.Track, strikes: [Strike]) -> Vec<f64> {
+    let next: f64 = 0.0
+    for strike in strikes { next = next.max(strike.end) }
+    let ends: Vec<f64> = Vec.filled(strikes.len, 0.0)
+    for back in 0..strikes.len {
+        let i = strikes.len - 1 - back
+        ends[i] = next
+        if strikes[i].grace.is_none() && !strikes[i].rings(track) { next = strikes[i].start }
+    }
+    ends
+}

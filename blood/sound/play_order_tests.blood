@@ -1,0 +1,134 @@
+/// Repeats, endings, signs and jumps become the order in which bars are played.
+namespace sound
+
+/// Bars written as words: `|:` and `:|` or `:|3` repeat, digits are endings, and signs go by their
+/// command names.
+fn signed_song(bars: [str]) -> core.Song {
+    let song = song_of([[] for _ in 0..bars.len])
+    for i in 0..bars.len { for word in bars[i].split(" ") { mark_bar(mut song.bars[i], word) } }
+    song
+}
+
+fn mark_bar(mut bar: core.MasterBar, word: str) {
+    if word.is_empty() { return }
+    if word == "|:" {
+        bar.repeat_start = true
+        return
+    }
+    if word.starts_with(":|") {
+        bar.repeat_end = core.PlayCount.new((std.num.parse_u64(word[2..word.len()]) ?? 2).to_u8())
+        return
+    }
+    for sign in core.SIGNS {
+        if sign.name() != word { continue }
+        match sign.placed() { .Start(at) => { bar.start_sign = .Some(at) }, .End(at) => { bar.end_sign = .Some(at) } }
+        return
+    }
+    let numbers: Vec<u8> = [digit - '0' for digit in std.bytes.of_str(word)]
+    bar.ending = core.Endings.new(numbers) ?? bar.ending
+}
+
+/// The played bars, numbered from 1.
+fn order_of(bars: [str]) -> str { std.text.join(["${played.bar + 1}" for played in play_order(signed_song(bars))], " ") }
+
+test "bars without marks play once" { assert order_of(["", "", ""]) == "1 2 3" }
+
+test "a repeat plays its passage as often as its count" {
+    assert order_of(["", "|:", ":|", ""]) == "1 2 3 2 3 4"
+    assert order_of(["|:", ":|3"]) == "1 2 1 2 1 2"
+    assert order_of(["|: :|", ""]) == "1 1 2"
+}
+
+test "an end without a start goes back to the song start or the last end" {
+    assert order_of(["", ":|", ""]) == "1 2 1 2 3"
+    assert order_of(["", ":|", "", ":|"]) == "1 2 1 2 3 4 3 4"
+}
+
+test "endings play on their pass, and a later one brings the repeat round again" {
+    assert order_of(["|:", "1 :|", "2", ""]) == "1 2 1 3 4"
+    assert order_of(["|:", "12 :|3", "3"]) == "1 2 1 2 1 3"
+    assert order_of(["|:", "1 :|", "2 :|", "3"]) == "1 2 1 3 1 4"
+    assert order_of(["|:", "1 :|", "2 :|", ""]) == "1 2 1 3 4"
+}
+
+test "a new passage after endings counts from the first pass" {
+    assert order_of(["|:", "1 :|", "2", "", "1 :|", "2"]) == "1 2 1 3 4 5 4 6"
+}
+
+test "nested looking marks repeat the inner start" {
+    assert order_of(["|:", "|:", ":|", ":|"]) == "1 2 3 2 3 4 4"
+    assert order_of(["|:", "|:"]) == "1 2"
+}
+
+test "an endless looking song stops at the cap" {
+    let song = song_of([[] for _ in 0..10_000])
+    for bar in mut song.bars { bar.repeat_end = core.PlayCount.new(16) }
+    song.bars[0].repeat_start = true
+    assert play_order(song).len() == MAX_PLAYED_BARS
+}
+
+test "a jump goes to the start or the segno once" {
+    assert order_of(["", "dc", ""]) == "1 2 1 2 3"
+    assert order_of(["segno", "segno", "ds", ""]) == "1 2 3 2 3 4"
+    assert order_of(["", "segno ds"]) == "1 2 2"
+    assert order_of(["segno", "ds", "dc"]) == "1 2 1 2 3"
+}
+
+test "al Fine stops after the Fine bar, which does nothing before the jump" {
+    assert order_of(["", "fine", "dc_al_fine", ""]) == "1 2 3 1 2"
+    assert order_of(["", "fine", ""]) == "1 2 3"
+    assert order_of(["", "fine", "to_coda", "dc", "coda"]) == "1 2 3 4 1 2 3 4 5"
+}
+
+test "al Coda goes from To Coda to the Coda after the jump only" {
+    assert order_of(["segno", "to_coda", "", "ds_al_coda", "coda"]) == "1 2 3 4 1 2 5"
+}
+
+test "a missing target plays on" {
+    assert order_of(["", "ds", "segno"]) == "1 2 3"
+    assert order_of(["", "dc_al_fine"]) == "1 2 1 2"
+    assert order_of(["to_coda", "dc_al_coda", ""]) == "1 2 1 2 3"
+    assert order_of(["coda", "to_coda", "dc_al_coda"]) == "1 2 3 1 2 3"
+}
+
+test "after a jump no repeat is taken and only the last ending plays" {
+    assert order_of(["|:", ":|", "dc"]) == "1 2 1 2 3 1 2 3"
+    assert order_of(["|:", "1 :|", "2", "dc"]) == "1 2 1 3 4 1 3 4"
+    assert order_of(["|:", "12 :|3", "3", "dc"]) == "1 2 1 2 1 3 4 1 3 4"
+    assert order_of(["|:", "1", "1 :|", "2", "dc"]) == "1 2 3 1 4 5 1 4 5"
+}
+
+test "a jump on a repeat waits for its last pass" {
+    assert order_of(["|:", ":| dc", ""]) == "1 2 1 2 1 2 3"
+    assert order_of(["|: segno", "1 :|", "2 ds"]) == "1 2 1 3 1 3"
+}
+
+test "passes after a jump are told apart" {
+    assert [played.after_jump for played in play_order(signed_song(["", "dc"]))] == [false, false, true, true]
+}
+
+/// One of `words`, or nothing `skipped` times as often as each.
+fn drawn_word(mut t: std.Tape, words: [str], skipped: u64) -> str {
+    let index = t.pick(words.len + skipped)
+    if index < words.len { words[index].clone() } else { "" }
+}
+
+/// A passage is played at most 16 times before the one jump, and every bar once after it.
+test "every course ends" (seed: u64) {
+    verify.property(seed: seed, trials: 60) { mut t =>
+        let bars: Vec<str> = []
+        for _ in 0..1 + t.pick(23) {
+            let words: Vec<str> = [
+                drawn_word(mut t, ["|:"], 1), drawn_word(mut t, [":|", ":|3", ":|16"], 7), drawn_word(mut t, ["1", "2", "12", "3"], 9),
+                drawn_word(mut t, ["segno", "coda"], 5),
+                drawn_word(mut t, ["to_coda", "fine", "dc", "dc_al_fine", "dc_al_coda", "ds", "ds_al_fine", "ds_al_coda"], 12),
+            ]
+            bars.push(std.text.join(words, " "))
+        }
+        let played = play_order(signed_song(bars))
+        let jumped = [bar for bar in played if bar.after_jump].len()
+        let distinct = Set.new<(u64, u64, bool)>()
+        for bar in played { let _ = distinct.insert((bar.bar, bar.pass, bar.after_jump)) }
+        played.len() - jumped <= 16 * bars.len() && jumped <= bars.len() && distinct.len() == played.len()
+    }
+}

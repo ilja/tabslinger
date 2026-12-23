@@ -1,0 +1,141 @@
+/// Swing: where a written position of a bar sounds.
+///
+/// Pairs of the swung note count from the start of the bar, and only a pair that lies wholly
+/// inside the bar swings, so the lone last eighth of 5/8 stays straight. A meter that already
+/// groups the swung note in threes (6/8, 9/8, 12/8 for eighths) is not swung. In a swung pair
+/// the off-beat sounds at two thirds: the first half is stretched by 4/3 and the second
+/// squeezed by 2/3, so shorter notes scale along and a beat that crosses pairs starts and ends
+/// where those positions sound.
+namespace sound
+
+/// The swung pairs of one bar.
+@derive(Copy)
+struct SwingGrid {
+    /// Pairs in a whole note.
+    per_whole: u64
+    /// Pairs in the bar.
+    pairs: u64
+}
+
+/// None when nothing swings in a bar of this meter and `length`.
+fn SwingGrid.of(swing: core.Swing, meter: core.TimeSignature, length: core.Fraction) -> Option<SwingGrid> {
+    let unit: u8 = match swing { .Straight => return .None, .Eighths => 8, .Sixteenths => 16 }
+    if meter.denominator == unit && meter.numerator % 3 == 0 { return .None }
+    let per_whole = unit.to_u64() / 2
+    let pairs = pairs_before(length, per_whole)
+    if pairs == 0 { .None } else { .Some(SwingGrid { per_whole, pairs }) }
+}
+
+/// How many whole pairs lie before `pos`; 0 for a place before the bar.
+fn pairs_before(pos: core.Fraction, per_whole: u64) -> u64 {
+    if pos.num <= 0 { return 0 }
+    let num = pos.num.to_u64()
+    (num / pos.den).saturating_mul(per_whole).saturating_add((num % pos.den).saturating_mul(per_whole) / pos.den)
+}
+
+/// The index of the pair that `pos` is in; None outside the swung pairs.
+fn SwingGrid.pair_of(g: SwingGrid, pos: core.Fraction) -> Option<u64> {
+    if pos < core.ZERO { return .None }
+    let pair = pairs_before(pos, g.per_whole)
+    if pair < g.pairs { .Some(pair) } else { .None }
+}
+
+/// The first position of pair `pair`, and of the one after it.
+fn SwingGrid.start_of(g: SwingGrid, pair: u64) -> core.Fraction requires g.per_whole > 0 {
+    core.Fraction.new(pair.to_i64(), g.per_whole)
+}
+
+const LONG: core.Fraction = core.Fraction { num: 4, den: 3 }
+const SHORT: core.Fraction = core.Fraction { num: 2, den: 3 }
+
+/// Where the written position `pos` sounds.
+fn SwingGrid.sounding(g: SwingGrid, pos: core.Fraction) -> core.Fraction requires g.per_whole > 0 {
+    let .Some(pair) = g.pair_of(pos) else { return pos }
+    let start = g.start_of(pair)
+    let unit = core.Fraction { num: 1, den: 2 * g.per_whole }
+    let into = pos.sub(start)
+    start.add(if into <= unit { into.mul(LONG) } else { unit.mul(LONG).add(into.sub(unit).mul(SHORT)) })
+}
+
+/// Where the pair that `pos` is in starts, and half its length; None outside the swung pairs.
+fn SwingGrid.pair_around(g: SwingGrid, pos: f64) -> Option<(f64, f64)> {
+    let pair = 1.0 / g.per_whole.to_f64()
+    let index = (pos / pair).floor()
+    if index < 0.0 || index >= g.pairs.to_f64() { .None } else { .Some((index * pair, pair / 2.0)) }
+}
+
+/// `SwingGrid.sounding` for a position between two written ones.
+fn SwingGrid.sounding_f64(g: SwingGrid, pos: f64) -> f64 {
+    let .Some((start, unit)) = g.pair_around(pos) else { return pos }
+    let into = pos - start
+    start + (if into <= unit { into * 4.0 / 3.0 } else { unit * 4.0 / 3.0 + (into - unit) * 2.0 / 3.0 })
+}
+
+/// The written position that sounds at `pos`.
+fn SwingGrid.written_f64(g: SwingGrid, pos: f64) -> f64 {
+    let .Some((start, unit)) = g.pair_around(pos) else { return pos }
+    let into = pos - start
+    let off = unit * 4.0 / 3.0
+    start + (if into <= off { into * 3.0 / 4.0 } else { unit + (into - off) * 3.0 / 2.0 })
+}
+
+/// Swung pairs in a row, from the first to the one after the last.
+@derive(Copy)
+struct PairRun { from: u64, to: u64 }
+
+/// The pairs in which `voice` has a tuplet, in order; it plays those as written.
+fn SwingGrid.tuplet_pairs(g: SwingGrid, voice: core.Voice) -> Vec<PairRun> requires g.per_whole > 0 {
+    let runs: Vec<PairRun> = []
+    let pos = core.ZERO
+    for beat in voice.beats {
+        let end = pos.add(beat.duration.length())
+        if !beat.duration.tuplets.is_empty() {
+            let from = pairs_before(pos, g.per_whole)
+            let last = pairs_before(end, g.per_whole)
+            let to = std.num.min(if g.start_of(last) < end { last + 1 } else { last }, g.pairs)
+            if from < to {
+                let before = runs.len()
+                if before > 0 && runs[before - 1].to >= from { runs[before - 1].to = to } else { runs.push(PairRun { from, to }) }
+            }
+        }
+        pos = end
+    }
+    runs
+}
+
+fn has_pair(runs: [PairRun], pair: u64) -> bool {
+    let next = runs.partition_point({ run => run.to <= pair })
+    next < runs.len && runs[next].from <= pair
+}
+
+/// `a / b` as a float: that of its lowest terms, which may need 128 bits.
+fn quotient(a: core.Fraction, b: core.Fraction) -> f64 {
+    if a.num <= 0 || b.num <= 0 { return a.to_f64() / b.to_f64() }
+    // Cancelled crosswise the products are in lowest terms.
+    let (num, over) = cancelled(a.num.to_u64(), b.num.to_u64())
+    let (up, den) = cancelled(b.den, a.den)
+    wide_f64(num.mul_wide(up)) / wide_f64(over.mul_wide(den))
+}
+
+/// `a / b` in lowest terms.
+fn cancelled(a: u64, b: u64) -> (u64, u64) {
+    let x = a
+    let y = b
+    while y != 0 {
+        let rest = x % y
+        x = y
+        y = rest
+    }
+    if x == 0 { (a, b) } else { (a / x, b / x) }
+}
+
+/// The nearest float to a number of 128 bits.
+fn wide_f64(n: std.u64.Wide) -> f64 {
+    if n.hi == 0 { return n.lo.to_f64() }
+    let shift = n.hi.leading_zeros()
+    let top = if shift == 0 { n.hi } else { (n.hi << shift) | (n.lo >> (64 - shift)) }
+    let rest = if shift == 0 { n.lo } else { n.lo << shift }
+    // The bits left out only say on which side of a tie the number lies.
+    if rest != 0 { top = top | 1 }
+    top.to_f64() * std.f64.pow(2.0, (64 - shift).to_f64())
+}

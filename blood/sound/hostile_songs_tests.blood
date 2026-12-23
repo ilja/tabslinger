@@ -1,0 +1,51 @@
+/// Songs a file can hold and no player writes: they are scheduled without a trap.
+namespace sound
+
+/// A song file of one track whose bars all hold these voices.
+fn song_file(meter: str, bars: u64, swing: str, voices: str) -> str {
+    let masters = [
+        "{\"meter\":\"${meter}\",\"key\":{\"fifths\":0,\"mode\":\"major\"},\"tempo_bpm\":${if i % 2 == 0 { 20u64 } else { 400u64 }},\"swing\":\"${swing}\"}" for i in 0..bars
+    ]
+    let track = std.text.join(["{\"voices\":[${voices}]}" for _ in 0..bars], ",")
+    "{\"format_version\":1,\"voices_enabled\":true,\"bars\":[${std.text.join(masters, ",")}],\"tracks\":[{\"name\":\"\",\"tuning\":\"standard\",\"bars\":[${track}]}]}"
+}
+
+/// `count` times the `beats`, as one voice.
+fn voice_file(count: u64, beats: str) -> str { "{\"beats\":[${std.text.join([beats.clone() for _ in 0..count], ",")}]}" }
+
+fn is_scheduled(text: str) -> bool fails { core.SongFileError } {
+    let song = core.decode_song(text)?
+    let map = TimeMap.new(song, Speed {})
+    for i in 0..40u64 {
+        let time = map.total() * i.to_f64() / 40.0
+        let .Some(place) = map.at(time) else { return false }
+        if !map.seconds_within(place.played, place.pos).is_finite() { return false }
+    }
+    let events = schedule(song, 0, ScheduleOptions {})
+    let part = schedule(song, 0, ScheduleOptions { from: SongPos { bar: 1, pos: core.Fraction.new(1, 899) }, to: .Some(SongPos { bar: 1, pos: core.Fraction.new(5, 7) }) })
+    let last: f64 = 0.0
+    for event in events.events {
+        if !(event.at >= last) || !event.at.is_finite() { return false }
+        last = event.at
+    }
+    events.end.is_finite() && part.end.is_finite()
+}
+
+const EVERY_MARK: str = "\"marks\":{\"fermata\":true,\"hairpin\":\"crescendo\",\"dynamic\":\"p\",\"swell\":\"both\",\"wah\":\"open\",\"sound\":\"distorted\",\"grace\":[{\"string\":1,\"fret\":3}]}"
+
+test "lengths on the finest grids and far past the bar are scheduled" {
+    let fine = voice_file(30, "{\"duration\":\"1/899\"},{\"duration\":\"32/1\",${EVERY_MARK}},{\"duration\":\"1/667\",\"notes\":[{\"string\":1,\"fret\":0}],${EVERY_MARK}}")
+    let coarse = voice_file(40, "{\"duration\":\"1/713\"},{\"duration\":\"31/32\",\"notes\":[{\"string\":2,\"fret\":0,\"tied\":true}]}")
+    let nested = voice_file(20, "{\"duration\":\"1/128\",\"dots\":3,\"tuplet\":\"32:1/31:1\",\"notes\":[{\"string\":3,\"fret\":24}]},{\"duration\":\"1/1\",\"tuplet\":\"1:32\"}")
+    for meter in ["1/64", "64/1", "33/64"] {
+        for swing in ["straight", "eighths", "sixteenths"] { assert is_scheduled(song_file(meter, 2, swing, "${fine},${coarse},${nested}"))? }
+    }
+}
+
+test "songs without tracks, voices or beats are played" {
+    let empty = core.decode_song(song_file("4/4", 3, "straight", ""))?
+    assert picks(play(empty)).is_empty() && near(TimeMap.new(empty, Speed {}).total(), 24.6)
+    empty.tracks.clear()
+    let playback = playback_of(empty)
+    assert near(playback.view().timeline.total(), 24.6)
+}

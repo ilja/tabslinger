@@ -1,0 +1,225 @@
+/// Properties of the schedule over random songs with every mark, voices, repeats, jumps, swing and
+/// tempo.
+namespace sound
+
+fn chance(mut t: std.Tape, percent: u64) -> bool { t.pick(100) < percent }
+
+fn drawn_duration(mut t: std.Tape) -> core.Duration {
+    let lengths: [u64; 6] = [4, 8, 8, 16, 2, 64]
+    let duration = core.Duration.plain(std.num.max(lengths[t.pick(6)], 1))
+    if chance(mut t, 15) { duration.dots = (1 + t.pick(2)).to_u8() }
+    if chance(mut t, 15) { duration.tuplets = core.Tuplets.one(core.TRIPLET) }
+    duration
+}
+
+fn drawn_curve(mut t: std.Tape, lowest: i64) -> Vec<core.CurvePoint> {
+    let values: [i8; 5] = [0, 4, 8, if lowest < 0 { -8 } else { 2 }, 12]
+    [core.CurvePoint { time, quarter_tones: values[t.pick(5)] } for time in [0u8, 4, 4, 12]]
+}
+
+fn drawn_strum(mut t: std.Tape) -> core.Strum { if t.bool() { .Down } else { .Up } }
+
+/// Marks as a player might set them, each now and then.
+fn drawn_note_marks(mut t: std.Tape, often: u64) -> core.NoteMarks {
+    let marks = core.NoteMarks {
+        legato: chance(mut t, often), palm_mute: chance(mut t, often), let_ring: chance(mut t, often), ghost: chance(mut t, often)
+        staccato: chance(mut t, often)
+    }
+    let outs: [core.SlideOut; 4] = [.Shift, .Legato, .Down, .Up]
+    if chance(mut t, often) { marks.slide_out = .Some(outs[t.pick(4)]) }
+    if chance(mut t, often) { marks.slide_in = .Some(if t.bool() { .Below } else { .Above }) }
+    if chance(mut t, often) { marks.vibrato = .Some(if t.bool() { .Slight } else { .Wide }) }
+    if chance(mut t, often) { marks.accent = .Some(if t.bool() { .Normal } else { .Heavy }) }
+    let attacks: [core.Attack; 3] = [.Tap, .Slap, .Pop]
+    if chance(mut t, often) { marks.attack = .Some(attacks[t.pick(3)]) }
+    let speeds: [core.TrillSpeed; 3] = [.Sixteenth, .ThirtySecond, .SixtyFourth]
+    if chance(mut t, often) { if core.FretNumber.new(t.pick(25).to_u8()) is .Some(fret) { marks.trill = .Some(core.Trill { fret, speed: speeds[t.pick(3)] }) } }
+    let harmonics: [core.Harmonic; 4] = [.Natural, .Pinch, .Semi, .Feedback]
+    if chance(mut t, often) { marks.harmonic = .Some(harmonics[t.pick(4)]) }
+    if chance(mut t, often) { if core.FretNumber.new(t.pick(25).to_u8()) is .Some(fret) { marks.harmonic = .Some(.Tapped { fret }) } }
+    if chance(mut t, often) { marks.bend = .Some(core.BendCurve.new(drawn_curve(mut t, 0)) ?? core.BendCurve.full()) }
+    marks
+}
+
+fn drawn_notes(mut t: std.Tape, often: u64) -> Vec<core.Note> {
+    let notes: Vec<core.Note> = []
+    for string in 1..=6u8 {
+        if !chance(mut t, 30) { continue }
+        let muted = chance(mut t, 8)
+        let fret: core.Fret = if muted { .Muted } else { .Number(t.pick(25).to_u8()) }
+        let marks = drawn_note_marks(mut t, often).fitting(fret)
+        if muted && string >= core.FIRST_WOUND_STRING && t.bool() { marks.pick_scrape = .Some(drawn_strum(mut t)) }
+        notes.push(core.Note { string, fret, tied: !muted && chance(mut t, 15), marks })
+    }
+    notes
+}
+
+fn drawn_grace(mut t: std.Tape) -> Vec<core.GraceNote> {
+    let lengths: [core.GraceLength; 3] = [.Sixteenth, .ThirtySecond, .SixtyFourth]
+    let transitions: [Option<core.GraceTransition>; 4] = [.None, .Some(.Legato), .Some(.Slide), .Some(.Bend)]
+    let count = 1 + t.pick(3)
+    let notes: Vec<core.GraceNote> = []
+    for _ in 0..count {
+        let fret: core.Fret = if chance(mut t, 10) { .Muted } else { .Number(t.pick(25).to_u8()) }
+        let (length, transition) = (lengths[t.pick(3)], transitions[t.pick(4)])
+        if core.StringNumber.new((1 + t.pick(6)).to_u8()) is .Some(string) { notes.push(core.GraceNote { string, fret, length, transition }) }
+    }
+    notes
+}
+
+fn drawn_beat_marks(mut t: std.Tape, often: u64) -> core.BeatMarks {
+    let marks = core.BeatMarks { fermata: chance(mut t, often), grace_on_beat: t.bool(), swell_joined: t.bool() }
+    if chance(mut t, often) { marks.grace = drawn_grace(mut t) }
+    if chance(mut t, often) { marks.whammy = .Some(core.WhammyCurve.new(drawn_curve(mut t, -8)) ?? core.WhammyCurve.dip()) }
+    let tremolos: [core.Tremolo; 3] = [.Eighth, .Sixteenth, .ThirtySecond]
+    if chance(mut t, often) { marks.tremolo = .Some(tremolos[t.pick(3)]) }
+    if chance(mut t, often) { marks.strum = .Some(drawn_strum(mut t)) }
+    let patterns: [core.Rasgueado; 5] = [.Ii, .MiiAnapaest, .Peami, .Ppp, .Amii]
+    if chance(mut t, often) { marks.rasgueado = .Some(patterns[t.pick(5)]) }
+    if chance(mut t, often) { marks.pick_stroke = .Some(drawn_strum(mut t)) }
+    if chance(mut t, often) { if core.RakeStrings.new((1 + t.pick(5)).to_u8()) is .Some(strings) { marks.rake = .Some(core.Rake { direction: drawn_strum(mut t), strings }) } }
+    let speeds: [core.ArpeggioSpeed; 3] = [.Sixteenth, .ThirtySecond, .SixtyFourth]
+    if chance(mut t, often) { marks.arpeggio = .Some(core.Arpeggio { direction: drawn_strum(mut t), speed: speeds[t.pick(3)] }) }
+    let dynamics: [core.Dynamic; 4] = [.Ppp, .P, .F, .Fff]
+    if chance(mut t, often) { marks.dynamic = .Some(dynamics[t.pick(4)]) }
+    if chance(mut t, 2 * often) { marks.hairpin = .Some(if t.bool() { .Crescendo } else { .Diminuendo }) }
+    let swells: [core.Swell; 3] = [.In, .Out, .Both]
+    if chance(mut t, 2 * often) { marks.swell = .Some(swells[t.pick(3)]) }
+    let wahs: [core.Wah; 3] = [.Open, .Closed, .Off]
+    if chance(mut t, often) { marks.wah = .Some(wahs[t.pick(3)]) }
+    if chance(mut t, often) { marks.sound = .Some(if t.bool() { .Clean } else { .Distorted }) }
+    marks
+}
+
+fn drawn_bar_words(mut t: std.Tape) -> str {
+    let words: Vec<str> = [
+        drawn_word(mut t, ["|:"], 3), drawn_word(mut t, [":|", ":|3"], 5), drawn_word(mut t, ["1", "2", "12"], 9),
+        drawn_word(mut t, ["segno", "coda"], 9), drawn_word(mut t, ["to_coda", "fine", "dc_al_fine", "ds", "ds_al_coda"], 12),
+    ]
+    std.text.join(words, " ")
+}
+
+/// One or two tracks, whose bars hold less or more than their meter.
+fn drawn_song(mut t: std.Tape) -> core.Song {
+    let often = t.pick(3) * 6
+    let voices = 1 + t.pick(2)
+    let (bars, tracks) = (1 + t.pick(4), 1 + t.pick(2))
+    let words: Vec<str> = []
+    for _ in 0..bars { words.push(drawn_bar_words(mut t)) }
+    let song = signed_song(words)
+    let meters: [(u8, u8); 5] = [(4, 4), (4, 4), (3, 4), (7, 8), (6, 8)]
+    let swings: [core.Swing; 4] = [.Straight, .Straight, .Eighths, .Sixteenths]
+    for bar in mut song.bars {
+        let (numerator, denominator) = meters[t.pick(5)]
+        bar.meter = core.TimeSignature.new(numerator, denominator) ?? core.COMMON_TIME
+        bar.swing = swings[t.pick(4)]
+        bar.tempo_bpm = (20 + t.pick(381)).to_u16()
+    }
+    song.voices_enabled = true
+    song.tracks = [core.Track {
+        name: ""
+        instrument: ""
+        capo: (12 * t.pick(2)).to_u8()
+        bars: [core.Bar {
+            voices: [core.Voice {
+                beats: [core.Beat {
+                    duration: drawn_duration(mut t), notes: drawn_notes(mut t, often), marks: drawn_beat_marks(mut t, often)
+                } for _ in 0..t.pick(7)]
+            } for _ in 0..voices]
+        } for _ in 0..bars]
+    } for _ in 0..tracks]
+    song
+}
+
+fn drawn_place(mut t: std.Tape) -> SongPos { SongPos { bar: t.pick(6), pos: core.Fraction.new(t.pick(16).to_i64(), 16) } }
+
+/// Each string goes pick, changes, then a release or the next pick.
+fn strings_are_let_go(events: [instrument.Event]) -> bool {
+    let sounding: [bool; 6] = [false; 6]
+    for event in events {
+        let sounds = sounding[event.string]
+        match event.kind {
+            .Scrape { over, velocity, .. } => {
+                if over < 0.0 || velocity < 0.0 || velocity > 1.0 { return false }
+                sounds = true
+            }
+            .Pick { pick } => {
+                if pick.velocity < 0.0 || pick.velocity > 1.0 || pick.mute < 0.0 || pick.mute > 1.0 || !pick.pitch.is_finite() { return false }
+                sounds = true
+            }
+            .Damp => { sounds = false }
+            .Release => {
+                if !sounds { return false }
+                sounds = false
+            }
+            .Slide { over, .. } | .Bend { over, .. } => { if !sounds || over < 0.0 { return false } }
+            .Hammer { .. } | .Mute { .. } => { if !sounds { return false } }
+        }
+        sounding[event.string] = sounds
+    }
+    sounding == [false; 6]
+}
+
+test "events are in time order and every note ends" (seed: u64) {
+    verify.property(seed: seed, trials: 25) { mut t =>
+        let song = drawn_song(mut t)
+        // Only what a file can hold.
+        t.assume((core.decode_song(core.encode_song(song)) ?? core.new_document_song()) == song)
+        let to: Option<SongPos> = if t.bool() { .Some(drawn_place(mut t)) } else { .None }
+        let speed = Speed.new((1 + t.pick(40)).to_f64() / 10.0) ?? Speed {}
+        let options = ScheduleOptions { from: drawn_place(mut t), to, speed }
+        let total = TimeMap.new(song, speed).total()
+        let good = true
+        for track in 0..song.tracks.len() {
+            let events = schedule(song, track, options)
+            for i in 0..events.events.len() {
+                let at = events.events[i].at
+                good = good && at >= 0.0 && at <= events.end + 1e-9 && (i == 0 || events.events[i - 1].at <= at)
+            }
+            good = good && events.end <= total + 1e-9 && strings_are_let_go(events.events)
+        }
+        good
+    }
+}
+
+/// The seconds of the whole song, summed bar by bar from its beats and fermatas.
+fn musical_seconds(song: core.Song) -> f64 {
+    let seconds: f64 = 0.0
+    for played in play_order(song) {
+        let length = song.bars[played.bar].meter.length()
+        let held: Vec<HeldTime> = []
+        for track in song.tracks {
+            for voice in track.bars[played.bar].voices {
+                length = length.max(voice.length())
+                let starts = voice.starts()
+                for i in 0..voice.beats.len() {
+                    if voice.beats[i].marks.fermata { held.push(HeldTime { from: starts[i], to: starts[i].add(voice.beats[i].duration.length()) }) }
+                }
+            }
+        }
+        held.sort_by { a, b => std.Ord.cmp(a.from, b.from) }
+        let under_fermata: f64 = 0.0
+        let reached = core.ZERO
+        for beat in held {
+            if beat.to <= reached { continue }
+            under_fermata += beat.to.sub(beat.from.max(reached)).to_f64()
+            reached = beat.to
+        }
+        seconds += (length.to_f64() + 0.75 * under_fermata) * 240.0 / song.bars[played.bar].tempo_bpm.to_f64()
+    }
+    seconds
+}
+
+test "the song lasts its musical length, and a position and its time lead to each other" (seed: u64) {
+    verify.property(seed: seed, trials: 25) { mut t =>
+        let song = drawn_song(mut t)
+        for bar in mut song.bars { bar.swing = .Straight }
+        let map = TimeMap.new(song, Speed {})
+        let lead_in = map.seconds(0, core.ZERO)
+        let good = (map.total() - lead_in - musical_seconds(song)).abs() < 1e-6
+        let played = t.pick(map.played.len())
+        let pos = song.bars[map.played[played].bar].meter.length().mul(core.Fraction.new(t.pick(64).to_i64(), 64))
+        let .Some(place) = map.at(map.seconds(played, pos)) else { return false }
+        good && place.played == played && (place.pos - pos.to_f64()).abs() < 1e-6
+    }
+}

@@ -1,0 +1,115 @@
+/// How the picking hand goes through a beat: once, as a strum, as the strokes of a rasgueado,
+/// or again and again for tremolo picking.
+namespace sound
+
+/// Most notes of a beat: one on each string.
+const MOST_NOTES: u64 = instrument.STRINGS
+
+/// One stroke of the picking hand.
+@derive(Copy)
+struct Stroke {
+    start: f64
+    end: f64
+    /// The notes of the strike it sounds, by index, in the order the hand reaches them.
+    order: [u64; 6] = [0; 6]
+    count: u64
+    /// Seconds from one note to the next.
+    step: f64 = 0.0
+}
+
+/// The seconds between two strings, and the part of the stroke the hand may take to reach its last.
+@derive(Copy)
+struct Spread { step: f64, share: f64 }
+
+/// Writes the strokes of `strike` into `out`, in time order.
+fn fill_strokes(strike: Strike, track: core.Track, mut out: Vec<Stroke>) {
+    out.clear()
+    let (start, end) = (strike.start, strike.end)
+    let strum = Spread { step: STRUM_STEP_S, share: STRUM_MAX_SHARE }
+    if strike.grace.is_some() {
+        out.push(stroke_of(strike, track, start, end, .None, strum))
+        return
+    }
+    let marks: view core.BeatMarks = strike.beat_in(track).marks
+    let length = end - start
+    if marks.rasgueado is .Some(pattern) {
+        let hand = finger_pattern(pattern)
+        // The last stroke of an anapaest lasts twice as long.
+        let whole = hand.count.to_f64() + (if hand.long_last { 1.0 } else { 0.0 })
+        let at = start
+        for i in 0..hand.count {
+            let share = if hand.long_last && i + 1 == hand.count { 2.0 } else { 1.0 }
+            let until = at + length * share / whole
+            let spread = Spread { step: RASGUEADO_STEP_S, share: STRUM_MAX_SHARE }
+            let direction: core.Strum = if hand.ups & (1u64 << i) != 0 { .Up } else { .Down }
+            out.push(stroke_of(strike, track, at, until, .Some(direction), spread))
+            at = until
+        }
+        return
+    }
+    if marks.arpeggio is .Some(arpeggio) {
+        let parts = match arpeggio.speed { .Sixteenth => 16.0, .ThirtySecond => 32.0, .SixtyFourth => 64.0 }
+        let step = (strike.whole / parts).max(ARPEGGIO_LEAST_STEP_S)
+        out.push(stroke_of(strike, track, start, end, .Some(arpeggio.direction), Spread { step, share: ARPEGGIO_MAX_SHARE }))
+        return
+    }
+    let repeats: u64 = 1
+    if marks.tremolo is .Some(speed) {
+        let parts = match speed { .Eighth => 8.0, .Sixteenth => 16.0, .ThirtySecond => 32.0 }
+        repeats = (length / strike.stretch * parts / strike.whole).round().max(1.0).to_u64()
+    }
+    let step = length / repeats.to_f64()
+    for i in 0..repeats {
+        let at = start + step * i.to_f64()
+        out.push(stroke_of(strike, track, at, at + step, marks.strum, strum))
+    }
+}
+
+fn stroke_of(strike: Strike, track: core.Track, start: f64, end: f64, direction: Option<core.Strum>, spread: Spread) -> Stroke {
+    let stroke = Stroke { start, end, count: std.num.min(strike.note_count(track), MOST_NOTES) }
+    for i in 0..stroke.count { stroke.order[i] = i }
+    let .Some(way) = direction else { return stroke }
+    for i in 1..stroke.count {
+        let j = i
+        while j > 0 && strike.note(track, stroke.order[j]).string < strike.note(track, stroke.order[j - 1]).string {
+            stroke.swap_notes(j - 1, j)
+            j -= 1
+        }
+    }
+    // A down stroke meets the lowest string, number 6, first.
+    if way == .Down { for i in 0..stroke.count / 2 { stroke.swap_notes(i, stroke.count - 1 - i) } }
+    let gaps = std.num.max(stroke.count.saturating_sub(1), 1).to_f64()
+    stroke.step = spread.step.min((end - start) * spread.share / gaps)
+    stroke
+}
+
+fn Stroke.swap_notes(mut k: Stroke, a: u64, b: u64) {
+    let held = k.order[a]
+    k.order[a] = k.order[b]
+    k.order[b] = held
+}
+
+/// The strokes of a rasgueado: how many, which go up, one bit for each, and whether the last takes
+/// two shares of the beat.
+@derive(Copy)
+struct FingerPattern { count: u64, ups: u64 = 0, long_last: bool = false }
+
+/// The thumb goes up when it leads into the fingers; a finger goes down, and up again when it
+/// closes the pattern a second time.
+fn finger_pattern(pattern: core.Rasgueado) -> FingerPattern {
+    match pattern {
+        .Ii => FingerPattern { count: 2, ups: 0b10 }
+        .Mi => FingerPattern { count: 2 }
+        .MiiTriplet => FingerPattern { count: 3, ups: 0b100 }
+        .MiiAnapaest => FingerPattern { count: 3, ups: 0b100, long_last: true }
+        .PmpTriplet | .PeiTriplet | .PaiTriplet => FingerPattern { count: 3, ups: 0b1 }
+        .PmpAnapaest | .PeiAnapaest | .PaiAnapaest => FingerPattern { count: 3, ups: 0b1, long_last: true }
+        .AmiTriplet => FingerPattern { count: 3 }
+        .AmiAnapaest => FingerPattern { count: 3, long_last: true }
+        .Ppp => FingerPattern { count: 3, ups: 0b10 }
+        .Amii => FingerPattern { count: 4, ups: 0b1000 }
+        .Amip | .Eami => FingerPattern { count: 4 }
+        .Eamii => FingerPattern { count: 5, ups: 0b10000 }
+        .Peami => FingerPattern { count: 5, ups: 0b1 }
+    }
+}

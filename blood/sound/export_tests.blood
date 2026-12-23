@@ -1,0 +1,99 @@
+/// What an exported file holds.
+namespace sound
+
+fn exported(source: ExportSource, block: u64) -> Vec<f32> {
+    let export = Export.new(source)
+    let out: Vec<f32> = []
+    let part: Vec<f32> = Vec.filled(2 * block, 0.0f32)
+    while true {
+        let len = export.render(mut part)
+        for i in 0..2 * len { out.push(part[i]) }
+        if len < block { break }
+    }
+    out
+}
+
+/// Two short bars.
+fn short_song() -> core.Song {
+    let song = quarters(2)
+    for bar in mut song.bars { bar.tempo_bpm = 400 }
+    song
+}
+
+fn low_rate(song: core.Song) -> ExportSource { ExportSource { song, seed: 1, sample_rate: 22_050 } }
+
+test "an export holds the music and its ring, and a part only its bars" {
+    let song = short_song()
+    let whole = exported(low_rate(song), 1024)
+    let seconds = whole.len().to_f64() / 2.0 / 22_050.0
+    assert seconds > 1.2 && seconds < 20.0
+    assert loudest(whole[whole.len() - 4410..whole.len()]) < 1e-3
+    let part = exported(ExportSource { from: SongPos { bar: 1 }, ..low_rate(song) }, 1024)
+    assert part.len() < whole.len() && loudest(part[0..22_050]) > 0.05
+    assert loudest(exported(ExportSource { tracks: .Some([]), ..low_rate(song) }, 1024)) == 0.0
+    // It does not follow from the blocks.
+    assert exported(low_rate(song), 8192).len() == whole.len()
+}
+
+test "a muted track is left out of the mix but heard when asked for" {
+    let song = short_song()
+    song.tracks[0].mix.muted = true
+    let to = Option.Some(SongPos { bar: 1 })
+    assert loudest(exported(ExportSource { to, ..low_rate(song) }, 1024)) == 0.0
+    assert loudest(exported(ExportSource { to, tracks: .Some([0, 9]), ..low_rate(song) }, 1024)) > 0.05
+}
+
+test "both takes of a double take play the rake" {
+    let song = rest_then_rake(.Down)
+    song.tracks[0].mix.double_take = true
+    let export = Export.new(ExportSource { song, seed: 7, sample_rate: RATE })
+    let out: Vec<f32> = Vec.filled(2 * frames_in(0.5), 0.0f32)
+    assert export.progress() == 0.0 && export.render(mut out) == frames_in(0.5)
+    assert near(export.progress(), 0.25)
+    let left = left_side(out)
+    let right = left_side(out[1..out.len() - 1])
+    for side in [move left, move right] {
+        assert loudest_within(side, 0.42, 0.495) > 0.0 && loudest_within(side, 0.0, 0.40) == 0.0
+    }
+}
+
+test "tracks rendered side by side give the same samples" {
+    let song = core.sample_song()
+    song.tracks = [song.tracks[0].clone() for _ in 0..4]
+    song.tracks[1].mix.sound = .Distorted
+    song.tracks[1].mix.double_take = true
+    song.tracks[2].mix.muted = true
+    let source = ExportSource { song, seed: 3, sample_rate: 22_050 }
+    let plain: Vec<f32> = Vec.filled(2 * 9000, 0.0f32)
+    let beside: Vec<f32> = Vec.filled(2 * 9000, 0.0f32)
+    let (one, other) = (Export.new(source), Export.new(source))
+    let _ = one.render(mut plain)
+    provide { std.tasks.PoolTasks } { let _ = other.render_side_by_side(mut beside) }
+    assert plain == beside && loudest(plain) > 0.05
+}
+
+fn little_endian(bytes: [u8], at: u64, count: u64) -> u64 {
+    let word: u64 = 0
+    for i in 0..count { word = word | (bytes[at + i].to_u64() << (8 * i)) }
+    word
+}
+
+test "the WAV header and samples are little-endian PCM" {
+    let header = wav_header(.TwentyFour, 48_000, 2).view_of().to_vec()
+    assert header.len() == WAV_HEADER && header[0..4] == std.bytes.of_str("RIFF") && header[8..16] == std.bytes.of_str("WAVEfmt ")
+    assert little_endian(header, 4, 4) == 36 + 12 && little_endian(header, 16, 4) == 16
+    assert (little_endian(header, 20, 2), little_endian(header, 22, 2)) == (1, 2)
+    assert (little_endian(header, 24, 4), little_endian(header, 28, 4)) == (48_000, 288_000)
+    assert (little_endian(header, 32, 2), little_endian(header, 34, 2)) == (6, 24)
+    assert header[36..40] == std.bytes.of_str("data") && little_endian(header, 40, 4) == 12
+    // A file cannot hold more.
+    let longest = wav_header(.Sixteen, std.u32.MAX, std.u64.MAX).view_of().to_vec()
+    assert little_endian(longest, 40, 4) == BitDepth.Sixteen.most_frames() * 4
+
+    let bytes = std.bytes.Bytes.new()
+    wav_samples(.Sixteen, [1.0f32, -2.0, std.f32.NAN], mut bytes)
+    assert bytes.view_of() == [0xffu8, 0x7f, 0x01, 0x80, 0, 0]
+    bytes.clear()
+    wav_samples(.TwentyFour, [0.5f32, -1.0], mut bytes)
+    assert bytes.view_of() == [0x00u8, 0x00, 0x40, 0x01, 0x00, 0x80]
+}

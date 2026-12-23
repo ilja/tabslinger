@@ -1,0 +1,171 @@
+/// The engine and the export for C callers. A handle keeps its value in one heap cell.
+namespace sound_check
+
+/// The two sides of an engine, and names for the tracks and bars of the songs it gets.
+linear struct Sides { remote: sound.Remote, engine: sound.Engine, names: core.Document }
+
+const MOST_BARS: u64 = 512
+
+@export("tsc_player_new")
+pub fn tsc_player_new(sample_rate: u32) -> u64 {
+    let song = core.new_document_song()
+    song.bars = [core.MasterBar {} for _ in 0..MOST_BARS]
+    song.tracks = [
+        core.Track { name: "", instrument: "", bars: [core.Bar.empty() for _ in 0..MOST_BARS] } for _ in 0..core.MAX_TRACKS
+    ]
+    let (remote, engine) = sound.link(sample_rate)
+    match std.hot.try_box_new_shared(Sides { remote, engine, names: core.Document.new(move song) }) {
+        .Ok(raw) => raw
+        .Err(sides) => {
+            close_sides(move sides)
+            0
+        }
+    }
+}
+
+fn close_sides(move sides: Sides) {
+    let Sides { remote, engine, .. } = move sides
+    remote.close()
+    engine.close()
+}
+
+@export("tsc_player_free")
+pub fn tsc_player_free(h: u64) -> bool {
+    let .Some(sides) = std.hot.try_box_into_inner<Sides>(h) else { return false }
+    close_sides(move sides)
+    true
+}
+
+/// Renders the next samples and returns how often that took memory.
+@export("tsc_player_render")
+pub fn tsc_player_render(h: u64, mut out: [f32]) -> u64 {
+    let sides = std.hot.box_take<Sides>(h)
+    let before = std.perf.heap_allocs()
+    sides.engine.render(mut out)
+    let taken = std.perf.heap_allocs() - before
+    std.hot.box_put<Sides>(h, move sides)
+    taken
+}
+
+/// Writes the state, counted from stopped, paused, counting in, playing; the number of the last
+/// command; and the frame.
+@export("tsc_player_status")
+pub fn tsc_player_status(h: u64, mut out: [u64]) {
+    if out.len < 3 { return }
+    let status = std.hot.with_box<Sides, sound.Status>(h) { s => s.remote.status() }
+    out[0] = match status.state { .Stopped => 0, .Paused => 1, .CountingIn => 2, .Playing => 3 }
+    out[1] = status.serial
+    out[2] = status.frame
+}
+
+fn send(h: u64, move command: sound.Command) {
+    let sides = std.hot.box_take<Sides>(h)
+    sides.remote.send(move command)
+    std.hot.box_put<Sides>(h, move sides)
+}
+
+/// `code` counts the commands without a song or a note in their order from `Play`.
+@export("tsc_player_command")
+pub fn tsc_player_command(h: u64, code: u32, value: f64, flag: bool) {
+    let sounds: Option<instrument.AmpSound> = if value < 0.0 { .None } else if value == 1.0 { .Some(.Distorted) } else { .Some(.Clean) }
+    send(h, match code {
+        0 => .Play { from: value, count_in: flag }
+        1 => .Resume
+        2 => .Pause
+        3 => .Stop
+        4 => .Seek(value)
+        5 => .Loop(flag)
+        6 => .Metronome(flag)
+        7 => .Volume(value.to_u8())
+        _ => .Listen(sounds)
+    })
+}
+
+/// Loads a song whose tracks and bars go by these numbers. `ranged` says that `from` and `to` name
+/// a range.
+@export("tsc_player_load")
+pub fn tsc_player_load(
+    h: u64,
+    song: u64,
+    document: u64,
+    tracks: [u64],
+    bars: [u64],
+    speed: f64,
+    ranged: bool,
+    from: [i64],
+    to: [i64],
+    seed: u64,
+    sample_rate: u32,
+) {
+    let (track_ids, bar_ids) = std.hot.with_box<Sides, (Vec<core.TrackId>, Vec<core.BarId>)>(h) { s =>
+        ([id for track in tracks if s.names.track_id(track) is .Some(id)], [id for bar in bars if s.names.bar_id(bar) is .Some(id)])
+    }
+    let range: Option<sound.PlayRange> = if ranged { .Some(sound.PlayRange { from: place_of(from) ?? sound.SongPos {}, to: place_of(to) }) } else { .None }
+    let playback = std.hot.with_box<SongCell, Box<sound.Playback>>(song) { c =>
+        sound.Playback.new(sound.PlaybackSource {
+            song: c.song
+            document
+            tracks: track_ids.clone()
+            bars: bar_ids.clone()
+            speed: sound.Speed.new(speed) ?? sound.ScheduleOptions {}.speed
+            range
+            seed
+        }, sample_rate)
+    }
+    send(h, .Load(move playback))
+}
+
+/// Sounds a note, on guitars of its own with `fresh`.
+@export("tsc_player_preview")
+pub fn tsc_player_preview(h: u64, fresh: bool, distorted: bool, string: u64, pitch: f64, velocity: f64, sample_rate: u32) {
+    let guitars: Option<Box<sound.PreviewGuitars>> = if fresh { .Some(Box.new(sound.PreviewGuitars.new(sample_rate))) } else { .None }
+    let pick = instrument.Pick { pitch, velocity, mute: 0.0, style: .Pick, dead: false, harmonic: .None }
+    send(h, .Preview { guitars, sound: if distorted { .Distorted } else { .Clean }, string, pick })
+}
+
+struct ExportCell { export: Box<sound.Export> }
+
+/// `tracks` are heard alone when `chosen`.
+@export("tsc_export_new")
+pub fn tsc_export_new(song: u64, chosen: bool, tracks: [u64], from: [i64], to: [i64], seed: u64, sample_rate: u32) -> u64 {
+    let wanted: Option<Vec<u64>> = if chosen { .Some(tracks.to_vec()) } else { .None }
+    let export = std.hot.with_box<SongCell, Box<sound.Export>>(song) { c =>
+        Box.new(sound.Export.new(sound.ExportSource {
+            song: c.song
+            tracks: wanted.clone()
+            from: place_of(from) ?? sound.SongPos {}
+            to: place_of(to)
+            seed
+            sample_rate
+        }))
+    }
+    match std.hot.try_box_new_shared(ExportCell { export: move export }) { .Ok(raw) => raw, .Err(_) => 0 }
+}
+
+@export("tsc_export_free")
+pub fn tsc_export_free(h: u64) -> bool { std.hot.try_box_drop<ExportCell>(h) }
+
+/// How many samples it wrote; 0 at the end.
+@export("tsc_export_render")
+pub fn tsc_export_render(h: u64, side_by_side: bool, mut out: [f32]) -> u64 {
+    let cell = std.hot.box_take<ExportCell>(h)
+    let count = if side_by_side {
+        provide { std.tasks.PoolTasks } { cell.export.slot[0].render_side_by_side(mut out) }
+    } else {
+        cell.export.slot[0].render(mut out)
+    }
+    std.hot.box_put<ExportCell>(h, move cell)
+    count
+}
+
+/// Writes the bytes of a WAV file of these samples and returns how many there are.
+@export("tsc_wav")
+pub fn tsc_wav(deep: bool, sample_rate: u32, samples: [f32], mut out: [u8]) -> u64 {
+    let depth: sound.BitDepth = if deep { .TwentyFour } else { .Sixteen }
+    let bytes = sound.wav_header(depth, sample_rate, samples.len / 2)
+    sound.wav_samples(depth, samples, mut bytes)
+    let count = std.num.min(bytes.len(), out.len)
+    let written = bytes.view_of()
+    for i in 0..count { out[i] = written[i] }
+    bytes.len()
+}

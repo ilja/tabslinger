@@ -51,7 +51,7 @@ fn DelayLine.push(mut d: DelayLine, xs: [f64]) {
     d.written = std.num.min(d.written + xs.len, CAPACITY)
     let first = d.newest + 1
     if first >= MIRROR && first + xs.len <= CAPACITY {
-        let _ = std.slice.copy_from<f64>(mut d.samples[first..first + xs.len], xs)
+        copy_all(xs, mut d.samples[first..first + xs.len])
         d.newest += xs.len
         return
     }
@@ -64,10 +64,16 @@ fn DelayLine.push(mut d: DelayLine, xs: [f64]) {
     d.newest = at
 }
 
+/// A whole chunk goes without a call.
+@inline(always)
+fn copy_all(from: [f64], mut to: [f64]) requires to.len == from.len {
+    if from.len == CHUNK { for i in 0..CHUNK { to[i] = from[i] } } else { for i in 0..from.len { to[i] = from[i] } }
+}
+
 @inline(always)
 fn interpolate(tap: Tap, window: [f64], mut out: [f64]) requires window.len == out.len + 3 {
     for i in 0..out.len {
-        out[i] = window[i + 3] * tap.w0 + window[i + 2] * tap.w1 + window[i + 1] * tap.w2 + window[i] * tap.w3
+        out[i] = tap.w3.fma(window[i], tap.w2.fma(window[i + 1], tap.w1.fma(window[i + 2], tap.w0 * window[i + 3])))
     }
 }
 

@@ -1,5 +1,11 @@
 //! The guitar ported to Blood, behind the interface of the Rust one it is compared with.
 
+mod player;
+mod schedule;
+
+pub use player::{BloodExport, BloodPlayer, Range, Simple, blood_wav};
+pub use schedule::{BloodSong, EventRows, event_rows};
+
 use std::ffi::{CStr, c_char};
 
 use tabslinger_sound::{
@@ -64,20 +70,31 @@ mod ffi {
         pub safe fn ts_heap_allocs() -> u64;
         pub safe fn blood_last_trap_code() -> i32;
         pub safe fn blood_last_trap_msg() -> *const c_char;
+        pub safe fn sound_check_last_trap_code() -> i32;
+        pub safe fn sound_check_last_trap_msg() -> *const c_char;
     }
 }
 
 /// A trap in Blood does not stop the process: the call returns 0 and leaves a record.
-fn untrapped<T>(result: T) -> T {
+pub(crate) fn untrapped<T>(result: T) -> T {
     check_trap();
     result
 }
 
-fn check_trap() {
-    if ffi::blood_last_trap_code() != 0 {
-        // SAFETY: the message is a C string of the library that lives until the next trap.
-        let message = unsafe { CStr::from_ptr(ffi::blood_last_trap_msg()) };
-        panic!("Blood trapped: {}", message.to_string_lossy());
+pub(crate) fn check_trap() {
+    let traps = [
+        (ffi::blood_last_trap_code(), ffi::blood_last_trap_msg()),
+        (
+            ffi::sound_check_last_trap_code(),
+            ffi::sound_check_last_trap_msg(),
+        ),
+    ];
+    for (code, message) in traps {
+        if code != 0 {
+            // SAFETY: the message is a C string of its library that lives until the next trap.
+            let message = unsafe { CStr::from_ptr(message) };
+            panic!("Blood trapped: {}", message.to_string_lossy());
+        }
     }
 }
 
@@ -148,15 +165,15 @@ fn event_row(event: &Event) -> [f64; 10] {
 
 /// The rows of one or more tracks, one after the other.
 #[derive(Default)]
-struct Rows {
-    events: Vec<f64>,
-    sounds: Vec<f64>,
-    volume: Vec<f64>,
-    wah: Vec<f64>,
+pub(crate) struct Rows {
+    pub(crate) events: Vec<f64>,
+    pub(crate) sounds: Vec<f64>,
+    pub(crate) volume: Vec<f64>,
+    pub(crate) wah: Vec<f64>,
 }
 
 impl Rows {
-    fn add(&mut self, track: &TrackEvents) {
+    pub(crate) fn add(&mut self, track: &TrackEvents) {
         self.events.extend(track.events.iter().flat_map(event_row));
         let sounds = track.sounds.iter();
         self.sounds

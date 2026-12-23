@@ -1,0 +1,126 @@
+/// When notes start and stop: ties, tuplets, grace notes, strums, let ring, repeats, voices.
+namespace sound
+
+test "a note is picked on its beat and let go at its end" {
+    let events = play(one_bar([rest(4), beat(4, [(2, 5)])]))
+    let picked = picks(events)
+    assert picked.len() == 1 && near(picked[0].at, 0.5) && (picked[0].string, picked[0].pick.pitch) == (2, 64.0)
+    assert all_near(releases(events), [1.0]) && near(events.end, 1.0)
+}
+
+test "a tied note holds without a new pick, also across the barline" {
+    let events = play(song_of([[rest(2), beat(2, [(1, 3)])], [tied(beat(4, [(1, 3)]))]]))
+    assert picks(events).len() == 1 && all_near(releases(events), [2.5])
+    // Without a sounding note before it, it is picked.
+    assert picks(play(one_bar([tied(beat(4, [(1, 3)]))]))).len() == 1
+}
+
+test "triplets divide their time exactly" {
+    assert all_near(pick_times(play(one_bar([triplet(8, [(1, 0)]) for _ in 0..3]))), [0.0, 0.5 / 3.0, 1.0 / 3.0])
+}
+
+/// A beat on string 1 with one grace note before it, a 32nd long, or on it.
+fn graced(fret: u8, transition: Option<core.GraceTransition>, on_beat: bool) -> core.Beat fails { NotFound } {
+    let grace = grace_note(1, .Number(2), .ThirtySecond, transition)?
+    marked(beat(4, [(1, fret)])) { mut marks =>
+        marks.grace = [grace]
+        marks.grace_on_beat = on_beat
+    }
+}
+
+test "a grace note takes time from the note before, or from its beat" {
+    let before = play(one_bar([beat(4, [(2, 1)]), graced(3, .None, false)?]))
+    assert all_near(pick_times(before), [0.0, 0.5 - 2.0 / 32.0, 0.5]) && near(releases(before)[0], 0.5 - 2.0 / 32.0)
+    let on_beat = play(one_bar([beat(4, [(2, 1)]), graced(3, .None, true)?]))
+    assert all_near(pick_times(on_beat), [0.0, 0.5, 0.5 + 2.0 / 32.0])
+}
+
+test "a grace note slides, bends or hammers into its beat" {
+    let transitions: [core.GraceTransition; 3] = [.Legato, .Slide, .Bend]
+    for transition in transitions {
+        let events = play(one_bar([graced(4, .Some(transition), true)?]))
+        assert picks(events).len() == 1
+        let (moves, value): (Vec<SeenMove>, f64) = match transition {
+            .Legato => (hammers(events), 68.0)
+            .Slide => (slides(events), 68.0)
+            .Bend => (bends(events), 2.0)
+        }
+        assert [step for step in moves if step.value == value].len() == 1
+    }
+}
+
+test "a strum spreads the strings in its direction" {
+    let ways: [core.Strum; 2] = [.Down, .Up]
+    for way in ways {
+        let chord = marked(beat(4, [(1, 0), (3, 1), (6, 3)])) { mut marks => marks.strum = .Some(way) }
+        let events = play(one_bar([move chord]))
+        let times = pick_times(events)
+        assert times[1] - times[0] >= 0.015 && times[1] - times[0] <= 0.025
+        assert pick_strings(events) == if way == .Down { [6u64, 3, 1] } else { [1u64, 3, 6] }
+    }
+}
+
+test "a rasgueado plays the strokes of its pattern within the beat" {
+    let chord = marked(beat(4, [(1, 0), (6, 0)])) { mut marks => marks.rasgueado = .Some(.MiiAnapaest) }
+    let events = play(one_bar([move chord]))
+    assert pick_strings(events) == [6, 1, 6, 1, 1, 6]
+    assert near(pick_times(events)[2], 0.125) && near(pick_times(events)[4], 0.25)
+}
+
+test "tremolo picking repeats the note at its speed" {
+    let note = marked(beat(4, [(1, 0)])) { mut marks => marks.tremolo = .Some(.Sixteenth) }
+    assert all_near(pick_times(play(one_bar([move note]))), [0.0, 0.125, 0.25, 0.375])
+}
+
+fn ringing(string: u8, fret: u8) -> core.Beat { with(beat(8, [(string, fret)])) { mut marks => marks.let_ring = true } }
+
+test "let ring holds until the run ends or the string is needed" {
+    let events = play(one_bar([ringing(3, 2), ringing(2, 2), ringing(3, 4), rest(8)]))
+    // Pick, pick, release.
+    assert on_string(events, 3).len() == 3 && all_near(releases(events), [0.75, 0.75])
+}
+
+test "a staccato note is short" {
+    let note = with(beat(2, [(1, 0)])) { mut marks => marks.staccato = true }
+    assert near(releases(play(one_bar([move note])))[0], 0.5)
+}
+
+test "all voices sound, and a later one takes the string" {
+    let song = one_bar([beat(1, [(1, 0)])])
+    song.voices_enabled = true
+    song.tracks[0].bars[0].voices.push(core.Voice { beats: [rest(2), beat(4, [(1, 5)])] })
+    let events = play(song)
+    assert all_near(pick_times(events), [0.0, 1.0]) && all_near(releases(events), [1.5])
+    song.tracks[0].bars[0].voices[1] = core.Voice { beats: [beat(1, [(6, 0)])] }
+    assert picks(play(song)).len() == 2
+}
+
+test "notes start on time and as written each time they are repeated" {
+    let song = one_bar([rest(4), beat(4, [(1, 0)])])
+    song.bars[0].repeat_end = core.PlayCount.new(2)
+    let events = play(song)
+    assert all_near(pick_times(events), [0.5, 2.5])
+    for picked in picks(events) { assert picked.pick.velocity == 0.75 }
+}
+
+test "a range starts at zero and stops at its end" {
+    let song = song_of([[beat(4, [(1, fret)]) for fret in 0..4u8] for _ in 0..2])
+    let options = ScheduleOptions { from: at_quarter(0, 2), to: .Some(at_quarter(1, 1)), speed: Speed.new(0.5) ?? Speed {} }
+    let events = schedule(song, 0, options)
+    assert [picked.pick.pitch for picked in picks(events)] == [66.0, 67.0, 64.0]
+    assert all_near(pick_times(events), [0.0, 1.0, 2.0]) && near(events.end, 3.0)
+}
+
+test "a span and the times follow the jumps" {
+    let song = signed_song(["segno", "to_coda", "", "ds_al_coda", "coda"])
+    for bar in 0..5 { song.tracks[0].bars[bar] = bar_of([beat(1, [(1, bar.to_u8())])]) }
+    let map = TimeMap.new(song, Speed {})
+    assert near(map.total(), 14.0) && map.first_played(4) == .Some(6)
+    let .Some(place) = map.at(9.0) else { return assert false }
+    assert place.bar == 0
+    assert [picked.pick.pitch - 63.0 for picked in picks(play(song))] == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 5.0]
+    let coda = schedule(song, 0, ScheduleOptions { from: SongPos { bar: 4 } })
+    assert picks(coda).len() == 1 && near(coda.end, 2.0)
+}
+
+test "a track that is not there has no events" { assert schedule(quarters(1), 7, ScheduleOptions {}).events.is_empty() }

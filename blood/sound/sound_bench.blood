@@ -1,0 +1,42 @@
+/// The entry points that the app waits for: scheduling a song, preparing a playback after an edit,
+/// and one block of the engine.
+namespace sound
+
+/// Events of the 300 bars of the long sample song.
+pub fn bench_schedule_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = core.long_sample_song(300)
+    let count: u64 = 0
+    while b.step() { count = schedule(song, 0, ScheduleOptions {}).events.len() }
+    count
+}
+
+pub fn bench_schedule_techniques(mut b: std.perf.Bencher) -> u64 {
+    let song = core.technique_song()
+    let count: u64 = 0
+    while b.step() { count = schedule(song, 0, ScheduleOptions {}).events.len() }
+    count
+}
+
+pub fn bench_prepare_300_bars(mut b: std.perf.Bencher) -> u64 {
+    let song = core.long_sample_song(300)
+    let count: u64 = 0
+    while b.step() {
+        let playback = Playback.new(PlaybackSource { song, document: 1, tracks: [], bars: [], seed: 1 }, 48_000)
+        count = playback.view().timeline.clicks.len()
+    }
+    count
+}
+
+/// 512 samples of the sample song, over and over.
+pub fn bench_render_block(mut b: std.perf.Bencher) -> u64 {
+    let (remote, engine) = link(48_000)
+    remote.send(.Loop(true))
+    remote.send(.Load(Playback.new(PlaybackSource { song: core.sample_song(), document: 1, tracks: [], bars: [], seed: 1 }, 48_000)))
+    remote.send(.Play { from: 0.0, count_in: false })
+    let block: [f32; 1024] = [0.0f32; 1024]
+    while b.step() { engine.render(mut block) }
+    let frame = remote.status().frame
+    remote.close()
+    engine.close()
+    frame
+}

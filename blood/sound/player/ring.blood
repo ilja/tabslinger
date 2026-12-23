@@ -1,0 +1,64 @@
+/// A queue of fixed size from one thread to another. Neither side ever waits for the other: a full
+/// queue has no free slot, and an empty one has no filled slot.
+namespace sound
+
+/// Only one thread puts and only one takes. `put` counts the items put and `taken` those taken, so
+/// the slots between the two are full and belong to the taker; the others belong to the putter. A
+/// count moves on only after its slot is done with, in release order, and is read in acquire order,
+/// so the two never touch one slot at the same time. `std.sync.Channel` can put a thread to sleep;
+/// this cannot.
+struct Ring<T> {
+    slots: Vec<RingSlot<T>>
+    put: std.sync.CachePadded<std.sync.Atomic<u64>>
+    taken: std.sync.CachePadded<std.sync.Atomic<u64>>
+}
+
+/// The handle of a cell that holds an item or none. The cell stays where it is until the queue is
+/// closed, so items go in and out of it without the heap.
+@derive(Copy)
+struct RingSlot<T> { cell: u64 }
+
+fn Ring.new<T: std.Portable + std.Storable>(capacity: u64) -> Ring<T> requires capacity > 0 {
+    Ring<T> {
+        slots: [RingSlot<T> { cell: std.hot.box_new_shared<Option<T>>(.None) } for _ in 0..capacity]
+        put: std.sync.CachePadded.new(std.sync.Atomic.new(0u64))
+        taken: std.sync.CachePadded.new(std.sync.Atomic.new(0u64))
+    }
+}
+
+/// Puts `item` in the slot and returns what was there. Both happen in this call, so the cell is
+/// never left open.
+fn RingSlot.exchange<T: std.Portable + std.Storable>(s: RingSlot<T>, move item: Option<T>) -> Option<T> {
+    let held = std.hot.box_take<Option<T>>(s.cell)
+    std.hot.box_put<Option<T>>(s.cell, move item)
+    held
+}
+
+/// The slot the next item goes into; none while the queue is full. For the one thread that puts,
+/// which fills it and then calls `slot_filled`.
+@inline
+fn Ring.free_slot<T>(r: Ring<T>) -> Option<RingSlot<T>> {
+    let count = r.put.value.load(.Relaxed)
+    if count - r.taken.value.load(.Acquire) >= r.slots.len() { return .None }
+    .Some(r.slots[count % r.slots.len()])
+}
+
+@inline
+fn Ring.slot_filled<T>(r: Ring<T>) { r.put.value.store(r.put.value.load(.Relaxed) + 1, .Release) }
+
+/// The slot of the oldest item; none while the queue is empty. For the one thread that takes, which
+/// empties it and then calls `slot_emptied`.
+@inline
+fn Ring.filled_slot<T>(r: Ring<T>) -> Option<RingSlot<T>> {
+    let count = r.taken.value.load(.Relaxed)
+    if count == r.put.value.load(.Acquire) { return .None }
+    .Some(r.slots[count % r.slots.len()])
+}
+
+@inline
+fn Ring.slot_emptied<T>(r: Ring<T>) { r.taken.value.store(r.taken.value.load(.Relaxed) + 1, .Release) }
+
+/// Frees the queue with what is still in it.
+fn Ring.close<T: std.Portable + std.Storable>(move r: Ring<T>) {
+    for slot in r.slots { let _ = std.hot.try_box_drop<Option<T>>(slot.cell) }
+}

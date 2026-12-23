@@ -1,0 +1,58 @@
+/// What the engine tests share: engines for the songs of the tests, driven without a device.
+namespace sound
+
+/// The seconds of a play from the start or a place on, without a count.
+fn play_from(from: f64) -> Command { .Play { from, count_in: false } }
+
+/// What a playback of `song` is built from, with the ids of `open`'s bars and tracks.
+fn source_of(open: core.Document, song: core.Song, range: Option<PlayRange>) -> PlaybackSource {
+    PlaybackSource {
+        song
+        document: 1
+        tracks: [id for i in 0..song.tracks.len() if open.track_id(i) is .Some(id)]
+        bars: [id for i in 0..song.bars.len() if open.bar_id(i) is .Some(id)]
+        range
+        seed: 7
+    }
+}
+
+/// `song` on its own, made ready.
+fn playback_of(song: core.Song) -> Box<Playback> { ranged_playback(song, .None) }
+
+fn ranged_playback(song: core.Song, range: Option<PlayRange>) -> Box<Playback> {
+    Playback.new(source_of(core.Document.new(song.clone()), song, range), RATE)
+}
+
+/// The left side of the next `seconds`, in blocks of `block` samples.
+fn rendered(mut engine: Engine, seconds: f64, block: u64) -> Vec<f32> requires block > 0 {
+    let out: Vec<f32> = Vec.filled(2 * frames_in(seconds), 0.0f32)
+    render_all(mut engine, mut out, block)
+    left_side(out)
+}
+
+fn render_all(mut engine: Engine, mut out: [f32], block: u64) requires block > 0 {
+    let len = out.len
+    let done: u64 = 0
+    while done < len {
+        let to = std.num.min(done + 2 * block, len)
+        engine.render(mut out[done..to])
+        done = to
+    }
+}
+
+/// Seconds of the song at the position the engine reports.
+fn reported_seconds(remote: Remote) -> f64 { remote.status().frame.to_f64() / RATE.to_f64() }
+
+fn close_both(move remote: Remote, move engine: Engine) {
+    remote.close()
+    engine.close()
+}
+
+fn test_pick(pitch: f64) -> instrument.Pick {
+    instrument.Pick { pitch, velocity: 0.75, mute: 0.0, style: .Pick, dead: false, harmonic: .None }
+}
+
+fn preview_note(sound: instrument.AmpSound, fresh: bool) -> Command {
+    let guitars: Option<Box<PreviewGuitars>> = if fresh { .Some(Box.new(PreviewGuitars.new(RATE))) } else { .None }
+    .Preview { guitars, sound, string: 0, pick: test_pick(64.0) }
+}

@@ -58,7 +58,7 @@ fn open_decay(pitch: f64, wound: bool) -> Decay {
     }
 }
 
-fn pitch_frequency(pitch: f64) -> f64 { 440.0 * std.f64.pow(2.0, (pitch - 69.0) / 12.0) }
+fn pitch_frequency(pitch: f64) -> f64 { 440.0 * fast_exp((pitch - 69.0) / 12.0 * LN_2) }
 
 struct GuitarString {
     loops: [Waveguide; 2]
@@ -73,6 +73,10 @@ struct GuitarString {
     wound: bool
     /// Length of the loop in samples.
     period: f64 = 400.0
+    /// How often a second a wave goes round it.
+    turns: f64 = 441.0
+    /// What `singing` says for the chunk at hand.
+    sings: bool = false
     /// Where the pickup sits, as a share of the string.
     pickup: f64
     /// Where it sits from the next pick on: a change of amp or take moves it then, so that a
@@ -190,7 +194,7 @@ fn GuitarString.shape(mut s: GuitarString) {
     let sharp = (PICK_SHARP + PICK_SHARP_PER_MUTE * s.hands.mute)
         * s.exciter.attack.bite
         * s.hands.velocity
-        * (-since / PICK_SHARP_TIME).exp()
+        * (if since < 40.0 * PICK_SHARP_TIME { fast_exp(-since / PICK_SHARP_TIME) } else { 0.0 })
     let frequency = pitch_frequency(s.finger.pitch() + sharp)
     let decay = s.hands.decay(s.finger.reached_fret, s.wound, resting)
     let (node, touch) = harmonic_touch(s.hands.harmonic, if resting { 0.0 } else { since }, frequency)
@@ -200,6 +204,7 @@ fn GuitarString.shape(mut s: GuitarString) {
     }
     s.shaped = .Some(next)
     s.period = s.rate.internal / frequency
+    s.turns = s.rate.internal / s.period
     let first = LoopShape { frequency, decay, period: s.period, node, touch }
     let second = LoopShape {
         decay: Decay { note: decay.note * SECOND_DECAY, high: decay.high * SECOND_DECAY }
@@ -215,18 +220,18 @@ fn GuitarString.shape(mut s: GuitarString) {
 /// excited sample by sample, one string after the other.
 @inline
 fn GuitarString.excite(mut s: GuitarString, sample: u64, mut rng: Rng, mut into: Excitation) {
-    let singing = s.singing()
-    let (pulse, click, thump) = s.exciter.step(s.period, mut rng)
-    let scraped = s.scrape.step(mut rng)
+    let (pulse, click, thump) = s.exciter.step(s.turns, mut rng)
+    let scraped = if s.scrape.active() { s.scrape.step(mut rng) } else { 0.0 }
     let drive = pulse + scraped * SCRAPE_DRIVE
     into.drive.first[sample] = drive * POLARISATION_DRIVE[0] + click * POLARISATION_NOISE[0]
     into.drive.second[sample] = drive * POLARISATION_DRIVE[1] + click * POLARISATION_NOISE[1]
-    into.direct[sample] = thump + scraped * (1.0 - SCRAPE_DRIVE) + s.feedback.step(singing, s.exciter.since)
+    into.direct[sample] = thump + scraped * (1.0 - SCRAPE_DRIVE) + s.feedback.step(s.sings, s.exciter.since)
 }
 
 /// True when the next chunk of `len` samples needs `excite`. Otherwise its time passes here.
 fn GuitarString.excited(mut s: GuitarString, len: u64) -> bool {
-    if s.exciter.active() || s.scrape.active() || !s.feedback.idle(s.singing()) { return true }
+    s.sings = s.singing()
+    if s.exciter.active() || s.scrape.active() || !s.feedback.idle(s.sings) { return true }
     s.exciter.idle(len)
     false
 }

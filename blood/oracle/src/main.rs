@@ -21,6 +21,7 @@ mod random;
 mod random_song;
 mod read_model;
 mod song_text;
+mod sound;
 mod writer;
 
 use std::process::ExitCode;
@@ -62,5 +63,6 @@ fn write() -> std::io::Result<()> {
     kit::write()?;
     mcp::write()?;
     model::write()?;
-    read_model::write()
+    read_model::write()?;
+    sound::write()
 }

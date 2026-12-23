@@ -22,6 +22,8 @@ struct Waveguide {
     allpass_out: [f64; 4] = [0.0; 4]
     stages: u64
     stiffness: f64
+    /// The cosine of `HIGH_FREQUENCY`.
+    high: f64
 }
 
 /// What the loop has to do at one moment.
@@ -43,7 +45,6 @@ struct LoopPitch {
     w0: f64
     sin: f64
     cos: f64
-    high: f64
     /// Phase delay of the stiffness allpasses, in samples.
     stiffness_delay: f64
 }
@@ -57,6 +58,7 @@ fn Waveguide.new(stages: u64, rate: f64) -> Waveguide {
         node_tap: Tap.new(400.0)
         stages
         stiffness: (1.0 - delay) / (1.0 + delay)
+        high: (2.0 * std.f64.PI * HIGH_FREQUENCY / rate).cos()
     }
 }
 
@@ -92,18 +94,18 @@ fn Waveguide.returning(g: Waveguide, mut out: [f64]) {
 /// Gain and one pole lowpass that give the decay times at the note and at 3 kHz.
 fn Waveguide.set_loss(mut g: Waveguide, f0: f64, decay: Decay, at: LoopPitch) {
     let fall = -3.0 * LN_10 / f0
-    let want = (2.0 * fall * (1.0 / decay.high - 1.0 / decay.note)).exp()
+    let want = fast_exp(2.0 * fall * (1.0 / decay.high - 1.0 / decay.note))
     // The pole `a` where the squared magnitude at 3 kHz over that at the note,
     // `(1 - 2a cos0 + a^2) / (1 - 2a cos1 + a^2)`, is `want`: a^2 - 2ka + 1 = 0.
     g.pole = if want >= 1.0 {
         0.0
     } else {
-        let k = (at.cos - want * at.high) / (1.0 - want)
+        let k = (at.cos - want * g.high) / (1.0 - want)
         if k >= 1.0 { (1.0 / (k + (k * k - 1.0).sqrt())).min(HIGHEST_POLE) } else { HIGHEST_POLE }
     }
     let a = g.pole
     let magnitude = (1.0 - a) / (1.0 - 2.0 * a * at.cos + a * a).sqrt()
-    g.gain = ((fall / decay.note).exp() / magnitude).min(HIGHEST_GAIN)
+    g.gain = (fast_exp(fall / decay.note) / magnitude).min(HIGHEST_GAIN)
     g.lowpass_delay = std.f64.atan2(a * at.sin, 1.0 - a * at.cos)
 }
 
@@ -133,7 +135,6 @@ fn shape_loops(mut loops: [Waveguide; 2], first: LoopShape, second: LoopShape, r
         sin
         cos
         stiffness_delay: phase / w0 * loops[0].stages.to_f64()
-        high: (2.0 * std.f64.PI * HIGH_FREQUENCY / rate).cos()
     }
     loops[0].shape(first, at)
     loops[1].shape(second, at)
@@ -178,7 +179,7 @@ fn recirculate(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0
     loops[1].line.push(out1)
 }
 
-/// One stiffness allpass of both polarisations, side by side.
+/// The memory of one stiffness allpass of both polarisations, side by side.
 @derive(Copy)
 struct Allpass { input: simd<f64, 2>, output: simd<f64, 2> }
 
@@ -191,7 +192,7 @@ fn Allpass.of(loops: [Waveguide; 2], stage: u64) -> Allpass {
 
 @inline(always)
 fn Allpass.process(mut p: Allpass, c: simd<f64, 2>, y: simd<f64, 2>) -> simd<f64, 2> {
-    let next = c * y + p.input - c * p.output
+    let next = std.simd.f64x2.fma(c, y - p.output, p.input)
     p.input = y
     p.output = next
     next
@@ -204,27 +205,27 @@ fn Allpass.store(p: Allpass, mut loops: [Waveguide; 2], stage: u64) {
     loops[1].allpass_out[stage] = std.simd.f64x2.lane(p.output, 1)
 }
 
-/// The one pole lowpass and the gain of both polarisations.
+/// The one pole lowpass and the gain of both polarisations. Its memory is kept apart, in a
+/// register: it is what the next sample waits for.
 @derive(Copy)
-struct Loss { memory: simd<f64, 2>, share: simd<f64, 2>, gain: simd<f64, 2> }
+struct Loss { pole: simd<f64, 2>, share: simd<f64, 2>, gain: simd<f64, 2> }
 
 fn Loss.of(loops: [Waveguide; 2]) -> Loss {
     Loss {
-        memory: std.simd.f64x2.from_array([loops[0].lowpass, loops[1].lowpass])
+        pole: std.simd.f64x2.from_array([loops[0].pole, loops[1].pole])
         share: std.simd.f64x2.from_array([1.0 - loops[0].pole, 1.0 - loops[1].pole])
         gain: std.simd.f64x2.from_array([loops[0].gain, loops[1].gain])
     }
 }
 
 @inline(always)
-fn Loss.process(mut l: Loss, x: simd<f64, 2>) -> simd<f64, 2> {
-    l.memory = l.memory + l.share * (x - l.memory)
-    l.gain * l.memory
-}
+fn Loss.next(l: Loss, memory: simd<f64, 2>, x: simd<f64, 2>) -> simd<f64, 2> { std.simd.f64x2.fma(l.pole, memory, l.share * x) }
 
-fn Loss.store(l: Loss, mut loops: [Waveguide; 2]) {
-    loops[0].lowpass = std.simd.f64x2.lane(l.memory, 0)
-    loops[1].lowpass = std.simd.f64x2.lane(l.memory, 1)
+fn loss_memory(loops: [Waveguide; 2]) -> simd<f64, 2> { std.simd.f64x2.from_array([loops[0].lowpass, loops[1].lowpass]) }
+
+fn store_loss_memory(memory: simd<f64, 2>, mut loops: [Waveguide; 2]) {
+    loops[0].lowpass = std.simd.f64x2.lane(memory, 0)
+    loops[1].lowpass = std.simd.f64x2.lane(memory, 1)
 }
 
 /// `out0` and `out1` hold what returns, and take what passes on.
@@ -233,17 +234,18 @@ fn pass_wound(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0:
 {
     let c = std.simd.f64x2.splat(loops[0].stiffness)
     let loss = Loss.of(loops)
+    let memory = loss_memory(loops)
     let s0 = Allpass.of(loops, 0)
     let s1 = Allpass.of(loops, 1)
     let s2 = Allpass.of(loops, 2)
     let s3 = Allpass.of(loops, 3)
     for i in 0..out0.len {
-        let y = loss.process(std.simd.f64x2.from_array([out0[i], out1[i]]))
-        let z = s3.process(c, s2.process(c, s1.process(c, s0.process(c, y))))
+        memory = loss.next(memory, std.simd.f64x2.from_array([out0[i], out1[i]]))
+        let z = s3.process(c, s2.process(c, s1.process(c, s0.process(c, loss.gain * memory))))
         out0[i] = std.simd.f64x2.lane(z, 0) + drive0[i]
         out1[i] = std.simd.f64x2.lane(z, 1) + drive1[i]
     }
-    loss.store(mut loops)
+    store_loss_memory(memory, mut loops)
     s0.store(mut loops, 0)
     s1.store(mut loops, 1)
     s2.store(mut loops, 2)
@@ -255,12 +257,14 @@ fn pass_plain(mut loops: [Waveguide; 2], drive0: [f64], drive1: [f64], mut out0:
 {
     let c = std.simd.f64x2.splat(loops[0].stiffness)
     let loss = Loss.of(loops)
+    let memory = loss_memory(loops)
     let s0 = Allpass.of(loops, 0)
     for i in 0..out0.len {
-        let z = s0.process(c, loss.process(std.simd.f64x2.from_array([out0[i], out1[i]])))
+        memory = loss.next(memory, std.simd.f64x2.from_array([out0[i], out1[i]]))
+        let z = s0.process(c, loss.gain * memory)
         out0[i] = std.simd.f64x2.lane(z, 0) + drive0[i]
         out1[i] = std.simd.f64x2.lane(z, 1) + drive1[i]
     }
-    loss.store(mut loops)
+    store_loss_memory(memory, mut loops)
     s0.store(mut loops, 0)
 }

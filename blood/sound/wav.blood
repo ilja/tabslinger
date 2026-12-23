@@ -1,0 +1,48 @@
+/// The bytes of a stereo PCM WAV file: the header and the samples.
+namespace sound
+
+/// Bytes before the samples.
+pub const WAV_HEADER: u64 = 44
+const CHANNELS: u16 = 2
+
+@derive(Copy, Eq)
+pub enum BitDepth { Sixteen, TwentyFour }
+
+pub fn BitDepth.bits(d: BitDepth) -> u16 { match d { .Sixteen => 16, .TwentyFour => 24 } }
+
+/// Bytes of one stereo sample.
+fn BitDepth.frame(d: BitDepth) -> u16 { CHANNELS * d.bits() / 8 }
+
+/// The most stereo samples one WAV file can hold.
+pub fn BitDepth.most_frames(d: BitDepth) -> u64 { (std.u32.MAX.to_u64() - WAV_HEADER) / d.frame().to_u64() }
+
+/// The header of a file of `frames` stereo samples, at most `BitDepth.most_frames`.
+pub fn wav_header(depth: BitDepth, sample_rate: u32, frames: u64) -> std.bytes.Bytes {
+    let data = (std.num.min(frames, depth.most_frames()) * depth.frame().to_u64()).to_u32()
+    let header = std.bytes.Bytes.with_capacity(WAV_HEADER)
+    header.push_str("RIFF")
+    header.push_u32_le(WAV_HEADER.to_u32() - 8 + data)
+    header.push_str("WAVEfmt ")
+    header.push_u32_le(16)
+    // Plain PCM.
+    header.push_u16_le(1)
+    header.push_u16_le(CHANNELS)
+    header.push_u32_le(sample_rate)
+    header.push_u32_le(sample_rate.saturating_mul(depth.frame().to_u32()))
+    header.push_u16_le(depth.frame())
+    header.push_u16_le(depth.bits())
+    header.push_str("data")
+    header.push_u32_le(data)
+    header
+}
+
+/// Appends `block`, left and right in turn, as little-endian integers; samples beyond -1 to 1 are
+/// held there.
+pub fn wav_samples(depth: BitDepth, block: [f32], mut out: std.bytes.Bytes) {
+    let full = if depth == .Sixteen { 32_767.0 } else { 8_388_607.0 }
+    for sample in block {
+        let value = (sample.to_f64().clamp(-1.0, 1.0) * full).round()
+        let bits = value.to_i32().cast_unsigned()
+        match depth { .Sixteen => out.push_u16_le((bits & 0xffff).to_u16()), .TwentyFour => out.push_u24_le(bits & 0xff_ffff) }
+    }
+}
