@@ -42,8 +42,8 @@ impl mcp.SongPlayer for AppState {
     fn play(mut s: Self, bars: mcp.HostBars, looping: Option<bool>, speed: Option<u16>) fails { mcp.NoAudio } {
         if speed is .Some(percent) { s.set_speed(percent) }
         let from = start_of(bars.from)
-        let range: Option<PlayRange> = if bars.to is .Some(to) { .Some(PlayRange { from, to: .Some(end_of(to)) }) }
-            else if bars.from > 0 { .Some(PlayRange { from }) } else { .None }
+        let range: Option<sound.PlayRange> = if bars.to is .Some(to) { .Some(sound.PlayRange { from, to: .Some(end_of(to)) }) }
+            else if bars.from > 0 { .Some(sound.PlayRange { from }) } else { .None }
         s.start_playback(from, range, false)?
         if looping is .Some(on) { s.loop_this_play(on) }
     }

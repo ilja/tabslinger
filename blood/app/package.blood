@@ -19,8 +19,8 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
     // Wakes the window from the tasks of the agents' socket, for which `ui` has no shareable service,
-    // and the function that the audio thread calls.
-    ffi: Ffi { symbols: ["blood_ui_post_event", "ts_app_render"] }
+    // and the function that the audio thread calls, with its twin in the tests.
+    ffi: Ffi { symbols: ["blood_ui_post_event", "ts_app_render", "ts_app_test_render"] }
     // What draws the whole window is one batch; the tests of plain functions compile beside it.
     batches: [
         Batch {

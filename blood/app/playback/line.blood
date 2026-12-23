@@ -12,7 +12,9 @@ const LONGEST_STEP: f64 = 60.0
 const REST_AFTER: f64 = 5.0
 
 pub struct Line {
-    remote: sound.Remote
+    /// The handle of the remote. It and the engine are closed by hand, which a field of the state could
+    /// not be.
+    remote: u64
     rate: u32
     /// The handle of the engine. On the speakers it belongs to the audio thread while they play.
     engine: u64
@@ -34,16 +36,43 @@ pub struct Line {
 /// A new engine for `rate` samples a second.
 fn Line.new(rate: u32, is_device: bool) -> Line {
     let (remote, engine) = sound.link(rate)
-    Line { remote: move remote, rate, engine: std.hot.box_new_shared(move engine), is_device }
+    // There are places for tens of thousands of handles, and the app has one line.
+    let kept_remote = match move std.hot.try_box_new_shared(move remote) {
+        .Ok(handle) => handle
+        .Err(back) => {
+            sound.Remote.close(move back)
+            0
+        }
+    }
+    let kept_engine = match move std.hot.try_box_new_shared(move engine) {
+        .Ok(handle) => handle
+        .Err(back) => {
+            sound.Engine.close(move back)
+            0
+        }
+    }
+    Line { remote: kept_remote, rate, engine: kept_engine, is_device }
 }
 
 pub fn Line.silent() -> Line { Line.new(SILENT_RATE, false) }
 
-/// Frees the engine. Only once no device renders it.
+/// Frees the engine and its remote. Only once no device renders it.
 fn Line.close(move line: Line) {
     // One whose render trapped is left as it is: what it holds may be broken.
-    let _ = std.hot.try_box_drop<sound.Engine>(line.engine)
+    if move std.hot.try_box_into_inner<sound.Engine>(line.engine) is .Some(engine) { sound.Engine.close(move engine) }
+    if move std.hot.try_box_into_inner<sound.Remote>(line.remote) is .Some(remote) { sound.Remote.close(move remote) }
 }
+
+/// Where the engine is, and whether it has taken every command.
+fn Line.status(line: Line) -> (sound.Status, bool) {
+    std.hot.with_box<sound.Remote, (sound.Status, bool)>(line.remote) { r =>
+        let status = r.status()
+        (status, r.is_current(status))
+    }
+}
+
+/// Whether the engine has taken command `number`.
+fn Line.has_taken(line: Line, number: u64) -> bool { std.hot.with_box<sound.Remote, bool>(line.remote) { r => r.has_taken(r.status(), number) } }
 
 /// The next samples of the engine behind `handle`. On the audio thread: it does not allocate, lock or
 /// wait.
@@ -56,15 +85,20 @@ fn render_engine(handle: u64, mut out: [f32]) {
     std.hot.box_put(handle, move engine)
 }
 
-fn Line.send(mut line: Line, move command: sound.Command) {
+/// Sends a command and answers its number.
+fn Line.send(mut line: Line, move command: sound.Command) -> u64 {
     let restarts = command is .Play { .. } | .Resume
-    line.remote.send(move command)
+    let remote = std.hot.box_take<sound.Remote>(line.remote)
+    remote.send(move command)
+    let number = remote.sent()
+    std.hot.box_put(line.remote, move remote)
     line.quiet_since = .None
     line.resting = false
-    if line.held || line.is_device { return }
+    if line.held || line.is_device { return number }
     // Takes the command at once.
     render_away(line.engine, 0)
     if restarts { line.rendered_to = .None }
+    number
 }
 
 /// Renders the next `frames` samples of the engine behind `handle` to nowhere.
@@ -88,7 +122,7 @@ fn Line.pump(mut line: Line, now: f64) {
         }
         line.rendered_to = .Some(now)
     }
-    line.remote.collect()
+    std.hot.with_box_mut<sound.Remote, ()>(line.remote) { mut r => r.collect() }
 }
 
 /// Call every frame: rests the output once it has had nothing to sound for long enough.
@@ -100,15 +134,17 @@ fn Line.rest_when_quiet(mut line: Line, now: f64, running: bool) {
 }
 
 /// Seconds of the song the engine is at.
-fn Line.seconds(line: Line) -> f64 { line.remote.status().frame.to_f64() / line.rate.to_f64() }
+fn Line.seconds(line: Line) -> f64 { line.status().0.frame.to_f64() / line.rate.to_f64() }
 
 /// Seconds of the newest song at which `place` first sounds; none while there is no song.
-fn Line.seconds_of(line: Line, place: sound.SongPos) -> Option<f64> { if line.remote.newest() is .Some(times) { .Some(times.seconds_of(place)) } else { .None } }
+fn Line.seconds_of(line: Line, place: sound.SongPos) -> Option<f64> {
+    std.hot.with_box<sound.Remote, Option<f64>>(line.remote) { r => if r.newest() is .Some(times) { .Some(times.seconds_of(place)) } else { .None } }
+}
 
-/// The place at `seconds` of the newest song.
-fn Line.newest_place(line: Line, seconds: f64) -> Option<Playhead> { if line.remote.newest() is .Some(times) { place_at(times, seconds) } else { .None } }
-
-/// The place at `seconds` of the song that `status` counts in.
-fn Line.place_of(line: Line, status: sound.Status, seconds: f64) -> Option<Playhead> { if line.remote.timeline(status) is .Some(times) { place_at(times, seconds) } else { .None } }
-
-fn place_at(times: sound.Timeline, seconds: f64) -> Option<Playhead> { if times.map().at(seconds) is .Some(at) { .Some(Playhead { bar: at.bar, pos: at.pos }) } else { .None } }
+/// The place at `seconds` of the song that `status` counts in, or of the newest song without one.
+fn Line.place(line: Line, status: Option<sound.Status>, seconds: f64) -> Option<Playhead> {
+    std.hot.with_box<sound.Remote, Option<Playhead>>(line.remote) { r =>
+        let song = if status is .Some(counted) { r.timeline(counted) } else { r.newest() }
+        if song is .Some(times) && times.map().at(seconds) is .Some(at) { .Some(Playhead { bar: at.bar, pos: at.pos }) } else { .None }
+    }
+}

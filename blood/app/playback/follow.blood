@@ -20,8 +20,8 @@ pub fn AppState.poll_playback(mut s: AppState) -> bool {
     if s.player.line.is_empty() { return false }
     s.player.line[0].pump(s.now)
     s.player.line[0].rest_when_quiet(s.now, s.player.intent.is_running())
-    let status = s.player.line[0].remote.status()
-    let ended = s.player.line[0].remote.is_current(status) && status.state == .Stopped && s.player.intent != .Stopped
+    let (status, current) = s.player.line[0].status()
+    let ended = current && status.state == .Stopped && s.player.intent != .Stopped
     if ended {
         s.player.intent = .Stopped
         s.end_loop_once()
@@ -52,12 +52,12 @@ fn AppState.read_playhead(s: AppState) -> Option<Playhead> {
     let p: view Player = s.player
     if p.state() == .Stopped { return .None }
     let line: view Line = p.line[0]
-    let status = line.remote.status()
-    if !line.remote.has_taken(status, p.moved) { return line.newest_place(p.heard_from) }
+    let (status, _) = line.status()
+    if !line.has_taken(p.moved) { return line.place(.None, p.heard_from) }
     let seconds = status.frame.to_f64() / line.rate.to_f64()
     if status.state == .Playing { seconds = heard(seconds, line.latency, p.heard_from) }
     if status.state == .CountingIn { seconds = std.f64.max(seconds, p.heard_from) }
-    line.place_of(status, seconds)
+    line.place(.Some(status), seconds)
 }
 
 /// The counter and tempo at the playhead, while there is one.

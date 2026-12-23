@@ -11,14 +11,14 @@ pub struct PlaybackOrder {
     bars: Vec<core.BarId>
     /// In percent.
     speed: u16
-    range: Option<PlayRange>
+    range: Option<sound.PlayRange>
     rate: u32
     /// Later orders have higher numbers.
     number: u64 = 0
 }
 
 /// A song that is ready, and the number of its order.
-pub struct PreparedSong { number: u64, playback: sound.Playback }
+pub struct PreparedSong { number: u64, playback: Box<sound.Playback> }
 
 /// About a millisecond of work, in beats of all tracks. Measured by `bench_prepare_playback`.
 const QUICK_BEATS: u64 = 200
@@ -36,11 +36,10 @@ fn is_slow_to_prepare(song: core.Song) -> bool {
 /// The transport keeps the speed in the range of the player; any other is full speed.
 fn speed_of(percent: u16) -> sound.Speed { sound.Speed.new(percent.to_f64() / 100.0) ?? speed_of(100) }
 
-fn PlaybackOrder.prepare(order: PlaybackOrder) -> sound.Playback {
-    let range: Option<(sound.SongPos, Option<sound.SongPos>)> = if order.range is .Some(asked) { .Some((asked.from, asked.to)) } else { .None }
+fn PlaybackOrder.prepare(order: PlaybackOrder) -> Box<sound.Playback> {
     sound.Playback.new(sound.PlaybackSource {
         song: order.song, document: order.document, tracks: order.tracks.clone(), bars: order.bars.clone()
-        speed: speed_of(order.speed), range, seed: SEED
+        speed: speed_of(order.speed), range: order.range, seed: SEED
     }, order.rate)
 }
 

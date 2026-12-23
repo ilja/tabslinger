@@ -14,10 +14,6 @@ pub const SEED: u64 = 0x7ab5
 @derive(Copy, Eq)
 struct Anchor { bar: core.BarId, pos: core.Fraction }
 
-/// From one place to another, or to the end of the song.
-@derive(Copy, Eq)
-pub struct PlayRange { from: sound.SongPos, to: Option<sound.SongPos> = .None }
-
 @derive(Copy, Eq)
 struct AnchoredRange { from: Anchor, to: Option<Anchor> }
 
@@ -52,7 +48,7 @@ pub struct Player {
     heard_from: f64 = 0.0
     /// The number of the last command that moved the play position. Until the engine has taken it,
     /// the engine's position is an old one.
-    moved: u16 = 0
+    moved: u64 = 0
     /// The engine has the guitars that sound typed notes.
     has_preview_guitars: bool = false
     /// Where the playing or paused song stands.
@@ -68,8 +64,8 @@ struct LoadedSong { document: core.DocumentId, revision: u64 }
 /// What the song does now.
 pub fn Player.state(p: Player) -> sound.PlayState {
     if p.line.is_empty() { return .Stopped }
-    let status = p.line[0].remote.status()
-    if p.line[0].remote.is_current(status) { status.state } else { p.intent }
+    let (status, current) = p.line[0].status()
+    if current { status.state } else { p.intent }
 }
 
 pub fn Player.is_running(p: Player) -> bool { p.state().is_running() }
@@ -83,8 +79,8 @@ fn Player.latency(p: Player) -> f64 { if p.line.is_empty() { 0.0 } else { p.line
 fn Player.send(mut p: Player, move command: sound.Command) {
     if p.line.is_empty() { return }
     let moves = command is .Play { .. } | .Resume | .Seek(_)
-    p.line[0].send(move command)
-    if moves { p.moved = p.line[0].remote.sent() }
+    let sent = p.line[0].send(move command)
+    if moves { p.moved = sent }
 }
 
 fn Player.ask(mut p: Player, intent: sound.PlayState, move command: sound.Command) {
@@ -98,7 +94,7 @@ fn start_of(bar: u64) -> sound.SongPos { sound.SongPos { bar } }
 fn end_of(bar: u64) -> sound.SongPos { sound.SongPos { bar, pos: core.Fraction.new(1024, 1) } }
 
 /// From the start of the first of `bars` to the end of the last.
-fn range_of(bars: engrave.BarRange) -> PlayRange { PlayRange { from: start_of(bars.start), to: if bars.end > 0 { .Some(end_of(bars.end - 1)) } else { .None } } }
+fn range_of(bars: engrave.BarRange) -> sound.PlayRange { sound.PlayRange { from: start_of(bars.start), to: if bars.end > 0 { .Some(end_of(bars.end - 1)) } else { .None } } }
 
 /// Space: stops a running song, else plays from the cursor or the selection.
 pub fn AppState.toggle_play(mut s: AppState) { if s.player.is_running() { s.stop_playback() } else { s.play_from_cursor() } }
@@ -123,8 +119,8 @@ pub fn AppState.play_from_cursor(mut s: AppState) {
     }
     let start = s.open.session().play_start()
     let from = sound.SongPos { bar: start.from.bar, pos: start.from.pos }
-    let range: Option<PlayRange> = .None
-    if start.to is .Some(to) { range = .Some(PlayRange { from, to: .Some(sound.SongPos { bar: to.bar, pos: to.pos }) }) }
+    let range: Option<sound.PlayRange> = .None
+    if start.to is .Some(to) { range = .Some(sound.PlayRange { from, to: .Some(sound.SongPos { bar: to.bar, pos: to.pos }) }) }
     let loops_window = range is .None && s.looping()
     if loops_window {
         let bars = s.hold_window()
@@ -137,7 +133,7 @@ pub fn AppState.play_from_cursor(mut s: AppState) {
 
 /// Plays from `from`; `range` is what loops and where play ends, the whole song when none. It fails
 /// when there is nothing to play on.
-pub fn AppState.start_playback(mut s: AppState, from: sound.SongPos, range: Option<PlayRange>, count_in: bool) fails { mcp.NoAudio } {
+pub fn AppState.start_playback(mut s: AppState, from: sound.SongPos, range: Option<sound.PlayRange>, count_in: bool) fails { mcp.NoAudio } {
     s.open_line()?
     s.player.range = if range is .Some(asked) { s.anchored(asked) } else { .None }
     s.player.loops_window = false
@@ -233,7 +229,7 @@ fn AppState.take_window_range(mut s: AppState) -> engrave.BarRange {
     bars
 }
 
-fn AppState.anchored(s: AppState, range: PlayRange) -> Option<AnchoredRange> {
+fn AppState.anchored(s: AppState, range: sound.PlayRange) -> Option<AnchoredRange> {
     let from = s.anchor(range.from) ?? return .None
     .Some(AnchoredRange { from, to: if range.to is .Some(to) { s.anchor(to) } else { .None } })
 }
@@ -244,10 +240,10 @@ fn AppState.anchor(s: AppState, place: sound.SongPos) -> Option<Anchor> {
 }
 
 /// Where the anchors are now; none when the first bar is gone.
-fn AppState.placed_range(s: AppState) -> Option<PlayRange> {
+fn AppState.placed_range(s: AppState) -> Option<sound.PlayRange> {
     let .Some(range) = s.player.range else { return .None }
     let from = s.placed(range.from) ?? return .None
-    .Some(PlayRange { from, to: if range.to is .Some(to) { s.placed(to) } else { .None } })
+    .Some(sound.PlayRange { from, to: if range.to is .Some(to) { s.placed(to) } else { .None } })
 }
 
 fn AppState.placed(s: AppState, anchor: Anchor) -> Option<sound.SongPos> {

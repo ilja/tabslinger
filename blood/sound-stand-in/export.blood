@@ -43,7 +43,8 @@ pub struct ExportSource { song: view core.Song, tracks: Option<Vec<u64>>, from: 
 pub struct Export { mixer: instrument.Mixer, from: f64, length: f64 }
 
 pub fn Export.new(source: ExportSource) -> Export {
-    let p = Playback.new(PlaybackSource { song: source.song, document: 0, tracks: [], bars: [], speed: Speed {}, range: .Some((source.from, source.to)), seed: source.seed }, source.sample_rate)
+    let whole = Playback.new(PlaybackSource { song: source.song, document: 0, tracks: [], bars: [], speed: Speed {}, range: .Some(PlayRange { from: source.from, to: source.to }), seed: source.seed }, source.sample_rate)
+    let p = whole.take()
     let e = Export { from: p.start, length: p.end, mixer: move p.mixer }
     e.mixer.restart(e.from)
     e

@@ -79,6 +79,9 @@ fn Bench.turn(mut b: Bench, seconds: f64) needs { DeviceControl, PlaybackDesk, S
     b.step()
 }
 
+/// The number of the last command that went to the engine.
+fn Bench.commands_sent(b: Bench) -> u64 { std.hot.with_box<sound.Remote, u64>(b.r.state.player.line[0].remote) { r => r.sent() } }
+
 fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
     for track in mut song.tracks { track.mix.muted = true }
     let b = Bench.of(AppState.with_song(move song))
@@ -163,11 +166,11 @@ test "an edit of a long song is made ready beside the window while the song befo
         b.key("Space")
         b.turn(0.0)
         b.turn(BAR)
-        let sent = b.r.state.player.line[0].remote.sent()
+        let sent = b.commands_sent()
         let _ = b.agent("insert_bars", "\"bar\":1,\"count\":2")
         b.turn(0.1)
         // Nothing went to the engine yet, and the song goes on.
-        assert b.r.state.player.line[0].remote.sent() == sent && b.doing() == .Playing
+        assert b.commands_sent() == sent && b.doing() == .Playing
         let .Some(first) = PlaybackOrders.next() else { assert "an order" == ""; return }
         assert first.number == 1 && first.bars.len() == 62
         // A newer edit makes the first song useless.
@@ -175,12 +178,12 @@ test "an edit of a long song is made ready beside the window while the song befo
         b.turn(0.1)
         PlaybackOrders.made(PreparedSong { number: first.number, playback: first.prepare() })
         b.turn(0.1)
-        assert b.r.state.player.line[0].remote.sent() == sent
+        assert b.commands_sent() == sent
         let .Some(second) = PlaybackOrders.next() else { assert "an order" == ""; return }
         PlaybackOrders.made(PreparedSong { number: second.number, playback: second.prepare() })
         b.turn(0.1)
         b.turn(0.1)
-        assert b.r.state.player.line[0].remote.sent() == sent + 1 && b.doing() == .Playing
+        assert b.commands_sent() == sent + 1 && b.doing() == .Playing
         // It was in the second bar, which is the fifth now.
         assert b.playhead().bar == 4
     }
@@ -205,4 +208,43 @@ fn AppState.order_for_tests(mut s: AppState) -> PlaybackOrder {
     let order = s.playback_order()
     order.number = 7
     order
+}
+
+shareable extern service CheckedEntry {
+    @c_symbol("ts_app_test_render") fn render() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
+}
+
+/// The audio thread's function, which traps when it asks the heap for anything.
+@c_fn("ts_app_test_render")
+@budget(max_heap_allocs: 0)
+fn render_within_budget(handle: u64, mut out: [f32]) { render_engine(handle, mut out) }
+
+test "the audio thread asks the heap for nothing, whatever it is told" {
+    provide { std.tasks.Tasks.Deterministic, CheckedEntry, speakers.SpeakersSys } {
+        let s = AppState.with_first_bars(4)
+        s.take_line(Line.new(LOWEST_RATE, true))
+        let blocks: u64 = 0
+        let play = CheckedEntry.render()
+        let engine = s.player.line[0].engine
+        s.settings.count_in = true
+        for turn in 0..6u64 {
+            match turn {
+                0 => s.play_from_cursor()
+                // Two songs at once, and a typed note.
+                1 => {
+                    s.set_speed(150)
+                    s.set_speed(80)
+                    s.press_key(.Digit(3))
+                    s.sound_typed_note()
+                }
+                2 => s.set_listening(.Distorted)
+                3 => s.play_or_pause()
+                4 => s.play_or_pause()
+                _ => s.stop_playback()
+            }
+            blocks += speakers.drive(play, engine, 256, 20).len()
+            std.hot.with_box_mut<sound.Remote, ()>(s.player.line[0].remote) { mut r => r.collect() }
+        }
+        assert blocks == 120 && s.player.state() == .Stopped
+    }
 }

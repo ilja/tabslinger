@@ -1,0 +1,78 @@
+/// `--measure-sound`: what the audio thread needs for eight distorted tracks in blocks of 256 samples,
+/// first without a device, then on the real one at volume zero for a few seconds.
+namespace app
+
+const MEASURED_FRAMES: u32 = 256
+const MEASURED_BLOCKS: u64 = 8_000
+const MEASURED_TRACKS: u64 = 8
+
+/// The sample song over 60 bars, its first track eight times and distorted.
+fn heavy_song() -> core.Song {
+    let song = core.long_sample_song(60)
+    let track = song.tracks[0].clone()
+    track.mix.sound = .Distorted
+    track.mix.double_take = false
+    song.tracks = [track.clone() for _ in 0..MEASURED_TRACKS]
+    song
+}
+
+fn heavy_state() -> AppState needs { std.tasks.Tasks } {
+    let s = AppState.with_song(heavy_song())
+    s.settings.volume = 0
+    s
+}
+
+fn measure_sound() -> u8 needs { EngineEntry, PlaybackDesk, SoundOutput, speakers.SpeakersSys, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let s = heavy_state()
+    let started = std.perf.now_ns()
+    s.play_from_cursor()
+    std.sys.Stdio.eprintln("$MEASURED_TRACKS distorted tracks, 60 bars, made ready in ${millis(std.perf.now_ns() - started)} ms")
+    let took = speakers.drive(EngineEntry.render(), s.player.line[0].engine, MEASURED_FRAMES, MEASURED_BLOCKS)
+    std.sys.Stdio.eprintln("without a device: ${took.len()} blocks of $MEASURED_FRAMES samples: ${spread(took)} ms, of ${millis(MEASURED_FRAMES.to_u64() * 1_000_000_000 / SILENT_RATE.to_u64())} ms there are")
+    s.close_line()
+
+    let opened = try speakers.Speakers.open(EngineEntry.render(), .Some(MEASURED_FRAMES))
+    match move opened {
+        .Err(fault) => return refuse(fault.reason)
+        .Ok(found) => {
+            let device = move found
+            s.take_line(Line.new(device.rate, true))
+            s.play_from_cursor()
+            device.start(s.player.line[0].engine)
+            std.sys.Clock.sleep(std.time.seconds(2))
+            let (calls, longest) = device.calls()
+            std.sys.Stdio.eprintln("on the device: ${device.rate} Hz, ${s.player.line[0].seconds()} s of the song after 2 s, $calls callbacks, the longest ${millis(longest)} ms, latency ${millis((device.latency() * 1e9).to_u64())} ms, failure: ${device.failure() ?? "none"}")
+            device.close()
+            for line in move std.mem.replace(mut s.player.line, []) { Line.close(move line) }
+        }
+    }
+
+    // The same as the window does it.
+    let w = heavy_state()
+    w.player.speakers = true
+    w.play_from_cursor()
+    w.live_for(1.0)
+    let sounding = w.player.line[0].seconds()
+    std.sys.Stdio.eprintln("as the window: ${sounding} s of the song after 1 s, playhead shown: ${w.player.playhead.is_some()}")
+    w.stop_playback()
+    w.live_for(REST_AFTER + 0.5)
+    std.sys.Stdio.eprintln("stopped: the output rests: ${w.player.line[0].resting}")
+    std.sys.Clock.sleep(std.time.seconds(3))
+    w.play_from_cursor()
+    w.live_for(1.0)
+    std.sys.Stdio.eprintln("again: ${w.player.line[0].seconds()} s of the song after 1 s")
+    w.close_line()
+    0
+}
+
+/// Turns of the window's loop for `seconds`.
+fn AppState.live_for(mut s: AppState, seconds: f64) needs { PlaybackDesk, SoundOutput, std.sys.Clock } {
+    let until = s.now + seconds
+    let began = std.perf.now_ns()
+    let from = s.now
+    while s.now < until {
+        let _ = s.tend_sound()
+        std.sys.Clock.sleep(std.time.millis(16))
+        s.now = from + (std.perf.now_ns() - began).to_f64() / 1e9
+    }
+}

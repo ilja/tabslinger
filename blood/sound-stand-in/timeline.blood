@@ -10,6 +10,10 @@ pub fn Speed.new(factor: f64) -> Option<Speed> { if factor >= 0.1 && factor <= 4
 @derive(Copy, Eq)
 pub struct SongPos { bar: u64 = 0, pos: core.Fraction = core.ZERO }
 
+/// A part of the song: from a place to another, or to the end.
+@derive(Copy, Eq)
+pub struct PlayRange { from: SongPos = SongPos {}, to: Option<SongPos> = .None }
+
 @derive(Copy, Eq)
 pub struct Place { played: u64, bar: u64, pos: f64 }
 
