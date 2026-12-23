@@ -335,6 +335,15 @@ pub fn Document.replace_newest(mut d: Document, count: u64, author: Author, labe
     outcome
 }
 
+/// Notes on step `index` where the cursor stood in a bar that is gone now.
+fn Document.remember_cursor(mut d: Document, index: u64, cursor: Cursor) { d.steps[index].stood = .Some(cursor) }
+
+/// Takes the note of the step that undo, or `redo`, goes over next.
+fn Document.take_cursor(mut d: Document, redo: bool) -> Option<Cursor> {
+    if if redo { !d.can_redo() } else { !d.can_undo() } { return .None }
+    std.mem.replace(mut d.steps[if redo { d.applied } else { d.applied - 1 }].stood, .None)
+}
+
 /// Goes over step `index`, back or forward, and lets `applied` steps be applied from then on.
 priv fn Document.step_over(mut d: Document, index: u64, applied: u64) -> Outcome {
     d.swap_step(index)

@@ -1,0 +1,147 @@
+/// The score under an agent's edits: what is in view stays, and a drag keeps its bars.
+namespace app
+
+/// How far below the top of the score the system of `bar` stands.
+priv fn State.height_of(s: State, bar: u64) -> f32 {
+    let system = s.score.layout.system_of_bar(bar) ?? 0
+    s.score_place().top_of(s.score.layout.systems[system].y) - s.score.scroll.y
+}
+
+/// A song of 120 bars with bar `bar` near the top.
+priv fn scrolled_bench(bar: u64) -> Bench needs { std.tasks.Tasks } {
+    let b = Bench.of(State.with_song(core.long_sample_song(120)))
+    b.r.state.scroll_to_bar(bar)
+    b.redraw()
+    b
+}
+
+test "the music in view stays where it is when an agent adds or takes bars above it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for (tool, count) in [("insert_bars", 7u64), ("insert_bars", 40), ("delete_bars", 7), ("delete_bars", 30)] {
+            let b = scrolled_bench(60)
+            let first = b.r.state.visible_bars().start
+            let id = b.r.state.open.document().bar_id(first)
+            let height = b.r.state.height_of(first)
+            for step in [tool.clone(), "undo", "redo"] {
+                let _ = b.agent(step, if step == tool { "\"bar\":1,\"count\":$count" } else { "" })
+                let now = b.r.state.open.document().bar_index(id ?? return) ?? 0
+                assert (b.r.state.height_of(now) - height).abs() < 0.01
+            }
+        }
+    }
+}
+
+test "many small edits do not move the music a little each" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = scrolled_bench(60)
+        let first = b.r.state.visible_bars().start
+        let height = b.r.state.height_of(first)
+        for step in 1..=9u64 {
+            let _ = b.agent("insert_bars", "\"bar\":$step,\"count\":1")
+            assert (b.r.state.height_of(first + step) - height).abs() < 0.01
+        }
+    }
+}
+
+test "edits below the first system in view do not scroll" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = scrolled_bench(60)
+        let scroll = b.r.state.score.scroll
+        let _ = b.agent("insert_bars", "\"bar\":${b.r.state.visible_bars().end},\"count\":9")
+        let _ = b.agent("set_tempo", "\"bpm\":70")
+        assert b.r.state.score.scroll == scroll
+    }
+}
+
+test "when the bar at the top goes, the next one takes its place" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = scrolled_bench(60)
+        let first = b.r.state.visible_bars().start
+        let next = b.r.state.open.document().bar_id(first + 6)
+        let height = b.r.state.height_of(first)
+        let _ = b.agent("delete_bars", "\"bar\":${first - 9},\"count\":16")
+        let now = b.r.state.open.document().bar_index(next ?? return) ?? 0
+        assert (b.r.state.height_of(now) - height).abs() < 0.01
+        // Nothing after it is left: the end of the song shows.
+        let _ = b.agent("delete_bars", "\"bar\":2,\"count\":${b.r.state.song().bars.len() - 1}")
+        assert b.r.state.score.scroll.y == 0.0
+    }
+}
+
+test "the person's undo shows the cursor, and a score that follows the playhead goes on with it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = scrolled_bench(60)
+        let _ = b.agent("insert_bars", "\"bar\":1,\"count\":20")
+        b.key("⌘Z")
+        assert b.r.state.visible_bars().contains(b.cursor().bar)
+
+        let playing = scrolled_bench(60)
+        playing.r.state.take_line(Line.new(LOWEST_RATE, false))
+        playing.r.state.agent_plays(60, .None)
+        playing.frame(DISPLAY_FRAME)
+        let _ = playing.agent("insert_bars", "\"bar\":1,\"count\":40")
+        playing.frame(DISPLAY_FRAME)
+        assert playing.playhead().bar == 100 && playing.r.state.visible_bars().contains(100)
+        // Once the person scrolled it stays with what they look at.
+        playing.input(.Wheel { x: 500.0, y: 500.0, dy: 700.0, precise: true })
+        let first = playing.r.state.visible_bars().start
+        let height = playing.r.state.height_of(first)
+        let _ = playing.agent("delete_bars", "\"bar\":1,\"count\":40")
+        assert (playing.r.state.height_of(first - 40) - height).abs() < 0.01
+    }
+}
+
+test "a drag over the score keeps the beat it started on when an agent moves that" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for shift in [false, true] {
+            // Before the pointer moved, and after.
+            for early in [false, true] {
+                let b = Bench.of(State.with_song(core.sample_song()))
+                b.r.state.place_cursor(core.Cursor { bar: 1 })
+                let from = b.beat_point(1, 0, 1)
+                let area = b.rect("frame/middle/score")
+                b.send(.Score { gesture: .Down { x: from.0 - area.x, y: from.1 - area.y, clicks: 1, shift } })
+                if !early { b.drag_score_to(3, 1) }
+                let _ = b.agent("insert_bars", "\"bar\":1,\"count\":4")
+                b.drag_score_to(6, 1)
+                let selected = b.selected()
+                assert selected[0] == (5u64, 0u64) && selected[selected.len() - 1] == (6u64, 1u64)
+                let _ = b.agent("delete_bars", "\"bar\":1,\"count\":4")
+                assert b.selected()[0] == (1u64, 0u64)
+            }
+        }
+    }
+}
+
+/// Moves a pointer that is down on the score to a beat.
+priv fn Bench.drag_score_to(mut b: Bench, bar: u64, beat: u64) needs { BenchHost } {
+    let area = b.rect("frame/middle/score")
+    let to = b.beat_point(bar, beat, 1)
+    b.send(.Score { gesture: .Move { x: to.0 - area.x, y: to.1 - area.y } })
+}
+
+test "a click that an agent's edit comes into is for the bar that was pressed, or for none" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for (tool, bar) in [("insert_bars", 6u64), ("delete_bars", 1)] {
+            let b = Bench.of(State.with_song(core.sample_song()))
+            let (x, y) = b.beat_point(2, 1, 1)
+            b.input(.Down { x, y })
+            let _ = b.agent(tool, "\"bar\":${if tool == "delete_bars" { 3 } else { 1u64 }},\"count\":4")
+            b.input(.Up { x, y })
+            assert b.cursor().bar == (if tool == "delete_bars" { 0 } else { bar })
+        }
+    }
+}
+
+test "the flash of an agent's edit stays on its bars" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(State.with_song(core.sample_song()))
+        let _ = b.agent("write_beat", "\"bar\":3,\"pos\":\"0\",\"length\":\"1/4\",\"notes\":[{\"string\":1,\"fret\":7}]")
+        assert b.r.state.score.flash == [2u64]
+        b.r.state.place_cursor(core.Cursor { bar: 0 })
+        b.r.state.press_key(.InsertBarBefore)
+        assert b.r.state.score.flash == [3u64]
+        b.r.state.press_key(.Undo)
+        assert b.r.state.score.flash == [2u64]
+    }
+}

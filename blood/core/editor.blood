@@ -190,6 +190,7 @@ priv fn EditorSession.watched_parts(s: EditorSession) -> WatchedParts { WatchedP
 
 priv fn follow_document(mut s: EditorSession, before: WatchedParts) {
     s.forget_changed_mutes(before.muted)
+    s.remember_cursor(before.bars, false)
     s.follow_bars(before.bars)
 }
 
@@ -267,8 +268,15 @@ priv fn EditorSession.move_to_string(mut s: EditorSession, string: u8) -> KeyEff
 
 priv fn EditorSession.step_history(mut s: EditorSession, redo: bool) -> KeyEffect fails { EditError } {
     let bars = s.held_bars()
+    let back = s.document.take_cursor(redo)
     let outcome = (if redo { s.document.redo()? } else { s.document.undo()? }) catch { e => fail EditError.History(e) }
+    s.remember_cursor(bars, !redo)
     s.follow_bars(bars)
+    if back is .Some(stood) {
+        s.selection = .None
+        s.cursor = Cursor { bar: stood.bar, pos: stood.pos, string: stood.string, ..s.cursor }
+        s.place_cursor()
+    }
     .Edited(move outcome)
 }
 

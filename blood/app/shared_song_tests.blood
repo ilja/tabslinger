@@ -23,6 +23,8 @@ priv enum SharedFault {
     WritesByNumber
     /// The cursor stays at the number of its bar when an agent moves that.
     StandsByNumber
+    /// Undo leaves the cursor at the bar behind the one it brings back.
+    ForgetsThePlace
     /// The window closes over settings with what was typed in them.
     DropsSettings
 }
@@ -165,6 +167,7 @@ fn SharedTable.do_it(mut t: SharedTable, act: SharedAct) needs { std.sys.Fs, std
             t.s.open.edit_session({ mut session => session.select_range(from, to) })
         }
         .Erase => t.s.press_key(.Delete)
+        .DeleteBar => t.s.press_key(.DeleteBar)
         .Point(at) => t.s.place_cursor(core.Cursor { track: at.track, bar: at.bar })
         _ => {}
     }
@@ -240,7 +243,11 @@ fn SharedTable.take(mut t: SharedTable, act: SharedAct) {
             if t.fault == .StandsByNumber && reply == .Changed { t.s.place_cursor(stood) }
         } else {
             t.plant_before(act)
+            let bar = t.s.open.document().bar_id(t.s.open.session().cursor().bar)
             t.do_it(act)
+            if t.fault == .ForgetsThePlace && act == .Undo && bar is .Some(id) {
+                if t.s.open.document().bar_index(id) is .Some(now) { t.s.place_cursor(core.Cursor { bar: now, ..t.s.open.session().cursor() }) }
+            }
         }
         if act is .Save | .AgentSaves { if t.s.open.path() is .Some(path) { written = tiny_file(path.to_owned()) } }
     }
@@ -414,6 +421,6 @@ test "a long day of an agent and a person leaves what the model says" (seed: u64
 test "the search finds an app that loses sight of the other one" {
     for (fault, plan) in [
         (SharedFault.MissesEdits, SharedPlan.Lens), (.MissesEdits, .TrackForm), (.MissesEdits, .BarForm), (.TrustsLateCalls, .Typing), (.KeepsQuiet, .Rename)
-        (.SavesDraft, .Lens), (.WritesByNumber, .Lens), (.StandsByNumber, .Typing), (.DropsSettings, .BarForm)
+        (.SavesDraft, .Lens), (.WritesByNumber, .Lens), (.StandsByNumber, .Typing), (.DropsSettings, .BarForm), (.ForgetsThePlace, .Typing)
     ] { try_plan(plan, fault).assert_violated() }
 }

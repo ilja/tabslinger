@@ -118,7 +118,8 @@ test "undo and redo of bars before the cursor leave it in its bar" {
     // An agent takes its own edit back.
     let undone = s.edit_document({ mut document => try document.agent_undo(.None) })
     assert undone is .Ok(_) && cursor_text(s) == "4 1/8 2"
-    // The person's own bars: the cursor goes to them, and undo leaves it where the next one is.
+    // The person's own bars: the cursor goes to them, and undo leaves it where the next one is, or
+    // puts it back where it stood.
     let _ = pressed(mut s, .InsertBarBefore)
     assert cursor_text(s) == "4 0 2"
     let _ = pressed(mut s, .Undo)
@@ -126,7 +127,53 @@ test "undo and redo of bars before the cursor leave it in its bar" {
     let _ = pressed(mut s, .DeleteBar)
     assert cursor_text(s) == "4 0 2"
     let _ = pressed(mut s, .Undo)
-    assert cursor_text(s) == "5 0 2"
+    assert cursor_text(s) == "4 0 2"
+}
+
+test "undo and redo put the cursor back where it stood in the bar that they bring back" {
+    for by_agent in [false, true] {
+        let s = session_at(4, 1, 8, 2)
+        if by_agent { agent_deletes(mut s, 5, 1) } else { let _ = pressed(mut s, .DeleteBar) }
+        // Also when the person went elsewhere meanwhile.
+        s.set_cursor(Cursor { bar: 1, string: 5 })
+        let _ = pressed(mut s, .Undo)
+        assert cursor_text(s) == "4 1/8 2"
+        // The bar goes with the cursor in it, and comes back so, as often as one likes.
+        let _ = pressed(mut s, .Right)
+        for _ in 0..2u64 {
+            let _ = pressed(mut s, .Redo)
+            assert s.cursor().bar == 4 && bar_count_of(s) == 7
+            let _ = pressed(mut s, .Undo)
+            assert cursor_text(s) == "4 1/4 2"
+        }
+        // Out of the bar, the cursor stays with its own.
+        s.set_cursor(Cursor { bar: 6 })
+        let _ = pressed(mut s, .Redo)
+        assert s.cursor().bar == 5
+        let _ = pressed(mut s, .Undo)
+        assert s.cursor().bar == 6
+    }
+}
+
+test "redo of an inserted bar goes back to it, and an agent's own undo leaves the cursor alone" {
+    let s = session_at(4, 0, 1, 2)
+    let _ = pressed(mut s, .InsertBarAfter)
+    let _ = pressed(mut s, .Undo)
+    s.set_cursor(Cursor { bar: 0 })
+    let _ = pressed(mut s, .Redo)
+    assert s.cursor().bar == 5
+    let agents = session_at(4, 1, 8, 2)
+    agent_deletes(mut agents, 5, 1)
+    let undone = agents.edit_document({ mut document => try document.agent_undo(.None) })
+    assert undone is .Ok(_) && agents.cursor().bar == 5
+}
+
+test "undo of deleted bars drops the selection and goes back to the bar of the cursor" {
+    let s = two_bars_selected()
+    let _ = pressed(mut s, .DeleteBar)
+    s.select_range(s.cursor_at(3, 0, .None), s.cursor_at(4, 0, .None))
+    let _ = pressed(mut s, .Undo)
+    assert cursor_text(s) == "2 0 1" && s.selection().is_none()
 }
 
 test "a cursor whose bar goes away lands on the next one that is left, or on the last" {

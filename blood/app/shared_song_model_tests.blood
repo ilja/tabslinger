@@ -42,6 +42,8 @@ priv struct TinyStep {
     kind: core.StepKind
     touched: TinyTouch
     revision: u64
+    /// The bar the cursor stood in when the step, or going back over it, took that away.
+    stood: Option<u64> = .None
 }
 
 @derive(Copy, Eq, Hash)
@@ -99,7 +101,7 @@ enum SharedAct {
     Leave
     /// The close button of the window, and Cancel when it asks about unsaved changes.
     CloseWindow
-    Cancel, Undo, Redo, Save, Digit(u8), Select, Erase, Point(TinyPlace)
+    Cancel, Undo, Redo, Save, Digit(u8), Select, Erase, DeleteBar, Point(TinyPlace)
     // The agent. Bars and tracks count from 0.
     AgentInsertsBar, AgentDeletesBar(u64), AgentMovesTrack, AgentDeletesTrack(u64), AgentAddsTrack, AgentMarks(TinyPlace), AgentDropsNote(TinyPlace)
     AgentNamesSong, AgentNamesBar(u64), AgentNamesTrack(u64), AgentUndoes, AgentRedoes, AgentOpens, AgentSaves
@@ -149,23 +151,7 @@ priv fn looks_like(a: TinySong, b: TinySong) -> bool {
     true
 }
 
-/// `song` with new ids for the parts that are not in `now`: what comes back is a new part.
-priv fn with_fresh_ids(move song: TinySong, now: TinySong, mut next: u64) -> TinySong {
-    let fresh = song
-    for part in mut fresh.tracks {
-        if place_of(now.tracks, part.id).is_none() {
-            part.id = next
-            next += 1
-        }
-    }
-    for part in mut fresh.bars {
-        if place_of(now.bars, part.id).is_none() {
-            part.id = next
-            next += 1
-        }
-    }
-    fresh
-}
+priv fn renew_ids(mut parts: Vec<TinyPart>, old: u64, new: u64) { for part in mut parts { if part.id == old { part.id = new } } }
 
 fn TinySong.has(s: TinySong, at: TinyPlace) -> bool { at.track < s.tracks.len() && at.bar < s.bars.len() }
 
@@ -207,6 +193,27 @@ fn SharedWorld.commit(mut w: SharedWorld, move next: TinySong, by_agent: bool, k
     true
 }
 
+/// `song` with new ids for the parts that the song has no more: what comes back is a new part, and one and
+/// the same in all steps from then on.
+fn SharedWorld.with_fresh_ids(mut w: SharedWorld, move song: TinySong) -> TinySong {
+    let fresh = song
+    for part in mut fresh.tracks {
+        if place_of(w.song.tracks, part.id).is_some() { continue }
+        for step in mut w.past { renew_ids(mut step.other.tracks, part.id, w.next_id) }
+        for step in mut w.future { renew_ids(mut step.other.tracks, part.id, w.next_id) }
+        part.id = w.next_id
+        w.next_id += 1
+    }
+    for part in mut fresh.bars {
+        if place_of(w.song.bars, part.id).is_some() { continue }
+        for step in mut w.past { renew_ids(mut step.other.bars, part.id, w.next_id) }
+        for step in mut w.future { renew_ids(mut step.other.bars, part.id, w.next_id) }
+        part.id = w.next_id
+        w.next_id += 1
+    }
+    fresh
+}
+
 /// Changes one beat as a step.
 fn SharedWorld.set_cell(mut w: SharedWorld, at: TinyPlace, cell: TinyCell, by_agent: bool) -> bool {
     let next = w.song.clone()
@@ -236,6 +243,13 @@ fn SharedWorld.follow_session(mut w: SharedWorld, before: Vec<TinyPart>) {
     let at = w.at.bar
     while at < before.len() && place_of(w.song.bars, before[at].id).is_none() { at += 1 }
     w.at.bar = if at < before.len() { place_of(w.song.bars, before[at].id) ?? 0 } else { w.song.bars.len() - 1 }
+}
+
+/// Notes on the newest step, or on the one just `undone`, where the cursor stood in a bar that is gone.
+fn SharedWorld.note_place(mut w: SharedWorld, before: Vec<TinyPart>, undone: bool) {
+    if place_of(w.song.bars, before[w.at.bar].id) is .Some(_) { return }
+    let stood = Option<u64>.Some(w.at.bar)
+    if undone { w.future[w.future.len() - 1].stood = stood } else { w.past[w.past.len() - 1].stood = stood }
 }
 
 /// What is open after the song changed under it: it stays with its note, track or bar, or it closes and
@@ -327,11 +341,18 @@ fn SharedWorld.step(mut w: SharedWorld, redo: bool) -> SharedNews {
     let .Ok(step) = move taken else { return SharedNews { told: true } }
     let before = w.song.bars.clone()
     let crossed = step
-    let next = with_fresh_ids(std.mem.replace(mut crossed.other, w.song.clone()), w.song, mut w.next_id)
+    let next = w.with_fresh_ids(std.mem.replace(mut crossed.other, w.song.clone()))
     w.song = move next
     w.revision += 1
+    let back = std.mem.replace(mut crossed.stood, .None)
     if redo { w.past.push(move crossed) } else { w.future.push(move crossed) }
+    w.note_place(before, !redo)
     w.follow_session(before)
+    // The person's own way back to a bar leads to where the cursor stood in it.
+    if back is .Some(bar) {
+        w.at.bar = bar
+        w.selected = .None
+    }
     SharedNews { told: w.follow_open() }
 }
 
@@ -420,6 +441,23 @@ fn SharedWorld.person(mut w: SharedWorld, act: SharedAct) -> SharedNews {
             }
             let _ = w.commit(move next, false, .Edit, .Cells(move touched))
         }
+        .DeleteBar => {
+            w.number = .None
+            if w.song.bars.len() == 1 { return SharedNews {} }
+            let before = w.song.bars.clone()
+            let (first, last) = w.selected ?? (w.at.bar, w.at.bar)
+            // The last bar of a song stays.
+            let count = std.num.min(last - first + 1, before.len())
+            let next = w.song.clone()
+            for _ in 0..count {
+                let _ = try next.bars.remove(first)
+                for row in mut next.cells { let _ = try row.remove(first) }
+            }
+            let _ = w.commit(move next, false, .Edit, .All)
+            w.note_place(before, false)
+            w.selected = .None
+            w.at.bar = std.num.min(first, w.song.bars.len() - 1)
+        }
         .Point(at) => {
             let _ = w.accept()
             w.at = at
@@ -463,7 +501,7 @@ fn SharedWorld.agent_steps(mut w: SharedWorld, redo: bool) -> SharedReply {
     let over = if redo { anchor } else { target }
     let next = w.song.clone()
     match w.past[target].touched {
-        .All => next = with_fresh_ids(w.past[over].other.clone(), w.song, mut w.next_id)
+        .All => next = w.with_fresh_ids(w.past[over].other.clone())
         .Cells(places) => { for at in places { next.cells[at.track][at.bar] = w.past[over].other.at(at) } }
     }
     let of = w.past[target].revision
@@ -547,6 +585,7 @@ fn SharedWorld.agent(mut w: SharedWorld, act: SharedAct) -> SharedNews {
     }
     // A number that was being typed ends, also at an edit that the song refused.
     w.number = .None
+    w.note_place(before, false)
     w.follow_session(before)
     SharedNews { told: reply == .Changed && w.follow_open(), reply }
 }
@@ -630,7 +669,7 @@ fn SharedWorld.short_run(w: SharedWorld, plan: SharedPlan, mut out: Vec<SharedAc
         .Nothing => {
             if w.person_left == 0 { return }
             out.push(.Undo)
-            if plan is .Typing { out.append_copy([SharedAct.Digit(1), .Digit(2)]) }
+            if plan is .Typing { out.append_copy([SharedAct.Digit(1), .Digit(2), .DeleteBar, .Redo]) }
             if w.selected is .Some(_) { out.push(.Erase) }
         }
     }
@@ -651,7 +690,10 @@ fn SharedWorld.long_run(w: SharedWorld, mut out: Vec<SharedAct>) {
     let person: Vec<SharedAct> = [.Save]
     match w.open {
         .Nothing => {
-            person.append_copy([SharedAct.OpenLens, .OpenForm(.Song), .OpenForm(.Track), .OpenForm(.Bar), .OpenRename, .Undo, .Undo, .Redo, .Digit(1), .Digit(1), .Digit(2), .Digit(5)])
+            person.append_copy([SharedAct.OpenForm(.Song), .OpenForm(.Track), .OpenForm(.Bar), .OpenRename, .Undo, .Undo, .Redo, .Digit(1), .Digit(1), .Digit(2), .Digit(5)])
+            if bars > 2 { person.push(.DeleteBar) }
+            // On a selection it holds all of its beats, which are more than the lens of this model has.
+            if w.selected.is_none() { person.push(.OpenLens) }
             if w.selected is .Some(_) { person.append_copy([SharedAct.Erase, .Erase]) } else if bars > 1 && w.song.cells[w.at.track][0].beat && w.song.cells[w.at.track][1].beat { person.push(.Select) }
             for bar in 0..bars { person.push(.Point(TinyPlace { track: w.revision % tracks, bar })) }
         }
@@ -695,6 +737,7 @@ fn SharedAct.name(a: SharedAct) -> str {
         .Digit(digit) => "digit $digit"
         .Select => "select"
         .Erase => "delete"
+        .DeleteBar => "delete the bar"
         .Point(at) => "point at ${place_name(at)}"
         .AgentInsertsBar => "agent inserts bar 1"
         .AgentDeletesBar(bar) => "agent deletes bar ${bar + 1}"

@@ -69,6 +69,8 @@ priv enum PlayAct {
     TurnLoop { inside: bool }
     AgentPlays { looping: Option<bool>, found: bool }
     Edit { slow: bool }
+    /// All bars of the selection, the window or the agent's play are deleted.
+    DeletePlayed { slow: bool }
     Speed, OpenOther, Type
     /// Nobody touches it any more.
     Leave
@@ -113,6 +115,8 @@ priv enum PlayFault {
     KeepsRefusal
     /// The output rests as soon as nothing is asked to play.
     RestsAtOnce
+    /// A range without bars plays on as the whole song.
+    WidensToTheSong
 }
 
 fn PlayWorld.answer(w: PlayWorld) -> EngineAnswer { if w.t.line == .Open { EngineAnswer { state: w.engine.state, current: w.is_answered() } } else { EngineAnswer {} } }
@@ -216,10 +220,10 @@ fn PlayWorld.jump(mut w: PlayWorld, bar: u64) {
     w.carry_out(w.t.jump(w.answer(), w.bar_now(bar)))
 }
 
-fn PlayWorld.sync(mut w: PlayWorld, m: PlayModel, slow: bool) {
-    match w.t.song_change(w.answer(), w.version()) {
+priv fn PlayWorld.sync(mut w: PlayWorld, m: PlayModel, slow: bool, bars_left: bool) {
+    match w.t.song_change(w.answer(), w.version(), bars_left || m.fault == .WidensToTheSong) {
         .None => {}
-        .OtherSong => w.carry_out(w.t.stop(w.loops))
+        .OtherSong | .NothingLeft => w.carry_out(w.t.stop(w.loops))
         .Edited => { if m.fault != .MissesEdits { w.carry_out([w.t.reload(slow)]) } }
     }
 }
@@ -299,6 +303,7 @@ fn PlayModel.offer(m: PlayModel, w: PlayWorld, mut out: Vec<PlayAct>) {
         .Loops => {
             out.append_copy([PlayAct.Space { selection: true, count_in: false }, .Space { selection: false, count_in: true }, .Return])
             out.append_copy([PlayAct.TurnLoop { inside: true }, .TurnLoop { inside: false }])
+            if w.revision == 0 && w.t.part != .WholeSong && w.state() != .Stopped { out.append_copy([PlayAct.DeletePlayed { slow: false }, .DeletePlayed { slow: true }]) }
             for looping in [Option<bool>.None, .Some(false), .Some(true)] { out.push(.AgentPlays { looping, found: true }) }
         }
         .Speakers => {
@@ -380,7 +385,12 @@ impl verify.Model<PlayWorld, PlayAct> for PlayModel {
             }
             .Edit { slow } => {
                 w.revision += 1
-                w.sync(m, slow)
+                w.sync(m, slow, true)
+            }
+            .DeletePlayed { slow } => {
+                w.revision += 1
+                w.meant = .Stopped
+                w.sync(m, slow, false)
             }
             .Speed => { if w.state() != .Stopped { w.carry_out([.Load]) } }
             .OpenOther => {
@@ -388,7 +398,7 @@ impl verify.Model<PlayWorld, PlayAct> for PlayModel {
                 w.revision = 0
                 w.meant = .Stopped
                 w.carry_out(w.t.stop(w.loops))
-                w.sync(m, false)
+                w.sync(m, false, true)
             }
             .Type => w.typed = true
             .Leave => w.alone = true
@@ -521,8 +531,8 @@ test "no order of loops, windows, selections and agents leaves the transport wro
 test "no order of speakers that open, refuse and break leaves the transport wrong" { check_play_model(.Speakers) }
 
 test "the search finds a transport that is told wrong things" {
-    let faults: [(PlayModelPart, PlayFault); 7] = [
-        (.Songs, .TakesAnySong), (.Songs, .MissesEdits), (.Songs, .MissesTheEnd), (.Speakers, .MissesTheEnd), (.Speakers, .HidesTheLoss), (.Speakers, .KeepsRefusal), (.Speakers, .RestsAtOnce)
+    let faults: [(PlayModelPart, PlayFault); 8] = [
+        (.Songs, .TakesAnySong), (.Songs, .MissesEdits), (.Songs, .MissesTheEnd), (.Speakers, .MissesTheEnd), (.Speakers, .HidesTheLoss), (.Speakers, .KeepsRefusal), (.Speakers, .RestsAtOnce), (.Loops, .WidensToTheSong)
     ]
     for (part, fault) in faults {
         let found = verify.spec<PlayModel, PlayWorld, PlayAct>(PlayModel { part, fault }).try_explore(.{ name: "transport", deadlock: true })

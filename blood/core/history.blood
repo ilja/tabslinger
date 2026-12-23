@@ -127,4 +127,7 @@ priv struct Step {
     /// The way back while the step is applied, the way forward again while it is undone.
     patch: Patch
     kind: StepKind
+    /// Where the cursor stood in a bar that the step took away, or that going back over it did: the
+    /// person's undo or redo that brings the bar back puts it there again.
+    stood: Option<Cursor> = .None
 }

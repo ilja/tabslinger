@@ -1,0 +1,38 @@
+/// The music in view stays where it is on the screen while an agent edits the song above it.
+namespace app
+
+/// The first system in view.
+priv struct HeldView {
+    /// The bar that is held and all after it, for when that is gone.
+    bars: Vec<core.BarId>
+    /// Its top in what scrolls, and how far that was scrolled.
+    top: f32
+    scroll: f32
+}
+
+fn State.held_view(s: State) -> HeldView {
+    let place = s.score_place()
+    let visible = s.visible_bars()
+    let systems: view Vec<engrave.SystemLayout> = s.score.layout.systems
+    // A system that is higher than the window can be all there is.
+    let above = s.score.system_at(((s.score.scroll.y - place.paper.y) / place.points_per_space).to_f64())
+    let index = if bar_count(visible) > 0 { s.score.layout.system_of_bar(visible.start) ?? above } else { above }
+    if index >= systems.len() { return HeldView { bars: [], top: 0.0, scroll: 0.0 } }
+    // An edit can break the systems elsewhere. The same bar is held as long as it is in the first one, so
+    // that many edits do not move the music a system at a time.
+    let start = systems[index].bars.start
+    if s.score.held_bar is .Some(id) && s.open.document().bar_index(id) is .Some(bar) { if systems[index].bars.contains(bar) { start = bar } }
+    let onward = engrave.BarRange { start, end: s.song().bars.len() }
+    HeldView { bars: bar_ids(onward, s.open.document()), top: place.top_of(systems[index].y), scroll: s.score.scroll.y }
+}
+
+/// Scrolls by as much as the first system of `before` moved. A score that goes along with the playhead does
+/// that and no more.
+fn State.keep_view(mut s: State, before: HeldView) {
+    if s.follows_playhead() { return }
+    let left = bars_left(before.bars, s.open.document()) ?? return
+    let index = s.score.layout.system_of_bar(left.start) ?? return
+    let place = s.score_place()
+    s.score.held_bar = s.open.document().bar_id(left.start)
+    s.score.scroll = place.held(ScoreScroll { y: before.scroll + place.top_of(s.score.layout.systems[index].y) - before.top, ..s.score.scroll })
+}

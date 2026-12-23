@@ -103,16 +103,28 @@ priv fn State.stand_as_in_rust(mut s: State, line: str, bars: u64) {
     if at != s.open.session().cursor() { s.place_cursor(at) }
 }
 
+/// The other exception, by choice: the flash of an agent's edit goes with its bars when the person adds or
+/// takes some, and in Rust it stays at their numbers. This says whether that is so after `line`.
+priv fn moves_flash(moved: bool, line: str, before: u64, now: u64) -> bool { !line.starts_with("agent ") && (moved || before != now) }
+
+/// The line without the bars that flash.
+priv fn without_flash(line: str) -> str {
+    let fields = line.split("\t")
+    fields[4] = ""
+    std.text.join(fields, "\t")
+}
+
 /// The first step of a run that goes another way than in Rust; empty when none does.
-priv fn wrong_step(s: State, line: str, what: str) -> str {
+priv fn wrong_step(s: State, line: str, what: str, flash_moved: bool) -> str {
     let shown = "$what\t${s.key_run_text()}"
-    if shown == line { "" } else { "$line\n$shown" }
+    if shown == line || (flash_moved && without_flash(shown) == without_flash(line)) { "" } else { "$line\n$shown" }
 }
 
 test "keys, presses and agents do to the whole window what they do in Rust" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         for run in 0..GOLDEN_KEY_RUNS.len() {
             let s = State.with_song(key_run_song(run))
+            let flash_moved = false
             for line in GOLDEN_KEY_RUNS[run].split("\n") {
                 let fields = line.split("\t")
                 if fields[0] == "saved" {
@@ -126,7 +138,8 @@ test "keys, presses and agents do to the whole window what they do in Rust" {
                     s.press_run_key(press)
                 } else { s.run_key_step(words) }
                 s.stand_as_in_rust(line, bars)
-                assert wrong_step(s, line, fields[0]) == ""
+                flash_moved = moves_flash(flash_moved, line, bars, s.song().bars.len())
+                assert wrong_step(s, line, fields[0], flash_moved) == ""
             }
         }
     }
@@ -136,6 +149,7 @@ test "the keys of a run go the same way through the window" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for run in 0..2u64 {
             let b = Bench.of(State.with_song(key_run_song(run)))
+            let flash_moved = false
             for line in GOLDEN_KEY_RUNS[run].split("\n") {
                 let fields = line.split("\t")
                 if fields[0] == "saved" { continue }
@@ -149,7 +163,8 @@ test "the keys of a run go the same way through the window" {
                     b.redraw()
                 }
                 b.r.state.stand_as_in_rust(line, bars)
-                assert wrong_step(b.r.state, line, fields[0]) == ""
+                flash_moved = moves_flash(flash_moved, line, bars, b.r.state.song().bars.len())
+                assert wrong_step(b.r.state, line, fields[0], flash_moved) == ""
             }
         }
     }
