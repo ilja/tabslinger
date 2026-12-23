@@ -114,10 +114,14 @@ fn SettingsForm.set_text(mut f: SettingsForm, entry: Entry, text: str) {
 priv fn SettingsForm.set_bar_values(mut f: SettingsForm, values: core.BarValues) {
     f.set_text(.Tempo, values.tempo)
     f.key = values.key
-    if values.meter is .Listed(sig) {
-        f.set_meter_terms(sig)
-        f.meter = if common_meter(sig) is .Some(_) { .Some(sig) } else { .None }
-    }
+    f.set_meter(values.meter)
+}
+
+/// Shows the meter of a bar, which is a value.
+priv fn SettingsForm.set_meter(mut f: SettingsForm, meter: core.MeterDraft) {
+    let .Listed(sig) = meter else { return }
+    f.set_meter_terms(sig)
+    f.meter = if common_meter(sig) is .Some(_) { .Some(sig) } else { .None }
 }
 
 /// Fills the typed fields, so that "Other…" starts from the listed time signature.
@@ -231,6 +235,47 @@ pub fn SettingsForm.commands(f: SettingsForm) -> Vec<core.Command> fails { core.
         .Song { before, .. } | .Track { before, .. } => f.song_draft(before).commands(before)?
         .Bar { before, bar, .. } => f.bar_draft().commands(before, bar)?
     }
+}
+
+/// The commands for the changed entries that are values; the others go back to what they were.
+fn SettingsForm.valid_commands(mut f: SettingsForm) -> Vec<core.Command> {
+    // Each round takes one entry back, and what was there is a value.
+    for _ in 0..ENTRIES {
+        let wrong = try { return f.commands()? } catch { wrong => wrong }
+        f.restore(wrong)
+    }
+    []
+}
+
+/// Takes back the entry that `wrong` tells of.
+priv fn SettingsForm.restore(mut f: SettingsForm, wrong: core.InvalidEntry) {
+    match f.of {
+        .Song { before, .. } | .Track { before, .. } => {
+            let old = before.clone()
+            f.restore_bar_value(wrong, old.opening)
+            match wrong {
+                .Note(string) => { if old.tuning is .Preset(tuning) { f.set_text(.String(STRINGS - string), core.pitch_name(tuning.open_midi[string - 1])) } }
+                .Capo => f.set_text(.Capo, old.capo)
+                .Volume => f.set_text(.Volume, old.volume)
+                _ => {}
+            }
+        }
+        .Bar { before, .. } => {
+            let old = before.clone()
+            f.restore_bar_value(wrong, old.values)
+            match wrong {
+                .Times => f.set_text(.Times, old.repeats.times)
+                .Ending => f.set_text(.Ending, old.repeats.ending)
+                .EndingLastBar => f.set_text(.EndingLastBar, old.repeats.ending_last_bar)
+                _ => {}
+            }
+        }
+    }
+}
+
+priv fn SettingsForm.restore_bar_value(mut f: SettingsForm, wrong: core.InvalidEntry, old: core.BarValues) {
+    if wrong == .Tempo { f.set_text(.Tempo, old.tempo) }
+    if wrong == .TimeSignature { f.set_meter(old.meter) }
 }
 
 /// True when OK would retune a track with notes.

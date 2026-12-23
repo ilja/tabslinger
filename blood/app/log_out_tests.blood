@@ -23,6 +23,17 @@ priv enum EndPanel {
     Open { edited: bool, given_up: bool }
 }
 
+/// What is typed and in no song yet.
+@derive(Copy, Eq, Hash)
+priv enum EndDraft {
+    None
+    /// The text of a lens.
+    Lens
+    /// A subtitle in the settings of the song, and with `Wrong` a tempo that is none beside it.
+    Settings
+    WrongSettings
+}
+
 /// How far a log-out is. The app hears that it begins and never that it stopped.
 @derive(Copy, Eq, Hash)
 priv enum LogOut {
@@ -38,8 +49,7 @@ priv enum LogOut {
 struct EndWorld {
     song: EndSong = .InFile
     dirty: bool = false
-    /// A lens with a text that is in no song yet.
-    draft: bool = false
+    draft: EndDraft = .None
     /// The question that is up, and the save that an answer waits for.
     asks: Option<EndLeave> = .None
     saves: Option<EndLeave> = .None
@@ -54,13 +64,15 @@ struct EndWorld {
     lost: bool = false
     /// An ordinary quit of a person at work went without the question.
     unasked: bool = false
+    /// A log-out waited for a wrong entry.
+    held_up: bool = false
     /// What the app does otherwise; the model never sets it.
     drift: bool = false
 }
 
 @derive(Copy, Eq, Hash)
 enum EndAct {
-    AgentEdits, Type, Save { full: bool }, Leave(EndLeave), Answer { answer: core.Answer, full: bool }
+    AgentEdits, Type, TypeSettings { wrong: bool }, CancelSettings, Save { full: bool }, Leave(EndLeave), Answer { answer: core.Answer, full: bool }
     PanelFile { full: bool }, PanelCancelled
     FinderFile
     LogOutBegins, LogOutStops
@@ -77,15 +89,23 @@ priv enum EndFault {
     TrustsOldLogOut
     /// The app quits also when the copy could not be written.
     TrustsFailedCopy
+    /// Leaving the song takes the open settings away as Cancel does.
+    DropsSettings
+    /// A log-out waits until every entry of the settings is right.
+    WaitsForSettings
 }
 
 /// `fault` breaks the rules of the model itself, to show that its checks see it.
 @derive(Copy)
 priv struct EndModel { fault: EndFault = .None }
 
-fn EndWorld.commit_draft(mut w: EndWorld) {
-    if w.draft { w.edit() }
-    w.draft = false
+/// What is typed goes into the song. False when there is a wrong entry, which stays open with the rest.
+fn EndWorld.commit_draft(mut w: EndWorld, m: EndModel) -> bool {
+    if m.fault == .DropsSettings && w.draft is .Settings | .WrongSettings { return true }
+    if w.draft == .WrongSettings { return false }
+    if w.draft != .None { w.edit() }
+    w.draft = .None
+    true
 }
 
 fn EndWorld.edit(mut w: EndWorld) {
@@ -99,9 +119,9 @@ fn EndWorld.go(mut w: EndWorld, to: EndLeave, safe: bool) {
         w.panel = .Open { edited: false, given_up: safe }
         return
     }
-    if w.draft || (w.dirty && !safe) { w.lost = true }
+    if w.draft != .None || (w.dirty && !safe) { w.lost = true }
     w.dirty = false
-    w.draft = false
+    w.draft = .None
     match to {
         .New => w.song = .New
         .Open => w.song = .InFile
@@ -109,8 +129,9 @@ fn EndWorld.go(mut w: EndWorld, to: EndLeave, safe: bool) {
     }
 }
 
-fn EndWorld.leave(mut w: EndWorld, to: EndLeave) {
-    w.commit_draft()
+fn EndWorld.leave(mut w: EndWorld, to: EndLeave, m: EndModel) {
+    // With a wrong entry nothing happens but that it is told.
+    if !w.commit_draft(m) { return }
     if w.dirty { w.asks = .Some(to) } else { w.go(to, false) }
 }
 
@@ -129,31 +150,35 @@ fn EndWorld.save(mut w: EndWorld, full: bool) { if w.song == .New { w.panel = .S
 @derive(Copy, Eq)
 priv enum PanelEnd { File, FileOnFullDisk, Cancelled }
 
-priv fn EndWorld.panel_closes(mut w: EndWorld, end: PanelEnd) {
+priv fn EndWorld.panel_closes(mut w: EndWorld, end: PanelEnd, m: EndModel) {
     let panel = std.mem.replace(mut w.panel, .Closed)
     if panel == .Save { w.saved(end == .File) }
-    if panel is .Open { edited, given_up } { if end != .Cancelled { if edited { w.leave(.Open) } else { w.go(.Open, given_up) } } }
+    if panel is .Open { edited, given_up } { if end != .Cancelled { if edited { w.leave(.Open, m) } else { w.go(.Open, given_up) } } }
     if w.waits && w.panel == .Closed {
         w.waits = false
         // On its way out the app opens nothing.
-        if !w.gone { w.leave(.Open) }
+        if !w.gone { w.leave(.Open, m) }
     }
 }
 
 /// The quit of the system, or of the person while the app still takes the log-out to be on: the changes
 /// go to a copy. Without a place for that the app stays.
 fn EndWorld.quit_with_copy(mut w: EndWorld, full: bool, m: EndModel) {
-    if m.fault != .ForgetsDraft { w.commit_draft() }
+    if m.fault != .ForgetsDraft {
+        // The subtitle goes along without the wrong tempo.
+        if w.draft == .WrongSettings && m.fault != .WaitsForSettings { w.draft = .Settings }
+        if !w.commit_draft(m) { return }
+    }
     if w.dirty && full && m.fault != .TrustsFailedCopy { return }
     w.go(.Quit, !full)
 }
 
 fn EndWorld.take(mut w: EndWorld, act: EndAct, m: EndModel) {
     let believes = w.log_out is .Begun | .Stopped
-    let at_work = act is .Type | .Save { .. } | .Leave(_) | .Answer { .. } | .FinderFile
+    let at_work = act is .Type | .TypeSettings { .. } | .CancelSettings | .Save { .. } | .Leave(_) | .Answer { .. } | .FinderFile
     if act == .Leave(.Quit) && believes {
         // Once the person was at work here, a quit asks as always.
-        w.unasked = w.misled && (w.dirty || w.draft)
+        w.unasked = w.misled && (w.dirty || w.draft != .None)
         // The app cannot tell this quit from that of the system: it is as safe, but does not ask.
         w.log_out = .No
         return w.quit_with_copy(false, m)
@@ -161,14 +186,15 @@ fn EndWorld.take(mut w: EndWorld, act: EndAct, m: EndModel) {
     if at_work && m.fault == .TrustsOldLogOut { w.misled = w.log_out == .Stopped } else if at_work { w.log_out = match w.log_out { .No | .Stopped => .No, .Begun | .WorkedOn => .WorkedOn } }
     match act {
         .AgentEdits => w.edit()
-        .Type => w.draft = true
+        .Type => w.draft = .Lens
+        .TypeSettings { wrong } => w.draft = if wrong { .WrongSettings } else { .Settings }
+        .CancelSettings => w.draft = .None
         .Save { full } => w.save(full)
         .Leave(to) => {
             if w.panel != .Closed {
-                w.commit_draft()
                 // Behind a panel there is no question: the app goes when nothing is lost, else it stays.
-                if !w.dirty { w.go(to, false) }
-            } else { w.leave(to) }
+                if w.commit_draft(m) && !w.dirty { w.go(to, false) }
+            } else { w.leave(to, m) }
         }
         .Answer { answer, full } => {
             let .Some(to) = std.mem.replace(mut w.asks, .None) else { return }
@@ -181,18 +207,20 @@ fn EndWorld.take(mut w: EndWorld, act: EndAct, m: EndModel) {
                 .Cancel => {}
             }
         }
-        .PanelFile { full } => w.panel_closes(if full { .FileOnFullDisk } else { .File })
-        .PanelCancelled => w.panel_closes(.Cancelled)
-        .FinderFile => if w.panel != .Closed { w.waits = true } else { w.leave(.Open) }
+        .PanelFile { full } => w.panel_closes(if full { .FileOnFullDisk } else { .File }, m)
+        .PanelCancelled => w.panel_closes(.Cancelled, m)
+        .FinderFile => if w.panel != .Closed { w.waits = true } else { w.leave(.Open, m) }
         .LogOutBegins => w.log_out = .Begun
         .LogOutStops => w.log_out = if w.log_out == .Begun { LogOut.Stopped } else { .No }
         .SystemQuits { full } => {
             // It was refused, or the app is gone: the log-out is over.
             w.log_out = .No
-            if believes { w.quit_with_copy(full, m) } else if w.panel != .Closed {
-                w.commit_draft()
-                if !w.dirty { w.go(.Quit, false) }
-            } else { w.leave(.Quit) }
+            if believes {
+                w.quit_with_copy(full, m)
+                w.held_up = !full && !w.gone
+            } else if w.panel != .Closed {
+                if w.commit_draft(m) && !w.dirty { w.go(.Quit, false) }
+            } else { w.leave(.Quit, m) }
         }
     }
 }
@@ -210,7 +238,11 @@ impl verify.Model<EndWorld, EndAct> for EndModel {
             ])
         }
         out.append_copy([EndAct.Save { full: false }, .Save { full: true }, .Leave(.New), .Leave(.Browse)])
-        if w.song == .InFile && !w.draft { out.push(.Type) }
+        if w.draft == .None {
+            if w.song == .InFile { out.push(.Type) }
+            out.append_copy([EndAct.TypeSettings { wrong: false }, .TypeSettings { wrong: true }])
+        }
+        if w.draft is .Settings | .WrongSettings { out.push(.CancelSettings) }
     }
     fn step(m: Self, before: EndWorld, act: EndAct) -> Option<EndWorld> {
         let w = before
@@ -220,8 +252,10 @@ impl verify.Model<EndWorld, EndAct> for EndModel {
     fn check(m: Self, w: EndWorld, mut broken: Vec<verify.FailureId>) {
         if w.lost { broken.push(verify.FailureId.invariant("song", .Custom("lost"))) }
         if w.unasked { broken.push(verify.FailureId.invariant("quit", .Custom("without the question"))) }
-        // Nothing hangs: from everywhere the person gets out.
+        if w.held_up { broken.push(verify.FailureId.invariant("log-out", .Custom("held up"))) }
+        // Nothing hangs: from everywhere the person gets out, once a wrong entry is given up.
         let out = w
+        if !out.gone && out.draft == .WrongSettings { out.take(.CancelSettings, m) }
         if !out.gone && out.panel != .Closed { out.take(.PanelCancelled, m) }
         for _ in 0..2u64 {
             if !out.gone && out.asks is .Some(_) { out.take(.Answer { answer: .Discard, full: false }, m) }
@@ -240,6 +274,8 @@ fn EndAct.name(a: EndAct) -> str {
     match a {
         .AgentEdits => "agent edits"
         .Type => "type in a lens"
+        .TypeSettings { wrong } => if wrong { "type a subtitle and a wrong tempo" } else { "type a subtitle in the settings" }
+        .CancelSettings => "cancel the settings"
         .Save { full } => on_full("save", full)
         .Leave(to) => to.name()
         .Answer { answer, full } => match answer { .Save => on_full("answer save", full), .Discard => "answer discard", .Cancel => "answer cancel" }
@@ -269,6 +305,7 @@ fn EndTable.start_over(mut t: EndTable) {
     t.s.open = core.OpenDocument.new(first_song().whole())
     let _ = t.s.open.mark_saved(END_FILE.clone())
     t.s.lens = LensState {}
+    t.s.dialog = .Closed
     t.s.files = FileState { recovery_dir: .Some(RECOVERED) }
     provide { std.tasks.Tasks.Deterministic } { t.s.show_replaced_song() }
     t.w = EndWorld {}
@@ -289,6 +326,12 @@ fn EndTable.do_it(mut t: EndTable, act: EndAct, mut tx: Tx) needs { std.sys.Fs, 
             let _ = t.s.lens.field.apply_change(change)
             t.s.update(.Lens { by: .Typed { change } }, mut tx)
         }
+        .TypeSettings { wrong } => {
+            t.s.update(run_msg("song-settings"), mut tx)
+            t.type_entry(.Subtitle, "R${t.s.open.document().revision()}")
+            if wrong { t.type_entry(.Tempo, "9") }
+        }
+        .CancelSettings => t.s.update(in_dialog(.Close), mut tx)
         .Save { .. } => t.s.update(run_msg("file-save"), mut tx)
         .Leave(to) => match to {
             .New => t.s.update(run_msg("file-new"), mut tx)
@@ -310,6 +353,13 @@ fn EndTable.do_it(mut t: EndTable, act: EndAct, mut tx: Tx) needs { std.sys.Fs, 
     }
 }
 
+/// Types `text` over an entry of the open settings.
+fn EndTable.type_entry(mut t: EndTable, entry: Entry, text: str) {
+    let .Settings(form) = t.s.dialog else { return t.drift = "no settings" }
+    let caret = form.text(entry).len()
+    t.s.type_in_dialog(entry, ui.FieldChange { operation: .Commit, selection: ui.FieldSelection { anchor: 0, caret }, text: text.clone() })
+}
+
 /// Writes nothing on a full disk.
 fn EndAct.is_on_full(a: EndAct) -> bool {
     match a { .Save { full } | .Answer { full, .. } | .PanelFile { full } | .SystemQuits { full } => full, _ => false }
@@ -319,7 +369,7 @@ fn EndTable.take(mut t: EndTable, act: EndAct) {
     let tx = Tx {}
     // A message of a step before was read and dismissed.
     t.s.files.error = .None
-    let work = t.w.dirty || t.w.draft
+    let work = t.w.dirty || t.w.draft != .None
     let was = t.w
     t.w.take(act, EndModel {})
     let copy: str = ""
@@ -340,12 +390,15 @@ fn EndTable.take(mut t: EndTable, act: EndAct) {
     let gone = false
     for effect in tx.effects { if effect is .Quit | .CloseWindow { gone = true } }
     if gone != t.w.gone { t.drift = if gone { "went" } else { "stayed" } }
-    // What the system takes away is whole in the copy, with what was typed in the lens.
+    // What the system takes away is whole in the copy, with what was typed.
     if gone && work && act is .SystemQuits { .. } && was.log_out == .Begun && was.song == .InFile {
-        if copy != core.encode_song(t.s.song()) || (was.draft && !copy.contains("\"R")) { t.drift = "the copy is not the song" }
+        if copy != core.encode_song(t.s.song()) || (was.draft != .None && !copy.contains("\"R")) { t.drift = "the copy is not the song" }
     }
     // A write that failed is told.
-    if act.is_on_full() && t.s.files.error is .None && t.w.dirty && t.w.asks is .None && t.w.panel == .Closed && was.panel == .Closed { t.drift = "a failure is not told" }
+    if act.is_on_full() && t.s.files.error is .None && t.w.dirty && t.w.draft != .WrongSettings && t.w.asks is .None && t.w.panel == .Closed && was.panel == .Closed { t.drift = "a failure is not told" }
+    // So is the wrong entry that holds the person back.
+    let held_back = act is .Leave(_) | .SystemQuits { .. } && was.draft == .WrongSettings && t.w.draft == .WrongSettings
+    if held_back && !(t.s.dialog is .Settings(form) && !form.error.is_empty()) { t.drift = "a wrong entry is not told" }
     if t.drift.is_empty() && !t.w.gone { t.drift = t.differs() }
 }
 
@@ -353,7 +406,8 @@ priv fn pending_of(to: EndLeave) -> core.Pending { match to { .New => .NewSong, 
 
 fn EndTable.differs(t: EndTable) -> str {
     if t.s.open.is_dirty() != t.w.dirty { return "the unsaved changes" }
-    if t.s.lens.is_open() != t.w.draft { return "the lens" }
+    if t.s.lens.is_open() != (t.w.draft == .Lens) { return "the lens" }
+    if t.s.dialog.is_open() != (t.w.draft is .Settings | .WrongSettings) { return "the settings" }
     if t.s.open.path().is_some() == (t.w.song == .New) { return "the file" }
     let guard = if t.w.asks is .Some(to) { core.UnsavedGuard.Asking(pending_of(to)) } else if t.w.saves is .Some(to) { core.UnsavedGuard.Saving(pending_of(to)) } else { core.UnsavedGuard.Idle }
     if t.s.files.guard != guard { return "the question" }
@@ -387,8 +441,8 @@ test "no order of log-outs, questions, panels and files loses a song or hangs" {
     proof.assert_proved()
 }
 
-test "the search finds a log-out that loses a song or does not ask" {
-    for fault in [EndFault.ForgetsDraft, .TrustsOldLogOut, .TrustsFailedCopy] {
+test "the search finds a way out that loses what was typed or a song, does not ask, or waits" {
+    for fault in [EndFault.ForgetsDraft, .TrustsOldLogOut, .TrustsFailedCopy, .DropsSettings, .WaitsForSettings] {
         verify.spec<EndModel, EndWorld, EndAct>(EndModel { fault }).try_explore(.{ name: "log_out", deadlock: false }).verdict.assert_violated()
     }
 }

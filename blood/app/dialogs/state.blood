@@ -157,9 +157,52 @@ priv fn State.apply_settings(mut s: State) -> Result<Option<str>, str> {
     let commands = form.commands() catch { error => return .Err("$error") }
     if commands.is_empty() { return .Ok(.None) }
     if form.document != s.open.id().number() { return .Err("Another song is open now. Cancel and open the settings again.") }
-    let label = form.label()
-    let outcome = try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply_all(.User, label, commands)? })? })? } catch {
-        core.StepError { error, .. } => return .Err("$error")
-    }
+    let outcome = s.run_settings(form.label(), commands) catch { core.StepError { error, .. } => return .Err("$error") }
     .Ok(core.unfit_message(outcome.unfit))
+}
+
+priv fn State.run_settings(mut s: State, label: str, commands: [core.Command]) -> core.Outcome fails { core.StepError } {
+    s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply_all(.User, label, commands)? })? })?
+}
+
+/// Closes the dialog before the song is left. What the settings hold goes into the song as with OK, and the
+/// other dialogs hold nothing to lose; an export that is being written goes on. False when an entry is
+/// wrong: the settings stay open and say so.
+fn State.leave_dialog(mut s: State) -> bool {
+    if s.dialog is .Settings(_) {
+        s.accept_settings()
+        if s.dialog is .Settings(_) { return false }
+        // The report of a retune would hold up what comes next.
+        if s.dialog is .Unfit(report) { s.report_until_a_key(report) }
+    }
+    if !s.shows_running_export() { s.close_dialog() }
+    true
+}
+
+/// `leave_dialog` for a log-out, which waits for nobody: what is wrong is left out, and the rest goes into
+/// the song.
+fn State.leave_dialog_at_log_out(mut s: State) {
+    let commands: Vec<core.Command> = []
+    let label: str = ""
+    let document = s.open.id().number()
+    s.change_form() { mut f =>
+        // Settings of another song fit nowhere any more.
+        if f.document == document { commands = f.valid_commands() }
+        label = f.label()
+    }
+    if !s.shows_running_export() { s.close_dialog() }
+    // The song can refuse a value too, such as an ending past its last bar.
+    while !commands.is_empty() {
+        let refused = (try s.run_settings(label, commands)).err() ?? break
+        let _ = commands.remove(refused.index) catch { NotFound => break }
+    }
+    s.refresh_score()
+}
+
+priv fn State.shows_running_export(s: State) -> bool {
+    match s.dialog {
+        .Pdf(d) => d.writing is .Some(_)
+        .Audio(_) => s.exports_audio()
+        _ => false
+    }
 }

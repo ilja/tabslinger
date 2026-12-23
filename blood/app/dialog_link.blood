@@ -27,6 +27,19 @@ pub fn State.open_dialog(mut s: State, kind: DraftDialog) {
     if s.dialog.first_stop() is .Some(id) { s.focus_first(id) }
 }
 
+/// Puts what is being typed into the song before that is left, so that the question about unsaved changes
+/// covers it. False when the open settings have a wrong entry: they stay, and the song too.
+fn State.leave_open_work(mut s: State) -> bool {
+    s.leave_lens_and_popup()
+    s.leave_dialog()
+}
+
+/// Closes an open lens, and the popup with the new name of a track in it.
+fn State.leave_lens_and_popup(mut s: State) {
+    s.leave_lens_or_report()
+    s.close_popup()
+}
+
 /// Gives the keys to `id` as a dialog opens. The ring around them shows from the first Tab on.
 fn State.focus_first(mut s: State, id: ui.Id) {
     s.shows_ring = false

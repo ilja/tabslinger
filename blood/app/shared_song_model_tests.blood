@@ -97,6 +97,8 @@ enum SharedAct {
     Accept
     /// A press beside the lens.
     Leave
+    /// The close button of the window, and Cancel when it asks about unsaved changes.
+    CloseWindow
     Cancel, Undo, Redo, Save, Digit(u8), Select, Erase, Point(TinyPlace)
     // The agent. Bars and tracks count from 0.
     AgentInsertsBar, AgentDeletesBar(u64), AgentMovesTrack, AgentDeletesTrack(u64), AgentAddsTrack, AgentMarks(TinyPlace), AgentDropsNote(TinyPlace)
@@ -385,7 +387,8 @@ fn SharedWorld.person(mut w: SharedWorld, act: SharedAct) -> SharedNews {
                 .Rename { track, before, .. } => w.open = .Rename { track, before, typed: true }
             }
         }
-        .Accept | .Leave => return SharedNews { told: w.accept() }
+        // What is open goes into the song before the window can go.
+        .Accept | .Leave | .CloseWindow => return SharedNews { told: w.accept() }
         .Cancel => w.open = .Nothing
         .Undo | .Redo => {
             w.open = .Nothing
@@ -622,9 +625,8 @@ fn SharedWorld.short_run(w: SharedWorld, plan: SharedPlan, mut out: Vec<SharedAc
     // A save at every place would double the run: the long runs have it anywhere.
     if w.agent_left == 0 && !(w.open is .Nothing) { out.push(.Save) }
     match w.open {
-        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .Cancel, .Undo])
-        .Form { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
-        .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
+        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .CloseWindow, .Cancel, .Undo])
+        .Form { .. } | .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .CloseWindow, .Cancel])
         .Nothing => {
             if w.person_left == 0 { return }
             out.push(.Undo)
@@ -653,8 +655,8 @@ fn SharedWorld.long_run(w: SharedWorld, mut out: Vec<SharedAct>) {
             if w.selected is .Some(_) { person.append_copy([SharedAct.Erase, .Erase]) } else if bars > 1 && w.song.cells[w.at.track][0].beat && w.song.cells[w.at.track][1].beat { person.push(.Select) }
             for bar in 0..bars { person.push(.Point(TinyPlace { track: w.revision % tracks, bar })) }
         }
-        .Lens { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Leave, .Cancel, .Undo, .OpenForm(.Bar), .Point(TinyPlace { track: 0, bar: 0 })])
-        .Form { .. } | .Rename { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Accept, .Cancel])
+        .Lens { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Leave, .CloseWindow, .Cancel, .Undo, .OpenForm(.Bar), .Point(TinyPlace { track: 0, bar: 0 })])
+        .Form { .. } | .Rename { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .CloseWindow, .Cancel])
     }
     let calls = out.len()
     for i in 0..calls { out.push(person[i % person.len()]) }
@@ -685,6 +687,7 @@ fn SharedAct.name(a: SharedAct) -> str {
         .Type => "type"
         .Accept => "accept"
         .Leave => "leave"
+        .CloseWindow => "close the window"
         .Cancel => "cancel"
         .Undo => "undo"
         .Redo => "redo"
