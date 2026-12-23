@@ -73,9 +73,10 @@ fn Bench.pass(mut b: Bench, seconds: f64) needs { BenchHost } {
 /// The id of a node by its keys from the root, such as "frame/strip"; "track#1" is a numbered one.
 fn node(path: str) -> ui.Id {
     let id = ui.key("root")
-    for part in path.split("/") {
+    // A name of its own can hold " / ".
+    for part in path.replace(" / ", "\n").split("/") {
         let words = part.split("#")
-        id = id.child(words[0])
+        if !words[0].is_empty() { id = id.child(words[0].replace("\n", " / ")) }
         if words.len() == 2 { id = id.index(std.num.parse_u64(words[1]) ?? 0) }
     }
     id
@@ -120,7 +121,7 @@ fn Bench.cursor(b: Bench) -> core.Cursor { b.r.state.open.session().cursor() }
 
 fn Bench.track_names(b: Bench) -> Vec<str> { [track.name.clone() for track in b.r.state.song().tracks] }
 
-/// One edit of the song, as the editor will make them.
+/// One edit of the song, as a step of the user.
 fn AppState.edit_note(mut s: AppState, bar: u32, string: u8, fret: u8) {
     let at = core.BeatPosition { track: s.open.session().cursor().track.to_u32() + 1, bar, pos: core.ZERO }
     s.scene_edit("Note", [.WriteBeat(core.WriteBeat { at, value: core.NoteValue.plain(4), notes: [core.NoteInput { string, fret: .Number(fret) }] })])

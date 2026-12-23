@@ -1,0 +1,273 @@
+/// Editing in the whole window: typing, the pointer, the tool bar and the palette, bars, and agents.
+namespace app
+
+fn Bench.keys(mut b: Bench, caps: str) needs { BenchHost } { for cap in caps.split(" ") { b.key(cap) } }
+
+fn Bench.first_bar(b: Bench) -> core.Bar { b.r.state.song().tracks[0].bars[0].clone() }
+
+fn Bench.first_note(b: Bench) -> core.Note { b.first_bar().voices[0].beats[0].notes[0] }
+
+fn Bench.has_pill(b: Bench) -> bool {
+    for item in b.r.state.score.layout.systems[0].items { if item is .BarPill { bar, .. } && bar == 0 { return true } }
+    false
+}
+
+test "bar one typed key by key is the sample's" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        // A hammer-on from the 7 to the 10 comes after both.
+        b.keys("⌃4 ↓ ↓ ↓ ↓ 9 → ↑ 7 → 1 0 ← H → → ↑ 1 0 → ↓ ↓ 1 0 → ↑ 9 → ↑ 8 → ↑ 7")
+        assert b.first_bar() == core.sample_song().tracks[0].bars[0]
+        // A full bar needs no word about its length.
+        assert !b.has_pill()
+        b.key("⌘Z")
+        assert b.has_pill() && b.first_bar().voices[0].beats.len() == 7
+    }
+}
+
+test "a note length and a dot from the tool bar change the beat, and the keys stay with the score" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.key("3")
+        b.click("frame/tool-bar/parts/length-4")
+        assert b.first_bar().voices[0].beats[0].duration == core.Duration.plain(8)
+        assert b.scene.focused().is_none()
+        b.click("frame/tool-bar/parts/dot")
+        assert b.first_bar().voices[0].beats[0].duration.length() == core.Fraction.new(3, 16)
+        // A button is no digit after a fret number.
+        b.key("1")
+        b.click("frame/tool-bar/parts/length-4")
+        b.key("2")
+        assert b.first_note().fret == .Number(2)
+    }
+}
+
+/// The tile of the technique `id`.
+fn tile_path(id: str) -> str {
+    let index = action_index(id)
+    let group: u64 = 0
+    for g in 0..PALETTE_RANGES.len() { if index >= PALETTE_RANGES[g].0 && index < PALETTE_RANGES[g].1 { group = g } }
+    let row = index - (index - PALETTE_RANGES[group].0) % 2
+    "frame/middle/palette/list/view/content/groups/#$group/#$row/$id"
+}
+
+test "a tile presses its key, and one that cannot apply says why and does nothing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.key("3")
+        b.click(tile_path("Palm mute"))
+        assert b.first_note().marks.palm_mute && b.scene.focused().is_none()
+        assert b.r.state.technique_of(.Toggle(.PalmMute)).lit
+        b.click(tile_path("Palm mute"))
+        assert !b.first_note().marks.palm_mute && !b.r.state.technique_of(.Toggle(.PalmMute)).lit
+        let revision = b.r.state.open.document().revision()
+        assert b.r.state.facts().blocked(action_index("Hammer / pull")) == "No next note on this string"
+        let hammer = b.rect(tile_path("Hammer / pull"))
+        b.click_at(hammer.x + 5.0, hammer.y + 5.0)
+        assert b.r.state.open.document().revision() == revision
+        assert b.r.state.facts().blocked(action_index("Palm mute")) == ""
+    }
+}
+
+test "a failed key shows its error until the next key or for four seconds" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.keys("3 T")
+        assert b.shows("Nothing to tie from")
+        b.pass(3.0)
+        assert b.shows("Nothing to tie from")
+        b.pass(1.5)
+        assert !b.shows("Nothing to tie from")
+        b.keys("T")
+        assert b.r.state.status_error is .Some(_)
+        b.key("X")
+        assert b.r.state.status_error is .None
+    }
+}
+
+test "the arrows keep the cursor in a zoomed viewport" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let s = AppState.with_song(core.sample_song())
+        s.set_zoom(Zoom.nearest(200))
+        for key in [core.EditorKey.Right, core.EditorKey.Left] {
+            for _ in 0..30u64 {
+                s.press_key(key)
+                let place = s.score_place()
+                let .Some(at) = s.score.layout.locate_cursor(s.open.session().cursor_address()) else { assert false; return }
+                let x = place.paper.x + at.column.at.x.to_f32() * place.points_per_space - s.score.scroll.x
+                assert x >= 0.0 && x <= place.view.w
+            }
+        }
+    }
+}
+
+test "right after a note in the last bar adds a bar, and command return and delete add, clear and remove" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.keys("→ → → 3 → →")
+        assert b.r.state.song().bars.len() == 5 && b.cursor().bar == 4
+        let c = Bench.of(AppState.blank())
+        c.keys("3 ⌘↩")
+        assert c.r.state.song().bars.len() == 5 && c.cursor().bar == 1
+        c.key("⇧⌘↩")
+        assert c.r.state.song().bars.len() == 6 && c.cursor().bar == 1
+        c.key("⇧⌘⌫")
+        assert c.r.state.song().bars.len() == 5 && c.cursor().bar == 1
+        c.keys("← ⌘⌫")
+        assert c.first_bar().voices[0].beats.is_empty()
+    }
+}
+
+/// Where the beat `beat` of `bar` crosses string `string` in the window.
+fn Bench.beat_point(b: Bench, bar: u64, beat: u64, string: u8) -> (f32, f32) {
+    let layout: view engrave.ScoreLayout = b.r.state.score.layout
+    let index = layout.system_of_bar(bar) ?? 0
+    let x: f64 = 0.0
+    for column in layout.systems[index].columns { if column.bar == bar && column.beat == beat { x = column.x } }
+    b.on_page(index, engrave.Point { x, y: 17.25 + (string - 1).to_f64() * 1.375 })
+}
+
+fn Bench.selected(b: Bench) -> Vec<(u64, u64)> { [(at.bar, at.beat) for at in b.r.state.open.session().selected_beats()] }
+
+test "a click places the cursor, and a drag selects within and across rows" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let (x, y) = b.beat_point(0, 2, 3)
+        b.click_at(x, y)
+        assert b.cursor() == core.Cursor { bar: 0, pos: core.Fraction.new(1, 4), string: 3 }
+        b.drag(b.beat_point(0, 6, 1), b.beat_point(1, 1, 1))
+        assert b.selected() == [(0u64, 6u64), (0, 7), (1, 0), (1, 1)]
+        b.drag(b.beat_point(3, 3, 1), b.beat_point(4, 1, 2))
+        assert b.selected() == [(3u64, 3u64), (4, 0), (4, 1)]
+        assert b.cursor().string == 2
+        // Upwards, and past the paper's left edge: the first beat of the row.
+        b.drag(b.beat_point(4, 1, 2), (0.0, b.beat_point(0, 0, 1).1))
+        let beats = b.selected()
+        assert beats[0] == (0u64, 0u64) && beats[beats.len() - 1] == (4u64, 1u64)
+    }
+}
+
+test "shift extends the selection by a click and by the arrows, and undo restores what was deleted" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let before = b.first_bar()
+        let (x, y) = b.beat_point(0, 0, 1)
+        b.click_at(x, y)
+        let place = b.r.state.score_place()
+        let area = b.rect("frame/middle/score")
+        let to = b.beat_point(0, 2, 1)
+        for gesture in [ScorePointer.Down { x: to.0 - area.x, y: to.1 - area.y, clicks: 1, shift: true }, ScorePointer.Up { x: to.0 - area.x, y: to.1 - area.y, cancelled: false }] {
+            b.send(.Score { gesture })
+        }
+        assert place.view.w > 0.0 && b.selected() == [(0u64, 0u64), (0, 1), (0, 2)]
+        b.key("Esc")
+        assert b.selected().is_empty() && b.cursor().pos == core.Fraction.new(1, 4)
+        b.keys("← ← ⇧→ ⇧→")
+        assert b.selected() == [(0u64, 0u64), (0, 1), (0, 2)] && b.r.state.open.document().revision() == 0
+        b.key("⌫")
+        for i in 0..3u64 { assert b.first_bar().voices[0].beats[i].is_rest() }
+        assert b.r.state.open.document().history().len() == 1
+        b.key("⌘Z")
+        assert b.first_bar() == before && b.selected() == [(0u64, 0u64), (0, 1), (0, 2)]
+    }
+}
+
+test "a fret typed draws only its own system, piece of the strip and words again" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let s = AppState.with_song(core.long_sample_song(80))
+        s.go_to_bar(50)
+        let own = s.score.layout.system_of_bar(50) ?? 0
+        s.press_key(.Digit(5))
+        let systems = [s.system_stamp(i, 8.0).value for i in 0..s.score.layout.systems.len()]
+        let (pieces, version, track, tiles) = (s.strip.pieces.clone(), s.strip.version, s.track_stamp().value, s.facts().techniques_stamp.value)
+        s.press_key(.Digit(6))
+        for i in 0..systems.len() { assert (s.system_stamp(i, 8.0).value != systems[i]) == (i == own) }
+        for i in 0..pieces.len() { assert (s.strip.pieces[i] != pieces[i]) == (i == 50 / STRIP_PIECE) }
+        assert s.strip.version == version && s.track_stamp().value == track && s.facts().techniques_stamp.value == tiles
+    }
+}
+
+fn agent_request(tool: str, arguments: str) -> mcp.Request { mcp.Request { tool: tool.clone(), arguments: arguments.clone() } }
+
+fn AppState.agent_beat(mut s: AppState, more: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+    let revision = s.open.document().revision()
+    s.agent_call(agent_request("write_beat", "{\"document\":\"d1\",\"expected_revision\":$revision,\"bar\":1,\"pos\":\"0\",\"length\":\"1/4\",$more}"))
+}
+
+const THIRD_FRET: str = "\"notes\":[{\"string\":1,\"fret\":3}]"
+
+test "an agent's edit shows with badge and flash, which go away" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        b.r.state.now = 10.0
+        assert !b.r.state.agent_call(agent_request("get_outline", "{}")).is_error
+        assert b.r.state.marks.badge_until is .None
+        assert !b.r.state.agent_beat(THIRD_FRET).is_error
+        assert b.first_note().fret == .Number(3)
+        assert b.r.state.marks.badge_until == .Some(13.0) && b.r.state.marks.flash_until == .Some(11.0) && b.r.state.score.flash == [0u64]
+        b.redraw()
+        assert b.shows("Agent editing")
+        b.pass(3.0)
+        assert !b.shows("Agent editing") && b.r.state.score.flash.is_empty()
+        // The user goes on where the agent wrote, and takes it back.
+        b.key("⌘Z")
+        assert b.first_bar() == core.sample_song().tracks[0].bars[0]
+    }
+}
+
+test "an agent's edit flashes only in the current track, and a rename follows a moved track" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("add-track")
+        assert !b.r.state.agent_beat("\"track\":1,$THIRD_FRET").is_error && b.r.state.score.flash.is_empty()
+        assert !b.r.state.agent_beat("\"track\":2,$THIRD_FRET").is_error && b.r.state.score.flash == [0u64]
+        let added = b.track_names()[1].clone()
+        b.click("frame/strip/track-block")
+        b.click("$FIRST_ROW/rename")
+        b.type_text("Lead")
+        let revision = b.r.state.open.document().revision()
+        assert !b.r.state.agent_call(agent_request("move_track", "{\"document\":\"d1\",\"expected_revision\":$revision,\"track\":1,\"to\":2}")).is_error
+        b.redraw()
+        b.send(.CommitName)
+        assert b.track_names() == [move added, "Lead"]
+    }
+}
+
+test "with agent edits off an agent only reads, also after a relaunch" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let (state, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        let b = Bench.of(move state)
+        b.run("allow-agent-edits")
+        let refused = b.r.state.agent_beat(THIRD_FRET)
+        assert refused.is_error && refused.result.contains("agent_edits_disabled")
+        assert b.r.state.open.document().revision() == 0 && b.r.state.marks.badge_until is .None
+        let (relaunched, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
+        assert !relaunched.allow_agent_edits
+    }
+}
+
+test "an agent's new song takes the place of the shown one, and its files are recent songs" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        std.sys.Fs.make_dir_all("/songs")?
+        let b = Bench.of(AppState.with_song(core.long_sample_song(40)))
+        b.r.state.go_to_bar(30)
+        assert !b.r.state.agent_call(agent_request("new_document", "{\"document\":\"d1\",\"expected_revision\":0}")).is_error
+        assert "${b.r.state.open.id()}" == "d2" && b.r.state.shown.id == b.r.state.open.id()
+        assert b.r.state.score.scroll == ScoreScroll {} && b.r.state.score.layout.systems.len() == 1
+        assert b.r.state.marks.badge_until is .Some(_) && b.r.state.score.flash.is_empty()
+        b.key("3")
+        assert !b.r.state.agent_call(agent_request("save_as", "{\"document\":\"d2\",\"expected_revision\":1,\"path\":\"/songs/agent.tabslinger\"}")).is_error
+        assert b.r.state.window_chrome() == kit.WindowChrome { title: "agent", file: .Some("/songs/agent.tabslinger") }
+        assert b.r.state.files.recent.existing() == ["/songs/agent.tabslinger"]
+    }
+}
+
+test "without sound an agent hears so, and nothing changes" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let s = AppState.with_song(core.sample_song())
+        assert s.agent_call(agent_request("play", "{\"speed\":50}")).result.contains("Can’t play: this version has no sound yet.")
+        assert s.agent_call(agent_request("get_playback", "{}")).result.contains("\"speed\":100,\"state\":\"stopped\"")
+        let guarded = "{\"document\":\"d1\",\"expected_revision\":0,\"path\":\"/a.wav\"}"
+        assert s.agent_call(agent_request("export_audio", guarded)).result.contains("This version cannot export audio yet.")
+    }
+}
