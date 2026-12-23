@@ -36,5 +36,9 @@ expected="tabslinger $(info CFBundleShortVersionString) ($(info TabSlingerCommit
 [ "$shown" = "$expected" ] || fail "--version says '$shown', Info.plist '$expected'"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tabslinger-check.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
-"$program" --snap "$scratch/window.png" || fail "no picture of the window"
+# A program with a window tells Launch Services of the bundle it runs in, so the picture is taken by
+# a copy that is no bundle.
+mkdir "$scratch/Contents"
+cp -R "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$scratch/Contents/"
+"$scratch/Contents/MacOS/$(basename "$program")" --snap "$scratch/window.png" || fail "no picture of the window"
 [ -s "$scratch/window.png" ] || fail "no picture of the window"
