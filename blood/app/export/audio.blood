@@ -3,8 +3,8 @@
 namespace app
 
 const EXPORT_RATE: u32 = 48_000
-/// Samples rendered at a time.
-const EXPORT_BLOCK: u64 = 1024
+/// Samples rendered at a time: enough for the tracks to render side by side.
+const EXPORT_BLOCK: u64 = 16_384
 
 /// What to write where. Bars count from 0.
 pub struct AudioOrder {
@@ -147,15 +147,15 @@ pub layer AudioThread: AudioDesk, AudioOrders {
 }
 
 /// What the thread does.
-pub fn run_audio_exports() needs { AudioOrders, std.sys.Fs } { while AudioOrders.next() is .Some(order) { AudioOrders.ended(export_order(order)) } }
+pub fn run_audio_exports() needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } { while AudioOrders.next() is .Some(order) { AudioOrders.ended(export_order(order)) } }
 
 /// Writes the file of `order`, which takes its name once it is whole.
-fn export_order(order: AudioOrder) -> export.Outcome needs { AudioOrders, std.sys.Fs } {
+fn export_order(order: AudioOrder) -> export.Outcome needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } {
     export.write_whole(order.path) { temp => try { write_wav(order.clone(), temp)? } catch { error => export.failure(error) } }
 }
 
 /// Renders into the file `path`, unless it is stopped on the way.
-fn write_wav(move order: AudioOrder, path: str) -> export.Outcome needs { AudioOrders, std.sys.Fs } fails { std.sys.IoError } {
+fn write_wav(move order: AudioOrder, path: str) -> export.Outcome needs { AudioOrders, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let depth = order.depth
     let source = sound.ExportSource { song: order.song, tracks: order.tracks, from: order.from, to: order.to, seed: SEED, sample_rate: EXPORT_RATE }
     let song = sound.Export.new(source)
@@ -163,11 +163,11 @@ fn write_wav(move order: AudioOrder, path: str) -> export.Outcome needs { AudioO
     defer std.sys.Fs.close(move file)?
     // The lengths are known at the end.
     std.sys.Fs.write_all(file, sound.wav_header(depth, EXPORT_RATE, 0))?
-    let block: [f32; 2048] = [0.0; 2048]
+    let block: Vec<f32> = Vec.filled(2 * EXPORT_BLOCK, 0.0)
     let bytes = std.bytes.Bytes.new()
     let frames: u64 = 0
     while AudioOrders.report(song.progress()) {
-        let rendered = song.render(mut block)
+        let rendered = song.render_side_by_side(mut block)
         if rendered == 0 {
             let _ = std.sys.Fs.write_at(file, 0, sound.wav_header(depth, EXPORT_RATE, frames))?
             std.sys.Fs.sync(file, .Stable)?

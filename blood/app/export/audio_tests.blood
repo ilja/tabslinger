@@ -4,7 +4,7 @@ namespace app
 bundle AudioHost = { AudioDesk, AudioOrders, mcp.AgentDesk, std.sys.Fs }
 
 /// What the thread and the window do until the export is over.
-fn Bench.finish_audio(mut b: Bench) needs { AudioHost } {
+fn Bench.finish_audio(mut b: Bench) needs { AudioHost, std.tasks.Tasks } {
     b.r.tend_audio_export(mut b.scene)
     let .Some(order) = AudioOrders.next() else { assert "an order" == ""; return }
     AudioOrders.ended(export_order(order))
