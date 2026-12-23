@@ -27,9 +27,11 @@ pub struct AgentMarks {
 pub struct AppState {
     pub open: core.OpenDocument
     pub score: ScoreView
+    /// The open lens, whose draft the score shows.
+    pub lens: LensState = LensState {}
     /// What `score` was engraved from: the song, and the draft of the open lens over it.
     priv shown: ShownSong
-    priv shown_draft: Vec<core.Command> = []
+    priv shown_preview: u64 = 0
     pub allow_agent_edits: bool = true
     /// Which agents are connected, or why none can.
     pub agents: AgentAccess = AgentAccess {}
@@ -243,15 +245,14 @@ pub fn AppState.observe_system_dark(mut s: AppState, dark: bool) {
 /// Engraves again when the document, its revision, the track or the draft changed, then brings the
 /// cursor and everything else that follows the song up to date.
 pub fn AppState.refresh_score(mut s: AppState) {
-    s.follow_lens()
+    if s.lens.follow(mut s.open) is .Some(lost) { s.report_until_a_key(lost) }
     s.follow_dialog()
     let track = s.open.session().cursor().track
     let now = ShownSong { id: s.open.id(), revision: s.open.document().revision(), track }
-    let draft = s.draft_commands()
-    if now != s.shown || draft != s.shown_draft {
-        if draft.is_empty() { s.score.engrave(s.open.document().song(), track) } else { engrave_draft(mut s.score, mut s.open, draft, track) }
+    if now != s.shown || s.lens.preview() != s.shown_preview {
+        s.lens.engrave(mut s.open, mut s.score, track)
         s.shown = now
-        s.shown_draft = move draft
+        s.shown_preview = s.lens.preview()
         s.score.scroll = s.score_place().held(s.score.scroll)
     }
     s.score.cursor = .Some(s.open.session().cursor_address())
@@ -260,14 +261,6 @@ pub fn AppState.refresh_score(mut s: AppState) {
     s.strip.follow(s.open, now)
     s.playability.follow(s.open.document(), now)
     s.said = read_facts(mut s.open)
-}
-
-/// Shows the song as the open lens would leave it.
-fn engrave_draft(mut score: ScoreView, mut open: core.OpenDocument, draft: [core.Command], track: u64) {
-    open.edit_session({ mut session =>
-        let bars = session.draft_bars(draft)
-        session.with_draft(mut bars, { song => score.engrave(song, track) })
-    })
 }
 
 /// Shows another song from its start.
@@ -281,10 +274,10 @@ fn AppState.show_replaced_song(mut s: AppState) needs { std.tasks.Tasks } {
     s.marks = AgentMarks {}
     s.stop_playback()
     s.renaming = .None
-    s.cancel_lens()
+    let _ = s.lens.finish(mut s.open, .Cancel)
     // A whole song is engraved on all cores.
     s.score = ScoreView.open(s.open.document().song(), 0)
     s.shown = ShownSong { id: s.open.id(), revision: 0, track: 0 }
-    s.shown_draft = []
+    s.shown_preview = s.lens.preview()
     s.refresh_score()
 }

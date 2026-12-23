@@ -1,0 +1,53 @@
+/// The keyboard while a lens is open.
+namespace app
+
+/// Gives a key to the open lens.
+pub fn lens_key(mut l: LensState, mut open: core.OpenDocument, key: ui.KeyIn, mods: ui.Mods) -> LensAnswer {
+    if !l.is_open() || mods.cmd || mods.ctrl || mods.opt { return .Passed }
+    if key == .Escape { return l.finish(mut open, .Cancel) }
+    if key == .Enter { return l.finish(mut open, .Apply) }
+    if l.has_field() { return .Passed }
+    if mods.shift && key is .Delete | .Backspace { return l.finish(mut open, .Remove) }
+    let .Some(asked) = lens_key_of(key, mods.shift) else { return .Passed }
+    let used = false
+    if std.mem.replace(mut l.open, Option<core.OpenLens>.None) is .Some(lens) {
+        used = lens.press(asked)
+        l.open = .Some(move lens)
+    }
+    if used {
+        l.redraft(mut open)
+        return .Done
+    }
+    if asked == .Delete { l.finish(mut open, .Remove) } else { .Unused }
+}
+
+fn lens_key_of(key: ui.KeyIn, shift: bool) -> Option<core.LensKey> {
+    .Some(match key {
+        .Left => if shift { .ShiftLeft } else { .Left }
+        .Right => if shift { .ShiftRight } else { .Right }
+        .Up => .Up
+        .Down => .Down
+        .Tab => if shift { .BackTab } else { .Tab }
+        .Delete | .Backspace => .Delete
+        .Char(ch) => .Char(if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch })
+        _ => return .None
+    })
+}
+
+const NAMED_LENS_KEYS: [ui.KeyIn; 9] = [.Left, .Right, .Up, .Down, .Tab, .Delete, .Backspace, .Enter, .Escape]
+
+/// The characters of a keyboard: `!` to `~`.
+const FIRST_TYPED_KEY: u32 = 33
+const LAST_TYPED_KEY: u32 = 126
+
+/// Binds what `lens_key` takes in the open panel, which comes before the keys of the window. Space
+/// plays and `?` shows the keys also while a lens is open.
+fn bind_lens_keys(l: LensState, mut v: ui.View<Msg>) {
+    let typing = l.has_field()
+    for shift in [false, true] {
+        let mods = ui.Mods { shift }
+        for key in NAMED_LENS_KEYS { if !typing || key is .Enter | .Escape { v.key(key, mods, .Lens { by: .Key { key, mods } }) } }
+        if typing { continue }
+        for ch in FIRST_TYPED_KEY..=LAST_TYPED_KEY { if ch != '?' { v.key(.Char(ch), mods, .Lens { by: .Key { key: .Char(ch), mods } }) } }
+    }
+}

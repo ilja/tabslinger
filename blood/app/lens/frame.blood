@@ -1,0 +1,267 @@
+/// What every lens shares: the panel beside the note with its pointer, the title row and the place
+/// on screen.
+namespace app
+
+const LENS_GAP: f32 = 9.0
+const LENS_RADIUS: f32 = 9.0
+const LENS_TOP: f32 = 9.0
+const LENS_BOTTOM: f32 = 10.0
+const LENS_ARROW: ui.Size = ui.Size { w: 18.0, h: 8.0 }
+const LENS_SHADOW_STEPS: u64 = 32
+const LENS_SHADOW_STRENGTH: f32 = 0.45
+const LENS_SHADOW_BLUR: f32 = 17.0
+const LENS_SHADOW_DROP: f32 = 14.0
+/// How far its base goes into the panel.
+const LENS_ARROW_ROOT: f32 = 1.0
+/// Room between the pointer and a corner of the panel.
+const LENS_ARROW_MARGIN: f32 = 14.0
+const LENS_TITLE: f32 = 24.0
+const LENS_BADGE: f32 = 20.0
+const LENS_CLOSE: f32 = 22.0
+/// Room between the panel and the edge of the window.
+const LENS_MARGIN: f32 = 8.0
+
+/// Where the panel is, and where its pointer starts on it; it points at nothing while the note is
+/// scrolled away.
+@derive(Copy, Eq)
+struct LensPlace { at: ui.Rect, above: bool, arrow: Option<f32> }
+
+/// What the lens hangs from in the window, and whether it has to go above it.
+@derive(Copy, Eq)
+struct LensAnchor { at: ui.Rect, above: bool = false, pinned: bool = false }
+
+/// The cursor's column, or the edge of the score that it is scrolled beyond.
+fn AppState.lens_anchor(s: AppState) -> LensAnchor {
+    let place = s.score_place()
+    let top_of_score = TOP_BAR_HEIGHT + STRIP_HEIGHT + TOOL_BAR_HEIGHT
+    let upper = LensAnchor { at: ui.Rect.new(0.0, top_of_score, place.view.w, 0.0), pinned: true }
+    let .Some(cursor) = s.score.cursor else { return upper }
+    let .Some(found) = s.score.layout.locate_cursor(cursor) else { return upper }
+    let p = place.points_per_space
+    let system: view engrave.SystemLayout = s.score.layout.systems[found.system]
+    let column = scaled_bounds(found.column, p)
+    let y = place.top_of(system.y) + column.y - s.score.scroll.y
+    if y + column.h <= 0.0 { return upper }
+    if y >= place.view.h { return LensAnchor { at: ui.Rect.new(0.0, top_of_score + place.view.h, place.view.w, 0.0), above: true, pinned: true } }
+    LensAnchor { at: ui.Rect.new(place.paper.x - s.score.scroll.x + column.x, top_of_score + y, column.w, column.h) }
+}
+
+/// Beside the anchor on the side it asks for, on the other when only that has room, in the middle
+/// of the anchor and inside the window. With room on neither side it runs off the far edge.
+fn place_lens(anchor: LensAnchor, size: ui.Size, window: ui.Size) -> LensPlace {
+    let over = anchor.at.y - LENS_GAP - size.h
+    let under = anchor.at.bottom() + LENS_GAP
+    let fits_over = over >= LENS_MARGIN
+    let fits_under = under + size.h <= window.h - LENS_MARGIN
+    let above = if anchor.above { fits_over || !fits_under } else { !fits_under && fits_over }
+    let middle = anchor.at.x + anchor.at.w * 0.5
+    let x = std.f32.clamp(middle - size.w * 0.5, LENS_MARGIN, std.f32.max(window.w - LENS_MARGIN - size.w, LENS_MARGIN))
+    let tip = std.f32.clamp(middle - x, LENS_ARROW_MARGIN, size.w - LENS_ARROW_MARGIN)
+    LensPlace {
+        at: ui.Rect.new(x, std.f32.max(if above { over } else { under }, LENS_MARGIN), size.w, size.h), above
+        arrow: if anchor.pinned { .None } else { .Some(tip - LENS_ARROW.w * 0.5) }
+    }
+}
+
+/// The id of the panel, for `kit.is_press_beside`.
+pub fn lens_panel_id() -> ui.Id { kit.panel_id(ui.key("root"), "lens") }
+
+/// The user pressed beside the open lens, on the score or on nothing that takes a press: the lens is
+/// left. Ask after the scene had the input. A button beside the lens does its own work, and a key
+/// or tile of the editor leaves the lens itself.
+pub fn AppState.leaves_lens(s: AppState, scene: ui.Scene<Msg>, input: ui.Input) -> bool {
+    if !s.lens.is_open() || s.has_dialog() || !kit.is_press_beside(scene, lens_panel_id(), input) { return false }
+    let taken = scene.focused()
+    let middle = ui.key("root").child("frame").child("middle")
+    // The grounds of the score and of the palette take the pointer for scrolling and the cursor.
+    taken.is_none() || taken == middle.child("score").child("touch") || taken == middle.child("palette").child("list").child("touch")
+}
+
+/// Draws the open lens over the window; nothing without one, or while a dialog covers it.
+pub fn lens_view(s: AppState, mut v: ui.View<Msg>) {
+    if s.has_dialog() { return }
+    let .Some(open) = s.lens.open else { return }
+    let draft: view core.LensDraft = open.draft()
+    let look = lens_look(draft)
+    let chrome = s.appearance.chrome()
+    let pen = LensPen { k: s.appearance.kit().standing_on(chrome.panel), chrome: chrome.to_owned() }
+    let height = LENS_TOP + LENS_TITLE + lens_body_height(s.lens, draft, look.width, mut v) + LENS_BOTTOM
+    let place = place_lens(s.lens_anchor(), ui.Size { w: look.width, h: height }, s.window)
+    v.stack("lens", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x, top: place.at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        paint_lens_shadow(place.at, mut v)
+        let panel = v.style(ui.Style {
+            overlay: true, bg: .Some(chrome.panel), radius: LENS_RADIUS, border_w: 1.0, border: .Some(chrome.accent)
+            pad: ui.Insets { left: kit.SPACE_12, top: LENS_TOP, right: kit.SPACE_12, bottom: LENS_BOTTOM }
+        })
+        v.col("panel", ui.Box { style: panel, w: points(look.width), h: .Hug }) { mut v =>
+            v.describe_dialog()
+            v.describe(0, look.title)
+            // A field keeps its caret itself.
+            if s.lens.has_field() { draw_lens(s, draft, look, pen, mut v) } else {
+                let stamp = s.frame_stamp().with(s.lens.changes)
+                v.memo("content", stamp.value) { mut v => draw_lens(s, draft, look, pen, mut v) }
+            }
+        }
+    }
+    if place.arrow is .Some(left) { draw_lens_arrow(place, left, chrome, mut v) }
+}
+
+/// The soft shadow under the panel. The shadow of a `ui.Style` breaks at the corners when it is this
+/// wide, so it is painted as boxes from large to small, each a little darker than the last. More of
+/// them would tint a dark ground: each blend rounds to the eight bits of the window.
+fn paint_lens_shadow(at: ui.Rect, mut v: ui.View<Msg>) {
+    let before: f32 = 1.0
+    for i in 0..LENS_SHADOW_STEPS {
+        // From two and a half widths of the blur outside the panel's edge to as far inside it.
+        let z = 2.5 - 5.0 * i.to_f32() / (LENS_SHADOW_STEPS - 1).to_f32()
+        let shown = 1.0 - LENS_SHADOW_STRENGTH / (1.0 + std.f32.exp(1.7 * z))
+        // The window blends in linear light, where the same strength darkens less.
+        let light = std.f32.pow(shown, 2.2)
+        let grow = z * LENS_SHADOW_BLUR
+        let area = ui.Rect.new(at.x - grow, at.y - grow + LENS_SHADOW_DROP, at.w + 2.0 * grow, at.h + 2.0 * grow)
+        let radius = std.f32.max(grow + LENS_SHADOW_BLUR, LENS_RADIUS)
+        let _ = v.paint_rect(ui.PaintRect { at: area, fill: kit.BLACK.with_alpha(1.0 - light / before), radius })
+        before = light
+    }
+}
+
+fn draw_lens(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
+    bind_lens_keys(s.lens, mut v)
+    draw_lens_title(s, draft, look, pen, mut v)
+    draw_lens_body(s, draft, pen, mut v)
+}
+
+/// The triangle that points at the note.
+fn draw_lens_arrow(place: LensPlace, left: f32, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    // It reaches into the panel, past the border.
+    let top = if place.above { place.at.bottom() - 1.0 - LENS_ARROW_ROOT } else { place.at.y - LENS_ARROW.h + 1.0 }
+    v.stack("lens-arrow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x + left, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.decorative()
+        v.canvas_static_styled("sign", ui.Size { h: LENS_ARROW.h + LENS_ARROW_ROOT, ..LENS_ARROW }, v.style(ui.Style { overlay: true, blocks_input: false })) { mut c =>
+            let (base, tip, root) = if place.above { (LENS_ARROW_ROOT, LENS_ARROW.h + LENS_ARROW_ROOT, 0.0f32) } else { (LENS_ARROW.h, 0.0f32, LENS_ARROW.h + LENS_ARROW_ROOT) }
+            let from = ui.canvas.Pt.new(0.0, base)
+            let peak = ui.canvas.Pt.new(LENS_ARROW.w * 0.5, tip)
+            let to = ui.canvas.Pt.new(LENS_ARROW.w, base)
+            let (left_root, right_root) = (ui.canvas.Pt.new(0.0, root), ui.canvas.Pt.new(LENS_ARROW.w, root))
+            c.tri_solid(from, peak, to, chrome.panel, ui.engine.TRI_SHARP_CA)
+            c.tri_solid(from, to, right_root, chrome.panel, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA)
+            c.tri_solid(from, right_root, left_root, chrome.panel, ui.engine.TRI_SHARP_AB)
+            let line = ui.canvas.StrokeStyle.plain(chrome.accent)
+            c.line(from, peak, line)
+            c.line(peak, to, line)
+        }
+    }
+}
+
+fn draw_lens_title(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, mut v: ui.View<Msg>) {
+    let chrome = pen.chrome
+    let (place, detail) = lens_words(draft, s.song())
+    v.row("title", ui.Box { w: .Fill, h: points(LENS_TITLE), gap: kit.SPACE_8, align: .Center }) { mut v =>
+        if !look.cap.is_empty() {
+            let badge = v.style(ui.Style { bg: .Some(chrome.accent), radius: 5.0 })
+            v.row("badge", ui.Box { w: .Hug, min_w: LENS_BADGE, h: points(LENS_BADGE), align: .Center, justify: .Center, style: badge }) { mut v =>
+                kit.mono_text(mut v, "key", look.cap, 11.5, 700, chrome.accent_ink)
+            }
+        }
+        kit.frame_text(mut v, "name", look.title, 13.5, 650, pen.k.c.text_base)
+        // Takes the room left over, and cuts a long curve off rather than the buttons.
+        v.row("words", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            kit.mono_text(mut v, "place", "$place · ", 10.5, 400, pen.k.c.text_muted)
+            kit.text_line(mut v, "detail", detail, kit.TextStyle { size: 10.5, line: 14.0, face: kit.mono_face(500) }, chrome.accent_text, .Fill)
+        }
+        if draft is .Curve(curve) { draw_curve_switch(curve, pen, mut v) }
+        if !draft.removal().is_empty() {
+            kit.bar_button(mut v, "remove", "Remove", kit.BarButtonSpec { h: LENS_CLOSE }, pen.k, lens_close(.Remove)) { mut v =>
+                v.row("face", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v =>
+                    kit.frame_text(mut v, "name", "Remove", 11.5, 500, pen.k.c.text_muted)
+                }
+            }
+        }
+        helped(s, mut v, "close", "Cancel", "Close without changes", kit.BarButtonSpec { w: points(LENS_CLOSE), h: LENS_CLOSE }, pen.k, lens_close(.Cancel)) { mut v =>
+            v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.frame_text(mut v, "sign", "×", 15.0, 400, pen.k.c.text_muted) }
+        }
+    }
+}
+
+fn lens_look(draft: core.LensDraft) -> LensLook {
+    match draft {
+        .Arpeggio(_) => arpeggio_look()
+        .Barre(_) => barre_look()
+        .Chooser(d) => chooser_look(d)
+        .Curve(d) => curve_look(d)
+        .Grace(_) => grace_look()
+        .Harmonic(_) => harmonic_look()
+        .Rake(_) => rake_look()
+        .Slide(_) => slide_look()
+        .Text(d) => text_look(d)
+        .Tuplet(_) => tuplet_look()
+        .None => LensLook { title: "", width: 0.0 }
+    }
+}
+
+/// The keys of the lens for the status bar, before Enter and Esc, and what each does.
+fn lens_hints(draft: core.LensDraft) -> Vec<(str, str)> {
+    match draft {
+        .Arpeggio(_) => arpeggio_hints()
+        .Barre(_) => barre_hints()
+        .Chooser(d) => chooser_hints(d)
+        .Curve(d) => curve_hints(d)
+        .Grace(_) => grace_hints()
+        .Harmonic(_) => harmonic_hints()
+        .Rake(_) => rake_hints()
+        .Slide(_) => slide_hints()
+        .Text(_) => [("A–Z", "Type")]
+        .Tuplet(_) => tuplet_hints()
+        .None => []
+    }
+}
+
+/// The line after the title: where the lens works, and what the draft makes of it.
+fn lens_words(draft: core.LensDraft, song: core.Song) -> (str, str) {
+    match draft {
+        .Arpeggio(d) => (core.beat_place(d.targets(), song), arpeggio_words(d))
+        .Barre(d) => (core.beat_place(d.targets(), song), d.barre().label())
+        .Chooser(d) => chooser_words(d, song)
+        .Curve(d) => curve_words(d, song)
+        .Grace(d) => (core.beat_place(d.targets(), song), grace_words(d))
+        .Harmonic(d) => (core.note_place(d.targets()), harmonic_words(d))
+        .Rake(d) => (core.beat_place(d.targets(), song), rake_words(d))
+        .Slide(d) => (core.note_place(d.targets()), std.text.ascii_lower_str(d.choice().name()))
+        .Text(d) => (core.shown_beat_place(d.targets(), song), text_words(d))
+        .Tuplet(d) => (core.beat_place(d.targets(), song), tuplet_words(d))
+        .None => ("", "")
+    }
+}
+
+/// Everything below the title row.
+fn draw_lens_body(s: AppState, draft: core.LensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    match draft {
+        .Arpeggio(d) => draw_arpeggio(d, pen, mut v)
+        .Barre(d) => draw_barre(d, pen, mut v)
+        .Chooser(d) => draw_chooser(s, d, pen, mut v)
+        .Curve(d) => draw_curve(s, d, pen, mut v)
+        .Grace(d) => draw_grace(d, pen, mut v)
+        .Harmonic(d) => draw_harmonic(d, pen, mut v)
+        .Rake(d) => draw_rake(s, d, pen, mut v)
+        .Slide(d) => draw_slide(s, d, pen, mut v)
+        .Text(d) => draw_text_lens(s, d, pen, mut v)
+        .Tuplet(d) => draw_tuplet(d, s.lens.refusal(), pen, mut v)
+        .None => {}
+    }
+}
+
+/// The height of the body: on which side of the note there is room for the panel hangs on it.
+fn lens_body_height(l: LensState, draft: core.LensDraft, width: f32, mut v: ui.View<Msg>) -> f32 {
+    match draft {
+        .Arpeggio(_) => ARPEGGIO_HEIGHT
+        .Barre(_) | .Rake(_) => kit.SPACE_8 + 2.0 * LENS_ROW + kit.SPACE_4
+        .Chooser(d) => chooser_height(d)
+        .Curve(_) => CURVE_HEIGHT
+        .Grace(_) => GRACE_HEIGHT
+        .Harmonic(_) => HARMONIC_HEIGHT
+        .Slide(d) => slide_height(d)
+        .Text(_) => TEXT_LENS_HEIGHT
+        .Tuplet(_) => tuplet_height(l.refusal(), width, mut v)
+        .None => 0.0
+    }
+}

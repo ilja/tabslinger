@@ -32,7 +32,6 @@ pub fn AppState.bar_course(s: AppState) -> BarCourse {
 
 /// Puts `mark` on the cursor's bar as one undo step; a refusal shows in the status bar.
 pub fn AppState.mark_course(mut s: AppState, mark: CourseMark) {
-    s.leave_lens_or_report()
     let bar = s.open.session().cursor().bar.to_u32() + 1
     let command: core.Command = match mark {
         .Swing(swing) => .SetSwing(core.SetSwing { bar, swing })

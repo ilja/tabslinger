@@ -1,46 +1,49 @@
-/// Where the lenses join the window. The keys, the commands, the pointer and the score ask here, so
-/// that the lens itself, its state and its view, can stand in files of its own.
-///
-/// Until the lens views are there, every body is a stand-in: no lens is ever open.
+/// The open lens in the window: how it opens on the document of the state, how it closes, and what
+/// its keys and controls do there.
 namespace app
-
-/// Opens the lens of `kind` on the cursor's note or the selection, or says why not. The key has been
-/// pressed: the note takes the technique, or the lens has something to do there.
-pub fn AppState.open_lens(mut s: AppState, kind: core.LensKind) {
-    let status = s.technique_of(.Lens(kind))
-    if status.blocked is .Some(reason) { s.report("$reason") } else { s.report(NOT_YET) }
-}
 
 /// What the actions say whose panel is not there yet.
 const NOT_YET: str = "This version cannot do that yet."
 
+/// Opens the lens of `kind` on the cursor's note or the selection, or says why not.
+pub fn AppState.open_lens(mut s: AppState, kind: core.LensKind) {
+    app.open_lens(mut s.lens, mut s.open, kind) catch { reason => return s.report("$reason") }
+    s.refresh_score()
+}
+
 /// The kind of the open lens.
-pub fn AppState.lens_kind(_s: AppState) -> Option<core.LensKind> { .None }
+pub fn AppState.lens_kind(s: AppState) -> Option<core.LensKind> { s.lens.kind() }
 
-/// Puts the draft in the song as one step and closes the lens; answers why the song refused it.
-fn AppState.apply_lens(mut _s: AppState) -> Option<str> { .None }
-
-/// Closes the lens because the user went elsewhere: an untouched new draft is dropped.
-fn AppState.leave_lens(mut _s: AppState) -> Option<str> { .None }
-
-/// Closes the lens and leaves the song as it is.
-fn AppState.cancel_lens(mut _s: AppState) {}
+/// Closes an open lens; answers why the song refused its draft.
+fn AppState.end_lens(mut s: AppState, how: LensClose) -> Option<str> {
+    if !s.lens.is_open() { return .None }
+    let refused = (try close_lens(mut s.lens, mut s.open, how)).err()
+    s.refresh_score()
+    if refused is .Some(error) { .Some("$error") } else { .None }
+}
 
 /// Leaves the lens where nothing can show an error at once, as for a press beside it: the error
 /// stays until a key.
 pub fn AppState.leave_lens_or_report(mut s: AppState) {
-    if s.leave_lens() is .Some(error) { s.report_until_a_key(error) }
+    if s.end_lens(.Leave) is .Some(error) { s.report_until_a_key(error) }
 }
 
-/// Keeps the lens true to a song that changed under it.
-fn AppState.follow_lens(mut _s: AppState) {}
-
-/// The commands of the open draft, which the score shows and the song does not have.
-fn AppState.draft_commands(_s: AppState) -> Vec<core.Command> { [] }
-
-/// Gives a key to the open lens; `typing` while a text field has the keys. False leaves it to the
-/// rest of the window.
-fn AppState.press_in_lens(mut _s: AppState, _key: ui.KeyIn, _mods: ui.Mods, _typing: bool) -> bool { false }
-
-/// The lens beside the note, under every dialog.
-fn draw_lens(_s: AppState, mut _v: ui.View<Msg>) {}
+/// Does what a control or a key of the open lens says.
+fn AppState.answer_lens(mut s: AppState, move msg: LensMsg) {
+    if msg is .KeepKeys { return }
+    if msg is .Close { how } && how == .Leave { return s.leave_lens_or_report() }
+    let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }
+    // Any key ends the time of an error.
+    if pressed is .Some(_) { s.status_error = .None }
+    let answer = lens_message(mut s.lens, mut s.open, move msg)
+    s.refresh_score()
+    match answer {
+        .Done | .Passed => {}
+        .Failed(reason) => s.report(reason)
+        .Unused => {
+            // The key of another lens moves on to that one.
+            let .Some(press) = pressed else { return }
+            if editor_key(press.key, press.mods, Platform.current()) is .Some(key) && key is .Lens(_) { s.press_key(key) }
+        }
+    }
+}

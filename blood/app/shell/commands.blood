@@ -32,8 +32,7 @@ pub fn AppState.run_action(mut s: AppState, run: Run, mut tx: Tx) needs { std.sy
 pub fn AppState.press_key(mut s: AppState, key: core.EditorKey) {
     let open_lens = s.lens_kind()
     let closes = if open_lens is .Some(kind) { key == .Lens(kind) } else { false }
-    if key is .Undo | .Redo { s.cancel_lens() }
-    let refused = if closes { s.apply_lens() } else { s.leave_lens() }
+    let refused = s.end_lens(if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave })
     s.status_error = .None
     if refused is .Some(error) { s.report(error) } else if !closes {
         let before = s.listen_for(key)
@@ -47,12 +46,10 @@ pub fn AppState.press_key(mut s: AppState, key: core.EditorKey) {
 fn AppState.press_editor_key(mut s: AppState, key: core.EditorKey) {
     let effect = try { s.open.edit_session({ mut session => session.press(key)? })? } catch { error => return s.report("$error") }
     s.refresh_score()
-    match effect {
-        .OpenLens { lens, .. } => s.open_lens(lens)
-        // The key of a technique that the note does not take says why.
-        .Nothing => { if key is .Lens(_) && s.technique_of(key).blocked is .Some(reason) { s.report("$reason") } }
-        .Edited(_) | .Cursor => {}
-    }
+    if effect is .OpenLens { lens, .. } { return s.open_lens(lens) }
+    // The key of a technique that the note does not take says why. As in Rust it does so too where the
+    // key has just moved a typed fret to its string.
+    if key is .Lens(_) && s.technique_of(key).blocked is .Some(reason) { s.report("$reason") }
 }
 
 fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {

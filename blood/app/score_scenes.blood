@@ -49,7 +49,10 @@ pub fn scene_state(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.
         "strip-long" => sectioned_scene(300)
         "playing" => playing_scene(.Light)
         "playing-dark" => playing_scene(.Dark)
-        _ => return edit_scene_state(name)
+        _ => {
+            let edited = edit_scene_state(name)
+            return if edited is .Some(_) { edited } else { lens_scene(name) }
+        }
     })
 }
 

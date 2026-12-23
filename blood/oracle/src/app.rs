@@ -7,8 +7,7 @@ use std::io;
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use tabslinger::{AppState, app_spec};
 use tabslinger_core::{
-    EditorKey, Song, encode_song, long_sample_song, new_document_song, sample_song, technique_song,
-    technique_status,
+    Song, encode_song, long_sample_song, new_document_song, sample_song, technique_song,
 };
 use tabslinger_mcp::Request;
 use tabslinger_ui::{ScoreGesture, SystemHit};
@@ -18,7 +17,7 @@ use crate::song_text::hash;
 use crate::writer::Golden;
 
 const RUNS: u64 = 60;
-const STEPS: usize = 40;
+const STEPS: usize = 50;
 
 /// What a run starts from, as the test picks it.
 fn song_of(run: u64) -> Song {
@@ -71,7 +70,8 @@ fn key(random: &mut Random) -> ScriptKey {
         }
         50..=61 => typed("", sign(random, "trkuahilmopvx[].'<>qQ")),
         62..=69 => typed("s", sign(random, "TRKIASDGHQJ>")),
-        // Those that open a lens where the note takes it, and say why where it does not.
+        // Those that open a lens where the note takes it, and say why where it does not. The keys
+        // after them are for the lens.
         70..=73 => typed("", sign(random, "fbcdegnsw/")),
         74..=75 => typed("s", sign(random, "UPVWXBOF")),
         76..=81 => typed("t", sign(random, "123456789")),
@@ -116,17 +116,6 @@ fn mods_of(letters: &str) -> Mods {
     }
 }
 
-/// The key opens a lens, which the scripts leave out: its views are tested by themselves.
-fn opens_lens(state: &AppState, event: &KeyEvent) -> bool {
-    let Some(key @ EditorKey::Lens(_)) = tabslinger_ui::editor_key(event) else {
-        return false;
-    };
-    let session = state.open.session();
-    let status = technique_status(key, &session.targets());
-    // With string keys a letter after a fret number moves the note.
-    status.blocked.is_none() || session.string_keys()
-}
-
 /// A beat of the cursor's voice, or the end of its bar.
 fn place(random: &mut Random, state: &AppState) -> (usize, usize) {
     let session = state.open.session();
@@ -153,14 +142,11 @@ fn hit((bar, beat): (usize, usize), voice: usize, string: Option<u8>) -> SystemH
 fn step(random: &mut Random, window: &mut Runtime<AppState>) -> String {
     let voice = window.state.open.session().cursor().voice;
     match random.below(100) {
-        0..=79 => loop {
+        0..=79 => {
             let key = key(random);
-            if opens_lens(&window.state, &key.event) {
-                continue;
-            }
             window.key(key.event);
-            break format!("key {}", key.text);
-        },
+            format!("key {}", key.text)
+        }
         80..=86 => {
             let at = place(random, &window.state);
             let string = u8::try_from(random.below(6)).expect("a string") + 1;
@@ -212,18 +198,24 @@ fn step(random: &mut Random, window: &mut Runtime<AppState>) -> String {
     }
 }
 
-/// What the status bar says, how many beats are selected, the bars that flash and the revision.
+/// What the status bar says, how many beats are selected, the bars that flash, the revision and
+/// whether a lens is open.
 fn state_text(state: &AppState) -> String {
     let session = state.open.session();
     let flash: Vec<String> = state.score.flash.iter().map(usize::to_string).collect();
     let error = state.status_error.as_ref().map(|error| &*error.message);
     format!(
-        "{}\t{}\t{}\t{}\t{}",
+        "{}\t{}\t{}\t{}\t{}\t{}",
         state.readout().position_text(),
         error.unwrap_or("-"),
         session.selected_beats().count(),
         flash.join(" "),
-        state.open.document().revision()
+        state.open.document().revision(),
+        if state.lens_kind().is_some() {
+            "lens"
+        } else {
+            "-"
+        }
     )
 }
 

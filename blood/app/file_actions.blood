@@ -26,6 +26,8 @@ pub fn FileState.blocks_keys(f: FileState) -> bool { f.guard.is_asking() || f.er
 /// Does `action`, asking about unsaved changes first.
 pub fn AppState.request(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
+    // Leaving the song closes an open lens, so that the question covers it.
+    s.leave_lens_or_report()
     // The question takes the place of an open Settings.
     let step = s.files.guard.request(move action, s.open.is_dirty())
     match move step {

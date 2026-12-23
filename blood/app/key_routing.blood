@@ -1,5 +1,5 @@
-/// Which key does what. A key that no button and no field of the window took comes here: the frame's
-/// own keys first, then an open lens, then the editor.
+/// Which key does what. A key that no button, no field and no open lens of the window took comes
+/// here: the frame's own keys first, then those of the editor.
 namespace app
 
 /// The keys held with another one, as this platform names them. Off the Mac the one Ctrl key counts
@@ -121,10 +121,6 @@ fn shifted_letter_key(letter: u32) -> Option<core.EditorKey> {
 /// A key that nothing in the window took; `typing` while a text field has the keys.
 fn AppState.press_window_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typing: bool, mut tx: Tx) needs { std.sys.Fs } {
     if s.press_frame_key(key, mods, typing, mut tx) || s.has_dialog() { return }
-    if s.lens_kind() is .Some(_) {
-        s.status_error = .None
-        if s.press_in_lens(key, mods, typing) { return }
-    }
     if typing { return }
     // Any key ends the time of an error.
     s.status_error = .None

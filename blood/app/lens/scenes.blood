@@ -1,0 +1,55 @@
+/// The scenes with an open lens, for `--scene`.
+namespace app
+
+pub const LENS_SCENES: [str; 27] = [
+    "lens-bend", "lens-whammy", "lens-harmonic", "lens-slide", "lens-grace", "lens-tuplet", "lens-leftfinger", "lens-rightfinger", "lens-rasgueado"
+    "lens-rake", "rake-lens-light", "lens-arpeggio", "arpeggio-lens-light", "lens-scrape", "scrape-lens-light", "lens-swell", "swell-lens-light"
+    "lens-wah", "wah-lens-light", "lens-barre", "barre-lens-light", "lens-octave", "octave-lens-light", "lens-dynamic", "lens-sound", "lens-chordname"
+    "lens-text",
+]
+
+/// The state of lens scene `name`; none for an unknown one.
+pub fn lens_scene(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
+    let light = name.ends_with("-lens-light")
+    let word = if light { name[0..name.len() - 11].clone() } else if name.starts_with("lens-") { name[5..name.len()].clone() } else { return .None }
+    // Most stand on the bent half note of bar 6.
+    let half = core.Cursor { bar: 5, pos: core.Fraction.new(1, 4), string: 2 }
+    let (kind, cursor, typed): (core.LensKind, core.Cursor, str) = match word {
+        "bend" => (.Bend, half, "")
+        "whammy" => (.Whammy, half, "")
+        "harmonic" => (.Harmonic, half, "2")
+        // The eighth of bar 2 slides into the next note.
+        "slide" => (.Slide, core.Cursor { bar: 1, pos: core.Fraction.new(1, 2), string: 3 }, "")
+        "grace" => (.Grace, half, "8h>9s")
+        // Three eighths of the first bar become a triplet.
+        "tuplet" => (.Tuplet, core.Cursor { string: 5 }, "")
+        "leftfinger" => (.LeftFinger, half, "3")
+        "rightfinger" => (.RightFinger, half, "m")
+        "rasgueado" => (.Rasgueado, half, "b")
+        "rake" => (.Rake, half, "")
+        "arpeggio" => (.Arpeggio, core.Cursor { string: 6 }, "")
+        "scrape" => (.Scrape, core.Cursor { bar: 1, string: 6 }, "")
+        "swell" => (.Swell, core.Cursor { bar: 2, string: 3 }, "")
+        "wah" => (.Wah, core.Cursor { bar: 3, string: 3 }, "")
+        "barre" => (.Barre, half, "")
+        "octave" => (.Octave, half, "")
+        "dynamic" => (.Dynamic, half, "")
+        "sound" => (.Sound, half, "")
+        "chordname" => (.ChordName, half, "")
+        "text" => (.Text, half, "")
+        _ => return .None
+    }
+    let theme: kit.ThemeChoice = if light { .Light } else { .Dark }
+    let s = if kind is .Arpeggio | .Scrape | .Swell | .Wah { blank_scene_with(theme, gesture_commands()) } else { themed_scene(core.sample_song(), theme) }
+    s.place_cursor(cursor)
+    s.open_lens(kind)
+    for ch in typed.chars() { s.answer_lens(.Key { key: if ch == '>' { .Right } else { .Char(ch) }, mods: ui.Mods {} }) }
+    if kind == .Bend {
+        // The end of the hold is being dragged earlier.
+        let scale = PitchScale { low: 0, high: 6 }
+        let hold = scale.place(core.CurvePoint { time: 8, quarter_tones: 4 })
+        s.answer_lens(.Graph { drag: .PressGraph { x: hold.x, y: hold.y } })
+        s.answer_lens(.Key { key: .Left, mods: ui.Mods {} })
+    }
+    .Some(s)
+}

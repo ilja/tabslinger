@@ -1,0 +1,77 @@
+/// The curves to start from, each with its number key and a small picture.
+namespace app
+
+/// From the line on the left to the rows.
+const PRESET_INSET: f32 = 12.0
+const PRESET_ROW: f32 = 22.0
+const PRESET_PICTURE: ui.Size = ui.Size { w: 42.0, h: 16.0 }
+/// Top and bottom of a picture's curve.
+const PRESET_TOP: f32 = 3.0
+const PRESET_BOTTOM: f32 = 13.0
+
+fn draw_curve_presets(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    v.row("presets", ui.Box { w: .Fill, h: .Fill, gap: PRESET_INSET }) { mut v =>
+        block(mut v, "line", points(1.0), .Fill, pen.chrome.control_border)
+        v.col("list", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_preset_list(d, pen, mut v) }
+    }
+}
+
+fn draw_preset_list(d: core.CurveLensDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    kit.section_label(mut v, "title", "Start from", pen.k.c.text_base)
+    v.spacer("under-title", .Fill, points(2.0))
+    lens_note(mut v, "words", "Examples. Pick one, then drag it.", 10.4, 400, pen.k.c.text_muted)
+    v.spacer("over-rows", .Fill, points(6.0))
+    for index in 0..core.CURVE_PRESET_COUNT {
+        if index > 0 { v.spacer("gap-$index", .Fill, points(1.0)) }
+        draw_curve_preset(d, index, pen, mut v)
+    }
+}
+
+fn draw_curve_preset(d: core.CurveLensDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
+    let chrome = pen.chrome
+    let preset = d.tab().preset(index)
+    let from = d.preset() == .Some(index)
+    let spec = kit.BarButtonSpec { w: .Fill, h: PRESET_ROW, radius: 5.0, checked: .Some(from), fill: if from { chrome.control_fill } else { ui.Color.clear() } }
+    kit.bar_button(mut v, "preset-${index + 1}", preset.name, spec, pen.k, lens_pick(.Preset { index })) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(3.0, 6.0) }) { mut v =>
+            v.row("words", ui.Box { w: .Hug, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+                kit.key_cap(mut v, "cap", "${index + 1}", kit.KeyCapColors.of(chrome))
+                kit.frame_text(mut v, "name", preset.name, 11.5, 400, pen.k.c.text_base)
+                if from && d.changed_from_preset() { draw_edited_chip(pen, mut v) }
+            }
+            v.spacer("room", .Fill, points(1.0))
+            let ink = if from { chrome.accent_text } else { pen.k.c.text_muted }
+            v.canvas_static("picture", PRESET_PICTURE) { mut c => paint_preset(mut c, d.tab(), preset.draft, ink, chrome.strong_border) }
+        }
+    }
+}
+
+fn draw_edited_chip(pen: LensPen, mut v: ui.View<Msg>) {
+    let edge = ui.Color.over_srgb(pen.chrome.control_fill, pen.chrome.accent, 0.45)
+    let chip = v.style(ui.Style { radius: 3.0, border_w: 1.0, border: .Some(edge), pad: ui.Insets.xy(3.0, 0.0) })
+    v.row("edited", ui.Box { w: .Hug, h: .Hug, style: chip }) { mut v =>
+        kit.text_line(mut v, "word", "edited", kit.TextStyle { size: 9.0, line: 11.0, face: kit.FACE_SANS }, pen.chrome.accent_text, .Hug)
+    }
+}
+
+/// The preset's curve over its resting line.
+fn paint_preset(mut c: ui.canvas.Ctx, tab: core.CurveTab, draft: core.CurveDraft, ink: ui.Color, rest: ui.Color) {
+    // A bend rises from the bottom; the whammy bar falls from the top.
+    let (zero, far, least) = if tab == .Bend { (PRESET_BOTTOM, PRESET_TOP, 4.0f32) } else { (PRESET_TOP, PRESET_BOTTOM, 8.0f32) }
+    let points = draft.points()
+    let reach = least
+    for point in points { reach = std.f32.max(reach, point.quarter_tones.to_f32().abs()) }
+    c.line(ui.canvas.Pt.new(2.0, zero + 0.5), ui.canvas.Pt.new(PRESET_PICTURE.w - 2.0, zero + 0.5), ui.canvas.StrokeStyle.plain(rest))
+    let style = ui.canvas.StrokeStyle { width: 1.6, ink, caps: ui.CAP_ROUND }
+    // A step up to a pre-bent start, then S-shaped between the pitches.
+    let from = ui.canvas.Pt.new(2.0, zero)
+    for point in points {
+        let to = ui.canvas.Pt.new(2.0 + point.time.to_f32() / 12.0 * (PRESET_PICTURE.w - 4.0), zero + (far - zero) * point.quarter_tones.to_f32().abs() / reach)
+        if from == to { continue }
+        if from.x == to.x || from.y == to.y { c.line(from, to, style) } else {
+            let middle = (from.x + to.x) * 0.5
+            c.cubic_bezier(from, ui.canvas.Pt.new(middle, from.y), ui.canvas.Pt.new(middle, to.y), to, style)
+        }
+        from = to
+    }
+}

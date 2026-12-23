@@ -1,0 +1,48 @@
+/// The geometry of the curve graph.
+namespace app
+
+fn plot_at(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+test "a press takes a point or the line between two" {
+    let bend = core.BendCurve.bend_release()
+    let scale = PitchScale.of(.Bend, bend.points())
+    assert scale.place(bend.points()[2]) == plot_at(228.0, 36.0)
+    assert plot_hit(bend.points(), scale, plot_at(232.0, 32.0)) == .Some(.Point(2))
+    // The middle of the hold.
+    assert plot_hit(bend.points(), scale, plot_at(180.0, 38.0)) == .Some(.Line { time: 6, pitch: 4 })
+    assert plot_hit(bend.points(), scale, plot_at(180.0, 80.0)) is .None
+}
+
+test "of two points at one place a press takes the one on top" {
+    let points = [core.CurvePoint { time: 0, quarter_tones: 0 }, core.CurvePoint { time: 6, quarter_tones: 4 }, core.CurvePoint { time: 6, quarter_tones: 4 }]
+    let scale = PitchScale.of(.Bend, points)
+    assert plot_hit(points, scale, scale.place(points[1])) == .Some(.Point(2))
+}
+
+test "the scale grows with the curve and reads back" {
+    let bend = core.BendCurve.bend_release()
+    let scale = PitchScale.of(.Bend, bend.points())
+    assert scale == PitchScale { low: 0, high: 6 }
+    assert scale.pitch_at(scale.y(5)) == 5
+    // Above the graph.
+    assert scale.pitch_at(PLOT_TOP - 28.0) == 8
+    let tall = PitchScale.of(.Bend, [core.CurvePoint { time: 0, quarter_tones: 12 }])
+    assert tall.high == 12 && tall.grid_step() == 2
+    let deep = PitchScale.of(.Whammy, [core.CurvePoint { time: 0, quarter_tones: -24 }])
+    assert deep == PitchScale { low: -24, high: 4 } && deep.grid_step() == 8
+}
+
+test "a pointer far away or nowhere still names a step" {
+    let scale = PitchScale { low: 0, high: 6 }
+    assert plot_time(std.f32.INFINITY) == 1000 && plot_time(std.f32.NAN) == 0
+    assert scale.pitch_at(std.f32.INFINITY) == -1000
+}
+
+test "a bent line starts and ends at its points" {
+    for to in [plot_at(60.0, 10.0), plot_at(60.0, 90.0), plot_at(60.0, 40.0)] {
+        let line = CurveLine.between(plot_at(20.0, 40.0), to)
+        assert line.at(0.0) == plot_at(20.0, 40.0)
+        assert ui.canvas.Pt.dist(line.at(1.0), to) < 0.001
+        assert line.straight == (to.y == 40.0)
+    }
+}

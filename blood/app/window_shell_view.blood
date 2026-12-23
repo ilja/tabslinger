@@ -5,7 +5,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: fill_style(mut v, k.c.page) }) { mut v =>
         draw_frame(s, mut v)
-        if !s.has_dialog() { draw_lens(s, mut v) }
+        lens_view(s, mut v)
         draw_draft_dialog(s, mut v)
         if s.settings_dialog.open { draw_settings(s, mut v) }
         match s.popup {
@@ -39,6 +39,7 @@ fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
             v.memo("techniques", palette.value) { mut v => draw_technique_palette(s, mut v) }
         }
         let status = s.frame_stamp().with(said.position_stamp.value).with(s.playability.warnings.len()).with_text(if s.status_error is .Some(error) { error.message } else { "" })
+            .with(s.lens.status_code())
         v.memo("status", status.value) { mut v => draw_status_bar(s, said, mut v) }
     }
 }

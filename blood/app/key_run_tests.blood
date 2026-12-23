@@ -35,6 +35,15 @@ fn script_hit(s: AppState, words: [str], at: u64, string: Option<u8>) -> engrave
     engrave.SystemHit { bar: word_at(words, at), voice: s.open.session().cursor().voice, beat: word_at(words, at + 1), string }
 }
 
+/// A key as the window hands it on: the open lens has bound all but Space and those with a command key.
+fn AppState.press_run_key(mut s: AppState, press: KeyPress) needs { std.sys.Fs, std.tasks.Tasks } {
+    let tx = Tx {}
+    let plain = !press.mods.cmd && !press.mods.ctrl && !press.mods.opt
+    if s.lens.is_open() && plain && !(press.key is .Space) { s.update(.Lens { by: .Key { key: press.key, mods: press.mods } }, mut tx) } else {
+        s.update(.Key { key: press.key, mods: press.mods, typing: false }, mut tx)
+    }
+}
+
 /// Every step but a key.
 fn AppState.run_key_step(mut s: AppState, words: [str]) needs { std.sys.Fs, std.tasks.Tasks } {
     match words[0] {
@@ -66,7 +75,7 @@ fn AppState.run_key_step(mut s: AppState, words: [str]) needs { std.sys.Fs, std.
 fn AppState.key_run_text(s: AppState) -> str {
     let error: str = if s.status_error is .Some(error) { error.message.clone() } else { "-" }
     let flash = std.text.join(["$bar" for bar in s.score.flash], " ")
-    "${s.readout().position_text()}\t$error\t${s.open.session().selected_beats().len()}\t$flash\t${s.open.document().revision()}"
+    "${s.readout().position_text()}\t$error\t${s.open.session().selected_beats().len()}\t$flash\t${s.open.document().revision()}\t${if s.lens.is_open() { "lens" } else { "-" }}"
 }
 
 /// 64-bit FNV-1a of `text` and a line end.
@@ -97,8 +106,7 @@ test "keys, presses and agents do to the whole window what they do in Rust" {
                 let words = fields[0].split(" ")
                 if words[0] == "key" {
                     let press = script_key(words[1])
-                    let tx = Tx {}
-                    s.update(.Key { key: press.key, mods: press.mods, typing: false }, mut tx)
+                    s.press_run_key(press)
                 } else { s.run_key_step(words) }
                 assert wrong_step(s, line, fields[0]) == ""
             }

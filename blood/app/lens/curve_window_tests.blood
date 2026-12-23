@@ -1,0 +1,155 @@
+/// The curve graph under the pointer, and its keys.
+namespace app
+
+/// A time step is 24 points wide and a quarter tone 14 high.
+const DRAG_STEP: f32 = 24.0
+const DRAG_QUARTER: f32 = 14.0
+
+fn curve_shape(points: [core.CurvePoint]) -> Vec<(i64, i64)> { [(point.time.to_i64(), point.quarter_tones.to_i64()) for point in points] }
+
+/// The bend of the bent note in the song.
+fn LensBench.bend(l: LensBench) -> Vec<(i64, i64)> { if l.marks(5, 1).bend is .Some(bend) { curve_shape(bend.points()) } else { [] } }
+
+/// The points the open draft would put on the note.
+fn LensBench.drafted(l: LensBench) -> Vec<(i64, i64)> {
+    for command in l.state().lens.commands {
+        if command is .SetTechnique(set) { if set.technique is .Bend(bend) { return curve_shape(bend.points()) } }
+    }
+    l.bend()
+}
+
+/// The middle of point `index` in the window.
+fn LensBench.point(l: LensBench, index: u64) -> (f32, f32) {
+    let r = l.b.rect(on_panel("body/graph-column/graph/curve-point#$index/mark"))
+    (r.x + r.w * 0.5, r.y + r.h * 0.5)
+}
+
+const CURVE_CHIP: str = "body/graph-column/graph/curve-chip"
+
+test "dragging a bend point snaps it to the grid" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        l.drag(l.point(2), (-DRAG_STEP - 4.0, -DRAG_QUARTER - 3.0))
+        assert l.drafted() == [(0, 0), (4, 4), (7, 5), (12, 0)]
+        assert l.revision() == 0
+        assert l.b.shows("edited")
+        l.key("↩")
+        assert l.bend() == [(0, 0), (4, 4), (7, 5), (12, 0)]
+        assert l.b.r.state.open.document().history().len() == 1
+        l.edit(.Undo)
+        assert l.bend() == [(0, 0), (4, 4), (8, 4), (12, 0)]
+    }
+}
+
+test "the graph keeps its scale while a point is dragged above it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        // Far above the graph, where a bend ends at three tones; the scale follows on release.
+        l.drag(l.point(2), (0.0, -DRAG_QUARTER * 20.0))
+        assert l.drafted() == [(0, 0), (4, 4), (8, 12), (12, 0)]
+        assert l.b.shows("2½")
+        // The points stand closer on the taller scale: 7 points for a quarter tone.
+        l.drag(l.point(2), (0.0, DRAG_QUARTER))
+        assert l.drafted()[2] == (8i64, 10i64)
+    }
+}
+
+test "the value chip shows while a point is held, and a cancelled drag puts it back" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        assert !l.b.has(on_panel(CURVE_CHIP))
+        let (x, y) = l.point(1)
+        l.input(.Down { x, y })
+        assert l.b.has(on_panel(CURVE_CHIP)) && l.b.shows("Full · beat 2.67")
+        l.input(.Up { x, y })
+        assert !l.b.has(on_panel(CURVE_CHIP))
+        l.input(.Down { x, y })
+        l.input(.Move { x: x + DRAG_STEP, y })
+        assert l.drafted()[1] == (5i64, 4i64)
+        l.input(.Cancel)
+        assert l.drafted() == [(0, 0), (4, 4), (8, 4), (12, 0)] && !l.b.has(on_panel(CURVE_CHIP))
+        assert !l.state().lens.kind().is_none()
+    }
+}
+
+test "a press on the line adds a point and Delete takes it away" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        let (x, y) = l.point(1)
+        l.click_at(x + 2.0 * DRAG_STEP, y)
+        assert l.drafted() == [(0, 0), (4, 4), (6, 4), (8, 4), (12, 0)]
+        l.key("↓")
+        assert l.drafted()[2] == (6i64, 3i64)
+        l.key("⌫")
+        assert l.drafted() == [(0, 0), (4, 4), (8, 4), (12, 0)] && l.kind() == .Some(.Bend)
+        // Nothing is there to take on the empty graph.
+        l.drag((x + 2.0 * DRAG_STEP, y + 42.0), (DRAG_STEP, 0.0))
+        assert l.drafted() == [(0, 0), (4, 4), (8, 4), (12, 0)]
+    }
+}
+
+test "a bar under the graph moves its stretch" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        let strip = l.b.rect(on_panel("body/graph-column/graph/curve-strip-room/curve-strip"))
+        // The hold runs from step 4 to step 8, and the graph's time 0 is 36 points in.
+        l.drag((strip.x + 36.0 + 6.0 * DRAG_STEP, strip.y + strip.h * 0.5), (2.0 * DRAG_STEP, 0.0))
+        assert l.drafted() == [(0, 0), (6, 4), (10, 4), (12, 0)]
+        l.key("⇧←")
+        assert l.drafted() == [(0, 0), (5, 4), (9, 4), (12, 0)]
+    }
+}
+
+test "Tab and the arrows edit points without the pointer" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        l.key("Tab")
+        l.key("↑")
+        assert l.drafted() == [(0, 0), (4, 4), (8, 4), (12, 1)]
+        l.key("⇧Tab")
+        l.key("←")
+        assert l.drafted() == [(0, 0), (4, 4), (7, 4), (12, 1)]
+    }
+}
+
+test "presets answer to keys and clicks and Escape drops them" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        l.keys("1")
+        assert l.drafted() == [(0, 0), (6, 4), (12, 4)]
+        l.click("body/presets/list/preset-4")
+        assert l.drafted() == [(0, 4), (12, 4)]
+        l.key("Esc")
+        assert l.revision() == 0 && l.b.r.state.open.document().song() == core.sample_song()
+    }
+}
+
+test "a new bend applies with its own key" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("B")
+        l.keys("b")
+        assert l.kind() is .None && l.marks(4, 0).bend == .Some(core.BendCurve.full())
+    }
+}
+
+test "the title switches to the whammy bar" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("B")
+        l.click("title/switch/Whammy")
+        assert l.kind() == .Some(.Whammy) && l.b.shows("WHAMMY")
+        l.keys("2")
+        l.key("↩")
+        assert l.beat(4, 0).marks.whammy == .Some(core.WhammyCurve.dive())
+        // The bend that was not used stays out.
+        assert l.marks(4, 0).bend is .None
+    }
+}

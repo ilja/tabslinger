@@ -1,0 +1,35 @@
+/// The rake lens: which way the pick comes, and how many strings it crosses.
+namespace app
+
+fn rake_look() -> LensLook { LensLook { title: "Rake", cap: "⇧X", width: 360.0 } }
+
+fn rake_hints() -> Vec<(str, str)> { [("D U", "Direction"), ("1–5 ← →", "Strings")] }
+
+fn rake_words(d: core.RakeDraft) -> str { "${strum_word(d.direction())}, ${d.strings()} ${if d.strings() == 1 { "string" } else { "strings" }}" }
+
+fn draw_rake(s: AppState, d: core.RakeDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    lens_column(mut v, kit.SPACE_4) { mut v =>
+        named_row(pen, mut v, "ways", "Direction", LENS_ROW_LABEL, LENS_ROW) { mut v =>
+            draw_rake_way(s, d, .Down, "D", "Down", "from the low strings", pen, mut v)
+            draw_rake_way(s, d, .Up, "U", "Up", "from the high strings", pen, mut v)
+        }
+        named_row(pen, mut v, "strings", "Strings", LENS_ROW_LABEL, LENS_ROW) { mut v =>
+            for count in 1..=d.room(d.direction()) {
+                let current = d.strings() == count
+                choice_tile(pen, mut v, "strings-$count", "$count strings", LENS_ROW, current, .RakeStrings { count }) { mut v =>
+                    kit.frame_text(mut v, "count", "$count", 12.0, 600, pen.choice_ink(current))
+                }
+            }
+        }
+    }
+}
+
+fn draw_rake_way(s: AppState, d: core.RakeDraft, direction: core.Strum, key: str, name: str, detail: str, pen: LensPen, mut v: ui.View<Msg>) {
+    let current = d.direction() == direction
+    let blocked = d.room(direction) == 0
+    let help = if blocked { "No string beside the note on that side" } else { "Comes $detail" }
+    let spec = kit.BarButtonSpec { disabled: blocked, ..pen.choice_spec(LENS_ROW, current) }
+    helped(s, mut v, strum_word(direction), "$name, $detail", help, spec, pen.k, lens_pick(.RakeWay { direction })) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_8, align: .Center, justify: .Center }) { mut v => draw_key_and_name(pen, mut v, key, name, current) }
+    }
+}

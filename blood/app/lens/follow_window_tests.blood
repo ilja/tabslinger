@@ -1,0 +1,207 @@
+/// A lens stays on its note through agent edits and scrolling, and leaves in the song what the Rust
+/// app leaves.
+namespace app
+
+test "a text lens follows its beat past an inserted bar" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(4, core.ZERO, 1)
+        l.edit(.Lens(.Text))
+        l.input(.Commit { text: "hello" })
+        l.agent(.InsertBars(core.InsertBars { bar: 1, count: 1 }))
+        assert l.b.shows("bar 6 · beat 1")
+        l.key("↩")
+        assert l.beat(4, 0).marks.text is .None && l.beat(5, 0).marks.text == core.MarkText.new("hello")
+    }
+}
+
+test "a lens whose bar an agent deletes closes and says so" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(4, core.ZERO, 1)
+        l.key("D")
+        l.agent(.DeleteBars(core.DeleteBars { bar: 5, count: 1 }))
+        assert l.kind() is .None && l.error().contains("lens closed")
+    }
+}
+
+test "a pick for a new technique survives an agent edit" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(5, core.ZERO, 3)
+        l.key("N")
+        l.keys("4")
+        l.agent(.InsertBars(core.InsertBars { bar: 9, count: 1 }))
+        l.key("↩")
+        assert l.marks(5, 0).harmonic is .Some(.Tapped(_))
+    }
+}
+
+test "picking what the cursor note has gives it to the rest of the selection" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(1, core.ZERO, 5)
+        l.key("D")
+        l.keys("8")
+        l.key("↩")
+        l.b.r.state.open.edit_session({ mut session => session.select_range(session.cursor_at(1, 1, .None), session.cursor_at(1, 0, .None)) })
+        l.b.r.state.refresh_score()
+        l.key("D")
+        l.keys("8")
+        l.key("↩")
+        assert l.beat(1, 0).marks.dynamic == .Some(.Fff) && l.beat(1, 1).marks.dynamic == .Some(.Fff)
+    }
+}
+
+test "a lens stays on screen when its note scrolls away" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = LensBench.of(core.long_sample_song(300), core.Cursor {})
+        l.key("D")
+        let view = l.b.rect("frame/middle/score")
+        l.b.r.state.scroll_to_bar(200)
+        l.settle()
+        let above = l.b.rect("lens/panel")
+        assert above.y >= view.y && above.bottom() <= view.y + view.h * 0.5
+        // It points at nothing.
+        assert !l.b.has("lens-arrow/sign")
+        l.key("Esc")
+        l.key("D")
+        l.edit(.ClearSelection)
+        l.b.r.state.open.edit_session({ mut session => session.set_cursor(core.Cursor { bar: 299 }) })
+        l.b.r.state.refresh_score()
+        l.key("D")
+        l.b.r.state.scroll_to_bar(0)
+        l.settle()
+        let below = l.b.rect("lens/panel")
+        assert below.y > view.y + view.h * 0.5 && below.bottom() <= view.bottom()
+    }
+}
+
+test "the preview draws only its own system again, and closing puts that one back" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = LensBench.of(core.long_sample_song(300), core.Cursor { bar: 5, pos: core.Fraction.new(1, 4), string: 2 })
+        l.key("N")
+        for typed in ["3", "5"] {
+            let before = l.state().score.painted_in.clone()
+            let shown = l.state().lens.preview()
+            l.keys(typed)
+            assert l.state().lens.preview() == shown + 1
+            let again: u64 = 0
+            for i in 0..before.len() { if before[i] != l.state().score.painted_in[i] { again += 1 } }
+            assert again == 1 && before.len() == l.state().score.painted_in.len()
+        }
+        let before = l.state().score.painted_in.clone()
+        l.key("Esc")
+        let again: u64 = 0
+        for i in 0..before.len() { if before[i] != l.state().score.painted_in[i] { again += 1 } }
+        assert again == 1
+    }
+}
+
+test "a key that changes nothing on the score does not engrave it again" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("B")
+        let shown = l.state().lens.preview()
+        l.key("Tab")
+        assert l.state().lens.preview() == shown
+    }
+}
+
+test "a warm frame with a lens open allocates nothing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for name in LENS_SCENES {
+            let b = Bench.of(lens_scene(name) ?? AppState.blank())
+            assert b.has("lens/panel")
+            for _ in 0..4u64 { b.redraw() }
+            let before = std.perf.heap_allocs()
+            b.redraw()
+            let used = std.perf.heap_allocs() - before
+            if used != 0 { dbg("$name allocates $used times") }
+            assert used == 0
+        }
+    }
+}
+
+/// The key of one character of a golden line.
+fn golden_lens_key(ch: u32) -> KeyPress {
+    let plain = ui.Mods {}
+    match ch {
+        '<' => KeyPress { key: .Left, mods: plain }
+        '>' => KeyPress { key: .Right, mods: plain }
+        '^' => KeyPress { key: .Up, mods: plain }
+        '_' => KeyPress { key: .Down, mods: plain }
+        '(' => KeyPress { key: .Left, mods: ui.Mods { shift: true } }
+        ')' => KeyPress { key: .Right, mods: ui.Mods { shift: true } }
+        'T' => KeyPress { key: .Tab, mods: plain }
+        'B' => KeyPress { key: .Tab, mods: ui.Mods { shift: true } }
+        'D' => KeyPress { key: .Delete, mods: plain }
+        _ => KeyPress { key: .Char(ch), mods: plain }
+    }
+}
+
+/// The lenses in the order of the golden lines.
+const GOLDEN_LENS_KINDS: [core.LensKind; 20] = [
+    .Slide, .Bend, .Whammy, .Grace, .Harmonic, .Rasgueado, .Rake, .Arpeggio, .Scrape, .Swell, .Wah, .LeftFinger, .RightFinger, .Dynamic, .Sound
+    .Tuplet, .Barre, .Octave, .ChordName, .Text,
+]
+const GOLDEN_USES_OF_A_LENS: u64 = 8
+
+/// 64-bit FNV-1a of the text and a line end, as the oracle writes it.
+@overflow(wrap)
+fn golden_hash(text: str) -> u64 {
+    let hash: u64 = 0xcbf29ce484222325
+    let bytes: [u8] = text
+    for b in bytes { hash = (hash ^ b.to_u64()) * 0x100000001b3 }
+    (hash ^ 10) * 0x100000001b3
+}
+
+fn hex16(n: u64) -> str {
+    let digits = "0123456789abcdef"
+    let text: str = ""
+    for i in 0..16u64 {
+        let at = (n >> (60 - 4 * i)) & 15
+        text.push(digits[at..at + 1])
+    }
+    text
+}
+
+/// Opens one lens, uses its keys and closes it, and answers the step it made and the song.
+fn use_lens(kind: core.LensKind, line: str) -> (str, str) needs { BenchHost } {
+    let parts = line.split("\t")
+    let place = [std.num.parse_u64(word) ?? 0 for word in parts[1].split(" ")]
+    let song = if parts[0] == "1" { core.technique_song() } else { core.sample_song() }
+    let l = LensBench.of(move song, core.Cursor {})
+    l.b.r.state.open.edit_session({ mut session =>
+        session.set_cursor(session.cursor_at(place[0], place[1], .Some(place[2].to_u8())))
+        if place.len() == 5 { session.extend_to(session.cursor_at(place[3], place[4], .None)) }
+    })
+    l.b.r.state.refresh_score()
+    l.edit(.Lens(kind))
+    if l.kind().is_none() { return ("no lens: ${l.error()}", "") }
+    if l.state().lens.has_field() { if !parts[3].is_empty() { l.input(.Commit { text: parts[3].clone() }) } } else {
+        for ch in parts[3].chars() {
+            let press = golden_lens_key(ch)
+            l.input(.Key { key: press.key, mods: press.mods })
+        }
+    }
+    match parts[4] {
+        "enter" => l.key("↩")
+        "escape" => l.key("Esc")
+        // Any key of the editor leaves the lens first.
+        "leave" => l.edit(.ClearSelection)
+        _ => if !l.state().lens.has_field() { l.key("⇧⌫") } else if l.b.has(on_panel("title/remove")) { l.click("title/remove") } else { l.key("Esc") }
+    }
+    let history = l.b.r.state.open.document().history()
+    let step = if history.is_empty() { "-" } else { history[history.len() - 1].label.clone() }
+    if !l.error().is_empty() { step = "!" }
+    (step, hex16(golden_hash(core.encode_song(l.b.r.state.open.document().song()))))
+}
+
+test "every lens leaves in the song what the Rust one leaves" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for i in 0..GOLDEN_LENS_USES.len() {
+            let line = GOLDEN_LENS_USES[i].clone()
+            let parts = line.split("\t")
+            let (step, song) = use_lens(GOLDEN_LENS_KINDS[i / GOLDEN_USES_OF_A_LENS], line)
+            if step != parts[5] || song != parts[6] { dbg("$line\n$step $song") }
+            assert step == parts[5] && song == parts[6]
+        }
+    }
+}

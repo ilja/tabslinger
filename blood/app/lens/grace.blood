@@ -1,0 +1,137 @@
+/// The grace lens: a little tab with one column for each grace note and the note they lead to, and
+/// the settings of the column the cursor is in.
+namespace app
+
+/// Room for a column's length and transition above its strings.
+const GRACE_HEAD: f32 = 15.0
+const GRACE_CELL: ui.Size = ui.Size { w: 44.0, h: 15.0 }
+const GRACE_CHIP: f32 = 24.0
+const GRACE_LABEL: f32 = 64.0
+const GRACE_TAB: f32 = GRACE_HEAD + 6.0 * GRACE_CELL.h
+const GRACE_HEIGHT: f32 = GRACE_TAB + 2.0 * GRACE_CHIP + 3.0 * kit.SPACE_8
+
+const GRACE_LENGTHS: [(core.GraceLength, str); 3] = [(.Sixteenth, "1/16"), (.ThirtySecond, "1/32"), (.SixtyFourth, "1/64")]
+const GRACE_TRANSITIONS: [(core.GraceTransition, str, str); 3] = [(.Legato, "H", "Hammer / pull"), (.Slide, "S", "Slide"), (.Bend, "B", "Bend")]
+
+fn grace_look() -> LensLook { LensLook { title: "Grace notes", cap: "G", width: 468.0 } }
+
+fn grace_hints() -> Vec<(str, str)> {
+    [("0–9", "Fret"), ("↑ ↓", "String"), ("← →", "Note"), ("H S B", "Into next"), ("[ ]", "Length"), ("O", "On beat"), ("⌫", "Delete note")]
+}
+
+fn grace_words(d: core.GraceDraft) -> str {
+    let count = d.notes().len()
+    if count == 0 { "type a fret" } else if count == 1 { "1 note" } else { "$count notes" }
+}
+
+fn draw_grace(d: core.GraceDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let muted = pen.k.c.text_muted
+    lens_column(mut v, kit.SPACE_8) { mut v =>
+        v.row("tab", ui.Box { w: .Fill, h: points(GRACE_TAB) }) { mut v =>
+            v.col("names", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: GRACE_HEAD, right: kit.SPACE_4, bottom: 0.0 } }) { mut v =>
+                for string in 1..=core.STRING_COUNT {
+                    v.row_ix(string.to_u64(), ui.Box { w: .Hug, h: points(GRACE_CELL.h), align: .Center }) { mut v => kit.mono_text(mut v, "name", "$string", 9.5, 400, muted) }
+                }
+            }
+            for index in 0..d.slots().len { draw_grace_column(d, index, pen, mut v) }
+            draw_add_grace(d, pen, mut v)
+            draw_grace_target(d, pen, mut v)
+        }
+        let current = d.current()
+        named_row(pen, mut v, "transitions", "Into next", GRACE_LABEL, GRACE_CHIP) { mut v =>
+            for i in 0..GRACE_TRANSITIONS.len() {
+                let (transition, key, name) = GRACE_TRANSITIONS[i]
+                grace_chip(pen, mut v, "grace-$key", name, current.transition == .Some(transition), .IntoNext { transition }) { mut v =>
+                    kit.frame_text(mut v, "name", name, 11.5, 400, pen.k.c.text_base)
+                    kit.key_cap(mut v, "cap", key, kit.KeyCapColors.of(pen.chrome))
+                }
+            }
+        }
+        named_row(pen, mut v, "lengths", "Length", GRACE_LABEL, GRACE_CHIP) { mut v =>
+            for i in 0..GRACE_LENGTHS.len() {
+                let (length, name) = GRACE_LENGTHS[i]
+                grace_chip(pen, mut v, "grace-length-$i", name, current.length == length, .GraceLength { length }) { mut v => kit.mono_text(mut v, "name", name, 11.0, 500, pen.k.c.text_base) }
+            }
+            v.spacer("before-beat", points(kit.SPACE_12), points(1.0))
+            grace_chip(pen, mut v, "grace-on-beat", "On the beat", d.on_beat(), .OnBeat) { mut v =>
+                kit.frame_text(mut v, "name", "On the beat", 11.5, 400, pen.k.c.text_base)
+                kit.key_cap(mut v, "cap", "O", kit.KeyCapColors.of(pen.chrome))
+            }
+        }
+    }
+}
+
+@inline
+fn grace_chip(pen: LensPen, mut v: ui.View<Msg>, key: str, name: str, on: bool, pick: LensPick, body: |mut ui.View<Msg>| -> ()) {
+    kit.bar_button(mut v, key, name, kit.BarButtonSpec { w: .Hug, radius: 5.0, ..pen.choice_spec(GRACE_CHIP, on) }, pen.k, lens_pick(pick)) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, gap: kit.SPACE_4, align: .Center, pad: left_right(kit.SPACE_8, kit.SPACE_8) }) { mut v => body(mut v) }
+    }
+}
+
+/// The words over a column.
+fn draw_grace_head(text: str, pen: LensPen, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { w: points(GRACE_CELL.w), h: points(GRACE_HEAD), align: .Center, justify: .Center }) { mut v => kit.mono_text(mut v, "words", text, 8.5, 400, pen.k.c.text_muted) }
+}
+
+/// The line of a string across the open cell of the little tab.
+fn paint_grace_string(pen: LensPen, mut v: ui.View<Msg>) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, (GRACE_CELL.h * 0.5).floor(), GRACE_CELL.w, 1.0), fill: pen.k.shown(pen.k.c.border_base) })
+}
+
+fn draw_grace_column(d: core.GraceDraft, index: u64, pen: LensPen, mut v: ui.View<Msg>) {
+    let slot = d.slots()[index]
+    let head = ""
+    for entry in GRACE_LENGTHS { if entry.0 == slot.length { head.push(entry.1) } }
+    for entry in GRACE_TRANSITIONS { if slot.transition == .Some(entry.0) { head.push(" ${entry.1}") } }
+    v.col_at("grace", index, ui.Box { w: points(GRACE_CELL.w), h: .Hug }) { mut v =>
+        draw_grace_head(head, pen, mut v)
+        for string in 1..=core.STRING_COUNT {
+            v.row_at("string", string.to_u64(), ui.Box { w: points(GRACE_CELL.w), h: points(GRACE_CELL.h), align: .Center, justify: .Center, style: v.style(ui.Style {}) }) { mut v =>
+                paint_grace_string(pen, mut v)
+                v.on_click(lens_pick(.GraceCell { index, string }))
+                v.describe(0, "Grace note ${index + 1} on string $string")
+                if slot.string.value() == string { draw_grace_fret(slot, d.selected() == index, pen, mut v) }
+            }
+        }
+    }
+}
+
+fn draw_grace_fret(slot: core.GraceSlot, selected: bool, pen: LensPen, mut v: ui.View<Msg>) {
+    let (fill, ink) = if selected { (pen.chrome.accent, pen.chrome.accent_ink) } else { (pen.chrome.control_fill, pen.k.c.text_base) }
+    let box = v.style(ui.Style { bg: .Some(fill), radius: 3.0 })
+    v.row("fret", ui.Box { w: points(GRACE_CELL.w - kit.SPACE_12), h: .Fill, align: .Center, justify: .Center, style: box }) { mut v =>
+        if slot.fret is .Some(fret) { kit.mono_text(mut v, "number", "$fret", 10.5, 700, ink) }
+    }
+}
+
+/// Adds a note after a written one.
+fn draw_add_grace(d: core.GraceDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    let slots = d.slots()
+    let written = slots[slots.len - 1].fret.is_some()
+    v.row("add-room", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: kit.SPACE_4, top: GRACE_HEAD, right: kit.SPACE_4, bottom: 0.0 } }) { mut v =>
+        let spec = kit.BarButtonSpec { w: points(GRACE_CELL.w - kit.SPACE_16), h: GRACE_TAB - GRACE_HEAD, disabled: !written }
+        kit.bar_button(mut v, "add", "Add a grace note", spec, pen.k, lens_pick(.AddGrace)) { mut v =>
+            v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.frame_text(mut v, "sign", "+", 15.0, 400, pen.k.c.text_muted) }
+        }
+    }
+}
+
+/// The beat's own notes, which the chain leads to.
+fn draw_grace_target(d: core.GraceDraft, pen: LensPen, mut v: ui.View<Msg>) {
+    v.spacer("before-target", points(kit.SPACE_8), points(1.0))
+    v.col("target", ui.Box { w: points(GRACE_CELL.w), h: .Hug }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 1.0, GRACE_TAB), fill: pen.chrome.strong_border })
+        draw_grace_head("beat", pen, mut v)
+        for string in 1..=core.STRING_COUNT {
+            v.row_at("string", string.to_u64(), ui.Box { w: points(GRACE_CELL.w), h: points(GRACE_CELL.h), align: .Center, justify: .Center }) { mut v =>
+                paint_grace_string(pen, mut v)
+                let .Some(target) = d.targets().beat() else { return }
+                let .Some(note) = target.beat.note_on(string) else { return }
+                let ground = v.style(ui.Style { bg: .Some(pen.chrome.panel) })
+                v.row("fret", ui.Box { w: .Hug, h: .Fill, align: .Center, style: ground, pad: left_right(kit.SPACE_4, kit.SPACE_4) }) { mut v =>
+                    kit.mono_text(mut v, "number", "${note.fret}", 10.5, 700, pen.chrome.accent_text)
+                }
+            }
+        }
+    }
+}

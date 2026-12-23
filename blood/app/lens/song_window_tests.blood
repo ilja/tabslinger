@@ -1,0 +1,86 @@
+/// Lenses beside what else happens to the song: a new one, the other technique keys, the listening
+/// choice, string keys and agents that read.
+namespace app
+
+test "a new song applies the draft first and asks about it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        // The cursor starts on string 1; the first note is on string 5.
+        b.keys("↓ ↓ ↓ ↓ S 3")
+        assert b.r.state.lens_kind() == .Some(.Slide) && !b.r.state.open.is_dirty()
+        b.run("file-new")
+        assert b.r.state.lens_kind() is .None && !b.has("lens/panel")
+        assert b.r.state.open.document().history().len() == 1
+        assert b.r.state.files.guard.is_asking() && b.has("unsaved")
+    }
+}
+
+test "the hairpin key works on one beat" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("<")
+        assert l.beat(5, 1).marks.hairpin == .Some(.Crescendo)
+    }
+}
+
+test "the play menu changes what is heard and nothing in the song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        for choice in [("hear-clean", Listening.Clean), ("hear-distorted", Listening.Distorted), ("hear-as-written", Listening.AsWritten)] {
+            l.b.run(choice.0)
+            assert l.state().settings.listening == choice.1 && l.state().menu_state().listening == choice.1
+        }
+        assert l.revision() == 0 && !l.state().open.is_dirty()
+    }
+}
+
+test "a tile after a fret opens its lens with string keys on, and is filled while it is open" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(1, core.ZERO, 5)
+        l.b.r.state.settings.string_keys = true
+        l.b.r.state.keep_settings()
+        l.keys("7")
+        l.b.click(tile_path("Slide…"))
+        assert l.kind() == .Some(.Slide)
+        // The fret did not move to the string that S names.
+        assert l.beat(1, 0).note_on(5) is .Some(note) && note.fret == .Number(7)
+        // The tile of the open lens stays pressable, and closes it.
+        l.b.click(tile_path("Slide…"))
+        assert l.kind() is .None
+    }
+}
+
+test "an agent reads the song without the draft" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = slide_note()
+        l.key("S")
+        l.keys("2")
+        let shown = l.state().lens.preview()
+        let seen = l.b.r.state.agent_call(agent_request("get_bars", "{\"first_bar\":5,\"last_bar\":5}"))
+        assert !seen.is_error && seen.result.contains("pos 0 length 1/8 notes 5:7") && !seen.result.contains("slide")
+        assert l.kind() == .Some(.Slide) && l.state().lens.preview() == shown
+        // Nor is it saved.
+        std.sys.Fs.make_dir_all("/songs")?
+        assert l.b.r.state.write_song("/songs/a.tabslinger")
+        assert read_song("/songs/a.tabslinger") == core.encode_song(core.sample_song())
+    }
+}
+
+/// `action` when its key, as the window reports it, does not open its lens; "" when it does.
+fn wrong_lens_key(action: Action) -> str needs { BenchHost } {
+    let .Key(key) = action.run else { return "" }
+    let .Lens(kind) = key else { return "" }
+    let .Some(press) = key_press(action.keys, Platform.current()) else { return "" }
+    let l = if kind == .Scrape { slide_note() } else if kind == .Arpeggio { lens_at(1, core.ZERO, 5) } else { bent_note() }
+    // With Shift a letter comes as a capital.
+    let typed: ui.KeyIn = press.key
+    if press.key is .Char(letter) && press.mods.shift && letter >= 'a' && letter <= 'z' { typed = .Char(letter - 32) }
+    l.input(.Key { key: typed, mods: press.mods })
+    if l.kind() == .Some(kind) { "" } else { action.id.clone() }
+}
+
+test "every key that opens a lens does so as the window reports it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for action in ACTIONS { assert wrong_lens_key(action) == "" }
+    }
+}

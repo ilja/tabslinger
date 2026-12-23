@@ -1,0 +1,108 @@
+/// The geometry of the curve graph: where a time and pitch are, the drawn line between points and
+/// what a pointer position is on.
+namespace app
+
+const PLOT_LEFT: f32 = 36.0
+const PLOT_TOP: f32 = 8.0
+const PLOT_WIDTH: f32 = 288.0
+const PLOT_HEIGHT: f32 = 84.0
+const PLOT_STEP: f32 = PLOT_WIDTH / 12.0
+/// How near a press must be to take a point, or to add one to the line.
+const POINT_REACH: f32 = 11.0
+const LINE_REACH: f32 = 8.0
+const LINE_SAMPLES: u64 = 32
+
+/// The pitches the graph shows, in quarter tones.
+@derive(Copy, Eq)
+struct PitchScale { low: i64, high: i64 }
+
+fn PitchScale.of(tab: core.CurveTab, points: [core.CurvePoint]) -> PitchScale {
+    // A bend from the fretted pitch up to at least one and a half tones; the whammy bar from at
+    // least two tones down to one up.
+    let scale = if tab == .Bend { PitchScale { low: 0, high: 6 } } else { PitchScale { low: -8, high: 4 } }
+    for point in points {
+        if tab == .Whammy { scale.low = std.num.min(scale.low, point.quarter_tones.to_i64()) }
+        scale.high = std.num.max(scale.high, point.quarter_tones.to_i64())
+    }
+    scale
+}
+
+fn PitchScale.step(s: PitchScale) -> f32 { PLOT_HEIGHT / (s.high - s.low).to_f32() }
+
+fn PitchScale.y(s: PitchScale, quarter_tones: i64) -> f32 { PLOT_TOP + PLOT_HEIGHT - (quarter_tones - s.low).to_f32() * s.step() }
+
+/// Every how many quarter tones a grid line is drawn and named.
+fn PitchScale.grid_step(s: PitchScale) -> i64 {
+    let span = s.high - s.low
+    if span <= 8 { 1 } else if span <= 16 { 2 } else if span <= 24 { 4 } else { 8 }
+}
+
+/// The pitch at `y`, to the nearest quarter tone; also above and below the graph.
+fn PitchScale.pitch_at(s: PitchScale, y: f32) -> i64 { s.low + whole_steps((PLOT_TOP + PLOT_HEIGHT - y) / s.step()) }
+
+/// The nearest whole number, kept far inside what a curve can use.
+fn whole_steps(x: f32) -> i64 { if x == x { std.f32.clamp(x, -1000.0, 1000.0).round().to_i64() } else { 0 } }
+
+fn plot_x(time: f32) -> f32 { PLOT_LEFT + time * PLOT_STEP }
+
+/// The step of twelve nearest to `x`.
+fn plot_time(x: f32) -> i64 { whole_steps((x - PLOT_LEFT) / PLOT_STEP) }
+
+fn PitchScale.place(s: PitchScale, point: core.CurvePoint) -> ui.canvas.Pt { ui.canvas.Pt.new(plot_x(point.time.to_f32()), s.y(point.quarter_tones.to_i64())) }
+
+/// The line between two points: a bend starts gently and ends steeply, a release the other way
+/// around. A hold and a jump are straight.
+@derive(Copy)
+struct CurveLine { from: ui.canvas.Pt, first: ui.canvas.Pt, second: ui.canvas.Pt, to: ui.canvas.Pt, straight: bool }
+
+fn CurveLine.between(from: ui.canvas.Pt, to: ui.canvas.Pt) -> CurveLine {
+    let w = to.x - from.x
+    let h = to.y - from.y
+    let straight = from.x == to.x || from.y == to.y
+    // A third of the way, so that sampling walks a straight line evenly.
+    let (first, second) = if straight { (ui.canvas.Pt.new(from.x + w / 3.0, from.y + h / 3.0), ui.canvas.Pt.new(to.x - w / 3.0, to.y - h / 3.0)) }
+        else if h < 0.0 { (ui.canvas.Pt.new(from.x + 0.61 * w, from.y), ui.canvas.Pt.new(to.x - 0.04 * w, to.y - 0.6 * h)) }
+        else { (ui.canvas.Pt.new(from.x + 0.04 * w, from.y + 0.6 * h), ui.canvas.Pt.new(from.x + 0.39 * w, to.y)) }
+    CurveLine { from, first, second, to, straight }
+}
+
+/// The point `t` of the way, 0 to 1.
+fn CurveLine.at(l: CurveLine, t: f32) -> ui.canvas.Pt {
+    let u = 1.0 - t
+    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+    ui.canvas.Pt.new(l.from.x * a + l.first.x * b + l.second.x * c + l.to.x * d, l.from.y * a + l.first.y * b + l.second.y * c + l.to.y * d)
+}
+
+/// What a press on the graph is on.
+@derive(Copy, Eq)
+enum PlotHit {
+    Point(u64)
+    /// On the line, where a new point goes.
+    Line { time: u8, pitch: i8 }
+}
+
+/// The point or the stretch of line at `at`; none on empty graph.
+fn plot_hit(points: [core.CurvePoint], scale: PitchScale, at: ui.canvas.Pt) -> Option<PlotHit> {
+    let nearest: Option<u64> = .None
+    let reach = POINT_REACH
+    for i in 0..points.len {
+        let distance = ui.canvas.Pt.dist(scale.place(points[i]), at)
+        // The last of two points at one place is the one drawn on top.
+        if distance <= reach {
+            nearest = .Some(i)
+            reach = distance
+        }
+    }
+    if nearest is .Some(index) { return .Some(.Point(index)) }
+    for i in 1..points.len {
+        let line = CurveLine.between(scale.place(points[i - 1]), scale.place(points[i]))
+        for sample in 0..=LINE_SAMPLES {
+            if ui.canvas.Pt.dist(line.at(sample.to_f32() / LINE_SAMPLES.to_f32()), at) > LINE_REACH { continue }
+            return .Some(.Line {
+                time: std.num.clamp(plot_time(at.x), 0, 12).to_u8()
+                pitch: std.num.clamp(scale.pitch_at(at.y), scale.low, scale.high).to_i8()
+            })
+        }
+    }
+    .None
+}
