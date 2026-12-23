@@ -74,7 +74,8 @@ pub fn OpenLens.follow(mut l: OpenLens, open: OpenDocument) -> LensFollowed {
     l.revision = document.revision()
     if l.draft.edited() {
         l.draft.retarget(targets.clone())
-        return .Same
+        // A slide to a note that is gone would go into the song as nothing.
+        return if l.draft is .Slide(slide) && slide.lost_next_note() { .Lost } else { .Same }
     }
     l.draft = LensDraft.open(l.kind, targets.clone())
     if l.draft is .None { .Lost } else { .Reopened }

@@ -173,3 +173,13 @@ test "a lens refuses to open with the reason, and names its steps" {
     let lens = OpenLens.open(mut open, .Slide)?
     assert lens.removed().label == "Remove slide" && lens.removed().commands.len() == 1 && lens.applied() == LensEdit { label: "Slide" }
 }
+
+test "a slide closes with a word when the agent takes the note it leads to" {
+    let window = LensWindow { open: lens_window_document() }
+    let lens = OpenLens.open(mut window.open, .Slide)?
+    assert lens.press(.Char('2')) && lens.applied().commands.len() == 1
+    window.agent(.SetTempo(SetTempo { bpm: 90 }))?
+    assert lens.follow(window.open) == .Same
+    window.agent(.DeleteBeat(DeleteBeat { at: BeatPosition { bar: 5, pos: Fraction.new(1, 8) } }))?
+    assert lens.follow(window.open) == .Lost
+}
