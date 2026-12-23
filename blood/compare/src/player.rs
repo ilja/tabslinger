@@ -32,7 +32,7 @@ mod ffi {
         pub safe fn tsc_player_preview(
             h: u64,
             fresh: bool,
-            distorted: bool,
+            amp: u32,
             string: u64,
             pitch: f64,
             velocity: f64,
@@ -171,11 +171,11 @@ impl BloodPlayer {
     }
 
     pub fn preview(&mut self, fresh: bool, sound: AmpSound, string: u64, pitch: f64) {
-        let distorted = sound == AmpSound::Distorted;
+        let amp = u32::from(sound == AmpSound::Distorted);
         ffi::tsc_player_preview(
             self.handle,
             fresh,
-            distorted,
+            amp,
             string,
             pitch,
             0.75,

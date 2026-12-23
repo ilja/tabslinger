@@ -15,8 +15,16 @@ priv struct UsedGlyphs {
 priv struct GlyphText { glyph: u32, text: str }
 
 priv fn set_bit(mut bits: Vec<u64>, index: u64) {
-    while bits.len() <= index / 64 { bits.push(0) }
-    bits[index / 64] |= 1u64 << (index % 64)
+    let word = index / 64
+    grow_bits(mut bits, word + 1)
+    bits[word] |= 1u64 << (index % 64)
+}
+
+/// Makes room for at least `words` words of bits.
+priv fn grow_bits(mut bits: Vec<u64>, words: u64) {
+    if words <= bits.len() { return }
+    bits.reserve(words - bits.len())
+    while bits.len() < words { bits.push(0) }
 }
 
 priv fn has_bit(bits: Vec<u64>, index: u64) -> bool { index / 64 < bits.len() && bits[index / 64] >> (index % 64) & 1 == 1 }
@@ -209,7 +217,10 @@ pub fn Page.draw_glyphs(mut page: Page, font: Font, face: u64, text: str, glyphs
     page.content.push_str("1 0 0 -1 ")
     push_at(mut page.content, at)
     page.content.push_str("Tm\n")
-    while page.used.len() <= face { page.used.push(UsedGlyphs {}) }
+    if face >= page.used.len() {
+        page.used.reserve(face + 1 - page.used.len())
+        while page.used.len() <= face { page.used.push(UsedGlyphs {}) }
+    }
 
     // Where the next glyph belongs, and where the viewer is, both in ems.
     let pen: f64 = 0.0

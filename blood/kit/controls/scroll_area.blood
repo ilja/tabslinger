@@ -121,8 +121,7 @@ priv fn scroll_bar<Msg>(mut v: ui.View<Msg>, place: (f32, f32), k: Kit) {
     v.row("bar", ui.Box.fill()) { mut v =>
         v.decorative()
         v.spacer("beside", .Fill, .Fill)
-        let strip = v.style(ui.Style { pad: ui.Insets { left: BAR_STRIP - BAR_EDGE - BAR_WIDTH, top: place.0, right: BAR_EDGE, bottom: 0.0 } })
-        v.col("strip", ui.Box { w: .Fixed { pt: BAR_STRIP }, h: .Fill, style: strip }) { mut v =>
+        v.col("strip", ui.Box { w: .Fixed { pt: BAR_STRIP }, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: BAR_STRIP - BAR_EDGE - BAR_WIDTH, top: place.0, right: BAR_EDGE, bottom: 0.0 } }) }) { mut v =>
             let thumb = v.style(ui.Style { corners: .Capsule, bg: .Some(k.shown(k.c.border_strong)) })
             v.rect("thumb", ui.Box { w: .Fill, h: .Fixed { pt: place.1 }, style: thumb })
         }

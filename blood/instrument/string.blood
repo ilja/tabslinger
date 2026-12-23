@@ -34,7 +34,7 @@ struct Hands {
     harmonic: Option<Harmonic> = .None
 }
 
-fn Hands.decay(h: Hands, pitch: f64, wound: bool, resting: bool) -> Decay {
+priv fn Hands.decay(h: Hands, pitch: f64, wound: bool, resting: bool) -> Decay {
     if resting { return CONTACT_DECAY }
     if !h.held { return RELEASED_DECAY }
     if h.dead { return DEAD_DECAY }

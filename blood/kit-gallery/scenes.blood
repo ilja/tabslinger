@@ -97,8 +97,7 @@ priv const PAGES: [str; 3] = ["Song", "Tracks", "Agents"]
 
 priv fn controls(app: App, mut v: ui.View<Msg>) {
     let k = app.k
-    let page = v.style(ui.Style { pad: ui.Insets.all(kit.SPACE_24) })
-    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_16, style: page }) { mut v =>
+    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: kit.SPACE_16, style: v.style(ui.Style { pad: ui.Insets.all(kit.SPACE_24) }) }) { mut v =>
         for i in 0..STATES.len() {
             v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v =>
                 kit.text_line(mut v, "state", STATE_NAMES[i], kit.TYPE_UI, k.c.text_muted, .Fixed { pt: 80.0 })
