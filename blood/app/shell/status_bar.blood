@@ -1,4 +1,4 @@
-/// The status bar: mode, cursor position, the last error, and the button for all keys.
+/// The status bar: the open lens, cursor position, the last error, and the button for all keys.
 namespace app
 
 priv const STATUS_HEIGHT: f32 = 30.0
@@ -15,7 +15,7 @@ priv fn draw_status_bar(s: State, facts: Facts, mut v: ui.View<Msg>) {
         v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true, pad: ui.Insets.zero() }) }) { mut v =>
             // The texts are in the middle of the bar with its line.
             let side = ui.Insets { left: STATUS_PADDING, top: 0.0, right: STATUS_PADDING, bottom: 1.0 }
-            draw_mode(s, k, chrome, side, mut v)
+            draw_lens_name(s, chrome, side, mut v)
             v.row("position", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: side }) { mut v =>
                 kit.mono_text(mut v, "place", facts.readout.position_text(), 11.0, 400, k.c.text_muted)
             }

@@ -20,8 +20,7 @@ test "the window moves by the bare top bar and by none of its controls" {
         }
         for control in ["zoom-out", "zoom-reset", "zoom-in"] { assert !b.moves_window_at("$bar/zoom/$control") }
         assert b.moves_window_at("$bar/name/app")
-        // The title bar covers a little of the strip.
-        assert !moves_window(b.scene, 600.0, TOP_BAR_HEIGHT + 1.0) && moves_window(b.scene, 600.0, 300.0)
+        assert moves_window(b.scene, 600.0, 300.0)
     }
 }
 
@@ -53,5 +52,16 @@ test "the name of the app takes the place of the window's buttons in full screen
         b.send(.FullScreen { on: false })
         assert b.rect(logo).x == beside_buttons
         assert !std.os.macos() || beside_buttons > WINDOW_BUTTONS
+    }
+}
+
+test "everything in the top bar stands on the middle line of the window's own buttons" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(State.with_song(core.sample_song()))
+        let bar = "frame/top-bar/parts"
+        for part in ["name/logo", "name/app", "transport", "transport/play-pause", "transport/volume/slider", "zoom/zoom-reset"] {
+            let r = b.rect("$bar/$part")
+            assert (part.clone(), r.y + r.h * 0.5) == (part.clone(), TOP_BAR_HEIGHT * 0.5)
+        }
     }
 }

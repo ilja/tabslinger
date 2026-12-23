@@ -17,13 +17,11 @@ fn LensState.status_code(l: LensState) -> u64 {
 /// The title of the lens says that it works on a selection.
 priv fn names_selection(draft: core.LensDraft) -> bool { match draft { .Chooser(d) => d.targets().selection, _ => false } }
 
-/// The mode of the window: writing notes, or the open lens.
-priv fn draw_mode(s: State, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
-    let (name, fill, ink) = if s.lens.open is .Some(open) {
-        (std.text.ascii_upper_str(lens_look(open.draft()).title), chrome.accent, chrome.accent_ink)
-    } else { ("NOTE", k.shown(k.c.border_base), k.c.text_base) }
-    v.row("mode", ui.Box { w: .Hug, h: .Fill, align: .Center, pad, style: fill_style(mut v, fill) }) { mut v =>
-        kit.mono_text(mut v, "name", name, 11.0, 700, ink)
+/// The name of the open lens, whose keys the bar shows.
+priv fn draw_lens_name(s: State, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
+    let .Some(open) = s.lens.open else { return }
+    v.row("lens-name", ui.Box { w: .Hug, h: .Fill, align: .Center, pad, style: fill_style(mut v, chrome.accent) }) { mut v =>
+        kit.mono_text(mut v, "name", std.text.ascii_upper_str(lens_look(open.draft()).title), 11.0, 700, chrome.accent_ink)
     }
 }
 
