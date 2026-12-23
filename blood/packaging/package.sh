@@ -6,8 +6,7 @@
 # A release is built twice: the first program is used offscreen by train.sh, and the second is
 # made for what that showed to be hot. A debug bundle is built once, without it.
 #
-# Until the Blood app replaces the Rust one its name and identifier differ, so that both can be
-# installed. The identifier and the version come from mcp/app_identity.blood.
+# The identifier and the version come from mcp/app_identity.blood.
 set -eu
 
 mode=release
@@ -22,9 +21,9 @@ else
   exit 2
 fi
 
-name="TabSlinger Blood"
-# Not `TabSlinger`: install-macos.sh takes a process of that name for the Rust app.
-executable=TabSlingerBlood
+name=TabSlinger
+# Agents have this path in their settings: TabSlinger.app/Contents/MacOS/TabSlinger mcp
+executable=TabSlinger
 # What the compiler's own runtime and shaders are built for.
 MACOSX_DEPLOYMENT_TARGET=15.0
 export MACOSX_DEPLOYMENT_TARGET
@@ -90,7 +89,7 @@ plutil -insert TabSlingerCommit -string "$commit" "$plist"
 plutil -insert LSMinimumSystemVersion -string "$MACOSX_DEPLOYMENT_TARGET" "$plist"
 
 # The icon document holds a light and a dark version; macOS picks one.
-xcrun actool "$repository_root/packaging/AppIcon.icon" --compile "$resources" \
+xcrun actool "$packaging/AppIcon.icon" --compile "$resources" \
   --platform macosx --minimum-deployment-target "$MACOSX_DEPLOYMENT_TARGET" --app-icon AppIcon \
   --output-partial-info-plist "$work/icon-info.plist" > "$work/actool.log" || {
   cat "$work/actool.log" >&2

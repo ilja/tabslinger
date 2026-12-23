@@ -1,26 +1,11 @@
 #!/bin/sh
-# Installed by `just install-hooks`. Rejects a commit whose staged Rust files `rustfmt` would
-# change. It checks the staged content, not the working tree, so a partly staged file is judged
-# as it will be committed.
+# Installed by `just install-hooks`. Rejects a commit of Blood files while the workspace does not check.
+# It checks the working tree, which takes under a second when little changed.
 
-if ! command -v rustfmt >/dev/null 2>&1; then
-    echo "pre-commit: rustfmt not found; install the toolchain in rust-toolchain.toml." >&2
+git diff --cached --quiet --diff-filter=ACMRD -- '*.blood' && exit 0
+PATH="$PATH:$HOME/.blood/bin"
+if ! command -v blood >/dev/null 2>&1; then
+    echo "pre-commit: the Blood compiler is not on PATH nor in ~/.blood/bin." >&2
     exit 1
 fi
-
-unformatted=""
-for file in $(git diff --cached --name-only --diff-filter=ACMR -- '*.rs'); do
-    # rustfmt --check exits 0 on stdin, so compare its output with the staged text instead.
-    staged=$(git show ":$file")
-    formatted=$(printf '%s\n' "$staged" | rustfmt --edition 2024 --emit stdout 2>/dev/null)
-    if [ "$staged" != "$formatted" ]; then
-        unformatted="$unformatted
-  $file"
-    fi
-done
-
-if [ -n "$unformatted" ]; then
-    echo "pre-commit: these staged files are not formatted:$unformatted" >&2
-    echo "Run \`cargo fmt\` (or \`just fmt\`), stage the result and commit again." >&2
-    exit 1
-fi
+cd "$(git rev-parse --show-toplevel)/blood" && blood check >&2

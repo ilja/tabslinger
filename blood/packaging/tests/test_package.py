@@ -52,11 +52,11 @@ int main(int count, char **words) {
 
 class PackageTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="tabslinger-blood-package-")
+        temporary = tempfile.TemporaryDirectory(prefix="tabslinger-package-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         repository = Path(__file__).resolve().parents[3]
-        for folder in ("blood/packaging", "blood/kit/fonts", "blood/app/assets", "packaging"):
+        for folder in ("blood/packaging", "blood/kit/fonts", "blood/app/assets"):
             shutil.copytree(repository / folder, self.root / folder)
         (self.root / "blood/mcp").mkdir()
         shutil.copy(repository / "blood/mcp/app_identity.blood", self.root / "blood/mcp")
@@ -66,7 +66,7 @@ class PackageTests(unittest.TestCase):
         (binaries / "blood").write_text(BLOOD)
         (binaries / "blood").chmod(0o755)
         self.log = self.root / "compiler.log"
-        self.bundle = self.root / "target/package/TabSlinger Blood.app"
+        self.bundle = self.root / "target/package/TabSlinger.app"
 
     def package(self, *flags, version="0.1.0", trace="nothing"):
         source = self.root / "program.c"
@@ -99,10 +99,9 @@ class PackageTests(unittest.TestCase):
         resources = contents / "Resources"
         with (contents / "Info.plist").open("rb") as file:
             info = plistlib.load(file)
-        # It stands beside the Rust app until that goes.
-        self.assertEqual(info["CFBundleDisplayName"], "TabSlinger Blood")
-        self.assertEqual(info["CFBundleName"], "TabSlinger Blood")
-        self.assertEqual(info["CFBundleIdentifier"], "dev.ilja.tabslinger.blood")
+        self.assertEqual(info["CFBundleDisplayName"], "TabSlinger")
+        self.assertEqual(info["CFBundleName"], "TabSlinger")
+        self.assertEqual(info["CFBundleIdentifier"], "dev.ilja.tabslinger")
         self.assertEqual(info["CFBundleShortVersionString"], "0.1.0")
         self.assertEqual(info["LSMinimumSystemVersion"], "15.0")
         # `--version` and the About box read the commit from the file; there is no repository here.

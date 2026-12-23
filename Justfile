@@ -1,41 +1,27 @@
-fmt:
-    cargo fmt
-
 install-hooks:
     git config core.hooksPath .githooks
 
-fmt-check:
-    cargo fmt --check
-
 check:
-    cargo check --workspace
+    cd blood && blood check
 
-clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
+test *TARGETS:
+    cd blood && blood test {{TARGETS}}
 
-test:
-    cargo test --workspace
-
-run:
-    cargo run -p tabslinger
+run *FLAGS:
+    cd blood && blood run app.main -- {{FLAGS}}
 
 # Desktop (macOS)
-release:
-    cargo build --release -p tabslinger
-
 bundle:
-    ./scripts/package-macos.sh --release
+    blood/packaging/package.sh --release
 
 bundle-debug:
-    ./scripts/package-macos.sh --debug
+    blood/packaging/package.sh --debug
 
 install:
-    ./scripts/install-macos.sh
+    blood/packaging/install.sh
 
 test-packaging:
-    python3 -m unittest discover -s scripts/tests
+    python3 -m unittest discover -s blood/packaging/tests
 
-verify-no-gpui:
-    @if grep -q '"gpui' Cargo.lock; then echo "ERROR: gpui found in Cargo.lock"; exit 1; else echo "OK: zero gpui crates in Cargo.lock"; fi
-
-qa: fmt check clippy test verify-no-gpui
+qa:
+    blood/check.sh
