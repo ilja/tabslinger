@@ -1,10 +1,10 @@
-/// JSON as serde_json writes a parsed value: compact, the keys of an object in order, a repeated
+/// JSON as agents get it from a parsed value: compact, the keys of an object in order, a repeated
 /// key once with its last value, and a number that is no 64-bit integer as a float.
 namespace mcp
 
-/// Reads `bytes` as one JSON value, as strictly as serde_json does.
+/// Reads `bytes` as one JSON value, by the letter of the standard.
 priv fn parse_value(bytes: [u8]) -> std.json.Value fails { std.json.Bad } {
-    // The reader of `Value` repairs half a surrogate pair and bad UTF-8; serde_json refuses both.
+    // The reader of `Value` repairs half a surrogate pair and bad UTF-8; here both are refused.
     let pull = std.json.Pull.with_surrogates(bytes, .Reject)
     pull.skip_value()?
     if !pull.at_end() { fail not_json(pull.offset()) }
@@ -14,7 +14,7 @@ priv fn parse_value(bytes: [u8]) -> std.json.Value fails { std.json.Bad } {
     value
 }
 
-/// How many lists and objects serde_json reads inside each other.
+/// How many lists and objects are read inside each other.
 priv const MAX_NESTING: u64 = 127
 
 priv fn not_json(at: u64) -> std.json.Bad { std.json.Bad { at, expected: "a JSON value", found: .Other } }
@@ -35,7 +35,7 @@ priv fn in_range(value: std.json.Value) -> bool {
     }
 }
 
-/// True for a number that serde_json keeps as it is.
+/// True for a number that is kept as it is.
 priv fn is_integer(text: str) -> bool {
     if text == "-0" { return false }
     let signed: Option<i64> = try std.num.parse_i64(text)

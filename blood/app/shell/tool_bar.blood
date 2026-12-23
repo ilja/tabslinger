@@ -5,7 +5,7 @@ priv const TOOL_BAR_HEIGHT: f32 = 52.0
 priv const LENGTH_W: f32 = 46.0
 priv const LENGTH_H: f32 = 44.0
 priv const CHIP_HEIGHT: f32 = 30.0
-/// Ten points and the room Rust's label has after its last letter.
+/// Ten points and the space between letters, which the label has after its last one too.
 priv const AFTER_LABEL: f32 = 11.3
 
 /// Bravura note glyph of the lengths that `⌃1` to `⌃8` write.
@@ -38,7 +38,7 @@ priv fn draw_tool_bar(s: State, facts: Facts, mut v: ui.View<Msg>) {
     }
 }
 
-/// A label on a line as high as Rust's.
+/// A label on a line no higher than its letters.
 priv fn tight_label(mut v: ui.View<Msg>, key: str, text: str, k: kit.Kit) {
     v.row(key, ui.Box { w: .Hug, h: points(12.0), align: .Center }) { mut v => kit.section_label(mut v, "label", text, k.c.text_muted) }
 }

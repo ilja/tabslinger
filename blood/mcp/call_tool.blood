@@ -10,7 +10,7 @@ pub fn ReplyHead.of(open: core.OpenDocument) -> ReplyHead { ReplyHead { document
 /// app to do. Without `allow_agent_edits` only the tools of kind Read run.
 pub fn call_tool(mut open: core.OpenDocument, allow_agent_edits: bool, name: str, arguments: str) -> ToolReply needs { std.sys.Fs } {
     let given = read_arguments(arguments) catch { std.json.Bad { .. } => {
-        // In Rust such a request does not get as far as the tools.
+        // `Session` has refused such arguments before; another caller gets the same words.
         return ToolReply { is_error: true, result: Response.failure("bad_request", BAD_REQUEST_MESSAGE).result }
     } }
     let head = ReplyHead.of(open)

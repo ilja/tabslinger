@@ -96,7 +96,7 @@ test "a key in a text field, behind a dialog or behind a popup leaves the song a
         assert b.r.state.popup is .None
         for id in ["settings", "keyboard-shortcuts", "about"] {
             b.run(id)
-            // Space would press the button that has the keys, as in Rust.
+            // Space would press the button that has the keys.
             for cap in ["3", "⌘Z"] { b.key(cap) }
             assert b.r.state.open.document().revision() == 1 && b.r.state.status_error is .None
             b.key("Esc")

@@ -21,7 +21,7 @@ pub fn text_line<Msg>(mut v: ui.View<Msg>, key: str, value: str, style: TextStyl
 priv const NATURAL_LINE: f32 = 1.2102
 
 /// Text that wraps at the width it gets. `ui` has no line height, so what a line of the style is
-/// higher goes over and under the whole: one line is as high as in the Rust kit, two are closer.
+/// higher goes over and under the whole: one line is as high as the style says, two are closer.
 pub fn paragraph<Msg>(mut v: ui.View<Msg>, key: str, value: str, style: TextStyle, ink: ui.Color) {
     let room = ui.nonneg_f32(style.line - style.size * NATURAL_LINE) * 0.5
     let id = v.style(ui.Style { font: style.font(.Left), color: .Some(ink), pad: ui.Insets.xy(0.0, room) })

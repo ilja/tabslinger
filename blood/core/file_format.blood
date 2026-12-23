@@ -81,7 +81,7 @@ priv fn read_again(text: str, bad: std.json.Bad) -> Song fails { SongFileError }
     }
 }
 
-/// `text` as JSON, with the rules of Rust: a lone surrogate escape is an error.
+/// `text` as JSON. A lone surrogate escape is an error: no text can hold it.
 priv fn parse_json(text: str) -> std.json.Value fails { std.json.Bad } {
     let p = pull_at(text, 0)
     p.skip_value()?

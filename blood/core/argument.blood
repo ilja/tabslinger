@@ -1,5 +1,5 @@
-/// Arguments of commands as JSON. They read by the rules and in the words of Rust's serde: names,
-/// defaults, unknown fields and refusals are what agents already get from the Rust app.
+/// Arguments of commands as JSON. Agents know the rules and the words, so both stay: names, defaults,
+/// unknown fields and refusals are those of the first version, which read them with serde of Rust.
 namespace core
 
 /// A value in the arguments of a command. `@derive(Argument)` writes it for a struct, for an enum
@@ -45,7 +45,7 @@ pub struct ArgumentAttrs {
     deny_unknown: bool = false
     /// On an enum: the member that names the variant.
     tag: str = ""
-    /// On such an enum inside of other arguments: serde also takes the variant's number for its
+    /// On such an enum inside of other arguments, which also takes the variant's number for its
     /// name, and a list for the object.
     nested: bool = false
 }
@@ -260,14 +260,14 @@ priv fn described(n: std.json.Value) -> str {
     }
 }
 
-/// True for a number serde keeps as an integer.
+/// True for a number that is kept as an integer.
 priv fn is_whole(number: str) -> bool {
     if number.starts_with("-") { return parse_signed(number).is_some() && number != "-0" }
     let _ = std.num.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => return false }
     true
 }
 
-/// A float as Rust writes it: "1.5", "1000.0".
+/// A float with a decimal point: "1.5", "1000.0".
 priv fn decimal(number: str) -> str {
     let value = std.num.parse_f64(number) catch { std.Malformed { .. } => return number.clone() }
     let text = std.json.encode(value)
@@ -288,7 +288,7 @@ priv fn is_escaped(c: u32) -> bool {
     low % 2 == 1
 }
 
-/// `text` in quotes with the escapes of Rust's `{:?}`.
+/// `text` in quotes, with escapes for what is not seen.
 pub fn debug_text(text: str) -> str {
     let out = "\""
     for c in text.chars() {

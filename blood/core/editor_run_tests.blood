@@ -175,11 +175,11 @@ priv fn key_run_again(run: u64, recorded: str) -> str needs { std.test.Asserts }
     let lines: Vec<str> = []
     for line in recorded.split("\n") {
         let what = line.split("\t")[0].clone()
-        if what == "end" {
+        let result = if what == "end" {
             while key_refusal(mut s, .Undo).is_empty() {}
-            assert song_hash(s.document().song()) == start
-        }
-        let result = if what == "end" { start.clone() } else { run_session_step(mut s, what) }
+            song_hash(s.document().song())
+        } else { run_session_step(mut s, what) }
+        if what == "end" { assert result == start }
         lines.push("${what}\t${result}\t${session_state_text(mut s)}")
     }
     std.text.join(lines, "\n")

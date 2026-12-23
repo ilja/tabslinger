@@ -1,8 +1,8 @@
 /// Placing beats on the timeline: overlaps, gap rests and barline splits.
 namespace core
 
-/// How far a calculation with bar positions goes. Rust has 128 bits for every fraction, a
-/// `Fraction` here has 64: enough for any music, not for every number an agent can send. Commands
+/// How far a calculation with bar positions goes. A `Fraction` has 64 bits: enough for any music,
+/// not for every number an agent can send. Commands
 /// refuse a position that would not fit, before they calculate with it.
 @derive(Copy)
 struct TimeReach { den: u64 = 1, span: f64 = 0.0 }

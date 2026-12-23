@@ -1,5 +1,6 @@
 /// One MCP session, line by line: what the client sent, what to answer and what to do. It touches
-/// no stream and no socket. It answers as the Rust crate `rmcp` does.
+/// no stream and no socket. Its replies are those that clients got
+/// from the first version, which used the Rust crate `rmcp`.
 ///
 /// `jsonrpc` of Blood is not used. It answers a broken line where MCP keeps silent, writes
 /// `"id":null` where MCP leaves the id out, and refuses `"params":null`.
@@ -461,7 +462,7 @@ priv fn wrong_type(value: std.json.Value, expected: str) -> str {
     "invalid type: ${found}, expected ${expected}"
 }
 
-/// `text` as Rust shows a string.
+/// `text` in quotes, with escapes for what is not seen.
 priv fn quoted(text: str) -> str {
     let out = "\""
     for c in text.chars() {

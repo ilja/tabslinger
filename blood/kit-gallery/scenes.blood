@@ -1,18 +1,15 @@
-/// The scenes: all controls in all their states, what floats, and three dialogs of the app.
+/// The scenes: all controls in all their states, what floats, and fields that have the keys.
 namespace kit_gallery
 
 @derive(Copy, Eq)
-enum Scene { Controls, Floating, Settings, SongSettings, Unsaved, Typing, Focus }
+enum Scene { Controls, Floating, Typing, Focus }
 
-priv const SCENES: [Scene; 7] = [.Controls, .Floating, .Settings, .SongSettings, .Unsaved, .Typing, .Focus]
+priv const SCENES: [Scene; 4] = [.Controls, .Floating, .Typing, .Focus]
 
 fn Scene.name(s: Scene) -> str {
     match s {
         .Controls => "controls"
         .Floating => "floating"
-        .Settings => "settings"
-        .SongSettings => "song-settings"
-        .Unsaved => "unsaved"
         .Typing => "typing"
         .Focus => "focus"
     }
@@ -23,7 +20,7 @@ fn Scene.tabs(s: Scene) -> u64 {
     match s {
         .Typing => 3
         .Focus => 7
-        .Controls | .Floating | .Settings | .SongSettings | .Unsaved => 0
+        .Controls | .Floating => 0
     }
 }
 
@@ -80,9 +77,7 @@ priv fn draw(app: App, mut v: ui.View<Msg>) {
         match app.scene {
             .Controls => controls(app, mut v)
             .Floating => floating(app, mut v)
-            .Settings => settings(app, mut v)
-            .SongSettings | .Typing | .Focus => song_settings(app, mut v)
-            .Unsaved => unsaved(app, mut v)
+            .Typing | .Focus => song_settings(app, mut v)
         }
     }
 }
@@ -223,53 +218,6 @@ priv fn floating(app: App, mut v: ui.View<Msg>) {
     kit.toasts(mut v, "toasts", app.toasts, k) { _id => .Nothing }
 }
 
-priv const ROW_LABEL: f32 = 120.0
-
-/// A row of the settings: a name and what sets it.
-@inline
-priv fn setting(app: App, mut v: ui.View<Msg>, key: str, name: str, control: (mut ui.View<Msg>) -> ()) {
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16, align: .Center }) { mut v =>
-        kit.text_line(mut v, "name", name, kit.TYPE_UI, app.k.c.text_muted, .Fixed { pt: ROW_LABEL })
-        control(mut v)
-    }
-}
-
-/// `settings_dialog.rs` as the scene "settings" shows it.
-priv fn settings(app: App, mut v: ui.View<Msg>) {
-    let k = app.k
-    let on = k.on_dialog()
-    kit.dialog(mut v, "settings", "Settings", "", kit.DialogSpec { width: 440.0, footer: false }, k, .Nothing, .None, { mut v =>
-        setting(app, mut v, "appearance", "Appearance") { mut v =>
-            kit.segments(mut v, "theme", "Appearance", APPEARANCES, .Some(1), kit.SegmentsSpec { width: .Points { pt: 210.0 } }, on) { _i => .Nothing }
-        }
-        let wide: ui.Sizing = .Fixed { pt: 240.0 }
-        setting(app, mut v, "light", "Light theme") { mut v =>
-            kit.select(mut v, "select", "Light theme", "Default Light", kit.PopupState.new(), kit.SelectSpec { w: wide }, on) { move _m => .Nothing }
-        }
-        setting(app, mut v, "dark", "Dark theme") { mut v =>
-            kit.select(mut v, "select", "Dark theme", "Default Dark", kit.PopupState.new(), kit.SelectSpec { w: wide }, on) { move _m => .Nothing }
-        }
-        setting(app, mut v, "custom", "Custom theme") { mut v =>
-            kit.button(mut v, "import", "Import Theme…", kit.ButtonSpec {}, on, .Nothing)
-        }
-        setting(app, mut v, "typing", "Typing") { mut v =>
-            v.col("controls", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
-                kit.switch(mut v, "strings", "String keys (10F)", false, kit.ToggleSpec {}, on, .Nothing)
-                kit.text_line(mut v, "why", "After a fret, A S D F G H move it to string 1 to 6.", kit.TYPE_SMALL, k.c.text_muted, .Fill)
-            }
-        }
-        setting(app, mut v, "sound", "Sound") { mut v =>
-            kit.switch(mut v, "notes", "Sound notes while typing", true, kit.ToggleSpec {}, on, .Nothing)
-        }
-        setting(app, mut v, "agents", "Agents") { mut v =>
-            v.col("controls", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_8 }) { mut v =>
-                kit.switch(mut v, "allow", "Allow agent edits", true, kit.ToggleSpec {}, on, .Nothing)
-                kit.button(mut v, "connect", "Connect an Agent…", kit.ButtonSpec {}, on, .Nothing)
-            }
-        }
-    }) { mut _v => }
-}
-
 priv fn song_settings(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let on = k.on_dialog()
@@ -301,16 +249,5 @@ priv fn song_settings(app: App, mut v: ui.View<Msg>) {
     }) { mut v =>
         kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, .Nothing)
         kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, .Nothing)
-    }
-}
-
-/// `unsaved_prompt.rs`.
-priv fn unsaved(app: App, mut v: ui.View<Msg>) {
-    let on = app.k.on_dialog()
-    let spec = kit.DialogSpec { width: 440.0, alert: true }
-    kit.dialog(mut v, "unsaved", "Save changes to “Night Signal”?", "Your changes are lost if you don’t save them.", spec, app.k, .Nothing, .Some(.Nothing), { mut _v => }) { mut v =>
-        kit.button(mut v, "discard", "Don’t Save", kit.ButtonSpec { variant: .Ghost }, on, .Nothing)
-        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, .Nothing)
-        kit.button(mut v, "save", "Save", kit.ButtonSpec { variant: .Contrast }, on, .Nothing)
     }
 }

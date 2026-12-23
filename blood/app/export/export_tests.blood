@@ -111,7 +111,7 @@ test "the paper is a setting that lasts, and return exports on it" {
     }
 }
 
-test "tab goes through the export dialogs as in the Rust app" {
+test "tab goes through the export dialogs in the order in which they stand" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for (id, wanted) in [("export-pdf", "Close Paper Cancel Export"), ("export-audio", "Close Range Format Cancel Export")] {
             let b = sample_bench()

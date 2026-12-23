@@ -2,7 +2,7 @@
 /// at any depth.
 namespace mcp
 
-/// The object `text` as the Rust app has it: the keys of each object in order, and of a repeated
+/// The object `text` in one form: the keys of each object in order, and of a repeated
 /// key the last value.
 priv fn read_arguments(text: str) -> std.json.Value fails { std.json.Bad } {
     let value = parse_value(text)?
@@ -11,7 +11,7 @@ priv fn read_arguments(text: str) -> std.json.Value fails { std.json.Bad } {
 }
 
 /// `arguments`, which `read_arguments` gave, as the arguments of a tool; a refusal has the words
-/// of serde.
+/// of `core.Argument`.
 priv fn parse_arguments<T: core.Argument>(arguments: std.json.Value) -> T from {} fails { ToolRefusal } {
     try { core.Argument.read<T>(arguments)? } catch { std.json.Bad { expected, .. } => fail invalid_arguments(expected) }
 }

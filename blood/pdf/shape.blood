@@ -1,4 +1,4 @@
-/// Text in one font and one direction as glyphs with places. It does what `rustybuzz` does for
+/// Text in one font and one direction as glyphs with places. It does what HarfBuzz does for
 /// scripts whose letters stand one after the other, and joins Arabic letters. Scripts that move
 /// letters around, such as Devanagari and Khmer, come out letter by letter. Thai sara am stays one
 /// letter, and rare marks of Arabic and Hebrew stay in the order of their classes.
@@ -433,7 +433,7 @@ priv const DAGESH_FORMS: [u32; 27] = [
 ]
 
 /// Pointed Hebrew letters that Unicode leaves apart, for fonts that cannot place the points.
-/// `rustybuzz` makes the Yiddish double yod out of one yod with a patah; here it stays a yod.
+/// HarfBuzz makes the Yiddish double yod out of one yod with a patah; here it stays a yod.
 priv fn composed_hebrew(letter: u32, point: u32) -> Option<u32> {
     let found: u32 = match (letter, point) {
         (0x05D9, 0x05B4) => 0xFB1D
