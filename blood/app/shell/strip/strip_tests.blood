@@ -156,3 +156,68 @@ test "a window held by its bars follows them through edits" {
         assert bar_count(b.r.state.window_bars()) == bar_count(window) - 2
     }
 }
+
+/// An agent adds bars at the front, or takes some away there.
+priv fn Bench.shift_bars(mut b: Bench, by: i64) needs { BenchHost } {
+    let _ = if by > 0 { b.agent("insert_bars", "\"bar\":1,\"count\":$by") } else { b.agent("delete_bars", "\"bar\":1,\"count\":${0 - by}") }
+}
+
+priv const SHIFTS: [i64; 2] = [100, -100]
+
+test "an edit in the middle of a drag of the window leaves it on its bars" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for by in SHIFTS {
+            for moved_before in [false, true] {
+                let b = long_bench()
+                b.drag(b.over_bar(2), b.over_bar(152))
+                let framed = b.r.state.window_bars()
+                let (x, y) = b.over_bar(framed.start + 2)
+                b.input(.Down { x, y })
+                // With 100 bars more the strip shows each of them narrower.
+                let away: f32 = if moved_before { b.over_bar(20).0 - b.over_bar(0).0 } else { 0.0 }
+                if moved_before { b.input(.Move { x: x + away, y }) }
+                let before = b.r.state.window_bars()
+                assert before.start == framed.start + (if moved_before { 20 } else { 0u64 })
+                b.shift_bars(by)
+                let shifted = engrave.BarRange { start: (before.start.to_i64() + by).to_u64(), end: (before.end.to_i64() + by).to_u64() }
+                assert b.r.state.window_bars() == shifted
+                b.input(.Move { x: x + away + 0.1, y })
+                assert b.r.state.window_bars() == shifted
+                b.input(.Up { x: x + away + 0.1, y })
+                assert b.r.state.window_bars() == shifted
+            }
+        }
+    }
+}
+
+test "a playhead that is dragged goes to the bar it was over when an agent moves that" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for by in SHIFTS {
+            let b = long_bench()
+            b.r.state.take_line(Line.new(LOWEST_RATE, false))
+            b.r.state.agent_plays(120, .None)
+            b.frame(DISPLAY_FRAME)
+            let (x, y) = b.over_bar(120)
+            b.input(.Down { x: x - b.r.state.map_width() / 600.0, y })
+            let (to, _) = b.before_bar(200)
+            b.input(.Move { x: to, y })
+            b.shift_bars(by)
+            b.input(.Up { x: to, y })
+            b.frame(DISPLAY_FRAME)
+            assert b.playhead().bar.to_i64() == 200 + by
+        }
+        // Its bar is gone: play goes on where it was.
+        let b = long_bench()
+        b.r.state.take_line(Line.new(LOWEST_RATE, false))
+        b.r.state.agent_plays(120, .None)
+        b.frame(DISPLAY_FRAME)
+        let (x, y) = b.before_bar(120)
+        b.input(.Down { x, y })
+        let (to, _) = b.before_bar(200)
+        b.input(.Move { x: to, y })
+        let _ = b.agent("delete_bars", "\"bar\":201,\"count\":1")
+        b.input(.Up { x: to, y })
+        b.frame(DISPLAY_FRAME)
+        assert b.playhead().bar == 120
+    }
+}

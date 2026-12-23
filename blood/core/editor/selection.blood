@@ -36,12 +36,14 @@ pub fn EditorSession.select_range(mut s: EditorSession, anchor: Cursor, focus: C
     s.select_beats(anchor.beat_ref(), focus.beat_ref())
 }
 
-/// Select from where the selection started, or else from the cursor, to `focus`.
-pub fn EditorSession.extend_to(mut s: EditorSession, focus: Cursor) {
-    let anchor = s.cursor
-    if s.selection is .Some(selection) { anchor = Cursor { bar: selection.anchor.bar, pos: selection.anchor.pos, ..s.cursor } }
-    s.select_range(anchor, focus)
+/// Where a selection that is extended starts: where it started before, or else at the cursor.
+pub fn EditorSession.extension_start(s: EditorSession) -> Cursor {
+    let .Some(selection) = s.selection else { return s.cursor }
+    Cursor { bar: selection.anchor.bar, pos: selection.anchor.pos, ..s.cursor }
 }
+
+/// Select from `extension_start` to `focus`.
+pub fn EditorSession.extend_to(mut s: EditorSession, focus: Cursor) { s.select_range(s.extension_start(), focus) }
 
 /// The selected beats in reading order.
 pub fn EditorSession.selected_beats(s: EditorSession) -> Vec<Address> { [beat.address for beat in s.selected_places()] }

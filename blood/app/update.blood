@@ -9,7 +9,7 @@ pub fn State.update(mut s: State, move msg: Msg, mut tx: Tx) needs { std.sys.Fs,
         .Key { key, mods, typing } => s.press_window_key(key, mods, typing, mut tx)
         .Score { gesture } => {
             let place = s.score_place()
-            if s.score.point(gesture, place) is .Some(asked) { s.point(asked) }
+            if s.score.point(gesture, place, s.open) is .Some(asked) { s.point(asked) }
         }
         .Lens { by } => s.answer_lens(move by)
         .ScrollScore { dx, dy } => {

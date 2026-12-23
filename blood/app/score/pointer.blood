@@ -16,19 +16,36 @@ pub enum ScorePointer {
 @derive(Copy, Eq)
 pub enum ScoreGesture {
     Click(engrave.SystemHit)
-    /// Shift and a click, or Shift and a drag.
+    /// Shift and a click.
     Extend(engrave.SystemHit)
     Drag { anchor: engrave.SystemHit, focus: engrave.SystemHit }
     /// A double click on the title block.
     TitleDoubleClick
 }
 
+/// What the pointer stood on, which it keeps when an agent moves its bar.
+@derive(Copy)
+priv struct HeldHit { hit: engrave.SystemHit, bar: core.BarId }
+
+priv fn hold_hit(hit: Option<engrave.SystemHit>, document: core.Document) -> Option<HeldHit> {
+    let .Some(at) = hit else { return .None }
+    .Some(HeldHit { hit: at, bar: document.bar_id(at.bar) ?? return .None })
+}
+
+/// Where that is now; none when the bar is gone.
+priv fn hit_now(held: Option<HeldHit>, document: core.Document) -> Option<engrave.SystemHit> {
+    let .Some(at) = held else { return .None }
+    .Some(engrave.SystemHit { bar: document.bar_index(at.bar) ?? return .None, ..at.hit })
+}
+
 /// A press on the score that is not let go.
 @derive(Copy)
 priv struct ScorePress {
-    /// Where it started, in staff spaces from the top left of the page.
-    at: engrave.Point
-    /// The same in points of the viewport.
+    /// What a click there means.
+    click: Option<HeldHit>
+    /// Where a drag starts to select; none for a press beside the systems.
+    anchor: Option<HeldHit>
+    /// Where it started, in points of the viewport.
     x: f32
     y: f32
     shift: bool
@@ -64,31 +81,43 @@ priv fn ScoreView.drag_hit(s: ScoreView, at: engrave.Point, voice: Option<u64>, 
     engrave.hit_test_system(system, engrave.clamp_to_system(system, local), own)
 }
 
-/// Follows the pointer; answers with what it asked for, if anything.
-fn ScoreView.point(mut s: ScoreView, move_of: ScorePointer, place: ScorePlace) -> Option<ScoreGesture> {
+/// Where Shift and a drag start to select.
+priv fn extension_hit(session: core.EditorSession) -> engrave.SystemHit {
+    let start = session.extension_start()
+    let beat: u64 = 0
+    if session.document().song().find_voice(start.track, start.bar, start.voice) is .Some(voice) { beat = voice.beat_at(start.pos) ?? voice.beats.len() }
+    engrave.SystemHit { bar: start.bar, voice: start.voice, beat, string: .None }
+}
+
+/// Takes hold of what is under a press at `at` of the page.
+priv fn ScoreView.press_at(s: ScoreView, at: engrave.Point, x: f32, y: f32, shift: bool, open: core.OpenDocument) -> ScorePress {
+    let anchor: Option<engrave.SystemHit> = if s.click_hit(at, false) is .None { .None } else if shift { .Some(extension_hit(open.session())) } else { s.drag_hit(at, .None, true) }
+    ScorePress { click: hold_hit(s.click_hit(at, !shift), open.document()), anchor: hold_hit(anchor, open.document()), x, y, shift }
+}
+
+/// Follows the pointer over the score of `open`; answers with what it asked for, if anything.
+fn ScoreView.point(mut s: ScoreView, move_of: ScorePointer, place: ScorePlace, open: core.OpenDocument) -> Option<ScoreGesture> {
     match move_of {
         .Down { x, y, clicks, shift } => {
             let at = place.page_point(x, y, s.scroll)
             if clicks == 2 && at.y >= 0.0 && at.y < s.layout.options.header_height { return .Some(.TitleDoubleClick) }
-            s.press = .Some(ScorePress { at, x, y, shift })
+            s.press = .Some(s.press_at(at, x, y, shift, open))
             .None
         }
         .Move { x, y } => {
             let .Some(press) = s.press else { return .None }
             if !press.dragged && (x - press.x).abs() <= DRAG_SLOP && (y - press.y).abs() <= DRAG_SLOP { return .None }
             s.press = .Some(ScorePress { dragged: true, ..press })
-            // A press beside the systems selects nothing.
-            if s.click_hit(press.at, false) is .None { return .None }
-            let .Some(anchor) = s.drag_hit(press.at, .None, !press.shift) else { return .None }
+            let .Some(anchor) = hit_now(press.anchor, open.document()) else { return .None }
             // A range stays in the voice it starts in.
             let .Some(focus) = s.drag_hit(place.page_point(x, y, s.scroll), .Some(anchor.voice), false) else { return .None }
-            .Some(if press.shift { .Extend(focus) } else { .Drag { anchor, focus } })
+            .Some(.Drag { anchor, focus })
         }
         .Up { cancelled, .. } => {
             let .Some(press) = s.press else { return .None }
             s.press = .None
             if cancelled || press.dragged { return .None }
-            let .Some(hit) = s.click_hit(press.at, !press.shift) else { return .None }
+            let .Some(hit) = hit_now(press.click, open.document()) else { return .None }
             .Some(if press.shift { .Extend(hit) } else { .Click(hit) })
         }
     }

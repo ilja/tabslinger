@@ -20,8 +20,8 @@ pub struct AgentMarks {
     pub badge_until: Option<f64> = .None
     pub flash_until: Option<f64> = .None
     /// The highlighted bars, and the track they were edited in.
-    bars: Vec<u64> = []
-    track: u64 = 0
+    bars: Vec<core.BarId> = []
+    track: Option<core.TrackId> = .None
 }
 
 pub struct State {
@@ -183,8 +183,10 @@ fn State.cursor_on(s: State, hit: engrave.SystemHit) -> core.Cursor { s.open.ses
 /// Starts the badge and the flash after an agent edited `touched`; none is a whole new song.
 pub fn State.mark_agent_edit(mut s: State, touched: Option<core.Touched>) {
     let track = s.open.session().cursor().track
-    s.marks = AgentMarks { badge_until: .Some(s.now + BADGE_SECONDS), track }
-    if touched is .Some(bars) { s.marks.bars = bars_of_track(bars, s.song(), track) }
+    s.marks = AgentMarks { badge_until: .Some(s.now + BADGE_SECONDS), track: s.open.document().track_id(track) }
+    if touched is .Some(changed) {
+        for bar in bars_of_track(changed, s.song(), track) { if s.open.document().bar_id(bar) is .Some(id) { s.marks.bars.push(id) } }
+    }
     if !s.marks.bars.is_empty() { s.marks.flash_until = .Some(s.now + FLASH_SECONDS) }
     s.refresh_score()
 }
@@ -272,7 +274,8 @@ pub fn State.refresh_score(mut s: State) {
     }
     s.score.cursor = .Some(s.open.session().cursor_address())
     s.score.selection = s.open.session().selected_beats()
-    s.score.flash = if s.marks.track == track { s.marks.bars.clone() } else { [] }
+    s.score.flash.clear()
+    if s.marks.track == s.open.document().track_id(track) { for id in s.marks.bars { if s.open.document().bar_index(id) is .Some(bar) { s.score.flash.push(bar) } } }
     s.strip.follow(s.open, now)
     s.sync_playback()
     s.playability.follow(s.open.document(), now)

@@ -20,13 +20,54 @@ priv enum Held {
 }
 
 /// What is being dragged.
-@derive(Copy)
 priv enum Grab {
-    /// The window, from the bars it framed and the place of the press.
-    Window { grip: Grip, from: engrave.BarRange, x: f32 }
+    Window(WindowDrag)
     Cursor
     /// The playhead, to this bar once it is let go.
-    Playhead(Option<u64>)
+    Playhead(Option<core.BarId>)
+}
+
+/// A drag of the window: from the bars it framed and the place of the press, to where it was last.
+priv struct WindowDrag {
+    grip: Grip
+    from: Vec<core.BarId>
+    x: f32
+    to: Vec<core.BarId>
+    last_x: f32
+    /// How many bars the strip had, which gives each its width.
+    count: u64
+}
+
+/// The bars the window frames with the pointer at `x`; none when those it was taken by are gone. When an
+/// agent added or took bars, the drag goes on from where it was, so that a pointer at rest moves nothing.
+priv fn WindowDrag.follow(mut d: WindowDrag, bars: StripBars, x: f32, document: core.Document) -> Option<engrave.BarRange> {
+    if bars.count != d.count {
+        d.from = d.to.clone()
+        d.x = d.last_x
+        d.count = bars.count
+    }
+    let from = bars_left(d.from, document) ?? return .None
+    let to = bars.dragged(from, d.grip, x - d.x)
+    d.to = bar_ids(to, document)
+    d.last_x = x
+    .Some(to)
+}
+
+priv fn bar_ids(bars: engrave.BarRange, document: core.Document) -> Vec<core.BarId> {
+    let ids: Vec<core.BarId> = Vec.with_capacity(bar_count(bars))
+    for bar in bars.start..bars.end { if document.bar_id(bar) is .Some(id) { ids.push(id) } }
+    ids
+}
+
+/// From the first to the last of `ids` that the song still has, with what was put between them.
+priv fn bars_left(ids: [core.BarId], document: core.Document) -> Option<engrave.BarRange> {
+    let first: u64 = for id in ids { if document.bar_index(id) is .Some(bar) { break bar } } else { return .None }
+    let last = first
+    for back in 0..ids.len() { if document.bar_index(ids[ids.len() - 1 - back]) is .Some(bar) {
+        last = bar
+        break
+    } }
+    .Some(engrave.BarRange { start: first, end: last + 1 })
 }
 
 /// The bars it frames while the score shows `visible`.
@@ -42,21 +83,13 @@ priv fn StripWindow.held_bars(w: StripWindow, document: core.Document) -> Option
     match w.held {
         .None => .None
         .Some(.Song) => .Some(engrave.BarRange { start: 0, end: document.song().bars.len() })
-        .Some(.Bars(ids)) => {
-            let first: Option<u64> = for id in ids { if document.bar_index(id) is .Some(bar) { break .Some(bar) } } else { .None }
-            let last = ids.len()
-            while last > 0 && document.bar_index(ids[last - 1]) is .None { last -= 1 }
-            if last == 0 { return .None }
-            .Some(engrave.BarRange { start: first ?? 0, end: (document.bar_index(ids[last - 1]) ?? 0) + 1 })
-        }
+        .Some(.Bars(ids)) => bars_left(ids, document)
     }
 }
 
 fn StripWindow.hold(mut w: StripWindow, document: core.Document, bars: engrave.BarRange) {
     if bar_count(bars) == 0 { return }
-    let ids: Vec<core.BarId> = Vec.with_capacity(bar_count(bars))
-    for bar in bars.start..bars.end { if document.bar_id(bar) is .Some(id) { ids.push(id) } }
-    w.held = .Some(.Bars(move ids))
+    w.held = .Some(.Bars(bar_ids(bars, document)))
     w.size = .Some(bar_count(bars))
 }
 
@@ -85,7 +118,7 @@ pub fn State.scroll_score(mut s: State, to: ScoreScroll, by_hand: bool) {
     if by_hand { s.scrolled_by_hand() }
     if by_hand && s.settings.looping && !s.holds_window() { let _ = s.hold_window() }
     s.score.scroll = s.score_place().held(to)
-    if s.settings.looping || s.strip.window.grab is .Some(.Window { .. }) { return }
+    if s.settings.looping || s.strip.window.grab is .Some(.Window(_)) { return }
     let kept = if s.strip.window.held_bars(s.open.document()) is .Some(bars) { s.visible_bars().contains(bars.start) } else { false }
     if !kept { s.strip.window.held = .None }
 }
@@ -107,16 +140,28 @@ fn State.drag_strip(mut s: State, by: StripMsg) {
                 .None => .None
                 .Some(.Playhead) => .Some(.Playhead(.None))
                 .Some(.Cursor) => .Some(.Cursor)
-                .Some(.Window(grip)) => .Some(.Window { grip, from: s.window_bars(), x })
+                .Some(.Window(grip)) => {
+                    let framed = bar_ids(s.window_bars(), s.open.document())
+                    .Some(.Window(WindowDrag { grip, from: framed.clone(), x, to: framed, last_x: x, count: bars.count }))
+                }
             }
             s.strip.window.grab = grab
         }
         .Move { x, width } => {
             let bars = StripBars.new(s.strip.bars().len(), width)
-            match s.strip.window.grab {
-                .Some(.Window { grip, from, x: start }) => s.move_window(grip, bars.dragged(from, grip, x - start))
-                .Some(.Cursor) => s.place_cursor_in(bars.nearest_start(x))
-                .Some(.Playhead(_)) => s.strip.window.grab = .Some(.Playhead(.Some(bars.nearest_start(x))))
+            match move std.mem.replace(mut s.strip.window.grab, .None) {
+                .Some(.Window(held)) => {
+                    let drag = move held
+                    let grip = drag.grip
+                    let to = drag.follow(bars, x, s.open.document())
+                    s.strip.window.grab = .Some(.Window(move drag))
+                    if to is .Some(framed) { s.move_window(grip, framed) }
+                }
+                .Some(.Cursor) => {
+                    s.strip.window.grab = .Some(.Cursor)
+                    s.place_cursor_in(bars.nearest_start(x))
+                }
+                .Some(.Playhead(_)) => s.strip.window.grab = .Some(.Playhead(s.open.document().bar_id(bars.nearest_start(x))))
                 .None => {}
             }
         }
@@ -124,8 +169,8 @@ fn State.drag_strip(mut s: State, by: StripMsg) {
             let grab = std.mem.replace(mut s.strip.window.grab, .None)
             match grab {
                 .Some(.Cursor) => s.show_cursor_bar()
-                .Some(.Playhead(.Some(bar))) => { if !cancelled { s.play_from_bar(bar) } }
-                .Some(.Window { .. }) => { if s.player.transport.loops_window() { s.loop_over_window() } }
+                .Some(.Playhead(.Some(id))) => { if !cancelled && s.open.document().bar_index(id) is .Some(bar) { s.play_from_bar(bar) } }
+                .Some(.Window(_)) => { if s.player.transport.loops_window() { s.loop_over_window() } }
                 _ => {}
             }
         }
@@ -140,7 +185,7 @@ priv fn State.strip_holds(s: State, bars: StripBars) -> Vec<HoldZone> { bars.hol
 
 /// The shape of the pointer over the strip at `x`, or during a drag.
 fn State.strip_pointer(s: State, x: f32, width: f32) -> ui.PointerCursor {
-    let edge = if s.strip.window.grab is .Some(grab) { grab is .Window { grip: .Start | .End, .. } } else {
+    let edge = if s.strip.window.grab is .Some(grab) { if grab is .Window(drag) { drag.grip is .Start | .End } else { false } } else {
         match hold_at(s.strip_holds(StripBars.new(s.strip.bars().len(), width)), x) {
             .None => return .Default
             .Some(hold) => hold is .Window(.Start | .End)
@@ -181,7 +226,7 @@ fn State.strip_cursor(s: State, bars: StripBars) -> f32 {
 
 fn State.strip_playhead(s: State, bars: StripBars) -> Option<f32> {
     let .Some(playhead) = s.player.playhead else { return .None }
-    if s.strip.window.grab is .Some(.Playhead(.Some(bar))) { return .Some(bars.x(bar)) }
+    if s.strip.window.grab is .Some(.Playhead(.Some(id))) && s.open.document().bar_index(id) is .Some(bar) { return .Some(bars.x(bar)) }
     .Some(s.strip_x(bars, playhead.bar, playhead.pos))
 }
 
