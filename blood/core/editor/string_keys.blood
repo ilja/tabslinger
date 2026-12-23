@@ -4,8 +4,6 @@ namespace core
 /// Turn the A S D F G H keys into string keys, or back into their technique meaning.
 pub fn EditorSession.set_string_keys(mut s: EditorSession, on: bool) { s.string_keys = on }
 
-pub fn EditorSession.string_keys(s: EditorSession) -> bool { s.string_keys }
-
 /// Move the fret just typed when `key` names a string; None when `key` means itself.
 fn EditorSession.press_string_key(mut s: EditorSession, key: EditorKey) -> Option<KeyEffect> fails { EditError } {
     if !s.string_keys { return .None }
