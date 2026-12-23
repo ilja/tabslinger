@@ -8,6 +8,9 @@ Package {
         Dep { name: "kit", source: .Path { path: "../kit" }, allow_ffi: true }
         Dep { name: "mcp", source: .Path { path: "../mcp" }, allow_ffi: true }
         Dep { name: "export", source: .Path { path: "../export" }, caps: [.Fs] }
+        Dep { name: "instrument", source: .Path { path: "../instrument" }, allow_ffi: true }
+        Dep { name: "sound", source: .Path { path: "../sound-stand-in" }, allow_ffi: true }
+        Dep { name: "speakers", source: .Path { path: "../speakers" }, allow_ffi: true }
         Dep { name: "pdf", source: .Path { path: "../pdf" } }
         Dep { name: "score_pdf", source: .Path { path: "../score-pdf" }, caps: [.Scheduler] }
         Dep { name: "image", source: .Blood }
@@ -15,14 +18,15 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
-    // Wakes the window from the tasks of the agents' socket, for which `ui` has no shareable service.
-    ffi: Ffi { symbols: ["blood_ui_post_event"] }
+    // Wakes the window from the tasks of the agents' socket, for which `ui` has no shareable service,
+    // and the function that the audio thread calls, with its twin in the tests.
+    ffi: Ffi { symbols: ["blood_ui_post_event", "ts_app_render", "ts_app_test_render"] }
     // What draws the whole window is one batch; the tests of plain functions compile beside it.
     batches: [
         Batch {
             name: "window_tests"
             marks: [.Test, .Leaf]
-            include: ["app/window_bench_tests.blood", "app/key_run_tests.blood", "app/key_routing_tests.blood", "app/editing_tests.blood", "app/golden/key_runs_golden_tests.blood", "app/file_actions_tests.blood", "app/shell/shell_tests.blood", "app/shell/track_tests.blood", "app/shell/strip/strip_tests.blood", "app/shell/command_palette/command_palette_tests.blood", "app/lens/*_window_tests.blood", "app/dialogs/*_tests.blood", "app/export/export_tests.blood"]
+            include: ["app/window_bench_tests.blood", "app/key_run_tests.blood", "app/key_routing_tests.blood", "app/editing_tests.blood", "app/golden/key_runs_golden_tests.blood", "app/file_actions_tests.blood", "app/shell/shell_tests.blood", "app/shell/track_tests.blood", "app/shell/strip/strip_tests.blood", "app/shell/command_palette/command_palette_tests.blood", "app/lens/*_window_tests.blood", "app/dialogs/*_tests.blood", "app/export/*_tests.blood", "app/playback/*_tests.blood"]
         }
         Batch { name: "tests", marks: [.Test, .Leaf], include: ["app/**/*_tests.blood", "app/*_tests.blood"] }
         Batch { name: "app", include: ["app/**/*.blood", "app/*.blood"], exclude: ["app/**/*_tests.blood", "app/*_tests.blood"] }

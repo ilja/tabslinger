@@ -1,4 +1,4 @@
-/// The thread that writes exports: one at a time, for as long as the window is there. The window
+/// The thread that writes PDFs: one at a time, for as long as the window is there. The window
 /// gives it an order, looks how far it is, and waits for it before the app ends.
 namespace app
 
@@ -7,8 +7,8 @@ namespace app
 pub struct ExportLook { progress: f64 = 0.0, outcome: Option<export.Outcome> = .None }
 
 /// What the window and the thread know of each other.
-struct ExportBoard {
-    waiting: Option<PdfOrder> = .None
+struct ExportBoard<O> {
+    waiting: Option<O> = .None
     /// The order that is being written is not wanted any more.
     stop: bool = false
     closed: bool = false
@@ -17,37 +17,37 @@ struct ExportBoard {
 
 /// The next to write, in place of the one that is being written. A script gives orders to one thread
 /// after the other, so the end of the one before does not count.
-fn ExportBoard.start(mut b: ExportBoard, move order: PdfOrder) {
+fn ExportBoard.start<O: std.Storable + std.Portable>(mut b: ExportBoard<O>, move order: O) {
     b.closed = false
     b.waiting = .Some(move order)
     b.stop = true
     b.look = ExportLook {}
 }
 
-fn ExportBoard.cancel(mut b: ExportBoard) {
+fn ExportBoard.cancel<O: std.Storable + std.Portable>(mut b: ExportBoard<O>) {
     b.waiting = .None
     b.stop = true
 }
 
-fn ExportBoard.close(mut b: ExportBoard) {
+fn ExportBoard.close<O: std.Storable + std.Portable>(mut b: ExportBoard<O>) {
     b.cancel()
     b.closed = true
 }
 
-fn ExportBoard.take(mut b: ExportBoard) -> Option<PdfOrder> {
+fn ExportBoard.take<O: std.Storable + std.Portable>(mut b: ExportBoard<O>) -> Option<O> {
     let order = std.mem.replace(mut b.waiting, .None)
     if order is .Some(_) { b.stop = false }
     order
 }
 
 /// The thread is so far; answers whether it goes on.
-fn ExportBoard.report(mut b: ExportBoard, progress: f64) -> bool {
+fn ExportBoard.report<O: std.Storable + std.Portable>(mut b: ExportBoard<O>, progress: f64) -> bool {
     if b.stop { return false }
     b.look.progress = progress
     true
 }
 
-fn ExportBoard.ended(mut b: ExportBoard, move outcome: export.Outcome) { if !b.stop { b.look = ExportLook { progress: 1.0, outcome: .Some(move outcome) } } }
+fn ExportBoard.ended<O: std.Storable + std.Portable>(mut b: ExportBoard<O>, move outcome: export.Outcome) { if !b.stop { b.look = ExportLook { progress: 1.0, outcome: .Some(move outcome) } } }
 
 /// The window's side.
 pub shareable service ExportDesk {
@@ -66,8 +66,10 @@ pub shareable service ExportOrders {
     fn ended(outcome: export.Outcome)
 }
 
+fn new_pdf_board() -> std.sync.Shared<std.sync.Mutex<ExportBoard<PdfOrder>>> { std.sync.Shared.new_mutex<ExportBoard<PdfOrder>>(ExportBoard<PdfOrder> {}) }
+
 pub layer ExportThread: ExportDesk, ExportOrders {
-    let board: std.sync.Shared<std.sync.Mutex<ExportBoard>> = std.sync.Shared.new_mutex<ExportBoard>(ExportBoard {})
+    let board: std.sync.Shared<std.sync.Mutex<ExportBoard<PdfOrder>>> = new_pdf_board()
     let bell: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
     fn start(order: PdfOrder) {
         std.sync.Shared.with_mutex(board, { mut b => b.start(order.clone()) })

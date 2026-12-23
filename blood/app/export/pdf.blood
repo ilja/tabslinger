@@ -26,7 +26,6 @@ fn AppState.pdf_order(s: AppState, path: str) -> PdfOrder {
 
 /// The dialog's button: ask where, then write.
 fn AppState.ask_export_file(mut s: AppState, title: str, extension: str) {
-    s.dialog = .Pdf(PdfDialog { asked_for: s.open.id().number() })
     s.dialog_asks.push(.ExportPanel { title: title.clone(), name: export.suggested_name(s.open.name(), extension), extension: extension.clone() })
 }
 
@@ -36,6 +35,7 @@ fn AppState.export_file_chosen(mut s: AppState, move file: Chosen) needs { std.s
         .Cancelled => return
         .Failed(reason) => return s.report(reason)
     }
+    if s.dialog is .Audio(d) { return s.audio_file_chosen(d, chosen) }
     let .Pdf(d) = s.dialog else { return }
     // Another song was opened behind the panel, or a file is being written.
     if s.open.id().number() != d.asked_for || d.writing is .Some(_) { return }

@@ -149,7 +149,7 @@ fn AppState.press_frame_key(mut s: AppState, key: ui.KeyIn, mods: ui.Mods, typin
         return true
     }
     if key is .Space && is_bare(mods) && s.popup is .None {
-        s.play_or_stop()
+        s.toggle_play()
         return true
     }
     if s.popup != .Some(.Tracks) || s.renaming is .Some(_) { return false }

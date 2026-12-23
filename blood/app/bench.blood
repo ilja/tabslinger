@@ -117,3 +117,41 @@ pub fn bench_lens_frame(mut b: std.perf.Bencher) -> u64 {
     }
     scene.node_count()
 }
+
+/// `tracks` copies of the sample song's track over `bars` bars, as an order for the player.
+fn bench_order(tracks: u64, bars: u64) -> PlaybackOrder {
+    let song = core.long_sample_song(bars)
+    let track = song.tracks[0].clone()
+    song.tracks = [track.clone() for _ in 0..tracks]
+    let state = provide { std.tasks.Tasks.Deterministic } { AppState.with_song(move song) }
+    state.take_line(Line.silent())
+    state.playback_order()
+}
+
+fn prepare_again(mut b: std.perf.Bencher, tracks: u64, bars: u64) -> u64 {
+    let order = bench_order(tracks, bars)
+    let made: u64 = 0
+    while b.step() {
+        let song = order.prepare()
+        if !song.is_empty() { made += 1 }
+    }
+    made
+}
+
+/// What an edit costs before the engine has it; `QUICK_BEATS` comes from these.
+pub fn bench_prepare_playback_of_300_bars(mut b: std.perf.Bencher) -> u64 { prepare_again(mut b, 1, 300) }
+pub fn bench_prepare_playback_of_8_tracks(mut b: std.perf.Bencher) -> u64 { prepare_again(mut b, 8, 60) }
+pub fn bench_prepare_playback_of_32_short_tracks(mut b: std.perf.Bencher) -> u64 { prepare_again(mut b, 32, 8) }
+pub fn bench_prepare_playback_of_8_bars(mut b: std.perf.Bencher) -> u64 { prepare_again(mut b, 1, 8) }
+
+/// What stays on the window's thread for a song that is made ready beside it: the copy of the song.
+pub fn bench_order_playback_of_8_tracks(mut b: std.perf.Bencher) -> u64 {
+    let song = core.long_sample_song(300)
+    let track = song.tracks[0].clone()
+    song.tracks = [track.clone() for _ in 0..8u64]
+    let state = provide { std.tasks.Tasks.Deterministic } { AppState.with_song(move song) }
+    state.take_line(Line.silent())
+    let bars: u64 = 0
+    while b.step() { bars += state.playback_order().bars.len() }
+    bars
+}

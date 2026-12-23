@@ -204,8 +204,8 @@ fn playing_scene(theme: kit.ThemeChoice) -> AppState needs { std.tasks.Tasks } {
     let s = themed_scene(core.sample_song(), theme)
     s.settings.looping = true
     s.settings.metronome = true
-    let _ = s.hold_window()
-    s.player.state = .Playing
-    s.set_playhead(Playhead { bar: 1, pos: 0.44 })
+    s.apply_playback_settings()
+    s.play_from_cursor()
+    s.play_ahead(1.44 * 2.5)
     s
 }

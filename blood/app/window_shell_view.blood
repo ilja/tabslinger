@@ -29,7 +29,7 @@ fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
         let said: view Facts = s.facts()
         let settings = s.settings
         let bar = s.frame_stamp().with(said.counter_stamp.value).with(s.player.speed.to_u64()).with(play_code(s.player)).with(settings.zoom.percent().to_u64()).with(settings.volume.to_u64())
-            .with_flag(settings.looping).with_flag(settings.metronome).with_flag(settings.count_in)
+            .with_flag(s.looping()).with_flag(settings.metronome).with_flag(settings.count_in)
         v.memo("top", bar.value) { mut v => draw_top_bar(s, mut v) }
         draw_strip(s, mut v)
         v.memo("tools", s.frame_stamp().with(said.tools_stamp.value).value) { mut v => draw_tool_bar(s, said, mut v) }
@@ -48,6 +48,6 @@ fn lens_code(open: Option<core.LensKind>) -> u64 { if open is .Some(kind) { std.
 
 /// What the top bar shows of the player: its state, and its place in ticks of the counter.
 fn play_code(p: Player) -> u64 {
-    let state: u64 = match p.state { .Stopped => 0, .CountingIn => 1, .Playing => 2, .Paused => 3 }
+    let state: u64 = match p.state() { .Stopped => 0, .CountingIn => 1, .Playing => 2, .Paused => 3 }
     if p.playhead is .Some(at) { Stamp {}.with(state).with(at.bar).with((at.pos * 3840.0).to_u64()).value } else { state }
 }

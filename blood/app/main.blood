@@ -5,12 +5,14 @@
 ///     tabslinger --snap OUT.png --scene NAME [--scale 1|2] [--size WxH]
 ///     tabslinger --script FILE [--out PREFIX] [--scene NAME] [--scale 1|2] [--size WxH]
 ///     tabslinger --measure [--scene NAME] [--size WxH]
+///     tabslinger --measure-sound
 ///     tabslinger --serve [--scene NAME] [--size WxH]
 ///     tabslinger --list-scenes
 ///     tabslinger --version
 ///
 /// `mcp` is the bridge that an agent starts: it hands the agent's calls to the running app. With one
-/// of the first flags no window shows and no setting of the user is read or written. `--serve` runs
+/// of the first flags no window shows and no setting of the user is read or written, and only
+/// `--measure-sound` opens the speakers, at volume zero. `--serve` runs
 /// such an app for agents until it is killed, on the socket that TABSLINGER_MCP_SOCKET names.
 namespace app
 
@@ -20,6 +22,7 @@ struct Options {
     out: str = "frame"
     scene: str = "sample"
     measure: bool = false
+    measure_sound: bool = false
     serve: bool = false
     bridge: bool = false
     list_scenes: bool = false
@@ -41,6 +44,7 @@ fn read_options(args: [str]) -> Options {
         at += 1
         match name {
             "--measure" => { o.measure = true }
+            "--measure-sound" => { o.measure_sound = true }
             "--serve" => { o.serve = true }
             "--list-scenes" => { o.list_scenes = true }
             "--version" => { o.version = true }
@@ -81,7 +85,7 @@ fn parse_size(text: str) -> Option<ui.Size> {
 
 /// Everything the app reaches outside itself.
 bundle AppHost = {
-    ExportDesk, ExportOrders, mcp.Link, mcp.ToolTable, std.sys.Clock, std.sys.Process, WindowPost, kit.Clipboard, kit.Native, kit.NativeSys, kit.Printer, std.sys.Env, std.sys.Fs, std.sys.Stdio,
+    AudioDesk, AudioOrders, EngineEntry, ExportDesk, ExportOrders, PlaybackDesk, PlaybackOrders, SoundOutput, speakers.SpeakersSys, mcp.Link, mcp.ToolTable, std.sys.Clock, std.sys.Process, WindowPost, kit.Clipboard, kit.Native, kit.NativeSys, kit.Printer, std.sys.Env, std.sys.Fs, std.sys.Stdio,
     std.tasks.Tasks, ui.desktop.Host, ui.WindowHost
 }
 
@@ -93,6 +97,7 @@ fn run() -> u8 needs { AppHost } {
         return mcp.run_bridge()
     }
     if options.list_scenes { return say("${std.text.join([name.clone() for name in SCENES], "\n")}\n${std.text.join([name.clone() for name in EDIT_SCENES], "\n")}\n${std.text.join([name.clone() for name in LENS_SCENES], "\n")}\n${std.text.join([name.clone() for name in DIALOG_SCENES], "\n")}") }
+    if options.measure_sound { return measure_sound() }
     let resources = find_resources()
     if options.version { return say("tabslinger ${version_text(if resources is .Some(found) { read_commit(found) } else { "unknown" })}") }
     let .Some(found) = resources else { return refuse("no fonts beside the program") }
@@ -113,10 +118,10 @@ fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
     let .Some(named) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
     let state = move named
     state.program = ProgramInfo.read(found)
-    if options.serve { return serve_offscreen(state.clone(), found, options.size) }
-    if options.measure { return measure(state.clone(), found, options.size) }
-    if !options.script.is_empty() { return play_script(state.clone(), found, options) }
-    if snap(state.clone(), found, options.size, options.retina, options.snap) { 0 } else { refuse("no picture at ${options.snap}") }
+    if options.serve { return serve_offscreen(move state, found, options.size) }
+    if options.measure { return measure(move state, found, options.size) }
+    if !options.script.is_empty() { return play_script(move state, found, options) }
+    if snap(move state, found, options.size, options.retina, options.snap) { 0 } else { refuse("no picture at ${options.snap}") }
 }
 
 /// Runs the event loop of the app in a window that never shows.
@@ -158,6 +163,7 @@ fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
     if dir is .Some(data) { state.files.recovery_dir = .Some(std.path.join(data, "Recovered")) }
     state.observe_system_dark(kit.system_is_dark())
     state.program = ProgramInfo.read(found)
+    state.player.speakers = true
     let mode: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: MIN_WINDOW_SIZE.w, min_h_pt: MIN_WINDOW_SIZE.h }
     let window = ui.Window.open(WINDOW_SIZE.w, WINDOW_SIZE.h, "TabSlinger", state.appearance.window_theme(), mode)
     if !window.is_open() { return refuse("no window") }
@@ -183,6 +189,6 @@ fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
 pub fn main() -> u8 {
     provide {
         std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys, kit.LiveClipboard, kit.LivePrinter, kit.PrintSys, mcp.ToolTable.Live
-        mcp.Link.Live, mcp.Permissions, WindowPost, ExportThread
+        mcp.Link.Live, mcp.Permissions, WindowPost, ExportThread, AudioThread, PlaybackThread, DefaultSpeakers, EngineEntry, speakers.SpeakersSys
     } { run() }
 }

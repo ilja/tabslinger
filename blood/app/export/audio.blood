@@ -1,0 +1,184 @@
+/// The song as sound: File > Export Audio… and the agent's export_audio, one at a time. It has a
+/// thread of its own, as a long song takes a while and a PDF does not wait for it.
+namespace app
+
+const EXPORT_RATE: u32 = 48_000
+/// Samples rendered at a time.
+const EXPORT_BLOCK: u64 = 1024
+
+/// What to write where. Bars count from 0.
+pub struct AudioOrder {
+    song: core.Song
+    path: str
+    /// Indices of the tracks to hear; none for the mix as the song plays it.
+    tracks: Option<Vec<u64>>
+    from: sound.SongPos
+    to: Option<sound.SongPos>
+    depth: sound.BitDepth
+}
+
+/// The running export, or the last one.
+pub struct AudioExport { job: export.ExportJob, progress: f64 = 0.0 }
+
+/// What the export asks of the thread that writes.
+pub enum AudioAsk { Write(AudioOrder), Cancel }
+
+fn AppState.exports_audio(s: AppState) -> bool { if s.audio is .Some(audio) { audio.job.is_running() } else { false } }
+
+/// The dialog, with the progress of a running export.
+fn AppState.audio_dialog(mut s: AppState) -> DialogState {
+    if !s.exports_audio() { s.audio = .None }
+    .Audio(AudioDialog { selection: s.open.session().selection().is_some(), asked_for: s.open.id().number() })
+}
+
+/// Stops the export that is running, as the user closed its dialog.
+fn AppState.cancel_audio(mut s: AppState) {
+    if !s.exports_audio() { return }
+    let _ = s.audio_got(ExportLook { outcome: .Some(.Cancelled) })
+    s.audio_asks.push(.Cancel)
+}
+
+/// Exports what the open dialog says to the file from the panel.
+fn AppState.audio_file_chosen(mut s: AppState, d: AudioDialog, chosen: str) needs { std.sys.Fs } {
+    // Another song was opened behind the panel.
+    if s.open.id().number() != d.asked_for { return }
+    let path = export.chosen_path(chosen, "wav") catch { error => return s.report("$error") }
+    if s.start_audio_export(path, d) { return }
+    // Closed without cancelling: the running export is not the one asked for here.
+    s.close_dialog()
+    s.report("An export is already running.")
+}
+
+/// Exports what `d` says to `path`, unless an export is running.
+fn AppState.start_audio_export(mut s: AppState, path: str, d: AudioDialog) -> bool {
+    let start = s.open.session().play_start()
+    let from = start_of(0)
+    let to: Option<sound.SongPos> = .None
+    if d.selection && start.to is .Some(end) {
+        from = sound.SongPos { bar: start.from.bar, pos: start.from.pos }
+        to = .Some(sound.SongPos { bar: end.bar, pos: end.pos })
+    }
+    // A selection is what the cursor's track shows, but every track is heard.
+    s.run_audio_export(AudioOrder { song: s.song().to_owned(), path: path.clone(), tracks: .None, from, to, depth: d.depth })
+}
+
+/// Starts `order` unless an export is running.
+fn AppState.run_audio_export(mut s: AppState, move order: AudioOrder) -> bool {
+    if s.exports_audio() { return false }
+    s.audio = .Some(AudioExport { job: export.ExportJob.new(order.path.clone()) })
+    s.audio_asks.push(.Write(move order))
+    true
+}
+
+/// The thread got on, or ended. True when it just ended.
+fn AppState.audio_got(mut s: AppState, look: ExportLook) -> bool {
+    let .Some(audio) = std.mem.replace(mut s.audio, .None) else { return false }
+    let kept = AudioExport { job: audio.job.clone(), progress: if look.outcome is .None { look.progress } else { audio.progress } }
+    let ended = if look.outcome is .Some(outcome) { kept.job.finish(outcome.clone()) } else { false }
+    s.audio = .Some(move kept)
+    ended
+}
+
+/// What an agent reads about the running export, or the last one.
+fn AudioExport.report(audio: AudioExport) -> mcp.ExportReport {
+    let report = mcp.ExportReport { path: audio.job.path.clone(), state: "exporting", progress: audio.progress, seconds: .None, message: .None }
+    match audio.job.outcome() {
+        .None => {}
+        .Some(.Done(seconds)) => {
+            report.state = "done"
+            report.progress = 1.0
+            report.seconds = .Some(seconds)
+        }
+        .Some(.Cancelled) => report.state = "cancelled"
+        .Some(.Failed(reason)) => {
+            report.state = "failed"
+            report.message = .Some(reason.clone())
+        }
+    }
+    report
+}
+
+/// The window's side.
+pub shareable service AudioDesk {
+    fn start(order: AudioOrder)
+    fn cancel()
+    fn look() -> ExportLook
+    /// The window is gone: what is being written is cancelled, and the thread ends.
+    fn close()
+}
+
+/// The thread's side.
+pub shareable service AudioOrders {
+    /// The next order; it waits for one. None when the window is gone.
+    fn next() -> Option<AudioOrder>
+    fn report(progress: f64) -> bool
+    fn ended(outcome: export.Outcome)
+}
+
+fn new_audio_board() -> std.sync.Shared<std.sync.Mutex<ExportBoard<AudioOrder>>> { std.sync.Shared.new_mutex<ExportBoard<AudioOrder>>(ExportBoard<AudioOrder> {}) }
+
+pub layer AudioThread: AudioDesk, AudioOrders {
+    let board: std.sync.Shared<std.sync.Mutex<ExportBoard<AudioOrder>>> = new_audio_board()
+    let bell: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
+    fn start(order: AudioOrder) {
+        std.sync.Shared.with_mutex(board, { mut b => b.start(order.clone()) })
+        std.sync.Shared.with(bell, { bell => bell.release(1) })
+    }
+    fn cancel() { std.sync.Shared.with_mutex(board, { mut b => b.cancel() }) }
+    fn look() -> ExportLook { std.sync.Shared.with_mutex(board, { mut b => b.look.clone() }) }
+    fn close() {
+        std.sync.Shared.with_mutex(board, { mut b => b.close() })
+        std.sync.Shared.with(bell, { bell => bell.release(1) })
+    }
+    fn next() -> Option<AudioOrder> {
+        loop {
+            std.sync.Shared.with(bell, { bell => bell.acquire(1) })
+            let (order, closed) = std.sync.Shared.with_mutex(board, { mut b => (b.take(), b.closed) })
+            if closed {
+                // Whoever asks again hears the same.
+                std.sync.Shared.with(bell, { bell => bell.release(1) })
+                return .None
+            }
+            if order is .Some(_) { return order }
+        }
+    }
+    fn report(progress: f64) -> bool { std.sync.Shared.with_mutex(board, { mut b => b.report(progress) }) }
+    fn ended(outcome: export.Outcome) { std.sync.Shared.with_mutex(board, { mut b => b.ended(outcome.clone()) }) }
+}
+
+/// What the thread does.
+pub fn run_audio_exports() needs { AudioOrders, std.sys.Fs } { while AudioOrders.next() is .Some(order) { AudioOrders.ended(export_order(order)) } }
+
+/// Writes the file of `order`, which takes its name once it is whole.
+fn export_order(order: AudioOrder) -> export.Outcome needs { AudioOrders, std.sys.Fs } {
+    export.write_whole(order.path) { temp => try { write_wav(order.clone(), temp)? } catch { error => export.failure(error) } }
+}
+
+/// Renders into the file `path`, unless it is stopped on the way.
+fn write_wav(move order: AudioOrder, path: str) -> export.Outcome needs { AudioOrders, std.sys.Fs } fails { std.sys.IoError } {
+    let depth = order.depth
+    let source = sound.ExportSource { song: order.song, tracks: order.tracks, from: order.from, to: order.to, seed: SEED, sample_rate: EXPORT_RATE }
+    let song = sound.Export.new(source)
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close(move file)?
+    // The lengths are known at the end.
+    std.sys.Fs.write_all(file, sound.wav_header(depth, EXPORT_RATE, 0))?
+    let block: [f32; 2048] = [0.0; 2048]
+    let bytes = std.bytes.Bytes.new()
+    let frames: u64 = 0
+    while AudioOrders.report(song.progress()) {
+        let rendered = song.render(mut block)
+        if rendered == 0 {
+            let _ = std.sys.Fs.write_at(file, 0, sound.wav_header(depth, EXPORT_RATE, frames))?
+            std.sys.Fs.sync(file, .Stable)?
+            // The last moment at which nothing has the chosen name.
+            return if AudioOrders.report(1.0) { .Done(frames.to_f64() / EXPORT_RATE.to_f64()) } else { .Cancelled }
+        }
+        frames += rendered
+        if frames > depth.most_frames() { return .Failed("the song is too long for one WAV file") }
+        bytes.clear()
+        sound.wav_samples(depth, block[0..2 * rendered], mut bytes)
+        std.sys.Fs.write_all(file, bytes)?
+    }
+    .Cancelled
+}

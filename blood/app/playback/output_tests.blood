@@ -1,0 +1,265 @@
+/// The speakers as the window uses them, with a device that only remembers what it was told.
+namespace app
+
+struct FakeDevice { said: str, fault: str = "", missing: str = "", plays: u64 = 0 }
+
+/// What a test does with the device, and what it asks it.
+service DeviceControl {
+    /// What the device was told since the last question.
+    fn said() -> str
+    /// The device stops working for `reason`; empty for a sound one.
+    fn break_for(reason: str)
+    /// There is no device, for `reason`.
+    fn unplug(reason: str)
+    /// The audio thread asks for `seconds` of sound; nothing while the device rests.
+    fn render(seconds: f64)
+}
+
+layer FakeSpeakers(move device: std.sync.Mutex<FakeDevice>): SoundOutput, DeviceControl {
+    fn open() -> std.Result<u32, str> {
+        device.with() { mut d =>
+            d.said.push("open ")
+            if d.missing.is_empty() { .Ok(LOWEST_RATE) } else { .Err(d.missing.clone()) }
+        }
+    }
+    fn start(engine: u64) {
+        device.with() { mut d =>
+            d.said.push("start ")
+            d.plays = engine
+        }
+    }
+    fn rest() {
+        device.with() { mut d =>
+            d.said.push("rest ")
+            d.plays = 0
+        }
+    }
+    fn close() {
+        device.with() { mut d =>
+            d.said.push("close ")
+            d.plays = 0
+        }
+    }
+    fn latency() -> f64 { 0.0 }
+    fn failure() -> Option<str> { device.with() { mut d => if d.fault.is_empty() { .None } else { .Some(d.fault.clone()) } } }
+    fn said() -> str {
+        let told: str = ""
+        device.with() { mut d => std.mem.swap(mut d.said, mut told) }
+        told.trim()
+    }
+    fn break_for(reason: str) { device.with() { mut d => d.fault = reason.clone() } }
+    fn unplug(reason: str) { device.with() { mut d => d.missing = reason.clone() } }
+    fn render(seconds: f64) {
+        let engine = device.with() { mut d => d.plays }
+        if engine != 0 { render_away(engine, (seconds * LOWEST_RATE.to_f64()).round().to_u64()) }
+    }
+}
+
+fn fake_device() -> std.sync.Mutex<FakeDevice> { std.sync.Mutex.new(FakeDevice { said: "" }) }
+
+/// The thread that prepares songs, which a test runs itself: what it was asked, and what it made.
+layer NoThread(move board: std.sync.Mutex<PlaybackBoard>): PlaybackDesk, PlaybackOrders {
+    fn order(order: PlaybackOrder) { board.with() { mut b => b.waiting = .Some(order.clone()) } }
+    fn ready() -> Option<PreparedSong> { board.with() { mut b => std.mem.replace(mut b.ready, .None) } }
+    fn close() { board.with() { mut b => b.closed = true } }
+    fn next() -> Option<PlaybackOrder> { board.with() { mut b => std.mem.replace(mut b.waiting, .None) } }
+    fn made(move song: PreparedSong) {
+        let kept: Option<PreparedSong> = .Some(move song)
+        board.with() { mut b => std.mem.swap(mut b.ready, mut kept) }
+    }
+}
+
+fn no_thread() -> std.sync.Mutex<PlaybackBoard> { std.sync.Mutex.new(PlaybackBoard {}) }
+
+/// A turn of the window's loop after `seconds`, in which the device plays on.
+fn Bench.turn(mut b: Bench, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
+    let _ = b.r.state.open_wanted_speakers()
+    DeviceControl.render(seconds)
+    b.r.state.now += seconds
+    if b.r.state.tend_sound() { b.scene.invalidate() }
+    b.step()
+}
+
+/// The number of the last command that went to the engine.
+fn Bench.commands_sent(b: Bench) -> u64 { std.hot.with_box<sound.Remote, u64>(b.r.state.player.line[0].remote) { r => r.sent() } }
+
+fn speakers_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
+    for track in mut song.tracks { track.mix.muted = true }
+    let b = Bench.of(AppState.with_song(move song))
+    b.r.state.player.speakers = true
+    b
+}
+
+test "the window sleeps long when nothing winds down, and looks often while something does" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.player.line.clear()
+        assert b.r.state.idle_wait() == 1_000
+        b.tap("Space")
+        assert b.r.state.idle_wait() == 100
+        b.tap("Space")
+        b.wait(IDLE)
+        assert b.r.state.idle_wait() == 1_000
+        assert b.r.state.start_audio_export("/a.wav", AudioDialog {}) && b.r.state.idle_wait() == 100
+    }
+}
+
+test "the speakers open for the first sound, rest when it is quiet, and wake for the next" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = speakers_bench(core.sample_song())
+        b.turn(1.0)
+        assert DeviceControl.said() == ""
+        b.key("Space")
+        assert b.doing() == .Stopped
+        b.turn(0.0)
+        assert DeviceControl.said() == "open start" && b.doing() == .Playing
+        b.turn(BAR)
+        b.turn(0.1)
+        assert b.playhead().bar == 1 && DeviceControl.said() == ""
+        b.key("Space")
+        b.turn(0.1)
+        b.turn(0.1)
+        assert b.doing() == .Stopped
+        b.turn(4.0)
+        assert DeviceControl.said() == ""
+        b.turn(1.5)
+        assert DeviceControl.said() == "rest"
+        // A command wakes it, and the engine has it once the device plays.
+        b.key("Space")
+        b.turn(0.0)
+        b.turn(0.1)
+        assert DeviceControl.said() == "start" && b.doing() == .Playing
+        b.r.state.close_line()
+        assert DeviceControl.said() == "close" && b.doing() == .Stopped
+    }
+}
+
+test "without a device play says why, an agent hears it too, and typing goes on in silence" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        DeviceControl.unplug("there is no output device")
+        let b = speakers_bench(core.sample_song())
+        b.key("Space")
+        b.turn(0.0)
+        assert b.shows("Can’t play: there is no output device") && b.doing() == .Stopped
+        b.key("3")
+        b.turn(0.0)
+        assert b.r.state.status_error is .None && b.r.state.open.document().revision() == 1
+        // What the window does before a call of play.
+        b.r.state.open_speakers()
+        let refused = b.r.state.agent_call(agent_request("play", "{}"))
+        assert refused.is_error && refused.result.contains("no_audio") && refused.result.contains("Can’t play: there is no output device")
+        // Every sound tries again: one may have been plugged in.
+        assert DeviceControl.said() == "open open open"
+        DeviceControl.unplug("")
+        b.key("Space")
+        b.turn(0.0)
+        assert b.doing() == .Playing
+    }
+}
+
+test "a device that stops working ends the song with the reason, and the next play opens it anew" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = speakers_bench(core.sample_song())
+        b.key("Space")
+        b.turn(0.0)
+        b.turn(1.0)
+        DeviceControl.break_for("the sound engine failed")
+        b.turn(0.1)
+        assert b.shows("Playback stopped: the sound engine failed") && b.doing() == .Stopped && b.r.state.player.playhead is .None
+        DeviceControl.break_for("")
+        assert DeviceControl.said() == "open start close"
+        b.key("Space")
+        b.turn(0.0)
+        assert DeviceControl.said() == "open start" && b.doing() == .Playing
+    }
+}
+
+test "an edit of a long song is made ready beside the window while the song before plays on" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = speakers_bench(core.long_sample_song(300))
+        assert is_slow_to_prepare(b.r.state.song()) && !is_slow_to_prepare(core.sample_song())
+        b.key("Space")
+        b.turn(0.0)
+        b.turn(BAR)
+        let sent = b.commands_sent()
+        let _ = b.agent("insert_bars", "\"bar\":1,\"count\":2")
+        b.turn(0.1)
+        // Nothing went to the engine yet, and the song goes on.
+        assert b.commands_sent() == sent && b.doing() == .Playing
+        let .Some(first) = PlaybackOrders.next() else { assert "an order" == ""; return }
+        assert first.number == 1 && first.bars.len() == 302
+        // A newer edit makes the first song useless.
+        let _ = b.agent("insert_bars", "\"bar\":1,\"count\":1")
+        b.turn(0.1)
+        PlaybackOrders.made(PreparedSong { number: first.number, playback: first.prepare() })
+        b.turn(0.1)
+        assert b.commands_sent() == sent
+        let .Some(second) = PlaybackOrders.next() else { assert "an order" == ""; return }
+        PlaybackOrders.made(PreparedSong { number: second.number, playback: second.prepare() })
+        b.turn(0.1)
+        b.turn(0.1)
+        assert b.commands_sent() == sent + 1 && b.doing() == .Playing
+        // It was in the second bar, which is the fifth now.
+        assert b.playhead().bar == 4
+    }
+}
+
+test "the thread prepares what it is asked for, and ends with the window" {
+    provide { AppWindow.Still, PlaybackThread, std.tasks.PoolTasks } {
+        scope {
+            let preparer = fork { prepare_playbacks() }
+            let state = AppState.with_song(core.sample_song())
+            PlaybackDesk.order(state.order_for_tests())
+            let made = loop { if PlaybackDesk.ready() is .Some(song) { break song.number } }
+            assert made == 7
+            PlaybackDesk.close()
+            std.tasks.Task.join_ok(move preparer)
+        }
+    }
+}
+
+fn AppState.order_for_tests(mut s: AppState) -> PlaybackOrder {
+    s.take_line(Line.silent())
+    let order = s.playback_order()
+    order.number = 7
+    order
+}
+
+shareable extern service CheckedEntry {
+    @c_symbol("ts_app_test_render") fn render() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
+}
+
+/// The audio thread's function, which traps when it asks the heap for anything.
+@c_fn("ts_app_test_render")
+@budget(max_heap_allocs: 0)
+fn render_within_budget(handle: u64, mut out: [f32]) { render_engine(handle, mut out) }
+
+test "the audio thread asks the heap for nothing, whatever it is told" {
+    provide { std.tasks.Tasks.Deterministic, CheckedEntry, speakers.SpeakersSys } {
+        let s = AppState.with_first_bars(4)
+        s.take_line(Line.new(LOWEST_RATE, true))
+        let blocks: u64 = 0
+        let play = CheckedEntry.render()
+        let engine = s.player.line[0].engine
+        s.settings.count_in = true
+        for turn in 0..6u64 {
+            match turn {
+                0 => s.play_from_cursor()
+                // Two songs at once, and a typed note.
+                1 => {
+                    s.set_speed(150)
+                    s.set_speed(80)
+                    s.press_key(.Digit(3))
+                    s.sound_typed_note()
+                }
+                2 => s.set_listening(.Distorted)
+                3 => s.play_or_pause()
+                4 => s.play_or_pause()
+                _ => s.stop_playback()
+            }
+            blocks += speakers.drive(play, engine, 256, 20).len()
+            std.hot.with_box_mut<sound.Remote, ()>(s.player.line[0].remote) { mut r => r.collect() }
+        }
+        assert blocks == 120 && s.player.state() == .Stopped
+    }
+}

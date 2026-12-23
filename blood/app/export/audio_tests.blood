@@ -1,0 +1,197 @@
+/// Export of sound through the dialog and through the agent's tools.
+namespace app
+
+bundle AudioHost = { AudioDesk, AudioOrders, mcp.AgentDesk, std.sys.Fs }
+
+/// What the thread and the window do until the export is over.
+fn Bench.finish_audio(mut b: Bench) needs { AudioHost } {
+    b.r.tend_audio_export(mut b.scene)
+    let .Some(order) = AudioOrders.next() else { assert "an order" == ""; return }
+    AudioOrders.ended(export_order(order))
+    b.r.tend_audio_export(mut b.scene)
+    b.step()
+}
+
+/// The first `count` bars of the sample song, without its long ring.
+fn AppState.with_first_bars(count: u64) -> AppState needs { std.tasks.Tasks } {
+    let song = core.sample_song()
+    song.bars.truncate(count)
+    for track in mut song.tracks {
+        track.bars.truncate(count)
+        track.mix.muted = true
+    }
+    AppState.with_song(move song)
+}
+
+fn u32_at(bytes: Vec<u8>, at: u64) -> u64 { bytes[at].to_u64() | (bytes[at + 1].to_u64() << 8) | (bytes[at + 2].to_u64() << 16) | (bytes[at + 3].to_u64() << 24) }
+
+fn wav_seconds(path: str) -> f64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    assert bytes.view_of()[0..4] == b"RIFF"
+    let data = u32_at(bytes, 40)
+    assert bytes.len() == 44 + data && u32_at(bytes, 4) == 36 + data
+    data.to_f64() / (48_000.0 * 4.0)
+}
+
+test "an agent exports bars to a file and no dialog opens" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AudioThread, AppWindow.Still, mcp.AgentHost.Desk } {
+        std.sys.Fs.make_dir_all("/x")?
+        let b = Bench.of(AppState.with_first_bars(3))
+        let reply = b.agent("export_audio", "\"path\":\"/x/bars.wav\",\"to_bar\":2")
+        assert reply.result.contains("\"state\":\"exporting\"")
+        let again = b.r.state.agent_call(agent_request("export_audio", "{\"document\":\"d1\",\"expected_revision\":0,\"path\":\"/x/two.wav\"}"))
+        assert again.is_error && again.result.contains("An export is already running.")
+        b.finish_audio()
+        // Two bars of two and a half seconds and the ring.
+        let seconds = wav_seconds("/x/bars.wav")?
+        assert seconds >= 5.0 && seconds < 20.0
+        assert !b.r.state.has_dialog() && names_in("/x") == "bars.wav"
+        let report = b.r.state.agent_call(agent_request("get_playback", "{}"))
+        assert report.result.contains("\"state\":\"done\"") && report.result.contains("\"progress\":1.0")
+    }
+}
+
+test "the dialog asks for its choices and a file, shows the progress, and then the length" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AudioThread, AppWindow.Still, mcp.AgentHost.Desk, ExportThread, MemoryClipboard(move std.sync.Mutex.new("")), NoPrinter } {
+        std.sys.Fs.make_dir_all("/x")?
+        let b = Bench.of(AppState.with_first_bars(1))
+        b.run("export-audio")
+        assert b.shows("Whole song") && !b.shows("Selection")
+        let depth = b.rect("export/panel/body/WAV/depth")
+        b.click_at(depth.right() - 10.0, depth.y + 10.0)
+        assert b.r.state.dialog is .Audio(d) && d.depth == .TwentyFour
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/x/song"))
+        b.key("↩")
+        b.run_asks()
+        let asked = ui.desktop.MemoryDesktopCtrl.save_calls()
+        assert asked.len() == 1 && asked[0].default_name == .Some("Night Signal.wav") && asked[0].allowed_extensions == ["wav"]
+        assert b.shows("Writing song.wav…")
+        b.finish_audio()
+        assert b.shows("Wrote song.wav, 0:0") && std.sys.Fs.read("/x/song.wav")?[34] == 24
+        b.click("export/panel/footer/cancel")
+        assert !b.is_open()
+        // The next time it asks anew, for the selection.
+        b.r.state.open.edit_session({ mut session => session.select_range(core.Cursor {}, core.Cursor { pos: core.Fraction.new(1, 4) }) })
+        b.run("export-audio")
+        assert b.shows("Selection") && b.r.state.dialog is .Audio(d) && d.selection && d.depth == .Sixteen
+    }
+}
+
+test "a selection is exported from its start to its end" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let s = AppState.with_song(core.sample_song())
+        s.open.edit_session({ mut session => session.select_range(core.Cursor { bar: 1 }, core.Cursor { bar: 2 }) })
+        assert s.start_audio_export("/a.wav", AudioDialog { selection: true })
+        assert s.audio_asks.len() == 1 && s.audio_asks[0] is .Write(order) && order.from == start_of(1) && order.to is .Some(end) && end.bar == 2 && order.tracks is .None
+        assert !s.start_audio_export("/b.wav", AudioDialog {})
+    }
+}
+
+test "a cancelled export leaves no file, and one that fails says why" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AudioThread, AppWindow.Still, mcp.AgentHost.Desk } {
+        std.sys.Fs.make_dir_all("/x")?
+        let b = Bench.of(AppState.with_first_bars(1))
+        b.run("export-audio")
+        assert b.r.state.start_audio_export("/x/song.wav", AudioDialog {})
+        b.r.tend_audio_export(mut b.scene)
+        let .Some(order) = AudioOrders.next() else { assert "an order" == ""; return }
+        b.key("Esc")
+        b.r.tend_audio_export(mut b.scene)
+        AudioOrders.ended(export_order(order))
+        b.r.tend_audio_export(mut b.scene)
+        assert !b.is_open() && names_in("/x") == "" && !b.r.state.exports_audio()
+        assert b.r.state.agent_call(agent_request("get_playback", "{}")).result.contains("\"state\":\"cancelled\"")
+        // A folder that is not there.
+        b.run("export-audio")
+        assert b.r.state.start_audio_export("/gone/song.wav", AudioDialog {})
+        b.finish_audio()
+        assert b.shows("Couldn’t write song.wav:") && !b.r.state.exports_audio()
+    }
+}
+
+test "a file chosen while another export runs is refused and leaves that one alone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_first_bars(1))
+        b.run("export-audio")
+        assert b.r.state.start_audio_export("/agent.wav", AudioDialog {})
+        b.send(in_dialog(.ExportFile { file: .File("/mine.wav") }))
+        assert b.shows("An export is already running.") && !b.is_open()
+        assert b.r.state.audio is .Some(audio) && audio.job.path == "/agent.wav" && audio.job.is_running()
+    }
+}
+
+/// The bytes of the first bar as an agent exports it.
+fn Bench.exported(mut b: Bench, path: str) -> Vec<u8> needs { AudioHost, std.tasks.Tasks } {
+    let _ = b.agent("export_audio", "\"path\":\"$path\",\"from_bar\":1,\"to_bar\":1")
+    b.finish_audio()
+    std.sys.Fs.read(path) ?? []
+}
+
+test "an export takes the written sounds while the switch plays others" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AudioThread, AppWindow.Still, mcp.AgentHost.Desk } {
+        let b = Bench.of(AppState.with_first_bars(1))
+        let written = b.exported("/written.wav")
+        b.r.state.set_listening(.Distorted)
+        assert !b.r.state.agent_call(agent_request("play", "{}")).is_error
+        assert b.r.state.agent_call(agent_request("get_playback", "{}")).result.contains("\"listening\":\"distorted\"")
+        assert written.len() > 44 && written == b.exported("/switched.wav")
+    }
+}
+
+test "quitting cancels a running export, which leaves no file" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, AudioThread } {
+        let s = AppState.with_first_bars(1)
+        assert s.start_audio_export("/song.wav", AudioDialog {})
+        if s.audio_asks[0] is .Write(order) { AudioDesk.start(order) }
+        let .Some(order) = AudioOrders.next() else { assert "an order" == ""; return }
+        AudioDesk.close()
+        assert export_order(order) == .Cancelled && !mcp.exists("/song.wav") && AudioOrders.next() is .None
+    }
+}
+
+/// `Bench.wait` as the headless window of Rune has it: a frame that a running song asked for comes
+/// first.
+fn Bench.wait_as_rune(mut b: Bench, seconds: f64, mut asked: bool) {
+    let steps = (seconds * 2.0).ceil().to_u64()
+    for _ in 0..steps {
+        let left = seconds / steps.to_f64()
+        if asked {
+            b.frame(DISPLAY_FRAME)
+            left -= DISPLAY_FRAME
+        }
+        b.frame(left)
+        asked = b.r.state.player.is_running()
+    }
+}
+
+/// Without the length of the file, which only the whole player knows.
+fn without_seconds(reply: str) -> str {
+    let at = reply.find("\"seconds\":") ?? return reply.clone()
+    let end = reply.find_from(",", at) ?? return reply.clone()
+    "${reply[0..at]}${reply[end + 1..reply.len()]}"
+}
+
+test "an agent reads the same of playback and exports as from the Rust app" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AudioThread, AppWindow.Still, mcp.AgentHost.Desk } {
+        std.sys.Fs.make_dir_all("/x")?
+        // The replies do not hear the sound, and without it this is quick.
+        let song = core.sample_song()
+        song.tracks[0].mix.muted = true
+        let b = Bench.of(AppState.with_song(move song))
+        let asked = false
+        for (step, wanted) in PLAYBACK_REPLIES {
+            let space = step.find(" ") ?? step.len()
+            let rest = step[space..step.len()].trim().clone()
+            let name = step[0..space].clone()
+            match name {
+                "wait" => b.wait_as_rune(std.num.parse_f64(rest)?, mut asked)
+                "do" => b.run(rest)
+                "finish" => b.finish_audio()
+                _ => {
+                    let reply = b.r.state.agent_call(agent_request(name, rest))
+                    assert without_seconds("${reply.is_error} ${reply.result}") == without_seconds(wanted)
+                }
+            }
+        }
+    }
+}

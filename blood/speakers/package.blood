@@ -1,0 +1,16 @@
+/// The default output device: it calls a function of the program for its samples, on the system's
+/// audio thread. What plays there is not known here.
+Package {
+    name: "speakers"
+    ffi: Ffi {
+        symbols: ["ts_speakers_*"]
+        common: Link { include_dirs: ["native"] }
+        macos: Link {
+            c_sources: ["native/guard.c", "native/speakers_mac.c"]
+            c_flags: ["-std=c23", "-Wall", "-Wextra"]
+            frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation"]
+        }
+        linux: Link { c_sources: ["native/guard.c", "native/speakers_stub.c"], c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra"], libs: ["pthread"] }
+        windows: Link { c_sources: ["native/speakers_stub.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+    }
+}

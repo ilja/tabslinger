@@ -25,3 +25,19 @@ fn AppState.hear(mut s: AppState, before: Option<BeforeKey>) {
     let .Some(midi) = track.sounding_tuning().sounding_midi(note) else { return }
     s.player.typed = .Some(HeardNote { midi, string: note.string, sound: track.sound_at(key.place.bar, key.place.pos) })
 }
+
+/// A plain note at mezzo-forte.
+const TYPED_VELOCITY: f64 = 0.75
+
+/// Sounds the note that was typed last, in the sound its track has there.
+fn AppState.sound_typed_note(mut s: AppState) {
+    // The window opens the speakers first.
+    if s.player.typed is .None || s.player.needs_speakers() { return }
+    let .Some(note) = std.mem.replace(mut s.player.typed, .None) else { return }
+    // No device: typing goes on in silence, and play will say why.
+    if (try s.open_line()) is .Err(_) { return }
+    let guitars: Option<Box<sound.PreviewGuitars>> = if s.player.has_preview_guitars { .None } else { .Some(Box.new(sound.PreviewGuitars.new(s.player.line[0].rate))) }
+    s.player.has_preview_guitars = true
+    let pick = instrument.Pick { pitch: note.midi.to_f64(), velocity: TYPED_VELOCITY, mute: 0.0, style: .Pick, dead: false, harmonic: .None }
+    s.player.send(.Preview { guitars, sound: sound.amp_sound(note.sound), string: note.string.to_u64() - 1, pick })
+}

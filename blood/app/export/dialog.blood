@@ -1,11 +1,7 @@
-/// The export dialogs: what to write, then the progress. The audio one shows its choices and cannot
-/// export until the app has its sound.
+/// The export dialogs: what to write, then the progress, and for sound how it ended.
 namespace app
 
-@derive(Copy, Eq)
-pub enum BitDepth { Sixteen, TwentyFour }
-
-const BIT_DEPTHS: [BitDepth; 2] = [.Sixteen, .TwentyFour]
+const BIT_DEPTHS: [sound.BitDepth; 2] = [.Sixteen, .TwentyFour]
 const BIT_DEPTH_LABELS: [str; 2] = ["16-bit", "24-bit"]
 const RANGE_LABELS: [str; 2] = ["Whole song", "Selection"]
 
@@ -14,7 +10,9 @@ const RANGE_LABELS: [str; 2] = ["Whole song", "Selection"]
 pub struct AudioDialog {
     /// The selected beats rather than the whole song.
     selection: bool = false
-    depth: BitDepth = .Sixteen
+    depth: sound.BitDepth = .Sixteen
+    /// The number of the document that the dialog was opened for.
+    asked_for: u64 = 0
 }
 
 pub struct PdfDialog {
@@ -41,8 +39,9 @@ fn export_choice(mut v: ui.View<Msg>, name: str, k: kit.Kit, control: |mut ui.Vi
 fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
+    if s.audio is .Some(audio) { return draw_audio_export(audio, k, mut v) }
     let ranges: u64 = if s.open.session().selection().is_some() { 2 } else { 1 }
-    kit.dialog(mut v, "export", "Export Audio", "", kit.DialogSpec { width: AUDIO_WIDTH }, k, in_dialog(.Close), .None, { mut v =>
+    kit.dialog(mut v, "export", "Export Audio", "", kit.DialogSpec { width: AUDIO_WIDTH }, k, in_dialog(.Close), .Some(in_dialog(.Accept)), { mut v =>
         export_choice(mut v, "Range", k) { mut v =>
             let chosen: u64 = if d.selection && ranges == 2 { 1 } else { 0 }
             kit.segments(mut v, "range", "Range", RANGE_LABELS[0..ranges], .Some(chosen), kit.SegmentsSpec { width: .Fit }, on) { index => in_dialog(.AudioRange { index }) }
@@ -53,7 +52,28 @@ fn draw_audio_dialog(s: AppState, d: AudioDialog, mut v: ui.View<Msg>) {
         }
     }) { mut v =>
         kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec { variant: .Ghost }, on, in_dialog(.Close))
-        kit.button(mut v, "choose", "Export…", kit.ButtonSpec { variant: .Contrast, state: .Disabled }, on, in_dialog(.Accept))
+        kit.button(mut v, "choose", "Export…", kit.ButtonSpec { variant: .Contrast }, on, in_dialog(.Accept))
+    }
+}
+
+/// The progress of a running audio export, or how it ended.
+fn draw_audio_export(audio: AudioExport, k: kit.Kit, mut v: ui.View<Msg>) {
+    let on = k.on_dialog()
+    let running = audio.job.is_running()
+    kit.dialog(mut v, "export", "Export Audio", "", kit.DialogSpec { width: AUDIO_WIDTH }, k, in_dialog(.Close), if running { .None } else { .Some(in_dialog(.Close)) }, { mut v =>
+        let name: str = std.path.file_name(audio.job.path) ?? audio.job.path.clone()
+        match audio.job.outcome() {
+            .None => draw_progress(audio.job, audio.progress, on, mut v)
+            .Some(.Done(seconds)) => {
+                let whole = seconds.round().to_u64()
+                let rest = whole % 60
+                kit.text_line(mut v, "outcome", "Wrote $name, ${whole / 60}:${if rest < 10 { "0" } else { "" }}$rest.", frame_style(13.0, 400), on.c.text_base, .Fill)
+            }
+            .Some(.Cancelled) => kit.text_line(mut v, "outcome", "The export was cancelled.", frame_style(13.0, 400), on.c.text_base, .Fill)
+            .Some(.Failed(reason)) => kit.wrapped_text(mut v, "outcome", "Couldn’t write $name: $reason", frame_style(13.0, 400), on.c.danger.fg, AUDIO_WIDTH - 2.0 * kit.SPACE_16)
+        }
+    }) { mut v =>
+        kit.button(mut v, "cancel", if running { "Cancel" } else { "Close" }, kit.ButtonSpec { variant: if running { .Neutral } else { .Contrast } }, on, in_dialog(.Close))
     }
 }
 

@@ -77,16 +77,12 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .DeleteTrack => s.delete_track(track)
         .ChooseTrack => s.show_popup(.Tracks)
         .ToggleVoices => s.toggle_voices()
-        .PlayStop => s.play_or_stop()
+        .PlayStop => s.toggle_play()
         .PlayPause => s.play_or_pause()
         .Stop => s.stop_playback()
         .ReturnToStart => s.return_to_start()
         .Loop => s.toggle_loop()
-        .LoopSong => {
-            s.settings.looping = true
-            s.keep_settings()
-            s.hold_whole_song()
-        }
+        .LoopSong => s.loop_whole_song()
         .Metronome => {
             s.settings.metronome = !s.settings.metronome
             s.keep_settings()
@@ -95,10 +91,10 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
             s.settings.count_in = !s.settings.count_in
             s.keep_settings()
         }
-        .Hear(listening) => s.settings.listening = listening
+        .Hear(listening) => s.set_listening(listening)
         .Faster => s.step_speed(true)
         .Slower => s.step_speed(false)
-        .FullSpeed => s.player.speed = 100
+        .FullSpeed => s.set_speed(100)
         .VolumeUp => s.set_volume(s.settings.volume + VOLUME_STEP)
         .VolumeDown => s.set_volume(if s.settings.volume > VOLUME_STEP { s.settings.volume - VOLUME_STEP } else { 0 })
         .FollowPlayhead => {
@@ -122,12 +118,6 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .ExportPdf => s.open_dialog(.ExportPdf)
         .Print => s.open_dialog(.Print)
     }
-}
-
-fn AppState.toggle_loop(mut s: AppState) needs { std.sys.Fs } {
-    s.settings.looping = !s.settings.looping
-    s.keep_settings()
-    if s.settings.looping { let _ = s.hold_window() }
 }
 
 fn AppState.set_volume(mut s: AppState, volume: u8) needs { std.sys.Fs } {

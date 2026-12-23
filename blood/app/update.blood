@@ -25,7 +25,7 @@ pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.s
         .ScrollPalette { by } => s.palette_scroll.update(by, s.score_size().h)
         .Strip { by } => s.drag_strip(by)
         .PressTrackBlock => if s.popup == .Some(.Tracks) { s.close_popup() } else { s.show_popup(.Tracks) }
-        .Speed { step } => match step { .Down => s.step_speed(false), .Up => s.step_speed(true), .Reset => s.player.speed = 100 }
+        .Speed { step } => match step { .Down => s.step_speed(false), .Up => s.step_speed(true), .Reset => s.set_speed(100) }
         .PlaybackVolume { change } => s.set_volume(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8())
         .Track { index, ask } => s.ask_track(index, ask, mut tx)
         // The window has put it into the field already.

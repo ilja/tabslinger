@@ -1,0 +1,91 @@
+/// The playhead: read from the engine every frame while the song runs, and followed by the score
+/// unless the user scrolled away.
+namespace app
+
+/// More than the time of one sample at any rate in use.
+const ONE_SAMPLE: f64 = 1.0e-3
+
+@derive(Copy, Eq)
+struct Follow {
+    /// The system last scrolled to.
+    system: Option<u64> = .None
+    /// The user scrolled while the song played.
+    let_go: bool = false
+}
+
+/// Every frame: moves a silent engine along, takes the engine's state and place, and scrolls along.
+/// True when something shown changed.
+pub fn AppState.poll_playback(mut s: AppState) -> bool {
+    s.sound_typed_note()
+    if s.player.line.is_empty() { return false }
+    s.player.line[0].pump(s.now)
+    s.player.line[0].rest_when_quiet(s.now, s.player.intent.is_running())
+    let (status, current) = s.player.line[0].status()
+    let ended = current && status.state == .Stopped && s.player.intent != .Stopped
+    if ended {
+        s.player.intent = .Stopped
+        s.end_loop_once()
+    }
+    let before = s.player.playhead
+    s.place_playhead()
+    if s.player.is_running() { s.follow_playhead() }
+    ended || before != s.player.playhead
+}
+
+/// Lets a silent engine play on for `seconds`, for a scene to show.
+fn AppState.play_ahead(mut s: AppState, seconds: f64) {
+    if s.player.line.is_empty() { return }
+    s.player.line[0].pump(0.0)
+    s.player.line[0].pump(seconds)
+    s.place_playhead()
+}
+
+/// Reads the playhead from the engine.
+fn AppState.place_playhead(mut s: AppState) {
+    let read = s.read_playhead()
+    // The strings ring on after the last bar.
+    s.player.playhead = if read is .Some(at) && at.bar < s.song().bars.len() { read } else { .None }
+    s.score.playhead = s.player.playhead
+}
+
+fn AppState.read_playhead(s: AppState) -> Option<Playhead> {
+    let p: view Player = s.player
+    if p.state() == .Stopped { return .None }
+    let line: view Line = p.line[0]
+    let (status, _) = line.status()
+    if !line.has_taken(p.moved) { return line.place(.None, p.heard_from) }
+    let seconds = status.frame.to_f64() / line.rate.to_f64()
+    if status.state == .Playing { seconds = heard(seconds, line.latency, p.heard_from) }
+    if status.state == .CountingIn { seconds = std.f64.max(seconds, p.heard_from) }
+    line.place(.Some(status), seconds)
+}
+
+/// The counter and tempo at the playhead, while there is one.
+fn AppState.playhead_counter(s: AppState) -> Option<(str, u16)> {
+    let .Some(at) = s.player.playhead else { return .None }
+    let song: view core.Song = s.song()
+    if at.bar >= song.bars.len() { return .None }
+    .Some((core.counter_at(at.bar, at.pos, song.bars[at.bar].meter), song.bars[at.bar].tempo_bpm))
+}
+
+/// Scrolls the score to the playhead's system when it comes to another one.
+fn AppState.follow_playhead(mut s: AppState) {
+    if !s.settings.follow_playhead || s.player.follow.let_go || s.drags_strip() { return }
+    let .Some(playhead) = s.player.playhead else { return }
+    let .Some(system) = s.score.layout.system_of_bar(playhead.bar) else { return }
+    if s.player.follow.system == .Some(system) { return }
+    s.player.follow.system = .Some(system)
+    // Scroll early: once the system after the playhead's does not show.
+    let visible = s.visible_bars()
+    let after = s.score.layout.systems[system].bars.end
+    if visible.contains(playhead.bar) && (after >= s.song().bars.len() || visible.contains(after)) { return }
+    s.scroll_to_bar(playhead.bar)
+}
+
+/// The user scrolled: the score stays where they put it until play starts again.
+fn AppState.scrolled_by_hand(mut s: AppState) { if s.player.is_running() { s.player.follow.let_go = true } }
+
+/// The place in the song that is being heard when the engine is at `rendered`: `latency` behind it,
+/// and not before `from`, where play started. After a jump back past `from` there is no such floor.
+/// The engine counts whole samples, so it can start a part of one early.
+fn heard(rendered: f64, latency: f64, from: f64) -> f64 { std.f64.max(rendered - latency, if rendered + ONE_SAMPLE >= from { from } else { 0.0 }) }
