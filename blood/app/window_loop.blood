@@ -10,8 +10,7 @@ pub struct Running {
     dark: Option<bool> = .None
     /// The time a tick is on its way for.
     tick_at: Option<f64> = .None
-    /// What the dialogs want done after the event, and what had the keys last.
-    dialog_asks: Vec<DialogAsk> = []
+    /// What had the keys last.
     focus: ui.Id = ui.NO_KEY
     /// The keys came with a press that is not let go yet.
     fresh_focus: bool = false
@@ -78,7 +77,6 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
                 let file = ask_open("Import Rune Theme", "Import", "json")
                 r.state.update(.ThemeChosen { file: move file }, mut tx)
             }
-            .Dialog { ask } => r.dialog_asks.push(move ask)
             .CloseWindow | .Quit => r.outbox.push(.Quit)
             .Focus { id } => r.outbox.push(.Focus { key: id })
             .Help { msg: asked } => {
@@ -89,6 +87,7 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
     }
     // A press on the frame leaves the keys with the song.
     if r.by_pointer && !r.state.has_dialog() { r.outbox.push(.Focus { key: ui.NO_KEY }) }
+    if std.mem.replace(mut r.state.wants_keys, .None) is .Some(id) { r.outbox.push(.Focus { key: id }) }
     if r.state.next_deadline() is .Some(due) {
         let sooner = if r.tick_at is .Some(at) { due < at } else { true }
         if sooner {

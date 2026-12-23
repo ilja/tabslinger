@@ -43,6 +43,9 @@ pub struct AppState {
     pub dialog: DialogState = .Closed
     pub agents: AgentAccess = AgentAccess {}
     pub program: ProgramInfo = ProgramInfo {}
+    /// What the dialogs want done after the event, and what the keys go to.
+    dialog_asks: Vec<DialogAsk> = []
+    wants_keys: Option<ui.Id> = .None
     /// The ring around what has the keys shows: Tab moved them there.
     shows_ring: bool = false
     /// The last error, shown in the status bar.
@@ -117,7 +120,7 @@ pub fn AppState.song(s: AppState) -> view core.Song { s.open.document().song() }
 pub fn AppState.has_dialog(s: AppState) -> bool { s.popup is .Some(_) || s.has_modal() }
 
 /// A dialog or a file question that holds the window until it is answered.
-pub fn AppState.has_modal(s: AppState) -> bool { s.settings_dialog.open || s.dialog.is_open() || s.files.blocks_keys() }
+pub fn AppState.has_modal(s: AppState) -> bool { s.settings_dialog.open || s.has_draft_dialog() || s.files.blocks_keys() }
 
 /// The size of the score's viewport.
 fn AppState.score_size(s: AppState) -> ui.Size {
@@ -147,8 +150,7 @@ pub fn AppState.point(mut s: AppState, gesture: ScoreGesture) {
             let from = s.cursor_on(anchor)
             s.open.session.select_range(from, s.cursor_on(focus))
         }
-        // It opens the song settings.
-        .TitleDoubleClick => return
+        .TitleDoubleClick => return s.open_dialog(.SongSettings)
     }
     s.refresh_score()
 }

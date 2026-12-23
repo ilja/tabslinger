@@ -89,7 +89,7 @@ test "a name that the panel did not ask about is refused, and a failed panel is 
         // The song was opened behind the panel.
         b.r.state.replace_song(core.sample_song(), .None)
         b.send(in_dialog(.ExportFile { file: .File("/x/other.pdf") }))
-        assert !b.shows("Writing") && b.r.dialog_asks.is_empty()
+        assert !b.shows("Writing") && b.r.state.dialog_asks.is_empty()
     }
 }
 
@@ -105,7 +105,7 @@ test "the paper is a setting that lasts, and return exports on it" {
         b.key("Tab")
         assert b.focused_name().contains("Cancel")
         b.key("↩")
-        assert b.r.dialog_asks.len() == 1 && b.r.dialog_asks[0] is .ExportPanel { .. }
+        assert b.r.state.dialog_asks.len() == 1 && b.r.state.dialog_asks[0] is .ExportPanel { .. }
         let (again, _) = AppState.launch(Prefs.open("/data/prefs.json"), .None)
         assert again.settings.paper == .Letter
     }
@@ -133,7 +133,7 @@ test "the audio export shows its choices, and exports nothing yet" {
         assert b.r.state.dialog is .Audio(d) && d == AudioDialog { depth: .TwentyFour }
         b.key("↩")
         b.click("export/panel/footer/choose")
-        assert b.is_open() && b.r.dialog_asks.is_empty()
+        assert b.is_open() && b.r.state.dialog_asks.is_empty()
         b.key("Esc")
         b.r.state.open.session.select_range(later.Cursor {}, later.Cursor { bar: 1 })
         b.run("export-audio")
@@ -146,8 +146,8 @@ test "a print goes to the panel, and only a problem is told" {
         let b = sample_bench()
         b.r.state.report_until_a_key("The lens could not be applied")
         b.run("print")
-        assert b.r.dialog_asks.len() == 1 && b.r.dialog_asks[0] is .Print { order } && order.track == 0 && order.paper == .A4
-        b.r.dialog_asks.clear()
+        assert b.r.state.dialog_asks.len() == 1 && b.r.state.dialog_asks[0] is .Print { order } && order.track == 0 && order.paper == .A4
+        b.r.state.dialog_asks.clear()
         b.send(in_dialog(.Printed { problem: print_problem(.Ok(.Cancelled)) }))
         assert b.shows("The lens could not be applied")
         b.send(in_dialog(.Printed { problem: print_problem(.Ok(.Unsupported)) }))

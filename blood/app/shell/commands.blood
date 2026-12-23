@@ -47,7 +47,7 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
             if s.dialog is .Connect(_) { s.close_dialog() }
             if !s.has_modal() {
                 s.settings_dialog = SettingsDialogState { open: true }
-                s.focus_first(kit.dialog_cross_id(ui.key("root"), "settings"), mut tx)
+                s.focus_first(kit.dialog_cross_id(ui.key("root"), "settings"))
             }
         }
         .ToggleAgentEdits => s.toggle_agent_edits()
@@ -92,17 +92,17 @@ fn AppState.call(mut s: AppState, call: Call, mut tx: Tx) needs { std.sys.Fs, st
         .ZoomReset => s.set_zoom(Zoom {})
         .About => {
             s.show_popup(.About)
-            if s.popup == .Some(.About) { s.focus_first(kit.dialog_button_id(ui.key("root"), "about", "ok"), mut tx) }
+            if s.popup == .Some(.About) { s.focus_first(kit.dialog_button_id(ui.key("root"), "about", "ok")) }
         }
         .KeySheet => s.show_popup(.Keys)
         .CommandPalette => s.show_commands(mut tx)
-        .ExportAudio => s.open_dialog(.ExportAudio, mut tx)
-        .ExportPdf => s.open_dialog(.ExportPdf, mut tx)
-        .Print => s.print_score(mut tx)
-        .SongSettings => s.open_dialog(.SongSettings, mut tx)
-        .TrackSettings => s.open_dialog(.TrackSettings, mut tx)
-        .BarSettings => s.open_dialog(.BarSettings, mut tx)
-        .ConnectAgent => s.open_dialog(.ConnectAgent, mut tx)
+        .ExportAudio => s.open_dialog(.ExportAudio)
+        .ExportPdf => s.open_dialog(.ExportPdf)
+        .Print => s.open_dialog(.Print)
+        .SongSettings => s.open_dialog(.SongSettings)
+        .TrackSettings => s.open_dialog(.TrackSettings)
+        .BarSettings => s.open_dialog(.BarSettings)
+        .ConnectAgent => s.open_dialog(.ConnectAgent)
     }
 }
 

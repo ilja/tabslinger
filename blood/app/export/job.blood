@@ -15,8 +15,10 @@ struct ExportBoard {
     look: ExportLook = ExportLook {}
 }
 
-/// The next to write, in place of the one that is being written.
+/// The next to write, in place of the one that is being written. A script gives orders to one thread
+/// after the other, so the end of the one before does not count.
 fn ExportBoard.start(mut b: ExportBoard, move order: PdfOrder) {
+    b.closed = false
     b.waiting = .Some(move order)
     b.stop = true
     b.look = ExportLook {}

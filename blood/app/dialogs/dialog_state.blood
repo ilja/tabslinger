@@ -4,7 +4,7 @@ namespace app
 
 /// What a menu item asks for.
 @derive(Copy, Eq)
-pub enum DialogKind { SongSettings, TrackSettings, BarSettings, ExportAudio, ExportPdf, ConnectAgent }
+pub enum DraftDialog { SongSettings, TrackSettings, BarSettings, ConnectAgent, ExportAudio, ExportPdf, Print }
 
 pub enum DialogState {
     Closed
@@ -56,50 +56,22 @@ pub enum DialogAsk {
     Copy { choice: mcp.SetupChoice, text: str }
 }
 
-/// Opens a dialog. One that is up keeps the window, but Connect an Agent takes the place of Settings.
-pub fn AppState.open_dialog(mut s: AppState, kind: DialogKind, mut tx: Tx) {
-    if kind == .ConnectAgent && !s.dialog.is_open() && !s.files.blocks_keys() { s.settings_dialog = SettingsDialogState {} }
-    if s.has_modal() { return }
-    let document = s.open.id().number()
-    let cursor = s.open.session.cursor()
-    let form: Option<SettingsForm> = match kind {
-        .SongSettings => SettingsForm.of_song(document, s.open.document(), cursor.track, false)
-        .TrackSettings => SettingsForm.of_song(document, s.open.document(), cursor.track, true)
-        .BarSettings => SettingsForm.of_bar(document, s.open.document(), cursor.bar)
-        .ExportAudio | .ExportPdf | .ConnectAgent => .None
-    }
-    s.close_popup()
-    s.dialog = match kind {
-        .ExportAudio => .Audio(AudioDialog { selection: s.open.session.selection().is_some() })
-        .ExportPdf => .Pdf(PdfDialog {})
-        .ConnectAgent => .Connect(ConnectDialog {})
-        .SongSettings | .TrackSettings | .BarSettings => if form is .Some(opened) { .Settings(opened.clone()) } else { .Closed }
-    }
-    if s.dialog.first_stop() is .Some(id) { s.focus_first(id, mut tx) }
-}
-
-/// Gives the keys to `id` as a dialog opens. The ring around them shows from the first Tab on.
-fn AppState.focus_first(mut s: AppState, id: ui.Id, mut tx: Tx) {
-    s.shows_ring = false
-    tx.ask(.Focus { id })
-}
-
 pub fn AppState.close_dialog(mut s: AppState) { s.dialog = .Closed }
 
 /// What a message to a dialog does.
-pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg, mut tx: Tx) needs { std.sys.Fs } {
+pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg) needs { std.sys.Fs } {
     match move msg {
         .Close => {
-            if s.dialog is .Pdf(d) && d.writing is .Some(_) { tx.ask(.Dialog { ask: .CancelExport }) }
+            if s.dialog is .Pdf(d) && d.writing is .Some(_) { s.dialog_asks.push(.CancelExport) }
             s.close_dialog()
         }
-        .Accept => s.accept_dialog(mut tx)
+        .Accept => s.accept_dialog()
         // The window has put it into the field already.
         .Typed { .. } => {}
         .Pick { picker, msg: asked } => {
             let owner: Option<ui.Id> = .None
             s.change_form() { mut f => owner = f.pick(picker, asked) }
-            if owner is .Some(id) { tx.ask(.Focus { id }) }
+            if owner is .Some(id) { s.wants_keys = .Some(id) }
         }
         .Segment { of, index } => s.change_form() { mut f => f.choose_segment(of, index) }
         .Flip { which } => s.change_form() { mut f => f.flip(which) }
@@ -114,14 +86,14 @@ pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg, mut tx: Tx) 
             s.settings.paper = score_pdf.PAPERS[index]
             s.keep_settings()
         }
-        .ExportFile { file } => s.export_file_chosen(move file, mut tx)
+        .ExportFile { file } => s.export_file_chosen(move file)
         .ExportGot { look } => s.export_got(look)
         .Setup { index } => {
             if s.dialog is .Connect(d) && index < mcp.SETUP_CHOICES.len() {
                 s.dialog = .Connect(ConnectDialog { choice: mcp.SETUP_CHOICES[index] })
             }
         }
-        .CopySetup => { if s.dialog is .Connect(d) { tx.ask(.Dialog { ask: .Copy { choice: d.choice, text: d.choice.text(s.program.path) } }) } }
+        .CopySetup => { if s.dialog is .Connect(d) { s.dialog_asks.push(.Copy { choice: d.choice, text: d.choice.text(s.program.path) }) } }
         .Copied { choice, done } => {
             if s.dialog is .Connect(d) { s.dialog = .Connect(ConnectDialog { choice: d.choice, copied: done && d.choice == choice }) }
         }
@@ -131,11 +103,11 @@ pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg, mut tx: Tx) 
 }
 
 /// Return, or the button it stands for.
-fn AppState.accept_dialog(mut s: AppState, mut tx: Tx) {
+fn AppState.accept_dialog(mut s: AppState) {
     match s.dialog {
         .Settings(_) => s.accept_settings()
         .Unfit(_) | .Connect(_) => s.close_dialog()
-        .Pdf(d) => { if d.writing is .None { s.ask_export_file("Export PDF", "pdf", mut tx) } }
+        .Pdf(d) => { if d.writing is .None { s.ask_export_file("Export PDF", "pdf") } }
         .Audio(_) | .Closed => {}
     }
 }
@@ -184,24 +156,4 @@ fn AppState.apply_settings(mut s: AppState) -> std.Result<Option<str>, str> {
         core.StepError { error, .. } => return .Err("$error")
     }
     .Ok(core.unfit_message(outcome.unfit))
-}
-
-/// Keeps the settings that are open on their track or bar after the song changed under them, and
-/// closes them when that is gone.
-fn AppState.follow_dialog(mut s: AppState) {
-    if !(s.dialog is .Settings(_)) { return }
-    let document = s.open.id().number()
-    let track = s.open.session.cursor().track
-    let doc: view core.Document = s.open.document()
-    let kept = true
-    let taken = std.mem.replace(mut s.dialog, .Closed)
-    match move taken {
-        .Settings(form) => {
-            let f = move form
-            kept = f.follow(document, doc, track)
-            if kept { s.dialog = .Settings(move f) }
-        }
-        other => s.dialog = move other
-    }
-    if !kept { s.report_until_a_key("The settings closed: what they were for is gone.") }
 }

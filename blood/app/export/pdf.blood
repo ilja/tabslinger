@@ -25,12 +25,12 @@ fn AppState.pdf_order(s: AppState, path: str) -> PdfOrder {
 }
 
 /// The dialog's button: ask where, then write.
-fn AppState.ask_export_file(mut s: AppState, title: str, extension: str, mut tx: Tx) {
+fn AppState.ask_export_file(mut s: AppState, title: str, extension: str) {
     s.dialog = .Pdf(PdfDialog { asked_for: s.open.id().number() })
-    tx.ask(.Dialog { ask: .ExportPanel { title: title.clone(), name: export.suggested_name(s.open.name(), extension), extension: extension.clone() } })
+    s.dialog_asks.push(.ExportPanel { title: title.clone(), name: export.suggested_name(s.open.name(), extension), extension: extension.clone() })
 }
 
-fn AppState.export_file_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) needs { std.sys.Fs } {
+fn AppState.export_file_chosen(mut s: AppState, move file: Chosen) needs { std.sys.Fs } {
     let chosen = match move file {
         .File(path) => move path
         .Cancelled => return
@@ -41,7 +41,7 @@ fn AppState.export_file_chosen(mut s: AppState, move file: Chosen, mut tx: Tx) n
     if s.open.id().number() != d.asked_for || d.writing is .Some(_) { return }
     let path = export.chosen_path(chosen, "pdf") catch { error => return s.report("$error") }
     s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new(path.clone())) })
-    tx.ask(.Dialog { ask: .WritePdf { order: s.pdf_order(path) } })
+    s.dialog_asks.push(.WritePdf { order: s.pdf_order(path) })
 }
 
 /// The thread got on, or ended.
@@ -55,13 +55,6 @@ fn AppState.export_got(mut s: AppState, look: ExportLook) {
     }
     s.close_dialog()
     if outcome is .Failed(reason) { s.show_file_error("export", path, reason) }
-}
-
-/// File > Print…: the system's print panel with the same pages.
-fn AppState.print_score(mut s: AppState, mut tx: Tx) {
-    if s.has_modal() { return }
-    s.close_popup()
-    tx.ask(.Dialog { ask: .Print { order: s.pdf_order("") } })
 }
 
 /// What to tell about a print; empty for nothing.

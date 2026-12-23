@@ -17,7 +17,7 @@ fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tas
         s.rebuild_appearance()
         return .Some(s)
     }
-    let kind: DialogKind = match name {
+    let kind: DraftDialog = match name {
         "song-settings" | "song-settings-custom" | "retune-report" => .SongSettings
         "track-settings" => .TrackSettings
         "bar-settings" | "bar-settings-signs" => .BarSettings
@@ -29,8 +29,7 @@ fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tas
     let s = dark_scene(if name == "bar-settings-signs" { core.long_sample_song(16) } else { core.sample_song() })
     if name == "bar-settings" { s.scene_edit("Repeat", repeat_commands()) }
     if name == "bar-settings-signs" { s.scene_edit("Course", sign_commands()) }
-    let tx = Tx {}
-    s.open_dialog(kind, mut tx)
+    s.open_dialog(kind)
     if name == "song-settings-custom" {
         s.change_form() { mut f =>
             f.preset = .None
@@ -84,7 +83,7 @@ fn Offscreen.focus_dialog(mut o: Offscreen) needs { ui.WindowHost } {
 fn Offscreen.export_to(mut o: Offscreen, path: str, found: Resources) needs { AppHost } {
     o.send(in_dialog(.Accept))
     // The panel would show on the screen.
-    o.running.dialog_asks.clear()
+    o.running.state.dialog_asks.clear()
     o.send(in_dialog(.ExportFile { file: .File(path.clone()) }))
     scope {
         let writer = fork { run_exports(found) }

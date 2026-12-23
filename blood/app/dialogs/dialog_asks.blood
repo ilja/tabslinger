@@ -7,8 +7,8 @@ namespace app
 fn Running.run_dialog_asks(mut r: Running, host: u64, found: Resources, mut scene: ui.Scene<Msg>)
     needs { ExportDesk, kit.Clipboard, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
 {
-    while !r.dialog_asks.is_empty() {
-        for ask in std.mem.replace(mut r.dialog_asks, []) {
+    while !r.state.dialog_asks.is_empty() {
+        for ask in std.mem.replace(mut r.state.dialog_asks, []) {
             match ask {
                 .ExportPanel { title, name, extension } => r.inbox.push(in_dialog(.ExportFile { file: ask_export_path(title, name, extension) }))
                 .WritePdf { order } => ExportDesk.start(order)
