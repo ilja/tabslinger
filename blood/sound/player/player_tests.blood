@@ -276,15 +276,24 @@ test "an edit during the count is there on the first beat" {
     close_both(move remote, move engine)
 }
 
-test "an edit that takes all bars from the playhead on away ends the sound" {
+test "an edit that takes all bars from the playhead on away ends the sound without a click" {
     let open = core.Document.new(quarters(4))
     let (remote, engine) = link(RATE)
     remote.send(.Load(part_playback(open, 0, 4, true)))
     let .Some(times) = remote.newest() else { return assert false }
     remote.send(play_from(times.seconds_of(SongPos { bar: 3 })))
-    let _ = rendered(mut engine, 0.1, 512)
+    let out = rendered(mut engine, 0.1, 512)
+    let bound = steepest(out[out.len() / 2..]) * 1.4
+    // Up to where the wave is high, as a cut there would step the furthest.
+    let high = loudest(out[out.len() / 2..]) * 0.7
+    let last = out[out.len() - 1]
+    for _ in 0..RATE / 20 {
+        if last.abs().to_f64() >= high { break }
+        last = rendered(mut engine, 1.0 / RATE.to_f64(), 1)[0]
+    }
     remote.send(.Load(part_playback(open, 0, 3, true)))
-    let _ = rendered(mut engine, 0.05, 512)
+    out = rendered(mut engine, 0.05, 512)
+    assert (out[0] - last).abs().to_f64() <= bound && steepest(out) <= bound
     assert remote.status().state == .Stopped && loudest(rendered(mut engine, 1.0, 512)) == 0.0
     close_both(move remote, move engine)
 }

@@ -15,7 +15,7 @@ priv enum Meant { Stopped, Paused, Playing, Any }
 priv enum WrongDeed {
     None, KeepsRefusal, RestsInSound, SendsOldSong, SendsForNothing
     // What must hold once everything was answered and the window looked.
-    Disagrees, PlaysAfterStop, PlaysAfterPause, StaysSilent, LoopOutlives, LoopsWrongly, MissesEdit, WrongPlace
+    Disagrees, PlaysAfterStop, PlaysAfterPause, StaysSilent, LoopOutlives, LoopsWrongly, PlaysForAnother, MissesEdit, WrongPlace
 }
 
 /// The user and agents act while no more commands than this are on their way, one of an earlier play
@@ -53,6 +53,8 @@ struct PlayWorld {
     broken: bool = false
     meant: Meant = .Stopped
     meant_bar: u64 = 0
+    /// The play that was asked for last is an agent's, with its own loop.
+    agents: bool = false
     wrong: WrongDeed = .None
     /// The user and the agents are gone; what is on its way still arrives.
     alone: bool = false
@@ -333,14 +335,20 @@ impl verify.Model<PlayWorld, PlayAct> for PlayModel {
                 w.mean(.Stopped)
                 match w.t.press_space(w.answer(), w.loops) {
                     .Some(asks) => w.carry_out(asks)
-                    .None => w.play_from_cursor(selection, count_in)
+                    .None => {
+                        w.agents = false
+                        w.play_from_cursor(selection, count_in)
+                    }
                 }
             }
             .PlayButton => {
                 w.mean(if w.t.waits_to_play { .Stopped } else { .Paused })
                 match w.t.press_play(w.answer(), w.loops) {
                     .Some(asks) => w.carry_out(asks)
-                    .None => w.play_from_cursor(false, false)
+                    .None => {
+                        w.agents = false
+                        w.play_from_cursor(false, false)
+                    }
                 }
             }
             .Stop => {
@@ -350,6 +358,7 @@ impl verify.Model<PlayWorld, PlayAct> for PlayModel {
             .Return => w.jump(if w.t.loops_window() { WINDOW_BAR } else { CURSOR_BAR })
             .TurnLoop { inside } => {
                 w.loops = w.t.turn_loop(w.loops)
+                w.agents = false
                 w.send_loop(w.t.looping(w.loops))
                 if w.t.loop_over_window(w.answer(), w.loops) is .Some(part) {
                     w.carry_out([.Load])
@@ -358,7 +367,10 @@ impl verify.Model<PlayWorld, PlayAct> for PlayModel {
             }
             .AgentPlays { looping, found } => {
                 if w.t.needs_speakers() { w.open_speakers(found) }
-                if w.t.line == .Open { w.meant = .Playing }
+                if w.t.line == .Open {
+                    w.meant = .Playing
+                    w.agents = looping is .Some(_)
+                }
                 w.start(if looping is .None { .WholeSong } else { .OwnRange }, CURSOR_BAR, false)
                 if looping is .Some(on) && w.t.line == .Open { w.carry_out(w.t.loop_this_play(on)) }
             }
@@ -418,6 +430,7 @@ fn PlayWorld.judge(mut w: PlayWorld) {
     if w.meant == .Any {
         w.meant = match shown { .Stopped => .Stopped, .Paused => .Paused, _ => .Playing }
         w.meant_bar = e.bar.saturating_sub(w.revision)
+        w.agents = w.t.loop_once is .Some(_)
     }
     if shown != e.state || w.t.intent != e.state { w.wrong = .Disagrees }
     match w.meant {
@@ -431,6 +444,7 @@ fn PlayWorld.judge(mut w: PlayWorld) {
         if w.t.loop_once is .Some(_) { w.wrong = .LoopOutlives }
         return
     }
+    if w.agents != (w.t.loop_once is .Some(_)) { w.wrong = .PlaysForAnother }
     if e.deck != .Some(w.song()) { w.wrong = .MissesEdit }
     if e.bar != w.meant_bar + w.revision { w.wrong = .WrongPlace }
 }
@@ -438,7 +452,10 @@ fn PlayWorld.judge(mut w: PlayWorld) {
 /// Forgets what nobody looks at any more, so that a world that stands is the one it started as. The
 /// numbers of edits and orders then count from the last standstill, and no history is too long.
 fn PlayWorld.tidy(mut w: PlayWorld) {
-    if w.meant == .Stopped { w.meant_bar = 0 }
+    if w.meant == .Stopped {
+        w.meant_bar = 0
+        w.agents = false
+    }
     if w.engine.state != .Stopped { return }
     w.engine.bar = 0
     if w.engine.sounds || w.engine.next is .Some(_) { return }
