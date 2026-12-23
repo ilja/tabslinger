@@ -91,11 +91,15 @@ pub layer ExportThread: ExportDesk, ExportOrders {
 /// Making the pages is this much of the work; the rest is the file.
 const PAGES_SHARE: f64 = 0.9
 
-/// Writes the PDF of `order`. Nothing half written stays.
-fn write_pdf(order: PdfOrder, found: Resources) -> export.Outcome needs { ExportOrders, std.sys.Fs, std.tasks.Tasks } {
-    let made = make_pdf(order, found) { done => ExportOrders.report(done * PAGES_SHARE) } catch { NoPdf { reason } => return .Failed(reason) }
-    let .Some(file) = made else { return .Cancelled }
-    export.write_whole(order.path) { temp =>
+/// Puts the file that `make` gives in the place `path`. Nothing half written stays.
+@inline
+fn write_made(path: str, make: () -> std.Result<Option<Vec<u8>>, NoPdf>) -> export.Outcome needs { ExportOrders, std.sys.Fs } {
+    let file = match make() {
+        .Ok(.Some(made)) => move made
+        .Ok(.None) => return .Cancelled
+        .Err(failure) => return .Failed(failure.reason.clone())
+    }
+    export.write_whole(path) { temp =>
         try { mcp.write_synced(temp, file)? } catch { error => return export.failure(error) }
         // The last moment at which nothing has the chosen name.
         if ExportOrders.report(1.0) { .Done(0.0) } else { .Cancelled }
@@ -104,5 +108,8 @@ fn write_pdf(order: PdfOrder, found: Resources) -> export.Outcome needs { Export
 
 /// What the thread does.
 pub fn run_exports(found: Resources) needs { ExportOrders, std.sys.Fs, std.tasks.Tasks } {
-    while ExportOrders.next() is .Some(order) { ExportOrders.ended(write_pdf(order, found)) }
+    while ExportOrders.next() is .Some(order) {
+        let outcome = write_made(order.path) { => try make_pdf(order, found, { done => ExportOrders.report(done * PAGES_SHARE) }) }
+        ExportOrders.ended(outcome)
+    }
 }

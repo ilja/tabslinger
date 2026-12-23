@@ -69,3 +69,21 @@ fn Offscreen.focus_dialog(mut o: Offscreen) needs { ui.WindowHost } {
     o.scene.eph.pointer_focus = true
     o.rest()
 }
+
+/// Presses Export… in the open dialog as if the panel had answered with `path`, and waits until the
+/// thread is done.
+fn Offscreen.export_to(mut o: Offscreen, path: str, found: Resources) needs { AppHost } {
+    o.send(in_dialog(.Accept))
+    // The panel would show on the screen.
+    o.running.dialog_asks.clear()
+    o.send(in_dialog(.ExportFile { file: .File(path.clone()) }))
+    scope {
+        let writer = fork { run_exports(found) }
+        while o.running.state.dialog is .Pdf(_) {
+            o.running.run_dialog_asks(0, found, mut o.scene)
+            let _ = o.frame()
+        }
+        ExportDesk.close()
+        std.tasks.Task.join_ok(move writer)
+    }
+}

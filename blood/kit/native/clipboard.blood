@@ -1,0 +1,12 @@
+/// The clipboard of the system, for text.
+namespace kit
+
+/// The app provides `LiveClipboard`, a test a layer of its own.
+pub service Clipboard {
+    /// Puts `text` there through the window with the handle `host`; answers whether it is there.
+    fn write(host: u64, text: str) -> bool
+}
+
+pub layer LiveClipboard: Clipboard needs { ui.WindowHost } {
+    fn write(host: u64, text: str) -> bool { ui.engine.host_clipboard_write(host, text) }
+}

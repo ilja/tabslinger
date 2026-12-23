@@ -72,7 +72,7 @@ fn parse_size(text: str) -> Option<ui.Size> {
 }
 
 /// Everything the app reaches outside itself.
-bundle AppHost = { ExportDesk, ExportOrders, kit.Native, kit.NativeSys, kit.Printer, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+bundle AppHost = { ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.NativeSys, kit.Printer, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 
 fn run() -> u8 needs { AppHost } {
     let options = read_options(std.os.args())
@@ -146,5 +146,5 @@ fn launch_file(named: Option<str>) -> Option<str> needs { std.sys.Env } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys, kit.LivePrinter, kit.PrintSys, ExportThread } { run() }
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, kit.LiveNative, kit.NativeSys, kit.LiveClipboard, kit.LivePrinter, kit.PrintSys, ExportThread } { run() }
 }

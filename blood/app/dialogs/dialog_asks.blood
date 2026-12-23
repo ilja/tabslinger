@@ -3,9 +3,9 @@
 namespace app
 
 /// Does what the updates asked for, and hands in how far the export is. Call it on the window's
-/// thread, once for each turn of the loop.
-fn Running.run_dialog_asks(mut r: Running, window: ui.Window, found: Resources, mut scene: ui.Scene<Msg>)
-    needs { ExportDesk, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+/// thread, once for each turn of the loop. `host` is the handle of the window.
+fn Running.run_dialog_asks(mut r: Running, host: u64, found: Resources, mut scene: ui.Scene<Msg>)
+    needs { ExportDesk, kit.Clipboard, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
 {
     while !r.dialog_asks.is_empty() {
         for ask in std.mem.replace(mut r.dialog_asks, []) {
@@ -14,7 +14,7 @@ fn Running.run_dialog_asks(mut r: Running, window: ui.Window, found: Resources, 
                 .WritePdf { order } => ExportDesk.start(order)
                 .CancelExport => ExportDesk.cancel()
                 .Print { order } => r.inbox.push(in_dialog(.Printed { problem: print_problem(print_order(order, found)) }))
-                .Copy { choice, text } => r.inbox.push(in_dialog(.Copied { choice, done: window.clipboard_write(text) }))
+                .Copy { choice, text } => r.inbox.push(in_dialog(.Copied { choice, done: kit.Clipboard.write(host, text) }))
             }
         }
         r.settle(mut scene)
@@ -47,7 +47,7 @@ fn print_order(order: PdfOrder, found: Resources) -> std.Result<kit.PrintOutcome
 /// Runs the window until it is closed, with the thread of the exports beside it. An export that still
 /// runs then is cancelled, and the app waits until its file is gone.
 pub fn run_window_with_exports(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources)
-    needs { ExportDesk, ExportOrders, kit.Native, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+    needs { ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     scope {
         let writer = fork { run_exports(found) }

@@ -195,7 +195,7 @@ fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.
 
 /// Runs the window until it is closed.
 pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources)
-    needs { ExportDesk, kit.Native, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+    needs { ExportDesk, kit.Clipboard, kit.Native, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let started = std.perf.now_ns()
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
@@ -205,7 +205,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
         r.state.resize(scene.vp())
         r.sync_window(mut window)
-        r.run_dialog_asks(window, found, mut scene)
+        r.run_dialog_asks(window.host_handle(), found, mut scene)
         let kind = scene.step_host_with(r, mut window, draw_running)
         r.paint_colors(mut window)
         let active = scene.wants_frame()
