@@ -259,8 +259,9 @@ pub fn AppState.observe_system_dark(mut s: AppState, dark: bool) {
 /// Engraves again when the document, its revision, the track or the draft changed, then brings the
 /// cursor and everything else that follows the song up to date.
 pub fn AppState.refresh_score(mut s: AppState) {
-    if s.lens.follow(mut s.open) is .Some(lost) { s.report_until_a_key(lost) }
+    s.follow_lens()
     s.follow_dialog()
+    s.follow_rename()
     let track = s.open.session().cursor().track
     let now = ShownSong { id: s.open.id(), revision: s.open.document().revision(), track }
     if now != s.shown || s.lens.preview() != s.shown_preview {
@@ -288,8 +289,8 @@ fn AppState.replace_song(mut s: AppState, move song: core.Song, move path: Optio
 fn AppState.show_replaced_song(mut s: AppState) needs { std.tasks.Tasks } {
     s.marks = AgentMarks {}
     s.stop_playback()
-    s.renaming = .None
-    let _ = s.lens.finish(mut s.open, .Cancel)
+    s.volume_drag = .None
+    s.follow_lens()
     // A whole song is engraved on all cores.
     s.score = ScoreView.open(s.open.document().song(), 0)
     s.shown = ShownSong { id: s.open.id(), revision: 0, track: 0 }

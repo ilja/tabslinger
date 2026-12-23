@@ -125,6 +125,46 @@ test "a session's end without a place for the copy stays, and says why" {
     }
 }
 
+test "after a log-out that another app stopped, a quit asks again" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = blank_bench()
+        b.r.state.files.recovery_dir = .Some("/data/Recovered")
+        b.send(.SessionEnds)
+        b.key("3")
+        b.send(.QuitRequested)
+        assert b.asks() && !b.scene.quit && b.r.state.files.recent.existing().is_empty()
+    }
+}
+
+test "the copy of a log-out holds what is typed in an open lens" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for edited in [false, true] {
+            let l = lens_at(4, core.ZERO, 1)
+            l.b.r.state.files.recovery_dir = .Some("/data/Recovered")
+            if edited { l.agent(.SetTempo(core.SetTempo { bpm: 77 })) }
+            l.edit(.Lens(.Text))
+            l.input(.Commit { text: "hello" })
+            l.b.send(.SessionEnds)
+            l.b.send(.QuitRequested)
+            assert l.b.scene.quit
+            let copy = l.b.r.state.files.recent.existing()
+            assert copy.len() == 1 && read_song(copy[0]).contains("hello")
+        }
+    }
+}
+
+test "a window under a save panel does not close on what is typed in a lens" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(4, core.ZERO, 1)
+        l.edit(.Lens(.Text))
+        l.input(.Commit { text: "hello" })
+        let tx = Tx {}
+        l.b.r.state.save_as(mut tx)
+        l.b.r.state.update(.CloseRequested, mut tx)
+        assert tx.effects.len() == 1 && l.b.r.state.open.is_dirty()
+    }
+}
+
 test "a file from the finder asks first, and a bad file keeps the song" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         std.sys.write_text("/broken.tabslinger", "{}")?

@@ -13,7 +13,8 @@ pub struct FileState {
     priv panel: Option<ShownSong> = .None
     /// A file the system asked to open while a panel was up.
     priv waiting_open: Option<str> = .None
-    /// The system logs out or shuts down: the quit that follows does not wait for an answer.
+    /// The system logs out or shuts down: the quit that follows does not wait for an answer. Nobody says
+    /// when another app stops the log-out, so this ends as soon as the person does something here.
     priv session_ends: bool = false
 }
 
@@ -212,8 +213,9 @@ fn AppState.write_recovery_copy(mut s: AppState) -> bool needs { std.sys.Fs } {
 fn AppState.close_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } { s.leave(.CloseWindow, mut tx) }
 
 /// Quit. A log-out or restart does not wait for an answer: the unsaved song goes to a recovery copy
-/// instead.
+/// instead, with what is in an open lens.
 fn AppState.quit_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.leave_lens_or_report()
     if std.mem.replace(mut s.files.session_ends, false) && s.open.is_dirty() {
         if s.write_recovery_copy() { tx.ask(.Quit) }
         return
@@ -223,6 +225,8 @@ fn AppState.quit_requested(mut s: AppState, mut tx: Tx) needs { std.sys.Fs, std.
 
 fn AppState.leave(mut s: AppState, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .None { return s.request(move action, mut tx) }
+    // Saving leaves a lens open under its panel.
+    s.leave_lens_or_report()
     if !s.open.is_dirty() { s.run_pending(move action, mut tx) }
 }
 

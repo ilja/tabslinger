@@ -70,6 +70,9 @@ pub fn SlideDraft.blocked(d: SlideDraft, choice: SlideChoice) -> Option<Techniqu
     if d.targets.notes.find_index({ note => note.next_note }).is_some() { .None } else { .Some(.NoNextNote) }
 }
 
+/// The user picked a slide to the next note, and no note is left that has one.
+fn SlideDraft.lost_next_note(d: SlideDraft) -> bool { d.picked && d.blocked(d.choice).is_some() }
+
 pub fn SlideDraft.pick(mut d: SlideDraft, choice: SlideChoice) {
     if d.blocked(choice).is_some() { return }
     d.choice = choice

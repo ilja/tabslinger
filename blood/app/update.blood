@@ -2,6 +2,7 @@
 namespace app
 
 pub fn AppState.update(mut s: AppState, move msg: Msg, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
+    if msg.is_from_person() { s.files.session_ends = false }
     match move msg {
         .Tick => s.expire()
         .Run { action } => { if action < ACTIONS.len() { s.run_action(ACTIONS[action].run, mut tx) } }

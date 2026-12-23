@@ -23,6 +23,16 @@ test "a lens whose bar an agent deletes closes and says so" {
     }
 }
 
+test "a lens says so when an agent opens another song under it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(4, core.ZERO, 1)
+        l.edit(.Lens(.Text))
+        l.input(.Commit { text: "hello" })
+        l.b.agent_does("new_document", "")
+        assert l.kind() is .None && l.error() == "The lens closed: another song was opened."
+    }
+}
+
 test "a pick for a new technique survives an agent edit" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let l = lens_at(5, core.ZERO, 3)

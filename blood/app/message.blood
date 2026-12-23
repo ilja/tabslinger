@@ -73,6 +73,16 @@ pub enum Msg {
     ClearRecent
 }
 
+/// The person did something in the window, and not a clock, a thread or the system. A file from the Finder
+/// counts; the answer of a panel does not, as a log-out closes panels too.
+fn Msg.is_from_person(m: Msg) -> bool {
+    match m {
+        .Tick | .Help { .. } | .OpenChosen { .. } | .SaveChosen { .. } | .ThemeChosen { .. } | .QuitRequested | .SessionEnds | .SystemAppearance { .. } | .FullScreen { .. } => false
+        .Dialog { msg } => !(msg is .ExportGot { .. } | .ExportFile { .. } | .Printed { .. } | .Copied { .. })
+        _ => true
+    }
+}
+
 /// What the track picker asks of one track.
 @derive(Copy, Eq)
 pub enum TrackAsk { Choose, Rename, Duplicate, MoveUp, MoveDown, Delete, Mute, Solo, Volume(kit.SliderChange) }

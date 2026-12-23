@@ -1,0 +1,713 @@
+/// What an agent and a person at one song may do to each other, told without the app: the song as a
+/// few letters, and what each input of the person and each call of the agent has to leave.
+/// `shared_song_tests.blood` holds the app to it.
+namespace app
+
+/// A name, a title or a text is its first letter: `BLANK`, what stood there first, `MINE` or `THEIRS`.
+priv const BLANK: u8 = '-'
+/// The person writes "Mine" and the agent "Theirs", wherever they write.
+priv const MINE: u8 = 'M'
+priv const THEIRS: u8 = 'T'
+
+/// The first beat of a bar: its frets on string 2 and string 1, 0 without a note, and its text.
+@derive(Copy, Eq, Hash)
+priv struct TinyCell { beat: bool = false, low: u8 = 0, top: u8 = 0, text: u8 = BLANK }
+
+/// A track with its name, or a bar with its section. The id tells which one it is after others came
+/// and went.
+@derive(Copy, Eq, Hash)
+priv struct TinyPart { id: u64, word: u8 }
+
+@derive(Eq, Hash)
+struct TinySong {
+    title: u8
+    tracks: Vec<TinyPart>
+    bars: Vec<TinyPart>
+    /// By track, then by bar.
+    cells: Vec<Vec<TinyCell>>
+}
+
+@derive(Copy, Eq, Hash)
+priv struct TinyPlace { track: u64, bar: u64 }
+
+/// What a step changed; `All` is what every bar feels.
+@derive(Eq, Hash)
+priv enum TinyTouch { Cells(Vec<TinyPlace>), All }
+
+@derive(Eq, Hash)
+priv struct TinyStep {
+    /// The song on the other side of the step.
+    other: TinySong
+    by_agent: bool
+    kind: core.StepKind
+    touched: TinyTouch
+    revision: u64
+}
+
+@derive(Copy, Eq, Hash)
+priv enum SharedForm { Song, Track, Bar }
+
+/// What the person has open. `track` and `bar` are ids.
+@derive(Copy, Eq, Hash)
+priv enum SharedOpen {
+    Nothing
+    /// The text lens: the beat as last seen, the text it was opened with and the one in the field.
+    Lens { track: u64, bar: u64, seen: TinyCell, first: u8, text: u8 }
+    /// The settings: the word they opened with, and whether the person wrote another.
+    Form { of: SharedForm, document: u64, track: u64, bar: u64, before: u8, typed: bool, error: bool }
+    /// The name of a track in the picker.
+    Rename { track: u64, before: u8, typed: bool }
+}
+
+/// A fret that is being typed; a second digit may go into the step of the first.
+@derive(Copy, Eq, Hash)
+priv struct SharedNumber { fret: u8, folds: bool }
+
+@derive(Eq, Hash)
+struct SharedWorld {
+    song: TinySong
+    revision: u64 = 0
+    /// The revision that is in the file, and the song in it.
+    clean: u64 = 0
+    file: Option<TinySong> = .None
+    /// Counts the songs that were opened.
+    document: u64 = 1
+    past: Vec<TinyStep> = []
+    future: Vec<TinyStep> = []
+    next_id: u64
+    /// The cursor, with the id of its track.
+    at: TinyPlace = TinyPlace { track: 0, bar: 0 }
+    track_id: u64 = 0
+    number: Option<SharedNumber> = .None
+    /// The first and the last bar of the selection.
+    selected: Option<(u64, u64)> = .None
+    open: SharedOpen = .Nothing
+    /// What a short run may still do: changes of the agent, and inputs of the person once nothing is open.
+    agent_left: u64 = 0
+    person_left: u64 = 0
+    /// What the app has that this does not; the model itself never sets it.
+    drift: str = ""
+}
+
+@derive(Copy, Eq, Hash)
+enum SharedAct {
+    // The person.
+    OpenLens, OpenForm(SharedForm), OpenRename, Type
+    /// Enter or OK.
+    Accept
+    /// A press beside the lens.
+    Leave
+    Cancel, Undo, Redo, Save, Digit(u8), Select, Erase, Point(TinyPlace)
+    // The agent. Bars and tracks count from 0.
+    AgentInsertsBar, AgentDeletesBar(u64), AgentMovesTrack, AgentDeletesTrack(u64), AgentAddsTrack, AgentMarks(TinyPlace), AgentDropsNote(TinyPlace)
+    AgentNamesSong, AgentNamesBar(u64), AgentNamesTrack(u64), AgentUndoes, AgentRedoes, AgentOpens, AgentSaves
+    /// Calls that do nothing: an old revision, edits switched off, and a dry run.
+    AgentIsLate, AgentIsOff, AgentOnlyTries
+}
+
+fn SharedAct.is_agent(a: SharedAct) -> bool {
+    a is .AgentInsertsBar | .AgentDeletesBar(_) | .AgentMovesTrack | .AgentDeletesTrack(_) | .AgentAddsTrack | .AgentMarks(_) | .AgentDropsNote(_)
+        | .AgentNamesSong | .AgentNamesBar(_) | .AgentNamesTrack(_) | .AgentUndoes | .AgentRedoes | .AgentOpens | .AgentSaves | .AgentIsLate | .AgentIsOff | .AgentOnlyTries
+}
+
+/// What a step says: whether the person is told something, and the reply to the agent.
+@derive(Copy, Eq)
+priv struct SharedNews { told: bool = false, reply: SharedReply = .None }
+
+@derive(Copy, Eq)
+priv enum SharedReply { None, Changed, Unchanged, Refused }
+
+// The song.
+
+priv fn note_cell(low: u8) -> TinyCell { TinyCell { beat: true, low } }
+
+/// Two tracks of three bars, with another fret in each: a bar less leaves a selection of two bars numbers
+/// that name others.
+priv fn first_song() -> TinySong {
+    TinySong {
+        title: 'S', tracks: [TinyPart { id: 0, word: 'A' }, TinyPart { id: 1, word: 'B' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }, TinyPart { id: 2, word: BLANK }]
+        cells: [[note_cell(3), note_cell(5), note_cell(10)], [note_cell(7), note_cell(9), note_cell(11)]]
+    }
+}
+
+/// The song that the agent opens: at each place it has something else than the first.
+priv fn other_song() -> TinySong {
+    TinySong {
+        title: 'O', tracks: [TinyPart { id: 0, word: 'C' }, TinyPart { id: 1, word: 'D' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }, TinyPart { id: 2, word: BLANK }]
+        cells: [[note_cell(2), note_cell(4), note_cell(12)], [note_cell(6), note_cell(8), note_cell(13)]]
+    }
+}
+
+priv fn place_of(parts: [TinyPart], id: u64) -> Option<u64> { parts.find_index({ part => part.id == id }) }
+
+/// The same but for the ids, as a file and the window see it.
+priv fn looks_like(a: TinySong, b: TinySong) -> bool {
+    if a.title != b.title || a.cells != b.cells || a.tracks.len() != b.tracks.len() || a.bars.len() != b.bars.len() { return false }
+    for i in 0..a.tracks.len() { if a.tracks[i].word != b.tracks[i].word { return false } }
+    for i in 0..a.bars.len() { if a.bars[i].word != b.bars[i].word { return false } }
+    true
+}
+
+/// `song` with new ids for the parts that are not in `now`: what comes back is a new part.
+priv fn with_fresh_ids(move song: TinySong, now: TinySong, mut next: u64) -> TinySong {
+    let fresh = song
+    for part in mut fresh.tracks {
+        if place_of(now.tracks, part.id).is_none() {
+            part.id = next
+            next += 1
+        }
+    }
+    for part in mut fresh.bars {
+        if place_of(now.bars, part.id).is_none() {
+            part.id = next
+            next += 1
+        }
+    }
+    fresh
+}
+
+fn TinySong.has(s: TinySong, at: TinyPlace) -> bool { at.track < s.tracks.len() && at.bar < s.bars.len() }
+
+fn TinySong.at(s: TinySong, at: TinyPlace) -> TinyCell { s.cells[at.track][at.bar] }
+
+/// `now` still plays what `before` did: added notes and marks do not count.
+priv fn holds_on(before: TinyCell, now: TinyCell) -> bool {
+    let rests = now.low == 0 && now.top == 0
+    now.beat && rests == (before.low == 0 && before.top == 0) && (before.low == 0 || before.low == now.low) && (before.top == 0 || before.top == now.top)
+}
+
+fn TinyTouch.overlaps(a: TinyTouch, b: TinyTouch) -> bool {
+    let .Cells(left) = a else { return true }
+    let .Cells(right) = b else { return true }
+    for cell in left { if right.contains(cell) { return true } }
+    false
+}
+
+// The world.
+
+priv fn SharedWorld.started() -> SharedWorld { SharedWorld { song: first_song(), next_id: 3, at: TinyPlace { track: 1, bar: 1 }, track_id: 1 } }
+
+fn SharedWorld.dirty(w: SharedWorld) -> bool { w.revision != w.clean }
+
+/// Where the draft of the lens goes, or the cursor.
+fn SharedWorld.target(w: SharedWorld) -> TinyPlace {
+    let .Lens { track, bar, .. } = w.open else { return w.at }
+    TinyPlace { track: place_of(w.song.tracks, track) ?? 0, bar: place_of(w.song.bars, bar) ?? 0 }
+}
+
+/// Makes `next` the song, as one step. False when nothing changed.
+fn SharedWorld.commit(mut w: SharedWorld, move next: TinySong, by_agent: bool, kind: core.StepKind, move touched: TinyTouch) -> bool {
+    // Two equal tracks that change places leave the song as it is, and each its own.
+    if looks_like(next, w.song) { return false }
+    let other = std.mem.replace(mut w.song, next)
+    w.revision += 1
+    w.past.push(TinyStep { other, by_agent, kind, touched, revision: w.revision })
+    w.future.clear()
+    true
+}
+
+/// Changes one beat as a step.
+fn SharedWorld.set_cell(mut w: SharedWorld, at: TinyPlace, cell: TinyCell, by_agent: bool) -> bool {
+    let next = w.song.clone()
+    next.cells[at.track][at.bar] = cell
+    w.commit(move next, by_agent, .Edit, .Cells([at]))
+}
+
+/// The bars of the cursor's track up to the end of the selection, and how many there are.
+fn SharedWorld.selected_cells(w: SharedWorld) -> (Vec<TinyCell>, u64) {
+    let .Some((_, last)) = w.selected else { return ([], 0) }
+    (w.song.cells[w.at.track].slice(0, last + 1), w.song.bars.len())
+}
+
+/// The cursor and the selection after an edit that `before` was read ahead of. The cursor stays with its
+/// track, or goes to the first one. A selection goes when its numbers would name other bars.
+fn SharedWorld.follow_session(mut w: SharedWorld, before: (Vec<TinyCell>, u64)) {
+    let followed = place_of(w.song.tracks, w.track_id)
+    if followed.is_none() { w.selected = .None }
+    w.at.track = followed ?? 0
+    if w.selected is .Some(_) && w.song.bars.len() != before.1 {
+        let now: view Vec<TinyCell> = w.song.cells[w.at.track]
+        let same = now.len() >= before.0.len()
+        for i in 0..std.num.min(now.len(), before.0.len()) { same = same && now[i] == before.0[i] }
+        if !same { w.selected = .None }
+    }
+    w.at.bar = std.num.min(w.at.bar, w.song.bars.len() - 1)
+    w.track_id = w.song.tracks[w.at.track].id
+}
+
+/// What is open after the song changed under it: it stays with its note, track or bar, or it closes and
+/// says so. True when the person was told something.
+fn SharedWorld.follow_open(mut w: SharedWorld) -> bool {
+    match w.open {
+        .Nothing => return false
+        .Lens { track, bar, seen, first, text } => {
+            let (Some(t), Some(b)) = (place_of(w.song.tracks, track), place_of(w.song.bars, bar)) else {
+                w.open = .Nothing
+                return true
+            }
+            let now = w.song.cells[t][b]
+            if !holds_on(seen, now) {
+                w.open = .Nothing
+                return true
+            }
+            // A field nobody wrote in starts again from the song.
+            w.open = if text != first { SharedOpen.Lens { track, bar, seen: now, first, text } } else { SharedOpen.Lens { track, bar, seen: now, first: now.text, text: now.text } }
+        }
+        .Form { of, document, track, bar, before, typed, error } => {
+            if document != w.document { return false }
+            let gone = if of == .Bar { place_of(w.song.bars, bar).is_none() } else { place_of(w.song.tracks, track).is_none() }
+            if !gone { return false }
+            // The song's own settings go on with another track, and say so in the dialog.
+            if of == .Song { w.open = .Form { of, document, track: w.song.tracks[w.at.track].id, bar, before, typed, error: true } } else {
+                w.open = .Nothing
+                return true
+            }
+        }
+        .Rename { track, .. } => {
+            if place_of(w.song.tracks, track).is_none() {
+                w.open = .Nothing
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Puts a word the person typed into the song, over what stands there now.
+fn SharedWorld.write_word(mut w: SharedWorld, of: SharedForm, track: u64, bar: u64) {
+    let next = w.song.clone()
+    match of {
+        .Song => next.title = MINE
+        .Track => { if place_of(next.tracks, track) is .Some(i) { next.tracks[i].word = MINE } }
+        .Bar => { if place_of(next.bars, bar) is .Some(i) { next.bars[i].word = MINE } }
+    }
+    let before = w.selected_cells()
+    let _ = w.commit(move next, false, .Edit, .All)
+    w.number = .None
+    w.follow_session(before)
+}
+
+/// Enter, or a press beside the lens: what was written goes into the song. True when the person is
+/// told that it could not.
+fn SharedWorld.accept(mut w: SharedWorld) -> bool {
+    match w.open {
+        .Nothing => {}
+        .Lens { first, text, .. } => {
+            let at = w.target()
+            w.open = .Nothing
+            if text != first {
+                let cell = w.song.at(at)
+                cell.text = text
+                let _ = w.set_cell(at, cell, false)
+                w.number = .None
+            }
+        }
+        .Form { of, document, track, bar, before, typed, .. } => {
+            if typed && before != MINE && document != w.document {
+                w.open = .Form { of, document, track, bar, before, typed, error: true }
+                return false
+            }
+            w.open = .Nothing
+            if typed && before != MINE { w.write_word(of, track, bar) }
+        }
+        .Rename { track, before, typed } => {
+            w.open = .Nothing
+            if typed && before != MINE { w.write_word(.Track, track, 0) }
+        }
+    }
+    false
+}
+
+/// Undo or redo of the person, over the step of whoever made it.
+fn SharedWorld.step(mut w: SharedWorld, redo: bool) -> SharedNews {
+    let taken = try { if redo { w.future.pop()? } else { w.past.pop()? } }
+    let .Ok(step) = move taken else { return SharedNews { told: true } }
+    let before = w.selected_cells()
+    let crossed = step
+    let next = with_fresh_ids(std.mem.replace(mut crossed.other, w.song.clone()), w.song, mut w.next_id)
+    w.song = move next
+    w.revision += 1
+    if redo { w.past.push(move crossed) } else { w.future.push(move crossed) }
+    w.follow_session(before)
+    SharedNews { told: w.follow_open() }
+}
+
+/// A digit writes a fret on string 1 of the cursor's beat; after 1 or 2 the next one makes it longer.
+fn SharedWorld.type_digit(mut w: SharedWorld, digit: u8) {
+    w.selected = .None
+    let folds = false
+    let fret = digit
+    if w.number is .Some(run) && run.fret is 1 | 2 && 10 * run.fret + digit <= core.MAX_FRET {
+        fret = 10 * run.fret + digit
+        folds = run.folds
+    }
+    let cell = w.song.at(w.at)
+    cell.beat = true
+    cell.top = fret
+    let changed = true
+    if folds {
+        // Both digits are one step, or none when they gave back what stood there.
+        changed = cell != w.song.at(w.at)
+        if changed {
+            w.song.cells[w.at.track][w.at.bar] = cell
+            w.revision += 1
+            let last = w.past.len() - 1
+            w.past[last].revision = w.revision
+            if w.past[last].other == w.song { w.past.truncate(last) }
+        }
+    } else { changed = w.set_cell(w.at, cell, false) }
+    w.number = .Some(SharedNumber { fret, folds: changed })
+}
+
+/// The person does something.
+fn SharedWorld.person(mut w: SharedWorld, act: SharedAct) -> SharedNews {
+    match act {
+        .OpenLens => {
+            w.number = .None
+            let cell = w.song.at(w.at)
+            // There is no beat to write over.
+            if !cell.beat { return SharedNews { told: true } }
+            w.open = .Lens { track: w.track_id, bar: w.song.bars[w.at.bar].id, seen: cell, first: cell.text, text: cell.text }
+        }
+        .OpenForm(of) => {
+            let _ = w.accept()
+            let bar = w.song.bars[w.at.bar]
+            let before = match of { .Song => w.song.title, .Track => w.song.tracks[w.at.track].word, .Bar => bar.word }
+            w.open = .Form { of, document: w.document, track: w.track_id, bar: bar.id, before, typed: false, error: false }
+        }
+        .OpenRename => w.open = .Rename { track: w.track_id, before: w.song.tracks[w.at.track].word, typed: false }
+        .Type => {
+            match w.open {
+                .Nothing => {}
+                .Lens { track, bar, seen, first, .. } => w.open = .Lens { track, bar, seen, first, text: MINE }
+                .Form { of, document, track, bar, before, error, .. } => w.open = .Form { of, document, track, bar, before, typed: true, error }
+                .Rename { track, before, .. } => w.open = .Rename { track, before, typed: true }
+            }
+        }
+        .Accept | .Leave => return SharedNews { told: w.accept() }
+        .Cancel => w.open = .Nothing
+        .Undo | .Redo => {
+            w.open = .Nothing
+            w.number = .None
+            return w.step(act == .Redo)
+        }
+        .Save => {
+            // A name in the picker is taken as the picker closes. Another draft stays, and is not saved.
+            if w.open is .Rename { .. } { let _ = w.accept() }
+            w.clean = w.revision
+            w.file = .Some(w.song.clone())
+        }
+        .Digit(digit) => w.type_digit(digit)
+        .Select => {
+            w.number = .None
+            w.selected = .Some((0, 1))
+            w.at.bar = 1
+        }
+        .Erase => {
+            w.number = .None
+            let next = w.song.clone()
+            let touched: Vec<TinyPlace> = []
+            let (first, last) = w.selected ?? (0, 0)
+            for bar in first..=last {
+                let cell = next.cells[w.at.track][bar]
+                if !cell.beat { continue }
+                next.cells[w.at.track][bar] = TinyCell { beat: true, text: cell.text }
+                if next.cells[w.at.track][bar] != cell { touched.push(TinyPlace { bar, ..w.at }) }
+            }
+            let _ = w.commit(move next, false, .Edit, .Cells(move touched))
+        }
+        .Point(at) => {
+            let _ = w.accept()
+            w.at = at
+            w.track_id = w.song.tracks[at.track].id
+            w.number = .None
+            w.selected = .None
+        }
+        _ => {}
+    }
+    SharedNews {}
+}
+
+/// The newest edit of the agent that is undone, or with `undone` false is not, and which step last
+/// brought it there: their places in the past.
+fn SharedWorld.agent_edit(w: SharedWorld, undone: bool) -> Option<(u64, u64)> {
+    let settled: Vec<u64> = []
+    let index = w.past.len()
+    while index > 0 {
+        index -= 1
+        let step = w.past[index]
+        if step.kind is .Undo { of } {
+            if settled.contains(of) { continue }
+            settled.push(of)
+            if undone { if w.past.find_index({ edit => edit.revision == of }) is .Some(target) { return .Some((target, index)) } }
+        }
+        if step.kind is .Redo { of } { if !settled.contains(of) {
+            settled.push(of)
+            if !undone { if w.past.find_index({ edit => edit.revision == of }) is .Some(target) { return .Some((target, index)) } }
+        } }
+        if step.kind is .Edit && step.by_agent && !undone && !settled.contains(step.revision) { return .Some((index, index)) }
+    }
+    .None
+}
+
+/// The agent takes back its own newest edit, or makes it again. A later step on the same bars stands in
+/// the way: then nothing changes.
+fn SharedWorld.agent_steps(mut w: SharedWorld, redo: bool) -> SharedReply {
+    let .Some((target, anchor)) = w.agent_edit(redo) else { return .Refused }
+    for i in anchor + 1..w.past.len() { if w.past[i].touched.overlaps(w.past[target].touched) { return .Refused } }
+    // An undo goes back over the edit, and a redo back over the undo.
+    let over = if redo { anchor } else { target }
+    let next = w.song.clone()
+    match w.past[target].touched {
+        .All => next = with_fresh_ids(w.past[over].other.clone(), w.song, mut w.next_id)
+        .Cells(places) => { for at in places { next.cells[at.track][at.bar] = w.past[over].other.at(at) } }
+    }
+    let of = w.past[target].revision
+    let touched = w.past[target].touched.clone()
+    if w.commit(move next, true, if redo { .Redo { of } } else { .Undo { of } }, move touched) { .Changed } else { .Unchanged }
+}
+
+/// The song after an edit of the agent and what it touches; none when the song refuses it.
+fn SharedWorld.agent_song(mut w: SharedWorld, act: SharedAct) -> Option<(TinySong, TinyTouch)> {
+    let next = w.song.clone()
+    let touched = TinyTouch.All
+    match act {
+        .AgentInsertsBar => {
+            let _ = try next.bars.insert(0, TinyPart { id: w.next_id, word: BLANK })
+            w.next_id += 1
+            for row in mut next.cells { let _ = try row.insert(0, TinyCell {}) }
+        }
+        .AgentDeletesBar(bar) => {
+            if next.bars.len() == 1 { return .None }
+            let _ = try next.bars.remove(bar)
+            for row in mut next.cells { let _ = try row.remove(bar) }
+        }
+        .AgentMovesTrack => {
+            if next.tracks.len() < 2 { return .None }
+            next.tracks.swap(0, 1)
+            next.cells.swap(0, 1)
+        }
+        .AgentDeletesTrack(track) => {
+            if next.tracks.len() == 1 { return .None }
+            let _ = try next.tracks.remove(track)
+            let _ = try next.cells.remove(track)
+        }
+        .AgentAddsTrack => {
+            let _ = try next.tracks.insert(0, TinyPart { id: w.next_id, word: THEIRS })
+            w.next_id += 1
+            let empty = [TinyCell {} for _ in 0..next.bars.len()]
+            let _ = try next.cells.insert(0, move empty)
+        }
+        .AgentMarks(at) => {
+            if !next.at(at).beat { return .None }
+            next.cells[at.track][at.bar].text = THEIRS
+            touched = .Cells([at])
+        }
+        .AgentDropsNote(at) => {
+            if next.at(at).low == 0 { return .None }
+            next.cells[at.track][at.bar].low = 0
+            touched = .Cells([at])
+        }
+        .AgentNamesSong => next.title = THEIRS
+        .AgentNamesBar(bar) => next.bars[bar].word = THEIRS
+        .AgentNamesTrack(track) => next.tracks[track].word = THEIRS
+        _ => return .None
+    }
+    .Some((move next, move touched))
+}
+
+/// The agent calls a tool.
+fn SharedWorld.agent(mut w: SharedWorld, act: SharedAct) -> SharedNews {
+    let reply = SharedReply.Refused
+    let before = w.selected_cells()
+    match act {
+        .AgentIsLate | .AgentIsOff => return SharedNews { reply: .Refused }
+        .AgentOnlyTries => return SharedNews { reply: .Unchanged }
+        .AgentSaves => {
+            w.clean = w.revision
+            w.file = .Some(w.song.clone())
+            return SharedNews { reply: .Unchanged }
+        }
+        .AgentOpens => {
+            // Never over changes that are in no file.
+            if w.dirty() { return SharedNews { reply: .Refused } }
+            let closes = w.open is .Lens { .. } | .Rename { .. }
+            w = SharedWorld {
+                song: other_song(), next_id: 3, document: w.document + 1, open: if closes { .Nothing } else { w.open }, file: w.file.clone()
+                agent_left: w.agent_left, person_left: w.person_left
+            }
+            return SharedNews { told: closes, reply: .Unchanged }
+        }
+        .AgentUndoes | .AgentRedoes => reply = w.agent_steps(act == .AgentRedoes)
+        _ => { if w.agent_song(act) is .Some((next, touched)) { reply = if w.commit(next.clone(), true, .Edit, touched.clone()) { .Changed } else { .Unchanged } } }
+    }
+    // A number that was being typed ends, also at an edit that the song refused.
+    w.number = .None
+    w.follow_session(before)
+    SharedNews { told: reply == .Changed && w.follow_open(), reply }
+}
+
+fn SharedWorld.take(mut w: SharedWorld, act: SharedAct) -> SharedNews { if act.is_agent() { w.agent(act) } else { w.person(act) } }
+
+/// Takes `act` off what a short run may still do. Call it before the act.
+fn SharedWorld.spend(mut w: SharedWorld, act: SharedAct) {
+    if act.is_agent() { if !(act is .AgentIsLate | .AgentIsOff) { w.agent_left -= 1 } } else if w.open is .Nothing { w.person_left -= 1 }
+}
+
+/// Which acts a run tries. A short one tries every order of the few acts that can meet in one place.
+@derive(Copy, Eq)
+enum SharedPlan { Lens, SongForm, TrackForm, BarForm, Rename, Typing, Selecting, Everything }
+
+fn SharedPlan.opening(p: SharedPlan) -> Option<SharedAct> {
+    match p {
+        .Lens => .Some(.OpenLens)
+        .SongForm => .Some(.OpenForm(.Song))
+        .TrackForm => .Some(.OpenForm(.Track))
+        .BarForm => .Some(.OpenForm(.Bar))
+        .Rename => .Some(.OpenRename)
+        .Selecting => .Some(.Select)
+        .Typing => .Some(.Digit(1))
+        .Everything => .None
+    }
+}
+
+/// How many changes the agent makes in a short run: two, so that one can move what the next one hits,
+/// and what the person does after everything is closed: one undo tells whether the step was one.
+priv const AGENT_CHANGES: u64 = 2
+priv const LAST_INPUTS: u64 = 1
+
+@derive(Copy)
+priv struct SharedModel { plan: SharedPlan }
+
+fn SharedPlan.start(p: SharedPlan) -> SharedWorld {
+    let w = SharedWorld.started()
+    if p.opening() is .Some(act) { let _ = w.take(act) }
+    w.agent_left = AGENT_CHANGES
+    w.person_left = if p is .Typing { 2 } else { LAST_INPUTS }
+    w
+}
+
+/// The calls that can meet what the plan has open.
+fn SharedPlan.calls(p: SharedPlan, w: SharedWorld) -> Vec<SharedAct> {
+    let at = w.target()
+    let acts: Vec<SharedAct> = [.AgentUndoes, .AgentOpens]
+    if p is .Typing { acts.append_copy([SharedAct.AgentInsertsBar, .AgentDeletesTrack(0)]) }
+    if p is .Lens | .BarForm | .Selecting {
+        acts.append_copy([SharedAct.AgentInsertsBar, .AgentDeletesBar(0)])
+        if at.bar > 0 { acts.push(.AgentDeletesBar(at.bar)) }
+    }
+    if p is .Lens | .SongForm | .TrackForm | .Rename | .Selecting {
+        acts.push(.AgentMovesTrack)
+        if at.track > 0 { acts.push(.AgentDeletesTrack(at.track)) }
+        acts.push(.AgentDeletesTrack(0))
+    }
+    match p {
+        .Lens => acts.append_copy([SharedAct.AgentMarks(at), .AgentDropsNote(at)])
+        .SongForm => acts.append_copy([SharedAct.AgentNamesSong, .AgentNamesTrack(at.track)])
+        .TrackForm | .Rename => acts.append_copy([SharedAct.AgentNamesTrack(at.track), .AgentAddsTrack])
+        .BarForm => acts.push(.AgentNamesBar(at.bar))
+        .Typing | .Selecting => acts.push(.AgentMarks(at))
+        .Everything => {}
+    }
+    acts
+}
+
+fn SharedWorld.short_run(w: SharedWorld, plan: SharedPlan, mut out: Vec<SharedAct>) {
+    if w.agent_left > 0 {
+        out.append_copy(plan.calls(w))
+        // They change nothing, so that what follows them is the same: once is enough at each place.
+        out.append_copy([SharedAct.AgentIsLate, .AgentIsOff])
+    }
+    // A save at every place would double the run: the long runs have it anywhere.
+    if w.agent_left == 0 && !(w.open is .Nothing) { out.push(.Save) }
+    match w.open {
+        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .Cancel, .Undo])
+        .Form { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
+        .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
+        .Nothing => {
+            if w.person_left == 0 { return }
+            out.push(.Undo)
+            if plan is .Typing { out.append_copy([SharedAct.Digit(1), .Digit(2)]) }
+            if w.selected is .Some(_) { out.push(.Erase) }
+        }
+    }
+}
+
+/// All that can happen now.
+fn SharedWorld.long_run(w: SharedWorld, mut out: Vec<SharedAct>) {
+    let (tracks, bars) = (w.song.tracks.len(), w.song.bars.len())
+    out.append_copy([SharedAct.AgentIsLate, .AgentIsOff, .AgentOnlyTries, .AgentUndoes, .AgentRedoes, .AgentSaves, .AgentOpens, .AgentMovesTrack, .AgentNamesSong])
+    if bars < 5 { out.push(.AgentInsertsBar) }
+    if tracks < 4 { out.push(.AgentAddsTrack) }
+    for bar in 0..bars { out.append_copy([SharedAct.AgentDeletesBar(bar), .AgentNamesBar(bar)]) }
+    for track in 0..tracks {
+        out.append_copy([SharedAct.AgentDeletesTrack(track), .AgentNamesTrack(track)])
+        for bar in 0..bars { out.append_copy([SharedAct.AgentMarks(TinyPlace { track, bar }), .AgentDropsNote(TinyPlace { track, bar })]) }
+    }
+    // The person works as much as the agent.
+    let person: Vec<SharedAct> = [.Save]
+    match w.open {
+        .Nothing => {
+            person.append_copy([SharedAct.OpenLens, .OpenForm(.Song), .OpenForm(.Track), .OpenForm(.Bar), .OpenRename, .Undo, .Undo, .Redo, .Digit(1), .Digit(1), .Digit(2), .Digit(5)])
+            if w.selected is .Some(_) { person.append_copy([SharedAct.Erase, .Erase]) } else if bars > 1 && w.song.cells[w.at.track][0].beat && w.song.cells[w.at.track][1].beat { person.push(.Select) }
+            for bar in 0..bars { person.push(.Point(TinyPlace { track: w.revision % tracks, bar })) }
+        }
+        .Lens { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Leave, .Cancel, .Undo, .OpenForm(.Bar), .Point(TinyPlace { track: 0, bar: 0 })])
+        .Form { .. } | .Rename { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Accept, .Cancel])
+    }
+    let calls = out.len()
+    for i in 0..calls { out.push(person[i % person.len()]) }
+}
+
+impl verify.Model<SharedWorld, SharedAct> for SharedModel {
+    fn init(m: Self, mut out: Vec<SharedWorld>) { out.push(m.plan.start()) }
+    fn actions(m: Self, w: SharedWorld, mut out: Vec<SharedAct>) { if m.plan is .Everything { w.long_run(mut out) } else { w.short_run(m.plan, mut out) } }
+    fn step(m: Self, before: SharedWorld, act: SharedAct) -> Option<SharedWorld> {
+        let w = before.clone()
+        if !(m.plan is .Everything) { w.spend(act) }
+        let _ = w.take(act)
+        .Some(w)
+    }
+}
+
+priv fn place_name(at: TinyPlace) -> str { "bar ${at.bar + 1} of track ${at.track + 1}" }
+
+impl verify.Named<SharedAct> for SharedModel {
+    fn action_name(_m: Self, a: SharedAct) -> str { a.name() }
+}
+
+fn SharedAct.name(a: SharedAct) -> str {
+    match a {
+        .OpenLens => "open the lens"
+        .OpenForm(of) => match of { .Song => "open Song Settings", .Track => "open Track Settings", .Bar => "open Bar Settings" }
+        .OpenRename => "rename the track"
+        .Type => "type"
+        .Accept => "accept"
+        .Leave => "leave"
+        .Cancel => "cancel"
+        .Undo => "undo"
+        .Redo => "redo"
+        .Save => "save"
+        .Digit(digit) => "digit $digit"
+        .Select => "select"
+        .Erase => "delete"
+        .Point(at) => "point at ${place_name(at)}"
+        .AgentInsertsBar => "agent inserts bar 1"
+        .AgentDeletesBar(bar) => "agent deletes bar ${bar + 1}"
+        .AgentMovesTrack => "agent moves track 1 to 2"
+        .AgentDeletesTrack(track) => "agent deletes track ${track + 1}"
+        .AgentAddsTrack => "agent adds track 1"
+        .AgentMarks(at) => "agent writes over ${place_name(at)}"
+        .AgentDropsNote(at) => "agent deletes the note in ${place_name(at)}"
+        .AgentNamesSong => "agent names the song"
+        .AgentNamesBar(bar) => "agent names bar ${bar + 1}"
+        .AgentNamesTrack(track) => "agent names track ${track + 1}"
+        .AgentUndoes => "agent undoes"
+        .AgentRedoes => "agent redoes"
+        .AgentOpens => "agent opens another song"
+        .AgentSaves => "agent saves"
+        .AgentIsLate => "agent calls with an old revision"
+        .AgentIsOff => "agent calls while edits are off"
+        .AgentOnlyTries => "agent tries a batch"
+    }
+}
