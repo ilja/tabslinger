@@ -1,0 +1,105 @@
+/// What makes the engine heard: the device it plays on, and the thread that makes an edited song
+/// ready for it.
+namespace app
+
+/// The device that the engine plays on. The window's thread uses it.
+pub service SoundOutput {
+    /// Opens the default device; answers its rate, or why there is none.
+    fn open() -> std.Result<u32, str>
+    /// Plays the engine behind the handle, after `open` or a rest.
+    fn start(engine: u64)
+    /// Pauses the device, and with it what keeps the computer awake. Only while the engine is silent.
+    fn rest()
+    /// Lets go of the device: the engine is not rendered any more after this.
+    fn close()
+    /// Seconds a rendered sample takes to be heard.
+    fn latency() -> f64
+    /// Why the device stopped working. A device that gave way to another one goes on.
+    fn failure() -> Option<str>
+}
+
+/// The entry of the audio thread into the engine.
+shareable extern service EngineEntry {
+    @c_symbol("ts_app_render") fn render() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
+}
+
+pub layer DefaultSpeakers: SoundOutput needs { EngineEntry, speakers.SpeakersSys } {
+    let open_device: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>> = std.sync.Shared.new_mutex<Option<speakers.Speakers>>(.None)
+    defer drop_device(move open_device)
+    fn open() -> std.Result<u32, str> {
+        let opened = try speakers.Speakers.open(EngineEntry.render(), .None)
+        match move opened {
+            .Ok(device) => {
+                let rate = device.rate
+                std.sync.Shared.with_mutex(open_device, { mut d => close_device(std.mem.replace(mut d, .Some(move device))) })
+                .Ok(rate)
+            }
+            .Err(fault) => .Err(fault.reason.clone())
+        }
+    }
+    fn start(engine: u64) { std.sync.Shared.with_mutex(open_device, { mut d => if d is .Some(device) { device.start(engine) } }) }
+    fn rest() { std.sync.Shared.with_mutex(open_device, { mut d => if d is .Some(device) { device.rest() } }) }
+    fn close() { std.sync.Shared.with_mutex(open_device, { mut d => close_device(std.mem.replace(mut d, .None)) }) }
+    fn latency() -> f64 { std.sync.Shared.with_mutex(open_device, { mut d => if d is .Some(device) { device.latency() } else { 0.0 } }) }
+    fn failure() -> Option<str> { std.sync.Shared.with_mutex(open_device, { mut d => if d is .Some(device) { device.failure() } else { .None } }) }
+}
+
+fn close_device(move device: Option<speakers.Speakers>) needs { speakers.SpeakersSys } { if move device is .Some(open) { speakers.Speakers.close(move open) } }
+
+fn drop_device(move held: std.sync.Shared<std.sync.Mutex<Option<speakers.Speakers>>>) needs { speakers.SpeakersSys } {
+    std.sync.Shared.release_mutex_with(move held) { move device => close_device(move device) }
+}
+
+/// Opens the speakers when something waits to be heard on them. What cannot be opened is told by the
+/// play that asked for it.
+fn AppState.open_speakers(mut s: AppState) needs { SoundOutput } {
+    if !s.player.needs_speakers() { return }
+    match SoundOutput.open() {
+        .Ok(rate) => s.take_line(Line.new(rate, true))
+        .Err(reason) => s.player.refusal = .Some(reason.clone())
+    }
+}
+
+/// Once for each turn of the window's loop: does what the updates asked of the device and of the
+/// thread that prepares songs, and takes what the engine says. True when something shown changed.
+fn AppState.tend_sound(mut s: AppState) -> bool needs { PlaybackDesk, SoundOutput } {
+    let waits = std.mem.replace(mut s.player.waits_to_play, false)
+    if waits || s.player.typed is .Some(_) { s.open_speakers() }
+    if waits { s.play_from_cursor() }
+    if PlaybackDesk.ready() is .Some(prepared) { s.take_prepared(move prepared) }
+    if s.lose_failed_speakers() { return true }
+    let changed = s.poll_playback()
+    if std.mem.replace(mut s.player.order, .None) is .Some(order) { PlaybackDesk.order(order) }
+    s.move_speakers()
+    changed || waits
+}
+
+/// Lets go of a device that stopped working, and says why.
+fn AppState.lose_failed_speakers(mut s: AppState) -> bool needs { SoundOutput } {
+    if s.player.line.is_empty() || !s.player.line[0].is_device { return false }
+    let .Some(reason) = SoundOutput.failure() else { return false }
+    s.close_line()
+    s.player.intent = .Stopped
+    s.end_loop_once()
+    s.place_playhead()
+    s.report("Playback stopped: $reason")
+    true
+}
+
+/// Starts the device after a command, and pauses it once the line rests.
+fn AppState.move_speakers(mut s: AppState) needs { SoundOutput } {
+    if s.player.line.is_empty() || !s.player.line[0].is_device { return }
+    s.player.line[0].latency = SoundOutput.latency()
+    let plays = !s.player.line[0].resting
+    if plays == s.player.line[0].started { return }
+    s.player.line[0].started = plays
+    if plays { SoundOutput.start(s.player.line[0].engine) } else { SoundOutput.rest() }
+}
+
+/// Lets go of the device and the engine.
+fn AppState.close_line(mut s: AppState) needs { SoundOutput } {
+    for line in move std.mem.replace(mut s.player.line, []) {
+        if line.is_device { SoundOutput.close() }
+        Line.close(move line)
+    }
+}

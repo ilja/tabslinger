@@ -262,23 +262,13 @@ test "an agent's new song takes the place of the shown one, and its files are re
     }
 }
 
-test "without sound an agent hears so, and nothing changes" {
-    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
-        let s = AppState.with_song(core.sample_song())
-        assert s.agent_call(agent_request("play", "{\"speed\":50}")).result.contains("Can’t play: this version has no sound yet.")
-        assert s.agent_call(agent_request("get_playback", "{}")).result.contains("\"speed\":100,\"state\":\"stopped\"")
-        let guarded = "{\"document\":\"d1\",\"expected_revision\":0,\"path\":\"/a.wav\"}"
-        assert s.agent_call(agent_request("export_audio", guarded)).result.contains("This version cannot export audio yet.")
-    }
-}
-
 /// Nobody waits for the window of a test.
 layer AppWindow.Still: mcp.AppWindow { fn wake() {} }
 
 // A call that waits for the window needs tasks beside the files of the tools, which the tests' tasks
 // cannot do; `mcp-check/compare.py` runs the loop with real agents.
 test "the window hears who is connected, once" {
-    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AppWindow.Still, mcp.AgentHost.Desk } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AppWindow.Still, FakeSpeakers(move fake_device()), mcp.AgentHost.Desk } {
         let b = Bench.of(AppState.blank())
         assert !b.r.answer_agents()
         mcp.AgentHost.agents_changed(["An Agent", ""])

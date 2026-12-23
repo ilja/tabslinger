@@ -1,0 +1,114 @@
+/// The way to an engine: the speakers, or for headless runs and tests no device at all, where the
+/// engine renders as the frame clock moves and the samples go nowhere.
+namespace app
+
+const SILENT_RATE: u32 = 48_000
+/// Samples a silent engine renders at a time.
+const SILENT_BLOCK: u64 = 512
+/// Most seconds a silent engine catches up at once.
+const LONGEST_STEP: f64 = 60.0
+/// Seconds with nothing to sound after which the output rests, so that the computer can sleep.
+/// Longer than a typed note rings.
+const REST_AFTER: f64 = 5.0
+
+pub struct Line {
+    remote: sound.Remote
+    rate: u32
+    /// The handle of the engine. On the speakers it belongs to the audio thread while they play.
+    engine: u64
+    /// It plays on the speakers.
+    is_device: bool
+    /// The frame clock a silent engine has rendered up to; none until the next frame.
+    rendered_to: Option<f64> = .None
+    /// The frame clock at which the song last stood with nothing asked of it since.
+    quiet_since: Option<f64> = .None
+    resting: bool = false
+    /// The device was told to play.
+    started: bool = false
+    /// Seconds from rendering a sample to hearing it.
+    latency: f64 = 0.0
+    /// Stands in, in tests, for an audio thread that has not run since the last command.
+    held: bool = false
+}
+
+/// A new engine for `rate` samples a second.
+fn Line.new(rate: u32, is_device: bool) -> Line {
+    let (remote, engine) = sound.link(rate)
+    Line { remote: move remote, rate, engine: std.hot.box_new_shared(move engine), is_device }
+}
+
+pub fn Line.silent() -> Line { Line.new(SILENT_RATE, false) }
+
+/// Frees the engine. Only once no device renders it.
+fn Line.close(move line: Line) {
+    // One whose render trapped is left as it is: what it holds may be broken.
+    let _ = std.hot.try_box_drop<sound.Engine>(line.engine)
+}
+
+/// The next samples of the engine behind `handle`. On the audio thread: it does not allocate, lock or
+/// wait.
+@c_fn("ts_app_render")
+fn render_on_audio_thread(handle: u64, mut out: [f32]) { render_engine(handle, mut out) }
+
+fn render_engine(handle: u64, mut out: [f32]) {
+    let engine = std.hot.box_take<sound.Engine>(handle)
+    engine.render(mut out)
+    std.hot.box_put(handle, move engine)
+}
+
+fn Line.send(mut line: Line, move command: sound.Command) {
+    let restarts = command is .Play { .. } | .Resume
+    line.remote.send(move command)
+    line.quiet_since = .None
+    line.resting = false
+    if line.held || line.is_device { return }
+    // Takes the command at once.
+    render_away(line.engine, 0)
+    if restarts { line.rendered_to = .None }
+}
+
+/// Renders the next `frames` samples of the engine behind `handle` to nowhere.
+fn render_away(handle: u64, frames: u64) {
+    let block: [f32; 1024] = [0.0; 1024]
+    if frames == 0 { return render_engine(handle, mut block[0..0]) }
+    let left = frames
+    while left > 0 {
+        let some = std.num.min(left, SILENT_BLOCK)
+        render_engine(handle, mut block[0..2 * some])
+        left -= some
+    }
+}
+
+/// Brings a silent engine up to `now` on the frame clock and frees what came back.
+fn Line.pump(mut line: Line, now: f64) {
+    if !line.is_device {
+        if line.rendered_to is .Some(since) {
+            let seconds = std.f64.clamp(now - since, 0.0, LONGEST_STEP)
+            render_away(line.engine, (seconds * line.rate.to_f64()).round().to_u64())
+        }
+        line.rendered_to = .Some(now)
+    }
+    line.remote.collect()
+}
+
+/// Call every frame: rests the output once it has had nothing to sound for long enough.
+fn Line.rest_when_quiet(mut line: Line, now: f64, running: bool) {
+    if running || line.resting { return }
+    let since = line.quiet_since ?? now
+    line.quiet_since = .Some(since)
+    if now - since >= REST_AFTER { line.resting = true }
+}
+
+/// Seconds of the song the engine is at.
+fn Line.seconds(line: Line) -> f64 { line.remote.status().frame.to_f64() / line.rate.to_f64() }
+
+/// Seconds of the newest song at which `place` first sounds; none while there is no song.
+fn Line.seconds_of(line: Line, place: sound.SongPos) -> Option<f64> { if line.remote.newest() is .Some(times) { .Some(times.seconds_of(place)) } else { .None } }
+
+/// The place at `seconds` of the newest song.
+fn Line.newest_place(line: Line, seconds: f64) -> Option<Playhead> { if line.remote.newest() is .Some(times) { place_at(times, seconds) } else { .None } }
+
+/// The place at `seconds` of the song that `status` counts in.
+fn Line.place_of(line: Line, status: sound.Status, seconds: f64) -> Option<Playhead> { if line.remote.timeline(status) is .Some(times) { place_at(times, seconds) } else { .None } }
+
+fn place_at(times: sound.Timeline, seconds: f64) -> Option<Playhead> { if times.map().at(seconds) is .Some(at) { .Some(Playhead { bar: at.bar, pos: at.pos }) } else { .None } }

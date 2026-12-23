@@ -7,7 +7,7 @@ namespace speakers
 
 shareable extern service SpeakersSys {
     fn open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: u32, mut rate: u32, mut fault: [u8]) -> u64 = "ts_speakers_open"
-    fn start(speakers: u64, context: u64) -> i32 = "ts_speakers_start"
+    fn start(speakers: u64, context: u64) = "ts_speakers_start"
     fn rest(speakers: u64) = "ts_speakers_rest"
     fn close(speakers: u64) = "ts_speakers_close"
     fn latency(speakers: u64) -> u64 = "ts_speakers_latency"
@@ -25,8 +25,6 @@ pub linear struct Speakers {
     priv handle: u64
     /// Samples a second, which the device keeps for as long as it is open.
     pub rate: u32
-    /// Why the device did not start again after a rest.
-    priv stuck: Option<str>
 }
 
 const TRAPPED: i32 = 1
@@ -52,14 +50,11 @@ pub fn Speakers.open(render: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, frames: Opti
         while len < 128 && fault[len] != 0 { len += 1 }
         fail Fault { reason: std.bytes.to_str(fault[0..len]) ?? "unknown error" }
     }
-    Speakers { handle, rate, stuck: .None }
+    Speakers { handle, rate }
 }
 
-/// Plays what the render function gives for `context`.
-pub fn Speakers.start(mut s: Speakers, context: u64) needs { SpeakersSys } {
-    let code = SpeakersSys.start(s.handle, context)
-    s.stuck = if code == 0 { .None } else { .Some(failure_text(code)) }
-}
+/// Plays what the render function gives for `context`; `failure` tells when it cannot.
+pub fn Speakers.start(s: Speakers, context: u64) needs { SpeakersSys } { SpeakersSys.start(s.handle, context) }
 
 /// Pauses the device, and with it the callbacks and what keeps the computer awake. Only for when
 /// silence plays, so that stopping and starting again cannot click.
@@ -77,7 +72,6 @@ pub fn Speakers.latency(s: Speakers) -> f64 needs { SpeakersSys } { SpeakersSys.
 /// Why the device stopped working. Going to another device is no failure, and happens here: call this
 /// now and then while it plays.
 pub fn Speakers.failure(s: Speakers) -> Option<str> needs { SpeakersSys } {
-    if s.stuck is .Some(reason) { return .Some(reason.clone()) }
     let code = SpeakersSys.check(s.handle)
     if code == 0 { .None } else { .Some(failure_text(code)) }
 }

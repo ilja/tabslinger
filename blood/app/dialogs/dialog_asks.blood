@@ -44,15 +44,45 @@ fn print_order(order: PdfOrder, found: Resources) -> std.Result<kit.PrintOutcome
     .Ok(printed)
 }
 
-/// Runs the window until it is closed, with the thread of the exports beside it. An export that still
-/// runs then is cancelled, and the app waits until its file is gone.
+/// Hands the audio export to its thread, and takes how far it is. The agent that waits for the file
+/// hears its end.
+fn Running.tend_audio_export(mut r: Running, mut scene: ui.Scene<Msg>) needs { AudioDesk, mcp.AgentDesk } {
+    for ask in std.mem.replace(mut r.state.audio_asks, []) {
+        match ask {
+            .Write(order) => AudioDesk.start(order)
+            .Cancel => {
+                AudioDesk.cancel()
+                mcp.AgentDesk.export_ended(.Cancelled)
+            }
+        }
+    }
+    if !r.state.exports_audio() { return }
+    let look = AudioDesk.look()
+    let ended = r.state.audio_got(look)
+    if r.state.dialog is .Audio(_) { scene.invalidate() }
+    if !ended { return }
+    if look.outcome is .Some(outcome) {
+        mcp.AgentDesk.export_ended(match outcome { .Done(seconds) => .Done(seconds), .Failed(reason) => .Failed(reason.clone()), .Cancelled => .Cancelled })
+    }
+}
+
+/// Runs the window until it is closed, with the threads beside it that write exports and make edited
+/// songs ready to play. An export that still runs then is cancelled, and the app waits until its file
+/// is gone.
 pub fn run_window_with_exports(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources)
-    needs { ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+    needs { AudioDesk, AudioOrders, ExportDesk, ExportOrders, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, mcp.AppWindow, PlaybackDesk, PlaybackOrders, SoundOutput, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     scope {
         let writer = fork { run_exports(found) }
+        let audio_writer = fork { run_audio_exports() }
+        let preparer = fork { prepare_playbacks() }
         run_window(mut r, mut window, mut scene, found)
+        r.state.close_line()
         ExportDesk.close()
+        AudioDesk.close()
+        PlaybackDesk.close()
         std.tasks.Task.join_ok(move writer)
+        std.tasks.Task.join_ok(move audio_writer)
+        std.tasks.Task.join_ok(move preparer)
     }
 }

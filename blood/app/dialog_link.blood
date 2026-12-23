@@ -18,7 +18,7 @@ pub fn AppState.open_dialog(mut s: AppState, kind: DraftDialog) {
     s.close_popup()
     if kind == .Print { return s.dialog_asks.push(.Print { order: s.pdf_order("") }) }
     s.dialog = match kind {
-        .ExportAudio => .Audio(AudioDialog { selection: s.open.session().selection().is_some() })
+        .ExportAudio => s.audio_dialog()
         .ExportPdf => .Pdf(PdfDialog {})
         .ConnectAgent => .Connect(ConnectDialog {})
         .SongSettings | .TrackSettings | .BarSettings => if form is .Some(opened) { .Settings(opened.clone()) } else { .Closed }

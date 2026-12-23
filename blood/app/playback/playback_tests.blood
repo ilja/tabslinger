@@ -1,0 +1,506 @@
+/// The transport driven without a device: the silent engine advances with the clock of the window.
+namespace app
+
+const DISPLAY_FRAME: f64 = 1.0 / 60.0
+/// A bar of the sample song: 4/4 at 96 BPM.
+const BAR: f64 = 2.5
+/// Longer than the output stays open with nothing to sound.
+const IDLE: f64 = 6.0
+const TRANSPORT: str = "frame/top-bar/parts/transport"
+
+/// A window whose song plays without a sound, which its engine renders quickly.
+fn quiet_bench(move song: core.Song) -> Bench needs { std.tasks.Tasks } {
+    for track in mut song.tracks { track.mix.muted = true }
+    let b = Bench.of(AppState.with_song(move song))
+    b.r.state.take_line(Line.new(LOWEST_RATE, false))
+    b
+}
+
+fn quiet_sample() -> Bench needs { std.tasks.Tasks } { quiet_bench(core.sample_song()) }
+
+const LOWEST_RATE: u32 = 22_050
+
+/// One frame of the window after `seconds`.
+fn Bench.frame(mut b: Bench, seconds: f64) {
+    b.r.state.now += seconds
+    if b.r.state.poll_playback() { b.scene.invalidate() }
+    b.step()
+}
+
+/// Frames of half a second or less until `seconds` have gone by.
+fn Bench.wait(mut b: Bench, seconds: f64) {
+    let steps = (seconds * 2.0).ceil().to_u64()
+    for _ in 0..steps { b.frame(seconds / steps.to_f64()) }
+}
+
+/// A key and the frame after it.
+fn Bench.tap(mut b: Bench, cap: str) needs { BenchHost } {
+    b.key(cap)
+    b.frame(DISPLAY_FRAME)
+}
+
+fn Bench.press(mut b: Bench, button: str) needs { BenchHost } {
+    b.click("$TRANSPORT/$button")
+    b.frame(DISPLAY_FRAME)
+}
+
+fn Bench.doing(b: Bench) -> sound.PlayState { b.r.state.player.state() }
+
+fn Bench.output_rests(b: Bench) -> bool { !b.r.state.player.line.is_empty() && b.r.state.player.line[0].resting }
+
+/// Where the song stands; far away when it does not play.
+fn Bench.playhead(b: Bench) -> Playhead { b.r.state.player.playhead ?? Playhead { bar: 1_000_000, pos: 0.0 } }
+
+/// The strip `bar` bars from its left, in a song of any length, and `beside` points beside that.
+fn Bench.on_strip(b: Bench, bar: f32, beside: f32) -> (f32, f32) {
+    let area = b.rect(STRIP_AREA)
+    (area.x + MAP_GAP + b.r.state.map_width() * bar / b.r.state.song().bars.len().to_f32() + beside, area.y + 24.0)
+}
+
+fn bars(start: u64, end: u64) -> engrave.BarRange { engrave.BarRange { start, end } }
+
+/// Drags the edges of the strip's window until it frames `wanted`.
+fn Bench.loop_bars(mut b: Bench, wanted: engrave.BarRange) needs { BenchHost } {
+    let now = b.r.state.window_bars()
+    // From just outside each edge, clear of a mark on it.
+    for (from, to, beside) in [(now.end, wanted.end, 4.0f32), (now.start, wanted.start, -4.0f32)] {
+        b.drag(b.on_strip(from.to_f32(), beside), b.on_strip(to.to_f32(), beside))
+        b.frame(DISPLAY_FRAME)
+    }
+    assert b.r.state.window_bars() == wanted
+}
+
+/// One agent call with the current document and revision before its own `arguments`.
+fn Bench.agent(mut b: Bench, tool: str, arguments: str) -> mcp.Response needs { std.sys.Fs, std.tasks.Tasks } {
+    let head = "\"document\":\"${b.r.state.open.id()}\",\"expected_revision\":${b.r.state.open.document().revision()}"
+    let reply = b.r.state.agent_call(agent_request(tool, if arguments.is_empty() { "{$head}" } else { "{$head,$arguments}" }))
+    assert !reply.is_error
+    b.frame(DISPLAY_FRAME)
+    reply
+}
+
+/// An agent plays from `bar`, counted from 0.
+fn AppState.agent_plays(mut s: AppState, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
+
+test "space plays from the cursor and stops, and the window rests again" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("→")
+        b.tap("Space")
+        assert b.doing() == .Playing
+        b.wait(BAR)
+        let now = b.playhead()
+        assert now.bar == 1 && (now.pos - 0.125).abs() < 0.02
+        assert b.r.state.score.playhead == .Some(now) && b.has("frame/middle/score/playhead")
+        b.tap("Space")
+        b.wait(0.5)
+        assert b.doing() == .Stopped && b.r.state.player.playhead is .None && !b.has("frame/middle/score/playhead")
+        assert !b.output_rests()
+        b.wait(IDLE)
+        assert b.output_rests() && b.r.state.next_deadline() is .None
+        // Nothing is drawn for a song that stands.
+        assert !b.r.state.poll_playback() && !b.scene.wants_frame()
+    }
+}
+
+test "the output rests once quiet and wakes for the next sound" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.tap("3")
+        b.wait(1.0)
+        // The typed note still sounds.
+        assert !b.output_rests() && b.r.state.player.has_preview_guitars
+        b.wait(IDLE)
+        assert b.output_rests()
+        b.tap("5")
+        assert !b.output_rests()
+        b.wait(IDLE)
+        b.tap("Space")
+        assert !b.output_rests()
+        b.wait(IDLE)
+        // A playing song keeps the output.
+        assert !b.output_rests()
+    }
+}
+
+test "a played song shows its place in the counter until it ends" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.press("play-pause")
+        b.wait(BAR + 0.7)
+        assert b.r.state.playhead_counter() is .Some(shown) && shown.0.starts_with("002.02.") && shown.1 == 96
+        // Eight bars and their ring.
+        b.wait(8.0 * BAR + 12.0)
+        assert b.doing() == .Stopped
+        b.wait(IDLE)
+        assert b.output_rests()
+    }
+}
+
+test "pause holds the place and return to start goes back" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.press("play-pause")
+        b.wait(BAR)
+        b.press("play-pause")
+        let paused = b.playhead()
+        assert b.doing() == .Paused && paused.bar == 1
+        b.wait(BAR)
+        assert b.playhead() == paused
+        b.press("play-pause")
+        b.wait(BAR)
+        assert b.playhead().bar == 2
+        b.tap("↩")
+        b.wait(0.2)
+        assert b.playhead().bar == 0
+    }
+}
+
+test "return to start while stopped moves the cursor, and play follows the cursor" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        for _ in 0..12u64 { b.tap("→") }
+        b.tap("↩")
+        assert b.cursor().bar == 0 && b.cursor().pos == core.ZERO && b.r.state.player.playhead is .None
+        for _ in 0..12u64 { b.tap("→") }
+        let bar = b.cursor().bar
+        assert bar > 0 && b.r.state.player.playhead is .None
+        b.press("play-pause")
+        b.wait(0.2)
+        assert b.playhead().bar == bar
+    }
+}
+
+test "a selection plays to its end and loops when loop is on" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        for _ in 0..3u64 { b.tap("⇧→") }
+        b.tap("Space")
+        // Four eighths are a quarter of a second each and a bit.
+        b.wait(BAR)
+        assert b.doing() == .Stopped
+        b.press("loop")
+        b.tap("Space")
+        b.wait(2.0 * BAR)
+        assert b.doing() == .Playing && b.playhead().bar == 0 && b.playhead().pos <= 0.5
+    }
+}
+
+test "loop repeats only the bars in the window" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.loop_bars(bars(2, 4))
+        b.press("loop")
+        b.tap("Space")
+        // The cursor in bar 1 is outside.
+        assert b.playhead().bar == 2
+        for _ in 0..8u64 {
+            b.wait(0.7 * BAR)
+            assert bars(2, 4).contains(b.playhead().bar)
+        }
+        b.tap("↩")
+        assert b.playhead().bar == 2
+        b.press("loop")
+        b.wait(2.5 * BAR)
+        // Without Loop the song goes on.
+        assert b.playhead().bar == 4
+        b.press("loop")
+        assert bars(2, 4).contains(b.playhead().bar)
+    }
+}
+
+test "the playhead is dragged to another bar and plays on" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("Space")
+        b.wait(1.5 * BAR)
+        let now = b.playhead()
+        let at = now.bar.to_f32() + now.pos.to_f32()
+        b.drag(b.on_strip(at, 0.0), b.on_strip(at + 3.6, 0.0))
+        b.wait(0.2)
+        assert b.doing() == .Playing && b.playhead().bar == 5 && b.cursor().bar == 0
+    }
+}
+
+test "a window moved while it loops takes play along" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.loop_bars(bars(0, 2))
+        b.press("loop")
+        b.tap("Space")
+        b.wait(0.5 * BAR)
+        b.loop_bars(bars(0, 6))
+        // Still inside.
+        assert b.playhead().bar == 0
+        b.loop_bars(bars(4, 6))
+        b.wait(0.2)
+        for _ in 0..5u64 {
+            assert bars(4, 6).contains(b.playhead().bar)
+            b.wait(0.7 * BAR)
+        }
+    }
+}
+
+test "the loop keeps the bars that are left when one is deleted" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for deleted in [3u64, 4] {
+            let b = quiet_sample()
+            b.loop_bars(bars(2, 4))
+            b.press("loop")
+            b.tap("Space")
+            b.wait(0.2)
+            let _ = b.agent("delete_bars", "\"bar\":$deleted,\"count\":1")
+            assert b.r.state.window_bars() == bars(2, 3)
+            for _ in 0..6u64 {
+                b.wait(0.7 * BAR)
+                assert b.playhead().bar == 2
+            }
+        }
+    }
+}
+
+test "undo after deletes around the loop does not widen it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.loop_bars(bars(2, 4))
+        b.press("loop")
+        b.tap("Space")
+        let _ = b.agent("delete_bars", "\"bar\":5,\"count\":4")
+        let _ = b.agent("delete_bars", "\"bar\":1,\"count\":2")
+        assert b.r.state.window_bars() == bars(0, 2)
+        for _ in 0..2u64 { b.tap("⌘Z") }
+        assert b.r.state.window_bars() == bars(2, 4)
+    }
+}
+
+test "a count-in stands at the bar that it leads to" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_bench(core.long_sample_song(30))
+        b.r.state.settings.count_in = true
+        for bar in [21u64, 22, 23, 25] {
+            b.r.state.go_to_bar(bar)
+            b.tap("Space")
+            b.wait(0.2)
+            assert b.doing() == .CountingIn && b.playhead().bar == bar
+            b.tap("Space")
+        }
+    }
+}
+
+test "the window leaves what an agent plays alone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.agent_plays(0, .Some(true))
+        b.wait(0.2)
+        b.loop_bars(bars(4, 6))
+        b.wait(0.5 * BAR)
+        assert b.playhead().bar == 0
+    }
+}
+
+test "a window dragged while the song plays stays there" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_bench(core.long_sample_song(60))
+        b.tap("Space")
+        b.wait(0.2)
+        b.drag(b.on_strip(3.5, 0.0), b.on_strip(43.5, 0.0))
+        b.wait(6.0 * BAR)
+        assert b.r.state.window_bars().start == 40 && b.r.state.visible_bars().contains(40)
+    }
+}
+
+test "half speed takes twice as long and changes while playing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.set_speed(50)
+        b.tap("Space")
+        b.wait(BAR)
+        assert b.playhead().bar == 0 && (b.playhead().pos - 0.5).abs() < 0.02
+        b.r.state.set_speed(200)
+        b.frame(DISPLAY_FRAME)
+        b.wait(BAR / 2.0)
+        assert b.playhead().bar == 1 && (b.playhead().pos - 0.5).abs() < 0.03
+    }
+}
+
+test "the speed steps, stays in its range, and goes back to full speed" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        for (id, speed) in [("slower", 90u16), ("slower", 80), ("faster", 90), ("full-speed", 100), ("faster", 110)] {
+            b.run(id)
+            assert b.r.state.player.speed == speed
+        }
+        b.r.state.set_speed(1)
+        b.run("slower")
+        assert b.r.state.player.speed == SLOWEST
+        b.r.state.set_speed(1000)
+        b.run("faster")
+        assert b.r.state.player.speed == FASTEST
+    }
+}
+
+test "edits go over while playing, and play stays with its bar" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("Space")
+        b.wait(BAR)
+        b.tap("3")
+        b.wait(0.5)
+        assert b.doing() == .Playing && b.playhead().bar == 1
+        // An agent deletes the playing bar: play moves on to what was the next one.
+        let next = b.r.state.open.document().bar_id(2)
+        let _ = b.agent("delete_bars", "\"bar\":2,\"count\":1")
+        assert b.doing() == .Playing && b.r.state.open.document().bar_id(b.playhead().bar) == next
+    }
+}
+
+test "opening another song stops play" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("Space")
+        b.wait(1.0)
+        let _ = b.agent("new_document", "")
+        b.wait(0.5)
+        assert b.doing() == .Stopped && b.r.state.player.playhead is .None
+    }
+}
+
+test "a typed note is heard unless switched off" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.tap("3")
+        assert b.r.state.player.has_preview_guitars && b.r.state.player.typed is .None && b.doing() == .Stopped
+        b.wait(IDLE)
+        assert b.output_rests()
+        let silent = Bench.of(AppState.blank())
+        silent.r.state.settings.sound_typing = false
+        silent.tap("3")
+        assert !silent.r.state.player.has_preview_guitars && silent.r.state.player.line.is_empty()
+    }
+}
+
+test "the picker turns mute and solo of a track, each as one undo step, while the song plays" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("Space")
+        b.click("frame/strip/track-block")
+        b.click("$FIRST_ROW/mute")
+        assert !b.r.state.song().tracks[0].mix.muted
+        // The engine has it at once.
+        assert b.r.state.player.loaded is .Some(loaded) && loaded.revision == 1
+        b.click("$FIRST_ROW/solo")
+        assert b.r.state.song().tracks[0].mix.solo && b.r.state.open.document().revision() == 2
+        assert b.r.state.song().tracks[0].mix.volume == core.sample_song().tracks[0].mix.volume
+        assert b.doing() == .Playing
+    }
+}
+
+test "the score follows the playhead until the user scrolls" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_bench(core.long_sample_song(28))
+        b.tap("Space")
+        b.wait(12.0 * BAR)
+        let followed = b.r.state.score.scroll.y
+        assert followed > 100.0 && b.r.state.visible_bars().contains(b.playhead().bar)
+        b.input(.Wheel { x: 500.0, y: 500.0, dy: 12.0, precise: true })
+        let left = b.r.state.score.scroll.y
+        b.wait(6.0 * BAR)
+        assert b.r.state.score.scroll.y == left
+        for _ in 0..2u64 { b.tap("Space") }
+        b.wait(0.5)
+        // Back at the cursor's bar.
+        assert b.r.state.score.scroll.y < followed
+        // Switched off, it stays.
+        b.run("follow-playhead")
+        let kept = b.r.state.score.scroll.y
+        b.wait(12.0 * BAR)
+        assert b.r.state.score.scroll.y == kept
+    }
+}
+
+test "the play menu turns the volume up and down within its range" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        for (id, volume) in [("volume-up", 90u8), ("volume-up", 100), ("volume-up", 100), ("volume-down", 90)] {
+            b.run(id)
+            assert b.r.state.settings.volume == volume
+        }
+    }
+}
+
+test "the playhead trails the engine by the output latency" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.player.line[0].latency = 0.5
+        b.tap("Space")
+        b.wait(0.3)
+        assert b.playhead() == Playhead { bar: 0, pos: 0.0 }
+        b.wait(BAR - 0.3)
+        assert b.playhead().bar == 0 && (b.playhead().pos - 0.8).abs() < 0.02
+    }
+}
+
+test "a new play names its start before the audio thread has taken it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.agent_plays(0, .None)
+        b.wait(BAR)
+        b.r.state.stop_playback()
+        b.r.state.player.line[0].held = true
+        b.r.state.agent_plays(4, .None)
+        assert b.playhead().bar == 4
+    }
+}
+
+test "a start between two samples is not heard as the bar before" {
+    assert heard(9.99999, 0.1, 10.0) == 10.0
+    assert heard(10.5, 0.1, 10.0) == 10.4
+    assert heard(5.0, 0.1, 10.0) == 4.9
+}
+
+test "space presses the focused switch of a dialog and does not play" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.run("settings")
+        for _ in 0..12u64 {
+            b.tap("Tab")
+            b.tap("Space")
+            assert !b.r.state.player.is_running()
+            if b.r.state.settings != (AppSettings {}) { return }
+        }
+        assert "no switch took the key" == ""
+    }
+}
+
+test "the loop and the speed an agent asks for show, and its loop ends with that play" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let song = core.sample_song()
+        song.bars.truncate(1)
+        for track in mut song.tracks { track.bars.truncate(1) }
+        let b = quiet_bench(move song)
+        let reply = b.r.state.agent_call(agent_request("play", "{\"loop\":true}"))
+        assert reply.result.contains("\"loop\":true") && !b.r.state.settings.looping && b.r.state.menu_state().looping
+        b.wait(15.0)
+        assert b.doing() == .Playing
+        let stopped = b.r.state.agent_call(agent_request("stop_playback", "{}"))
+        assert stopped.result.contains("\"loop\":false") && stopped.result.contains("\"state\":\"stopped\"")
+        b.run("loop")
+        let _ = b.r.state.agent_call(agent_request("play", "{\"loop\":false}"))
+        assert !b.r.state.looping()
+        b.wait(15.0)
+        // The user's Loop is back.
+        assert b.doing() == .Stopped && b.r.state.looping()
+    }
+}
+
+test "the agent plays bars and reads where it is" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        let reply = b.r.state.agent_call(agent_request("play", "{\"from_bar\":3,\"to_bar\":4,\"speed\":50}"))
+        assert reply.result.contains("\"state\":\"playing\"") && reply.result.contains("\"bar\":3") && reply.result.contains("\"speed\":50")
+        b.wait(5.5)
+        assert b.r.state.agent_call(agent_request("get_playback", "{}")).result.contains("\"bar\":4")
+        assert b.r.state.agent_call(agent_request("stop_playback", "{}")).result.contains("\"state\":\"stopped\"")
+        assert !b.r.state.has_dialog()
+    }
+}

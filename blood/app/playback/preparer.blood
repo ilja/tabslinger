@@ -1,0 +1,95 @@
+/// An edited song is made ready for the engine on a thread of its own when that takes longer than a
+/// frame can spare. The engine plays the song before it on until then.
+namespace app
+
+/// All that is needed to make a song ready, away from the window.
+pub struct PlaybackOrder {
+    song: core.Song
+    /// Which open document it is.
+    document: u64
+    tracks: Vec<core.TrackId>
+    bars: Vec<core.BarId>
+    /// In percent.
+    speed: u16
+    range: Option<PlayRange>
+    rate: u32
+    /// Later orders have higher numbers.
+    number: u64 = 0
+}
+
+/// A song that is ready, and the number of its order.
+pub struct PreparedSong { number: u64, playback: sound.Playback }
+
+/// About a millisecond of work, in beats of all tracks. Measured by `bench_prepare_playback`.
+const QUICK_BEATS: u64 = 200
+
+/// Making `song` ready takes longer than an edit may hold the window up.
+fn is_slow_to_prepare(song: core.Song) -> bool {
+    let beats: u64 = 0
+    for track in song.tracks {
+        for bar in track.bars { for voice in bar.voices { beats += voice.beats.len() } }
+        if beats > QUICK_BEATS { return true }
+    }
+    false
+}
+
+/// The transport keeps the speed in the range of the player; any other is full speed.
+fn speed_of(percent: u16) -> sound.Speed { sound.Speed.new(percent.to_f64() / 100.0) ?? speed_of(100) }
+
+fn PlaybackOrder.prepare(order: PlaybackOrder) -> sound.Playback {
+    let range: Option<(sound.SongPos, Option<sound.SongPos>)> = if order.range is .Some(asked) { .Some((asked.from, asked.to)) } else { .None }
+    sound.Playback.new(sound.PlaybackSource {
+        song: order.song, document: order.document, tracks: order.tracks.clone(), bars: order.bars.clone()
+        speed: speed_of(order.speed), range, seed: SEED
+    }, order.rate)
+}
+
+/// The window's side.
+pub shareable service PlaybackDesk {
+    /// Makes this song ready, in place of one that waits.
+    fn order(order: PlaybackOrder)
+    /// The song that got ready since the last look.
+    fn ready() -> Option<PreparedSong>
+    /// The window is gone, and the thread ends.
+    fn close()
+}
+
+/// The thread's side.
+pub shareable service PlaybackOrders {
+    /// The next order; it waits for one. None when the window is gone.
+    fn next() -> Option<PlaybackOrder>
+    fn made(move song: PreparedSong)
+}
+
+struct PlaybackBoard { waiting: Option<PlaybackOrder> = .None, ready: Option<PreparedSong> = .None, closed: bool = false }
+
+pub layer PlaybackThread: PlaybackDesk, PlaybackOrders {
+    let board: std.sync.Shared<std.sync.Mutex<PlaybackBoard>> = std.sync.Shared.new_mutex<PlaybackBoard>(PlaybackBoard {})
+    let bell: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
+    fn order(order: PlaybackOrder) {
+        std.sync.Shared.with_mutex(board, { mut b => b.waiting = .Some(order.clone()) })
+        std.sync.Shared.with(bell, { bell => bell.release(1) })
+    }
+    fn ready() -> Option<PreparedSong> { std.sync.Shared.with_mutex(board, { mut b => std.mem.replace(mut b.ready, .None) }) }
+    fn close() {
+        std.sync.Shared.with_mutex(board, { mut b => b.closed = true })
+        std.sync.Shared.with(bell, { bell => bell.release(1) })
+    }
+    fn next() -> Option<PlaybackOrder> {
+        loop {
+            std.sync.Shared.with(bell, { bell => bell.acquire(1) })
+            let (order, closed) = std.sync.Shared.with_mutex(board, { mut b => (std.mem.replace(mut b.waiting, .None), b.closed) })
+            if closed { return .None }
+            if order is .Some(_) { return order }
+        }
+    }
+    fn made(move song: PreparedSong) { std.sync.Shared.with_mutex(board, { mut b => b.ready = .Some(move song) }) }
+}
+
+/// What the thread does. `wake` tells the window that a song is ready.
+pub fn prepare_playbacks() needs { mcp.AppWindow, PlaybackOrders } {
+    while PlaybackOrders.next() is .Some(order) {
+        PlaybackOrders.made(PreparedSong { number: order.number, playback: order.prepare() })
+        mcp.AppWindow.wake()
+    }
+}

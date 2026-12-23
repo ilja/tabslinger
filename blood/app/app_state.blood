@@ -65,6 +65,9 @@ pub struct AppState {
     pub commands: CommandSearch = CommandSearch {}
     pub strip: StripData = StripData {}
     pub player: Player = Player {}
+    /// The audio export that runs, or the last one, and what it asks of its thread.
+    pub audio: Option<AudioExport> = .None
+    audio_asks: Vec<AudioAsk> = []
     pub playability: Playability = Playability {}
     palette_scroll: kit.ScrollState = kit.ScrollState.new()
     score_bar: kit.ScrollState = kit.ScrollState.new()
@@ -227,6 +230,7 @@ pub fn AppState.toggle_agent_edits(mut s: AppState) needs { std.sys.Fs } {
 fn AppState.keep_settings(mut s: AppState) needs { std.sys.Fs } {
     s.settings.save(mut s.prefs)
     s.set_string_keys()
+    s.apply_playback_settings()
 }
 
 /// `keep_settings` after a change of the theme or of its names.
@@ -267,6 +271,7 @@ pub fn AppState.refresh_score(mut s: AppState) {
     s.score.selection = s.open.session().selected_beats()
     s.score.flash = if s.marks.track == track { s.marks.bars.clone() } else { [] }
     s.strip.follow(s.open, now)
+    s.sync_playback()
     s.playability.follow(s.open.document(), now)
     s.said = read_facts(mut s.open)
 }

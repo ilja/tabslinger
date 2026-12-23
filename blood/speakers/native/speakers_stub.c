@@ -12,7 +12,7 @@ uint64_t ts_speakers_open(ts_render render, uint32_t frames, uint32_t *rate, uin
     return 0;
 }
 
-int32_t ts_speakers_start(uint64_t speakers, uint64_t context) { (void)speakers, (void)context; return 2; }
+void ts_speakers_start(uint64_t speakers, uint64_t context) { (void)speakers, (void)context; }
 void ts_speakers_rest(uint64_t speakers) { (void)speakers; }
 void ts_speakers_close(uint64_t speakers) { (void)speakers; }
 uint64_t ts_speakers_latency(uint64_t speakers) { (void)speakers; return 0; }

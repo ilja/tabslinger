@@ -70,6 +70,7 @@ fn Bench.type_text(mut b: Bench, text: str) needs { BenchHost } { b.input(.Commi
 /// Lets `seconds` pass, and with them the timers that were set.
 fn Bench.pass(mut b: Bench, seconds: f64) needs { BenchHost } {
     b.r.state.now += seconds
+    let _ = b.r.state.poll_playback()
     b.send(.Tick)
 }
 

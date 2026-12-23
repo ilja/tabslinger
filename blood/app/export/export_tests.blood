@@ -113,31 +113,14 @@ test "the paper is a setting that lasts, and return exports on it" {
 
 test "tab goes through the export dialogs as in the Rust app" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        for (id, wanted) in [("export-pdf", ["Close", "Paper", "Cancel", "Export"]), ("export-audio", ["Close", "Range", "Format", "Cancel"])] {
+        for (id, wanted) in [("export-pdf", "Close Paper Cancel Export"), ("export-audio", "Close Range Format Cancel Export")] {
             let b = sample_bench()
             b.run(id)
             let names = b.tab_round()
-            assert names.len() == wanted.len()
-            for i in 0..names.len() { assert names[i].contains(wanted[i]) }
+            let words = wanted.split(" ")
+            assert names.len() == words.len()
+            for i in 0..names.len() { assert names[i].contains(words[i]) }
         }
-    }
-}
-
-test "the audio export shows its choices, and exports nothing yet" {
-    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
-        let b = sample_bench()
-        b.run("export-audio")
-        assert b.shows("Whole song") && !b.shows("Selection")
-        let depth = b.rect("export/panel/body/WAV/depth")
-        b.click_at(depth.right() - 10.0, depth.y + 10.0)
-        assert b.r.state.dialog is .Audio(d) && d == AudioDialog { depth: .TwentyFour }
-        b.key("↩")
-        b.click("export/panel/footer/choose")
-        assert b.is_open() && b.r.state.dialog_asks.is_empty()
-        b.key("Esc")
-        b.r.state.open.edit_session({ mut session => session.select_range(core.Cursor {}, core.Cursor { bar: 1 }) })
-        b.run("export-audio")
-        assert b.shows("Selection") && b.r.state.dialog is .Audio(d) && d.selection
     }
 }
 
@@ -175,7 +158,7 @@ test "the thread writes what it is asked for, and ends with the window" {
 }
 
 test "an order takes the place of the one before, and quitting stops what runs" {
-    let board = ExportBoard {}
+    let board = ExportBoard<PdfOrder> {}
     board.start(order_to("/a.pdf"))
     assert board.take() is .Some(first) && first.path == "/a.pdf"
     assert board.report(0.4) && board.look.progress == 0.4

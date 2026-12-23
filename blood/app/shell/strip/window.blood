@@ -82,6 +82,7 @@ fn AppState.holds_window(s: AppState) -> bool { s.strip.window.held_bars(s.open.
 /// Scrolls the score, by the user or by the app. Loop holds the window; without it the window goes
 /// along once its first bar is out of sight.
 pub fn AppState.scroll_score(mut s: AppState, to: ScoreScroll, by_hand: bool) {
+    if by_hand { s.scrolled_by_hand() }
     if by_hand && s.settings.looping && !s.holds_window() { let _ = s.hold_window() }
     s.score.scroll = s.score_place().held(to)
     if s.settings.looping || s.strip.window.grab is .Some(.Window { .. }) { return }
@@ -124,6 +125,7 @@ fn AppState.drag_strip(mut s: AppState, by: StripMsg) {
             match grab {
                 .Some(.Cursor) => s.show_cursor_bar()
                 .Some(.Playhead(.Some(bar))) => { if !cancelled { s.play_from_bar(bar) } }
+                .Some(.Window { .. }) => { if s.player.loops_window { s.loop_over_window() } }
                 _ => {}
             }
         }
@@ -155,14 +157,20 @@ fn AppState.place_cursor_in(mut s: AppState, bar: u64) {
 /// Scrolls to the cursor's bar when the score does not show it.
 fn AppState.show_cursor_bar(mut s: AppState) {
     let bar = s.open.session().cursor().bar
-    if !s.visible_bars().contains(bar) { s.scroll_to_bar(bar) }
+    if !s.visible_bars().contains(bar) {
+        s.scrolled_by_hand()
+        s.scroll_to_bar(bar)
+    }
 }
 
 fn AppState.move_window(mut s: AppState, grip: Grip, to: engrave.BarRange) {
     if to == s.window_bars() { return }
     s.strip.window.hold(s.open.document(), to)
     // The score goes along with the window's start; the end can be out of sight.
-    if grip != .End { s.scroll_to_bar(to.start) }
+    if grip != .End {
+        s.scrolled_by_hand()
+        s.scroll_to_bar(to.start)
+    }
 }
 
 /// Where the cursor is on the strip.

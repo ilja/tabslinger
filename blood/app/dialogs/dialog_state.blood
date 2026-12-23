@@ -63,6 +63,7 @@ pub fn AppState.update_dialog(mut s: AppState, move msg: DialogMsg) needs { std.
     match move msg {
         .Close => {
             if s.dialog is .Pdf(d) && d.writing is .Some(_) { s.dialog_asks.push(.CancelExport) }
+            if s.dialog is .Audio(_) { s.cancel_audio() }
             s.close_dialog()
         }
         .Accept => s.accept_dialog()
@@ -107,8 +108,13 @@ fn AppState.accept_dialog(mut s: AppState) {
     match s.dialog {
         .Settings(_) => s.accept_settings()
         .Unfit(_) | .Connect(_) => s.close_dialog()
-        .Pdf(d) => { if d.writing is .None { s.ask_export_file("Export PDF", "pdf") } }
-        .Audio(_) | .Closed => {}
+        .Pdf(d) => {
+            if d.writing is .Some(_) { return }
+            s.dialog = .Pdf(PdfDialog { asked_for: s.open.id().number() })
+            s.ask_export_file("Export PDF", "pdf")
+        }
+        .Audio(_) => { if s.audio is .None { s.ask_export_file("Export Audio", "wav") } }
+        .Closed => {}
     }
 }
 

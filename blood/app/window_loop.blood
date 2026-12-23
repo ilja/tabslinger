@@ -265,7 +265,7 @@ fn route(mut r: Running, window: ui.Window, mut scene: ui.Scene<Msg>, event: ui.
 
 /// Runs the window until it is closed. The calls of agents run between two frames.
 pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>, found: Resources)
-    needs { ExportDesk, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
+    needs { AudioDesk, ExportDesk, kit.Clipboard, kit.Native, kit.Printer, mcp.AgentDesk, PlaybackDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost }
 {
     let started = std.perf.now_ns()
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
@@ -276,9 +276,12 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         r.state.resize(scene.vp())
         r.sync_window(mut window)
         r.run_dialog_asks(window.host_handle(), found, mut scene)
+        r.tend_audio_export(mut scene)
+        if r.state.tend_sound() { scene.invalidate() }
         let kind = scene.step_host_with(r, mut window, draw_running)
         r.paint_colors(mut window, mut scene)
-        let active = scene.wants_frame()
+        // While the song runs every refresh of the display asks for the playhead.
+        let active = scene.wants_frame() || r.state.player.is_running()
         if !(kind is .Idle) || window.has_pending_submit() || active != was_active { let _ = window.present(mut scene, kind, active) }
         was_active = active
         if scene.quit { return }
@@ -305,7 +308,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
 }
 
 /// Answers the agents that wait, and draws what they changed.
-fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, std.sys.Fs, std.tasks.Tasks } {
+fn Running.show_agents(mut r: Running, mut scene: ui.Scene<Msg>) needs { mcp.AgentDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
     if !r.answer_agents() { return }
     r.ask_window()
     r.hand_over(mut scene)

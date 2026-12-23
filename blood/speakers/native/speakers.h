@@ -20,8 +20,8 @@ size_t ts_speakers_drive(ts_render render, uint64_t context, uint32_t frames, ui
 // Opens the default device at its own rate; nothing plays yet. `frames` asks for a buffer of that
 // size, or leaves the device's with 0. 0 when it fails, with the reason in `fault`.
 uint64_t ts_speakers_open(ts_render render, uint32_t frames, uint32_t *rate, uint8_t *fault, size_t fault_len);
-// Plays what `render` gives for `context`, after `open` or after `rest`. 0, or the system's error.
-int32_t ts_speakers_start(uint64_t speakers, uint64_t context);
+// Plays what `render` gives for `context`, after `open` or after `rest`. `check` tells when it failed.
+void ts_speakers_start(uint64_t speakers, uint64_t context);
 // Pauses the device. When it returns, `render` is not running and is not called.
 void ts_speakers_rest(uint64_t speakers);
 // Stops the sound and lets go of the device; `render` is not called any more.

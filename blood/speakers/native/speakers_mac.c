@@ -20,6 +20,8 @@ struct speakers {
     double rate;
     uint32_t channels;
     bool plays;
+    // Why the unit did not start; noErr when it did.
+    OSStatus stuck;
     mach_timebase_info_data_t clock;
     // Nanoseconds the device takes after the time it names for a buffer.
     _Atomic uint64_t device_latency;
@@ -214,14 +216,13 @@ static OSStatus follow_device(struct speakers *s) {
     return status;
 }
 
-int32_t ts_speakers_start(uint64_t handle, uint64_t context) {
+void ts_speakers_start(uint64_t handle, uint64_t context) {
     struct speakers *s = speakers_at(handle);
-    if (s->plays) return noErr;
+    if (s->plays) return;
     s->context = context;
-    OSStatus status = follow_device(s);
-    if (status == noErr) status = AudioOutputUnitStart(s->unit);
-    s->plays = status == noErr;
-    return status;
+    s->stuck = follow_device(s);
+    if (s->stuck == noErr) s->stuck = AudioOutputUnitStart(s->unit);
+    s->plays = s->stuck == noErr;
 }
 
 void ts_speakers_rest(uint64_t handle) {
@@ -244,7 +245,8 @@ uint64_t ts_speakers_latency(uint64_t handle) { return atomic_load_explicit(&spe
 int32_t ts_speakers_check(uint64_t handle) {
     struct speakers *s = speakers_at(handle);
     if (atomic_load_explicit(&s->trapped, memory_order_acquire)) return TRAPPED;
-    return follow_device(s);
+    if (s->stuck == noErr) s->stuck = follow_device(s);
+    return s->stuck;
 }
 
 uint64_t ts_speakers_calls(uint64_t handle, uint64_t *longest) {
