@@ -35,7 +35,7 @@ fn draw_frame(s: AppState, mut v: ui.View<Msg>) {
         v.memo("tools", s.frame_stamp().with(said.tools_stamp.value).value) { mut v => draw_tool_bar(s, said, mut v) }
         v.row("middle", ui.Box { w: .Fill, h: points(s.score_size().h) }) { mut v =>
             draw_score_area(s, mut v)
-            let palette = s.frame_stamp().with(said.palette_stamp.value).with_f32(s.palette_scroll.offset).with(lens_code(s.lens_kind()))
+            let palette = s.frame_stamp().with(said.note_stamp.value).with(said.techniques_stamp.value).with_f32(s.palette_scroll.offset).with(lens_code(s.lens_kind()))
             v.memo("techniques", palette.value) { mut v => draw_technique_palette(s, mut v) }
         }
         let status = s.frame_stamp().with(said.position_stamp.value).with(s.playability.warnings.len()).with_text(if s.status_error is .Some(error) { error.message } else { "" })

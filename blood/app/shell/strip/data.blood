@@ -22,6 +22,8 @@ pub struct StripData {
     version: u64 = 0
     /// For every piece of the strip, how often one of its bars was read again.
     pieces: Vec<u64> = []
+    /// How often any was.
+    edits: u64 = 0
 }
 
 /// The overview of every bar of the track.
@@ -37,5 +39,10 @@ fn StripData.follow(mut d: StripData, open: core.OpenDocument, now: ShownSong) {
         d.pieces = Vec.filled(d.bars().len() / STRIP_PIECE + 1, 0)
         return
     }
-    if touched is .Bars(refs) { for at in refs { if at.track == now.track { d.pieces[at.bar / STRIP_PIECE] += 1 } } }
+    let .Bars(refs) = touched else { return }
+    for at in refs {
+        if at.track != now.track { continue }
+        d.pieces[at.bar / STRIP_PIECE] += 1
+        d.edits += 1
+    }
 }

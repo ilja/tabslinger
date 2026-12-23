@@ -57,7 +57,8 @@ fn draw_track_picker(s: AppState, mut v: ui.View<Msg>) {
 
 /// `scrolls` keeps the buttons clear of the scroll bar.
 fn draw_track_row(s: AppState, index: u64, scrolls: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
-    let track: view core.Track = s.song().tracks[index]
+    let song: view core.Song = s.song()
+    let track: view core.Track = song.tracks[index]
     let current = s.open.session().cursor().track == index
     let count = s.song().tracks.len()
     let renaming = if s.renaming is .Some(asked) { s.open.document().track_id(index) == .Some(asked.track) && asked.document == s.open.id() } else { false }

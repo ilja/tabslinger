@@ -41,8 +41,8 @@ fn on_outline(a: u64, b: u64, count: u64) -> bool { (a + 1) % count == b || (b +
 
 pub fn triangles(points: [engrave.Point]) -> Vec<Triangle> {
     let count = points.len
-    let cut: Vec<Triangle> = []
-    if count < 3 { return cut }
+    if count < 3 { return [] }
+    let cut: Vec<Triangle> = Vec.with_capacity(count - 2)
     let way: f64 = if outline_turn(points) >= 0.0 { 1.0 } else { -1.0 }
     let left: Vec<u64> = Vec.with_capacity<u64>(count)
     for i in 0..count { left.push(i) }
@@ -63,9 +63,8 @@ pub fn triangles(points: [engrave.Point]) -> Vec<Triangle> {
                 inside: [!on_outline(a, b, count), !on_outline(b, c, count), !on_outline(c, a, count)]
             })
         }
-        let rest: Vec<u64> = Vec.with_capacity<u64>(n)
-        for i in 0..n { if i != corner { rest.push(left[i]) } }
-        left = move rest
+        for i in corner + 1..n { left[i - 1] = left[i] }
+        left.truncate(n - 1)
     }
     cut
 }

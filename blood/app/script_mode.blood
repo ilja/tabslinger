@@ -118,6 +118,18 @@ fn Offscreen.timed(mut o: Offscreen, move msg: Option<Msg>, mut times: Times) ne
     let allocations = std.perf.heap_allocs()
     let start = std.perf.now_ns()
     if move msg is .Some(sent) { o.send(move sent) }
+    o.time_frame(start, allocations, mut times)
+}
+
+/// The same for a key, as the window gets it.
+fn Offscreen.timed_key(mut o: Offscreen, key: ui.KeyIn, mods: ui.Mods, mut times: Times) needs { AppHost } {
+    let allocations = std.perf.heap_allocs()
+    let start = std.perf.now_ns()
+    o.input(.Key { key, mods })
+    o.time_frame(start, allocations, mut times)
+}
+
+fn Offscreen.time_frame(mut o: Offscreen, start: u64, allocations: u64, mut times: Times) needs { AppHost } {
     o.scene.invalidate()
     o.running.state.now += DEVICE_FRAME
     let kind = o.scene.step_host_with(o.running, mut o.window, draw_running)
@@ -161,24 +173,19 @@ fn measure(move state: AppState, found: Resources, size: ui.Size) -> u8 needs { 
         o.timed(.None, mut playing)
     }
     o.running.state.stop_playback()
-    // Typing needs the editor; the same command from the frame's side costs the same.
-    let typing = Times { name: "a note written, then undone" }
-    let at = core.BeatPosition { bar: 1, pos: core.ZERO }
+    let typing = Times { name: "a fret typed" }
+    let back = Times { name: "undo" }
+    let moving = Times { name: "an arrow key" }
     for i in 0..200u64 {
-        if i % 2 == 0 {
-            let start = std.perf.now_ns()
-            o.running.state.scene_edit("Fret", [.SetNote(core.SetNote { at: core.NotePosition { beat: at, string: 1 }, fret: .Number(7) })])
-            let edited = std.perf.now_ns() - start
-            o.timed(.None, mut typing)
-            let last = typing.made.len() - 1
-            typing.made[last] += edited
-        } else { o.timed(.Some(run_msg("undo")), mut typing) }
+        o.timed_key(.Char('3' + (i % 6).to_u32()), ui.Mods {}, mut typing)
+        o.timed_key(.Char('z'), ui.Mods { cmd: true }, mut back)
+        o.timed_key(if i % 2 == 0 { .Right } else { .Left }, ui.Mods {}, mut moving)
     }
     let zoom = Times { name: "zoom steps" }
     for i in 0..40u64 { o.timed(.Some(run_msg(if i % 2 == 0 { "zoom-out" } else { "zoom-in" })), mut zoom) }
 
     std.sys.Stdio.eprintln("$bars bars, ${size.w}x${size.h} at 2x")
-    for t in [move open, move still, move slow, move fast, move playing, move typing, move zoom] {
+    for t in [move open, move still, move slow, move fast, move playing, move typing, move back, move moving, move zoom] {
         std.sys.Stdio.eprintln("${t.name}: ${t.made.len()} frames, ${t.allocations} allocations")
         std.sys.Stdio.eprintln("  made:  ${spread(t.made)} ms")
         std.sys.Stdio.eprintln("  drawn: ${spread(t.drawn)} ms")

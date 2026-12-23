@@ -15,7 +15,8 @@ pub struct Facts {
     /// Each differs when what its part of the frame says does.
     counter_stamp: Stamp = Stamp {}
     tools_stamp: Stamp = Stamp {}
-    palette_stamp: Stamp = Stamp {}
+    note_stamp: Stamp = Stamp {}
+    techniques_stamp: Stamp = Stamp {}
     position_stamp: Stamp = Stamp {}
 }
 
@@ -66,11 +67,13 @@ fn Facts.stamp(mut f: Facts) {
     let position = Stamp {}.with(r.bar).with(r.beat).with(r.string.to_u64()).with(r.voice ?? 0)
     if r.note is .Some(note) { position = position.with(if note.fret is .Number(fret) { fret.to_u64() + 1 } else { 100 }) }
     f.position_stamp = position
-    let palette = Stamp {}.with(r.string.to_u64()).with_text(r.note_name()).with_text(r.value_text())
-    if r.note is .Some(note) { palette = palette.with(if note.fret is .Number(fret) { fret.to_u64() + 1 } else { 100 }) }
-    for mark in r.marks { palette = palette.with_text(mark) }
-    for status in f.techniques { palette = palette.with_flag(status.lit).with(if status.blocked is .Some(reason) { std.Hash.hash(reason) } else { 0 }) }
-    f.palette_stamp = palette
+    let card = Stamp {}.with(r.string.to_u64()).with_text(r.note_name()).with_text(r.value_text())
+    if r.note is .Some(note) { card = card.with(if note.fret is .Number(fret) { fret.to_u64() + 1 } else { 100 }) }
+    for mark in r.marks { card = card.with_text(mark) }
+    f.note_stamp = card
+    let techniques = Stamp {}
+    for status in f.techniques { techniques = techniques.with_flag(status.lit).with(if status.blocked is .Some(reason) { std.Hash.hash(reason) } else { 0 }) }
+    f.techniques_stamp = techniques
 }
 
 pub fn AppState.facts(s: AppState) -> view Facts { s.said }

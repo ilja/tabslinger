@@ -20,7 +20,8 @@ fn AppState.listen_for(s: AppState, key: core.EditorKey) -> Option<BeforeKey> {
 fn AppState.hear(mut s: AppState, before: Option<BeforeKey>) {
     let .Some(key) = before else { return }
     let .Some(note) = s.open.session().typed_note(key.place, key.notes) else { return }
-    let track: view core.Track = s.song().tracks[key.place.track]
+    let song: view core.Song = s.song()
+    let track: view core.Track = song.tracks[key.place.track]
     let .Some(midi) = track.sounding_tuning().sounding_midi(note) else { return }
     s.player.typed = .Some(HeardNote { midi, string: note.string, sound: track.sound_at(key.place.bar, key.place.pos) })
 }

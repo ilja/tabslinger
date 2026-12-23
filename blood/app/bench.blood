@@ -30,16 +30,45 @@ pub fn bench_scrolled_frame(mut b: std.perf.Bencher) -> u64 {
     scene.node_count()
 }
 
-/// One note of a song of 300 bars changes: the command, the engraver, and what follows the song.
-pub fn bench_edit_note(mut b: std.perf.Bencher) -> u64 {
+/// A digit typed on a note of a song of 300 bars: the command, the engraver, and what follows the song.
+pub fn bench_type_fret(mut b: std.perf.Bencher) -> u64 {
     let state = bench_state()
     let fret: u8 = 0
-    let at = core.NotePosition { beat: core.BeatPosition { bar: 1, pos: core.ZERO }, string: 1 }
     while b.step() {
-        fret = (fret + 1) % 12
-        state.scene_edit("Fret", [.SetNote(core.SetNote { at, fret: .Number(fret) })])
+        fret = 3 + (fret + 1) % 6
+        state.press_key(.Digit(fret))
     }
     state.open.document().revision()
+}
+
+/// The same with its frame.
+pub fn bench_type_fret_frame(mut b: std.perf.Bencher) -> u64 {
+    let state = bench_state()
+    let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
+    let window = ui.Window.headless(.Dark)
+    let fret: u8 = 0
+    while b.step() {
+        fret = 3 + (fret + 1) % 6
+        state.press_key(.Digit(fret))
+        scene.invalidate()
+        let _ = scene.step_with(state, mut window, ui.OutlineText {}, draw_app)
+    }
+    scene.node_count()
+}
+
+/// An arrow key with its frame.
+pub fn bench_move_cursor_frame(mut b: std.perf.Bencher) -> u64 {
+    let state = bench_state()
+    let scene = ui.Scene.open<Msg>(4096, WINDOW_SIZE.w, WINDOW_SIZE.h)
+    let window = ui.Window.headless(.Dark)
+    let right = false
+    while b.step() {
+        right = !right
+        state.press_key(if right { .Right } else { .Left })
+        scene.invalidate()
+        let _ = scene.step_with(state, mut window, ui.OutlineText {}, draw_app)
+    }
+    scene.node_count()
 }
 
 /// The command palette ranks all its lines against a query.
