@@ -9,9 +9,13 @@ const HINT_MARGIN: f32 = 15.0
 /// What the status bar shows of a lens depends on this.
 fn LensState.status_code(l: LensState) -> u64 {
     let .Some(kind) = l.kind() else { return 0 }
-    let selection = if l.open is .Some(open) && open.draft() is .Chooser(draft) { draft.targets().selection } else { false }
+    let .Some(open) = l.open else { return 0 }
+    let selection = names_selection(open.draft())
     Stamp {}.with(kind.hash()).with_flag(selection).value
 }
+
+/// The title of the lens says that it works on a selection.
+fn names_selection(draft: core.LensDraft) -> bool { match draft { .Chooser(d) => d.targets().selection, _ => false } }
 
 /// The mode of the window: writing notes, or the open lens.
 fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, mut v: ui.View<Msg>) {
@@ -26,10 +30,10 @@ fn draw_mode(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, pad: ui.Insets, 
 /// The keys of the open lens. A compact bar keeps the first ones beside Enter and Esc.
 fn draw_lens_hints(s: AppState, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let .Some(open) = s.lens.open else { return }
-    let look = lens_look(open.draft())
-    let shown = if s.is_compact() { std.num.min(COMPACT_LENS_HINTS, look.hints.len()) } else { look.hints.len() }
+    let hints = lens_hints(open.draft())
+    let shown = if s.is_compact() { std.num.min(COMPACT_LENS_HINTS, hints.len()) } else { hints.len() }
     let cap = kit.KeyCapColors { fill: chrome.kbd_bg, border: ui.Color.over_srgb(chrome.status_bar, chrome.accent, 0.35), text: chrome.accent_text }
-    for i in 0..shown { draw_lens_hint(i, look.hints[i].0, look.hints[i].1, cap, k, mut v) }
+    for i in 0..shown { draw_lens_hint(i, hints[i].0, hints[i].1, cap, k, mut v) }
     draw_lens_hint(shown, "Enter", "Apply", cap, k, mut v)
     draw_lens_hint(shown + 1, "Esc", "Close", cap, k, mut v)
 }

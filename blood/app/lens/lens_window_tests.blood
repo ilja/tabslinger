@@ -2,6 +2,62 @@
 /// beside the state, until the state holds it.
 namespace app
 
+/// Presses an editing key: an open lens is left first; its own key only applies and closes it, and
+/// undo and redo drop its draft.
+fn AppState.press_over_lens(mut s: AppState, mut open: core.OpenDocument, key: core.EditorKey) {
+    s.status_error = .None
+    let closes = if s.lens.kind() is .Some(kind) { key == .Lens(kind) } else { false }
+    let how: LensClose = if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave }
+    close_lens(mut s.lens, mut open, how) catch { error => {
+        s.report("$error")
+        s.show_open(mut open)
+        return
+    } }
+    if !closes {
+        let effect = open.edit_session({ mut session => session.press(key)? }) catch { error => {
+            s.report("$error")
+            s.show_open(mut open)
+            return
+        } }
+        if effect is .OpenLens { lens, .. } { s.open_lens_or_report(mut open, lens) }
+        else if key is .Lens(kind) { s.open_lens_or_report(mut open, kind) }
+    }
+    s.show_open(mut open)
+}
+
+/// Does what a control or a key of the open lens says.
+fn AppState.answer_lens(mut s: AppState, mut open: core.OpenDocument, move msg: LensMsg) {
+    let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }
+    if pressed.is_some() { s.status_error = .None }
+    match lens_message(mut s.lens, mut open, move msg) {
+        .Done => {}
+        .Failed(reason) => s.report(reason)
+        .Unused | .Passed => {
+            // The key of another lens moves on to that one.
+            if pressed is .Some(press) { if lens_of_key(press) is .Some(kind) { s.press_over_lens(mut open, .Lens(kind)) } }
+        }
+    }
+    s.show_open(mut open)
+}
+
+/// The lens that a key opens.
+fn lens_of_key(press: KeyPress) -> Option<core.LensKind> {
+    let plain = press
+    if press.key is .Char(ch) { if ch >= 'A' && ch <= 'Z' { plain.key = .Char(ch + 32) } }
+    for i in 0..ACTIONS.len() {
+        if ACTION_KEYS[i] == .Some(plain) { if ACTIONS[i].run is .Key(.Lens(kind)) { return .Some(core_lens(kind)) } }
+    }
+    .None
+}
+
+fn core_lens(kind: later.LensKind) -> core.LensKind {
+    match kind {
+        .Slide => .Slide, .Bend => .Bend, .Whammy => .Whammy, .Grace => .Grace, .Harmonic => .Harmonic, .Rasgueado => .Rasgueado, .Rake => .Rake
+        .Arpeggio => .Arpeggio, .Scrape => .Scrape, .Swell => .Swell, .Wah => .Wah, .LeftFinger => .LeftFinger, .RightFinger => .RightFinger
+        .Dynamic => .Dynamic, .Sound => .Sound, .Tuplet => .Tuplet, .Barre => .Barre, .Octave => .Octave, .ChordName => .ChordName, .Text => .Text
+    }
+}
+
 struct LensBench { b: Bench, open: core.OpenDocument }
 
 fn LensBench.of(move song: core.Song, cursor: core.Cursor) -> LensBench needs { std.tasks.Tasks } { LensBench.sized(move song, cursor, WINDOW_SIZE) }
@@ -33,6 +89,7 @@ fn LensBench.input(mut l: LensBench, input: ui.Input) needs { BenchHost } {
         move cmds
     }
     l.b.r.note_routed(l.b.scene, input)
+    let answered = !l.b.r.inbox.is_empty()
     let others: Vec<Msg> = []
     for msg in std.mem.replace(mut l.b.r.inbox, []) {
         match msg {
@@ -44,15 +101,19 @@ fn LensBench.input(mut l: LensBench, input: ui.Input) needs { BenchHost } {
     l.b.r.inbox = move others
     l.b.r.settle(mut l.b.scene)
     l.settle()
+    // As `Running.handle` does.
+    if answered && l.b.r.by_pointer && !l.state().has_dialog() { l.focus(l.state().lens.keys_id()) }
+}
+
+fn LensBench.focus(mut l: LensBench, id: ui.Id) needs { BenchHost } {
+    l.b.scene.input_with(mut l.b.r, .Focus { id }, draw_running) { mut _r, move _msg, move cmds => move cmds }
+    l.b.redraw()
 }
 
 /// Draws what changed, and gives a new field the keys.
 fn LensBench.settle(mut l: LensBench) needs { BenchHost } {
     l.b.redraw()
-    if l.b.r.state.lens.take_keys() is .Some(field) {
-        l.b.scene.input_with(mut l.b.r, .Focus { id: field }, draw_running) { mut _r, move _msg, move cmds => move cmds }
-        l.b.redraw()
-    }
+    if l.b.r.state.lens.take_keys() is .Some(field) { l.focus(field) }
 }
 
 /// Presses a key as its cap shows it. Without a lens it goes to the editor.
@@ -116,11 +177,11 @@ fn LensBench.error(l: LensBench) -> str { if l.state().status_error is .Some(err
 
 /// The lens is open with its draft on the score only, and Escape leaves no trace.
 fn LensBench.cancels(mut l: LensBench) needs { BenchHost } {
-    assert !l.state().lens.commands().is_empty()
+    assert !l.state().lens.commands.is_empty()
     assert l.revision() == 0
     l.key("Esc")
     assert l.kind() is .None && l.revision() == 0
-    assert l.state().lens.commands().is_empty()
+    assert l.state().lens.commands.is_empty()
 }
 
 /// The cursor's column in the window, which the lens hangs from.
@@ -141,7 +202,7 @@ test "a lens opens beside the note and keeps the song until applied" {
         let panel = l.b.rect("lens/panel")
         assert (panel.y - l.anchor().bottom() - 9.0).abs() < 0.6
         assert l.points_at_note()
-        assert !l.state().lens.commands().is_empty()
+        assert !l.state().lens.commands.is_empty()
         l.keys("2")
         assert l.revision() == 0 && l.marks(4, 0).slide_out is .None
         assert core.encode_song(l.open.document().song()) == core.encode_song(core.sample_song())
@@ -333,11 +394,7 @@ test "a dead note gets no bend lens and says why" {
 test "the panel is as high as its place was reckoned with" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for name in LENS_SCENES {
-            let .Some(state) = lens_scene(name) else {
-                assert name == "a scene"
-                return
-            }
-            let b = Bench.of(state.clone())
+            let b = Bench.of(lens_scene(name) ?? AppState.blank())
             let panel = b.rect("lens/panel")
             let height: f32 = -1.0
             let s: view AppState = b.r.state

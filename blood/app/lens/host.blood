@@ -1,8 +1,9 @@
 /// The lens in a window whose state does not hold the document of `core` yet.
 ///
 /// Until core has it: when `AppState.open` is a `core.OpenDocument`, `refresh_score` calls
-/// `LensState.follow` and `LensState.engrave` as `show_open` does here, `press_key` leaves the lens
-/// as `press_over_lens` does, `update` answers `Msg.Lens` as `answer_lens` does, and this file goes.
+/// `LensState.follow`, and `LensState.engrave` when `LensState.preview` differs, as `show_open` does
+/// here, and this file goes. `press_over_lens` and `answer_lens` in `lens_window_tests.blood` show
+/// what `press_key` and the update of `Msg.Lens` do.
 namespace app
 
 /// Shows the song of `open` with the draft of the lens over it: what `refresh_score` will do.
@@ -18,62 +19,6 @@ fn AppState.show_open(mut s: AppState, mut open: core.OpenDocument) {
     s.score.selection = open.session().selected_beats()
 }
 
-/// Presses an editing key: an open lens is left first; its own key only applies and closes it, and
-/// undo and redo drop its draft.
-fn AppState.press_over_lens(mut s: AppState, mut open: core.OpenDocument, key: core.EditorKey) {
-    s.status_error = .None
-    let closes = if s.lens.kind() is .Some(kind) { key == .Lens(kind) } else { false }
-    let how: LensClose = if key is .Undo | .Redo { .Cancel } else if closes { .Apply } else { .Leave }
-    close_lens(mut s.lens, mut open, how) catch { error => {
-        s.report("$error")
-        s.show_open(mut open)
-        return
-    } }
-    if !closes {
-        let effect = open.edit_session({ mut session => session.press(key)? }) catch { error => {
-            s.report("$error")
-            s.show_open(mut open)
-            return
-        } }
-        if effect is .OpenLens { lens, .. } { s.open_lens_or_report(mut open, lens) }
-        else if key is .Lens(kind) { s.open_lens_or_report(mut open, kind) }
-    }
-    s.show_open(mut open)
-}
-
 fn AppState.open_lens_or_report(mut s: AppState, mut open: core.OpenDocument, kind: core.LensKind) {
     open_lens(mut s.lens, mut open, kind) catch { reason => s.report("$reason") }
-}
-
-/// Does what a control or a key of the open lens says.
-fn AppState.answer_lens(mut s: AppState, mut open: core.OpenDocument, move msg: LensMsg) {
-    let pressed: Option<KeyPress> = if msg is .Key { key, mods } { .Some(KeyPress { key, mods }) } else { .None }
-    if pressed.is_some() { s.status_error = .None }
-    match lens_message(mut s.lens, mut open, move msg) {
-        .Done => {}
-        .Failed(reason) => s.report(reason)
-        .Unused | .Passed => {
-            // The key of another lens moves on to that one.
-            if pressed is .Some(press) { if lens_of_key(press) is .Some(kind) { s.press_over_lens(mut open, .Lens(kind)) } }
-        }
-    }
-    s.show_open(mut open)
-}
-
-/// The lens that a key opens.
-fn lens_of_key(press: KeyPress) -> Option<core.LensKind> {
-    let plain = press
-    if press.key is .Char(ch) { if ch >= 'A' && ch <= 'Z' { plain.key = .Char(ch + 32) } }
-    for i in 0..ACTIONS.len() {
-        if ACTION_KEYS[i] == .Some(plain) { if ACTIONS[i].run is .Key(.Lens(kind)) { return .Some(core_lens(kind)) } }
-    }
-    .None
-}
-
-fn core_lens(kind: later.LensKind) -> core.LensKind {
-    match kind {
-        .Slide => .Slide, .Bend => .Bend, .Whammy => .Whammy, .Grace => .Grace, .Harmonic => .Harmonic, .Rasgueado => .Rasgueado, .Rake => .Rake
-        .Arpeggio => .Arpeggio, .Scrape => .Scrape, .Swell => .Swell, .Wah => .Wah, .LeftFinger => .LeftFinger, .RightFinger => .RightFinger
-        .Dynamic => .Dynamic, .Sound => .Sound, .Tuplet => .Tuplet, .Barre => .Barre, .Octave => .Octave, .ChordName => .ChordName, .Text => .Text
-    }
 }

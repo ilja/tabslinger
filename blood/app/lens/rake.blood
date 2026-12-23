@@ -1,7 +1,9 @@
 /// The rake lens: which way the pick comes, and how many strings it crosses.
 namespace app
 
-fn rake_look() -> LensLook { LensLook { title: "Rake", cap: "⇧X", width: 360.0, hints: [("D U", "Direction"), ("1–5 ← →", "Strings")] } }
+fn rake_look() -> LensLook { LensLook { title: "Rake", cap: "⇧X", width: 360.0 } }
+
+fn rake_hints() -> Vec<(str, str)> { [("D U", "Direction"), ("1–5 ← →", "Strings")] }
 
 fn rake_words(d: core.RakeDraft) -> str { "${strum_word(d.direction())}, ${d.strings()} ${if d.strings() == 1 { "string" } else { "strings" }}" }
 

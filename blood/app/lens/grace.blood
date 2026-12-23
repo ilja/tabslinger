@@ -13,11 +13,10 @@ const GRACE_HEIGHT: f32 = GRACE_TAB + 2.0 * GRACE_CHIP + 3.0 * kit.SPACE_8
 const GRACE_LENGTHS: [(core.GraceLength, str); 3] = [(.Sixteenth, "1/16"), (.ThirtySecond, "1/32"), (.SixtyFourth, "1/64")]
 const GRACE_TRANSITIONS: [(core.GraceTransition, str, str); 3] = [(.Legato, "H", "Hammer / pull"), (.Slide, "S", "Slide"), (.Bend, "B", "Bend")]
 
-fn grace_look() -> LensLook {
-    LensLook {
-        title: "Grace notes", cap: "G", width: 468.0
-        hints: [("0–9", "Fret"), ("↑ ↓", "String"), ("← →", "Note"), ("H S B", "Into next"), ("[ ]", "Length"), ("O", "On beat"), ("⌫", "Delete note")]
-    }
+fn grace_look() -> LensLook { LensLook { title: "Grace notes", cap: "G", width: 468.0 } }
+
+fn grace_hints() -> Vec<(str, str)> {
+    [("0–9", "Fret"), ("↑ ↓", "String"), ("← →", "Note"), ("H S B", "Into next"), ("[ ]", "Length"), ("O", "On beat"), ("⌫", "Delete note")]
 }
 
 fn grace_words(d: core.GraceDraft) -> str {

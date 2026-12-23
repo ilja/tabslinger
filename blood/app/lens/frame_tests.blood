@@ -1,0 +1,35 @@
+/// Where the panel goes.
+namespace app
+
+const TEST_WINDOW: ui.Size = ui.Size { w: 1000.0, h: 700.0 }
+const TEST_PANEL: ui.Size = ui.Size { w: 400.0, h: 200.0 }
+
+fn anchor_at(x: f32, y: f32) -> LensAnchor { LensAnchor { at: ui.Rect.new(x, y, 30.0, 100.0) } }
+
+test "a lens goes below its note, and above when only there is room" {
+    let below = place_lens(anchor_at(485.0, 200.0), TEST_PANEL, TEST_WINDOW)
+    assert below == LensPlace { at: ui.Rect.new(300.0, 309.0, 400.0, 200.0), above: false, arrow: .Some(191.0) }
+    let above = place_lens(anchor_at(485.0, 450.0), TEST_PANEL, TEST_WINDOW)
+    assert above == LensPlace { at: ui.Rect.new(300.0, 241.0, 400.0, 200.0), above: true, arrow: .Some(191.0) }
+}
+
+test "with room on neither side a lens stays below and runs off the window" {
+    let place = place_lens(LensAnchor { at: ui.Rect.new(485.0, 100.0, 30.0, 450.0) }, TEST_PANEL, TEST_WINDOW)
+    assert !place.above && place.at.y == 559.0
+}
+
+test "a lens stays in the window and its pointer on the panel" {
+    let left = place_lens(anchor_at(0.0, 200.0), TEST_PANEL, TEST_WINDOW)
+    assert left.at.x == 8.0 && left.arrow == .Some(5.0)
+    let right = place_lens(anchor_at(970.0, 200.0), TEST_PANEL, TEST_WINDOW)
+    assert right.at.x == 592.0 && right.arrow == .Some(377.0)
+    // Wider than the window: its left edge shows.
+    assert place_lens(anchor_at(100.0, 200.0), TEST_PANEL, ui.Size { w: 300.0, h: 700.0 }).at.x == 8.0
+}
+
+test "a lens hangs from the edge that its note is scrolled beyond, and points at nothing" {
+    let top = place_lens(LensAnchor { at: ui.Rect.new(0.0, 150.0, 800.0, 0.0), pinned: true }, TEST_PANEL, TEST_WINDOW)
+    assert top == LensPlace { at: ui.Rect.new(200.0, 159.0, 400.0, 200.0), above: false, arrow: .None }
+    let bottom = place_lens(LensAnchor { at: ui.Rect.new(0.0, 670.0, 800.0, 0.0), above: true, pinned: true }, TEST_PANEL, TEST_WINDOW)
+    assert bottom == LensPlace { at: ui.Rect.new(200.0, 461.0, 400.0, 200.0), above: true, arrow: .None }
+}

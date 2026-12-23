@@ -60,7 +60,7 @@ pub fn lens_scene(name: str) -> Option<AppState> needs { std.tasks.Tasks } {
 /// Four bars: arpeggios, pick scrapes, volume swells and wah signs.
 fn gestures_song() -> core.Song {
     let song = core.new_document_song()
-    for command in gestures_commands() { let _ = core.execute(mut song, command) catch { _ => return song } }
+    for command in gestures_commands() { if (try core.execute(mut song, command)).is_err() { return song } }
     song
 }
 

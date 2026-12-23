@@ -62,12 +62,16 @@ pub fn LensState.is_open(l: LensState) -> bool { l.open is .Some(_) }
 /// The kind of the open lens. A bend lens can turn into a whammy lens.
 pub fn LensState.kind(l: LensState) -> Option<core.LensKind> {
     let .Some(open) = l.open else { return .None }
-    if open.draft() is .Curve(draft) { return .Some(match draft.tab() { .Bend => .Bend, .Whammy => .Whammy }) }
-    .Some(open.kind())
+    .Some(shown_kind(open.kind(), open.draft()))
 }
 
-/// The commands of the open draft, which the score shows.
-pub fn LensState.commands(l: LensState) -> [core.Command] { l.commands }
+/// A match on `open.draft()` itself would copy the draft; one on a parameter does not.
+fn shown_kind(kind: core.LensKind, draft: core.LensDraft) -> core.LensKind {
+    match draft {
+        .Curve(d) => if d.tab() == .Bend { .Bend } else { .Whammy }
+        _ => kind
+    }
+}
 
 /// Differs when the score has to show another draft, or none.
 pub fn LensState.preview(l: LensState) -> u64 { l.preview }
@@ -190,6 +194,8 @@ pub fn LensState.engrave(mut l: LensState, mut open: core.OpenDocument, mut scor
 pub enum LensMsg {
     Key { key: ui.KeyIn, mods: ui.Mods }
     Close { how: LensClose }
+    /// A press on the panel took the keys from the field: it gets them back.
+    KeepKeys
     /// The window has put the change into the field already.
     Typed { change: ui.FieldChange }
     Pick { pick: LensPick }
@@ -226,6 +232,7 @@ pub fn lens_message(mut l: LensState, mut open: core.OpenDocument, move msg: Len
     match move msg {
         .Key { key, mods } => return lens_key(mut l, mut open, key, mods)
         .Close { how } => return l.finish(mut open, how)
+        .KeepKeys => return .Done
         .Typed { .. } => {
             let text = l.field.value.clone()
             l.change({ mut draft => { if draft is .Text(words) {

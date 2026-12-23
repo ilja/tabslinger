@@ -8,18 +8,32 @@ const PATTERN_NAME: f32 = 42.0
 const CHOICE_GLYPH: ui.Size = ui.Size { w: 48.0, h: 22.0 }
 
 fn chooser_look(d: core.ChooserDraft) -> LensLook {
-    let step: (str, str) = ("← →", "Choose")
     match d.kind() {
-        .LeftFinger => LensLook { title: "Left hand", cap: "F", width: 400.0, hints: [("T 1–4", "Finger"), step] }
-        .RightFinger => LensLook { title: "Right hand", cap: "⇧F", width: 400.0, hints: [("p i m a c", "Finger"), step] }
-        .Rasgueado => LensLook { title: "Rasgueado", cap: "⇧U", width: 470.0, hints: [("1–9 a–i", "Pattern"), ("← → ↑ ↓", "Choose")] }
-        .Dynamic => LensLook { title: "Dynamic", cap: "D", width: 500.0, hints: [("1–8", "Loudness"), step] }
-        .Sound => LensLook { title: if d.targets().selection { "Sound of the selection" } else { "Sound from here" }, cap: "C", width: 360.0, hints: [("1–3", "Sound"), step] }
-        .Octave => LensLook { title: "Octave sign", cap: "⇧O", width: 420.0, hints: [("1–5", "Sign"), step] }
-        .Scrape => LensLook { title: "Pick scrape", cap: "⇧P", width: 400.0, hints: [("D U N", "Way"), step] }
-        .Swell => LensLook { title: "Volume swell", cap: "⇧V", width: 420.0, hints: [("1–4", "Swell"), step] }
-        .Wah => LensLook { title: "Wah from here", cap: "⇧W", width: 450.0, hints: [("O C X N", "Pedal"), step] }
+        .LeftFinger => LensLook { title: "Left hand", cap: "F", width: 400.0 }
+        .RightFinger => LensLook { title: "Right hand", cap: "⇧F", width: 400.0 }
+        .Rasgueado => LensLook { title: "Rasgueado", cap: "⇧U", width: 470.0 }
+        .Dynamic => LensLook { title: "Dynamic", cap: "D", width: 500.0 }
+        .Sound => LensLook { title: if d.targets().selection { "Sound of the selection" } else { "Sound from here" }, cap: "C", width: 360.0 }
+        .Octave => LensLook { title: "Octave sign", cap: "⇧O", width: 420.0 }
+        .Scrape => LensLook { title: "Pick scrape", cap: "⇧P", width: 400.0 }
+        .Swell => LensLook { title: "Volume swell", cap: "⇧V", width: 420.0 }
+        .Wah => LensLook { title: "Wah from here", cap: "⇧W", width: 450.0 }
     }
+}
+
+fn chooser_hints(d: core.ChooserDraft) -> Vec<(str, str)> {
+    let (keys, what) = match d.kind() {
+        .LeftFinger => ("T 1–4", "Finger")
+        .RightFinger => ("p i m a c", "Finger")
+        .Rasgueado => ("1–9 a–i", "Pattern")
+        .Dynamic => ("1–8", "Loudness")
+        .Sound => ("1–3", "Sound")
+        .Octave => ("1–5", "Sign")
+        .Scrape => ("D U N", "Way")
+        .Swell => ("1–4", "Swell")
+        .Wah => ("O C X N", "Pedal")
+    }
+    [(keys, what), (if d.kind() == .Rasgueado { "← → ↑ ↓" } else { "← →" }, "Choose")]
 }
 
 fn chooser_words(d: core.ChooserDraft, song: core.Song) -> (str, str) {

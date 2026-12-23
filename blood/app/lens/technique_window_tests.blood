@@ -1,0 +1,346 @@
+/// The harmonic, grace, tuplet, chooser, barre, rake and text lenses, driven with key and pointer
+/// events.
+namespace app
+
+test "a harmonic is picked and its touch fret stepped" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("N")
+        assert l.kind() == .Some(.Harmonic)
+        l.click("body/harmonic#4/pick")
+        l.click("body/harmonic#4/down")
+        l.key("←")
+        l.key("↩")
+        let harmonic = l.marks(5, 1).harmonic
+        let fret: u8 = if harmonic is .Some(.Tapped(at)) { at.value() } else { 0 }
+        assert fret == 20
+    }
+}
+
+test "a selection gets the technique on every note as one step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(1, core.ZERO, 5)
+        l.edit(.ExtendRight)
+        l.key("N")
+        assert l.b.shows("5 notes")
+        l.keys("1")
+        l.key("↩")
+        let harmonics: u64 = 0
+        for index in 0..2u64 { for note in l.beat(1, index).notes { if note.marks.harmonic == .Some(.Natural) { harmonics += 1 } } }
+        assert harmonics == 5 && l.open.document().history().len() == 1
+    }
+}
+
+test "grace notes are typed, chained and applied as one step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("G")
+        assert l.kind() == .Some(.Grace)
+        l.keys("8h")
+        l.key("→")
+        l.key("↓")
+        l.keys("12o]")
+        l.key("↩")
+        assert l.revision() == 1
+        let marks = l.beat(5, 1).marks
+        assert marks.grace.len() == 2 && marks.grace_on_beat
+        assert marks.grace[0].string.value() == 2 && marks.grace[0].fret == .Number(8) && marks.grace[0].transition == .Some(.Legato)
+        assert marks.grace[1].string.value() == 3 && marks.grace[1].fret == .Number(12) && marks.grace[1].transition is .None
+    }
+}
+
+test "a grace cell takes the cursor and Remove clears the chain" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("G")
+        l.click("body/tab/grace#0/string#4")
+        l.keys("7")
+        l.click("body/transitions/grace-B")
+        assert l.b.shows("1/32 B")
+        l.click("body/tab/add-room/add")
+        assert l.b.has(on_panel("body/tab/grace#1/string#4/fret"))
+        l.cancels()
+
+        l.key("G")
+        l.keys("7g")
+        assert l.kind() is .None && l.beat(5, 1).marks.grace.len() == 1
+        l.key("G")
+        l.click("title/remove")
+        assert l.beat(5, 1).marks.grace.is_empty() && l.revision() == 2
+    }
+}
+
+test "a tuplet is typed, drawn live and removed" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(0, core.ZERO, 5)
+        l.key("/")
+        assert l.kind() == .Some(.Tuplet)
+        l.keys("7:6")
+        l.cancels()
+
+        l.key("/")
+        l.click("body/tiles/tuplet-3")
+        l.key("↩")
+        assert "${l.beat(0, 0).duration.tuplets}" == "3:2" && "${l.beat(0, 2).duration.tuplets}" == "3:2"
+        assert l.beat(0, 3).duration.tuplets.is_empty() && l.revision() == 1
+
+        l.key("/")
+        l.key("↩")
+        // An untouched tuplet makes no step.
+        assert l.revision() == 1
+        l.key("/")
+        assert l.b.shows("In 3:2; a new one goes inside")
+        l.key("⌫")
+        assert l.kind() is .None && l.beat(0, 0).duration.tuplets.is_empty()
+    }
+}
+
+test "a tuplet the song refuses says why in the lens, and Enter says it in the status bar" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(0, core.ZERO, 5)
+        for _ in 0..3u64 {
+            l.key("/")
+            l.keys("3")
+            l.key("↩")
+        }
+        let steps = l.revision()
+        l.key("/")
+        l.keys("3")
+        let reason = if l.state().lens.refusal() is .Some(error) { "$error" } else { "" }
+        assert !reason.is_empty() && l.b.has(on_panel("body/refusal")) && l.b.shows(reason)
+        l.key("↩")
+        assert l.kind() is .None && l.revision() == steps
+        assert l.error() == "step 0 (make_tuplet): $reason"
+    }
+}
+
+test "a left finger goes on the note" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("F")
+        l.keys("3")
+        l.cancels()
+        l.key("F")
+        l.keys("tf")
+        assert l.kind() is .None && l.marks(5, 1).left_finger == .Some(.Thumb)
+        l.key("F")
+        l.key("⌫")
+        assert l.marks(5, 1).left_finger is .None
+    }
+}
+
+test "a right finger takes its letter over the technique keys" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("⇧F")
+        assert l.kind() == .Some(.RightFinger)
+        // A alone is a tap.
+        l.keys("a")
+        l.key("↩")
+        assert l.marks(5, 1).right_finger == .Some(.A) && l.marks(5, 1).attack is .None
+        l.key("⇧F")
+        l.click("body/row#0/choice-m")
+        assert l.revision() == 1
+        l.key("↩")
+        assert l.marks(5, 1).right_finger == .Some(.M)
+    }
+}
+
+test "a rasgueado is picked from the grid" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("⇧U")
+        assert l.kind() == .Some(.Rasgueado)
+        l.key("↓")
+        l.cancels()
+        l.key("⇧U")
+        l.keys("b")
+        l.key("⇧U")
+        assert l.kind() is .None && l.beat(5, 1).marks.rasgueado == .Some(.AmiTriplet)
+    }
+}
+
+test "a rake is chosen by key and pointer and applied as one step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("⇧X")
+        assert l.kind() == .Some(.Rake)
+        l.keys("u")
+        l.cancels()
+        l.key("⇧X")
+        l.click("body/strings/strings-2")
+        l.key("⇧X")
+        assert l.kind() is .None && l.revision() == 1
+        let rake = l.beat(5, 1).marks.rake
+        assert (if rake is .Some(put) { put.direction == .Down && put.strings.value() == 2 } else { false })
+        l.key("⇧X")
+        l.key("⇧⌫")
+        assert l.beat(5, 1).marks.rake is .None
+    }
+}
+
+test "an arpeggio takes its way and speed from tiles" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = lens_at(1, core.ZERO, 5)
+        l.key("E")
+        assert l.kind() == .Some(.Arpeggio)
+        l.click("body/ways/up")
+        l.click("body/speeds/speed-3")
+        l.key("↩")
+        assert l.beat(1, 0).marks.arpeggio == .Some(core.Arpeggio { direction: .Up, speed: .SixtyFourth })
+    }
+}
+
+test "a dynamic goes on every selected beat" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.edit(.ExtendRight)
+        l.key("D")
+        l.keys("7")
+        l.cancels()
+        l.key("D")
+        l.click("body/row#0/choice-3")
+        l.key("↩")
+        assert l.revision() == 1
+        assert l.beat(5, 1).marks.dynamic == .Some(.P) && l.beat(5, 2).marks.dynamic == .Some(.P)
+    }
+}
+
+test "a chord name is typed into the field and a click elsewhere applies" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.edit(.Lens(.ChordName))
+        assert l.kind() == .Some(.ChordName) && l.b.scene.focused() == lens_field_id()
+        l.input(.Commit { text: "Am7" })
+        assert l.state().lens.field.value == "Am7" && l.b.shows("3 of 64 characters")
+        l.cancels()
+
+        l.edit(.Lens(.ChordName))
+        l.input(.Commit { text: "Em" })
+        l.key("↩")
+        assert l.kind() is .None && l.beat(5, 1).marks.chord_name == core.MarkText.new("Em") && l.revision() == 1
+
+        // The field starts with the name selected, so typing replaces it.
+        l.edit(.Lens(.ChordName))
+        l.input(.Commit { text: "G" })
+        let score = l.b.rect("frame/middle/score")
+        l.click_at(score.x + 60.0, score.bottom() - 20.0)
+        assert l.beat(5, 1).marks.chord_name == core.MarkText.new("G")
+    }
+}
+
+test "text is typed and emptied again" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.edit(.Lens(.Text))
+        l.input(.Commit { text: "solo" })
+        // A press on the panel leaves the keys with the field.
+        let panel = l.b.rect("lens/panel")
+        l.click_at(panel.x + 4.0, panel.y + 4.0)
+        l.input(.Commit { text: "!" })
+        l.key("↩")
+        assert l.beat(5, 1).marks.text == core.MarkText.new("solo!")
+        l.edit(.Lens(.Text))
+        l.input(.Key { key: .Backspace, mods: ui.Mods {} })
+        l.key("↩")
+        assert l.beat(5, 1).marks.text is .None
+        l.edit(.Lens(.Text))
+        l.input(.Commit { text: "a text that is far longer than a mark above a beat can ever be: 65" })
+        assert l.b.shows("Only the first 64 characters are kept")
+    }
+}
+
+test "a barre is typed in its lens over a selection and removed" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.edit(.ExtendRight)
+        l.key("⇧B")
+        assert l.kind() == .Some(.Barre)
+        l.keys("7f")
+        l.key("↩")
+        assert l.revision() == 1
+        for index in 1..=2u64 { assert (if l.beat(5, index).marks.barre is .Some(barre) { barre.label() } else { "" }) == "C VII" }
+        l.key("⇧B")
+        l.click("body/fret/higher")
+        assert l.b.shows("C VIII")
+        l.key("⇧⌫")
+        assert l.beat(5, 1).marks.barre is .None && l.beat(5, 2).marks.barre is .None
+    }
+}
+
+test "an octave sign, a swell, a wah and a scrape are chosen by key" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("⇧O")
+        l.keys("2")
+        l.key("↩")
+        assert l.beat(5, 1).marks.octave == .Some(.Down8)
+        l.key("⇧V")
+        assert l.kind() == .Some(.Swell)
+        l.keys("2")
+        l.key("↩")
+        assert l.beat(5, 1).marks.swell == .Some(.Out)
+        l.key("⇧W")
+        l.keys("c")
+        l.key("↩")
+        assert l.beat(5, 1).marks.wah == .Some(.Closed) && l.revision() == 3
+        let low = slide_note()
+        low.key("⇧P")
+        low.keys("u")
+        low.key("↩")
+        assert low.marks(4, 0).pick_scrape == .Some(.Up) && low.beat(4, 0).notes[0].fret == .Muted
+    }
+}
+
+/// The half note of bar 6, on string 2, and the sound of its beats.
+fn LensBench.sound(l: LensBench, beat: u64) -> Option<core.TrackSound> { l.beat(5, beat).marks.sound }
+
+test "C offers the other sound and each choice is one undo step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.key("C")
+        assert l.kind() == .Some(.Sound)
+        l.key("Esc")
+        assert l.revision() == 0
+        l.key("C")
+        l.key("↩")
+        assert l.sound(1) == .Some(.Distorted) && l.revision() == 1
+        l.key("C")
+        l.keys("1")
+        l.key("↩")
+        assert l.sound(1) == .Some(.Clean)
+        l.key("C")
+        l.keys("3")
+        l.key("↩")
+        assert l.sound(1) is .None && l.revision() == 3
+        l.edit(.Undo)
+        assert l.sound(1) == .Some(.Clean)
+    }
+}
+
+test "a sound on a selection ends with the selection" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        l.edit(.ExtendRight)
+        l.key("C")
+        assert l.b.shows("Sound of the selection")
+        l.click("body/row#0/choice-2")
+        l.key("↩")
+        assert l.sound(1) == .Some(.Distorted) && l.sound(2) is .None
+        assert l.open.document().song().tracks[0].sound_at(6, core.ZERO) == .Clean && l.revision() == 1
+    }
+}
+
+test "a tile of the palette opens its lens" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let l = bent_note()
+        let index = action_index("Harmonic…")
+        let (from, _) = group_range(ACTIONS[index].group)
+        let row = from + (index - from) / 2 * 2
+        let id = node("frame/middle/palette/list/view/content").index(0).index(row).child("Harmonic…")
+        let r = l.b.scene.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0
+        l.click_at(r.x + 10.0, r.y + 10.0)
+        assert l.kind() == .Some(.Harmonic)
+    }
+}

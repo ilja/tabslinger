@@ -6,7 +6,9 @@ const ARPEGGIO_HEIGHT: f32 = kit.SPACE_8 + 2.0 * (LENS_ROW + kit.SPACE_4) + LENS
 /// The speeds from slow to fast, with their number key and name.
 const ARPEGGIO_CHOICES: [(core.ArpeggioSpeed, str, str); 3] = [(.Sixteenth, "1", "Slow 1/16"), (.ThirtySecond, "2", "Medium 1/32"), (.SixtyFourth, "3", "Fast 1/64")]
 
-fn arpeggio_look() -> LensLook { LensLook { title: "Arpeggio", cap: "E", width: 460.0, hints: [("D U", "Direction"), ("1–3 ← →", "Speed")] } }
+fn arpeggio_look() -> LensLook { LensLook { title: "Arpeggio", cap: "E", width: 460.0 } }
+
+fn arpeggio_hints() -> Vec<(str, str)> { [("D U", "Direction"), ("1–3 ← →", "Speed")] }
 
 fn strum_word(direction: core.Strum) -> str { match direction { .Down => "down", .Up => "up" } }
 

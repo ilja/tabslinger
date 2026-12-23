@@ -87,8 +87,7 @@ pub fn lens_view(s: AppState, mut v: ui.View<Msg>) {
     let pen = LensPen { k: s.appearance.kit().standing_on(chrome.panel), chrome: chrome.to_owned() }
     let height = LENS_TOP + LENS_TITLE + lens_body_height(s.lens, draft, look.width, mut v) + LENS_BOTTOM
     let place = place_lens(s.lens_anchor(), ui.Size { w: look.width, h: height }, s.window)
-    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x, top: place.at.y, right: 0.0, bottom: 0.0 } })
-    v.stack("lens", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+    v.stack("lens", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x, top: place.at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         paint_lens_shadow(place.at, mut v)
         let panel = v.style(ui.Style {
             overlay: true, bg: .Some(chrome.panel), radius: LENS_RADIUS, border_w: 1.0, border: .Some(chrome.accent)
@@ -108,7 +107,8 @@ pub fn lens_view(s: AppState, mut v: ui.View<Msg>) {
 }
 
 /// The soft shadow under the panel. The shadow of a `ui.Style` breaks at the corners when it is this
-/// wide, so it is painted as boxes from large to small, each a little darker than the last.
+/// wide, so it is painted as boxes from large to small, each a little darker than the last. More of
+/// them would tint a dark ground: each blend rounds to the eight bits of the window.
 fn paint_lens_shadow(at: ui.Rect, mut v: ui.View<Msg>) {
     let before: f32 = 1.0
     for i in 0..LENS_SHADOW_STEPS {
@@ -135,11 +135,9 @@ fn draw_lens(s: AppState, draft: core.LensDraft, look: LensLook, pen: LensPen, m
 fn draw_lens_arrow(place: LensPlace, left: f32, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     // It reaches into the panel, past the border.
     let top = if place.above { place.at.bottom() - 1.0 - LENS_ARROW_ROOT } else { place.at.y - LENS_ARROW.h + 1.0 }
-    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x + left, top, right: 0.0, bottom: 0.0 } })
-    v.stack("lens-arrow", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+    v.stack("lens-arrow", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: place.at.x + left, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         v.decorative()
-        let style = v.style(ui.Style { overlay: true, blocks_input: false })
-        v.canvas_static_styled("sign", ui.Size { h: LENS_ARROW.h + LENS_ARROW_ROOT, ..LENS_ARROW }, style) { mut c =>
+        v.canvas_static_styled("sign", ui.Size { h: LENS_ARROW.h + LENS_ARROW_ROOT, ..LENS_ARROW }, v.style(ui.Style { overlay: true, blocks_input: false })) { mut c =>
             let (base, tip, root) = if place.above { (LENS_ARROW_ROOT, LENS_ARROW.h + LENS_ARROW_ROOT, 0.0f32) } else { (LENS_ARROW.h, 0.0f32, LENS_ARROW.h + LENS_ARROW_ROOT) }
             let from = ui.canvas.Pt.new(0.0, base)
             let peak = ui.canvas.Pt.new(LENS_ARROW.w * 0.5, tip)
@@ -197,7 +195,24 @@ fn lens_look(draft: core.LensDraft) -> LensLook {
         .Slide(_) => slide_look()
         .Text(d) => text_look(d)
         .Tuplet(_) => tuplet_look()
-        .None => LensLook { title: "", width: 0.0, hints: [] }
+        .None => LensLook { title: "", width: 0.0 }
+    }
+}
+
+/// The keys of the lens for the status bar, before Enter and Esc, and what each does.
+fn lens_hints(draft: core.LensDraft) -> Vec<(str, str)> {
+    match draft {
+        .Arpeggio(_) => arpeggio_hints()
+        .Barre(_) => barre_hints()
+        .Chooser(d) => chooser_hints(d)
+        .Curve(d) => curve_hints(d)
+        .Grace(_) => grace_hints()
+        .Harmonic(_) => harmonic_hints()
+        .Rake(_) => rake_hints()
+        .Slide(_) => slide_hints()
+        .Text(_) => [("A–Z", "Type")]
+        .Tuplet(_) => tuplet_hints()
+        .None => []
     }
 }
 

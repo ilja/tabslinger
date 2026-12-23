@@ -2,6 +2,7 @@
 /// it starts from. A switch in the title moves between the two.
 namespace app
 
+const CURVE_LENS_WIDTH: f32 = 592.0
 /// Between `SPACE_4` and `SPACE_8`, as the mockup sets the lens.
 const CURVE_HALF_STEP: f32 = 6.0
 const CURVE_HEIGHT: f32 = CURVE_HALF_STEP + 150.0
@@ -111,16 +112,12 @@ fn LensState.move_curve(mut l: LensState, mut d: core.CurveLensDraft, x: f32, y:
 }
 
 fn curve_look(d: core.CurveLensDraft) -> LensLook {
-    if d.tab() == .Bend {
-        return LensLook {
-            title: "Bend", cap: "B", width: 592.0
-            hints: [("1–5", "Start from"), ("Tab", "Next point"), ("↑ ↓", "¼ tone"), ("← →", "Time"), ("⇧ ← →", "Move hold or release"), ("W", "Whammy")]
-        }
-    }
-    LensLook {
-        title: "Whammy", cap: "W", width: 592.0
-        hints: [("1–5", "Start from"), ("Tab", "Next point"), ("↑ ↓", "¼ tone"), ("← →", "Time"), ("⇧ ← →", "Move hold or return"), ("B", "Bend")]
-    }
+    if d.tab() == .Bend { LensLook { title: "Bend", cap: "B", width: CURVE_LENS_WIDTH } } else { LensLook { title: "Whammy", cap: "W", width: CURVE_LENS_WIDTH } }
+}
+
+fn curve_hints(d: core.CurveLensDraft) -> Vec<(str, str)> {
+    let (shift, other) = if d.tab() == .Bend { ("Move hold or release", ("W", "Whammy")) } else { ("Move hold or return", ("B", "Bend")) }
+    [("1–5", "Start from"), ("Tab", "Next point"), ("↑ ↓", "¼ tone"), ("← →", "Time"), ("⇧ ← →", shift), other]
 }
 
 fn curve_words(d: core.CurveLensDraft, song: core.Song) -> (str, str) {

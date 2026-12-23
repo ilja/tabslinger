@@ -5,7 +5,9 @@ namespace app
 const TUPLET_FIELD: ui.Size = ui.Size { w: 92.0, h: 34.0 }
 const TUPLET_TILE: f32 = 46.0
 
-fn tuplet_look() -> LensLook { LensLook { title: "Tuplet", cap: "/", width: 400.0, hints: [("3 5 6 7 9", "Common"), (":", "Any n:m"), ("← →", "Choose")] } }
+fn tuplet_look() -> LensLook { LensLook { title: "Tuplet", cap: "/", width: 400.0 } }
+
+fn tuplet_hints() -> Vec<(str, str)> { [("3 5 6 7 9", "Common"), (":", "Any n:m"), ("← →", "Choose")] }
 
 fn tuplet_words(d: core.TupletDraft) -> str { if d.choice() is .Some(tuplet) { "$tuplet" } else { "…" } }
 
