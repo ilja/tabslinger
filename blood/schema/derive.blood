@@ -106,7 +106,7 @@ priv fn write_enum(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<st
         }
         let value = example_of(mut b, s, variant.name, variant.fields)
         steps.push(quote {
-            let held: Self = $value;
+            let held: Self = $value
             match held { ..$arms }
         })
     }
