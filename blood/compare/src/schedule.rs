@@ -18,6 +18,7 @@ mod ffi {
             to_len: usize,
             speed: f64,
         ) -> u64;
+        pub safe fn tsc_schedule_count(song: u64, track: u64) -> u64;
         pub safe fn tsc_events_free(h: u64) -> bool;
         pub fn tsc_events_counts(h: u64, out: *mut u64, len: usize);
         pub fn tsc_events_rows(h: u64, out: *mut f64, len: usize);
@@ -65,6 +66,13 @@ impl BloodSong {
         check_trap();
         ffi::tsc_events_free(handle);
         EventRows { counts, rows }
+    }
+}
+
+impl BloodSong {
+    /// Schedules a track and returns only how many events it has.
+    pub fn count_events(&self, track: usize) -> usize {
+        untrapped(ffi::tsc_schedule_count(self.0, track as u64)) as usize
     }
 }
 

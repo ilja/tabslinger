@@ -39,6 +39,12 @@ pub fn tsc_schedule(song: u64, track: u64, from: [i64], to: [i64], speed: f64) -
     match std.hot.try_box_new_shared(EventsCell { track: move events }) { .Ok(raw) => raw, .Err(_) => 0 }
 }
 
+/// How many events the whole track has: scheduling alone, for its time.
+@export("tsc_schedule_count")
+pub fn tsc_schedule_count(song: u64, track: u64) -> u64 {
+    std.hot.with_box<SongCell, u64>(song) { c => sound.schedule(c.song, track, sound.ScheduleOptions {}).events.len() }
+}
+
 @export("tsc_events_free")
 pub fn tsc_events_free(h: u64) -> bool { std.hot.try_box_drop<EventsCell>(h) }
 
