@@ -21,6 +21,8 @@ pub struct Playhead { bar: u64, pos: f64 }
 pub struct ScoreView {
     pub layout: engrave.ScoreLayout
     priv engraver: engrave.Engraver
+    /// The voices the page shows.
+    voices: core.VoiceMix = core.VoiceMix {}
     /// Paper width in staff spaces: the page width, or more when a system is wider.
     pub paper_width: f64
     pub cursor: Option<core.Address> = .None
@@ -53,7 +55,9 @@ pub fn ScoreView.open(song: core.Song, track: u64) -> ScoreView needs { std.task
 pub fn ScoreView.engrave(mut s: ScoreView, song: core.Song, track: u64) {
     let options = s.layout.options
     let previous = std.mem.replace(mut s.layout.systems, [])
-    s.layout = s.engraver.engrave_here(song, track, options, move previous)
+    s.layout = if s.voices == (core.VoiceMix {}) { s.engraver.engrave_here(song, track, options, move previous) } else {
+        s.engraver.engrave_here(s.voices.shown_song(song, track), track, options, move previous)
+    }
     s.note_layout()
 }
 

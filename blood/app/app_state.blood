@@ -65,6 +65,9 @@ pub struct State {
     volume_drag: Option<VolumeDrag> = .None
     /// What is typed in the command palette and what it can run.
     pub commands: CommandSearch = CommandSearch {}
+    /// The voices that are muted or solo, by track, until another song opens; and how often that changed.
+    voice_mixes: Map<core.TrackId, core.VoiceMix> = Map.new()
+    voice_changes: u64 = 0
     pub strip: StripData = StripData {}
     pub player: Player = Player {}
     /// The audio export that runs, or the last one, and what it asks of its thread.
@@ -94,7 +97,7 @@ pub fn State.with_song(move song: core.Song) -> State needs { std.tasks.Tasks } 
     let settings = Settings {}
     let appearance = kit.AppAppearance.new(settings.theme, settings.light_theme, settings.dark_theme, themes)
     let shown = ShownSong { id: open.id(), revision: 0, track: 0 }
-    let said = read_facts(mut open)
+    let said = read_facts(mut open, core.VoiceMix {})
     let s = State { open: move open, score: move score, shown, said: move said, themes: move themes, appearance, prefs: Prefs.memory() }
     s.refresh_score()
     s
@@ -264,9 +267,12 @@ pub fn State.refresh_score(mut s: State) {
     s.follow_lens()
     s.follow_dialog()
     s.follow_rename()
+    s.reveal_voice()
+    let voices = s.voice_mix()
     let track = s.open.session().cursor().track
     let now = ShownSong { id: s.open.id(), revision: s.open.document().revision(), track }
-    if now != s.shown || s.lens.preview() != s.shown_preview {
+    if now != s.shown || s.lens.preview() != s.shown_preview || voices != s.score.voices {
+        s.score.voices = voices
         s.lens.engrave(mut s.open, mut s.score, track)
         s.shown = now
         s.shown_preview = s.lens.preview()
@@ -279,7 +285,7 @@ pub fn State.refresh_score(mut s: State) {
     s.strip.follow(s.open, now)
     s.sync_playback()
     s.playability.follow(s.open.document(), now)
-    s.said = read_facts(mut s.open)
+    s.said = read_facts(mut s.open, voices)
 }
 
 /// Shows another song from its start.
@@ -291,6 +297,7 @@ fn State.replace_song(mut s: State, move song: core.Song, move path: Option<str>
 /// Shows the document that took the place of the one before.
 fn State.show_replaced_song(mut s: State) needs { std.tasks.Tasks } {
     s.marks = AgentMarks {}
+    s.voice_mixes = Map.new()
     s.stop_playback()
     s.volume_drag = .None
     s.follow_lens()

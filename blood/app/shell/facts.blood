@@ -20,8 +20,8 @@ pub struct Facts {
     position_stamp: Stamp = Stamp {}
 }
 
-/// Reads the facts of `open` anew.
-priv fn read_facts(mut open: core.OpenDocument) -> Facts {
+/// Reads the facts of `open` anew, with the voices of its track that `mix` shows.
+priv fn read_facts(mut open: core.OpenDocument, mix: core.VoiceMix) -> Facts {
     let techniques = open.edit_session({ mut session => read_techniques(mut session) })
     let session: view core.EditorSession = open.session()
     let song: view core.Song = open.document().song()
@@ -31,7 +31,7 @@ priv fn read_facts(mut open: core.OpenDocument) -> Facts {
         place: read_place(open)
         techniques: move techniques
         tempo: if cursor.bar < song.bars.len() { song.bars[cursor.bar].tempo_bpm } else { 120 }
-        voices: read_voices(song, cursor)
+        voices: read_voices(song, cursor, mix)
     }
     f.stamp()
     f
@@ -61,7 +61,9 @@ priv fn Facts.stamp(mut f: Facts) {
     let tools = Stamp {}.with((r.length_key() ?? 0).to_u64()).with_flag(r.rest).with_flag(r.tied()).with_flag(r.on_beat).with_flag(r.dotted()).with_flag(r.in_tuplet())
     if f.voices is .Some(voices) {
         tools = tools.with(voices.current)
-        for filled in voices.has_notes { tools = tools.with_flag(filled) }
+        for i in 0..voices.has_notes.len() {
+            tools = tools.with_flag(voices.has_notes[i]).with_flag(voices.mix.is_muted(i)).with_flag(voices.mix.is_solo(i))
+        }
     }
     f.tools_stamp = tools
     let position = Stamp {}.with(r.bar).with(r.beat).with(r.string.to_u64()).with(r.voice ?? 0)

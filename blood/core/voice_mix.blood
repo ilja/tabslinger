@@ -1,0 +1,51 @@
+/// Which voices of a track are heard and shown while the user works. It is no part of the song.
+namespace core
+
+@derive(Copy, Eq)
+pub struct VoiceMix { muted: [bool; 4] = [false; 4], solo: [bool; 4] = [false; 4] }
+
+pub fn VoiceMix.is_muted(m: VoiceMix, voice: u64) -> bool { m.muted[voice] }
+
+pub fn VoiceMix.is_solo(m: VoiceMix, voice: u64) -> bool { m.solo[voice] }
+
+priv fn VoiceMix.has_solo(m: VoiceMix) -> bool { m.solo != [false; 4] }
+
+/// Solo wins over mute: while a voice has it, only those with it show.
+pub fn VoiceMix.shows(m: VoiceMix, voice: u64) -> bool { if m.has_solo() { m.solo[voice] } else { !m.muted[voice] } }
+
+pub fn VoiceMix.toggle_mute(mut m: VoiceMix, voice: u64) { m.muted[voice] = !m.muted[voice] }
+
+pub fn VoiceMix.toggle_solo(mut m: VoiceMix, voice: u64) { m.solo[voice] = !m.solo[voice] }
+
+/// Shows `voice` too.
+pub fn VoiceMix.reveal(mut m: VoiceMix, voice: u64) { if m.has_solo() { m.solo[voice] = true } else { m.muted[voice] = false } }
+
+/// The voice for a cursor whose own is hidden: the first shown one with notes in `track`, else the
+/// first shown one.
+pub fn VoiceMix.voice_to_show(m: VoiceMix, track: Track) -> Option<u64> {
+    let first: Option<u64> = .None
+    for voice in 0..MAX_VOICES {
+        if !m.shows(voice) { continue }
+        if track.has_notes_in(voice) { return .Some(voice) }
+        if first is .None { first = .Some(voice) }
+    }
+    first
+}
+
+priv fn Track.has_notes_in(t: Track, voice: u64) -> bool {
+    for bar in t.bars {
+        if voice >= bar.voices.len() { continue }
+        for beat in bar.voices[voice].beats { if !beat.is_rest() { return true } }
+    }
+    false
+}
+
+/// `song` with the hidden voices of track `track` empty. Bars and voices keep their numbers.
+pub fn VoiceMix.shown_song(m: VoiceMix, song: Song, track: u64) -> Song {
+    let shown = song.clone()
+    if track >= shown.tracks.len() { return shown }
+    for bar in mut shown.tracks[track].bars {
+        for voice in 0..bar.voices.len() { if !m.shows(voice) { bar.voices[voice].beats.clear() } }
+    }
+    shown
+}

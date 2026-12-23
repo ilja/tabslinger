@@ -8,6 +8,8 @@ pub struct PlaybackOrder {
     /// Which open document it is.
     document: u64
     tracks: Vec<core.TrackId>
+    /// Which voices of each track are heard.
+    voices: Vec<core.VoiceMix> = []
     bars: Vec<core.BarId>
     /// In percent.
     speed: core.SpeedPercent
@@ -36,7 +38,7 @@ priv fn is_slow_to_prepare(song: core.Song) -> bool {
 
 fn PlaybackOrder.prepare(order: PlaybackOrder) -> Box<sound.Playback> {
     sound.Playback.new(sound.PlaybackSource {
-        song: order.song, document: order.document, tracks: order.tracks.clone(), bars: order.bars.clone()
+        song: order.song, document: order.document, tracks: order.tracks.clone(), voices: order.voices.clone(), bars: order.bars.clone()
         speed: order.speed, range: order.range, seed: SEED
     }, order.rate)
 }

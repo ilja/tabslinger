@@ -2,6 +2,8 @@
 namespace app
 
 priv const TOOL_BAR_HEIGHT: f32 = 52.0
+/// Under this width the full toolbar has no room for the voices with one of them open.
+priv const VOICES_COMPACT_WIDTH: f32 = 1400.0
 priv const LENGTH_W: f32 = 46.0
 priv const LENGTH_H: f32 = 44.0
 priv const CHIP_HEIGHT: f32 = 30.0
@@ -16,7 +18,7 @@ priv const CHIP_IDS: [str; 6] = ["dot", "tie", "rest", "tuplet", "halve", "doubl
 priv fn draw_tool_bar(s: State, facts: Facts, mut v: ui.View<Msg>) {
     let chrome = s.appearance.chrome()
     let k = s.appearance.kit().standing_on(chrome.panel)
-    let compact = s.is_compact()
+    let compact = s.is_compact() || (facts.voices is .Some(_) && s.window.w < VOICES_COMPACT_WIDTH)
     v.col("tool-bar", ui.Box { w: .Fill, h: points(TOOL_BAR_HEIGHT), style: fill_style(mut v, chrome.panel) }) { mut v =>
         v.row("parts", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: left_right(kit.SPACE_16, kit.SPACE_16) }) { mut v =>
             if !compact {

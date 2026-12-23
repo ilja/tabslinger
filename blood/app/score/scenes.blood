@@ -2,9 +2,9 @@
 namespace app
 
 /// The scenes of the frame; `EDIT_SCENES` has those that commands make.
-pub const SCENES: [str; 22] = [
+pub const SCENES: [str; 23] = [
     "sample", "long", "techniques", "dark", "light", "blank", "long-title", "tracks", "tracks-many", "settings", "about", "unsaved", "playability"
-    "voices", "track-two", "strip", "strip-long", "playing", "playing-dark", "keys", "editing", "commands",
+    "voices", "voices-solo", "track-two", "strip", "strip-long", "playing", "playing-dark", "keys", "editing", "commands",
 ]
 
 /// Every scene there is.
@@ -51,6 +51,7 @@ pub fn scene_state(name: str) -> Option<State> needs { std.sys.Fs, std.tasks.Tas
         "unsaved" => unsaved_scene()
         "playability" => playability_scene()
         "voices" => voices_scene()
+        "voices-solo" => solo_voice_scene()
         "track-two" => track_two_scene()
         "strip" => sectioned_scene(32)
         "strip-long" => sectioned_scene(300)
@@ -129,6 +130,14 @@ priv fn voices_scene() -> State needs { std.tasks.Tasks } {
     ]
     s.scene_edit("Voices", commands)
     s.place_cursor(core.Cursor { bar: 4, pos: core.Fraction.new(1, 2), string: 4 })
+    s
+}
+
+/// The same with voice 2 solo and voice 3 muted: the others are hidden, and the cursor went to voice 2.
+priv fn solo_voice_scene() -> State needs { std.tasks.Tasks } {
+    let s = voices_scene()
+    s.ask_voice(1, .Solo)
+    s.ask_voice(2, .Mute)
     s
 }
 

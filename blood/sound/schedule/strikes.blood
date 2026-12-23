@@ -62,12 +62,12 @@ fn Strike.lead(s: Strike, note: core.Note) -> Option<Lead> {
     .None
 }
 
-/// The strikes of `track` that start within `span`, voice by voice.
-priv fn track_strikes(track: core.Track, map: TimeMap, span: Span) -> Vec<Vec<Strike>> {
+/// The strikes of `track` that start within `span`, voice by voice; none for a voice that `mix` hides.
+priv fn track_strikes(track: core.Track, mix: core.VoiceMix, map: TimeMap, span: Span) -> Vec<Vec<Strike>> {
     let loudness = Loudness.of(track)
     let voices: u64 = 0
     for bar in track.bars { voices = std.num.max(voices, bar.voices.len()) }
-    [voice_strikes(track, voice, map, span, loudness) for voice in 0..voices]
+    [if mix.shows(voice) { voice_strikes(track, voice, map, span, loudness) } else { Vec<Strike>.new() } for voice in 0..voices]
 }
 
 priv fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, loudness: Loudness) -> Vec<Strike> {

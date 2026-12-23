@@ -37,15 +37,15 @@ pub fn schedule(song: core.Song, track: u64, options: ScheduleOptions) -> instru
     let map = TimeMap.new(song, options.speed)
     let (start, end) = map.span(options.from, options.to)
     let zero = start - map.lead_in(song, options.from)
-    schedule_span(song, track, map, Span { zero, start, end }).0
+    schedule_span(song, track, core.VoiceMix {}, map, Span { zero, start, end }).0
 }
 
-/// `schedule` of a span of `map`, with the lead-ins the events have.
-priv fn schedule_span(song: core.Song, track: u64, map: TimeMap, span: Span) -> (instrument.TrackEvents, Vec<LeadIn>)
+/// `schedule` of a span of `map` with the voices that `mix` shows, and the lead-ins the events have.
+priv fn schedule_span(song: core.Song, track: u64, mix: core.VoiceMix, map: TimeMap, span: Span) -> (instrument.TrackEvents, Vec<LeadIn>)
     requires track < song.tracks.len()
 {
     let part: view core.Track = song.tracks[track]
-    let voices = track_strikes(part, map, span)
+    let voices = track_strikes(part, mix, map, span)
     let lead_ins: Vec<LeadIn> = []
     for strikes in voices {
         for strike in strikes {

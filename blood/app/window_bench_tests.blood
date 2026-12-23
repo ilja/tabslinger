@@ -14,6 +14,8 @@ fn Bench.sized(move state: State, size: ui.Size) -> Bench {
         scene: ui.Scene.open<Msg>(4096, size.w, size.h)
         window: ui.Window.headless(.Dark)
     }
+    // What moves is where it goes at once.
+    b.scene.prefer(.Instant)
     b.r.state.resize(size)
     b.step()
     b

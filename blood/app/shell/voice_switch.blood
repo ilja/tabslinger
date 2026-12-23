@@ -1,22 +1,29 @@
-/// The switch between the four voices, at the end of the toolbar while voices are on.
+/// The switch between the four voices, at the end of the toolbar while voices are on. The one under
+/// the pointer opens to the left, with its mute and solo.
 namespace app
 
 priv const VOICE_BUTTON: f32 = 24.0
+/// The width of mute and of solo, which leave no gap that would close the button on the way to them.
+priv const VOICE_MIX_BUTTON: f32 = 20.0
 priv const VOICE_IDS: [str; 4] = ["voice-1", "voice-2", "voice-3", "voice-4"]
 
-/// Which voice the cursor is in, and which voices of its bar hold notes.
+/// Which voice the cursor is in, which voices of its bar hold notes, and which show.
 @derive(Copy, Eq)
-pub struct VoiceSwitch { current: u64, has_notes: [bool; 4] }
+pub struct VoiceSwitch { current: u64, has_notes: [bool; 4], mix: core.VoiceMix = core.VoiceMix {} }
+
+/// What a button of the switch asks of its voice.
+@derive(Copy, Eq)
+pub enum VoiceAsk { Mute, Solo }
 
 /// None while the song has one voice.
-priv fn read_voices(song: core.Song, c: core.Cursor) -> Option<VoiceSwitch> {
+priv fn read_voices(song: core.Song, c: core.Cursor, mix: core.VoiceMix) -> Option<VoiceSwitch> {
     if !song.voices_enabled { return .None }
     let has_notes: [bool; 4] = [false; 4]
     if c.track < song.tracks.len() && c.bar < song.tracks[c.track].bars.len() {
         let voices = song.tracks[c.track].bars[c.bar].voices.view_of()
         for i in 0..std.num.min(voices.len(), 4u64) { for beat in voices[i].beats { if !beat.is_rest() { has_notes[i] = true } } }
     }
-    .Some(VoiceSwitch { current: c.voice, has_notes })
+    .Some(VoiceSwitch { current: c.voice, has_notes, mix })
 }
 
 priv fn draw_voice_switch(s: State, compact: bool, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
@@ -26,11 +33,34 @@ priv fn draw_voice_switch(s: State, compact: bool, k: kit.Kit, chrome: kit.Chrom
         if !compact {
             v.row("name", ui.Box { w: .Hug, h: .Hug, pad: left_right(0.0, AFTER_LABEL - 10.0 + kit.SPACE_4) }) { mut v => kit.section_label(mut v, "label", "Voice", k.c.text_muted) }
         }
-        for i in 0..VOICE_IDS.len() { voice_button(s, i, voices, k.standing_on(chrome.control_fill), chrome, mut v) }
+        for i in 0..VOICE_IDS.len() { voice_part(s, i, voices, k.standing_on(chrome.control_fill), chrome, mut v) }
         if !compact {
             v.row("keys", ui.Box { w: .Hug, h: .Hug, pad: left_right(kit.SPACE_4, 0.0) }) { mut v => kit.key_cap(mut v, "cap", "⌃⌥1–4", kit.KeyCapColors.of(chrome)) }
         }
     }
+}
+
+/// The button of a voice, and beside it mute and solo while the pointer is over any of them.
+priv fn voice_part(s: State, voice: u64, voices: VoiceSwitch, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
+    let open = v.hover_within(v.scope_id().child(VOICE_IDS[voice]))
+    v.row(VOICE_IDS[voice], ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
+        let width = v.spring("mix-width", if open { 2.0 * VOICE_MIX_BUTTON } else { 0.0 }, ui.motion.SWIFT)
+        v.row("mix", ui.Box { w: points(width), h: points(VOICE_BUTTON), align: .Center, style: v.style(ui.Style { clip_children: true, pad: ui.Insets.zero() }) }) { mut v =>
+            if width > 0.0 {
+                mix_button(s, mut v, "mute", "Mute voice ${voice + 1}", "M", voices.mix.is_muted(voice), k, chrome, .Voice { voice, ask: .Mute })
+                mix_button(s, mut v, "solo", "Solo voice ${voice + 1}", "S", voices.mix.is_solo(voice), k, chrome, .Voice { voice, ask: .Solo })
+            }
+        }
+        voice_button(s, voice, voices, k, chrome, mut v)
+    }
+}
+
+priv fn mix_button(s: State, mut v: ui.View<Msg>, key: str, name: str, sign: str, on: bool, k: kit.Kit, chrome: kit.ChromeColors, move msg: Msg) {
+    let spec = kit.BarButtonSpec {
+        w: points(VOICE_MIX_BUTTON), h: VOICE_BUTTON, radius: 5.0, checked: .Some(on)
+        fill: if on { chrome.selected_fill } else { ui.Color.clear() }, border: if on { chrome.link } else { ui.Color.clear() }
+    }
+    helped(s, mut v, key, name, name, spec, k, move msg) { mut v => kit.frame_text(mut v, "sign", sign, 11.0, 600, if on { k.c.text_base } else { k.c.text_muted }) }
 }
 
 priv fn voice_button(s: State, voice: u64, voices: VoiceSwitch, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
@@ -38,21 +68,66 @@ priv fn voice_button(s: State, voice: u64, voices: VoiceSwitch, k: kit.Kit, chro
     let entry: view Action = ACTIONS[action_index(id)]
     let current = voices.current == voice
     let filled = voices.has_notes[voice]
-    let ink = if current { chrome.panel } else if filled { k.c.text_base } else { k.c.text_muted }
+    let solo = voices.mix.is_solo(voice)
+    let hidden = !voices.mix.shows(voice)
+    let ink = if current { chrome.panel } else if solo { chrome.link } else if hidden { k.c.text_faint } else if filled { k.c.text_base } else { k.c.text_muted }
+    let edge = if solo { chrome.link } else { chrome.strong_border }
     let spec = kit.BarButtonSpec {
         w: points(VOICE_BUTTON), h: VOICE_BUTTON, radius: 5.0, checked: .Some(current)
-        fill: if current { k.c.text_base } else { ui.Color.clear() }
-        border: if !current && filled { chrome.strong_border } else { ui.Color.clear() }
+        fill: if !current { ui.Color.clear() } else if solo { chrome.link } else { k.c.text_base }
+        border: if !current && (filled || solo) { edge } else { ui.Color.clear() }
     }
     let held = if filled { "has notes" } else { "empty" }
-    helped(s, mut v, id, entry.label, "${help_text(entry.label, entry.keys)}, $held", spec, k, run_msg(id)) { mut v =>
+    let state = if solo { ", solo" } else if !hidden { "" } else if voices.mix.is_muted(voice) { ", muted" } else { ", hidden" }
+    helped(s, mut v, "select", entry.label, "${help_text(entry.label, entry.keys)}, $held$state", spec, k, run_msg(id)) { mut v =>
         v.stack("face", ui.Box.fixed(VOICE_BUTTON, VOICE_BUTTON)) { mut v =>
-            if !current && !filled {
+            if !current && !filled && !solo {
                 v.canvas_static("edge", ui.Size { w: VOICE_BUTTON, h: VOICE_BUTTON }) { mut c => paint_empty_edge(mut c, chrome.strong_border) }
             }
             v.row("number", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => kit.mono_text(mut v, "digit", "${voice + 1}", 12.0, 700, ink) }
+            if hidden && voices.mix.is_muted(voice) {
+                v.canvas_static("strike", ui.Size { w: VOICE_BUTTON, h: VOICE_BUTTON }) { mut c => icon_line(mut c, 6.0, 18.0, 18.0, 6.0, 1.5, k.c.text_base) }
+            }
         }
     }
+}
+
+/// The voices of track `track` that are muted or solo; none while the song has one voice.
+fn State.voice_mix_of(s: State, track: u64) -> core.VoiceMix {
+    if !s.song().voices_enabled { return core.VoiceMix {} }
+    let id = s.open.document().track_id(track) ?? return core.VoiceMix {}
+    s.voice_mixes.lookup(id) ?? core.VoiceMix {}
+}
+
+/// The same of the cursor's track.
+fn State.voice_mix(s: State) -> core.VoiceMix { s.voice_mix_of(s.open.session().cursor().track) }
+
+priv fn State.keep_voice_mix(mut s: State, mix: core.VoiceMix) {
+    let id = s.open.document().track_id(s.open.session().cursor().track) ?? return
+    s.voice_mixes.insert(id, mix)
+    s.voice_changes += 1
+}
+
+/// Shows the cursor's voice when it went to a hidden one: nothing is written out of sight.
+fn State.reveal_voice(mut s: State) {
+    let mix = s.voice_mix()
+    let voice = s.open.session().cursor().voice
+    if mix.shows(voice) { return }
+    mix.reveal(voice)
+    s.keep_voice_mix(mix)
+}
+
+/// Turns mute or solo of a voice of the cursor's track. A cursor in a voice that hides goes to one
+/// that shows.
+fn State.ask_voice(mut s: State, voice: u64, ask: VoiceAsk) {
+    if s.has_modal() || !s.song().voices_enabled { return }
+    s.leave_lens_or_report()
+    let mix = s.voice_mix()
+    match ask { .Mute => mix.toggle_mute(voice), .Solo => mix.toggle_solo(voice) }
+    let at = s.open.session().cursor()
+    let .Some(shown) = mix.voice_to_show(s.song().tracks[at.track]) else { return s.report("One voice has to show.") }
+    s.keep_voice_mix(mix)
+    if mix.shows(at.voice) { s.refresh_score() } else { s.press_editor_key(.Voice(shown.to_u8() + 1)) }
 }
 
 /// The dashed edge of a voice without notes.

@@ -32,6 +32,11 @@ fn Offscreen.close(mut o: Offscreen) needs { ui.WindowHost } {
 /// whether anything was drawn.
 fn Offscreen.frame(mut o: Offscreen) -> bool needs { ui.WindowHost } {
     o.running.state.now += DEVICE_FRAME
+    let now_ns = (o.running.state.now * 1e9).to_u64()
+    o.scene.input_with(mut o.running, .Tick { now_ns }, draw_running) { mut r, move msg, move cmds =>
+        r.take(move msg)
+        move cmds
+    }
     if o.running.state.poll_playback() { o.scene.invalidate() }
     o.draw()
 }

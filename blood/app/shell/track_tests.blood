@@ -121,7 +121,7 @@ test "the voice switch shows only with voices on and switches by click and chord
         assert !b.has(switch)
         b.run("enable-voices")
         assert b.r.state.menu_state().place.voices_enabled
-        b.click("$switch/voice-2")
+        b.click("$switch/voice-2/select")
         assert b.cursor().voice == 1
         assert b.scene.focused().is_none()
         b.key("⌃⌥3")
@@ -136,6 +136,84 @@ test "the voice switch shows only with voices on and switches by click and chord
         b.run("undo")
         b.run("enable-voices")
         assert !b.has(switch) && b.cursor().voice == 0
+    }
+}
+
+priv const VOICE_SWITCH: str = "frame/tool-bar/parts/voice-switch"
+
+/// Two voices with notes in bar 5, and the cursor there in voice 1.
+priv fn two_voices(size: ui.Size) -> Bench needs { std.tasks.Tasks } { Bench.sized(voices_scene(), size) }
+
+/// Whether the score has a note of `voice` on the page.
+priv fn Bench.draws_voice(b: Bench, voice: u8) -> bool {
+    for system in b.r.state.score.layout.systems {
+        for item in system.items { if item is .Text { address: .Some(at), role: .Fret, .. } { if at.voice == voice { return true } } }
+    }
+    false
+}
+
+/// Points at voice `number`, which opens its button, and presses `part` of it.
+priv fn Bench.press_voice(mut b: Bench, number: u64, part: str) needs { BenchHost } {
+    let r = b.rect("$VOICE_SWITCH/voice-$number/select")
+    b.input(.Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+    b.redraw()
+    b.click("$VOICE_SWITCH/voice-$number/mix/$part")
+}
+
+test "the button of a voice opens under the pointer, over no other control" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for width in [MIN_WINDOW_SIZE.w, COMPACT_WIDTH, WINDOW_SIZE.w] {
+            let b = two_voices(ui.Size { w: width, h: 700.0 })
+            assert !b.has("$VOICE_SWITCH/voice-2/mix/mute")
+            let closed = b.rect("$VOICE_SWITCH/voice-2/select")
+            b.input(.Move { x: closed.x + 12.0, y: closed.y + 12.0 })
+            for _ in 0..3 { b.redraw() }
+            assert b.has("$VOICE_SWITCH/voice-2/mix/mute") && b.has("$VOICE_SWITCH/voice-2/mix/solo")
+            assert !b.has("$VOICE_SWITCH/voice-1/mix/mute")
+            // The number stays under the pointer.
+            assert (b.rect("$VOICE_SWITCH/voice-2/select").x - closed.x).abs() < 0.01
+            assert b.rect(VOICE_SWITCH).x >= b.rect("frame/tool-bar/parts/double").right()
+            b.input(.Move { x: 400.0, y: 400.0 })
+            b.redraw()
+            assert !b.has("$VOICE_SWITCH/voice-2/mix/mute")
+        }
+    }
+}
+
+test "mute and solo hide voices from the score of their track and change no song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = two_voices(WINDOW_SIZE)
+        let revision = b.r.state.open.document().revision()
+        assert b.draws_voice(0) && b.draws_voice(1)
+        b.press_voice(2, "mute")
+        assert b.draws_voice(0) && !b.draws_voice(1) && b.cursor().voice == 0
+        b.press_voice(2, "mute")
+        assert b.draws_voice(1)
+        // The cursor never stays in a hidden voice.
+        b.press_voice(2, "solo")
+        assert !b.draws_voice(0) && b.draws_voice(1) && b.cursor().voice == 1
+        b.key("⌃⌥1")
+        assert b.draws_voice(0) && b.draws_voice(1) && b.cursor().voice == 0
+        b.press_voice(1, "solo")
+        b.press_voice(1, "mute")
+        assert b.draws_voice(1) && b.cursor().voice == 1
+        assert b.r.state.open.document().revision() == revision
+        // Another track has its own.
+        b.run("duplicate-track")
+        assert b.r.state.score.track() == 1 && b.draws_voice(0)
+        b.key("⇧⌘↑")
+        assert !b.draws_voice(0) && b.draws_voice(1)
+    }
+}
+
+test "one voice always shows, and a new song shows all" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = two_voices(WINDOW_SIZE)
+        for number in 1..=4u64 { b.press_voice(number, "mute") }
+        assert b.r.state.status_error is .Some(_)
+        assert b.cursor().voice == 3 && b.r.state.voice_mix().shows(3) && !b.r.state.voice_mix().shows(0)
+        b.r.state.replace_song(core.sample_song(), .None)
+        assert b.r.state.voice_mix() == core.VoiceMix {}
     }
 }
 

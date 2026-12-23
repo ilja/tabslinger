@@ -1,0 +1,46 @@
+namespace core
+
+test "a muted voice does not show, and solo wins over mute" {
+    let mix = VoiceMix {}
+    mix.toggle_mute(1)
+    assert [mix.shows(voice) for voice in 0..MAX_VOICES] == [true, false, true, true]
+    mix.toggle_solo(1)
+    mix.toggle_solo(3)
+    assert [mix.shows(voice) for voice in 0..MAX_VOICES] == [false, true, false, true]
+    mix.toggle_solo(1)
+    mix.toggle_solo(3)
+    mix.toggle_mute(1)
+    assert mix == VoiceMix {}
+}
+
+test "revealing a voice shows it and leaves the others as they were" {
+    let muted = VoiceMix {}
+    muted.toggle_mute(0)
+    muted.toggle_mute(1)
+    muted.reveal(1)
+    assert [muted.shows(voice) for voice in 0..MAX_VOICES] == [false, true, true, true]
+    let solo = VoiceMix {}
+    solo.toggle_solo(1)
+    solo.reveal(0)
+    assert [solo.shows(voice) for voice in 0..MAX_VOICES] == [true, true, false, false]
+}
+
+test "the shown song keeps every bar and the notes of the shown voices of one track" {
+    let song = sample_song()
+    song.voices_enabled = true
+    song.tracks[0].bars[1].voices.push(song.tracks[0].bars[0].voices[0].clone())
+    song.tracks.push(song.tracks[0].clone())
+    let mix = VoiceMix {}
+    mix.toggle_mute(0)
+    let shown = mix.shown_song(song, 0)
+    assert shown.bars == song.bars && shown.tracks[1] == song.tracks[1]
+    assert shown.tracks[0].bars[1].voices[0].beats.is_empty()
+    assert shown.tracks[0].bars[1].voices[1] == song.tracks[0].bars[1].voices[1]
+    // The cursor goes to a shown voice with notes before an empty one.
+    assert mix.voice_to_show(song.tracks[0]) == .Some(1)
+    mix.toggle_mute(1)
+    assert mix.voice_to_show(song.tracks[0]) == .Some(2)
+    mix.toggle_mute(2)
+    mix.toggle_mute(3)
+    assert mix.voice_to_show(song.tracks[0]) is .None
+}

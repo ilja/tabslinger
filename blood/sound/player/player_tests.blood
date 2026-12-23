@@ -317,3 +317,31 @@ test "a jump counts in the song sent last, also before that sounds" {
         close_both(move remote, move engine)
     }
 }
+
+test "a hidden voice is silent and the bars keep their times" {
+    // Voice 1 plays bar 1 and voice 2 the longer bar 2.
+    let song = song_of([[beat(4, [(1, 12)]), rest(4), rest(2)], [rest(1)], [beat(4, [(1, 12)]), rest(4), rest(2)]])
+    song.voices_enabled = true
+    song.bars[0].tempo_bpm = 200
+    song.bars[1].tempo_bpm = 200
+    song.bars[2].tempo_bpm = 200
+    song.tracks[0].bars[1].voices.push(core.Voice { beats: [beat(4, [(1, 7)]), rest(4), rest(2), rest(4)] })
+    let first = core.VoiceMix {}
+    first.toggle_mute(1)
+    let second = core.VoiceMix {}
+    second.toggle_solo(1)
+    let heard: Vec<Vec<f64>> = []
+    for mix in [core.VoiceMix {}, first, second] {
+        let open = core.Document.new(song.clone())
+        let (remote, engine) = link(RATE)
+        remote.send(.Load(Playback.new(PlaybackSource { voices: [mix], ..source_of(open, song, .None) }, RATE)))
+        remote.send(play_from(0.0))
+        heard.push(onsets(rendered(mut engine, 3.2, 512)))
+        close_both(move remote, move engine)
+    }
+    let wanted: [Vec<f64>; 3] = [[0.0, 1.2, 2.7], [0.0, 2.7], [1.2]]
+    for i in 0..wanted.len() {
+        assert heard[i].len() == wanted[i].len()
+        for at in 0..wanted[i].len() { assert (heard[i][at] - wanted[i][at]).abs() < 0.03 }
+    }
+}

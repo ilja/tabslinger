@@ -36,7 +36,7 @@ pub fn Export.new(source: ExportSource) -> Export {
     let length = end - start + map.lead_in(song, source.from)
     for i in chosen {
         if i >= song.tracks.len() || parts.len() == instrument.MAX_TRACKS { continue }
-        let (events, _) = schedule_span(song, i, map, Span { zero, start, end })
+        let (events, _) = schedule_span(song, i, core.VoiceMix {}, map, Span { zero, start, end })
         length = length.max(events.end)
         parts.push(mix_track(move events, song.tracks[i].mix, source.tracks.is_none()))
     }

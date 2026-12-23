@@ -29,6 +29,7 @@ pub fn State.update(mut s: State, move msg: Msg, mut tx: Tx) needs { std.sys.Fs,
         .Speed { step } => match step { .Down => s.step_speed(false), .Up => s.step_speed(true), .Reset => s.set_speed(100) }
         .PlaybackVolume { change } => s.set_volume(nearest_volume(change.value.round().to_i64()))
         .Track { index, ask } => s.ask_track(index, ask, mut tx)
+        .Voice { voice, ask } => s.ask_voice(voice, ask)
         // The window has put it into the field already.
         .NameEdited { .. } => {}
         .QueryEdited { .. } => s.search_commands()

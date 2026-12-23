@@ -43,7 +43,7 @@ pub fn State.press_key(mut s: State, key: core.EditorKey) {
 }
 
 /// The key as the editor takes it, and the lens it opens.
-priv fn State.press_editor_key(mut s: State, key: core.EditorKey) {
+fn State.press_editor_key(mut s: State, key: core.EditorKey) {
     let effect = try { s.open.edit_session({ mut session => session.press(key)? })? } catch { error => return s.report("$error") }
     s.refresh_score()
     if effect is .OpenLens { lens, .. } { return s.open_lens(lens) }

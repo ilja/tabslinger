@@ -9,6 +9,8 @@ pub struct PlaybackSource {
     document: u64
     /// The id of each track of the song.
     tracks: Vec<core.TrackId>
+    /// Which voices of each track are heard; all of a track past the end.
+    voices: Vec<core.VoiceMix> = []
     /// The id of each bar of the song.
     bars: Vec<core.BarId>
     speed: core.SpeedPercent = core.FULL_SPEED
@@ -48,7 +50,7 @@ pub fn Playback.new(move source: PlaybackSource, sample_rate: u32) -> Box<Playba
     let lead_ins: Vec<LeadIn> = []
     let last_pick = start
     for i in 0..std.num.min(song.tracks.len(), instrument.MAX_TRACKS) {
-        let (events, leads) = schedule_span(song, i, map, span)
+        let (events, leads) = schedule_span(song, i, source.voices.get_cloned(i) ?? core.VoiceMix {}, map, span)
         lead_ins.append_copy(leads)
         for event in events.events { if event.kind is .Pick { .. } | .Scrape { .. } { last_pick = last_pick.max(event.at) } }
         parts.push(mix_track(move events, song.tracks[i].mix, true))

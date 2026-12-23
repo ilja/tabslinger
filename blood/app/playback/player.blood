@@ -278,8 +278,11 @@ priv fn stepped_speed(speed: core.SpeedPercent, faster: bool) -> core.SpeedPerce
 /// One step faster or slower.
 pub fn State.step_speed(mut s: State, faster: bool) { s.set_speed(stepped_speed(s.player.speed, faster)) }
 
-/// Where the document is.
-fn State.song_version(s: State) -> sound.SongVersion { sound.SongVersion { document: s.open.id().number(), revision: s.open.document().revision() } }
+/// Where the document is, for the player. Neither count ever falls, so their sum tells every change of
+/// what is heard.
+fn State.song_version(s: State) -> sound.SongVersion {
+    sound.SongVersion { document: s.open.id().number(), revision: s.open.document().revision() + s.voice_changes }
+}
 
 /// Keeps the engine's song the document's: an edit is sent over, another song stops play. An edit is
 /// made ready at once when that is quick, else the window has it done beside its own thread.
@@ -349,10 +352,11 @@ fn State.playback_order(mut s: State, number: u64) -> PlaybackOrder {
     let d: view core.Document = s.open.document()
     let tracks: Vec<core.TrackId> = Vec.with_capacity(s.song().tracks.len())
     for i in 0..s.song().tracks.len() { if d.track_id(i) is .Some(id) { tracks.push(id) } }
+    let voices = [s.voice_mix_of(i) for i in 0..s.song().tracks.len()]
     let bars: Vec<core.BarId> = Vec.with_capacity(s.song().bars.len())
     for i in 0..s.song().bars.len() { if d.bar_id(i) is .Some(id) { bars.push(id) } }
     s.player.transport.song_sent(s.song_version(), number > 0)
     PlaybackOrder {
-        song: s.song().to_owned(), document: s.open.id().number(), tracks, bars, speed: s.player.speed, range: s.placed_range(), rate: s.player.line[0].rate, number
+        song: s.song().to_owned(), document: s.open.id().number(), tracks, voices, bars, speed: s.player.speed, range: s.placed_range(), rate: s.player.line[0].rate, number
     }
 }

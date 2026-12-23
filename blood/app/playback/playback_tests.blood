@@ -672,3 +672,19 @@ test "the playhead still moves after thousands of commands in one play" {
         assert b.playhead().bar == 2
     }
 }
+
+test "hiding a voice reaches the song that plays, without stopping it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.run("enable-voices")
+        b.tap("Space")
+        b.wait(0.5)
+        let loaded = b.r.state.player.transport.loaded
+        let at = b.playhead()
+        b.send(.Voice { voice: 1, ask: .Mute })
+        b.frame(DISPLAY_FRAME)
+        assert b.r.state.player.transport.loaded != loaded && b.doing() == .Playing
+        assert b.playhead().bar == at.bar && b.playhead().pos >= at.pos
+        assert b.r.state.playback_order(0).voices == [b.r.state.voice_mix()]
+    }
+}
