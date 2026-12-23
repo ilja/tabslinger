@@ -149,9 +149,8 @@ test "quitting cancels a running export, which leaves no file" {
     }
 }
 
-/// `Bench.wait` as the headless window of Rune has it: a frame that a running song asked for comes
-/// first.
-priv fn Bench.wait_as_rune(mut b: Bench, seconds: f64, mut asked: bool) {
+/// `Bench.wait` with the frame first that a running song asked for.
+priv fn Bench.wait_while_playing(mut b: Bench, seconds: f64, mut asked: bool) {
     let steps = (seconds * 2.0).ceil().to_u64()
     for _ in 0..steps {
         let left = seconds / steps.to_f64()
@@ -164,14 +163,8 @@ priv fn Bench.wait_as_rune(mut b: Bench, seconds: f64, mut asked: bool) {
     }
 }
 
-/// Without the length of the file, which only the whole player knows.
-priv fn without_seconds(reply: str) -> str {
-    let at = reply.find("\"seconds\":") ?? return reply.clone()
-    let end = reply.find_from(",", at) ?? return reply.clone()
-    "${reply[0..at]}${reply[end + 1..reply.len()]}"
-}
-
-test "an agent reads the same of playback and exports as from the Rust app" {
+test "an agent hears of playback and exports as recorded" {
+    let now: Vec<str> = []
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, std.tasks.SimClock, ui.desktop.Host.Memory, AudioThread, AppWindow.Still, mcp.AgentHost.Desk } {
         std.sys.Fs.make_dir_all("/x")?
         // The replies do not hear the sound, and without it this is quick.
@@ -179,19 +172,22 @@ test "an agent reads the same of playback and exports as from the Rust app" {
         song.tracks[0].mix.muted = true
         let b = Bench.of(State.with_song(move song))
         let asked = false
-        for (step, wanted) in PLAYBACK_REPLIES {
+        for line in GOLDEN_PLAYBACK {
+            let step = line.split("\t")[0].clone()
             let space = step.find(" ") ?? step.len()
             let rest = step[space..step.len()].trim().clone()
-            let name = step[0..space].clone()
-            match name {
-                "wait" => b.wait_as_rune(std.num.parse_f64(rest)?, mut asked)
+            let reply = ""
+            match step[0..space] {
+                "wait" => b.wait_while_playing(std.num.parse_f64(rest)?, mut asked)
                 "do" => b.run(rest)
                 "finish" => b.finish_audio()
                 _ => {
-                    let reply = b.r.state.agent_call(agent_request(name, rest))
-                    assert without_seconds("${reply.is_error} ${reply.result}") == without_seconds(wanted)
+                    let answer = b.r.state.agent_call(agent_request(step[0..space].clone(), rest))
+                    reply = "${answer.is_error} ${answer.result}"
                 }
             }
+            now.push("${step}\t${reply}")
         }
     }
+    goldens.check("app.GOLDEN_PLAYBACK", now, GOLDEN_PLAYBACK)
 }

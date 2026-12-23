@@ -14,12 +14,8 @@ test "reading and writing a file gives it back" {
     for song in [sample_song(), technique_song()] { assert decode_song(encode_song(song))? == song }
 }
 
-/// "ok" with the hash of what is written again, or why `text` is refused. "~" stands for words of serde.
-priv fn verdict_on(text: str, recorded: str) -> str {
-    try {
-        "ok ${std.hash.fnv1a(encode_song(decode_song(text)?))}"
-    } catch { e => if recorded == "~" && e is .Json(_) { "~" } else { "${e}" } }
-}
+/// "ok" with the hash of what is written again, or why `text` is refused.
+priv fn verdict_on(text: str) -> str { try { "ok ${std.hash.fnv1a(encode_song(decode_song(text)?))}" } catch { e => "${e}" } }
 
 /// The span of every value in the compact JSON `text`, children before their parent.
 priv fn value_spans(text: [u8], mut at: u64, mut into: Vec<(u64, u64)>) {
@@ -60,11 +56,10 @@ priv fn verdicts_on_broken_files() -> (Vec<str>, Vec<str>) {
     let verdicts: Vec<str> = []
     let now: Vec<str> = []
     for span in spans_of(file) {
-        let old = if now.len() < GOLDEN_BROKEN_FILES.len() { GOLDEN_BROKEN_FILES[now.len()].split(" ") } else { [] }
         let numbers: Vec<str> = []
-        for i in 0..GOLDEN_HOSTILE_VALUES.len() {
-            let recorded = GOLDEN_VERDICTS[(parse_signed(old[i]) ?? 0).to_u64()]
-            let verdict = verdict_on(with_value(file, span, GOLDEN_HOSTILE_VALUES[i]), recorded)
+        for value in GOLDEN_HOSTILE_VALUES {
+            // The place is in most messages, and would make a verdict of its own for each.
+            let verdict = verdict_on(with_value(file, span, value)).replace(" at line 1 column ${span.0 + 1}", " at the value")
             let number = verdicts.find_index({ known => known == verdict }) ?? verdicts.len()
             if number == verdicts.len() { verdicts.push(move verdict) }
             numbers.push("${number}")
@@ -78,7 +73,7 @@ test "wrong values in a file get the verdicts as recorded" { goldens.check("core
 test "each place of a file refuses wrong values as recorded" { goldens.check("core.GOLDEN_BROKEN_FILES", verdicts_on_broken_files().1, GOLDEN_BROKEN_FILES) }
 
 test "odd texts get the verdict as recorded" {
-    goldens.check("core.GOLDEN_ODD_VERDICTS", [verdict_on(GOLDEN_ODD_FILES[i], GOLDEN_ODD_VERDICTS[i]) for i in 0..GOLDEN_ODD_FILES.len()], GOLDEN_ODD_VERDICTS)
+    goldens.check("core.GOLDEN_ODD_VERDICTS", [verdict_on(text) for text in GOLDEN_ODD_FILES], GOLDEN_ODD_VERDICTS)
 }
 
 /// What is said of a refused `text`; empty when it is read.

@@ -1,8 +1,8 @@
-/// Runs of keys, presses on the score and calls of agents on the whole state of the window, against
-/// the Rust one: what the status bar says after each step, the selection, the flash and the saved song.
+/// Runs of keys, presses on the score and calls of agents on the whole state of the window, as
+/// recorded: what the status bar says after each step, the selection, the flash and the saved song.
 namespace app
 
-/// The song that run `run` starts from, as the oracle picks it.
+/// The song that run `run` starts from.
 priv fn key_run_song(run: u64) -> core.Song {
     match run % 4 {
         0 => core.new_document_song()
@@ -78,70 +78,29 @@ priv fn State.key_run_text(s: State) -> str {
     "${s.readout().position_text()}\t$error\t${s.open.session().selected_beats().len()}\t$flash\t${s.open.document().revision()}\t${if s.lens.is_open() { "lens" } else { "-" }}"
 }
 
-/// 64-bit FNV-1a of `text` and a line end.
-@overflow(wrap)
-priv fn text_hash(text: str) -> str {
-    let hash: u64 = 0xcbf2_9ce4_8422_2325
-    let bytes: [u8] = text
-    for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x0100_0000_01b3 }
-    std.text.fmt_hex_u64((hash ^ 10) * 0x0100_0000_01b3, 16)
-}
-
-/// The number after `word` in the place that the status bar tells; 1 without it.
-priv fn number_after(place: str, word: str) -> u64 {
-    for part in place.split(" · ") { if part.starts_with(word) { return std.num.parse_u64(part[word.len()..part.len()]) ?? 1 } }
-    1
-}
-
-/// The one exception to Rust, by choice: when undo or redo adds or takes bars, the cursor stays with its
-/// bar, and in Rust with the number of that. After such a step this puts it where `line` has it, so that
-/// all else of it is compared, and so are the steps after it.
-priv fn State.stand_as_in_rust(mut s: State, line: str, bars: u64) {
-    if s.song().bars.len() == bars || !(line.starts_with("key c-z\t") || line.starts_with("key cs-z\t")) { return }
-    let place = line.split("\t")[1]
-    let at = s.open.session().cursor_at(number_after(place, "bar ") - 1, number_after(place, "beat ") - 1, .Some(number_after(place, "string ").to_u8()))
-    if at != s.open.session().cursor() { s.place_cursor(at) }
-}
-
-/// The other exception, by choice: the flash of an agent's edit goes with its bars when the person adds or
-/// takes some, and in Rust it stays at their numbers. This says whether that is so after `line`.
-priv fn moves_flash(moved: bool, line: str, before: u64, now: u64) -> bool { !line.starts_with("agent ") && (moved || before != now) }
-
-/// The line without the bars that flash.
-priv fn without_flash(line: str) -> str {
-    let fields = line.split("\t")
-    fields[4] = ""
-    std.text.join(fields, "\t")
-}
-
-/// The first step of a run that goes another way than in Rust; empty when none does.
-priv fn wrong_step(s: State, line: str, what: str, flash_moved: bool) -> str {
-    let shown = "$what\t${s.key_run_text()}"
-    if shown == line || (flash_moved && without_flash(shown) == without_flash(line)) { "" } else { "$line\n$shown" }
-}
-
-test "keys, presses and agents do to the whole window what they do in Rust" {
-    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
-        for run in 0..GOLDEN_KEY_RUNS.len() {
-            let s = State.with_song(key_run_song(run))
-            let flash_moved = false
-            for line in GOLDEN_KEY_RUNS[run].split("\n") {
-                let fields = line.split("\t")
-                if fields[0] == "saved" {
-                    assert text_hash(core.encode_song(s.song())) == fields[1]
-                    continue
-                }
-                let words = fields[0].split(" ")
-                let bars = s.song().bars.len()
-                if words[0] == "key" {
-                    let press = script_key(words[1])
-                    s.press_run_key(press)
-                } else { s.run_key_step(words) }
-                s.stand_as_in_rust(line, bars)
-                flash_moved = moves_flash(flash_moved, line, bars, s.song().bars.len())
-                assert wrong_step(s, line, fields[0], flash_moved) == ""
-            }
+/// The run `recorded` with what each step leaves now, and the hash of the saved song at its end.
+priv fn window_run_again(run: u64, recorded: str) -> str needs { std.sys.Fs, std.tasks.Tasks } {
+    let s = State.with_song(key_run_song(run))
+    let lines: Vec<str> = []
+    for line in recorded.split("\n") {
+        let what = line.split("\t")[0].clone()
+        if what == "saved" {
+            lines.push("saved\t${goldens.line_hash(core.encode_song(s.song()))}")
+            continue
         }
+        let words = what.split(" ")
+        if words[0] == "key" {
+            let press = script_key(words[1])
+            s.press_run_key(press)
+        } else { s.run_key_step(words) }
+        lines.push("${what}\t${s.key_run_text()}")
+    }
+    std.text.join(lines, "\n")
+}
+
+test "keys, presses and agents do to the whole window what is as recorded" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        goldens.check("app.GOLDEN_KEY_RUNS", [window_run_again(run, GOLDEN_KEY_RUNS[run]) for run in 0..GOLDEN_KEY_RUNS.len()], GOLDEN_KEY_RUNS)
     }
 }
 
@@ -149,12 +108,10 @@ test "the keys of a run go the same way through the window" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         for run in 0..2u64 {
             let b = Bench.of(State.with_song(key_run_song(run)))
-            let flash_moved = false
             for line in GOLDEN_KEY_RUNS[run].split("\n") {
-                let fields = line.split("\t")
-                if fields[0] == "saved" { continue }
-                let words = fields[0].split(" ")
-                let bars = b.r.state.song().bars.len()
+                let what = line.split("\t")[0].clone()
+                if what == "saved" { continue }
+                let words = what.split(" ")
                 if words[0] == "key" {
                     let press = script_key(words[1])
                     b.input(.Key { key: press.key, mods: press.mods })
@@ -162,9 +119,7 @@ test "the keys of a run go the same way through the window" {
                     b.r.state.run_key_step(words)
                     b.redraw()
                 }
-                b.r.state.stand_as_in_rust(line, bars)
-                flash_moved = moves_flash(flash_moved, line, bars, b.r.state.song().bars.len())
-                assert wrong_step(b.r.state, line, fields[0], flash_moved) == ""
+                assert "${what}\t${b.r.state.key_run_text()}" == line
             }
         }
     }

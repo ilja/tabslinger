@@ -1,4 +1,4 @@
-/// Tool calls against Rust: sessions of random calls, sessions of an agent and a user on songs in
+/// Tool calls as recorded: sessions of random calls, sessions of an agent and a user on songs in
 /// files, arguments that are wrong in one place, and the cursor.
 namespace mcp
 
@@ -73,7 +73,7 @@ priv const USER_KEYS: [(str, core.EditorKey); 17] = [
     ("ExtendRight", .ExtendRight), ("ExtendLeft", .ExtendLeft), ("SelectAll", .SelectAll), ("InsertBarBefore", .InsertBarBefore)
 ]
 
-/// Presses the key as Rust writes it: "ok" or why not.
+/// Presses the key of that word: "ok" or why not.
 priv fn press_word(mut open: core.OpenDocument, word: str) -> str {
     let key = core.EditorKey.DeleteBar
     for known in USER_KEYS { if known.0 == word { key = known.1 } }
@@ -126,65 +126,35 @@ priv fn shared_files() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     std.text.join(files, "|")
 }
 
-/// The reply without what is wrong with a file that is no JSON: the words differ from those of serde.
-priv fn without_json_words(reply: str) -> str {
-    let words = "The file is not a TabSlinger document: "
-    let at = reply.find(words) catch { NotFound => return reply.clone() }
-    let end = reply.find_from("\",\"ok\"", at) catch { NotFound => return reply.clone() }
-    "${reply[0..at + words.len()]}~${reply[end..reply.len()]}"
-}
-
-priv fn bars_of(open: core.OpenDocument) -> Vec<Option<core.BarId>> { [open.document().bar_id(bar) for bar in 0..open.document().song().bars.len()] }
-
-/// The one exception to Rust, by choice: when an agent, undo or redo adds or takes bars, the cursor and
-/// the selection stay with their bars, and in Rust with the numbers of those. After such a step this
-/// puts them where `golden`, a `shared_state`, has them: the rest is compared, and so are the steps after.
-priv fn stand_as_in_rust(mut open: core.OpenDocument, golden: str) {
-    let parts = golden.split("|")
-    let at = parts[0].split(" ")
-    let cursor = core.Cursor { track: word_number(at[0]), bar: word_number(at[1]), voice: word_number(at[2]), pos: core.Fraction.parse(at[3]) ?? core.ZERO, string: word_number(at[4]).to_u8() }
-    if parts[1] == "-" { return open.edit_session({ mut session => session.set_cursor(cursor) }) }
-    let ends = parts[1].split(" ")
-    let from = core.Cursor { bar: word_number(ends[0]), pos: core.Fraction.parse(ends[1]) ?? core.ZERO, ..cursor }
-    let to = core.Cursor { bar: word_number(ends[2]), pos: core.Fraction.parse(ends[3]) ?? core.ZERO, ..cursor }
-    // The cursor is on one of the ends.
-    let anchor = if from == cursor { to } else { from }
-    open.edit_session({ mut session => session.select_range(anchor, cursor) })
-}
-
-priv fn word_number(word: str) -> u64 { std.num.parse_u64(word) ?? 0 }
-
-/// Runs one session and says where it first comes out otherwise.
-priv fn check_shared_session(index: u64) needs { std.test.Asserts } fails { std.sys.IoError } {
+/// The session `recorded` with the results it gives now: a line for each call or key, and the files at the end.
+priv fn shared_session_again(recorded: str) -> str needs { std.test.Asserts } fails { std.sys.IoError } {
+    let lines: Vec<str> = []
     provide { std.sys.MemFs } {
         write_shared_files()?
         let open = sample_document()
-        for line in GOLDEN_SHARED_SESSIONS[index].split("\n") {
+        for line in recorded.split("\n") {
             let part = line.split("\t")
-            let bars = bars_of(open)
-            let state = part[part.len() - 1]
-            let by_choice = if part[0] == "key" { part[1] is "Undo" | "Redo" } else { part[0] != "end" }
-            let got = match part[0] {
+            lines.push(match part[0] {
                 "end" => "end\t${shared_files()?}\t${goldens.line_hash(core.encode_song(open.document().song()))}"
                 "key" => {
                     let done = press_word(mut open, part[1])
-                    if by_choice && bars_of(open) != bars { stand_as_in_rust(mut open, state) }
                     "key\t${part[1]}\t${done}\t${shared_state(open)}"
                 }
                 _ => {
-                    let reply = without_json_words(reply_line(call_tool(mut open, part[0] == "true", part[1], part[2])))
-                    if by_choice && bars_of(open) != bars { stand_as_in_rust(mut open, state) }
-                    "${part[0]}\t${part[1]}\t${part[2]}\t${reply}\t${shared_state(open)}"
+                    let call = call_again(mut open, line)
+                    "${call}\t${shared_state(open)}"
                 }
-            }
-            if got != line {
-                std.test.fail_msg("session ${index}:\ngives ${got}\nnot   ${line}")
-                return
-            }
+            })
         }
     }
+    std.text.join(lines, "\n")
 }
 
-test "an agent and a user on songs in files get on as in Rust, part 1" { for index in 0..30u64 { check_shared_session(index)? } }
-test "an agent and a user on songs in files get on as in Rust, part 2" { for index in 30..60u64 { check_shared_session(index)? } }
-test "an agent and a user on songs in files get on as in Rust, part 3" { for index in 60..90u64 { check_shared_session(index)? } }
+priv fn check_shared_sessions(from: u64) needs { std.test.Asserts } fails { std.sys.IoError } {
+    let now = [shared_session_again(GOLDEN_SHARED_SESSIONS[index])? for index in from..from + SESSIONS_AT_ONCE]
+    goldens.check_part("mcp.GOLDEN_SHARED_SESSIONS", from, now, GOLDEN_SHARED_SESSIONS)
+}
+
+test "an agent and a user on songs in files get on as recorded, from session 0" { check_shared_sessions(0)? }
+test "an agent and a user on songs in files get on as recorded, from session 30" { check_shared_sessions(30)? }
+test "an agent and a user on songs in files get on as recorded, from session 60" { check_shared_sessions(60)? }

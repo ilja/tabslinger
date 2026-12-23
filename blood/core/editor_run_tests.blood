@@ -1,5 +1,5 @@
-/// Editing sessions and lens drafts against the Rust ones: runs of random keys, clicks, agent
-/// edits and lenses, and what drafts and settings dialogs make of random keys and entries.
+/// Editing sessions and lens drafts as recorded: runs of random keys, clicks, agent edits and lenses,
+/// and what drafts and settings dialogs make of random keys and entries.
 namespace core
 
 /// Two tracks with notes in two voices.
@@ -9,7 +9,7 @@ priv fn two_voice_song() -> Song needs { std.test.Asserts } {
     doc.song().to_owned()
 }
 
-/// The song that run `run` starts from, as the oracle picks it.
+/// The song that run `run` starts from.
 priv fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
     match run % 5 {
         0 => sample_song()
@@ -53,7 +53,7 @@ priv fn lens_of_word(word: str) -> LensKind {
     .Text
 }
 
-/// The key as Rust writes it; None for a word that is no key.
+/// The key of a step such as "Digit(5)"; None for a word that is no key.
 priv fn key_of_text(text: str) -> Option<EditorKey> {
     let (name, inner) = call_parts(text)
     let number = parse_small(inner) ?? 0
@@ -108,7 +108,7 @@ priv fn LineHash.add_status(mut h: LineHash, key: EditorKey, targets: LensTarget
 }
 
 /// The cursor, selection and note value, and the hash of every technique's status and of where
-/// play starts, as the oracle writes them.
+/// play starts.
 priv fn session_state_text(mut s: EditorSession) -> str {
     let cursor = s.cursor()
     let hash = LineHash {}
@@ -139,7 +139,10 @@ priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.tes
     let words = what.split(" ")
     match words[0] {
         "key" => {
-            let .Some(key) = key_of_text(words[1]) else { return "no key ${words[1]}" }
+            let .Some(key) = key_of_text(words[1]) else {
+                std.test.fail_msg("no key ${words[1]}")
+                return ""
+            }
             let effect = try { s.press(key)? } catch { e => return "!${e}" }
             return effect_words(effect, s.document().song())
         }
@@ -163,60 +166,35 @@ priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.tes
     ""
 }
 
-/// The one exception to Rust, by choice: when an agent, undo or redo adds or takes bars, the cursor and
-/// the selection stay with their bars, and in Rust with the numbers of those. After such a step this
-/// puts them where `golden` has them, so that all else of it is compared, and so are the steps after it.
-priv fn stand_as_in_rust(mut s: EditorSession, golden: str) {
-    let parts = golden.split("|")
-    let at = parts[0].split(" ")
-    let cursor = Cursor { track: word_number(at, 0), bar: word_number(at, 1), voice: word_number(at, 2), pos: Fraction.parse(at[3]) ?? ZERO, string: word_string(at, 4) ?? 1 }
-    s.set_cursor(cursor)
-    if parts[1] == "-" { return }
-    let anchor = parts[1].split("-")[0].split(" ")
-    s.select_range(Cursor { bar: word_number(anchor, 0), pos: Fraction.parse(anchor[1]) ?? ZERO, ..cursor }, cursor)
-}
-
-/// Runs `golden` and says where it first comes out otherwise. Counts the steps that put the cursor
-/// elsewhere than Rust by choice.
-priv fn check_key_run(index: u64, golden: str, mut elsewhere: u64) needs { std.test.Asserts } {
-    let song = golden_run_song(index)
+/// The run `recorded` with the results it gives now: a line for each step with what it does, its result and the
+/// session after it. At the end everything is undone.
+priv fn key_run_again(run: u64, recorded: str) -> str needs { std.test.Asserts } {
+    let song = golden_run_song(run)
     let start = song_hash(song)
     let s = EditorSession.new(Document.new(move song))
-    for line in golden.split("\n") {
-        let part = line.split("\t")
-        let bars = s.document().bar_ids_between(0, std.u64.MAX)
-        let result = if part[0] == "end" {
+    let lines: Vec<str> = []
+    for line in recorded.split("\n") {
+        let what = line.split("\t")[0].clone()
+        if what == "end" {
             while key_refusal(mut s, .Undo).is_empty() {}
-            song_hash(s.document().song())
-        } else { run_session_step(mut s, part[0]) }
-        if part[0] == "end" { assert result == start }
-        let state = session_state_text(mut s)
-        let by_choice = part[0] is "key Undo" | "key Redo" | "end" || part[0].starts_with("agent ")
-        if state != part[2] && by_choice && s.document().bar_ids_between(0, std.u64.MAX) != bars {
-            stand_as_in_rust(mut s, part[2])
-            state = session_state_text(mut s)
-            elsewhere += 1
+            assert song_hash(s.document().song()) == start
         }
-        if result != part[1] || state != part[2] {
-            std.test.fail_msg("run ${index}: ${part[0]}\ngives ${result}  ${state}\nnot   ${part[1]}  ${part[2]}")
-            return
-        }
+        let result = if what == "end" { start.clone() } else { run_session_step(mut s, what) }
+        lines.push("${what}\t${result}\t${session_state_text(mut s)}")
     }
+    std.text.join(lines, "\n")
 }
 
-priv fn check_key_runs(from: u64, to: u64) needs { std.test.Asserts } {
-    let elsewhere: u64 = 0
-    for i in from..to { check_key_run(i, GOLDEN_KEY_RUNS[i], mut elsewhere) }
-    // The runs reach the exception.
-    assert elsewhere > 0
+/// Runs that each of the tests below makes, so that they run side by side.
+priv const KEY_RUNS_AT_ONCE: u64 = 100
+
+priv fn check_key_runs(from: u64) needs { std.test.Asserts } {
+    goldens.check_part("core.GOLDEN_KEY_RUNS", from, [key_run_again(run, GOLDEN_KEY_RUNS[run]) for run in from..from + KEY_RUNS_AT_ONCE], GOLDEN_KEY_RUNS)
 }
 
-// In parts, so that they run side by side.
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 1" { check_key_runs(0, 100) }
-
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 2" { check_key_runs(100, 200) }
-
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 3" { check_key_runs(200, 300) }
+test "random keys, clicks, lenses and agent edits come out as recorded, from run 0" { check_key_runs(0) }
+test "random keys, clicks, lenses and agent edits come out as recorded, from run 100" { check_key_runs(100) }
+test "random keys, clicks, lenses and agent edits come out as recorded, from run 200" { check_key_runs(200) }
 
 /// All a draft says of itself.
 priv fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
