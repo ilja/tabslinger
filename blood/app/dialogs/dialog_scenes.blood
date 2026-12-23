@@ -1,7 +1,10 @@
 /// Named states of the dialogs for `--scene`. Each has a light twin, such as "export-light".
 namespace app
 
-pub const DIALOG_SCENES: [str; 8] = ["song-settings", "track-settings", "song-settings-custom", "bar-settings", "bar-settings-signs", "export", "export-pdf", "connect-agent"]
+pub const DIALOG_SCENES: [str; 10] = [
+    "song-settings", "track-settings", "song-settings-custom", "bar-settings", "bar-settings-signs", "export", "export-pdf", "export-pdf-writing", "retune-report"
+    "connect-agent",
+]
 
 const LIGHT_TWIN: str = "-light"
 
@@ -15,11 +18,11 @@ fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tas
         return .Some(s)
     }
     let kind: DialogKind = match name {
-        "song-settings" | "song-settings-custom" => .SongSettings
+        "song-settings" | "song-settings-custom" | "retune-report" => .SongSettings
         "track-settings" => .TrackSettings
         "bar-settings" | "bar-settings-signs" => .BarSettings
         "export" => .ExportAudio
-        "export-pdf" => .ExportPdf
+        "export-pdf" | "export-pdf-writing" => .ExportPdf
         "connect-agent" => .ConnectAgent
         _ => return .None
     }
@@ -36,6 +39,12 @@ fn dialog_scene(name: str) -> Option<AppState> needs { std.sys.Fs, std.tasks.Tas
             f.set_text(.Capo, "3")
             f.error = "${core.InvalidEntry.Note { string: 5 }}"
         }
+    }
+    if name == "export-pdf-writing" { s.dialog = .Pdf(PdfDialog { writing: .Some(export.ExportJob.new("/songs/Night Signal.pdf")), progress: 0.4 }) }
+    if name == "retune-report" {
+        let at = core.NotePosition { beat: at_beat(1, 1, core.ZERO), string: 6 }
+        let later_on = core.NotePosition { beat: at_beat(3, 1, core.ZERO), string: 6 }
+        s.dialog = .Unfit(core.unfit_message([at, later_on]) ?? "")
     }
     .Some(s)
 }
@@ -66,7 +75,7 @@ fn Offscreen.focus_dialog(mut o: Offscreen) needs { ui.WindowHost } {
         move cmds
     }
     o.running.focus = id
-    o.scene.eph.pointer_focus = true
+    o.running.hides_ring = true
     o.rest()
 }
 

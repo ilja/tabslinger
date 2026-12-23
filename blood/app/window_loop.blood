@@ -13,6 +13,11 @@ pub struct Running {
     /// What the dialogs want done after the event, and what had the keys last.
     dialog_asks: Vec<DialogAsk> = []
     focus: ui.Id = ui.NO_KEY
+    /// The keys came with a press that is not let go yet.
+    fresh_focus: bool = false
+    /// The app moved the keys, and the ring has to go.
+    hides_ring: bool = false
+    released: bool = false
     /// The event that is being handled came from the pointer.
     by_pointer: bool = false
     /// Where the pointer is, and the shape the window gave it.
@@ -42,14 +47,12 @@ fn Running.settle(mut r: Running, mut scene: ui.Scene<Msg>) needs { std.sys.Fs, 
     r.follow_focus(mut scene)
     if r.inbox.is_empty() { return }
     for msg in std.mem.replace(mut r.inbox, []) { r.handle(msg.clone()) }
-    let moves_keys = r.outbox.find_index { effect => effect is .Focus { .. } }.is_some()
+    for effect in r.outbox { if effect is .Focus { .. } && !r.state.shows_ring { r.hides_ring = true } }
     // `Tick` is only the carrier: it is not taken in.
     ui.dispatch_with(mut scene, mut r, .Tick, draw_running) { mut r, move _msg, move cmds =>
         for effect in move std.mem.replace(mut r.outbox, []) { cmds.push(move effect) }
         move cmds
     }
-    // `ui` shows the ring for keys that the app moved. It is for Tab only.
-    if moves_keys && !r.state.shows_ring { scene.eph.pointer_focus = !scene.focused().is_none() }
 }
 
 /// Updates the state with one message and does what it asks for.
@@ -159,6 +162,7 @@ fn AppState.top_panel(s: AppState) -> Option<(str, Msg)> {
 /// Looks at an input before the scene gets it.
 fn Running.note_input(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
     r.by_pointer = input is .Down { .. } | .Up { .. } | .Move { .. }
+    r.released = input is .Up { .. }
     match input {
         .Down { x, y } | .Move { x, y } | .Up { x, y } => {
             r.pointer_x = x
@@ -180,7 +184,22 @@ fn AppState.pointer_shape(s: AppState, x: f32, y: f32) -> ui.PointerCursor {
 }
 
 /// Gives the frame that was just made the colours of the theme where `ui` has its own.
-fn Running.paint_colors(r: Running, mut window: ui.Window) { kit.paint_own_colors(mut window, r.state.appearance.kit()) }
+fn Running.paint_colors(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg>) {
+    // The ring and the light behind selected text are where the keys are.
+    if scene.focused().is_none() { return }
+    let quiet = r.hide_ring(mut scene)
+    kit.paint_own_colors(mut window, r.state.appearance.kit(), !quiet)
+}
+
+/// `ui` shows the ring also for keys that the app moved, and learns where they are only as the frame is
+/// made. It is for Tab: this hides it from the next frame on, and answers whether this one has it.
+fn Running.hide_ring(mut r: Running, mut scene: ui.Scene<Msg>) -> bool {
+    if !r.hides_ring || scene.focused().is_none() { return false }
+    r.hides_ring = false
+    scene.eph.pointer_focus = true
+    scene.invalidate()
+    true
+}
 
 fn is_pointer_event(ev: ui.engine.HostEvent) -> bool { ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE }
 
@@ -207,7 +226,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         r.sync_window(mut window)
         r.run_dialog_asks(window.host_handle(), found, mut scene)
         let kind = scene.step_host_with(r, mut window, draw_running)
-        r.paint_colors(mut window)
+        r.paint_colors(mut window, mut scene)
         let active = scene.wants_frame()
         if !(kind is .Idle) || window.has_pending_submit() || active != was_active { let _ = window.present(mut scene, kind, active) }
         was_active = active

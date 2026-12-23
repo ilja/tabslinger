@@ -5,6 +5,7 @@ const SONG_SETTINGS_WIDTH: f32 = 720.0
 const TRACK_SETTINGS_WIDTH: f32 = 420.0
 const UNFIT_WIDTH: f32 = 440.0
 const FORM_LIST_HEIGHT: f32 = 320.0
+const FORM_LIST_WIDTH: f32 = 160.0
 const TERM_WIDTH: f32 = 72.0
 const FORM_KEY: str = "song-dialog"
 /// The heights of an entry, of one that is a switch, and of a heading.
@@ -119,7 +120,7 @@ fn draw_settings_form(s: AppState, f: SettingsForm, mut v: ui.View<Msg>) {
     if f.popup.menu.open {
         let picker = f.picker
         let (rows, chosen) = f.rows(picker)
-        kit.popup_list(mut v, "form-list", picker_label(picker), f.popup, rows, chosen, kit.PopupSpec {}, k) { move msg => in_dialog(.Pick { picker, msg: move msg }) }
+        kit.popup_list(mut v, "form-list", picker_label(picker), f.popup, rows, chosen, kit.PopupSpec { width: FORM_LIST_WIDTH }, k) { move msg => in_dialog(.Pick { picker, msg: move msg }) }
     }
 }
 

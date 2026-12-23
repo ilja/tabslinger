@@ -30,7 +30,10 @@ layer NoNative: kit.Native {
     fn set_edited(_host: u64, _edited: bool) {}
 }
 
-fn Bench.step(mut b: Bench) { let _ = b.scene.step_with(b.r, mut b.window, ui.OutlineText {}, draw_running) }
+fn Bench.step(mut b: Bench) {
+    let _ = b.scene.step_with(b.r, mut b.window, ui.OutlineText {}, draw_running)
+    let _ = b.r.hide_ring(mut b.scene)
+}
 
 /// Draws again after a test changed the state by itself.
 fn Bench.redraw(mut b: Bench) {

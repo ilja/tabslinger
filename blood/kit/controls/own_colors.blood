@@ -28,7 +28,8 @@ fn same_ink(a: simd<f16, 4>, b: simd<f16, 4>) -> bool {
 }
 
 /// Call it after each `step_host_with` that made a frame, before the frame is shown.
-pub fn paint_own_colors(mut window: ui.Window, k: Kit) {
+/// Without `ring` there is none in this frame.
+pub fn paint_own_colors(mut window: ui.Window, k: Kit, ring: bool) {
     let c = k.c
     let zero = ui.Rect.zero()
     let clear = ui.Color.clear()
@@ -39,6 +40,7 @@ pub fn paint_own_colors(mut window: ui.Window, k: Kit) {
     let wide = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, RING, clear, c.border_focus, 0.0, 0.0, 0.0, 1.0)
     let thin = ui.engine.quad(zero, zero, ui.engine.QUAD_RECT, 0, 0.0, 1.0, clear, c.border_focus, 0.0, 0.0, 0.0, 1.0)
     let selected = false
+    let ringed = false
     for i in 0..window.core.fb.quads.len() {
         let q = window.core.fb.quads[i]
         if q.kind != ui.engine.QUAD_RECT { continue }
@@ -52,7 +54,12 @@ pub fn paint_own_colors(mut window: ui.Window, k: Kit) {
             }
             continue
         }
-        if !same_ink(q.border, ui_ring.border) || !same_ink(q.second_ink, ui_ring.second_ink) || !same_ink(q.fill, ui_ring.fill) { continue }
+        if ringed || !same_ink(q.border, ui_ring.border) || !same_ink(q.second_ink, ui_ring.second_ink) || !same_ink(q.fill, ui_ring.fill) { continue }
+        if !ring {
+            window.core.fb.quads[i].border = light.border
+            continue
+        }
+        ringed = true
         let radii = std.simd.f16x4.to_array(q.radii)
         let step = ((radii[0].to_f32() - UI_RING_OUT) % 0.5) / RING_INSIDE
         // How far the edge moves out from where `ui` drew it.
@@ -65,5 +72,11 @@ pub fn paint_own_colors(mut window: ui.Window, k: Kit) {
         let look = if step > 1.5 { thin } else { wide }
         window.core.fb.quads[i].border = look.border
         window.core.fb.quads[i].second_ink = look.second_ink
+        // `ui` puts the ring under the control. One inside it has to be over its fill.
+        if step > 0.5 && i + 1 < window.core.fb.quads.len() {
+            let over = window.core.fb.quads[i]
+            window.core.fb.quads[i] = window.core.fb.quads[i + 1]
+            window.core.fb.quads[i + 1] = over
+        }
     }
 }

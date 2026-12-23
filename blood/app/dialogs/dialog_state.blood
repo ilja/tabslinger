@@ -75,9 +75,13 @@ pub fn AppState.open_dialog(mut s: AppState, kind: DialogKind, mut tx: Tx) {
         .ConnectAgent => .Connect(ConnectDialog {})
         .SongSettings | .TrackSettings | .BarSettings => if form is .Some(opened) { .Settings(opened.clone()) } else { .Closed }
     }
-    // The ring around what has the keys shows from the first Tab on.
+    if s.dialog.first_stop() is .Some(id) { s.focus_first(id, mut tx) }
+}
+
+/// Gives the keys to `id` as a dialog opens. The ring around them shows from the first Tab on.
+fn AppState.focus_first(mut s: AppState, id: ui.Id, mut tx: Tx) {
     s.shows_ring = false
-    if s.dialog.first_stop() is .Some(id) { tx.ask(.Focus { id }) }
+    tx.ask(.Focus { id })
 }
 
 pub fn AppState.close_dialog(mut s: AppState) { s.dialog = .Closed }

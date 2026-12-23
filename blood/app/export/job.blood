@@ -81,7 +81,12 @@ pub layer ExportThread: ExportDesk, ExportOrders {
         loop {
             std.sync.Shared.with(bell, { bell => bell.acquire(1) })
             let (order, closed) = std.sync.Shared.with_mutex(board, { mut b => (b.take(), b.closed) })
-            if closed || order is .Some(_) { return order }
+            if closed {
+                // Whoever asks again hears the same.
+                std.sync.Shared.with(bell, { bell => bell.release(1) })
+                return .None
+            }
+            if order is .Some(_) { return order }
         }
     }
     fn report(progress: f64) -> bool { std.sync.Shared.with_mutex(board, { mut b => b.report(progress) }) }

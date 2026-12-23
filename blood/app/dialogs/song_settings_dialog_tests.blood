@@ -1,3 +1,336 @@
+/// The settings of the song, a track and a bar, used with keys and clicks.
 namespace app
 
-test "placeholder of dialogs/song_settings_dialog_tests" { assert true }
+test "typing over fields and pressing return is one undo step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.type_text("Night 3")
+        for _ in 0..3u64 { b.key("Tab") }
+        b.type_text("140")
+        b.key("↩")
+        assert b.r.state.song().title == "Night 3" && b.r.state.song().bars[0].tempo_bpm == 140
+        assert b.steps() == ["Song settings"] && !b.is_open()
+        b.key("⌘Z")
+        assert b.r.state.song() == core.sample_song()
+    }
+}
+
+test "escape and an untouched OK change nothing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.type_text("Night")
+        b.key("Esc")
+        assert !b.is_open()
+        for id in ["song-settings", "track-settings", "bar-settings"] {
+            b.run(id)
+            b.key("↩")
+            assert !b.is_open()
+        }
+        assert b.r.state.open.document().revision() == 0
+    }
+}
+
+test "OK keeps the fields that an agent changed meanwhile" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.agent_runs(.SetTempo(core.SetTempo { bar: 1, bpm: 77 }))
+        b.type_text("Mine")
+        b.click("song-dialog/panel/footer/ok")
+        assert b.r.state.song().title == "Mine" && b.r.state.song().bars[0].tempo_bpm == 77
+    }
+}
+
+test "a bad entry keeps the dialog open with a message" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        for _ in 0..3u64 { b.key("Tab") }
+        b.type_text("9")
+        b.key("↩")
+        assert b.is_open() && b.shows("Tempo is a number from 20 to 400.")
+        assert b.r.state.open.document().revision() == 0
+        b.type_text("0")
+        b.key("↩")
+        assert !b.is_open() && b.r.state.song().bars[0].tempo_bpm == 90
+    }
+}
+
+test "a song that took the place of another is not changed" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.r.state.replace_song(core.sample_song(), .None)
+        b.type_text("Mine")
+        b.key("↩")
+        assert b.shows("Another song is open now. Cancel and open the settings again.")
+        assert b.r.state.open.document().revision() == 0
+    }
+}
+
+test "bar settings change the bar of the cursor" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.r.state.place_cursor(later.Cursor { bar: 2 })
+        b.run("bar-settings")
+        assert b.shows("Bar Settings — Bar 3")
+        b.type_text("70")
+        b.key("↩")
+        assert b.r.state.song().bars[0].tempo_bpm == 96 && b.r.state.song().bars[2].tempo_bpm == 70
+        assert b.steps() == ["Bar settings"]
+    }
+}
+
+test "a double click on the title block opens the song settings" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        let r = b.rect("frame/middle/score/page/systems/title-block")
+        b.click_at(r.x + 40.0, r.y + 20.0)
+        assert !b.is_open()
+        b.input(.Tick { now_ns: 5_000_000_000 })
+        b.click_at(r.x + 40.0, r.y + 20.0)
+        assert !b.is_open()
+        b.click_at(r.x + 40.0, r.y + 20.0)
+        assert b.r.state.dialog is .Settings(_)
+        assert b.focused_name() == "Title"
+    }
+}
+
+test "return applies with a list focused, and tells of notes that did not fit" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        // An open low E, which no string can play above capo 12.
+        b.r.state.edit_note(1, 6, 0)
+        b.run("song-settings")
+        b.retype("right/Capo", "12")
+        assert b.shows("Keep pitches")
+        let keep = b.rect("$FORM_COLUMNS/right/Notes/segments")
+        b.click_at(keep.right() - 10.0, keep.y + 10.0)
+        b.click_entry("left/Key", "select")
+        b.key("Esc")
+        assert b.is_open() && !b.has("form-list")
+        b.key("↩")
+        assert b.r.state.song().tracks[0].capo == 12
+        assert b.shows("Some notes did not fit") && b.shows("did not fit the new tuning")
+        b.key("↩")
+        assert !b.is_open()
+    }
+}
+
+fn add_bass() -> core.Command { .AddTrack(core.AddTrack { name: "Bass", instrument: "", tuning: core.STANDARD_TUNING, capo: 0, at: .None }) }
+
+/// Two tracks, and the settings open for the second.
+fn second_track_bench(id: str) -> Bench needs { BenchHost } {
+    let b = sample_bench()
+    b.agent_runs(add_bass())
+    b.r.state.go_to_track(1)
+    b.run(id)
+    b
+}
+
+test "a dialog closes when an agent deletes its track" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = second_track_bench("track-settings")
+        assert b.shows("Track Settings — Track 2")
+        b.agent_runs(.DeleteTrack(core.DeleteTrack { track: 2 }))
+        assert !b.is_open() && b.shows("The settings closed: what they were for is gone.")
+        // It stays to be read.
+        b.pass(60.0)
+        assert b.r.state.status_error is .Some(_)
+    }
+}
+
+test "song settings keep what was typed when an agent deletes the current track" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = second_track_bench("song-settings")
+        b.type_text("Night 3")
+        b.agent_runs(.DeleteTrack(core.DeleteTrack { track: 2 }))
+        assert b.is_open() && b.shows("Its track is gone. The track fields now show another track.")
+        b.key("↩")
+        assert b.r.state.song().title == "Night 3"
+        assert b.r.state.song().tracks[0] == core.sample_song().tracks[0]
+    }
+}
+
+test "a dialog follows its track when an agent moves it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = second_track_bench("track-settings")
+        b.agent_runs(.MoveTrack(core.MoveTrack { track: 2, to: 1 }))
+        assert b.shows("Track Settings — Track 1")
+        b.type_text("Low end")
+        b.key("↩")
+        assert b.track_names() == ["Low end", core.sample_song().tracks[0].name.clone()]
+    }
+}
+
+test "bar settings and their ending stay with the bar when an agent inserts one before" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("bar-settings")
+        b.retype("right/Ending numbers", "1")
+        b.retype("left/Section name", "Start")
+        b.agent_runs(.InsertBars(core.InsertBars { bar: 1, count: 1 }))
+        assert b.shows("Bar Settings — Bar 2")
+        b.key("↩")
+        let bars: view Vec<core.MasterBar> = b.r.state.song().bars
+        assert bars[0].ending.is_empty() && bars[1].ending.numbers() == [1u8]
+        assert bars[2].ending.is_empty() && bars[1].section == .Some("Start")
+    }
+}
+
+test "the sound and the double take chosen in the dialog reach the track" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.click_entry("right/Double take", "switch")
+        let sound = b.rect("$FORM_COLUMNS/right/Starting sound/segments")
+        b.click_at(sound.right() - 10.0, sound.y + 10.0)
+        b.click("song-dialog/panel/footer/ok")
+        let mix = b.r.state.song().tracks[0].mix
+        assert mix.sound == .Distorted && mix.double_take
+        assert b.steps() == ["Song settings"]
+    }
+}
+
+test "repeats and endings set in bar settings are one undo step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("bar-settings")
+        assert !b.shows("Times played")
+        b.click_entry("right/repeats/Repeat start", "switch")
+        b.click_entry("right/repeats/Repeat end", "switch")
+        b.retype("right/Times played", "3")
+        b.retype("right/Ending numbers", "1, 2")
+        b.retype("right/Ending's last bar", "2")
+        b.key("↩")
+        assert !b.is_open() && b.steps() == ["Bar settings"]
+        let bars: view Vec<core.MasterBar> = b.r.state.song().bars
+        assert bars[0].repeat_start && bars[0].repeat_end == core.PlayCount.new(3)
+        assert bars[0].ending.numbers() == [1u8, 2] && bars[1].ending.numbers() == [1u8, 2] && bars[2].ending.is_empty()
+    }
+}
+
+/// Opens a list and takes the row `downs` further down.
+fn Bench.choose_row(mut b: Bench, entry: str, downs: u64) needs { BenchHost } {
+    b.click_entry(entry, "select")
+    for _ in 0..downs { b.key("↓") }
+    b.key("↩")
+}
+
+test "swing and signs chosen in bar settings are one undo step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("bar-settings")
+        b.choose_row("right/At the start", 1)
+        b.choose_row("right/At the end", 2)
+        // The keys are back on the list, and Tab goes on from there.
+        assert b.is_open() && b.focused_name().contains("At the end")
+        let swing = b.rect("$FORM_COLUMNS/left/Swing/segments")
+        b.click_at(swing.x + swing.w * 0.5, swing.y + 10.0)
+        b.click("song-dialog/panel/footer/ok")
+        assert b.r.state.bar_course() == BarCourse { swing: .Eighths, start_sign: .Some(.Segno), end_sign: .Some(.Fine) }
+        assert b.steps() == ["Bar settings"]
+    }
+}
+
+test "a key and a time signature are chosen, and one that is not listed is typed" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        // E minor is before F minor, and 4/4 before 3/4.
+        b.choose_row("left/Key", 1)
+        b.choose_row("left/Time signature/meter", 1)
+
+        assert b.shows("F minor") && b.shows("3/4") && !b.has("$FORM_COLUMNS/left/Time signature/meter/Beat value")
+        b.choose_row("left/Time signature/meter", 7)
+        b.click("$FORM_COLUMNS/left/Time signature/meter/Beats per bar")
+        b.type_text("7")
+        b.key("Tab")
+        b.type_text("16")
+        b.key("↩")
+        let bar = b.r.state.song().bars[0]
+        assert bar.key.label() == "F minor" && bar.meter == core.TimeSignature { numerator: 7, denominator: 16 }
+    }
+}
+
+test "a tuning is chosen or typed, and a wrong note name is told" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("track-settings")
+        b.choose_row("left/Tuning", 3)
+        assert b.shows("Drop D") && b.shows("Keep frets")
+        // "Custom" is the last; its fields start from the tuning that was chosen.
+        b.choose_row("left/Tuning", 9)
+        assert b.shows("Custom") && b.shows("Strings, low to high") && b.shows("D2")
+        b.click("$FORM_COLUMNS/left/Strings/strings#1/input")
+        b.type_text("H1")
+        b.key("↩")
+        assert b.shows("String 5 needs a note name such as E2.")
+        b.key("⌘A")
+        b.type_text("b1")
+        b.key("↩")
+        assert !b.is_open()
+        assert b.r.state.song().tracks[0].tuning.open_midi == [64u8, 59, 55, 50, 35, 38]
+        assert b.steps() == ["Track settings"]
+    }
+}
+
+test "tab goes through the settings as in the Rust app" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let track = ["Track name", "Instrument", "Tuning", "Capo", "Starting sound", "Double take", "Volume", "Cancel", "OK", "Close"]
+        let song = ["Title", "Subtitle", "Artist", "Tempo", "Key", "Time signature"]
+        let bar = ["Tempo", "Key", "Time signature", "Swing", "Section name", "Repeat start", "Repeat end", "Ending numbers", "Ending's last bar", "At the start", "At the end", "Cancel", "OK", "Close"]
+        let whole: Vec<str> = [name.clone() for name in song]
+        for name in track { whole.push(name.clone()) }
+        check_tab_round("song-settings", whole)?
+        check_tab_round("track-settings", track)?
+        check_tab_round("bar-settings", bar)?
+    }
+}
+
+@derive(Copy, Eq)
+struct OtherOrder {}
+
+fn check_tab_round(id: str, wanted: [str]) needs { BenchHost } fails { OtherOrder } {
+    let b = sample_bench()
+    b.run(id)
+    let found = b.tab_round()
+    assert found.len() == wanted.len()
+    for i in 0..wanted.len() { if !found[i].contains(wanted[i]) { fail OtherOrder {} } }
+}
+
+test "a field that gets the keys is selected whole, by Tab and by a click" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.type_text("A")
+        b.key("Tab")
+        b.key("⇧Tab")
+        b.type_text("B")
+        b.retype("left/Subtitle", "C")
+        b.retype("left/Title", "D")
+        b.key("↩")
+        assert b.r.state.song().title == "D" && b.r.state.song().subtitle == "C"
+    }
+}
+
+test "the settings fit the smallest window, and scroll to what gets the keys" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for id in ["song-settings", "track-settings", "bar-settings"] {
+            let b = Bench.sized(AppState.with_song(core.sample_song()), MIN_WINDOW_SIZE)
+            b.run(id)
+            if id == "bar-settings" { b.click_entry("right/repeats/Repeat end", "switch") }
+            for button in ["ok", "cancel"] { assert b.rect("song-dialog/panel/footer/$button").bottom() <= 600.0 }
+            let view = b.rect("song-dialog/panel/body/form")
+            for _ in 0..20u64 {
+                b.key("Tab")
+                let id = b.scene.focused()
+                if !is_inside(b.scene, id, form_content()) { continue }
+                let at = b.scene.rect_of(id) ?? ui.Rect.zero()
+                assert at.y >= view.y - 0.5 && at.bottom() <= view.bottom() + 0.5
+            }
+        }
+    }
+}

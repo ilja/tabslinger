@@ -449,10 +449,16 @@ test "the ring of the keys has the accent and stands as far off as in the Rust k
     for case in cases {
         let b = Bench.open(case.0)
         b.key(.Tab)
-        paint_own_colors(mut b.window, b.app.k)
+        paint_own_colors(mut b.window, b.app.k, true)
         let rings = painted(b, b.app.k.c.border_focus, true)
         let .Some(control) = b.scene.rect_of(case.1) else { assert false; return }
         assert rings.len() == 1 && rect_of_quad(rings[0]) == control.inset(0.0 - case.2)
+
+        // Without the ring no frame of its ink is left.
+        let c = Bench.open(case.0)
+        c.key(.Tab)
+        paint_own_colors(mut c.window, c.app.k, false)
+        assert painted(c, c.app.k.c.border_focus, true).is_empty()
     }
 }
 
@@ -488,7 +494,7 @@ test "selected text stands on the accent" {
     let at = ui.Rect.new(8.0, 8.0, 30.0, 16.0)
     b.window.core.fb.quads.push(ui.engine.quad(at, at, ui.engine.QUAD_RECT, ui.engine.QUAD_FIELD_MARK, 0.0, 0.0, UI_SELECTION, clear, 0.0, 0.0, 0.0, 1.0))
     assert painted(b, light, false).is_empty()
-    paint_own_colors(mut b.window, b.app.k)
+    paint_own_colors(mut b.window, b.app.k, true)
     assert painted(b, light, false).len() == 1
 }
 

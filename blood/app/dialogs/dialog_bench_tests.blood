@@ -1,3 +1,148 @@
+/// What the tests of the dialogs share: the thread of the exports, a clipboard and a printer in
+/// memory, and edits as an agent makes them.
 namespace app
 
-test "placeholder of dialogs/dialog_bench_tests" { assert true }
+bundle DialogHost = { ExportDesk, ExportOrders, kit.Clipboard, kit.Printer, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host }
+
+/// What the fake clipboard holds.
+service ClipboardText { fn text() -> str }
+
+layer MemoryClipboard(move kept: std.sync.Mutex<str>): kit.Clipboard, ClipboardText {
+    fn write(_host: u64, text: str) -> bool {
+        kept.with() { mut h => h = text.clone() }
+        true
+    }
+    fn text() -> str {
+        let now: str = ""
+        kept.with() { mut h => now.push(h) }
+        now
+    }
+}
+
+/// Every print is cancelled in the panel.
+layer NoPrinter: kit.Printer {
+    fn print_pdf(_pdf: [u8], _name: str, _width: f64, _height: f64) -> u32 { 1 }
+}
+
+/// Where no fonts are.
+fn nowhere() -> Resources { Resources { fonts: "/nowhere", assets: "/nowhere" } }
+
+/// Does what the dialogs asked of the window, as the event loop does between two events.
+fn Bench.run_asks(mut b: Bench) needs { DialogHost } {
+    b.r.run_dialog_asks(0, nowhere(), mut b.scene)
+    b.step()
+}
+
+fn sample_bench() -> Bench needs { std.tasks.Tasks } { Bench.of(AppState.with_song(core.sample_song())) }
+
+/// The labels of the undo steps, oldest first.
+fn Bench.steps(b: Bench) -> Vec<str> { [step.label.clone() for step in b.r.state.open.document().history()] }
+
+/// One command as an agent sends it.
+fn Bench.agent_runs(mut b: Bench, command: core.Command) {
+    try { let _ = b.r.state.open.session.edit_document<core.Outcome, core.CommandError> { mut d => d.apply(.Agent, "Agent", command)? } } catch { error => assert "$error" == "the command runs" }
+    b.r.state.refresh_score()
+    b.redraw()
+}
+
+fn Bench.is_open(b: Bench) -> bool { b.r.state.dialog.is_open() }
+
+const FORM_COLUMNS: str = "song-dialog/panel/body/form/view/content/columns"
+
+/// Presses a control of the settings: its column and its label.
+fn Bench.click_entry(mut b: Bench, entry: str, control: str) needs { BenchHost } { b.click("$FORM_COLUMNS/$entry/$control") }
+
+/// Replaces what a field of the settings holds.
+fn Bench.retype(mut b: Bench, entry: str, text: str) needs { BenchHost } {
+    b.click_entry(entry, "input")
+    b.type_text(text)
+}
+
+/// The name of each control that Tab goes to, from the one that has the keys now until it is there again.
+fn Bench.tab_round(mut b: Bench) -> Vec<str> needs { BenchHost } {
+    let first = b.scene.focused()
+    let names: Vec<str> = []
+    loop {
+        names.push(b.focused_name())
+        b.key("Tab")
+        if b.scene.focused() == first || names.len() > 40 { return names }
+    }
+}
+
+/// The label of what has the keys.
+fn Bench.focused_name(b: Bench) -> str {
+    let id = b.scene.focused()
+    if b.r.state.dialog is .Settings(form) { if form.entry_at(id) is .Some(entry) { return entry.label() } }
+    b.scene.a11y.speak(id)
+}
+
+test "every dialog has a way out by Escape, and nothing of the song changes" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for id in ["song-settings", "track-settings", "bar-settings", "export-audio", "export-pdf", "connect-agent"] {
+            let b = sample_bench()
+            b.run(id)
+            assert b.is_open() && b.r.state.has_modal()
+            // Keys stay out of the song, and other dialogs out of the window.
+            b.key("⌘Z")
+            b.run("settings")
+            assert b.r.state.settings_dialog.open == (id == "connect-agent")
+            b.key("Esc")
+            assert !b.is_open() && !b.r.state.settings_dialog.open
+            assert b.r.state.open.document().revision() == 0
+        }
+    }
+}
+
+test "a press beside a dialog closes it, and one beside its open list only the list" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.click_entry("left/Key", "select")
+        assert b.has("form-list")
+        b.click_at(10.0, 880.0)
+        assert !b.has("form-list") && b.is_open()
+        b.click_at(10.0, 880.0)
+        assert !b.is_open()
+    }
+}
+
+test "tab goes through the settings of the app, About and the unsaved question as in the Rust app" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("settings")
+        let wanted = ["Close", "Appearance", "Light theme", "Dark theme", "Import Theme", "String keys (10F)", "Sound notes while typing", "Allow agent edits", "Connect an Agent"]
+        let names = b.tab_round()
+        assert names.len() == wanted.len()
+        for i in 0..names.len() { assert names[i].contains(wanted[i]) }
+        b.key("Esc")
+
+        b.run("about")
+        assert b.tab_round().len() == 1 && b.focused_name().contains("OK")
+        b.key("↩")
+        assert b.r.state.popup is .None
+
+        b.r.state.edit_note(1, 1, 3)
+        b.run("file-new")
+        let answers = b.tab_round()
+        assert answers.len() == 3 && answers[0].contains("Save") && answers[1].contains("Don") && answers[2].contains("Cancel")
+        // Return saves, whatever has the keys.
+        b.key("⇧Tab")
+        assert b.focused_name().contains("Cancel")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.None)
+        b.key("↩")
+        assert ui.desktop.MemoryDesktopCtrl.save_calls().len() == 1
+    }
+}
+
+test "the ring shows from the first Tab in a dialog on" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("export-pdf")
+        assert b.focused_name().contains("Close") && !b.scene.focus_visible()
+        b.key("Tab")
+        assert b.scene.focus_visible()
+        b.key("Esc")
+        b.run("connect-agent")
+        assert !b.scene.focus_visible()
+    }
+}

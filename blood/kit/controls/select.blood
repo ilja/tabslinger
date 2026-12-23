@@ -34,6 +34,8 @@ pub fn select<Msg: std.Clone>(
             font: ui.Font.sized(0.0, 0)
             bg: .Some(k.dim(fill, strength))
             hover_bg: if disabled { .None } else { .Some(hover) }
+            // `ui` shows it for the keys too, which have their ring.
+            pressed_bg: .Some(k.dim(fill, strength))
             border_w: if spec.invalid { 1.0 } else { HAIRLINE }
             border: .Some(k.dim(edge, strength))
             focus_for: owner

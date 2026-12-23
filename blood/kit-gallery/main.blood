@@ -14,6 +14,7 @@ const COUNTED: u64 = 20
 fn frame(app: App, mut scene: ui.Scene<Msg>, mut window: ui.Window) needs { ui.WindowHost } {
     scene.invalidate()
     let kind = scene.step_host_with(app, mut window, draw)
+    kit.paint_own_colors(mut window, app.k, true)
     let _ = window.present_offscreen(mut scene, kind, false)
 }
 
