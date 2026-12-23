@@ -80,7 +80,7 @@ fn Bench.agent(mut b: Bench, tool: str, arguments: str) -> mcp.Response needs { 
 }
 
 /// An agent plays from `bar`, counted from 0.
-priv fn AppState.agent_plays(mut s: AppState, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
+fn AppState.agent_plays(mut s: AppState, from: u64, looping: Option<bool>) { let _ = mcp.host_call(mut s, mcp.ReplyHead.of(s.open), .Play { bars: mcp.HostBars { from, to: .None }, looping, speed: .None }) }
 
 test "space plays from the cursor and stops, and the window rests again" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
@@ -517,5 +517,59 @@ test "the agent plays bars and reads where it is" {
         assert b.r.state.agent_call(agent_request("get_playback", "{}")).result.contains("\"bar\":4")
         assert b.r.state.agent_call(agent_request("stop_playback", "{}")).result.contains("\"state\":\"stopped\"")
         assert !b.r.state.has_dialog()
+    }
+}
+
+test "the user's play after an agent's that is paused takes the user's loop" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.loop_bars(bars(2, 4))
+        b.r.state.agent_plays(0, .Some(true))
+        b.wait(0.2)
+        b.press("play-pause")
+        b.tap("Space")
+        assert !b.r.state.looping() && b.playhead().bar == 0
+        b.wait(5.0 * BAR)
+        // The whole song plays, not the bars of the window.
+        assert b.doing() == .Playing && b.playhead().bar == 5
+    }
+}
+
+test "after a count-in the song counts as playing, also before the next command is taken" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.r.state.settings.count_in = true
+        b.tap("Space")
+        b.wait(1.5 * BAR)
+        b.r.state.player.line[0].held = true
+        b.run("volume-down")
+        assert b.doing() == .Playing
+    }
+}
+
+test "play goes on where a paused song was moved to, also before the engine knows" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("Space")
+        b.wait(0.2)
+        b.press("play-pause")
+        b.r.state.player.line[0].held = true
+        b.r.state.play_from_bar(5)
+        b.r.state.play_or_pause()
+        assert b.playhead().bar == 5
+    }
+}
+
+test "the playhead still moves after thousands of commands in one play" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = quiet_sample()
+        b.tap("Space")
+        b.wait(BAR)
+        for _ in 0..9u64 {
+            for _ in 0..1_000u64 { b.r.state.player.send(.Volume(90)) }
+            b.frame(DISPLAY_FRAME)
+        }
+        b.wait(BAR)
+        assert b.playhead().bar == 2
     }
 }

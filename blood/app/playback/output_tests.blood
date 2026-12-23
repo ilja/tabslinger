@@ -261,3 +261,114 @@ test "the audio thread asks the heap for nothing, whatever it is told" {
         assert blocks == 120 && s.player.state() == .Stopped
     }
 }
+
+/// A window on the speakers with a song that is slow to make ready, playing.
+priv fn long_song_playing() -> Bench needs { DeviceControl, PlaybackDesk, SoundOutput, std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    let b = speakers_bench(core.long_sample_song(300))
+    b.key("Space")
+    b.turn(0.0)
+    b.turn(0.1)
+    b
+}
+
+/// The thread makes the song that waits.
+priv fn make_ordered_song() needs { PlaybackOrders, std.test.Asserts } {
+    let .Some(order) = PlaybackOrders.next() else { return assert false }
+    PlaybackOrders.made(PreparedSong { number: order.number, playback: order.prepare() })
+}
+
+test "a second press while the speakers open takes the first one back" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        for button in [false, true] {
+            let b = speakers_bench(core.sample_song())
+            b.key("Space")
+            assert b.r.state.open_wanted_speakers()
+            if button { b.r.state.play_or_pause() } else { b.key("Space") }
+            b.turn(0.0)
+            b.turn(0.1)
+            assert b.doing() == .Stopped && b.r.state.player.playhead is .None
+        }
+    }
+}
+
+test "a play that waits for the speakers gives way to an agent's" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = speakers_bench(core.sample_song())
+        b.key("Space")
+        b.r.state.open_speakers()
+        b.r.state.agent_plays(4, .Some(true))
+        b.turn(0.0)
+        b.turn(0.1)
+        assert b.doing() == .Playing && b.playhead().bar == 4 && b.r.state.looping() && !b.r.state.settings.looping
+    }
+}
+
+test "a refusal is forgotten when no play was there to tell it to" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        DeviceControl.unplug("there is no output device")
+        let b = speakers_bench(core.sample_song())
+        // As before a call of play whose arguments turn out wrong.
+        b.r.state.open_speakers()
+        b.turn(0.1)
+        DeviceControl.unplug("")
+        b.key("Space")
+        b.turn(0.0)
+        assert b.doing() == .Playing
+    }
+}
+
+test "a typed note does not open a device that fails at once over and over" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = speakers_bench(core.sample_song())
+        DeviceControl.break_for("the sound engine failed")
+        b.key("3")
+        for _ in 0..3u64 { b.turn(0.1) }
+        assert DeviceControl.said() == "open close"
+    }
+}
+
+test "the output rests only once the engine took every command" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = speakers_bench(core.sample_song())
+        b.key("3")
+        b.turn(0.0)
+        // The device takes its time: its thread asks for nothing yet.
+        b.r.state.now += IDLE
+        let _ = b.r.state.tend_sound()
+        assert DeviceControl.said() == "open start"
+        b.turn(0.1)
+        b.turn(IDLE)
+        assert DeviceControl.said() == "rest"
+    }
+}
+
+test "a jump right after an edit that is still made ready goes to the bar of the edited song" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = long_song_playing()
+        let _ = b.agent("insert_bars", "\"bar\":1,\"count\":8")
+        b.r.state.play_from_bar(20)
+        b.turn(0.1)
+        b.turn(0.1)
+        assert b.doing() == .Playing && b.playhead().bar == 20
+        // The song that was on its way is not needed any more.
+        let sent = b.commands_sent()
+        b.turn(0.1)
+        assert PlaybackOrders.next() is .None && b.commands_sent() == sent
+    }
+}
+
+test "a song that gets ready after the stop is not sent, and wakes nothing" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+        let b = long_song_playing()
+        let _ = b.agent("insert_bars", "\"bar\":1,\"count\":1")
+        b.turn(0.1)
+        b.key("Space")
+        b.turn(0.1)
+        b.turn(0.1)
+        b.turn(IDLE)
+        let _ = DeviceControl.said()
+        make_ordered_song()
+        b.turn(0.1)
+        assert DeviceControl.said() == "" && b.r.state.player.transport.resting
+    }
+}

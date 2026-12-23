@@ -256,7 +256,7 @@ priv fn stepped_speed(speed: u16, faster: bool) -> u16 {
 pub fn AppState.step_speed(mut s: AppState, faster: bool) { s.set_speed(stepped_speed(s.player.speed, faster)) }
 
 /// Where the document is.
-priv fn AppState.song_version(s: AppState) -> sound.SongVersion { sound.SongVersion { document: s.open.id().number(), revision: s.open.document().revision() } }
+fn AppState.song_version(s: AppState) -> sound.SongVersion { sound.SongVersion { document: s.open.id().number(), revision: s.open.document().revision() } }
 
 /// Keeps the engine's song the document's: an edit is sent over, another song stops play. An edit is
 /// made ready at once when that is quick, else the window has it done beside its own thread.
