@@ -130,7 +130,7 @@ priv fn counted_beats(count: u64) -> str { if count == 1 { "1 beat" } else { "${
 
 /// The written value of a beat without its tuplet, or `fallback` when it has no note value.
 priv fn value_of(beat: Beat, fallback: NoteValue) -> NoteValue {
-    let .Some(value) = NoteValue.of_duration(beat.duration) else { return fallback }
+    let .Some(value) = NoteValue.from_duration(beat.duration) else { return fallback }
     NoteValue { tuplet: Tuplets {}, ..value }
 }
 

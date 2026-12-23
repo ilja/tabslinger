@@ -19,8 +19,8 @@ test "note values convert to and from durations" {
     let duration = triplet.duration()?
     assert duration.base == Fraction.new(1, 8)
     assert duration.length() == Fraction.new(1, 12)
-    assert NoteValue.of_duration(duration) == .Some(triplet)
-    for denominator in [12u64, 256] { assert NoteValue.of_duration(Duration.plain(denominator)).is_none() }
+    assert NoteValue.from_duration(duration) == .Some(triplet)
+    for denominator in [12u64, 256] { assert NoteValue.from_duration(Duration.plain(denominator)).is_none() }
 }
 
 test "note values refuse a length that is none and a fourth dot" {

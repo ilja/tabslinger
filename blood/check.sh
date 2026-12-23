@@ -48,9 +48,14 @@ check_goldens() {
 }
 
 blood check
-# Its advice, about the packages of the compiler too, would drown a refusal.
+# Its advice about the packages of the compiler would drown the rest; ours has to be followed, or a
+# reason goes into blood-lint.json.
+ours=$(sed -n '/members/,/]/p' workspace.blood | grep -o '"[^"]*"' | tr -d '"' | tr '-' '_' | paste -sd '|' -)
 if ! blood lint > "$scratch/lint" 2>&1; then
   grep -v ': advice lint' "$scratch/lint" >&2
+  exit 1
+fi
+if grep -E ": advice lint\\[[a-z_]+\\] \\(($ours)\\." "$scratch/lint" >&2; then
   exit 1
 fi
 echo "ok: lint"

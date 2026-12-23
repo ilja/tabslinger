@@ -26,7 +26,7 @@ test "a new bend applies the first preset at once" {
 
 test "number keys pick presets, and editing marks them changed" {
     let lens = curve_on(.Bend, lens_targets_at(5, 0, 1, 3))
-    assert lens.press(.Char('3')) && lens.preset() == .Some(2) && lens.curve() == CurveDraft.of_bend(BendCurve.bend_release()) && !lens.changed_from_preset()
+    assert lens.press(.Char('3')) && lens.preset() == .Some(2) && lens.curve() == CurveDraft.from_bend(BendCurve.bend_release()) && !lens.changed_from_preset()
     assert lens.press(.ShiftRight) && lens.changed_from_preset() && !lens.press(.Char('9'))
     // Its own key is left to the frame, which closes.
     assert !lens.press(.Char('b'))

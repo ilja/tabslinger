@@ -22,7 +22,7 @@ pub fn CurveTab.preset(t: CurveTab, index: u64) -> CurvePreset {
                 3 => ("Pre-bend", BendCurve.pre_bend())
                 _ => ("Pre-bend + release", BendCurve.pre_bend_release())
             }
-            CurvePreset { name, draft: CurveDraft.of_bend(bend) }
+            CurvePreset { name, draft: CurveDraft.from_bend(bend) }
         }
         .Whammy => {
             let (name, whammy) = match index {
@@ -32,7 +32,7 @@ pub fn CurveTab.preset(t: CurveTab, index: u64) -> CurvePreset {
                 3 => ("Pre-dive", WhammyCurve.pre_dive())
                 _ => ("Pre-dive + return", WhammyCurve.pre_dive_return())
             }
-            CurvePreset { name, draft: CurveDraft.of_whammy(whammy) }
+            CurvePreset { name, draft: CurveDraft.from_whammy(whammy) }
         }
     }
 }
@@ -76,13 +76,13 @@ pub fn CurveLensDraft.open(move targets: LensTargets, tab: CurveTab) -> Option<C
     let bend: Option<CurveSlot> = .None
     if targets.notes.find_index({ note => note.pitched() }).is_some() {
         let written: Option<CurveDraft> = .None
-        if targets.note() is .Some(shown) { if shown.note.marks.bend is .Some(curve) { written = .Some(CurveDraft.of_bend(curve)) } }
+        if targets.note() is .Some(shown) { if shown.note.marks.bend is .Some(curve) { written = .Some(CurveDraft.from_bend(curve)) } }
         bend = .Some(CurveSlot.open(.Bend, written))
     }
     let whammy: Option<CurveSlot> = .None
     if targets.has_playing_beat() {
         let written: Option<CurveDraft> = .None
-        if targets.beat() is .Some(shown) { if shown.beat.marks.whammy is .Some(curve) { written = .Some(CurveDraft.of_whammy(curve)) } }
+        if targets.beat() is .Some(shown) { if shown.beat.marks.whammy is .Some(curve) { written = .Some(CurveDraft.from_whammy(curve)) } }
         whammy = .Some(CurveSlot.open(.Whammy, written))
     }
     if (if tab == .Bend { bend } else { whammy }).is_none() { return .None }
