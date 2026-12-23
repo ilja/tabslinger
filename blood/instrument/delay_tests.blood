@@ -1,0 +1,47 @@
+/// The delay line against a list that forgets nothing.
+namespace instrument
+
+/// `DelayLine.read` of the line that got `all`, the newest last, sample by sample.
+priv fn ref_read(all: [f64], tap: Tap, behind: u64, mut out: [f64]) {
+    for i in 0..out.len {
+        // How long before the newest sample the tap stands.
+        let age = behind + tap.back - i
+        out[i] = tap.w3.fma(aged(all, age + 2), tap.w2.fma(aged(all, age + 1), tap.w1.fma(aged(all, age), tap.w0 * aged(all, age - 1))))
+    }
+}
+
+/// The sample `age` before the newest; silence before the first one.
+priv fn aged(all: [f64], age: u64) -> f64 { if age < all.len { all[all.len - 1 - age] } else { 0.0 } }
+
+test "a line reads what a list of all its samples holds" {
+    let line = DelayLine.new()
+    let all: Vec<f64> = []
+    let noise = Rng.new(5, 0)
+    // Past the end of the ring twice, then again after a clear.
+    for round in 0..1600u64 {
+        if round == 1200 {
+            line.clear()
+            all.clear()
+        }
+        let xs: [f64; 32] = [0.0; 32]
+        let len = 1 + round * 7 % CHUNK
+        for i in 0..len {
+            xs[i] = noise.next_signed()
+            all.push(xs[i])
+        }
+        line.push(xs[0..len])
+
+        let farthest = LONGEST_DELAY - CHUNK.to_f64()
+        for delay in [SHORTEST_DELAY, 32.25, 40.0 + round.to_f64() * 1.37, 8000.5, farthest] {
+            let tap = Tap.new(delay)
+            for behind in [0u64, 31] {
+                let (ours, theirs): ([f64; 32], [f64; 32]) = ([0.0; 32], [0.0; 32])
+                let count = std.num.min(tap.back + behind, CHUNK)
+                line.read(tap, behind, mut ours[0..count])
+                ref_read(all, tap, behind, mut theirs[0..count])
+                if ours != theirs { assert ours == theirs }
+            }
+        }
+    }
+    assert all.len() > 0 && line.written > 0
+}
