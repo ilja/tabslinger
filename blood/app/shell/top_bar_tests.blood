@@ -2,6 +2,8 @@
 /// moves by the rest.
 namespace app
 
+const HELP_CARD: str = "help/card"
+
 fn Bench.moves_window_at(b: Bench, path: str) -> bool {
     assert b.has(path)
     let r = b.rect(path)
@@ -20,5 +22,23 @@ test "the window moves by the bare top bar and by none of its controls" {
         assert b.moves_window_at("$bar/name/app")
         // The title bar covers a little of the strip.
         assert !moves_window(b.scene, 600.0, TOP_BAR_HEIGHT + 1.0) && moves_window(b.scene, 600.0, 300.0)
+    }
+}
+
+test "a tooltip leaves the press to its control, and goes away for it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let loop_button = "frame/top-bar/parts/transport/loop"
+        let r = b.rect(loop_button)
+        b.input(.Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+        b.input(.Tick { now_ns: 2_000_000_000 })
+        assert b.has(HELP_CARD)
+        b.click(loop_button)
+        assert b.r.state.looping() && !b.has(HELP_CARD)
+        // The pointer did not leave, so the tooltip stays away.
+        b.input(.Tick { now_ns: 4_000_000_000 })
+        assert !b.has(HELP_CARD)
+        b.click(loop_button)
+        assert !b.r.state.looping()
     }
 }

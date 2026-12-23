@@ -208,7 +208,8 @@ fn Running.note_key(mut r: Running, scene: ui.Scene<Msg>, key: ui.KeyIn, mods: u
 }
 
 /// Looks at an input after the scene had it.
-fn Running.note_routed(mut r: Running, scene: ui.Scene<Msg>, input: ui.Input) {
+fn Running.note_routed(mut r: Running, mut scene: ui.Scene<Msg>, input: ui.Input) {
+    if input is .Down { .. } && r.state.help.press() { scene.invalidate() }
     if r.state.leaves_lens(scene, input) { r.inbox.push(lens_close(.Leave)) }
     // `handle` gives the keys back to what has them while the lens is open.
     if input is .Down { .. } && r.inbox.is_empty() && !r.state.has_dialog() && r.state.lens.has_field() && scene.focused() != lens_field_id() {
@@ -300,7 +301,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
                 let noted: Option<ui.Input> = if is_noted_event(events[i]) { events[i].input(r.pointer_x, r.pointer_y) } else { .None }
                 if noted is .Some(input) { r.note_input(scene, input) }
                 if !route(mut r, window, mut scene, events[i]) { return }
-                if noted is .Some(input) { r.note_routed(scene, input) }
+                if noted is .Some(input) { r.note_routed(mut scene, input) }
             }
             r.settle(mut scene)
         }

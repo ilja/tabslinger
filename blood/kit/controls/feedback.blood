@@ -63,13 +63,23 @@ pub fn HelpMsg.delay(msg: HelpMsg) -> std.time.Duration {
     }
 }
 
+/// Takes the tooltip away for a press anywhere, until the pointer comes to a control again. True when one
+/// showed. For the loop of the window: a message for the press from `with_help` would take the press
+/// from the control.
+pub fn HelpState.press(mut s: HelpState) -> bool {
+    let showed = s.timer.is_visible()
+    s.visit = s.visit.wrapping_add(1)
+    s.timer = .Hidden
+    showed
+}
+
 /// Gives the control `owner`, which was drawn just before, the tooltip `text`.
 pub fn with_help<Msg>(mut v: ui.View<Msg>, owner: str, text: str, state: HelpState, send: |move HelpMsg| -> Msg) {
     let id = v.scope_id().child(owner)
     v.on_input { move e =>
         match e.kind {
             .Move => if state.owner == id { .Pass } else { .Send(send(.Enter { owner: id, anchor: e.rect, text: text.clone() })) }
-            .Leave | .Down { .. } => if state.owner == id { .Send(send(.Leave { owner: id })) } else { .Pass }
+            .Leave => if state.owner == id { .Send(send(.Leave { owner: id })) } else { .Pass }
             _ => .Pass
         }
     }

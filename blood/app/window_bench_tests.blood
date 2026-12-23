@@ -48,7 +48,7 @@ fn Bench.input(mut b: Bench, input: ui.Input) needs { BenchHost } {
         r.take(move msg)
         move cmds
     }
-    b.r.note_routed(b.scene, input)
+    b.r.note_routed(mut b.scene, input)
     b.r.settle(mut b.scene)
     b.step()
 }
@@ -92,7 +92,9 @@ fn Bench.rect(b: Bench, path: str) -> ui.Rect { b.scene.rect_of(node(path)) ?? u
 
 fn Bench.has(b: Bench, path: str) -> bool { b.scene.rect_of(node(path)) is .Some(_) }
 
+/// A click as a mouse does it: the pointer comes to the place first, which is what tooltips wait for.
 fn Bench.click_at(mut b: Bench, x: f32, y: f32) needs { BenchHost } {
+    b.input(.Move { x, y })
     b.input(.Down { x, y })
     b.input(.Up { x, y })
 }
