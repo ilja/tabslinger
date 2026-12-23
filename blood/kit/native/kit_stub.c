@@ -18,6 +18,8 @@ uint32_t ts_kit_print_pdf(const uint8_t *pdf, uint64_t len, const uint8_t *name,
 }
 void ts_kit_set_edited(uint64_t host, uint32_t edited) { (void)host; (void)edited; }
 
+void ts_kit_set_movable(uint64_t host, uint32_t movable) { (void)host; (void)movable; }
+
 uint64_t ts_kit_program_path(uint8_t *out, uint64_t cap) {
 #if defined(__linux__)
     ssize_t len = readlink("/proc/self/exe", (char *)out, (size_t)cap);

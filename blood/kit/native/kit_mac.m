@@ -280,6 +280,12 @@ void ts_kit_set_edited(uint64_t host, uint32_t edited) {
     @autoreleasepool { window_of(host).documentEdited = edited != 0; }
 }
 
+// The title bar is a region that the window server drags, and it takes the clicks there from the views
+// below it. `mouseDownCanMoveWindow` leaves that region as it is; a window that does not move has none.
+void ts_kit_set_movable(uint64_t host, uint32_t movable) {
+    @autoreleasepool { window_of(host).movable = movable != 0; }
+}
+
 uint64_t ts_kit_program_path(uint8_t *out, uint64_t cap) {
     uint32_t size = cap > UINT32_MAX ? UINT32_MAX : (uint32_t)cap;
     return _NSGetExecutablePath((char *)out, &size) == 0 ? strlen((char *)out) : 0;

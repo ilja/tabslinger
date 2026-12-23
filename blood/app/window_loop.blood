@@ -275,6 +275,7 @@ pub fn run_window(mut r: Running, mut window: ui.Window, mut scene: ui.Scene<Msg
         r.state.now = (std.perf.now_ns() - started).to_f64() / 1e9
         r.state.resize(scene.vp())
         r.sync_window(mut window)
+        r.native.set_movable(window, moves_window(scene, r.pointer_x, r.pointer_y))
         r.run_dialog_asks(window.host_handle(), found, mut scene)
         r.tend_audio_export(mut scene)
         if r.state.tend_sound() { scene.invalidate() }

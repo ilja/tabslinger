@@ -1,0 +1,24 @@
+/// The top bar is the title bar of the window on the Mac: its controls take their clicks, and the window
+/// moves by the rest.
+namespace app
+
+fn Bench.moves_window_at(b: Bench, path: str) -> bool {
+    assert b.has(path)
+    let r = b.rect(path)
+    moves_window(b.scene, r.x + r.w * 0.5, r.y + r.h * 0.5)
+}
+
+test "the window moves by the bare top bar and by none of its controls" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.with_song(core.sample_song()))
+        let bar = "frame/top-bar/parts"
+        // Stop is off while nothing plays, and must not zoom the window either.
+        for control in ["return-to-start", "stop", "play-pause", "loop", "metronome", "count-in", "volume/slider"] {
+            assert !b.moves_window_at("$bar/transport/$control")
+        }
+        for control in ["zoom-out", "zoom-reset", "zoom-in"] { assert !b.moves_window_at("$bar/zoom/$control") }
+        assert b.moves_window_at("$bar/name/app")
+        // The title bar covers a little of the strip.
+        assert !moves_window(b.scene, 600.0, TOP_BAR_HEIGHT + 1.0) && moves_window(b.scene, 600.0, 300.0)
+    }
+}

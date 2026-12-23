@@ -127,6 +127,10 @@ int main(int count, char **args) {
         CHECK(g_window.documentEdited && [g_window.representedURL.path isEqualToString:@"/tmp/a"]);
         ts_kit_set_file(1, NULL, 0);
         CHECK(g_window.representedURL == nil);
+        ts_kit_set_movable(1, 0);
+        CHECK(!g_window.movable);
+        ts_kit_set_movable(1, 1);
+        CHECK(g_window.movable);
 
         int before = g_posts;
         NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];

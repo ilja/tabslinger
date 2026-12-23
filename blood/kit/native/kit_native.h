@@ -36,6 +36,9 @@ uint32_t ts_kit_system_is_dark(void);
 // The file behind the window; none when `len` is 0.
 void ts_kit_set_file(uint64_t host, const uint8_t *path, uint64_t len);
 void ts_kit_set_edited(uint64_t host, uint32_t edited);
+// Whether the title bar moves the window, and zooms it for two clicks. While it does, no click there
+// reaches the window.
+void ts_kit_set_movable(uint64_t host, uint32_t movable);
 
 // Copies the path of the running program to `out` and returns its length; 0 when it is not known or
 // longer than `cap`.
