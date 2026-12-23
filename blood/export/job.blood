@@ -54,7 +54,10 @@ pub fn write_whole(path: str, write: (str) -> Outcome) -> Outcome needs { std.sy
     let temp = temporary_beside(path)
     let outcome = write(temp)
     if outcome is .Done(_) {
-        try { std.sys.Fs.rename(temp, path)? } catch { error => outcome = failure(error) }
+        try {
+            std.sys.Fs.rename(temp, path)?
+            mcp.keep_names(std.path.parent(path) ?? "")
+        } catch { error => outcome = failure(error) }
     }
     if !(outcome is .Done(_)) {
         // The file may not exist.

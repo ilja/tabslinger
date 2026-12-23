@@ -1,0 +1,20 @@
+/// An import on a disk that loses power.
+namespace kit
+
+const FAULT_THEME: str = "{\"name\":\"Night\",\"dark\":{\"bg\":\"#101010\",\"fg\":\"#eeeeee\"}}"
+
+layer ThemeCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } { std.sys.Fs.make_dir_all("/themes")? }
+    fn run() fails { std.sys.IoError } {
+        write_theme_file("/themes", "night.json", FAULT_THEME) catch { ThemeError { .. } => fail std.sys.IoError { kind: .Invalid, path: "/themes" } }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        if !std.sys.Fs.exists("/themes/night.json")? { return true }
+        std.sys.Fs.read("/themes/night.json")? == std.bytes.of_str(FAULT_THEME)
+    }
+}
+
+test "power lost at any step of an import leaves no theme or the whole one" {
+    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, ThemeCut } { std.sim.sim_fs_cut_sweep()? }
+    assert sweep.baseline() && sweep.edges() >= 3 && sweep.passed()
+}

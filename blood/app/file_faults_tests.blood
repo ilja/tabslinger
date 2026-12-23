@@ -1,0 +1,87 @@
+/// The window on a disk that fills up, fails or loses power: no song is lost, and the window never says
+/// that something is saved when it is not.
+namespace app
+
+const FAULT_SONG: str = "/songs/a.tabslinger"
+
+fn set_disk(space: u64, eio_at: u64) needs { std.sim.Disk } { std.sim.Disk.faults(std.sim.SimFsFaults { eio_at, space }) }
+
+/// A window with an edited song whose file holds the song before the edit.
+fn edited_bench() -> Bench needs { BenchHost } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/songs")?
+    let b = blank_bench()
+    assert b.r.state.write_song(FAULT_SONG)
+    b.edit()
+    b
+}
+
+/// Saves on the disk as it is set. True when that failed: the window says so, and the file and the song
+/// are what they were.
+fn Bench.fails_to_save(mut b: Bench) -> bool needs { BenchHost } {
+    let before = read_song(FAULT_SONG)
+    let song = b.r.state.song().to_owned()
+    b.run("file-save")
+    let failed = b.r.state.files.error is .Some(_)
+    assert b.r.state.open.is_dirty() == failed && b.r.state.song() == song
+    assert read_song(FAULT_SONG) == if failed { before } else { core.encode_song(song) }
+    failed
+}
+
+test "a save on a full disk keeps the file, the song and the question" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = edited_bench()?
+        let before = read_song(FAULT_SONG)
+        set_disk(10, 0)
+        assert b.fails_to_save()
+        b.click("file-error/panel/footer/ok")
+        // Quit still asks, and Save in the question does not quit while it cannot save.
+        b.send(.QuitRequested)
+        b.answer("save")
+        assert !b.scene.quit && b.r.state.open.is_dirty() && read_song(FAULT_SONG) == before
+        b.click("file-error/panel/footer/ok")
+        set_disk(0, 0)
+        assert !b.fails_to_save()
+    }
+}
+
+test "a save on a disk that fails at any step says so or is whole" {
+    let failed: u64 = 0
+    for step in 1..=12u64 {
+        provide { std.sim.SimDisk, std.sys.SimFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+            let b = edited_bench()?
+            set_disk(0, step)
+            if b.fails_to_save() { failed += 1 }
+        }
+    }
+    assert failed >= 2
+}
+
+test "a saved song and a log-out copy outlast a power loss" {
+    for seed in 0..std.sim.CUT_CRASH_SEEDS {
+        provide { std.sim.SimDisk, std.sys.SimFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+            let b = edited_bench()?
+            b.run("file-save")
+            std.sim.Disk.crash(seed)
+            assert read_song(FAULT_SONG) == core.encode_song(b.r.state.song())
+
+            b.r.state.edit_note(1, 2, 5)
+            b.r.state.files.recovery_dir = .Some("/data/Recovered")
+            b.send(.SessionEnds)
+            b.send(.QuitRequested)
+            assert b.scene.quit
+            std.sim.Disk.crash(seed)
+            assert read_song("/data/Recovered/a (recovered).tabslinger") == core.encode_song(b.r.state.song())
+        }
+    }
+}
+
+test "a log-out on a full disk does not quit with the song unsaved" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = edited_bench()?
+        b.r.state.files.recovery_dir = .Some("/data/Recovered")
+        set_disk(10, 0)
+        b.send(.SessionEnds)
+        b.send(.QuitRequested)
+        assert !b.scene.quit && b.r.state.files.error is .Some(_) && b.r.state.open.is_dirty()
+    }
+}

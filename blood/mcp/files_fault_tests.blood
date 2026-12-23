@@ -1,0 +1,80 @@
+/// Writes on a disk that fails, fills up or loses power: `path` holds what it held before, or all of
+/// the new contents.
+namespace mcp
+
+const SAVED: str = "/songs/a.tabslinger"
+
+fn old_contents() -> str { "old ".repeat(300) }
+
+fn new_contents() -> str { "new ".repeat(500) }
+
+fn file_names(directory: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } { [entry.name.clone() for entry in std.sys.Fs.list(directory)?] }
+
+/// A disk with the folder, and with the old file when `with_old`.
+fn prepare_disk(with_old: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/songs")?
+    if with_old { std.sys.Fs.write_durable(SAVED, old_contents(), .Stable)? }
+}
+
+layer SaveCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } { prepare_disk(true)? }
+    fn run() fails { std.sys.IoError } {
+        write_atomic(SAVED, new_contents()) catch {
+            FileError.Io(error) => fail error
+            FileError.Refused(_) => fail std.sys.IoError { kind: .Invalid, path: SAVED }
+        }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let found = std.sys.Fs.read_text(SAVED) catch { std.Malformed { .. } => return false, error => fail error }
+        found == old_contents() || found == new_contents()
+    }
+}
+
+test "power lost at any step of a save leaves the old file or the whole new one" {
+    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, SaveCut } { std.sim.sim_fs_cut_sweep()? }
+    assert sweep.baseline() && sweep.edges() >= 4
+    assert sweep.first_bad() == (0u64, false) && sweep.passed()
+}
+
+test "a save that returned is still there after a power loss" {
+    for with_old in [true, false] {
+        for seed in 0..std.sim.CUT_CRASH_SEEDS {
+            provide { std.sim.SimDisk, std.sys.SimFs } {
+                prepare_disk(with_old)?
+                write_atomic(SAVED, new_contents())?
+                std.sim.Disk.crash(seed)
+                assert exists(SAVED) && std.sys.Fs.read_text(SAVED)? == new_contents()
+            }
+        }
+    }
+}
+
+/// The disk failing at one step, in turn. It counts its steps from the first write of the test on.
+fn disk_faults() -> Vec<std.sim.SimFsFaults> {
+    let none = std.sim.SimFsFaults { eio_at: 0, space: 0 }
+    let faults: Vec<std.sim.SimFsFaults> = [std.sim.SimFsFaults { space: 1500, ..none }, std.sim.SimFsFaults { short_write_at: 1, ..none }]
+    for step in 1..=12u64 {
+        faults.push(std.sim.SimFsFaults { eio_at: step, ..none })
+        faults.push(std.sim.SimFsFaults { meta_eio_at: step, ..none })
+        faults.push(std.sim.SimFsFaults { eio_at: step, drop_dirty_on_sync_eio: true, ..none })
+    }
+    faults
+}
+
+test "a save that fails keeps the old file, leaves nothing behind and works once the disk does" {
+    let failed: u64 = 0
+    for faults in disk_faults() {
+        provide { std.sim.SimDisk, std.sys.SimFs } {
+            prepare_disk(true)?
+            std.sim.Disk.faults(faults)
+            let saved = try write_atomic(SAVED, new_contents())
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+            if saved is .Err(_) { failed += 1 }
+            assert std.sys.Fs.read_text(SAVED)? == if saved is .Err(_) { old_contents() } else { new_contents() }
+            assert file_names("/songs")? == ["a.tabslinger"]
+            write_atomic(SAVED, new_contents())?
+            assert std.sys.Fs.read_text(SAVED)? == new_contents()
+        }
+    }
+    assert failed >= 6
+}

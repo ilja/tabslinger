@@ -1,0 +1,44 @@
+/// Exports on a disk that fails or loses power.
+namespace export
+
+fn write_whole_part(path: str, text: str) -> Outcome needs { std.sys.Fs } {
+    write_whole(path) { temp =>
+        try { mcp.write_synced(temp, text)? } catch { error => return failure(error) }
+        .Done(1.0)
+    }
+}
+
+layer ExportCut: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } {
+        std.sys.Fs.make_dir_all("/x")?
+        std.sys.Fs.write_durable("/x/song.pdf", "old", .Stable)?
+    }
+    fn run() fails { std.sys.IoError } { if !(write_whole_part("/x/song.pdf", "the new one") is .Done(_)) { fail std.sys.IoError { kind: .Invalid, path: "/x" } } }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let found = std.sys.Fs.read("/x/song.pdf")?
+        found == std.bytes.of_str("old") || found == std.bytes.of_str("the new one")
+    }
+}
+
+test "power lost at any step of an export leaves the old file or the whole new one" {
+    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, ExportCut } { std.sim.sim_fs_cut_sweep()? }
+    assert sweep.baseline() && sweep.edges() >= 4 && sweep.passed()
+}
+
+test "an export that ended is still there after a power loss, and one on a full disk leaves the old file" {
+    for seed in 0..std.sim.CUT_CRASH_SEEDS {
+        provide { std.sim.SimDisk, std.sys.SimFs } {
+            std.sys.Fs.make_dir_all("/x")?
+            assert write_whole_part("/x/song.pdf", "whole") == .Done(1.0)
+            std.sim.Disk.crash(seed)
+            assert std.sys.Fs.read("/x/song.pdf")? == std.bytes.of_str("whole")
+        }
+    }
+    provide { std.sim.SimDisk, std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/x")?
+        std.sys.Fs.write_durable("/x/song.pdf", "old", .Stable)?
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 10 })
+        assert write_whole_part("/x/song.pdf", "longer than the disk") is .Failed(_)
+        assert std.sys.Fs.read("/x/song.pdf")? == std.bytes.of_str("old") && names_in("/x")? == "song.pdf"
+    }
+}
