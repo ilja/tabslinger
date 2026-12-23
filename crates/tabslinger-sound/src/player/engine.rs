@@ -213,9 +213,23 @@ impl Engine {
                     .mixer
                     .is_seamless_after(&deck.mixer, &next.carried_from(deck))
         });
-        let moving = self.state.is_running() && same_song;
-        if !(silent || (moving && carries)) {
-            self.gate.head_for(0.0);
+        // Without a place to go on from, the song stops, and what sounds has to fade.
+        let has_place = self.deck.as_ref().is_some_and(|deck| {
+            relocate(
+                &deck.timeline,
+                &next.timeline,
+                self.seconds(deck.mixer.frame()),
+            )
+            .is_some()
+        });
+        let moving = self.state.is_running() && same_song && has_place;
+        // While it counts only the clicks sound.
+        let counting = self.state == PlayState::CountingIn;
+        if !(silent || counting || (moving && carries)) {
+            // Once: a fade that starts anew with every block hardly ends.
+            if self.gate.target() != 0.0 {
+                self.gate.head_for(0.0);
+            }
             return;
         }
         let Some(mut next) = self.next.take() else {
@@ -247,17 +261,25 @@ impl Engine {
             }
         }
         self.deck = Some(next);
+        if self.state == PlayState::Stopped {
+            self.gate.set(0.0);
+        }
         self.leading_to = 0;
         self.retire(Retired::Playback(old));
     }
 
-    fn play(&mut self, from: f64, count_in: bool) {
-        // A new start does not wait for the old sound to fade.
-        if self.next.is_some() {
-            self.state = PlayState::Stopped;
-            self.gate.set(0.0);
-            self.settle();
+    /// Puts a waiting playback on the deck and stops, without waiting for the old sound to fade.
+    fn settle_at_once(&mut self) {
+        if self.next.is_none() {
+            return;
         }
+        self.state = PlayState::Stopped;
+        self.gate.set(0.0);
+        self.settle();
+    }
+
+    fn play(&mut self, from: f64, count_in: bool) {
+        self.settle_at_once();
         let lead_in = self.deck.as_ref().map_or(0.0, |deck| deck.lead_in_at(from));
         self.start(from - lead_in);
         self.leading_to = self.frames(from);
@@ -307,6 +329,19 @@ impl Engine {
 
     fn seek(&mut self, seconds: f64) {
         self.leading_to = 0;
+        // The place is one of the song that waits, which so does not wait for the old sound to
+        // fade.
+        if self.next.is_some() && self.state.is_running() {
+            let state = self.state;
+            self.settle_at_once();
+            self.start(seconds);
+            self.state = state;
+            return;
+        }
+        if self.next.is_some() && self.state == PlayState::Paused {
+            self.settle_at_once();
+            self.state = PlayState::Paused;
+        }
         match (self.state, &mut self.deck) {
             (PlayState::Playing | PlayState::CountingIn, Some(deck)) => deck.mixer.seek(seconds),
             (PlayState::Paused, _) => self.paused_at = seconds,

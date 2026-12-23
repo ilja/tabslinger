@@ -1,0 +1,103 @@
+/// The app's own player, with the real engine and a device that only counts, in random orders of what
+/// the user, agents and the device do. `sound/player/transport_tests.blood` goes through every order,
+/// but with a model around the decisions; this holds the code around them to the same rules.
+namespace app
+
+/// One thing that happens. The draws are few, so that a found order shrinks well.
+priv fn AppState.happen(mut s: AppState, what: u64) needs { DeviceControl, PlaybackDesk, PlaybackOrders, SoundOutput, std.sys.Fs, std.tasks.Tasks } {
+    match what {
+        0 | 1 => s.toggle_play()
+        2 | 3 => s.play_or_pause()
+        4 => s.stop_playback()
+        5 => s.return_to_start()
+        6 => s.play_from_bar(3)
+        7 => s.toggle_loop()
+        8 => s.loop_whole_song()
+        9 | 10 | 11 => {
+            s.open_speakers()
+            s.agent_plays(2, if what == 9 { .None } else { .Some(what == 10) })
+        }
+        12 | 13 | 14 => {
+            let edit: core.Command = if what == 12 { .InsertBars(core.InsertBars { bar: 1, count: 1 }) }
+                else if what == 13 { .DeleteBars(core.DeleteBars { bar: 1, count: 1 }) } else { .SetTempo(core.SetTempo { bpm: 200 }) }
+            // An edit that does not fit the song changes nothing.
+            let _ = try s.open.edit_session({ mut session => session.edit_document({ mut document => { let _ = document.apply(.Agent, "Edit", edit)? } })? })
+            s.refresh_score()
+        }
+        15 => s.set_speed(if s.player.speed == 100 { 200 } else { 100 })
+        16 => {
+            s.settings.count_in = !s.settings.count_in
+            s.apply_playback_settings()
+        }
+        17 => s.replace_song(walked_song(), .None)
+        18 => s.player.typed = .Some(HeardNote { midi: 60, string: 2, sound: .Clean })
+        19 => DeviceControl.break_for("it broke")
+        20 => DeviceControl.unplug("no device")
+        21 => DeviceControl.unplug("")
+        22 => { let _ = s.open_wanted_speakers() }
+        23 => {
+            if PlaybackOrders.next() is .Some(order) { PlaybackOrders.made(PreparedSong { number: order.number, playback: order.prepare() }) }
+        }
+        24 => s.go_round(6.0)
+        25 | 26 => s.go_round(0.3)
+        _ => s.go_round(0.0)
+    }
+}
+
+/// The window's loop once, after the device played for `seconds`.
+priv fn AppState.go_round(mut s: AppState, seconds: f64) needs { DeviceControl, PlaybackDesk, SoundOutput } {
+    let _ = s.open_wanted_speakers()
+    DeviceControl.render(seconds)
+    s.now += seconds
+    let _ = s.tend_sound()
+    // The next device is a sound one.
+    if s.player.line.is_empty() { DeviceControl.break_for("") }
+}
+
+/// Long enough to be made ready beside the window. Its one track is muted, which renders quickly.
+priv fn walked_song() -> core.Song {
+    let song = core.long_sample_song(300)
+    song.tracks.truncate(1)
+    song.tracks[0].mix.muted = true
+    song
+}
+
+/// Lets everything on its way arrive, and says which rule does not hold then.
+priv fn AppState.settled_fault(mut s: AppState) -> str needs { DeviceControl, PlaybackDesk, PlaybackOrders, SoundOutput } {
+    for _ in 0..4u64 {
+        s.go_round(0.05)
+        if PlaybackOrders.next() is .Some(order) { PlaybackOrders.made(PreparedSong { number: order.number, playback: order.prepare() }) }
+    }
+    let state = s.player.state()
+    let p: view Player = s.player
+    if p.typed is .Some(_) || p.transport.waits_to_play || p.transport.line == .Refused { return "something waits on" }
+    if p.transport.intent != state { return "the transport and the engine disagree" }
+    if (state == .Stopped) != (p.playhead is .None) { return "the playhead and the state disagree" }
+    if p.line.is_empty() { return if state == .Stopped { "" } else { "it plays on no line" } }
+    if !p.answer().current { return "the engine did not answer" }
+    if state == .Stopped { return if p.transport.loop_once is .Some(_) { "an agent's loop outlives its play" } else { "" } }
+    if p.transport.loaded != .Some(s.song_version()) { return "another song was sent" }
+    // The song on the deck has the bars of the document.
+    let end = p.line[0].seconds_of(start_of(s.song().bars.len() - 1)) ?? 0.0
+    let last = p.line[0].place(.Some(p.line[0].status().0), end) ?? return "the last bar is not in the song"
+    if last.bar + 1 != s.song().bars.len() { return "the engine plays another song" }
+    ""
+}
+
+test "the player keeps its rules in random orders of what happens" (seed: u64) {
+    verify.property(seed: seed, trials: 1) { mut t =>
+        provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, FakeSpeakers(move fake_device()), NoThread(move no_thread()) } {
+            let s = AppState.with_song(walked_song())
+            s.player.transport.on_speakers = true
+            let fault: str = ""
+            for _ in 0..8u64 {
+                for _ in 0..t.pick(8) { s.happen(t.pick(30)) }
+                fault = s.settled_fault()
+                if !fault.is_empty() { break }
+            }
+            t.show("fault", fault)
+            s.close_line()
+            fault.is_empty()
+        }
+    }
+}

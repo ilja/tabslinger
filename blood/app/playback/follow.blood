@@ -19,17 +19,20 @@ pub fn AppState.poll_playback(mut s: AppState) -> bool {
     s.sound_typed_note()
     if s.player.line.is_empty() { return false }
     s.player.line[0].pump(s.now)
-    s.player.line[0].rest_when_quiet(s.now, s.player.intent.is_running())
-    let (status, current) = s.player.line[0].status()
-    let ended = current && status.state == .Stopped && s.player.intent != .Stopped
-    if ended {
-        s.player.intent = .Stopped
-        s.end_loop_once()
-    }
+    s.player.transport.rest_when_quiet(s.player.answer(), s.now)
+    let look = s.player.transport.look(s.player.answer(), s.settings.looping)
+    if look.loops is .Some(looping) { s.player.send(.Loop(looping)) }
+    s.player.keep_moved()
     let before = s.player.playhead
     s.place_playhead()
     if s.player.is_running() { s.follow_playhead() }
-    ended || before != s.player.playhead
+    look.ended || before != s.player.playhead
+}
+
+/// The numbers of commands go round, so that a command taken long ago would count as one on its way.
+priv fn Player.keep_moved(mut p: Player) {
+    let (status, _) = p.line[0].status()
+    if p.line[0].has_taken(p.moved) { p.moved = status.serial }
 }
 
 /// Lets a silent engine play on for `seconds`, for a scene to show.

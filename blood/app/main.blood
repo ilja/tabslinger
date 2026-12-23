@@ -163,7 +163,7 @@ priv fn run_app(options: Options, found: Resources) -> u8 needs { AppHost } {
     if dir is .Some(data) { state.files.recovery_dir = .Some(std.path.join(data, "Recovered")) }
     state.observe_system_dark(kit.system_is_dark())
     state.program = ProgramInfo.read(found)
-    state.player.speakers = true
+    state.player.transport.on_speakers = true
     let mode: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: MIN_WINDOW_SIZE.w, min_h_pt: MIN_WINDOW_SIZE.h }
     let window = ui.Window.open(WINDOW_SIZE.w, WINDOW_SIZE.h, "TabSlinger", state.appearance.window_theme(), mode)
     if !window.is_open() { return refuse("no window") }

@@ -1,0 +1,531 @@
+/// The transport in every order of what can happen: the user, agents and edits on one side, and on the
+/// other the engine, the speakers and the thread that makes songs ready, which answer when they like.
+/// The decisions are the app's own (`Transport`); the rest of the world is cut down to what they see.
+namespace sound
+
+@derive(Copy, Eq, Hash)
+priv struct OrderedSong { number: u64, song: SentSong }
+
+/// What the user wants the song to do. `Any` when the song ended by itself and the window does not say
+/// so yet: what the user does then may be meant either way.
+@derive(Copy, Eq, Hash)
+priv enum Meant { Stopped, Paused, Playing, Any }
+
+@derive(Copy, Eq, Hash, std.Show)
+priv enum WrongDeed {
+    None, KeepsRefusal, RestsInSound, SendsOldSong, SendsForNothing
+    // What must hold once everything was answered and the window looked.
+    Disagrees, PlaysAfterStop, PlaysAfterPause, StaysSilent, LoopOutlives, LoopsWrongly, PlaysForAnother, MissesEdit, WrongPlace
+}
+
+/// The user and agents act while no more commands than this are on their way, one of an earlier play
+/// and one more. What the app decides depends on whether all were taken, not on how many wait; three
+/// proves the same and takes ten times as long. What happens next sends six more at most.
+priv const ON_THE_WAY: u64 = 1
+priv const NOTHING_SENT: SentCommand = .Stop
+/// Edits while one song plays: with two, one song made ready can be older than another.
+priv const MOST_EDITS: u64 = 2
+/// The bar the cursor is in, and the first in the strip's window, in the song before any edit.
+priv const CURSOR_BAR: u64 = 0
+priv const WINDOW_BAR: u64 = 1
+
+/// The window, the engine, the speakers and the thread that makes songs ready.
+@derive(Eq, Hash)
+struct PlayWorld {
+    t: Transport = Transport { on_speakers: true }
+    /// The user's Loop.
+    loops: bool = false
+    document: u64 = 0
+    revision: u64 = 0
+    /// A typed note waits to be sounded.
+    typed: bool = false
+    /// An order in the app, at the thread, and its song when that is ready.
+    outbox: Option<OrderedSong> = .None
+    asked: Option<OrderedSong> = .None
+    ready: Option<OrderedSong> = .None
+    engine: EngineTwin = EngineTwin {}
+    /// The engine takes all that waits at once, before its next samples. So the order counts only for
+    /// what is in `queue`.
+    queue: [SentCommand; 8] = [NOTHING_SENT; 8]
+    waiting: u64 = 0
+    loop_sent: Option<bool> = .None
+    note_sent: bool = false
+    broken: bool = false
+    meant: Meant = .Stopped
+    meant_bar: u64 = 0
+    /// The play that was asked for last is an agent's, with its own loop.
+    agents: bool = false
+    wrong: WrongDeed = .None
+    /// The user and the agents are gone; what is on its way still arrives.
+    alone: bool = false
+}
+
+@derive(Copy, Eq, Hash, std.Show)
+priv enum PlayAct {
+    Space { selection: bool, count_in: bool }
+    PlayButton, Stop
+    /// To the first bar, or to that of the window.
+    Return
+    TurnLoop { inside: bool }
+    AgentPlays { looping: Option<bool>, found: bool }
+    Edit { slow: bool }
+    Speed, OpenOther, Type
+    /// Nobody touches it any more.
+    Leave
+    /// The window opens the speakers, where there are some.
+    OpenSpeakers { found: bool }
+    /// The window's loop goes round once, now or after seconds of sleep.
+    Look { slept: bool }
+    EngineTakes { goes_on: bool }
+    Fades, CountEnds, SongEnds
+    /// The device stops working.
+    Breaks
+    ThreadMakes
+}
+
+/// `fault` plants one, to show that the search finds it.
+@derive(Copy)
+priv struct PlayModel { part: PlayModelPart, fault: PlayFault = .None }
+
+/// What happens beside starts, pauses, stops and ends.
+@derive(Copy, Eq)
+priv enum PlayModelPart {
+    /// Edits, another song and jumps, on open speakers.
+    Songs
+    /// Loop, the window, selections, count-ins and agents, on open speakers.
+    Loops
+    /// Speakers that open, do not, and break; typed notes and agents.
+    Speakers
+}
+
+@derive(Copy, Eq)
+priv enum PlayFault {
+    None
+    /// Any song that is ready is taken.
+    TakesAnySong
+    /// An edit is not sent.
+    MissesEdits
+    /// The transport is not told that the line is gone.
+    HidesTheLoss
+    /// The end of a song is not told.
+    MissesTheEnd
+    /// Why there was no device is told to a later play, which does not look for one.
+    KeepsRefusal
+    /// The output rests as soon as nothing is asked to play.
+    RestsAtOnce
+}
+
+fn PlayWorld.answer(w: PlayWorld) -> EngineAnswer { if w.t.line == .Open { EngineAnswer { state: w.engine.state, current: w.is_answered() } } else { EngineAnswer {} } }
+
+fn PlayWorld.state(w: PlayWorld) -> PlayState { w.t.state(w.answer()) }
+
+fn PlayWorld.version(w: PlayWorld) -> SongVersion { SongVersion { document: w.document, revision: w.revision } }
+
+/// The song as it is now.
+fn PlayWorld.song(w: PlayWorld) -> SentSong { SentSong { document: w.document, revision: w.revision, part: w.t.part } }
+
+/// A bar of the first song in the song as it is now.
+fn PlayWorld.bar_now(w: PlayWorld, bar: u64) -> SongPos { SongPos { bar: bar + w.revision } }
+
+fn PlayWorld.send(mut w: PlayWorld, command: SentCommand) {
+    if w.t.line != .Open { return }
+    w.t.command_sent()
+    if command is .Play { .. } { w.keep_last_song() }
+    w.queue[w.waiting] = command
+    w.waiting += 1
+}
+
+/// A play starts anew: of what waits before it only the last song counts.
+fn PlayWorld.keep_last_song(mut w: PlayWorld) {
+    let song: Option<SentCommand> = .None
+    for i in 0..w.waiting {
+        if w.queue[i] is .Load(_) { song = .Some(w.queue[i]) }
+        w.queue[i] = NOTHING_SENT
+    }
+    w.waiting = 0
+    if song is .Some(load) {
+        w.queue[0] = load
+        w.waiting = 1
+    }
+}
+
+fn PlayWorld.send_loop(mut w: PlayWorld, looping: bool) {
+    if w.t.line != .Open { return }
+    w.t.command_sent()
+    w.loop_sent = .Some(looping)
+}
+
+/// The engine has taken every command.
+fn PlayWorld.is_answered(w: PlayWorld) -> bool { w.waiting == 0 && w.loop_sent is .None && !w.note_sent }
+
+fn PlayWorld.carry_out(mut w: PlayWorld, asks: Vec<TransportAsk>) {
+    for ask in asks {
+        match ask {
+            .Load => {
+                w.outbox = .None
+                w.t.song_sent(w.version(), false)
+                w.send(.Load(w.song()))
+            }
+            .Order(number) => {
+                w.t.song_sent(w.version(), true)
+                w.outbox = .Some(OrderedSong { number, song: w.song() })
+            }
+            .Play { from, count_in } => w.send(.Play { from: from.bar, count_in })
+            // The app finds the time of the bar in the song it sent last.
+            .Seek(place) => w.send(.Seek(place.bar))
+            .Resume => w.send(.Resume)
+            .Pause => w.send(.Pause)
+            .Stop => w.send(.Stop)
+            .Loop(looping) => w.send_loop(looping)
+        }
+    }
+}
+
+/// What the person plays by hand.
+@derive(Copy)
+priv struct HandPlay { selection: bool = false, count_in: bool = false }
+
+priv fn PlayWorld.play_from_cursor(mut w: PlayWorld, play: HandPlay) {
+    if !w.t.may_play() { return }
+    let window = !play.selection && w.t.looping(w.loops)
+    let bar = if window { WINDOW_BAR } else { CURSOR_BAR }
+    w.start(if window { .Window } else if play.selection { .OwnRange } else { .WholeSong }, bar, play.count_in)
+}
+
+fn PlayWorld.start(mut w: PlayWorld, part: PlayedPart, bar: u64, count_in: bool) {
+    if w.t.line != .Open {
+        w.t.refusal_told()
+        // An agent that is refused changes nothing for a play that still waits.
+        if !w.t.waits_to_play { w.meant = .Stopped }
+        return
+    }
+    w.meant_bar = bar
+    w.carry_out(w.t.start(PlayStart { part, from: w.bar_now(bar), count_in, looping: w.loops }))
+}
+
+fn PlayWorld.open_speakers(mut w: PlayWorld, found: bool) {
+    if !found { return w.t.line_refused() }
+    w.t.line_opened()
+    w.engine = EngineTwin {}
+    w.engine.looping = w.t.looping(w.loops)
+}
+
+fn PlayWorld.jump(mut w: PlayWorld, bar: u64) {
+    if w.state() == .Stopped { return }
+    w.meant_bar = bar
+    w.carry_out(w.t.jump(w.answer(), w.bar_now(bar)))
+}
+
+fn PlayWorld.sync(mut w: PlayWorld, m: PlayModel, slow: bool) {
+    match w.t.song_change(w.answer(), w.version()) {
+        .None => {}
+        .OtherSong => w.carry_out(w.t.stop(w.loops))
+        .Edited => { if m.fault != .MissesEdits { w.carry_out([w.t.reload(slow)]) } }
+    }
+}
+
+fn PlayWorld.forget_sent(mut w: PlayWorld) {
+    for i in 0..w.waiting { w.queue[i] = NOTHING_SENT }
+    w.waiting = 0
+    w.loop_sent = .None
+    w.note_sent = false
+}
+
+/// The window's loop, as `tend_sound` goes round it.
+fn PlayWorld.look(mut w: PlayWorld, m: PlayModel, slept: bool) {
+    let now = if slept { REST_AFTER } else { 0.0 }
+    if slept && w.t.started && w.is_answered() && !w.broken {
+        w.engine.note = false
+        w.engine.fade()
+    }
+    if w.t.stops_waiting() { w.play_from_cursor(HandPlay {}) }
+    if w.ready is .Some(made) {
+        w.ready = .None
+        if w.t.takes_prepared(w.answer(), made.number, w.version()) || m.fault == .TakesAnySong {
+            if made.song.document != w.document || made.song.revision != w.revision { w.wrong = .SendsOldSong }
+            if w.state() == .Stopped { w.wrong = .SendsForNothing }
+            w.send(.Load(made.song))
+        }
+    }
+    if w.broken {
+        w.broken = false
+        w.typed = false
+        w.forget_sent()
+        w.engine = EngineTwin {}
+        if m.fault != .HidesTheLoss { w.t.line_closed() }
+        w.t.line = .Closed
+        w.meant = .Stopped
+        return
+    }
+    if w.typed && !w.t.needs_speakers() {
+        w.typed = false
+        if w.t.line == .Refused { w.t.refusal_told() }
+        if w.t.line == .Open {
+            w.t.command_sent()
+            w.note_sent = true
+        }
+    }
+    if w.t.line == .Refused && m.fault != .KeepsRefusal { w.t.refusal_told() }
+    if w.t.line == .Refused { w.wrong = .KeepsRefusal }
+    if w.t.line != .Open { return }
+    w.t.rest_when_quiet(w.answer(), now)
+    if m.fault == .RestsAtOnce && !w.t.intent.is_running() { w.t.resting = true }
+    if m.fault != .MissesTheEnd { if w.t.look(w.answer(), w.loops).loops is .Some(looping) { w.send_loop(looping) } }
+    if std.mem.replace(mut w.outbox, .None) is .Some(order) { w.asked = .Some(order) }
+    if w.t.move_device() == .Rest && (!w.is_answered() || w.engine.state.is_running() || w.engine.sounds || w.engine.note) { w.wrong = .RestsInSound }
+    // Only how long it has been quiet counts, not what the clock says.
+    if w.t.quiet_since is .Some(_) { w.t.quiet_since = .Some(0.0) }
+}
+
+/// Everything asked for was answered.
+fn PlayWorld.is_settled(w: PlayWorld) -> bool {
+    w.is_answered() && w.engine.next is .None && w.outbox is .None && w.asked is .None && w.ready is .None && !w.typed && !w.t.waits_to_play && !w.broken
+}
+
+/// What the user meant with a button that starts or ends play.
+fn PlayWorld.mean(mut w: PlayWorld, from_playing: Meant) {
+    w.meant = match w.meant { .Any => .Any, .Playing => from_playing, .Stopped | .Paused => .Playing }
+}
+
+/// What the user and agents can do, until they leave.
+fn PlayModel.offer(m: PlayModel, w: PlayWorld, mut out: Vec<PlayAct>) {
+    out.append_copy([PlayAct.Space { selection: false, count_in: false }, .PlayButton, .Stop, .Leave])
+    match m.part {
+        .Songs => {
+            out.append_copy([PlayAct.Return, .Speed])
+            if w.revision < MOST_EDITS { out.append_copy([PlayAct.Edit { slow: false }, .Edit { slow: true }]) }
+            if w.document == 0 { out.push(.OpenOther) }
+        }
+        .Loops => {
+            out.append_copy([PlayAct.Space { selection: true, count_in: false }, .Space { selection: false, count_in: true }, .Return])
+            out.append_copy([PlayAct.TurnLoop { inside: true }, .TurnLoop { inside: false }])
+            for looping in [Option<bool>.None, .Some(false), .Some(true)] { out.push(.AgentPlays { looping, found: true }) }
+        }
+        .Speakers => {
+            out.append_copy([PlayAct.Type, .AgentPlays { looping: .Some(true), found: true }])
+            if w.t.needs_speakers() { out.push(.AgentPlays { looping: .Some(true), found: false }) }
+        }
+    }
+}
+
+impl verify.Model<PlayWorld, PlayAct> for PlayModel {
+    fn init(m: Self, mut out: Vec<PlayWorld>) {
+        let w = PlayWorld {}
+        if m.part != .Speakers { w.t.line_opened() }
+        out.push(w)
+    }
+    fn actions(m: Self, w: PlayWorld, mut out: Vec<PlayAct>) {
+        if !w.alone && w.waiting <= ON_THE_WAY { m.offer(w, mut out) }
+        if w.t.wants_speakers(w.typed) { out.append_copy([PlayAct.OpenSpeakers { found: true }, .OpenSpeakers { found: false }]) }
+        out.append_copy([PlayAct.Look { slept: false }, .Look { slept: true }])
+        if w.asked is .Some(_) { out.push(.ThreadMakes) }
+        if w.t.line != .Open || w.broken { return }
+        if m.part == .Speakers { out.push(.Breaks) }
+        if !w.t.started { return }
+        if !w.is_answered() {
+            out.push(.EngineTakes { goes_on: false })
+            if w.engine.sounds { out.push(.EngineTakes { goes_on: true }) }
+        }
+        if w.engine.sounds && (w.engine.next is .Some(_) || !w.engine.state.is_running()) { out.push(.Fades) }
+        if w.engine.state == .CountingIn { out.push(.CountEnds) }
+        if w.engine.state == .Playing && !w.engine.looping { out.push(.SongEnds) }
+        // An edit took away the bars that a paused song stood in, and all after them.
+        if w.engine.state == .Paused && w.revision > 0 { out.push(.SongEnds) }
+    }
+    fn step(m: Self, before: PlayWorld, act: PlayAct) -> Option<PlayWorld> {
+        let w = before.clone()
+        match act {
+            .Space { selection, count_in } => {
+                w.mean(.Stopped)
+                match w.t.press_space(w.answer(), w.loops) {
+                    .Some(asks) => w.carry_out(asks)
+                    .None => {
+                        w.agents = false
+                        w.play_from_cursor(HandPlay { selection, count_in })
+                    }
+                }
+            }
+            .PlayButton => {
+                w.mean(if w.t.waits_to_play { .Stopped } else { .Paused })
+                match w.t.press_play(w.answer(), w.loops) {
+                    .Some(asks) => w.carry_out(asks)
+                    .None => {
+                        w.agents = false
+                        w.play_from_cursor(HandPlay {})
+                    }
+                }
+            }
+            .Stop => {
+                w.meant = .Stopped
+                w.carry_out(w.t.stop(w.loops))
+            }
+            .Return => w.jump(if w.t.loops_window() { WINDOW_BAR } else { CURSOR_BAR })
+            .TurnLoop { inside } => {
+                w.loops = w.t.turn_loop(w.loops)
+                w.agents = false
+                w.send_loop(w.t.looping(w.loops))
+                if w.t.loop_over_window(w.answer(), w.loops) is .Some(part) {
+                    w.carry_out([.Load])
+                    if part == .Window && !inside { w.jump(WINDOW_BAR) }
+                }
+            }
+            .AgentPlays { looping, found } => {
+                if w.t.needs_speakers() { w.open_speakers(found) }
+                if w.t.line == .Open {
+                    w.meant = .Playing
+                    w.agents = looping is .Some(_)
+                }
+                w.start(if looping is .None { .WholeSong } else { .OwnRange }, CURSOR_BAR, false)
+                if looping is .Some(on) && w.t.line == .Open { w.carry_out(w.t.loop_this_play(on)) }
+            }
+            .Edit { slow } => {
+                w.revision += 1
+                w.sync(m, slow)
+            }
+            .Speed => { if w.state() != .Stopped { w.carry_out([.Load]) } }
+            .OpenOther => {
+                w.document = 1
+                w.revision = 0
+                w.meant = .Stopped
+                w.carry_out(w.t.stop(w.loops))
+                w.sync(m, false)
+            }
+            .Type => w.typed = true
+            .Leave => w.alone = true
+            .OpenSpeakers { found } => w.open_speakers(found)
+            .Look { slept } => {
+                w.look(m, slept)
+                if w.is_settled() { w.judge() }
+            }
+            .EngineTakes { goes_on } => {
+                for i in 0..w.waiting { w.engine.take(w.queue[i], goes_on) }
+                w.engine.looping = w.loop_sent ?? w.engine.looping
+                w.engine.note = w.engine.note || w.note_sent
+                w.forget_sent()
+            }
+            .Fades => w.engine.fade()
+            .CountEnds => w.engine.state = .Playing
+            .SongEnds => {
+                w.engine.state = .Stopped
+                if w.meant != .Stopped { w.meant = .Any }
+            }
+            .Breaks => w.broken = true
+            .ThreadMakes => {
+                w.ready = w.asked
+                w.asked = .None
+            }
+        }
+        w.tidy()
+        .Some(w)
+    }
+    fn check(_m: Self, w: PlayWorld, mut broken: Vec<verify.FailureId>) {
+        if w.wrong != .None { broken.push(verify.FailureId.invariant("play", .Custom("${w.wrong}"))) }
+        if w.t.part == .Window && w.t.intent != .Stopped && !w.t.looping(w.loops) { broken.push(verify.FailureId.invariant("play", .Custom("the window's bars play without Loop"))) }
+        let e = w.engine
+        let old = if e.deck is .Some(song) { song.document != w.document } else { false }
+        if old && w.is_answered() && e.next is .None && e.state != .Stopped { broken.push(verify.FailureId.invariant("play", .Custom("the song before plays on"))) }
+    }
+}
+
+/// Everything was answered and the window looked: what must hold then.
+fn PlayWorld.judge(mut w: PlayWorld) {
+    let e = w.engine
+    let shown = w.state()
+    if w.meant == .Any {
+        w.meant = match shown { .Stopped => .Stopped, .Paused => .Paused, _ => .Playing }
+        w.meant_bar = e.bar.saturating_sub(w.revision)
+        w.agents = w.t.loop_once is .Some(_)
+    }
+    if shown != e.state || w.t.intent != e.state { w.wrong = .Disagrees }
+    match w.meant {
+        .Stopped => { if e.state != .Stopped { w.wrong = .PlaysAfterStop } }
+        .Paused => { if e.state != .Paused { w.wrong = .PlaysAfterPause } }
+        .Playing => { if !e.state.is_running() { w.wrong = .StaysSilent } }
+        .Any => {}
+    }
+    if w.t.line == .Open && e.looping != w.t.looping(w.loops) { w.wrong = .LoopsWrongly }
+    if e.state == .Stopped {
+        if w.t.loop_once is .Some(_) { w.wrong = .LoopOutlives }
+        return
+    }
+    if w.agents != (w.t.loop_once is .Some(_)) { w.wrong = .PlaysForAnother }
+    if e.deck != .Some(w.song()) { w.wrong = .MissesEdit }
+    if e.bar != w.meant_bar + w.revision { w.wrong = .WrongPlace }
+}
+
+/// Forgets what nobody looks at any more, so that a world that stands is the one it started as. The
+/// numbers of edits and orders then count from the last standstill, and no history is too long.
+fn PlayWorld.tidy(mut w: PlayWorld) {
+    if w.meant == .Stopped {
+        w.meant_bar = 0
+        w.agents = false
+    }
+    if w.engine.state != .Stopped { return }
+    w.engine.bar = 0
+    if w.engine.sounds || w.engine.next is .Some(_) { return }
+    w.engine.deck = .None
+    let sent = !w.is_answered() || w.outbox is .Some(_) || w.asked is .Some(_) || w.ready is .Some(_) || w.t.loaded is .Some(_)
+    if sent { return }
+    w.document = 0
+    w.revision = 0
+    w.t.orders = 0
+}
+
+@derive(Copy, Eq)
+priv enum PlayHope { Left, Answered, LeftInSilence, Rests }
+
+/// What does happen in time: the engine, the thread and the window all go on.
+@derive(Copy, Eq)
+priv enum PlayLaw { Looks, Sleeps, Opens, Takes, Fades, Counts, Makes }
+
+impl verify.Temporal<PlayWorld, PlayAct, PlayHope, PlayLaw> for PlayModel {
+    fn holds(_m: Self, hope: PlayHope, w: PlayWorld) -> bool {
+        match hope {
+            .Left => w.alone
+            .Answered => w.is_settled() && w.state() == w.engine.state
+            .LeftInSilence => w.alone && w.is_settled() && w.engine.state == .Stopped
+            .Rests => !w.t.started
+        }
+    }
+    fn law(_m: Self, act: PlayAct) -> Option<PlayLaw> {
+        match act {
+            .Look { slept } => .Some(if slept { .Sleeps } else { .Looks })
+            .OpenSpeakers { .. } => .Some(.Opens)
+            .EngineTakes { .. } => .Some(.Takes)
+            .Fades => .Some(.Fades)
+            .CountEnds => .Some(.Counts)
+            .ThreadMakes => .Some(.Makes)
+            _ => .None
+        }
+    }
+    fn law_bit(_m: Self, law: PlayLaw) -> u8 { match law { .Looks => 0, .Sleeps => 1, .Opens => 2, .Takes => 3, .Fades => 4, .Counts => 5, .Makes => 6 } }
+    fn properties(_m: Self, mut props: Vec<verify.Property<PlayHope>>, mut fair: Vec<verify.Fairness<PlayLaw>>) {
+        props.push(.LeadsTo { trigger: .Left, response: .Answered })
+        props.push(.LeadsTo { trigger: .LeftInSilence, response: .Rests })
+        for law in [PlayLaw.Looks, .Sleeps, .Opens, .Takes, .Fades, .Counts, .Makes] { fair.push(.Weak { law }) }
+    }
+}
+
+/// Proves the rules for `part`, and that everything asked for is answered in the end and a silent
+/// output comes to rest.
+priv fn check_play_model(part: PlayModelPart) needs { std.test.Asserts } {
+    let spec = verify.spec<PlayModel, PlayWorld, PlayAct>(PlayModel { part })
+    let space = spec.explore(.{ name: "transport", deadlock: true })
+    spec.liveness(space, .{ name: "transport" })
+}
+
+test "no order of edits, jumps, other songs and answers leaves the transport wrong" { check_play_model(.Songs) }
+
+test "no order of loops, windows, selections and agents leaves the transport wrong" { check_play_model(.Loops) }
+
+test "no order of speakers that open, refuse and break leaves the transport wrong" { check_play_model(.Speakers) }
+
+test "the search finds a transport that is told wrong things" {
+    let faults: [(PlayModelPart, PlayFault); 7] = [
+        (.Songs, .TakesAnySong), (.Songs, .MissesEdits), (.Songs, .MissesTheEnd), (.Speakers, .MissesTheEnd), (.Speakers, .HidesTheLoss), (.Speakers, .KeepsRefusal), (.Speakers, .RestsAtOnce)
+    ]
+    for (part, fault) in faults {
+        let found = verify.spec<PlayModel, PlayWorld, PlayAct>(PlayModel { part, fault }).try_explore(.{ name: "transport", deadlock: true })
+        assert found.verdict is .Violated { .. }
+    }
+}

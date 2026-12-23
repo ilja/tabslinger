@@ -1,5 +1,5 @@
 /// Playing the song: the transport's commands, keeping the engine's song up to date with the
-/// document, and the playhead.
+/// document, and the playhead. What to do is decided by `sound.Transport`; this does it.
 namespace app
 
 /// The speeds the transport steps through, in percent.
@@ -18,31 +18,17 @@ priv struct Anchor { bar: core.BarId, pos: core.Fraction }
 priv struct AnchoredRange { from: Anchor, to: Option<Anchor> }
 
 pub struct Player {
+    transport: sound.Transport = sound.Transport {}
     /// Empty until something is to be heard, then one. An `Option` cannot be changed in its place.
     line: Vec<Line> = []
-    /// Play on the speakers; off in headless runs and tests.
-    pub speakers: bool = false
-    /// The speakers are not open yet, and the song plays as soon as they are.
-    waits_to_play: bool = false
-    /// Why the speakers could not be opened just now.
-    refusal: Option<str> = .None
-    /// The state last asked for; the engine may not have answered yet.
-    intent: sound.PlayState = .Stopped
-    /// The song the engine has, or that is made ready for it.
-    loaded: Option<LoadedSong> = .None
+    /// Why the speakers could not be opened, while the transport says that they were refused.
+    refusal: str = ""
     /// An edited song that is to be made ready away from the window's thread.
     order: Option<PlaybackOrder> = .None
-    /// The number of the last order, and whether its song is still wanted.
-    orders: u64 = 0
-    awaits_order: bool = false
     /// What repeats and where play ends.
     range: Option<AnchoredRange> = .None
-    /// `range` is what the strip's window holds, not a selection or an agent's choice.
-    loops_window: bool = false
     /// The speed in percent.
     pub speed: u16 = 100
-    /// Whether the play an agent asked for loops; the user's setting stays as it is.
-    loop_once: Option<bool> = .None
     /// Seconds of the song where play last started: the playhead does not show before it while the
     /// first sound is still on its way out.
     heard_from: f64 = 0.0
@@ -58,31 +44,24 @@ pub struct Player {
     typed: Option<HeardNote> = .None
 }
 
-@derive(Copy, Eq)
-priv struct LoadedSong { document: core.DocumentId, revision: u64 }
-
-/// What the song does now.
-pub fn Player.state(p: Player) -> sound.PlayState {
-    if p.line.is_empty() { return .Stopped }
+/// What the engine does, as the transport asks for it.
+fn Player.answer(p: Player) -> sound.EngineAnswer {
+    if p.line.is_empty() { return sound.EngineAnswer {} }
     let (status, current) = p.line[0].status()
-    if current { status.state } else { p.intent }
+    sound.EngineAnswer { state: status.state, current }
 }
 
-pub fn Player.is_running(p: Player) -> bool { p.state().is_running() }
+/// What the song does now.
+pub fn Player.state(p: Player) -> sound.PlayState { p.transport.state(p.answer()) }
 
-/// The speakers have to be opened before anything can be heard.
-fn Player.needs_speakers(p: Player) -> bool { p.speakers && p.line.is_empty() && p.refusal is .None }
+pub fn Player.is_running(p: Player) -> bool { p.state().is_running() }
 
 fn Player.send(mut p: Player, move command: sound.Command) {
     if p.line.is_empty() { return }
     let moves = command is .Play { .. } | .Resume | .Seek(_)
     let sent = p.line[0].send(move command)
+    p.transport.command_sent()
     if moves { p.moved = sent }
-}
-
-fn Player.ask(mut p: Player, intent: sound.PlayState, move command: sound.Command) {
-    p.intent = intent
-    p.send(move command)
 }
 
 priv fn start_of(bar: u64) -> sound.SongPos { sound.SongPos { bar } }
@@ -93,99 +72,100 @@ priv fn end_of(bar: u64) -> sound.SongPos { sound.SongPos { bar, pos: core.Fract
 /// From the start of the first of `bars` to the end of the last.
 priv fn range_of(bars: engrave.BarRange) -> sound.PlayRange { sound.PlayRange { from: start_of(bars.start), to: if bars.end > 0 { .Some(end_of(bars.end - 1)) } else { .None } } }
 
+/// Does what the transport asks for, in its order.
+fn AppState.carry_out(mut s: AppState, asks: Vec<sound.TransportAsk>) {
+    for ask in asks {
+        match ask {
+            .Load => s.load_song()
+            .Order(number) => s.player.order = .Some(s.playback_order(number))
+            .Play { from, count_in } => { if s.starts_at(from) is .Some(seconds) { s.player.send(.Play { from: seconds, count_in }) } }
+            .Seek(place) => { if s.starts_at(place) is .Some(seconds) { s.player.send(.Seek(seconds)) } }
+            .Resume => {
+                // Until the engine took a jump, it is not where the song goes on.
+                if s.player.line[0].has_taken(s.player.moved) { s.player.heard_from = s.player.line[0].seconds() }
+                s.player.follow = Follow {}
+                s.player.send(.Resume)
+            }
+            .Pause => s.player.send(.Pause)
+            .Stop => s.player.send(.Stop)
+            .Loop(looping) => s.player.send(.Loop(looping))
+        }
+    }
+    s.place_playhead()
+}
+
+/// The time of `place` in the song sent last, where the playhead shows from now on.
+priv fn AppState.starts_at(mut s: AppState, place: sound.SongPos) -> Option<f64> {
+    if s.player.line.is_empty() { return .None }
+    let seconds = s.player.line[0].seconds_of(place) ?? return .None
+    s.player.heard_from = seconds
+    s.player.follow = Follow {}
+    .Some(seconds)
+}
+
 /// Space: stops a running song, else plays from the cursor or the selection.
-pub fn AppState.toggle_play(mut s: AppState) { if s.player.is_running() { s.stop_playback() } else { s.play_from_cursor() } }
+pub fn AppState.toggle_play(mut s: AppState) {
+    let stops = s.player.transport.press_space(s.player.answer(), s.settings.looping)
+    if stops is .Some(asks) { s.carry_out(asks) } else { s.play_from_cursor() }
+}
 
 /// The play button: pause, go on, or start.
 pub fn AppState.play_or_pause(mut s: AppState) {
-    match s.player.state() {
-        .Playing | .CountingIn => {
-            s.player.ask(.Paused, .Pause)
-            s.place_playhead()
-        }
-        .Paused => s.resume_playback()
-        .Stopped => s.play_from_cursor()
-    }
+    let does = s.player.transport.press_play(s.player.answer(), s.settings.looping)
+    if does is .Some(asks) { s.carry_out(asks) } else { s.play_from_cursor() }
 }
 
 pub fn AppState.play_from_cursor(mut s: AppState) {
-    // The window opens them after this event, and comes back here.
-    if s.player.needs_speakers() {
-        s.player.waits_to_play = true
-        return
-    }
+    // The window opens the speakers after this event, and comes back here.
+    if !s.player.transport.may_play() { return }
     let start = s.open.session().play_start()
     let from = sound.SongPos { bar: start.from.bar, pos: start.from.pos }
+    let part: sound.PlayedPart = .WholeSong
     let range: Option<sound.PlayRange> = .None
-    if start.to is .Some(to) { range = .Some(sound.PlayRange { from, to: .Some(sound.SongPos { bar: to.bar, pos: to.pos }) }) }
-    let loops_window = range is .None && s.looping()
-    if loops_window {
+    if start.to is .Some(to) {
+        part = .OwnRange
+        range = .Some(sound.PlayRange { from, to: .Some(sound.SongPos { bar: to.bar, pos: to.pos }) })
+    } else if s.looping() {
         let bars = s.hold_window()
         if !bars.contains(from.bar) { from = start_of(bars.start) }
+        part = .Window
         range = .Some(range_of(bars))
     }
-    try { s.start_playback(from, range, s.settings.count_in)? } catch { mcp.NoAudio { reason } => return s.report_until_a_key("Can’t play: $reason") }
-    s.player.loops_window = loops_window
+    try { s.start_playback(from, range, part, s.settings.count_in)? } catch { mcp.NoAudio { reason } => s.report_until_a_key("Can’t play: $reason") }
 }
 
-/// Plays from `from`; `range` is what loops and where play ends, the whole song when none. It fails
-/// when there is nothing to play on.
-pub fn AppState.start_playback(mut s: AppState, from: sound.SongPos, range: Option<sound.PlayRange>, count_in: bool) fails { mcp.NoAudio } {
+/// Plays from `from`; `range` is what loops and where play ends, the whole song when none, and `part`
+/// says whose choice that is. It fails when there is nothing to play on.
+pub fn AppState.start_playback(mut s: AppState, from: sound.SongPos, range: Option<sound.PlayRange>, part: sound.PlayedPart, count_in: bool) fails { mcp.NoAudio } {
     s.open_line()?
     s.player.range = if range is .Some(asked) { s.anchored(asked) } else { .None }
-    s.player.loops_window = false
-    s.load_song()
-    let .Some(seconds) = s.player.line[0].seconds_of(from) else { return }
-    s.end_loop_once()
-    s.player.heard_from = seconds
-    s.player.follow = Follow {}
-    s.player.ask(if count_in { .CountingIn } else { .Playing }, .Play { from: seconds, count_in })
-    s.place_playhead()
+    s.carry_out(s.player.transport.start(sound.PlayStart { part, from, count_in, looping: s.settings.looping }))
 }
 
-pub fn AppState.stop_playback(mut s: AppState) {
-    s.player.waits_to_play = false
-    s.end_loop_once()
-    s.player.ask(.Stopped, .Stop)
-    s.place_playhead()
-}
-
-priv fn AppState.resume_playback(mut s: AppState) {
-    s.player.heard_from = s.player.line[0].seconds()
-    s.player.follow = Follow {}
-    s.player.ask(.Playing, .Resume)
-}
+pub fn AppState.stop_playback(mut s: AppState) { s.carry_out(s.player.transport.stop(s.settings.looping)) }
 
 /// Moves play to the start of the song, or of the bars that loop; while it stands, moves the cursor
 /// to bar 1.
 pub fn AppState.return_to_start(mut s: AppState) {
     if s.player.state() == .Stopped { return s.go_to_bar(0) }
-    s.jump_to(if s.player.loops_window { start_of(s.window_bars().start) } else { start_of(0) })
+    s.jump_to(if s.player.transport.loops_window() { start_of(s.window_bars().start) } else { start_of(0) })
 }
 
 /// Moves the playing or paused song to the start of `bar`, or of the nearest bar that loops.
 fn AppState.play_from_bar(mut s: AppState, bar: u64) {
     let bars = s.window_bars()
-    let to = if s.player.loops_window && bar_count(bars) > 0 { std.num.clamp(bar, bars.start, bars.end - 1) } else { bar }
+    let to = if s.player.transport.loops_window() && bar_count(bars) > 0 { std.num.clamp(bar, bars.start, bars.end - 1) } else { bar }
     if s.player.playhead is .Some(now) && now.bar != to { s.jump_to(start_of(to)) }
 }
 
 /// Moves the playing or paused song to `place`.
-priv fn AppState.jump_to(mut s: AppState, place: sound.SongPos) {
-    if s.player.line.is_empty() { return }
-    let .Some(seconds) = s.player.line[0].seconds_of(place) else { return }
-    s.player.heard_from = seconds
-    s.player.send(.Seek(seconds))
-    s.player.follow = Follow {}
-    s.place_playhead()
-}
+priv fn AppState.jump_to(mut s: AppState, place: sound.SongPos) { s.carry_out(s.player.transport.jump(s.player.answer(), place)) }
 
 /// Whether the window's bars, or what else plays, repeat.
-pub fn AppState.looping(s: AppState) -> bool { s.player.loop_once ?? s.settings.looping }
+pub fn AppState.looping(s: AppState) -> bool { s.player.transport.looping(s.settings.looping) }
 
 fn AppState.toggle_loop(mut s: AppState) needs { std.sys.Fs } {
-    let looping = !s.looping()
-    s.player.loop_once = .None
+    let looping = s.player.transport.turn_loop(s.settings.looping)
     s.settings.looping = looping
     s.keep_settings()
     if looping { let _ = s.hold_window() }
@@ -194,7 +174,7 @@ fn AppState.toggle_loop(mut s: AppState) needs { std.sys.Fs } {
 
 /// Puts the window on the whole song and loops it.
 fn AppState.loop_whole_song(mut s: AppState) needs { std.sys.Fs } {
-    s.player.loop_once = .None
+    s.player.transport.own_loop()
     s.settings.looping = true
     s.keep_settings()
     s.hold_whole_song()
@@ -204,11 +184,8 @@ fn AppState.loop_whole_song(mut s: AppState) needs { std.sys.Fs } {
 /// Gives the running or paused song the window's bars to repeat, or the whole song when Loop is off.
 /// A selection, or what an agent plays, keeps its own range.
 fn AppState.loop_over_window(mut s: AppState) {
-    let own_range = s.player.range is .Some(_) && !s.player.loops_window
-    let looping = s.looping()
-    if s.player.state() == .Stopped || own_range || (!looping && !s.player.loops_window) { return }
-    s.player.loops_window = looping
-    if !looping {
+    let part = s.player.transport.loop_over_window(s.player.answer(), s.settings.looping) ?? return
+    if part != .Window {
         s.player.range = .None
         return s.load_song()
     }
@@ -249,16 +226,7 @@ fn AppState.placed(s: AppState, anchor: Anchor) -> Option<sound.SongPos> {
 }
 
 /// Loops, or does not, until this play ends.
-fn AppState.loop_this_play(mut s: AppState, looping: bool) {
-    s.player.loop_once = .Some(looping)
-    s.player.send(.Loop(s.looping()))
-}
-
-fn AppState.end_loop_once(mut s: AppState) {
-    if s.player.loop_once is .None { return }
-    s.player.loop_once = .None
-    s.player.send(.Loop(s.looping()))
-}
+fn AppState.loop_this_play(mut s: AppState, looping: bool) { s.carry_out(s.player.transport.loop_this_play(looping)) }
 
 /// Plays every track, and the typed notes, in this sound. The song stays as it is.
 pub fn AppState.set_listening(mut s: AppState, listening: Listening) {
@@ -287,15 +255,21 @@ priv fn stepped_speed(speed: u16, faster: bool) -> u16 {
 /// One step faster or slower.
 pub fn AppState.step_speed(mut s: AppState, faster: bool) { s.set_speed(stepped_speed(s.player.speed, faster)) }
 
-/// Keeps the engine's song the document's: an edit is sent over, another song stops play.
+/// Where the document is.
+fn AppState.song_version(s: AppState) -> sound.SongVersion { sound.SongVersion { document: s.open.id().number(), revision: s.open.document().revision() } }
+
+/// Keeps the engine's song the document's: an edit is sent over, another song stops play. An edit is
+/// made ready at once when that is quick, else the window has it done beside its own thread.
 fn AppState.sync_playback(mut s: AppState) {
-    if s.player.state() == .Stopped { return }
-    let now = LoadedSong { document: s.open.id(), revision: s.open.document().revision() }
-    let .Some(loaded) = s.player.loaded else { return }
-    if loaded.document != now.document { return s.stop_playback() }
-    if loaded == now { return }
-    if s.player.loops_window { let _ = s.take_window_range() }
-    s.reload_song()
+    match s.player.transport.song_change(s.player.answer(), s.song_version()) {
+        .None => {}
+        .OtherSong => s.stop_playback()
+        .Edited => {
+            if s.player.transport.loops_window() { let _ = s.take_window_range() }
+            let slow = is_slow_to_prepare(s.song())
+            s.carry_out([s.player.transport.reload(slow)])
+        }
+    }
 }
 
 /// Hands the loop, metronome, volume and sound settings to the engine.
@@ -309,14 +283,22 @@ fn AppState.apply_playback_settings(mut s: AppState) {
 /// Opens the silent stand-in unless a line is open. The window opens the speakers, as only it has
 /// the device; when it could not, this fails with the reason.
 fn AppState.open_line(mut s: AppState) fails { mcp.NoAudio } {
-    if !s.player.line.is_empty() { return }
-    if std.mem.replace(mut s.player.refusal, .None) is .Some(reason) { fail mcp.NoAudio { reason: reason.clone() } }
-    if s.player.speakers { fail mcp.NoAudio { reason: "the speakers are not open" } }
-    s.take_line(Line.silent())
+    match s.player.transport.line {
+        .Open => {}
+        .Refused => {
+            s.player.transport.refusal_told()
+            fail mcp.NoAudio { reason: s.player.refusal.clone() }
+        }
+        .Closed => {
+            if s.player.transport.on_speakers { fail mcp.NoAudio { reason: "the speakers are not open" } }
+            s.take_line(Line.silent())
+        }
+    }
 }
 
 fn AppState.take_line(mut s: AppState, move line: Line) {
     s.player.line = [move line]
+    s.player.transport.line_opened()
     s.player.has_preview_guitars = false
     s.apply_playback_settings()
 }
@@ -325,39 +307,27 @@ fn AppState.take_line(mut s: AppState, move line: Line) {
 priv fn AppState.load_song(mut s: AppState) {
     if s.player.line.is_empty() { return }
     s.player.order = .None
-    s.player.awaits_order = false
-    let order = s.playback_order()
+    let order = s.playback_order(0)
     s.player.send(.Load(order.prepare()))
 }
 
-/// Hands an edited song over: at once when that is quick, else the window has it made ready beside its
-/// own thread.
-priv fn AppState.reload_song(mut s: AppState) {
-    if !s.player.speakers || !is_slow_to_prepare(s.song()) { return s.load_song() }
-    s.player.orders += 1
-    s.player.awaits_order = true
-    let order = s.playback_order()
-    order.number = s.player.orders
-    s.player.order = .Some(move order)
-}
-
-/// Takes a song that was made ready away from the window, unless a newer one is there or on its way.
+/// Takes a song that was made ready away from the window, if it is still wanted.
 fn AppState.take_prepared(mut s: AppState, move prepared: PreparedSong) {
-    if !s.player.awaits_order || prepared.number != s.player.orders { return }
-    s.player.awaits_order = false
+    if !s.player.transport.takes_prepared(s.player.answer(), prepared.number, s.song_version()) { return }
     let PreparedSong { playback, .. } = move prepared
     s.player.send(.Load(move playback))
 }
 
-/// What the engine needs of the song as it is now.
-fn AppState.playback_order(mut s: AppState) -> PlaybackOrder {
+/// What the engine needs of the song as it is now. `number` is that of an order for the thread, and 0
+/// for a song that goes over at once.
+fn AppState.playback_order(mut s: AppState, number: u64) -> PlaybackOrder {
     let d: view core.Document = s.open.document()
     let tracks: Vec<core.TrackId> = Vec.with_capacity(s.song().tracks.len())
     for i in 0..s.song().tracks.len() { if d.track_id(i) is .Some(id) { tracks.push(id) } }
     let bars: Vec<core.BarId> = Vec.with_capacity(s.song().bars.len())
     for i in 0..s.song().bars.len() { if d.bar_id(i) is .Some(id) { bars.push(id) } }
-    s.player.loaded = .Some(LoadedSong { document: s.open.id(), revision: d.revision() })
+    s.player.transport.song_sent(s.song_version(), number > 0)
     PlaybackOrder {
-        song: s.song().to_owned(), document: s.open.id().number(), tracks, bars, speed: s.player.speed, range: s.placed_range(), rate: s.player.line[0].rate
+        song: s.song().to_owned(), document: s.open.id().number(), tracks, bars, speed: s.player.speed, range: s.placed_range(), rate: s.player.line[0].rate, number
     }
 }

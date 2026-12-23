@@ -44,7 +44,7 @@ impl mcp.SongPlayer for AppState {
         let from = start_of(bars.from)
         let range: Option<sound.PlayRange> = if bars.to is .Some(to) { .Some(sound.PlayRange { from, to: .Some(end_of(to)) }) }
             else if bars.from > 0 { .Some(sound.PlayRange { from }) } else { .None }
-        s.start_playback(from, range, false)?
+        s.start_playback(from, range, if range is .Some(_) { .OwnRange } else { .WholeSong }, false)?
         if looping is .Some(on) { s.loop_this_play(on) }
     }
     fn stop(mut s: Self) { s.stop_playback() }

@@ -7,9 +7,6 @@ priv const SILENT_RATE: u32 = 48_000
 priv const SILENT_BLOCK: u64 = 512
 /// Most seconds a silent engine catches up at once.
 priv const LONGEST_STEP: f64 = 60.0
-/// Seconds with nothing to sound after which the output rests, so that the computer can sleep.
-/// Longer than a typed note rings.
-priv const REST_AFTER: f64 = 5.0
 
 pub struct Line {
     /// The handle of the remote. It and the engine are closed by hand, which a field of the state could
@@ -22,11 +19,6 @@ pub struct Line {
     is_device: bool
     /// The frame clock a silent engine has rendered up to; none until the next frame.
     rendered_to: Option<f64> = .None
-    /// The frame clock at which the song last stood with nothing asked of it since.
-    quiet_since: Option<f64> = .None
-    resting: bool = false
-    /// The device was told to play.
-    started: bool = false
     /// Seconds from rendering a sample to hearing it.
     latency: f64 = 0.0
     /// Stands in, in tests, for an audio thread that has not run since the last command.
@@ -92,8 +84,6 @@ fn Line.send(mut line: Line, move command: sound.Command) -> u64 {
     remote.send(move command)
     let number = remote.sent()
     std.hot.box_put(line.remote, move remote)
-    line.quiet_since = .None
-    line.resting = false
     if line.held || line.is_device { return number }
     // Takes the command at once.
     render_away(line.engine, 0)
@@ -123,14 +113,6 @@ fn Line.pump(mut line: Line, now: f64) {
         line.rendered_to = .Some(now)
     }
     std.hot.with_box_mut<sound.Remote, ()>(line.remote) { mut r => r.collect() }
-}
-
-/// Call every frame: rests the output once it has had nothing to sound for long enough.
-fn Line.rest_when_quiet(mut line: Line, now: f64, running: bool) {
-    if running || line.resting { return }
-    let since = line.quiet_since ?? now
-    line.quiet_since = .Some(since)
-    if now - since >= REST_AFTER { line.resting = true }
 }
 
 /// Seconds of the song the engine is at.

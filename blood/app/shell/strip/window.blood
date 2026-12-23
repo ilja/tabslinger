@@ -125,7 +125,7 @@ fn AppState.drag_strip(mut s: AppState, by: StripMsg) {
             match grab {
                 .Some(.Cursor) => s.show_cursor_bar()
                 .Some(.Playhead(.Some(bar))) => { if !cancelled { s.play_from_bar(bar) } }
-                .Some(.Window { .. }) => { if s.player.loops_window { s.loop_over_window() } }
+                .Some(.Window { .. }) => { if s.player.transport.loops_window() { s.loop_over_window() } }
                 _ => {}
             }
         }
