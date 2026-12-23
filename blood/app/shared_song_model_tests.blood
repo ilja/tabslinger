@@ -97,6 +97,8 @@ enum SharedAct {
     Accept
     /// A press beside the lens.
     Leave
+    /// The close button of the window, and Cancel when it asks about unsaved changes.
+    CloseWindow
     Cancel, Undo, Redo, Save, Digit(u8), Select, Erase, Point(TinyPlace)
     // The agent. Bars and tracks count from 0.
     AgentInsertsBar, AgentDeletesBar(u64), AgentMovesTrack, AgentDeletesTrack(u64), AgentAddsTrack, AgentMarks(TinyPlace), AgentDropsNote(TinyPlace)
@@ -121,8 +123,7 @@ priv enum SharedReply { None, Changed, Unchanged, Refused }
 
 priv fn note_cell(low: u8) -> TinyCell { TinyCell { beat: true, low } }
 
-/// Two tracks of three bars, with another fret in each: a bar less leaves a selection of two bars numbers
-/// that name others.
+/// Two tracks of three bars, with another fret in each, so that a wrong bar shows.
 priv fn first_song() -> TinySong {
     TinySong {
         title: 'S', tracks: [TinyPart { id: 0, word: 'A' }, TinyPart { id: 1, word: 'B' }], bars: [TinyPart { id: 0, word: BLANK }, TinyPart { id: 1, word: BLANK }, TinyPart { id: 2, word: BLANK }]
@@ -213,26 +214,28 @@ fn SharedWorld.set_cell(mut w: SharedWorld, at: TinyPlace, cell: TinyCell, by_ag
     w.commit(move next, by_agent, .Edit, .Cells([at]))
 }
 
-/// The bars of the cursor's track up to the end of the selection, and how many there are.
-fn SharedWorld.selected_cells(w: SharedWorld) -> (Vec<TinyCell>, u64) {
-    let .Some((_, last)) = w.selected else { return ([], 0) }
-    (w.song.cells[w.at.track].slice(0, last + 1), w.song.bars.len())
+/// Where the first of `parts` is in `now`, when they all still stand side by side there.
+priv fn place_together(now: [TinyPart], parts: [TinyPart]) -> Option<u64> {
+    let first = place_of(now, parts[0].id) ?? return .None
+    for i in 0..parts.len() { if place_of(now, parts[i].id) != .Some(first + i) { return .None } }
+    .Some(first)
 }
 
-/// The cursor and the selection after an edit that `before` was read ahead of. The cursor stays with its
-/// track, or goes to the first one. A selection goes when its numbers would name other bars.
-fn SharedWorld.follow_session(mut w: SharedWorld, before: (Vec<TinyCell>, u64)) {
+/// The cursor and the selection after an edit of a song that had the bars `before`. The cursor stays with
+/// its track, or goes to the first one, and with its bar, or goes to the next that is left, or to the
+/// last. A selection stays with its bars, and goes when one of them went or another came between them.
+fn SharedWorld.follow_session(mut w: SharedWorld, before: Vec<TinyPart>) {
     let followed = place_of(w.song.tracks, w.track_id)
     if followed.is_none() { w.selected = .None }
     w.at.track = followed ?? 0
-    if w.selected is .Some(_) && w.song.bars.len() != before.1 {
-        let now: view Vec<TinyCell> = w.song.cells[w.at.track]
-        let same = now.len() >= before.0.len()
-        for i in 0..std.num.min(now.len(), before.0.len()) { same = same && now[i] == before.0[i] }
-        if !same { w.selected = .None }
-    }
-    w.at.bar = std.num.min(w.at.bar, w.song.bars.len() - 1)
     w.track_id = w.song.tracks[w.at.track].id
+    if w.selected is .Some(bars) {
+        let held = before.slice(bars.0, bars.1 + 1)
+        w.selected = if place_together(w.song.bars, held) is .Some(first) { .Some((first, first + bars.1 - bars.0)) } else { .None }
+    }
+    let at = w.at.bar
+    while at < before.len() && place_of(w.song.bars, before[at].id).is_none() { at += 1 }
+    w.at.bar = if at < before.len() { place_of(w.song.bars, before[at].id) ?? 0 } else { w.song.bars.len() - 1 }
 }
 
 /// What is open after the song changed under it: it stays with its note, track or bar, or it closes and
@@ -281,7 +284,7 @@ fn SharedWorld.write_word(mut w: SharedWorld, of: SharedForm, track: u64, bar: u
         .Track => { if place_of(next.tracks, track) is .Some(i) { next.tracks[i].word = MINE } }
         .Bar => { if place_of(next.bars, bar) is .Some(i) { next.bars[i].word = MINE } }
     }
-    let before = w.selected_cells()
+    let before = w.song.bars.clone()
     let _ = w.commit(move next, false, .Edit, .All)
     w.number = .None
     w.follow_session(before)
@@ -322,7 +325,7 @@ fn SharedWorld.accept(mut w: SharedWorld) -> bool {
 fn SharedWorld.step(mut w: SharedWorld, redo: bool) -> SharedNews {
     let taken = try { if redo { w.future.pop()? } else { w.past.pop()? } }
     let .Ok(step) = move taken else { return SharedNews { told: true } }
-    let before = w.selected_cells()
+    let before = w.song.bars.clone()
     let crossed = step
     let next = with_fresh_ids(std.mem.replace(mut crossed.other, w.song.clone()), w.song, mut w.next_id)
     w.song = move next
@@ -384,7 +387,8 @@ fn SharedWorld.person(mut w: SharedWorld, act: SharedAct) -> SharedNews {
                 .Rename { track, before, .. } => w.open = .Rename { track, before, typed: true }
             }
         }
-        .Accept | .Leave => return SharedNews { told: w.accept() }
+        // What is open goes into the song before the window can go.
+        .Accept | .Leave | .CloseWindow => return SharedNews { told: w.accept() }
         .Cancel => w.open = .Nothing
         .Undo | .Redo => {
             w.open = .Nothing
@@ -519,7 +523,7 @@ fn SharedWorld.agent_song(mut w: SharedWorld, act: SharedAct) -> Option<(TinySon
 /// The agent calls a tool.
 fn SharedWorld.agent(mut w: SharedWorld, act: SharedAct) -> SharedNews {
     let reply = SharedReply.Refused
-    let before = w.selected_cells()
+    let before = w.song.bars.clone()
     match act {
         .AgentIsLate | .AgentIsOff => return SharedNews { reply: .Refused }
         .AgentOnlyTries => return SharedNews { reply: .Unchanged }
@@ -591,8 +595,8 @@ fn SharedPlan.start(p: SharedPlan) -> SharedWorld {
 fn SharedPlan.calls(p: SharedPlan, w: SharedWorld) -> Vec<SharedAct> {
     let at = w.target()
     let acts: Vec<SharedAct> = [.AgentUndoes, .AgentOpens]
-    if p is .Typing { acts.append_copy([SharedAct.AgentInsertsBar, .AgentDeletesTrack(0)]) }
-    if p is .Lens | .BarForm | .Selecting {
+    if p is .Typing { acts.push(.AgentDeletesTrack(0)) }
+    if p is .Lens | .BarForm | .Selecting | .Typing {
         acts.append_copy([SharedAct.AgentInsertsBar, .AgentDeletesBar(0)])
         if at.bar > 0 { acts.push(.AgentDeletesBar(at.bar)) }
     }
@@ -621,9 +625,8 @@ fn SharedWorld.short_run(w: SharedWorld, plan: SharedPlan, mut out: Vec<SharedAc
     // A save at every place would double the run: the long runs have it anywhere.
     if w.agent_left == 0 && !(w.open is .Nothing) { out.push(.Save) }
     match w.open {
-        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .Cancel, .Undo])
-        .Form { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
-        .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .Cancel])
+        .Lens { .. } => out.append_copy([SharedAct.Type, .Accept, .Leave, .CloseWindow, .Cancel, .Undo])
+        .Form { .. } | .Rename { .. } => out.append_copy([SharedAct.Type, .Accept, .CloseWindow, .Cancel])
         .Nothing => {
             if w.person_left == 0 { return }
             out.push(.Undo)
@@ -652,8 +655,8 @@ fn SharedWorld.long_run(w: SharedWorld, mut out: Vec<SharedAct>) {
             if w.selected is .Some(_) { person.append_copy([SharedAct.Erase, .Erase]) } else if bars > 1 && w.song.cells[w.at.track][0].beat && w.song.cells[w.at.track][1].beat { person.push(.Select) }
             for bar in 0..bars { person.push(.Point(TinyPlace { track: w.revision % tracks, bar })) }
         }
-        .Lens { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Leave, .Cancel, .Undo, .OpenForm(.Bar), .Point(TinyPlace { track: 0, bar: 0 })])
-        .Form { .. } | .Rename { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Accept, .Cancel])
+        .Lens { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .Leave, .CloseWindow, .Cancel, .Undo, .OpenForm(.Bar), .Point(TinyPlace { track: 0, bar: 0 })])
+        .Form { .. } | .Rename { .. } => person.append_copy([SharedAct.Type, .Type, .Accept, .CloseWindow, .Cancel])
     }
     let calls = out.len()
     for i in 0..calls { out.push(person[i % person.len()]) }
@@ -684,6 +687,7 @@ fn SharedAct.name(a: SharedAct) -> str {
         .Type => "type"
         .Accept => "accept"
         .Leave => "leave"
+        .CloseWindow => "close the window"
         .Cancel => "cancel"
         .Undo => "undo"
         .Redo => "redo"

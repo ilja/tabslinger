@@ -32,6 +32,8 @@ pub struct Player {
     /// Seconds of the song where play last started: the playhead does not show before it while the
     /// first sound is still on its way out.
     heard_from: f64 = 0.0
+    /// The written place of that, for an edit that moves its bar; none after a pause.
+    started_at: Option<Anchor> = .None
     /// The number of the last command that moved the play position. Until the engine has taken it,
     /// the engine's position is an old one.
     moved: u64 = 0
@@ -82,7 +84,10 @@ fn State.carry_out(mut s: State, asks: Vec<sound.TransportAsk>) {
             .Seek(place) => { if s.starts_at(place) is .Some(seconds) { s.player.send(.Seek(seconds)) } }
             .Resume => {
                 // Until the engine took a jump, it is not where the song goes on.
-                if s.player.line[0].has_taken(s.player.moved) { s.player.heard_from = s.player.line[0].seconds() }
+                if s.player.line[0].has_taken(s.player.moved) {
+                    s.player.heard_from = s.player.line[0].seconds()
+                    s.player.started_at = .None
+                }
                 s.player.follow = Follow {}
                 s.player.send(.Resume)
             }
@@ -99,8 +104,16 @@ priv fn State.starts_at(mut s: State, place: sound.SongPos) -> Option<f64> {
     if s.player.line.is_empty() { return .None }
     let seconds = s.player.line[0].seconds_of(place) ?? return .None
     s.player.heard_from = seconds
+    s.player.started_at = s.anchor(place)
     s.player.follow = Follow {}
     .Some(seconds)
+}
+
+/// After an edited song went over: play started at the same place of the music, which has another time
+/// when bars before it came or went. A place that is gone holds the playhead no more.
+priv fn State.keep_heard_from(mut s: State) {
+    let started = s.player.started_at ?? return
+    s.player.heard_from = if s.placed(started) is .Some(place) { s.player.line[0].seconds_of(place) ?? 0.0 } else { 0.0 }
 }
 
 /// Space: stops a running song, else plays from the cursor or the selection.
@@ -309,6 +322,7 @@ priv fn State.load_song(mut s: State) {
     s.player.order = .None
     let order = s.playback_order(0)
     s.player.send(.Load(order.prepare()))
+    s.keep_heard_from()
 }
 
 /// Takes a song that was made ready away from the window, if it is still wanted.
@@ -316,6 +330,7 @@ fn State.take_prepared(mut s: State, move prepared: PreparedSong) {
     if !s.player.transport.takes_prepared(s.player.answer(), prepared.number, s.song_version()) { return }
     let PreparedSong { playback, .. } = move prepared
     s.player.send(.Load(move playback))
+    s.keep_heard_from()
 }
 
 /// What the engine needs of the song as it is now. `number` is that of an order for the thread, and 0

@@ -1,0 +1,209 @@
+/// What becomes of an open dialog when the person quits, closes the window or takes another song.
+namespace app
+
+/// Every way to leave the song from the window.
+priv fn leave_messages() -> Vec<Msg> { [run_msg("file-new"), run_msg("file-open"), .FilesOpened { files: ["/songs/b.tabslinger"] }, .CloseRequested, .QuitRequested, run_msg("quit")] }
+
+test "what was typed in the settings goes into the song before the question" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for i in 0..leave_messages().len() {
+            for (id, label) in [("song-settings", "Song settings"), ("track-settings", "Track settings"), ("bar-settings", "Bar settings")] {
+                let b = sample_bench()
+                b.run(id)
+                b.type_text(if id == "bar-settings" { "70" } else { "Mine" })
+                b.send(leave_messages()[i].clone())
+                assert !b.is_open() && b.has("unsaved") && !b.scene.quit
+                assert b.steps() == [label.clone()]
+                b.answer("cancel")
+                assert b.steps().len() == 1 && b.r.state.open.is_dirty()
+            }
+        }
+    }
+}
+
+test "a wrong entry keeps the dialog and the song, and is told" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for i in 0..leave_messages().len() {
+            let b = sample_bench()
+            b.run("song-settings")
+            b.type_text("Mine")
+            b.retype("left/Tempo", "9")
+            b.send(leave_messages()[i].clone())
+            assert b.is_open() && b.shows("Tempo is a number from 20 to 400.") && !b.has("unsaved") && !b.scene.quit
+            assert b.r.state.files.panel is .None && b.r.state.files.guard == .Idle && b.r.state.song() == core.sample_song()
+            // Nothing that was typed is gone, and the field still has the keys.
+            b.type_text("0")
+            b.key("↩")
+            assert !b.is_open() && b.r.state.song().title == "Mine" && b.r.state.song().bars[0].tempo_bpm == 90
+        }
+    }
+}
+
+test "a dialog without a change closes and leaves no step" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for id in ["song-settings", "track-settings", "bar-settings", "export-audio", "export-pdf", "connect-agent"] {
+            let b = sample_bench()
+            b.run(id)
+            b.run("file-new")
+            assert !b.is_open() && b.r.state.song() == core.new_document_song()
+            let closed = sample_bench()
+            closed.run(id)
+            closed.send(.CloseRequested)
+            assert closed.scene.quit && closed.r.state.open.document().revision() == 0
+        }
+    }
+}
+
+/// A capo so high that an open low E does not fit, chosen but not yet put into the song.
+priv fn retuned_bench() -> Bench needs { BenchHost } {
+    let b = sample_bench()
+    b.r.state.edit_note(1, 6, 0)
+    b.run("song-settings")
+    b.retype("right/Capo", "12")
+    let keep = b.rect("$FORM_COLUMNS/right/Notes/segments")
+    b.click_at(keep.right() - 10.0, keep.y + 10.0)
+    b
+}
+
+test "a retune that does not fit is told and holds nothing up" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = retuned_bench()
+        b.send(.CloseRequested)
+        assert !b.is_open() && b.has("unsaved") && b.r.state.song().tracks[0].capo == 12
+        assert b.r.state.status_error is .Some(error) && error.message.contains("did not fit the new tuning")
+        // The report that was read already closes without a word.
+        let read = retuned_bench()
+        read.key("↩")
+        assert read.shows("Some notes did not fit")
+        read.send(.CloseRequested)
+        assert !read.is_open() && read.has("unsaved") && read.r.state.status_error is .None
+    }
+}
+
+test "an export that is being written goes on under the question" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(State.with_first_bars(1))
+        b.edit()
+        b.run("export-audio")
+        assert b.r.state.start_audio_export("/x/a.wav", AudioDialog {})
+        b.send(.CloseRequested)
+        assert b.has("unsaved") && b.is_open() && b.r.state.exports_audio()
+        // Once it ended there is nothing to keep open.
+        b.answer("cancel")
+        let _ = b.r.state.audio_got(ExportLook { outcome: .Some(.Done(1.0)) })
+        b.send(.CloseRequested)
+        assert !b.is_open() && b.has("unsaved")
+    }
+}
+
+test "settings of a song that is gone keep the window until they are cancelled" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.r.state.replace_song(core.sample_song(), .None)
+        b.type_text("Mine")
+        b.send(.CloseRequested)
+        assert !b.scene.quit && b.shows("Another song is open now. Cancel and open the settings again.")
+        b.key("Esc")
+        b.send(.CloseRequested)
+        assert b.scene.quit && b.r.state.open.document().revision() == 0
+    }
+}
+
+test "a window under a save panel does not close on what is typed in the settings" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for tempo in ["90", "9"] {
+            let b = sample_bench()
+            b.run("song-settings")
+            b.retype("left/Tempo", tempo)
+            let tx = Tx {}
+            b.r.state.save_as(mut tx)
+            b.r.state.update(.CloseRequested, mut tx)
+            assert tx.effects.len() == 1 && b.r.state.open.is_dirty() == (tempo == "90") && b.is_open() == (tempo == "9")
+        }
+    }
+}
+
+test "a new name of a track is taken before the window closes" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("rename-track")
+        b.type_text("Lead")
+        b.send(.CloseRequested)
+        assert b.has("unsaved") && b.track_names() == ["Lead"] && b.r.state.popup is .None
+    }
+}
+
+/// The song in the copy that a log-out leaves of `b`.
+priv fn Bench.log_out(mut b: Bench) -> core.Song needs { BenchHost } {
+    b.r.state.files.recovery_dir = .Some("/data/Recovered")
+    b.send(.SessionEnds)
+    b.send(.QuitRequested)
+    assert b.scene.quit && !b.is_open()
+    let copies = b.r.state.files.recent.existing()
+    assert copies.len() == 1
+    let song = core.decode_song(read_song(copies[0])) ?? core.new_document_song()
+    assert song == b.r.state.song()
+    song
+}
+
+test "the copy of a log-out holds the settings that were typed, without the wrong ones" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        let before = core.sample_song()
+        b.run("song-settings")
+        b.type_text("Mine")
+        for (entry, text) in [("left/Tempo", "9"), ("right/Capo", "40"), ("right/Volume", "loud")] { b.retype(entry, text) }
+        b.retype("right/Track name", "Lead")
+        let song = b.log_out()
+        assert song.title == "Mine" && song.tracks[0].name == "Lead" && song.bars == before.bars
+        assert song.tracks[0].capo == before.tracks[0].capo && song.tracks[0].mix == before.tracks[0].mix
+        assert b.steps() == ["Song settings"]
+
+        let right = sample_bench()
+        right.run("bar-settings")
+        right.type_text("90")
+        assert right.log_out().bars[0].tempo_bpm == 90
+    }
+}
+
+/// Puts `text` into an entry of the open settings, whether it shows or not.
+fn State.write_entry(mut s: State, entry: Entry, text: str) { s.change_form() { mut f => f.set_text(entry, text) } }
+
+test "each wrong entry is left out of the copy alone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for (entry, text) in [(Entry.Numerator, "99"), (.Times, "1"), (.Ending, "9"), (.EndingLastBar, "0"), (.EndingLastBar, "99")] {
+            let b = sample_bench()
+            b.run("bar-settings")
+            b.r.state.change_form() { mut f =>
+                f.repeat_end = true
+                f.set_text(.Ending, "1")
+                f.meter = .None
+            }
+            b.r.state.write_entry(.Section, "Verse")
+            b.r.state.write_entry(entry, text)
+            let bar = b.log_out().bars[0]
+            assert bar.section == .Some("Verse") && bar.repeat_end == core.PlayCount.new(2) && bar.meter == core.sample_song().bars[0].meter
+            // The ending goes with its wrong number, and with a last bar that the song does not have.
+            assert bar.ending.is_empty() == (entry == .Ending || text == "99" && entry == .EndingLastBar)
+        }
+        let b = sample_bench()
+        b.run("track-settings")
+        b.r.state.change_form() { mut f => f.preset = .None }
+        b.r.state.write_entry(.String(0), "D2")
+        b.r.state.write_entry(.String(4), "H9")
+        assert b.log_out().tracks[0].tuning.open_midi == [64u8, 59, 55, 50, 45, 38]
+    }
+}
+
+test "a log-out drops what is typed for a song that is gone" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        b.run("song-settings")
+        b.r.state.replace_song(core.sample_song(), .None)
+        b.type_text("Mine")
+        b.send(.SessionEnds)
+        b.send(.QuitRequested)
+        assert b.scene.quit && b.r.state.song() == core.sample_song()
+    }
+}

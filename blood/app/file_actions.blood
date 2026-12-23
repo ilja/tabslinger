@@ -27,14 +27,12 @@ pub fn FileState.blocks_keys(f: FileState) -> bool { f.guard.is_asking() || f.er
 /// Does `action`, asking about unsaved changes first.
 pub fn State.request(mut s: State, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .Some(_) { return }
-    // Leaving the song closes an open lens, so that the question covers it.
-    s.leave_lens_or_report()
+    if !s.leave_open_work() { return }
     // The question takes the place of an open Settings.
     let step = s.files.guard.request(move action, s.open.is_dirty())
     match move step {
         .Ask => {
             s.settings_dialog = SettingsDialogState {}
-            s.popup = .None
             s.focus_first(unsaved_save_id())
         }
         .Run(next) => s.run_pending(move next, mut tx)
@@ -213,20 +211,23 @@ fn State.write_recovery_copy(mut s: State) -> bool needs { std.sys.Fs } {
 fn State.close_requested(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } { s.leave(.CloseWindow, mut tx) }
 
 /// Quit. A log-out or restart does not wait for an answer: the unsaved song goes to a recovery copy
-/// instead, with what is in an open lens.
+/// instead, with what is being typed.
 fn State.quit_requested(mut s: State, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
-    s.leave_lens_or_report()
-    if std.mem.replace(mut s.files.session_ends, false) && s.open.is_dirty() {
-        if s.write_recovery_copy() { tx.ask(.Quit) }
-        return
+    if std.mem.replace(mut s.files.session_ends, false) {
+        s.leave_lens_and_popup()
+        s.leave_dialog_at_log_out()
+        if s.open.is_dirty() {
+            if s.write_recovery_copy() { tx.ask(.Quit) }
+            return
+        }
     }
     s.leave(.Quit, mut tx)
 }
 
 fn State.leave(mut s: State, move action: core.Pending, mut tx: Tx) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.files.panel is .None { return s.request(move action, mut tx) }
-    // Saving leaves a lens open under its panel.
-    s.leave_lens_or_report()
+    // Saving leaves a lens or the settings open under its panel.
+    if !s.leave_open_work() { return }
     if !s.open.is_dirty() { s.run_pending(move action, mut tx) }
 }
 

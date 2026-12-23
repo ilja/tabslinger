@@ -42,3 +42,9 @@ pub fn Document.bar_id(d: Document, index: u64) -> Option<BarId> {
 
 /// Where the bar is now; None when it is gone.
 pub fn Document.bar_index(d: Document, id: BarId) -> Option<u64> { d.bar_ids.ids.find_index { known => known == id.id } }
+
+/// The ids of the bars from `start` up to `end`, as far as the song has them.
+fn Document.bar_ids_between(d: Document, start: u64, end: u64) -> Vec<BarId> {
+    let ids: view Vec<u64> = d.bar_ids.ids
+    [BarId { id: ids[bar] } for bar in std.num.min(start, ids.len())..std.num.min(end, ids.len())]
+}

@@ -85,3 +85,68 @@ test "insert time and delete time shift the rest of the bar" {
     s.set_cursor(Cursor { bar: 3, pos: Fraction.new(7, 8) })
     assert pressed(mut s, .InsertTime) == .Nothing && pressed(mut s, .DeleteTime) == .Nothing
 }
+
+/// Deletes `count` bars from bar `bar`, from 1, as the agent.
+priv fn agent_deletes(mut s: EditorSession, bar: u64, count: u64) needs { std.test.Asserts } { agent_edit(mut s, "{\"tool\":\"delete_bars\",\"bar\":${bar},\"count\":${count}}") }
+
+priv const BAR_AT_FRONT: str = r#"{"tool":"insert_bars","bar":1,"count":2}"#
+
+test "the cursor stays with its bar when an agent adds or takes bars before it" {
+    let s = session_at(4, 1, 8, 2)
+    let own = bar_of_track(s, 4)
+    agent_edit(mut s, BAR_AT_FRONT)
+    assert cursor_text(s) == "6 1/8 2" && bar_of_track(s, 6) == own
+    // Bars after it do not move it, nor does one that comes right behind it.
+    agent_edit(mut s, r#"{"tool":"insert_bars","bar":8,"count":1}"#)
+    agent_deletes(mut s, 9, 1)
+    assert cursor_text(s) == "6 1/8 2"
+    agent_edit(mut s, r#"{"tool":"insert_bars","bar":7,"count":1}"#)
+    assert cursor_text(s) == "7 1/8 2"
+    agent_deletes(mut s, 1, 3)
+    assert cursor_text(s) == "4 1/8 2" && bar_of_track(s, 4) == own
+}
+
+test "undo and redo of bars before the cursor leave it in its bar" {
+    let s = session_at(4, 1, 8, 2)
+    agent_edit(mut s, BAR_AT_FRONT)
+    for _ in 0..2u64 {
+        let _ = pressed(mut s, .Undo)
+        assert cursor_text(s) == "4 1/8 2"
+        let _ = pressed(mut s, .Redo)
+        assert cursor_text(s) == "6 1/8 2"
+    }
+    // An agent takes its own edit back.
+    let undone = s.edit_document({ mut document => try document.agent_undo(.None) })
+    assert undone is .Ok(_) && cursor_text(s) == "4 1/8 2"
+    // The person's own bars: the cursor goes to them, and undo leaves it where the next one is.
+    let _ = pressed(mut s, .InsertBarBefore)
+    assert cursor_text(s) == "4 0 2"
+    let _ = pressed(mut s, .Undo)
+    assert cursor_text(s) == "4 0 2"
+    let _ = pressed(mut s, .DeleteBar)
+    assert cursor_text(s) == "4 0 2"
+    let _ = pressed(mut s, .Undo)
+    assert cursor_text(s) == "5 0 2"
+}
+
+test "a cursor whose bar goes away lands on the next one that is left, or on the last" {
+    let original = sample_song().tracks[0].bars.clone()
+    let s = session_at(3, 1, 4, 1)
+    agent_deletes(mut s, 3, 3)
+    assert s.cursor().bar == 2 && bar_of_track(s, 2) == original[5]
+    agent_deletes(mut s, 2, 4)
+    assert s.cursor().bar == 0 && bar_count_of(s) == 1
+    // In one step with others that come and go before it.
+    let both = session_at(3, 1, 4, 1)
+    let commands: [Command; 2] = [.DeleteBars(DeleteBars { bar: 4, count: 1 }), .InsertBars(InsertBars { bar: 1, count: 1 })]
+    let _ = both.edit_document({ mut document => document.apply_all(.Agent, "Batch", commands)? })?
+    assert both.cursor().bar == 4 && bar_of_track(both, 4) == original[4]
+}
+
+test "a batch that is refused leaves the cursor and the selection" {
+    let s = two_bars_selected()
+    let selection = s.selection()
+    let commands: [Command; 2] = [.InsertBars(InsertBars { bar: 1, count: 1 }), .DeleteBars(DeleteBars { bar: 99, count: 1 })]
+    let done = try s.edit_document({ mut document => document.apply_all(.Agent, "Batch", commands)? })
+    assert done is .Err(_) && s.cursor().bar == 2 && s.selection() == selection
+}

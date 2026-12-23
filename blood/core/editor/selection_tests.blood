@@ -160,30 +160,26 @@ test "extending keeps the anchor, and placing the cursor drops the selection" {
     assert s.selection().is_none()
 }
 
-test "edits of bars keep the selection on its beats or drop it" {
+test "a selection stays with its bars, and is dropped when one goes or another comes between" {
     let s = sample_session()
     drag_over(mut s, (6, 0), (7, 0))
     agent_edit(mut s, r#"{"tool":"delete_bars","bar":8,"count":1}"#)
     assert s.selection().is_none()
-    drag_over(mut s, (0, 0), (0, 1))
-    agent_edit(mut s, r#"{"tool":"delete_bars","bar":5,"count":1}"#)
-    assert selected_text(s) == "0:0 0:1"
-    // Undo puts the bar back after the selection, and then one before it.
+    drag_over(mut s, (4, 1), (5, 0))
+    let played = [s.beat_of(at).to_owned() for at in s.selected_beats()]
+    agent_edit(mut s, r#"{"tool":"delete_bars","bar":1,"count":2}"#)
+    assert selected_text(s).starts_with("2:1 ") && [s.beat_of(at).to_owned() for at in s.selected_beats()] == played && s.cursor().bar == 3
     let _ = pressed(mut s, .Undo)
-    assert selected_text(s) == "0:0 0:1"
-    drag_over(mut s, (4, 0), (4, 1))
-    agent_edit(mut s, r#"{"tool":"delete_bars","bar":1,"count":1}"#)
-    assert s.selection().is_none()
-    drag_over(mut s, (4, 0), (4, 1))
-    let _ = pressed(mut s, .Undo)
-    assert s.selection().is_none() && bar_count_of(s) == 7
-    // Bars that are alike cannot be told apart, so the selection stays.
-    let blank = blank_session()
-    agent_edit(mut blank, note_json(4, 5))
-    agent_edit(mut blank, note_json(3, 5))
-    drag_over(mut blank, (2, 0), (2, 0))
-    agent_edit(mut blank, r#"{"tool":"delete_bars","bar":4,"count":1}"#)
-    assert selected_text(blank) == "2:0"
+    assert selected_text(s).starts_with("4:1 ") && s.cursor().bar == 5
+    // Bars behind it leave it alone.
+    agent_edit(mut s, r#"{"tool":"insert_bars","bar":7,"count":1}"#)
+    assert selected_text(s).starts_with("4:1 ")
+    agent_edit(mut s, r#"{"tool":"insert_bars","bar":6,"count":1}"#)
+    assert s.selection().is_none() && s.cursor().bar == 6
+    // Backwards, the cursor is on the first bar.
+    drag_over(mut s, (4, 1), (3, 0))
+    agent_edit(mut s, r#"{"tool":"insert_bars","bar":1,"count":1}"#)
+    assert selected_text(s).starts_with("4:0 ") && s.cursor().bar == 4
 }
 
 test "length keys keep the tuplet of each beat" {

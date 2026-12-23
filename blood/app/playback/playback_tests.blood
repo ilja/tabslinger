@@ -287,6 +287,26 @@ test "a count-in stands at the bar that it leads to" {
     }
 }
 
+test "a count-in and the cursor stay with their bar when an agent moves it" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        for (tool, bar) in [("delete_bars", 3u64), ("insert_bars", 5)] {
+            let b = quiet_sample()
+            b.r.state.settings.count_in = true
+            b.r.state.go_to_bar(4)
+            b.tap("Space")
+            b.wait(0.2)
+            assert b.doing() == .CountingIn && b.playhead().bar == 4
+            let _ = b.agent(tool, "\"bar\":1,\"count\":1")
+            assert b.doing() == .CountingIn && b.playhead().bar == bar && b.cursor().bar == bar
+            // And what plays next starts there.
+            b.tap("Space")
+            b.tap("Space")
+            b.wait(0.2)
+            assert b.playhead().bar == bar
+        }
+    }
+}
+
 test "the window leaves what an agent plays alone" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let b = quiet_sample()
