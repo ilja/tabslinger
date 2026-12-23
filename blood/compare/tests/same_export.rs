@@ -100,10 +100,7 @@ fn compare(name: &str, song: &Song, tracks: Option<&[usize]>, range: Range, seed
             "  {depth:?}: {} steps differ, by {most} at most",
             apart.len()
         );
-        assert!(
-            most <= if deep { 9 } else { 1 },
-            "{name}, {depth:?}: {most}"
-        );
+        assert!(most <= 1, "{name}, {depth:?}: {most}");
     }
 }
 
@@ -145,12 +142,7 @@ fn whole_songs_export_the_same() {
 fn random_songs_of_many_tracks_export_the_same() {
     for seed in 0..40 {
         let mut song = decode_song(&random_song(seed).to_string()).expect("a song");
-        let seconds: f64 = song
-            .bars
-            .iter()
-            .map(|bar| bar.meter.length().as_f64())
-            .sum();
-        if seconds > 30.0 {
+        if TimeMap::new(&song, Speed::default()).total() > LONGEST_SONG {
             continue;
         }
         // Four tracks or eight, with settings of their own.
@@ -159,9 +151,9 @@ fn random_songs_of_many_tracks_export_the_same() {
         }
         for (index, track) in song.tracks.iter_mut().enumerate() {
             let bits = seed as usize * 7 + index;
-            track.mix.double_take = bits % 3 == 0;
-            track.mix.muted = bits % 5 == 0;
-            if bits % 2 == 0 {
+            track.mix.double_take = bits.is_multiple_of(3);
+            track.mix.muted = bits.is_multiple_of(5);
+            if bits.is_multiple_of(2) {
                 track.mix.sound = TrackSound::Distorted;
             }
         }

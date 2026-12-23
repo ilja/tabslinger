@@ -33,6 +33,7 @@ const ITEMS: u64 = 4
 struct RingAction { putter: bool, version: u32 }
 
 /// `publish` is the order in which a count is stored.
+@derive(Copy)
 struct RingModel { publish: std.sync.Ordering }
 
 fn slot_address(count: u64) -> u16 { FIRST_SLOT + (count % SLOTS).to_u16() }
@@ -223,4 +224,49 @@ fn taken_wrong(ring: Shared<Ring<u64>>, count: u64) -> u64 {
         next += 1
     }
     wrong
+}
+
+/// Renders the engine it is sent until the remote stops it, and gives the most memory a block took.
+fn render_on_a_thread(engines: std.sync.Channel<Engine>) -> u64 fails { std.sync.ChannelClosed } {
+    let engine = engines.recv()?
+    let block: Vec<f32> = Vec.filled(256, 0.0f32)
+    let most: u64 = 0
+    let started = false
+    while !(started && engine.state == .Stopped) {
+        started = started || engine.state == .Playing
+        let before = std.perf.heap_allocs()
+        engine.render(mut block)
+        most = std.num.max(most, std.perf.heap_allocs() - before)
+    }
+    engine.close()
+    most
+}
+
+test "the engine renders on another thread while the app sends and frees" {
+    let (remote, engine) = link(22_050)
+    let song = quarters(1)
+    let engines = std.sync.Channel.new<Engine>(1)
+    match engines.try_send(move engine) {
+        .Ok(_) => {}
+        .Err(.Full { item }) => item.close()
+        .Err(.Closed { item }) => item.close()
+    }
+    let most = provide { std.tasks.PoolTasks } {
+        scope {
+            let audio = fork { render_on_a_thread(engines)? }
+            remote.send(.Loop(true))
+            for i in 0..60u64 {
+                song.bars[0].tempo_bpm = (100 + i).to_u16()
+                remote.send(.Load(Playback.new(source_of(core.Document.new(song.clone()), song, .None), 22_050)))
+                remote.send(play_from(0.0))
+                remote.send(preview_note(.Clean, i % 20 == 0))
+            }
+            while !remote.is_current(remote.status()) { remote.collect() }
+            remote.send(.Stop)
+            std.tasks.Task.join(move audio)
+        }
+    }
+    engines.close_drain { move engine => engine.close() }
+    assert most is .Ok(0) && remote.status().state == .Stopped
+    remote.close()
 }

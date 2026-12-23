@@ -8,7 +8,7 @@ struct SongCell { song: core.Song }
 @export("tsc_song_new")
 pub fn tsc_song_new(text: [u8]) -> u64 {
     let file = std.bytes.to_str(text) ?? return 0
-    let song = core.decode_song(file) catch { _ => return 0 }
+    let .Ok(song) = (try core.decode_song(file)) else { return 0 }
     match std.hot.try_box_new_shared(SongCell { song: move song }) { .Ok(raw) => raw, .Err(_) => 0 }
 }
 
