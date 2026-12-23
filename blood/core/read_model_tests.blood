@@ -1,5 +1,5 @@
-/// The read models of the sample and of small songs. `read_model_golden_tests.blood` compares
-/// them on many songs with those of Rust.
+/// The read models of the sample and of small songs. `read_model_run_tests.blood` has them of many
+/// songs.
 namespace core
 
 /// Bars `first ..= last` of track 1 as text.
@@ -69,7 +69,7 @@ test "bars name their settings where they change" {
 
 test "get_bars heads a track with the playback settings that are not default" {
     let song = sample_song()
-    song.tracks[0].mix = Mix { sound: .Distorted, double_take: true, volume: Volume.new(60) ?? Volume {}, muted: true, solo: true }
+    song.tracks[0].mix = Mix { sound: .Distorted, double_take: true, volume: 60, muted: true, solo: true }
     assert bars_of(song, 1, 1).starts_with("track 1 Lead guitar · clean electric sound distorted double-take volume 60 muted solo\n")
     assert bars_json_of(song, 1, 1).contains(r#","sound":"distorted","double_take":true,"volume":60,"muted":true,"solo":true,"bars":["#)
 }
@@ -186,6 +186,6 @@ test "a rake without a string beside its note is lost" {
     assert lost_rake(beat).is_none()
 }
 
-test "quoted text has the escapes of Rust" {
-    for i in 0..GOLDEN_UNQUOTED.len() { assert debug_text(GOLDEN_UNQUOTED[i]) == GOLDEN_QUOTED[i] }
+test "quoted text has the escapes as recorded" {
+    goldens.check("core.GOLDEN_QUOTED", [debug_text(text) for text in GOLDEN_UNQUOTED], GOLDEN_QUOTED)
 }

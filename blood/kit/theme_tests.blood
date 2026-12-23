@@ -1,4 +1,4 @@
-/// The themes against the Rust ones: the ported tests of `app_themes.rs`, and golden colours.
+/// The themes: their colours as recorded, and what holds for each of them.
 namespace kit
 
 /// `#rrggbbaa` in sRGB, as Rune writes a colour.
@@ -112,44 +112,47 @@ priv fn chrome_text(c: ChromeColors) -> str {
     ])
 }
 
-/// Every built-in theme, light then dark, as the goldens list them.
-priv fn each_builtin(check: (u64, view NamedTheme) -> ()) {
+/// Every built-in theme, light then dark, in the order of the recorded lists.
+priv fn each_builtin(look: (view NamedTheme) -> ()) {
     let registry = ThemeRegistry.builtin()
-    let at: u64 = 0
-    for theme in registry.light_themes() {
-        check(at, theme)
-        at += 1
-    }
-    for theme in registry.dark_themes() {
-        check(at, theme)
-        at += 1
-    }
-    assert at == GOLDEN_THEMES.len()
+    assert !registry.light_themes().is_empty() && !registry.dark_themes().is_empty()
+    for theme in registry.light_themes() { look(theme) }
+    for theme in registry.dark_themes() { look(theme) }
 }
 
-test "the bundled themes have the names and families of the Rust app" {
-    each_builtin() { i, theme =>
-        assert "${theme.name}|${theme.family}|${theme.is_dark()}" == GOLDEN_THEMES[i]
+test "the bundled themes have the names and families as recorded" {
+    let now: Vec<str> = []
+    each_builtin() { theme =>
+        now.push("${theme.name}|${theme.family}|${theme.is_dark()}")
         assert !theme.is_user
     }
+    goldens.check("kit.GOLDEN_THEMES", now, GOLDEN_THEMES)
 }
 
-test "every bundled theme gives the palette of the Rust kit" {
-    each_builtin() { i, theme => assert palette_text(theme.palette()) == GOLDEN_PALETTES[i] }
-    assert palette_text(Palette.neutral(false)) == GOLDEN_NEUTRALS[0]
-    assert palette_text(Palette.neutral(true)) == GOLDEN_NEUTRALS[1]
+test "every bundled theme gives the palette as recorded" {
+    let now: Vec<str> = []
+    each_builtin() { theme => now.push(palette_text(theme.palette())) }
+    goldens.check("kit.GOLDEN_PALETTES", now, GOLDEN_PALETTES)
+}
+
+test "the palettes without a theme are as recorded" {
+    goldens.check("kit.GOLDEN_NEUTRALS", [palette_text(Palette.neutral(false)), palette_text(Palette.neutral(true))], GOLDEN_NEUTRALS)
 }
 
 test "the paper is beige in Default Light and the panel's colour in every other theme" {
-    each_builtin() { _, theme => assert theme.paper().white == if theme.name == DEFAULT_LIGHT_THEME { srgb(0xfbf8f0) } else { theme.chrome().panel } }
+    each_builtin() { theme => assert theme.paper().white == if theme.name == DEFAULT_LIGHT_THEME { srgb(0xfbf8f0) } else { theme.chrome().panel } }
 }
 
-test "every bundled theme gives the paper of the Rust app" {
-    each_builtin() { i, theme => assert palette_text(theme.paper()) == GOLDEN_PAPERS[i] }
+test "every bundled theme gives the paper as recorded" {
+    let now: Vec<str> = []
+    each_builtin() { theme => now.push(palette_text(theme.paper())) }
+    goldens.check("kit.GOLDEN_PAPERS", now, GOLDEN_PAPERS)
 }
 
-test "every bundled theme gives the frame colours of the Rust app" {
-    each_builtin() { i, theme => assert chrome_text(theme.chrome()) == GOLDEN_CHROMES[i] }
+test "every bundled theme gives the frame colours as recorded" {
+    let now: Vec<str> = []
+    each_builtin() { theme => now.push(chrome_text(theme.chrome())) }
+    goldens.check("kit.GOLDEN_CHROMES", now, GOLDEN_CHROMES)
 }
 
 /// The names and colours of the themes in `source`, or why it is refused.
@@ -159,9 +162,7 @@ priv fn theme_answer(source: str) -> str {
     std.text.join(lines, "; ")
 }
 
-test "theme files are read and refused in the words of the Rust app" {
-    for i in 0..THEME_SOURCES.len() { assert theme_answer(THEME_SOURCES[i]) == GOLDEN_THEME_ANSWERS[i] }
-}
+test "theme files are read and refused as recorded" { goldens.check("kit.GOLDEN_THEME_ANSWERS", [theme_answer(source) for source in THEME_SOURCES], GOLDEN_THEME_ANSWERS) }
 
 priv fn single_theme(source: str) -> NamedTheme needs { std.test.Asserts } {
     let themes = parse_rune_theme_json(source, false) catch { ThemeError { .. } => [] }
@@ -208,7 +209,7 @@ priv fn assert_readable(theme: NamedTheme) needs { std.test.Asserts } {
 }
 
 test "every bundled theme gives a readable frame, with dialogs in the hue of the panels" {
-    each_builtin() { _i, theme =>
+    each_builtin() { theme =>
         assert_readable(theme)
         let c = theme.palette()
         let dialog = c.layer_01

@@ -4,18 +4,6 @@ namespace sound
 /// Times closer than this are one moment.
 priv const SAME_TIME_S: f64 = 1e-9
 
-/// How fast the song plays: 1 is as written, 0.5 half as fast. Pitch stays.
-@derive(Copy, Eq)
-pub struct Speed { priv factor: f64 = 1.0 }
-
-pub const MIN_SPEED: f64 = 0.1
-pub const MAX_SPEED: f64 = 4.0
-
-/// None outside `MIN_SPEED ..= MAX_SPEED`.
-pub fn Speed.new(factor: f64) -> Option<Speed> {
-    if factor >= MIN_SPEED && factor <= MAX_SPEED { .Some(Speed { factor }) } else { .None }
-}
-
 /// A written place: a bar of the song, from 0, and a position in it in whole notes.
 @derive(Copy, Eq)
 pub struct SongPos { bar: u64 = 0, pos: core.Fraction = core.ZERO }
@@ -59,7 +47,7 @@ pub struct TimeMap {
     priv starts: Vec<f64>
 }
 
-pub fn TimeMap.new(song: core.Song, speed: Speed) -> TimeMap {
+pub fn TimeMap.new(song: core.Song, speed: core.SpeedPercent) -> TimeMap {
     let played = play_order(song)
     let map = TimeMap {
         shapes: Vec.with_capacity<BarShape>(song.bars.len())
@@ -87,9 +75,9 @@ priv struct HeldTime { from: core.Fraction, to: core.Fraction }
 
 /// Bar `index`: as long as its meter or its longest voice, held under fermatas. `held` is room to
 /// work in.
-fn TimeMap.add_bar(mut m: TimeMap, song: core.Song, index: u64, speed: Speed, mut held: Vec<HeldTime>) {
+fn TimeMap.add_bar(mut m: TimeMap, song: core.Song, index: u64, speed: core.SpeedPercent, mut held: Vec<HeldTime>) {
     let master: view core.MasterBar = song.bars[index]
-    let whole = 240.0 / master.tempo_bpm.to_f64() / speed.factor
+    let whole = 240.0 / master.tempo_bpm.to_f64() / (speed.to_f64() / 100.0)
     let length = master.meter.length()
     held.clear()
     for track in song.tracks {

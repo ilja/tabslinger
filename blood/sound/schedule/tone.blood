@@ -94,7 +94,7 @@ fn Tone.end_trill(mut t: Tone, at: f64, velocity: f64) {
 /// Hammer between the note and the trill's fret for as long as the stroke lasts.
 fn Tone.trill(mut t: Tone, trill: core.Trill, open: f64, stroke: Stroke, whole: f64, velocity: f64) {
     let step = whole / match trill.speed { .Sixteenth => 16.0, .ThirtySecond => 32.0, .SixtyFourth => 64.0 }
-    let other = open + trill.fret.value().to_f64()
+    let other = open + trill.fret.to_f64()
     let count = ((stroke.end - stroke.start) / step).round().max(0.0).to_u64()
     for i in 1..count {
         let pitch = if i % 2 == 1 { other } else { t.fretted }

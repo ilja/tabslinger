@@ -27,7 +27,7 @@ pub fn State.update(mut s: State, move msg: Msg, mut tx: Tx) needs { std.sys.Fs,
         .Strip { by } => s.drag_strip(by)
         .PressTrackBlock => if s.popup == .Some(.Tracks) { s.close_popup() } else { s.show_popup(.Tracks) }
         .Speed { step } => match step { .Down => s.step_speed(false), .Up => s.step_speed(true), .Reset => s.set_speed(100) }
-        .PlaybackVolume { change } => s.set_volume(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8())
+        .PlaybackVolume { change } => s.set_volume(nearest_volume(change.value.round().to_i64()))
         .Track { index, ask } => s.ask_track(index, ask, mut tx)
         // The window has put it into the field already.
         .NameEdited { .. } => {}

@@ -245,13 +245,13 @@ test "a rest clears the highest notes and an accent that of another voice, howev
 test "the bracket of a short tuplet stays inside the last bar of a row" {
     let first = moved_octaves(tupled(4, 4, [QUINTUPLET]), .Up8)
     first.notes = [ghosted(4, 0)]
-    let second = with_marks(tupled(3, 4, [QUINTUPLET]), core.BeatMarks { grace: [grace_note(1, 9, .Some(.Slide))?], strum: .Some(.Down) })
+    let second = with_marks(tupled(3, 4, [QUINTUPLET]), core.BeatMarks { grace: [grace_note(1, 9, .Some(.Slide))], strum: .Some(.Down) })
     second.notes = [marked_note(3, 0, core.NoteMarks { left_finger: .Some(.Thumb) })]
     let third = with_marks(single(1, 1, 0), core.BeatMarks {
-        grace: [grace_note(1, 9, .None)?, grace_note(1, 11, .Some(.Legato))?], arpeggio: .Some(core.Arpeggio { direction: .Down })
+        grace: [grace_note(1, 9, .None), grace_note(1, 11, .Some(.Legato))], arpeggio: .Some(core.Arpeggio { direction: .Down })
     })
     assert layout_fault(voices_layout([
-        [rest_beat(1), move first], [with_marks(rest_beat(1), core.BeatMarks { grace: [grace_note(1, 0, .None)?] }), move second], [move third],
+        [rest_beat(1), move first], [with_marks(rest_beat(1), core.BeatMarks { grace: [grace_note(1, 0, .None)] }), move second], [move third],
     ])) == ""
 }
 

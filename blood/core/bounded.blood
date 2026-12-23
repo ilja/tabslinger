@@ -1,109 +1,131 @@
-/// Small numbers with a range, checked where they are read. Every type here has the same shape;
-/// refinement types would say it shorter, but the compiler cannot derive JSON for them yet.
+/// Small numbers with a range. The rule of the type is the only place that states it: refusals and the
+/// schemas of the tools read their bounds from it. A value from a file, an agent, a field or a sum becomes
+/// one by `check`, which gives none for a wrong one; `Volume(n)` would stop the app.
 namespace core
 
-/// Reads a whole number from `low` to `high`.
-priv fn read_bounded(bytes: [u8], mut at: u64, low: u8, high: u8) -> u8 fails { std.json.Bad } {
+/// How loud a track or the player is, in percent.
+pub type Volume = u8 where self <= 100
+pub const DEFAULT_VOLUME: Volume = 80
+
+/// How often a repeated passage is played.
+pub type PlayCount = u8 where self >= 2 && self <= 16
+
+/// How many muted strings the pick crosses.
+pub type RakeStrings = u8 where self >= 1 && self <= 5
+pub const DEFAULT_RAKE_STRINGS: RakeStrings = 3
+
+/// The fret a barre lies on.
+pub type BarreFret = u8 where self >= 1 && self <= 24
+
+/// A string: 1 (highest) to 6.
+pub type StringNumber = u8 where self >= 1 && self <= 6
+
+/// A fret number.
+pub type FretNumber = u8 where self <= 24
+
+/// Where an artificial harmonic is touched, in semitones above the fret.
+pub type Touch = u8 where self >= 1 && self <= 24
+pub const OCTAVE_TOUCH: Touch = 12
+
+/// How fast a song plays, in percent of what is written. The pitch stays.
+pub type SpeedPercent = u16 where self >= 25 && self <= 200
+pub const FULL_SPEED: SpeedPercent = 100
+
+/// `check` of any of these types but the last.
+trait Bounded { fn checked(value: u8) -> Option<Self> }
+
+impl Bounded for Volume { fn checked(value: u8) -> Option<Self> { Volume.check(value) } }
+impl Bounded for PlayCount { fn checked(value: u8) -> Option<Self> { PlayCount.check(value) } }
+impl Bounded for RakeStrings { fn checked(value: u8) -> Option<Self> { RakeStrings.check(value) } }
+impl Bounded for BarreFret { fn checked(value: u8) -> Option<Self> { BarreFret.check(value) } }
+impl Bounded for StringNumber { fn checked(value: u8) -> Option<Self> { StringNumber.check(value) } }
+impl Bounded for FretNumber { fn checked(value: u8) -> Option<Self> { FretNumber.check(value) } }
+impl Bounded for Touch { fn checked(value: u8) -> Option<Self> { Touch.check(value) } }
+
+/// The first and the last number that `T` takes.
+priv fn bounds_of<T: Bounded>() -> (u8, u8) {
+    let low: u8 = 0
+    while low < std.u8.MAX && Bounded.checked<T>(low).is_none() { low += 1 }
+    let high = low
+    while high < std.u8.MAX && Bounded.checked<T>(high + 1).is_some() { high += 1 }
+    (low, high)
+}
+
+priv fn out_of_bounds(value: str, low: str, high: str) -> str { "${value} is out of range; use ${low} to ${high}" }
+
+/// The number `value`, which starts at `at`, as a `T`.
+priv fn bounded<T: Bounded>(value: u8, at: u64) -> T fails { std.json.Bad } {
+    if Bounded.checked<T>(value) is .Some(number) { return number }
+    let (low, high) = bounds_of<T>()
+    fail bad_value(at, out_of_bounds("${value}", "${low}", "${high}"))
+}
+
+priv fn bounded_from_json<T: Bounded>(bytes: [u8], mut at: u64) -> T fails { std.json.Bad } {
     let start = at
     let value: u8 = std.Json.from_json(bytes, mut at)?
-    if value < low || value > high { fail bad_value(start, "${value} is out of range; use ${low} to ${high}") }
-    value
+    bounded<T>(value, start)?
 }
 
-/// How loud a track plays. 0 to 100.
-@derive(Copy, Eq, Ord, Hash)
-pub struct Volume { priv value: u8 = 80 }
+/// A derived reader refuses a number in words of the compiler, such as "Touch (self >= 1 && self <= 24)":
+/// these are ours for `value`. None for other words.
+priv fn refused_by_rule(expected: str, value: str) -> Option<str> {
+    let rule = expected.find("(self ") ?? return .None
+    let text = expected[rule..expected.len()].clone()
+    let bounds = text.split(" && ")
+    let high = last_number(bounds[bounds.len() - 1])
+    .Some(out_of_bounds(value, if bounds.len() == 2 { last_number(bounds[0]) } else { "0" }, high))
+}
 
-pub fn Volume.new(value: u8) -> Option<Volume> { if value <= 100 { .Some(Volume { value }) } else { .None } }
-pub fn Volume.value(x: Volume) -> u8 { x.value }
-impl std.Show for Volume { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
+/// The digits at the end of "(self >= 1" or "self <= 24)".
+priv fn last_number(bound: str) -> str {
+    let digits = bound[(bound.find("= ") ?? 0) + 2..bound.len()].clone()
+    digits.replace(")", "")
+}
+
+// A type with a rule derives nothing. These have what its uses call for.
+
+impl std.Show for Volume { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for PlayCount { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for RakeStrings { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for BarreFret { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for StringNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for FretNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for Touch { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+impl std.Show for SpeedPercent { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.to_u64()) } }
+
+// For values in an `Option`.
+impl std.Eq for SpeedPercent { fn eq(a: Self, b: Self) -> bool { a.to_u64() == b.to_u64() } }
+impl std.Eq for Volume { fn eq(a: Self, b: Self) -> bool { a.to_u64() == b.to_u64() } }
+impl std.Eq for PlayCount { fn eq(a: Self, b: Self) -> bool { a.to_u64() == b.to_u64() } }
+
+// For values in an `Option`, for those that the readers of files decode alone, and for the defaults in schemas.
 impl std.Json for Volume {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { Volume { value: read_bounded(bytes, mut at, 0, 100)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 0 to 100") }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.to_u64(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { bounded_from_json<Volume>(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { bounded_from_json<Volume>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a volume") }
 }
-
-/// How often a repeated passage is played. 2 to 16.
-@derive(Copy, Eq, Ord, Hash)
-pub struct PlayCount { priv value: u8 }
-
-pub fn PlayCount.new(value: u8) -> Option<PlayCount> { if value >= 2 && value <= 16 { .Some(PlayCount { value }) } else { .None } }
-pub fn PlayCount.value(x: PlayCount) -> u8 { x.value }
-impl std.Show for PlayCount { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
 impl std.Json for PlayCount {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { PlayCount { value: read_bounded(bytes, mut at, 2, 16)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 2 to 16") }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.to_u64(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { bounded_from_json<PlayCount>(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { bounded_from_json<PlayCount>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a play count") }
 }
-
-/// How many muted strings the pick crosses. 1 to 5.
-@derive(Copy, Eq, Ord, Hash)
-pub struct RakeStrings { priv value: u8 = 3 }
-
-pub fn RakeStrings.new(value: u8) -> Option<RakeStrings> { if value >= 1 && value <= 5 { .Some(RakeStrings { value }) } else { .None } }
-pub fn RakeStrings.value(x: RakeStrings) -> u8 { x.value }
-impl std.Show for RakeStrings { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
 impl std.Json for RakeStrings {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { RakeStrings { value: read_bounded(bytes, mut at, 1, 5)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 5") }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.to_u64(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { bounded_from_json<RakeStrings>(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { bounded_from_json<RakeStrings>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number of strings") }
 }
-
-/// The fret a barre lies on. 1 to 24.
-@derive(Copy, Eq, Ord, Hash)
-pub struct BarreFret { priv value: u8 }
-
-pub fn BarreFret.new(value: u8) -> Option<BarreFret> { if value >= 1 && value <= 24 { .Some(BarreFret { value }) } else { .None } }
-pub fn BarreFret.value(x: BarreFret) -> u8 { x.value }
-impl std.Show for BarreFret { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
 impl std.Json for BarreFret {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { BarreFret { value: read_bounded(bytes, mut at, 1, 24)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 24") }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.to_u64(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { bounded_from_json<BarreFret>(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { bounded_from_json<BarreFret>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "the fret of a barre") }
 }
-
-/// A string: 1 (highest) to 6. 1 to 6.
-@derive(Copy, Eq, Ord, Hash)
-pub struct StringNumber { priv value: u8 }
-
-pub fn StringNumber.new(value: u8) -> Option<StringNumber> { if value >= 1 && value <= 6 { .Some(StringNumber { value }) } else { .None } }
-pub fn StringNumber.value(x: StringNumber) -> u8 { x.value }
-impl std.Show for StringNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
-impl std.Json for StringNumber {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { StringNumber { value: read_bounded(bytes, mut at, 1, 6)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 6") }
-}
-
-/// A fret number. 0 to 24.
-@derive(Copy, Eq, Ord, Hash)
-pub struct FretNumber { priv value: u8 }
-
-pub fn FretNumber.new(value: u8) -> Option<FretNumber> { if value <= 24 { .Some(FretNumber { value }) } else { .None } }
-pub fn FretNumber.value(x: FretNumber) -> u8 { x.value }
-impl std.Show for FretNumber { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
-impl std.Json for FretNumber {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { FretNumber { value: read_bounded(bytes, mut at, 0, 24)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 0 to 24") }
-}
-
-/// Where an artificial harmonic is touched, in semitones above the fret; an octave up by default. 1 to 24.
-@derive(Copy, Eq, Ord, Hash)
-pub struct Touch { priv value: u8 = 12 }
-
-pub fn Touch.new(value: u8) -> Option<Touch> { if value >= 1 && value <= 24 { .Some(Touch { value }) } else { .None } }
-pub fn Touch.value(x: Touch) -> u8 { x.value }
-impl std.Show for Touch { fn show(x: Self, mut s: str) { std.text.push_u64(mut s, x.value.to_u64()) } }
 impl std.Json for Touch {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.value, mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { Touch { value: read_bounded(bytes, mut at, 1, 24)? } }
-    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { std.Json.from_json(bytes, mut at)? }
-    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a number from 1 to 24") }
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.to_u64(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { bounded_from_json<Touch>(bytes, mut at)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } { bounded_from_json<Touch>(bytes, mut at)? }
+    fn absent() -> Self fails { std.json.Bad } { fail bad_value(0, "a touch") }
 }

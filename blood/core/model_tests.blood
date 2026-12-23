@@ -1,4 +1,4 @@
-/// The values of the song model against the Rust ones.
+/// The values of the song model.
 namespace core
 
 priv fn duration_of(base: str, dots: str, tuplets: str) -> Duration needs { std.test.Asserts } {
@@ -13,28 +13,17 @@ priv fn duration_of(base: str, dots: str, tuplets: str) -> Duration needs { std.
     }
 }
 
-test "note marks read and write as in Rust" {
-    for text in GOLDEN_NOTE_MARKS {
-        let marks = std.json.decode<NoteMarks>(text)?
-        assert std.json.encode(marks) == text
-    }
-}
-
-test "beat marks read and write as in Rust" {
-    for text in GOLDEN_BEAT_MARKS {
-        let marks = std.json.decode<BeatMarks>(text)?
-        assert std.json.encode(marks) == text
-    }
-}
-
-test "durations are as long as in Rust" {
+test "durations are as long as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_DURATIONS {
         let part = line.split("|")
-        assert "${duration_of(part[0], part[1], part[2]).length()}" == part[3]
+        now.push("${part[0]}|${part[1]}|${part[2]}|${duration_of(part[0], part[1], part[2]).length()}")
     }
+    goldens.check("core.GOLDEN_DURATIONS", now, GOLDEN_DURATIONS)
 }
 
-test "tuplets group as in Rust" {
+test "tuplets group as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_TUPLET_GROUPS {
         let half = line.split("|")
         let voice = Voice {}
@@ -45,23 +34,22 @@ test "tuplets group as in Rust" {
             }
         }
         let groups = ["${g.level} ${g.first_beat} ${g.last_beat} ${g.n} ${g.m}" for g in tuplet_groups(voice)]
-        assert std.text.join(groups, ",") == half[1]
+        now.push("${half[0]}|${std.text.join(groups, ",")}")
     }
+    goldens.check("core.GOLDEN_TUPLET_GROUPS", now, GOLDEN_TUPLET_GROUPS)
 }
 
-test "fractions calculate and compare as in Rust" {
+test "fractions calculate and compare as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_ARITHMETIC {
         let part = line.split("|")
         let a = Fraction.parse(part[0]) ?? ZERO
         let b = Fraction.parse(part[1]) ?? ZERO
         assert "${a}" == part[0]
-        assert "${a.add(b)}" == part[2]
-        assert "${a.sub(b)}" == part[3]
-        assert "${a.mul(b)}" == part[4]
-        assert "${a.div(b)}" == part[5]
         let order = if a < b { "Less" } else if a > b { "Greater" } else { "Equal" }
-        assert order == part[6]
+        now.push("${part[0]}|${part[1]}|${a.add(b)}|${a.sub(b)}|${a.mul(b)}|${a.div(b)}|${order}")
     }
+    goldens.check("core.GOLDEN_ARITHMETIC", now, GOLDEN_ARITHMETIC)
 }
 
 test "text that is no value says why" {

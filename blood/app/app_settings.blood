@@ -43,7 +43,7 @@ pub struct Settings {
     /// A bar of clicks before play.
     pub count_in: bool = false
     /// How loud playback is, 0 to 100.
-    pub volume: u8 = 80
+    pub volume: core.Volume = core.DEFAULT_VOLUME
     /// The score scrolls with the playhead.
     pub follow_playhead: bool = true
     /// What a PDF and a print are made for.
@@ -51,6 +51,9 @@ pub struct Settings {
     /// Never stored: a forgotten switch would make songs sound wrong for no visible reason.
     pub listening: Listening = .AsWritten
 }
+
+/// `percent`, held to the range of a volume.
+pub fn nearest_volume(percent: i64) -> core.Volume { core.Volume.check(std.num.clamp(percent, 0, 100).to_u8()) ?? core.DEFAULT_VOLUME }
 
 /// The stored settings; a missing or unknown value takes its default.
 pub fn Settings.load(prefs: Prefs) -> Settings {
@@ -67,7 +70,7 @@ pub fn Settings.load(prefs: Prefs) -> Settings {
         looping: prefs.flag("loop_playback", d.looping)
         metronome: prefs.flag("metronome", d.metronome)
         count_in: prefs.flag("count_in", d.count_in)
-        volume: if prefs.number("playback_volume", 255) is .Some(volume) { std.num.min(volume, 100u64).to_u8() } else { d.volume }
+        volume: if prefs.number("playback_volume", 255) is .Some(volume) { nearest_volume(volume.to_i64()) } else { d.volume }
         follow_playhead: prefs.flag("follow_playhead", d.follow_playhead)
         paper
     }

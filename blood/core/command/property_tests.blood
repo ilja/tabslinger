@@ -94,7 +94,7 @@ priv fn draw_command(mut t: std.Tape) -> Command {
             let to = draw_range(mut t)
             if t.bool() { .ClearMark(ClearMark { at, to, kind: mark.kind() }) } else { .SetMark(SetMark { at, to, mark }) }
         }
-        24 => .SetRepeat(SetRepeat { bar: draw_u32(mut t, 0, 10), start: .Some(t.bool()), count: PlayCount.new(t.pick(18).to_u8()) })
+        24 => .SetRepeat(SetRepeat { bar: draw_u32(mut t, 0, 10), start: .Some(t.bool()), count: PlayCount.check(t.pick(18).to_u8()) })
         25 => .SetEnding(SetEnding { bar: draw_u32(mut t, 0, 10), numbers: Endings.new([1, 2]) ?? Endings {} })
         26 => .SetTimeSignature(SetTimeSignature { bar: draw_u32(mut t, 1, 10), sig: METERS[t.pick(5)] })
         27 => .SetSection(SetSection { bar: draw_u32(mut t, 1, 10), name: .Some(draw_text(mut t)) })
@@ -200,7 +200,7 @@ priv fn draw_track(mut t: std.Tape, bars: u64) -> Track {
     let capo = t.pick(MAX_CAPO.to_u64() + 1).to_u8()
     // A capo that would push the top fret past MIDI is not a valid track.
     if track.tuning.fits_capo(capo) { track.capo = capo }
-    track.mix = Mix { double_take: t.bool(), volume: Volume.new(t.pick(101).to_u8()) ?? Volume {}, muted: t.bool(), solo: t.bool() }
+    track.mix = Mix { double_take: t.bool(), volume: Volume.check(t.pick(101).to_u8()) ?? DEFAULT_VOLUME, muted: t.bool(), solo: t.bool() }
     for _ in 0..bars {
         let bar = Bar { voices: [] }
         for _ in 0..=t.pick(4) { bar.voices.push(Voice { beats: [draw_beat(mut t) for _ in 0..t.pick(6)] }) }
@@ -214,7 +214,7 @@ priv fn draw_master_bar(mut t: std.Tape) -> MasterBar {
     MasterBar {
         meter: METERS[t.pick(5)], key: Key.new(t.pick(15).to_i8() - 7, if t.bool() { .Major } else { .Minor }) ?? C_MAJOR
         tempo_bpm: t.uint_span(MIN_TEMPO.to_u64(), MAX_TEMPO.to_u64()).to_u16(), section: if t.bool() { .Some(draw_text(mut t)) } else { .None }
-        repeat_start: t.bool(), repeat_end: PlayCount.new(t.pick(17).to_u8()), ending: Endings.new([t.uint_span(1, 8).to_u8()]) ?? Endings {}
+        repeat_start: t.bool(), repeat_end: PlayCount.check(t.pick(17).to_u8()), ending: Endings.new([t.uint_span(1, 8).to_u8()]) ?? Endings {}
         swing: SWINGS[t.pick(3)], start_sign: if t.bool() { .Some(.Segno) } else { .Some(.Coda) }
         end_sign: if t.bool() { .None } else { .Some([EndSign.ToCoda, EndSign.Fine, EndSign.Dc, EndSign.DsAlCoda][t.pick(4)]) }
     }

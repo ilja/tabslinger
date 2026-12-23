@@ -61,8 +61,8 @@ test "write_beat reads the design example and fills defaults" {
 
 test "what a command leaves out counts as its default" {
     assert command_of("{\"tool\":\"clear_range\",\"first_bar\":1,\"last_bar\":2}") == .ClearRange(ClearRange { first_bar: 1, last_bar: 2 })
-    assert std.json.decode<Technique>("{\"type\":\"trill\",\"fret\":9}")? == .Trill { fret: FretNumber.new(9) ?? FretNumber { value: 0 }, speed: .Sixteenth }
-    assert std.json.decode<Technique>("{\"type\":\"harmonic\",\"kind\":\"artificial\"}")? == .Harmonic(.Artificial(Touch {}))
+    assert std.json.decode<Technique>("{\"type\":\"trill\",\"fret\":9}")? == .Trill { fret: 9, speed: .Sixteenth }
+    assert std.json.decode<Technique>("{\"type\":\"harmonic\",\"kind\":\"artificial\"}")? == .Harmonic(.Artificial(OCTAVE_TOUCH))
 }
 
 test "a refused command says why" {

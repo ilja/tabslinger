@@ -52,7 +52,7 @@ priv fn read_barre(mut p: std.json.Pull) -> Barre fails { std.json.Bad } {
 }
 
 /// "C VII" or "½C VII".
-pub fn Barre.label(b: Barre) -> str { "${if b.half { "½" } else { "" }}C ${roman(b.fret.value())}" }
+pub fn Barre.label(b: Barre) -> str { "${if b.half { "½" } else { "" }}C ${roman(b.fret)}" }
 
 /// True for a string the barring finger lies on.
 pub fn Barre.covers(b: Barre, string: u8) -> bool { !b.half || string <= HALF_BARRE_STRINGS }
@@ -71,10 +71,9 @@ pub fn Barre.suggested(beats: [view Beat]) -> Barre {
             lowest = fret
         }
     }
-    Barre { fret: BarreFret.new(lowest) ?? FIRST_FRET, half }
+    let first: BarreFret = 1
+    Barre { fret: BarreFret.check(lowest) ?? first, half }
 }
-
-priv const FIRST_FRET: BarreFret = BarreFret { value: 1 }
 
 priv const ROMAN_UNITS: [str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"]
 

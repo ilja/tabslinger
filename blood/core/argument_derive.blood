@@ -89,7 +89,7 @@ priv fn code_probes(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<Arg
     steps.push(.Do { expr: code_pass(mut b, raise) })
 }
 
-/// The fields that `m` gives, own ones before those of flattened structs, as serde misses them.
+/// The fields that `m` gives, own ones before those of flattened structs: in this order the first missing one is told.
 priv fn code_inits(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<ArgumentField>, m: std.meta.Expr, all: bool) -> Vec<std.meta.FieldInit> fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []
     for flat in [false, true] {

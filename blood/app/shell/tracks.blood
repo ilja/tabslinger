@@ -59,10 +59,10 @@ priv fn State.set_track_mix(mut s: State, index: u64, label: str, mix: core.MixC
 /// The volume slider of track `index`: the knob follows the drag, and letting go sets the volume
 /// as one step. An agent may move the tracks meanwhile: the volume is for the track that was taken hold of.
 priv fn State.drag_track_volume(mut s: State, index: u64, change: kit.SliderChange) {
-    let .Some(volume) = core.Volume.new(std.f32.clamp(change.value.round(), 0.0, 100.0).to_u8()) else { return }
+    let volume = nearest_volume(change.value.round().to_i64())
     let .Some(under) = s.open.document().track_id(index) else { return }
     let track = if s.volume_drag is .Some(drag) && drag.row == index { drag.track } else { under }
-    s.volume_drag = if change.done { .None } else { .Some(VolumeDrag { row: index, track, volume: volume.value() }) }
+    s.volume_drag = if change.done { .None } else { .Some(VolumeDrag { row: index, track, volume }) }
     let .Some(at) = s.open.document().track_index(track) else { return }
     if !change.done || s.song().tracks[at].mix.volume == volume { return }
     s.set_track_mix(at, "Change track volume", core.MixChange { volume: .Some(volume) })
@@ -70,7 +70,7 @@ priv fn State.drag_track_volume(mut s: State, index: u64, change: kit.SliderChan
 
 /// The track volume that is being dragged in the picker, in the row where the drag began.
 @derive(Copy, Eq)
-priv struct VolumeDrag { row: u64, track: core.TrackId, volume: u8 }
+priv struct VolumeDrag { row: u64, track: core.TrackId, volume: core.Volume }
 
 /// Removes track `index`; undo brings it back.
 fn State.delete_track(mut s: State, index: u64) {

@@ -1,29 +1,21 @@
-/// Song files: the same bytes as Rust, and the same verdict on broken ones.
+/// Song files: their text, and what is said of broken ones.
 namespace core
 
-test "the sample songs are written with the bytes of Rust" {
-    assert encode_song(sample_song()) == GOLDEN_SAMPLE_SONG[0]
-    assert encode_song(long_sample_song(40)) == GOLDEN_LONG_SONG[0]
-    assert encode_song(technique_song()) == GOLDEN_TECHNIQUE_SONG[0]
+test "the sample song is written as recorded" { goldens.check("core.GOLDEN_SAMPLE_SONG", [encode_song(sample_song())], GOLDEN_SAMPLE_SONG) }
+test "the technique song is written as recorded" { goldens.check("core.GOLDEN_TECHNIQUE_SONG", [encode_song(technique_song())], GOLDEN_TECHNIQUE_SONG) }
+
+/// The full file has every value that a mark can have, its fields in another order, and defaults written out.
+test "a file with every value is written as recorded" {
+    goldens.check("core.GOLDEN_FULL_SONG", [encode_song(decode_song(GOLDEN_FULL_FILE[0])?)], GOLDEN_FULL_SONG)
 }
 
 test "reading and writing a file gives it back" {
-    for text in [GOLDEN_SAMPLE_SONG[0], GOLDEN_LONG_SONG[0], GOLDEN_TECHNIQUE_SONG[0], GOLDEN_FULL_SONG[0]] {
-        assert encode_song(decode_song(text)?) == text
-    }
-    assert decode_song(GOLDEN_SAMPLE_SONG[0])? == sample_song()
-    assert decode_song(GOLDEN_TECHNIQUE_SONG[0])? == technique_song()
-    // Another order of the fields, and defaults written out.
-    assert encode_song(decode_song(GOLDEN_FULL_FILE[0])?) == GOLDEN_FULL_SONG[0]
+    for text in [encode_song(long_sample_song(40)), GOLDEN_FULL_SONG[0]] { assert encode_song(decode_song(text)?) == text }
+    for song in [sample_song(), technique_song()] { assert decode_song(encode_song(song))? == song }
 }
 
-/// Nothing when `text` gets the verdict of Rust, else both. "~" stands for words of serde.
-priv fn other_verdict(text: str, expected: str) -> str {
-    let got = try {
-        "ok ${std.hash.fnv1a(encode_song(decode_song(text)?))}"
-    } catch { e => if expected == "~" && e is .Json(_) { "~" } else { "${e}" } }
-    if got == expected { "" } else { "${expected}\n  but: ${got}\n" }
-}
+/// "ok" with the hash of what is written again, or why `text` is refused.
+priv fn verdict_on(text: str) -> str { try { "ok ${std.hash.fnv1a(encode_song(decode_song(text)?))}" } catch { e => "${e}" } }
 
 /// The span of every value in the compact JSON `text`, children before their parent.
 priv fn value_spans(text: [u8], mut at: u64, mut into: Vec<(u64, u64)>) {
@@ -57,25 +49,31 @@ priv fn spans_of(text: str) -> Vec<(u64, u64)> {
 
 priv fn with_value(text: str, span: (u64, u64), value: str) -> str { "${text[0..span.0]}${value}${text[span.1..text.len()]}" }
 
-test "a file with a wrong value anywhere gets the verdict of Rust" {
+/// The verdicts, in the order in which they come up, and a line for each value of the small file: for each hostile
+/// value in its place the number of its verdict.
+priv fn verdicts_on_broken_files() -> (Vec<str>, Vec<str>) {
     let file = GOLDEN_SMALL_FILE[0]
-    let spans = spans_of(file)
-    assert spans.len() == GOLDEN_BROKEN_FILES.len()
-    let wrong = ""
-    for place in 0..spans.len() {
-        let verdicts = GOLDEN_BROKEN_FILES[place].split(" ")
-        for i in 0..verdicts.len() {
-            let text = with_value(file, spans[place], GOLDEN_HOSTILE_VALUES[i])
-            wrong.push(other_verdict(text, GOLDEN_VERDICTS[(parse_signed(verdicts[i]) ?? 0).to_u64()]))
+    let verdicts: Vec<str> = []
+    let now: Vec<str> = []
+    for span in spans_of(file) {
+        let numbers: Vec<str> = []
+        for value in GOLDEN_HOSTILE_VALUES {
+            // The place is in most messages, and would make a verdict of its own for each.
+            let verdict = verdict_on(with_value(file, span, value)).replace(" at line 1 column ${span.0 + 1}", " at the value")
+            let number = verdicts.find_index({ known => known == verdict }) ?? verdicts.len()
+            if number == verdicts.len() { verdicts.push(move verdict) }
+            numbers.push("${number}")
         }
+        now.push(std.text.join(numbers, " "))
     }
-    assert wrong == ""
+    (move verdicts, move now)
 }
 
-test "odd texts get the verdict of Rust" {
-    let wrong = ""
-    for i in 0..GOLDEN_ODD_FILES.len() { wrong.push(other_verdict(GOLDEN_ODD_FILES[i], GOLDEN_ODD_VERDICTS[i])) }
-    assert wrong == ""
+test "wrong values in a file get the verdicts as recorded" { goldens.check("core.GOLDEN_VERDICTS", verdicts_on_broken_files().0, GOLDEN_VERDICTS) }
+test "each place of a file refuses wrong values as recorded" { goldens.check("core.GOLDEN_BROKEN_FILES", verdicts_on_broken_files().1, GOLDEN_BROKEN_FILES) }
+
+test "odd texts get the verdict as recorded" {
+    goldens.check("core.GOLDEN_ODD_VERDICTS", [verdict_on(text) for text in GOLDEN_ODD_FILES], GOLDEN_ODD_VERDICTS)
 }
 
 /// What is said of a refused `text`; empty when it is read.
@@ -89,7 +87,7 @@ priv fn decode_message(text: str) -> str {
 /// The message for the small file with `from` replaced.
 priv fn message_with(from: str, to: str) -> str { decode_message(GOLDEN_SMALL_FILE[0].replace(from, to)) }
 
-test "where Rust has the words of serde, the message says what was found and where" {
+test "the message on a wrong value says what was found and where" {
     assert message_with("\"capo\":1", "\"capo\":\n \"x\"").ends_with("expected a whole number, found \"x\" at line 2 column 2")
     assert message_with("\"capo\":1", "\"cap\":1") == "The file is not a TabSlinger document: unknown field `cap`"
     assert message_with("\"capo\":1", "\"capo\":256") == "The file is not a TabSlinger document: 256 is out of range; use 0 to 255"

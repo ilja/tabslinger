@@ -96,8 +96,8 @@ fn State.call(mut s: State, call: Call, mut tx: Tx) needs { std.sys.Fs, std.task
         .Faster => s.step_speed(true)
         .Slower => s.step_speed(false)
         .FullSpeed => s.set_speed(100)
-        .VolumeUp => s.set_volume(s.settings.volume + VOLUME_STEP)
-        .VolumeDown => s.set_volume(if s.settings.volume > VOLUME_STEP { s.settings.volume - VOLUME_STEP } else { 0 })
+        .VolumeUp => s.set_volume(nearest_volume(s.settings.volume.to_i64() + VOLUME_STEP))
+        .VolumeDown => s.set_volume(nearest_volume(s.settings.volume.to_i64() - VOLUME_STEP))
         .FollowPlayhead => {
             s.settings.follow_playhead = !s.settings.follow_playhead
             s.keep_settings()
@@ -121,10 +121,9 @@ fn State.call(mut s: State, call: Call, mut tx: Tx) needs { std.sys.Fs, std.task
     }
 }
 
-fn State.set_volume(mut s: State, volume: u8) needs { std.sys.Fs } {
-    let held = std.num.min(volume, 100u8)
-    if held == s.settings.volume { return }
-    s.settings.volume = held
+fn State.set_volume(mut s: State, volume: core.Volume) needs { std.sys.Fs } {
+    if volume == s.settings.volume { return }
+    s.settings.volume = volume
     s.keep_settings()
 }
 

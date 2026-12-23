@@ -30,3 +30,21 @@ test "a broken settings file gives the defaults" {
         }
     }
 }
+
+test "any volume in the settings file, and any of a slider, is held to the range" {
+    provide { std.sys.MemFs } {
+        for n in 0..=300u64 {
+            std.sys.write_text("/prefs.json", "{\"playback_volume\":${n}}")?
+            // A number that no version of the app has written is not one of a volume.
+            let wanted = if n <= 100 { n } else if n <= 255 { 100 } else { 80 }
+            assert Settings.load(Prefs.open("/prefs.json")).volume.to_u64() == wanted
+        }
+        for odd in ["-1", "1.5", "1e2", "\"50\"", "null", "18446744073709551616", "[]"] {
+            std.sys.write_text("/prefs.json", "{\"playback_volume\":${odd}}")?
+            assert Settings.load(Prefs.open("/prefs.json")).volume <= 100
+        }
+        for (value, wanted) in [(-1e30f32, 0u8), (-0.4, 0), (49.6, 50), (100.4, 100), (1e30, 100), (std.f32.INFINITY, 100), (-std.f32.INFINITY, 0), (std.f32.NAN, 0)] {
+            assert nearest_volume(value.round().to_i64()) == wanted
+        }
+    }
+}

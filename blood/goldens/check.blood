@@ -1,0 +1,87 @@
+/// The comparison of a test with a recorded list. A test writes nothing: it reports what it calculated, and
+/// `blood/goldens.sh` puts that into the file of the list.
+namespace goldens
+
+/// Stands before each reported entry: `<mark><list> <index> <entries of the list> <bytes>` and a line end, then
+/// the entry in as many bytes.
+pub const REPORT_MARK: str = "goldens entry: "
+/// How a failed comparison starts. A test that fails in other words has read a wrong input.
+pub const DIFFERS: str = "not as recorded: "
+
+/// Fails unless `now` is the list `recorded`, whose constant is `name`, such as "core.GOLDEN_RUNS". One list
+/// for a test: the first that differs ends it.
+pub fn check(name: str, now: Vec<str>, recorded: [str]) needs { std.test.Asserts } {
+    // Another number of entries rewrites the list, so all of them are told.
+    let all = now.len() != recorded.len()
+    compare(name, now, recorded, Part { from: 0, count: now.len(), all })
+}
+
+/// The same for the entries from `from` on, where tests share a list to run side by side.
+pub fn check_part(name: str, from: u64, now: Vec<str>, recorded: [str]) needs { std.test.Asserts } {
+    compare(name, now, recorded, Part { from, count: recorded.len(), all: false })
+}
+
+@derive(Copy)
+priv struct Part { from: u64, count: u64, all: bool }
+
+priv fn compare(name: str, now: Vec<str>, recorded: [str], part: Part) needs { std.test.Asserts } {
+    let first = ""
+    let different: u64 = 0
+    for i in 0..now.len() {
+        let at = part.from + i
+        let old: str = if at < recorded.len() { recorded[at].clone() } else { "" }
+        let same = at < recorded.len() && now[i] == old
+        if same && !part.all { continue }
+        let _ = dbg("${REPORT_MARK}${name} ${at} ${part.count} ${now[i].len()}\n${now[i]}")
+        if same { continue }
+        if different == 0 { first = "${name}[${at}] ${first_difference(now[i], old)}" }
+        different += 1
+    }
+    if different == 0 && part.all { first = "${name} has ${now.len()} entries, not ${recorded.len()}" }
+    if !first.is_empty() { std.test.fail_msg("${DIFFERS}${first}\n${different} differ; blood/goldens.sh takes over what is right") }
+}
+
+/// So much of a line is told, from a little before the place where it differs.
+priv const SHOWN_BEFORE: u64 = 20
+priv const SHOWN: u64 = 70
+
+/// The first line of `now` that is not that of `old`, near the place where they part.
+priv fn first_difference(now: str, old: str) -> str {
+    let a: [u8] = now
+    let b: [u8] = old
+    let at: u64 = 0
+    while at < a.len() && at < b.len() && a[at] == b[at] { at += 1 }
+    let line: u64 = 1
+    let start: u64 = 0
+    for i in 0..at { if a[i] == '\n' {
+        line += 1
+        start = i + 1
+    } }
+    let from = std.num.max(start, at.saturating_sub(SHOWN_BEFORE))
+    "line ${line}:\nnow ${excerpt(now, from)}\nwas ${excerpt(old, from)}"
+}
+
+priv fn excerpt(text: str, from: u64) -> str {
+    let start = text.floor_char_boundary(from)
+    let rest = text[start..text.len()]
+    let end = std.num.min(rest.find("\n") ?? rest.len(), rest.floor_char_boundary(SHOWN))
+    rest[0..end].clone()
+}
+
+/// 64-bit FNV-1a of what `hash` stands for, `line` and a line end.
+@overflow(wrap)
+pub fn add_line(hash: u64, line: str) -> u64 {
+    let sum = hash
+    let bytes: [u8] = line
+    for byte in bytes { sum = (sum ^ byte.to_u64()) * HASH_FACTOR }
+    (sum ^ '\n') * HASH_FACTOR
+}
+
+/// The hash of nothing.
+pub const HASH_START: u64 = 0xcbf2_9ce4_8422_2325
+priv const HASH_FACTOR: u64 = 0x0100_0000_01b3
+
+pub fn hash_text(hash: u64) -> str { std.text.fmt_hex_u64(hash, 16) }
+
+/// What stands for a text too long to keep: the hash of it as one line.
+pub fn line_hash(text: str) -> str { hash_text(add_line(HASH_START, text)) }

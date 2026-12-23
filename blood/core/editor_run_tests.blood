@@ -1,5 +1,5 @@
-/// Editing sessions and lens drafts against the Rust ones: runs of random keys, clicks, agent
-/// edits and lenses, and what drafts and settings dialogs make of random keys and entries.
+/// Editing sessions and lens drafts as recorded: runs of random keys, clicks, agent edits and lenses,
+/// and what drafts and settings dialogs make of random keys and entries.
 namespace core
 
 /// Two tracks with notes in two voices.
@@ -9,11 +9,11 @@ priv fn two_voice_song() -> Song needs { std.test.Asserts } {
     doc.song().to_owned()
 }
 
-/// The song that run `run` starts from, as the oracle picks it.
+/// The song that run `run` starts from.
 priv fn golden_run_song(run: u64) -> Song needs { std.test.Asserts } {
     match run % 5 {
         0 => sample_song()
-        1 => technique_golden_song() ?? new_document_song()
+        1 => technique_song()
         2 => new_document_song()
         3 => long_sample_song(12)
         _ => two_voice_song()
@@ -53,7 +53,7 @@ priv fn lens_of_word(word: str) -> LensKind {
     .Text
 }
 
-/// The key as Rust writes it; None for a word that is no key.
+/// The key of a step such as "Digit(5)"; None for a word that is no key.
 priv fn key_of_text(text: str) -> Option<EditorKey> {
     let (name, inner) = call_parts(text)
     let number = parse_small(inner) ?? 0
@@ -108,7 +108,7 @@ priv fn LineHash.add_status(mut h: LineHash, key: EditorKey, targets: LensTarget
 }
 
 /// The cursor, selection and note value, and the hash of every technique's status and of where
-/// play starts, as the oracle writes them.
+/// play starts.
 priv fn session_state_text(mut s: EditorSession) -> str {
     let cursor = s.cursor()
     let hash = LineHash {}
@@ -139,7 +139,10 @@ priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.tes
     let words = what.split(" ")
     match words[0] {
         "key" => {
-            let .Some(key) = key_of_text(words[1]) else { return "no key ${words[1]}" }
+            let .Some(key) = key_of_text(words[1]) else {
+                std.test.fail_msg("no key ${words[1]}")
+                return ""
+            }
             let effect = try { s.press(key)? } catch { e => return "!${e}" }
             return effect_words(effect, s.document().song())
         }
@@ -163,60 +166,35 @@ priv fn run_session_step(mut s: EditorSession, what: str) -> str needs { std.tes
     ""
 }
 
-/// The one exception to Rust, by choice: when an agent, undo or redo adds or takes bars, the cursor and
-/// the selection stay with their bars, and in Rust with the numbers of those. After such a step this
-/// puts them where `golden` has them, so that all else of it is compared, and so are the steps after it.
-priv fn stand_as_in_rust(mut s: EditorSession, golden: str) {
-    let parts = golden.split("|")
-    let at = parts[0].split(" ")
-    let cursor = Cursor { track: word_number(at, 0), bar: word_number(at, 1), voice: word_number(at, 2), pos: Fraction.parse(at[3]) ?? ZERO, string: word_string(at, 4) ?? 1 }
-    s.set_cursor(cursor)
-    if parts[1] == "-" { return }
-    let anchor = parts[1].split("-")[0].split(" ")
-    s.select_range(Cursor { bar: word_number(anchor, 0), pos: Fraction.parse(anchor[1]) ?? ZERO, ..cursor }, cursor)
-}
-
-/// Runs `golden` and says where it first comes out otherwise. Counts the steps that put the cursor
-/// elsewhere than Rust by choice.
-priv fn check_key_run(index: u64, golden: str, mut elsewhere: u64) needs { std.test.Asserts } {
-    let song = golden_run_song(index)
+/// The run `recorded` with the results it gives now: a line for each step with what it does, its result and the
+/// session after it. At the end everything is undone.
+priv fn key_run_again(run: u64, recorded: str) -> str needs { std.test.Asserts } {
+    let song = golden_run_song(run)
     let start = song_hash(song)
     let s = EditorSession.new(Document.new(move song))
-    for line in golden.split("\n") {
-        let part = line.split("\t")
-        let bars = s.document().bar_ids_between(0, std.u64.MAX)
-        let result = if part[0] == "end" {
+    let lines: Vec<str> = []
+    for line in recorded.split("\n") {
+        let what = line.split("\t")[0].clone()
+        let result = if what == "end" {
             while key_refusal(mut s, .Undo).is_empty() {}
             song_hash(s.document().song())
-        } else { run_session_step(mut s, part[0]) }
-        if part[0] == "end" { assert result == start }
-        let state = session_state_text(mut s)
-        let by_choice = part[0] is "key Undo" | "key Redo" | "end" || part[0].starts_with("agent ")
-        if state != part[2] && by_choice && s.document().bar_ids_between(0, std.u64.MAX) != bars {
-            stand_as_in_rust(mut s, part[2])
-            state = session_state_text(mut s)
-            elsewhere += 1
-        }
-        if result != part[1] || state != part[2] {
-            std.test.fail_msg("run ${index}: ${part[0]}\ngives ${result}  ${state}\nnot   ${part[1]}  ${part[2]}")
-            return
-        }
+        } else { run_session_step(mut s, what) }
+        if what == "end" { assert result == start }
+        lines.push("${what}\t${result}\t${session_state_text(mut s)}")
     }
+    std.text.join(lines, "\n")
 }
 
-priv fn check_key_runs(from: u64, to: u64) needs { std.test.Asserts } {
-    let elsewhere: u64 = 0
-    for i in from..to { check_key_run(i, GOLDEN_KEY_RUNS[i], mut elsewhere) }
-    // The runs reach the exception.
-    assert elsewhere > 0
+/// Runs that each of the tests below makes, so that they run side by side.
+priv const KEY_RUNS_AT_ONCE: u64 = 100
+
+priv fn check_key_runs(from: u64) needs { std.test.Asserts } {
+    goldens.check_part("core.GOLDEN_KEY_RUNS", from, [key_run_again(run, GOLDEN_KEY_RUNS[run]) for run in from..from + KEY_RUNS_AT_ONCE], GOLDEN_KEY_RUNS)
 }
 
-// In parts, so that they run side by side.
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 1" { check_key_runs(0, 100) }
-
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 2" { check_key_runs(100, 200) }
-
-test "runs of random keys, clicks, lenses and agent edits come out as in Rust, part 3" { check_key_runs(200, 300) }
+test "random keys, clicks, lenses and agent edits come out as recorded, from run 0" { check_key_runs(0) }
+test "random keys, clicks, lenses and agent edits come out as recorded, from run 100" { check_key_runs(100) }
+test "random keys, clicks, lenses and agent edits come out as recorded, from run 200" { check_key_runs(200) }
 
 /// All a draft says of itself.
 priv fn LineHash.add_draft(mut h: LineHash, draft: LensDraft) {
@@ -251,9 +229,10 @@ priv fn lens_places_hash(targets: LensTargets, song: Song) -> str {
     hash.text()
 }
 
-/// Every lens on one cursor or selection. Each draft is shown over the document after each key.
-priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
-    let lines = golden.split("\n")
+/// Every lens on one cursor or selection, `recorded` with the results of now. Each draft is shown over the
+/// document after each key.
+priv fn lens_round_again(recorded: str) -> str needs { std.test.Asserts } {
+    let lines = recorded.split("\n")
     let head = lines[0].split("\t")
     let at = head[1].split(" ")
     let s = EditorSession.new(Document.new(golden_run_song(word_number(head, 0))))
@@ -261,7 +240,7 @@ priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
     s.set_cursor(s.cursor_at(word_number(at, 0), word_number(at, 1), word_string(at, 2)))
     if at.len() > 3 { s.extend_to(s.cursor_at(word_number(at, 3), word_number(at, 4), .None)) }
     let targets = LensTargets.of(s)
-    if lens_places_hash(targets, s.document().song()) != head[2] { std.test.fail_msg("round ${index} at ${head[1]}: another place") }
+    let out: Vec<str> = ["${head[0]}\t${head[1]}\t${lens_places_hash(targets, s.document().song())}"]
     for i in 1..lines.len() {
         let part = lines[i].split("\t")
         let draft = LensDraft.open(lens_of_word(part[0]), targets.clone())
@@ -274,15 +253,14 @@ priv fn check_lens_round(index: u64, golden: str) needs { std.test.Asserts } {
         }
         let result = if draft == .None { "closed" } else { hash.text() }
         let commands = if draft == .None { "" } else { std.json.encode(draft.commands()) }
-        if result != part[2] || commands != part[3] {
-            std.test.fail_msg("round ${index} at ${head[1]}: ${part[0]} ${part[1]}\ngives ${result} ${commands}\nnot   ${part[2]} ${part[3]}")
-        }
+        out.push("${part[0]}\t${part[1]}\t${result}\t${commands}")
     }
     assert song_hash(s.document().song()) == before
+    std.text.join(out, "\n")
 }
 
-test "drafts of every lens under random keys come out as in Rust" {
-    for i in 0..GOLDEN_LENS_ROUNDS.len() { check_lens_round(i, GOLDEN_LENS_ROUNDS[i]) }
+test "drafts of every lens under random keys come out as recorded" {
+    goldens.check("core.GOLDEN_LENS_ROUNDS", [lens_round_again(round) for round in GOLDEN_LENS_ROUNDS], GOLDEN_LENS_ROUNDS)
 }
 
 /// What the dialog of `kind` makes of one typed field.
@@ -304,7 +282,7 @@ priv fn settings_result(kind: str, value: str) -> str {
         }
         return song_draft_text(draft, before)
     }
-    song.bars[1].repeat_end = PlayCount.new(4)
+    song.bars[1].repeat_end = .Some(4)
     for bar in 1..3u64 { song.bars[bar].ending = Endings.new([1, 3]) ?? Endings {} }
     let before = BarDraft.of(song, 1)
     let draft = before.clone()
@@ -321,13 +299,12 @@ priv fn settings_result(kind: str, value: str) -> str {
     try { std.json.encode(draft.commands(before, 2)?) } catch { e => "!${e}" }
 }
 
-test "typed settings make the commands and refusals of Rust" {
-    let wrong: Vec<str> = []
+test "typed settings make the commands and refusals as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_SETTINGS {
-        let part = line.split("\t")
-        let field = part[0].split("|")
-        let result = settings_result(field[0], field[1].replace("\\t", "\t"))
-        if result != part[1] { wrong.push("${part[0]}\ngives ${result}\nnot   ${part[1]}") }
+        let typed = line.split("\t")[0].clone()
+        let field = typed.split("|")
+        now.push("${typed}\t${settings_result(field[0], field[1].replace("\\t", "\t"))}")
     }
-    assert std.text.join(wrong, "\n") == ""
+    goldens.check("core.GOLDEN_SETTINGS", now, GOLDEN_SETTINGS)
 }

@@ -1,11 +1,9 @@
 namespace mcp
 
-test "each choice gives the text of Rust" {
-    for p in 0..GOLDEN_PATHS.len() {
-        for c in 0..SETUP_CHOICES.len() {
-            std.test.assert_eq("setup", SETUP_CHOICES[c].text(GOLDEN_PATHS[p]), GOLDEN_SETUP[p * 4 + c])
-        }
-    }
+test "each choice gives the text as recorded" {
+    let now: Vec<str> = []
+    for path in GOLDEN_PATHS { for choice in SETUP_CHOICES { now.push(choice.text(path)) } }
+    goldens.check("mcp.GOLDEN_SETUP", now, GOLDEN_SETUP)
 }
 
 test "the JSON parses back to the same path" {

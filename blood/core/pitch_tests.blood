@@ -75,14 +75,14 @@ priv fn notes_text(notes: [NotatedNote]) -> str {
     std.text.join(words, " ")
 }
 
-test "the songs are notated as in Rust" {
-    let line: u64 = 0
-    for song in [technique_song(), decode_song(GOLDEN_FULL_SONG[0])?] {
+test "the songs are notated as recorded" {
+    let now: Vec<str> = []
+    for song in [technique_song(), decode_song(GOLDEN_FULL_FILE[0])?] {
         for i in 0..song.bars.len() {
             let voices = notate_voices(song.tracks[0].bars[i], song.tracks[0].sounding_tuning(), song.bars[i].key)
             let text = [std.text.join(["${notes_text(beat.grace)}:${notes_text(beat.notes)}" for beat in voice], ",") for voice in voices]
-            assert std.text.join(text, "|") == GOLDEN_NOTATION[line]
-            line += 1
+            now.push(std.text.join(text, "|"))
         }
     }
+    goldens.check("core.GOLDEN_NOTATION", now, GOLDEN_NOTATION)
 }

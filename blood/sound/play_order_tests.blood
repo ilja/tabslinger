@@ -16,7 +16,7 @@ priv fn mark_bar(mut bar: core.MasterBar, word: str) {
         return
     }
     if word.starts_with(":|") {
-        bar.repeat_end = core.PlayCount.new((std.num.parse_u64(word[2..word.len()]) ?? 2).to_u8())
+        bar.repeat_end = core.PlayCount.check((std.num.parse_u64(word[2..word.len()]) ?? 2).to_u8())
         return
     }
     for sign in core.SIGNS {
@@ -62,7 +62,7 @@ test "nested looking marks repeat the inner start" {
 
 test "an endless looking song stops at the cap" {
     let song = song_of([[] for _ in 0..10_000])
-    for bar in mut song.bars { bar.repeat_end = core.PlayCount.new(16) }
+    for bar in mut song.bars { bar.repeat_end = .Some(16) }
     song.bars[0].repeat_start = true
     assert play_order(song).len() == MAX_PLAYED_BARS
 }

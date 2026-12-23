@@ -144,7 +144,7 @@ priv fn push_with_grace(mut strikes: Vec<Strike>, move strike: Strike, beat: cor
         let length = grace_seconds(grace, strike.whole) * taken / wanted
         let marks = core.NoteMarks { palm_mute: muted && grace.fret != .Muted }
         strikes.push(Strike {
-            grace: .Some(core.Note { string: grace.string.value(), fret: grace.fret, marks })
+            grace: .Some(core.Note { string: grace.string, fret: grace.fret, marks })
             start: at
             end: at + length
             grace_lead: grace.transition

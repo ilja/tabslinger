@@ -147,8 +147,8 @@ fn Engine.take(mut e: Engine, move command: Command) {
 }
 
 /// Moves to `volume` without a step in what sounds, or takes it at once in silence.
-fn Engine.set_volume(mut e: Engine, volume: u8) {
-    let gain = std.num.min(volume, 100).to_f64() / 100.0
+fn Engine.set_volume(mut e: Engine, volume: core.Volume) {
+    let gain = volume.to_f64() / 100.0
     let silent = !e.state.is_running() && e.gate.now == 0.0 && e.preview.is_silent()
     if silent { e.volume.set(gain * gain) } else { e.volume.head_for(gain * gain) }
 }

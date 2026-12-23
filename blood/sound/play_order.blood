@@ -69,7 +69,7 @@ pub fn play_order(song: core.Song) -> Vec<PlayedBar> {
             continue
         }
         if bars[index].repeat_end is .Some(count) {
-            if passage.pass < count.value().to_u64() || (in_ending && ending_waits(bars, index + 1, passage.pass)) {
+            if passage.pass < count.to_u64() || (in_ending && ending_waits(bars, index + 1, passage.pass)) {
                 passage.pass += 1
                 passage.closed = false
                 index = passage.start

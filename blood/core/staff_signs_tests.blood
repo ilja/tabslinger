@@ -1,10 +1,10 @@
 /// Barres and octave signs.
 namespace core
 
-priv fn barre(fret: u8, half: bool) -> Barre { Barre { fret: BarreFret.new(fret) ?? FIRST_FRET, half } }
+priv fn barre(fret: BarreFret, half: bool) -> Barre { Barre { fret, half } }
 
 test "a barre is labelled with a roman fret" {
-    let frets: [u8; 7] = [1, 4, 7, 9, 12, 19, 24]
+    let frets: [BarreFret; 7] = [1, 4, 7, 9, 12, 19, 24]
     let labels = [barre(fret, false).label() for fret in frets]
     assert labels == ["C I", "C IV", "C VII", "C IX", "C XII", "C XIX", "C XXIV"]
     assert barre(7, true).label() == "½C VII"

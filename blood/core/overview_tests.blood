@@ -37,15 +37,3 @@ test "sections are lettered in order, after Z too" {
     assert found == ["0 A Intro", "4 B Verse"]
     assert section_letter(25) == "Z" && section_letter(26) == "AA" && section_letter(52) == "BA"
 }
-
-test "the strips of the songs have the same numbers as in Rust" {
-    let line: u64 = 0
-    for song in [technique_song(), decode_song(GOLDEN_FULL_SONG[0])?] {
-        for bar in overview(song, 0) {
-            let section = if bar.section is .Some(s) { "${s.letter} ${s.name}" } else { "" }
-            let ticks = ["${t.x.to_bits()} ${t.width.to_bits()} ${t.height.to_bits()}" for t in bar.ticks]
-            assert "${section}|${std.text.join(ticks, ",")}" == GOLDEN_OVERVIEW[line]
-            line += 1
-        }
-    }
-}

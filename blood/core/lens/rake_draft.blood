@@ -7,7 +7,7 @@ pub struct RakeDraft {
     priv targets: LensTargets
     priv direction: Strum = .Down
     /// What was asked for; a change of direction may leave room for less.
-    priv wanted: u8 = 3
+    priv wanted: RakeStrings = DEFAULT_RAKE_STRINGS
     /// The user picked a direction or a count.
     priv picked: bool = false
 }
@@ -17,7 +17,7 @@ pub fn RakeDraft.open(move targets: LensTargets) -> Option<RakeDraft> {
     let draft = RakeDraft { targets }
     if draft.written_rake() is .Some(rake) {
         draft.direction = rake.direction
-        draft.wanted = rake.strings.value()
+        draft.wanted = rake.strings
     }
     if draft.room(draft.direction) == 0 { draft.direction = draft.direction.turned() }
     if draft.room(draft.direction) > 0 { .Some(draft) } else { .None }
@@ -31,7 +31,10 @@ pub fn RakeDraft.targets(d: RakeDraft) -> view LensTargets { d.targets }
 pub fn RakeDraft.direction(d: RakeDraft) -> Strum { d.direction }
 
 /// How many strings the pick crosses, where there is room for that many.
-pub fn RakeDraft.strings(d: RakeDraft) -> u8 { std.num.max(std.num.min(d.wanted, d.room(d.direction)), 1) }
+pub fn RakeDraft.strings(d: RakeDraft) -> u8 {
+    let wanted: u8 = d.wanted
+    std.num.max(std.num.min(wanted, d.room(d.direction)), 1)
+}
 
 /// The most strings a target beat has beside its notes on that side.
 pub fn RakeDraft.room(d: RakeDraft, direction: Strum) -> u8 {
@@ -48,8 +51,9 @@ pub fn RakeDraft.pick_direction(mut d: RakeDraft, direction: Strum) -> bool {
 }
 
 pub fn RakeDraft.pick_strings(mut d: RakeDraft, strings: u8) -> bool {
-    if strings < 1 || strings > d.room(d.direction) { return false }
-    d.wanted = strings
+    let .Some(wanted) = RakeStrings.check(strings) else { return false }
+    if wanted > d.room(d.direction) { return false }
+    d.wanted = wanted
     d.picked = true
     true
 }
@@ -79,7 +83,7 @@ fn RakeDraft.press(mut d: RakeDraft, key: LensKey) -> bool {
 
 fn RakeDraft.commands(d: RakeDraft) -> Vec<Command> {
     if !d.picked && d.written_rake().is_some() { return [] }
-    let rake = Rake { direction: d.direction, strings: RakeStrings.new(d.strings()) ?? RakeStrings {} }
+    let rake = Rake { direction: d.direction, strings: RakeStrings.check(d.strings()) ?? DEFAULT_RAKE_STRINGS }
     let commands: Vec<Command> = []
     for target in d.targets.beats {
         if target.beat.rake_room(d.direction) == 0 || target.beat.marks.rake == .Some(rake) { continue }

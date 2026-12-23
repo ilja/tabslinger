@@ -9,7 +9,7 @@ priv fn barre_hints() -> Vec<(str, str)> { [("0–9 ← →", "Fret"), ("F H", "
 
 priv fn draw_barre(d: core.BarreDraft, pen: LensPen, mut v: ui.View<Msg>) {
     let barre = d.barre()
-    let fret = barre.fret.value()
+    let fret = barre.fret
     lens_column(mut v, kit.SPACE_4) { mut v =>
         named_row(pen, mut v, "fret", "Fret", LENS_ROW_LABEL, LENS_ROW) { mut v =>
             draw_barre_step(pen, mut v, "lower", "Lower fret", "−", fret - 1)

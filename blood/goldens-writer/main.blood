@@ -1,0 +1,72 @@
+/// Takes what the tests calculated anew into the files of the recorded lists:
+///
+///     goldens-writer REPORT [NAME...]
+///
+/// `blood/goldens.sh` calls it from `blood/`. REPORT is what `blood --json test` says; a NAME is a list, such as
+/// core.GOLDEN_RUNS, or a package. The status is 1 when a test failed for another reason than a list.
+namespace goldens_writer
+
+bundle GoldensHost = { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+
+/// The paths of the files in the folders `*/golden/`, in order.
+priv fn golden_files() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths: Vec<str> = []
+    for package in std.sys.Fs.list(".")? {
+        let folder = "${package.name}/golden"
+        if package.name.starts_with(".") || !std.sys.Fs.exists(folder)? { continue }
+        for file in std.sys.Fs.list(folder)? { if file.name.ends_with("_golden_tests.blood") { paths.push("${folder}/${file.name}") } }
+    }
+    paths.sort()
+    paths
+}
+
+priv fn is_asked(list: str, names: Vec<str>) -> bool { names.is_empty() || names.view_of().any({ name => list == name || list.starts_with("${name}.") }) }
+
+/// The entries of `list` in `report`.
+priv fn entries_of(report: Report, list: str) -> Vec<Entry> { [entry.clone() for entry in report.entries if entry.list == list] }
+
+priv fn write(report_path: str, names: Vec<str>) -> u8 needs { GoldensHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, Refused } {
+    let report = read_report(std.sys.Fs.read_text(report_path)?)?
+    if report.tests == 0 { fail Refused { why: "no test ran" } }
+    let known: Vec<str> = []
+    let changed_files: u64 = 0
+    for path in golden_files()? {
+        let source = std.sys.Fs.read_text(path)?
+        let before = source.clone()
+        for list in lists_in(before) {
+            known.push(list.clone())
+            let entries = if is_asked(list, names) { entries_of(report, list) } else { [] }
+            if entries.is_empty() { continue }
+            let name = list[(list.find(".") ?? 0) + 1..list.len()]
+            let change = take_over(mut source, name, entries)?
+            std.sys.Stdio.write_out("${path}: ${name}, ${change.text()}\n")?
+        }
+        if source == before { continue }
+        changed_files += 1
+        std.sys.write_text(path, source)?
+    }
+    for name in names { if !known.view_of().any({ list => is_asked(list, [name.clone()]) }) { fail Refused { why: "there is no list ${name}" } } }
+    for entry in report.entries { if !known.contains(entry.list) { fail Refused { why: "no file in */golden/ has the list ${entry.list}" } } }
+    if changed_files == 0 { std.sys.Stdio.write_out("ok: goldens, nothing changed (${known.len()} lists)\n")? }
+    if report.broken.is_empty() { return 0 }
+    std.sys.Stdio.write_out("These tests failed for another reason, and nothing of theirs was taken over:\n${std.text.join(report.broken, "\n")}\n")?
+    1
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() { return failed("REPORT [NAME...]") }
+        try { write(args[0], args.slice(1, args.len()))? } catch {
+            Refused { why } => failed(why)
+            std.sys.IoError { .. } => failed("a file cannot be read or written")
+            std.Malformed { .. } => failed("a file is no text")
+            std.json.Bad { .. } => failed("the tests gave no report")
+        }
+    }
+}
+
+priv fn failed(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("goldens-writer: ${why}")
+    2
+}

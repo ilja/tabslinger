@@ -81,7 +81,7 @@ priv fn read_again(text: str, bad: std.json.Bad) -> Song fails { SongFileError }
     }
 }
 
-/// `text` as JSON, with the rules of Rust: a lone surrogate escape is an error.
+/// `text` as JSON. A lone surrogate escape is an error: no text can hold it.
 priv fn parse_json(text: str) -> std.json.Value fails { std.json.Bad } {
     let p = pull_at(text, 0)
     p.skip_value()?
@@ -376,7 +376,7 @@ priv fn write_track(mut w: std.json.Writer, track: Track) {
     if track.capo != 0 { w.field_u64("capo", track.capo.to_u64()) }
     if track.mix.sound != .Clean { w.field("sound", track.mix.sound) }
     write_flag(mut w, "double_take", track.mix.double_take)
-    if track.mix.volume != (Volume {}) { w.field("volume", track.mix.volume) }
+    if track.mix.volume != DEFAULT_VOLUME { w.field("volume", track.mix.volume) }
     write_flag(mut w, "muted", track.mix.muted)
     write_flag(mut w, "solo", track.mix.solo)
     w.key("bars")

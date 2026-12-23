@@ -103,7 +103,7 @@ pub fn notate_voices(bar: Bar, tuning: Tuning, key: Key) -> Vec<Vec<BeatNotation
         for i in first..end {
             let at = beats[i]
             for grace in bar.voices[at.voice].beats[at.beat].marks.grace {
-                let note = [Note { string: grace.string.value(), fret: grace.fret }]
+                let note = [Note { string: grace.string, fret: grace.fret }]
                 notated[at.voice][at.beat].grace.append_copy(notate_chord(note, tuning, key, octaves, mut positions))
             }
         }

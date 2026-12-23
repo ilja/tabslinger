@@ -45,18 +45,14 @@ priv fn marked(move beat: core.Beat, mark: (mut core.BeatMarks) -> ()) -> core.B
     beat
 }
 
-priv fn raked(move beat: core.Beat, direction: core.Strum, count: u8) -> core.Beat {
-    let .Some(strings) = core.RakeStrings.new(count) else { return beat }
+priv fn raked(move beat: core.Beat, direction: core.Strum, strings: core.RakeStrings) -> core.Beat {
     marked(move beat) { mut marks => marks.rake = .Some(core.Rake { direction, strings }) }
 }
 
 priv fn swelled(move beat: core.Beat, shape: core.Swell) -> core.Beat { marked(move beat) { mut marks => marks.swell = .Some(shape) } }
 
-priv fn grace_note(string: u8, fret: core.Fret, length: core.GraceLength, transition: Option<core.GraceTransition>) -> core.GraceNote
-    fails { NotFound }
-{
-    let .Some(number) = core.StringNumber.new(string) else { fail NotFound {} }
-    core.GraceNote { string: number, fret, length, transition }
+priv fn grace_note(string: core.StringNumber, fret: core.Fret, length: core.GraceLength, transition: Option<core.GraceTransition>) -> core.GraceNote {
+    core.GraceNote { string, fret, length, transition }
 }
 
 priv fn bend_points(points: [(u8, i8)]) -> Vec<core.CurvePoint> { [core.CurvePoint { time: point.0, quarter_tones: point.1 } for point in points] }

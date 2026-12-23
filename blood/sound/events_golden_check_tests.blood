@@ -1,4 +1,4 @@
-/// The events of whole songs are those of the Rust schedule, to the last bit.
+/// The events of whole songs, as recorded to the last bit.
 namespace sound
 
 /// FNV-1a over whole words.
@@ -52,13 +52,14 @@ priv fn events_summary(song: core.Song) -> str {
     "${count} ${sum}"
 }
 
-test "the sample song has the events of Rust" { assert describe(play(core.sample_song())) == GOLDEN_SAMPLE_EVENTS[0] }
+test "the sample song has the events as recorded" { goldens.check("sound.GOLDEN_SAMPLE_EVENTS", [describe(play(core.sample_song()))], GOLDEN_SAMPLE_EVENTS) }
 
-test "the sample, long and technique songs have the numbers of Rust" {
+test "the sample, long and technique songs have the numbers as recorded" {
     let songs = [core.sample_song(), core.long_sample_song(300), core.technique_song()]
-    for i in 0..3u64 { assert events_summary(songs[i]) == GOLDEN_SONG_SUMS[i] }
+    goldens.check("sound.GOLDEN_SONG_SUMS", [events_summary(song) for song in songs], GOLDEN_SONG_SUMS)
 }
 
-test "random songs have the numbers of Rust" {
-    for i in 0..GOLDEN_RANDOM_SONGS.len { assert events_summary(core.decode_song(GOLDEN_RANDOM_SONGS[i])?) == GOLDEN_RANDOM_SUMS[i] }
+test "random songs have the numbers as recorded" {
+    let now = [events_summary(core.decode_song(song)?) for song in GOLDEN_RANDOM_SONGS]
+    goldens.check("sound.GOLDEN_RANDOM_SUMS", now, GOLDEN_RANDOM_SUMS)
 }

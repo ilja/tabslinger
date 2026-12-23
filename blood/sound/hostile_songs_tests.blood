@@ -15,7 +15,7 @@ priv fn voice_file(count: u64, beats: str) -> str { "{\"beats\":[${std.text.join
 
 priv fn is_scheduled(text: str) -> bool fails { core.SongFileError } {
     let song = core.decode_song(text)?
-    let map = TimeMap.new(song, Speed {})
+    let map = TimeMap.new(song, 100)
     for i in 0..40u64 {
         let time = map.total() * i.to_f64() / 40.0
         let .Some(place) = map.at(time) else { return false }
@@ -44,7 +44,7 @@ test "lengths on the finest grids and far past the bar are scheduled" {
 
 test "songs without tracks, voices or beats are played" {
     let empty = core.decode_song(song_file("4/4", 3, "straight", ""))?
-    assert picks(play(empty)).is_empty() && near(TimeMap.new(empty, Speed {}).total(), 24.6)
+    assert picks(play(empty)).is_empty() && near(TimeMap.new(empty, 100).total(), 24.6)
     empty.tracks.clear()
     let playback = playback_of(empty)
     assert near(playback.view().timeline.total(), 24.6)

@@ -9,7 +9,7 @@ pub struct NoAudio { reason: str }
 /// it, as playing needs the song too.
 pub trait SongPlayer {
     /// Plays `bars`, in a loop or not and at `speed` percent; without these it leaves them as they are.
-    fn play(mut p: Self, bars: HostBars, looping: Option<bool>, speed: Option<u16>) fails { NoAudio }
+    fn play(mut p: Self, bars: HostBars, looping: Option<bool>, speed: Option<core.SpeedPercent>) fails { NoAudio }
     fn stop(mut p: Self)
     /// What plays now, and the progress of the last export.
     fn report(mut p: Self) -> PlaybackReport

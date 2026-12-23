@@ -1,0 +1,87 @@
+/// Every number at every entry of the numbers with a range: it is taken or refused in the right words, and none
+/// stops the app.
+namespace core
+
+/// "" for a number that `T` takes, else why not.
+priv fn argument_refusal<T: Argument>(n: u64) -> str {
+    let value = std.json.Value.parse("${n}") ?? std.json.Value.Null
+    try { let _ = Argument.read<T>(value)?; "" } catch { std.json.Bad { expected, .. } => expected }
+}
+
+priv fn check_argument<T: Bounded + Argument>(low: u8, high: u8) needs { std.test.Asserts } {
+    assert bounds_of<T>() == (low, high)
+    for n in 0..=300u64 {
+        let wanted = if n > 255 { "invalid value: integer `${n}`, expected u8" } else if n < low || n > high { "${n} is out of range; use ${low} to ${high}" } else { "" }
+        std.test.assert_eq("$n", argument_refusal<T>(n), wanted)
+    }
+}
+
+test "an agent's number is taken from the first to the last of its type" {
+    check_argument<Volume>(0, 100)
+    check_argument<PlayCount>(2, 16)
+    check_argument<RakeStrings>(1, 5)
+    check_argument<BarreFret>(1, 24)
+    check_argument<StringNumber>(1, 6)
+    check_argument<FretNumber>(0, 24)
+    check_argument<Touch>(1, 24)
+}
+
+test "a file's number is taken from the first to the last of its type" {
+    let fields: [(str, u64, u64); 7] = [
+        ("\"volume\":50", 0, 100), ("\"repeat_end\":2", 2, 16), ("\"direction\":\"up\",\"strings\":2", 1, 5), ("\"barre\":{\"fret\":3", 1, 24)
+        ("\"length\":\"1/16\",\"string\":1", 1, 6), ("\"trill\":{\"fret\":5", 0, 24), ("\"touch\":12", 1, 24)
+    ]
+    for (field, low, high) in fields {
+        assert GOLDEN_SMALL_FILE[0].split(field).len() == 2
+        let name = field[0..(field.rfind(":") ?? 0) + 1].clone()
+        for n in 0..=255u64 {
+            let wanted = if n < low || n > high { "The file is not a TabSlinger document: ${n} is out of range; use ${low} to ${high}" } else { "" }
+            std.test.assert_eq("${name}${n}", message_with(field, "${name}${n}"), wanted)
+        }
+        for odd in ["256", "-1", "1.5", "1e2", "18446744073709551616", "null", "\"3\"", "[]", "{}"] {
+            // The end sign alone may be null.
+            assert !message_with(field, "${name}${odd}").is_empty() || (odd == "null" && low == 2)
+        }
+    }
+}
+
+test "the compiler's words for a rule become ours, and other words stay" {
+    assert refused_by_rule("Touch (self >= 1 && self <= 24)", "25") == .Some("25 is out of range; use 1 to 24")
+    assert refused_by_rule("Volume (self <= 100)", "101") == .Some("101 is out of range; use 0 to 100")
+    assert refused_by_rule("u8", "300").is_none()
+}
+
+test "typed entries of every size are a value or refused" {
+    for n in 0..=300u64 {
+        assert if (try parse_volume("${n}")) is .Ok(volume) { volume.to_u64() == n } else { n > 100 }
+        assert if (try parse_play_count("${n}")) is .Ok(count) { count.to_u64() == n } else { n < 2 || n > 16 }
+    }
+    for odd in ["", " ", "-1", "1.5", "1e2", "99999999999999999999999", "٣"] { assert (try parse_volume(odd)).is_err() }
+}
+
+test "a pick of any number leaves a draft with one of its type" {
+    let (barres, graces, rakes) = (BarreDraft.open(half_note_targets()), GraceDraft.open(half_note_targets()), RakeDraft.open(half_note_targets()))
+    assert barres.is_some() && graces.is_some() && rakes.is_some()
+    let .Some(barre) = barres else { return }
+    let .Some(grace) = graces else { return }
+    let .Some(rake) = rakes else { return }
+    for n in 0..=255u8 {
+        assert barre.pick_fret(n) == (n >= 1 && n <= 24)
+        assert !rake.pick_strings(n) || (n >= 1 && n <= 5 && rake.strings() == n)
+        grace.select(0, n)
+        assert if n >= 1 && n <= 6 { grace.current().string == n } else { grace.current().string >= 1 }
+        for digit in 0..=9u8 { barre.type_digit(digit) }
+    }
+}
+
+test "the stepper of a harmonic stops at both ends" {
+    assert HarmonicDraft.open(half_note_targets()).is_some()
+    for kind in [HarmonicKind.Artificial, HarmonicKind.Tapped] {
+        let .Some(draft) = HarmonicDraft.open(half_note_targets()) else { return }
+        draft.pick(kind)
+        for up in [true, false, true] {
+            for _ in 0..300u64 { draft.step(up) }
+            assert draft.harmonic() == match kind { .Artificial => Harmonic.Artificial(Touch.check(if up { 24 } else { 1 }) ?? OCTAVE_TOUCH), _ => .Tapped(if up { 24 } else { 0 }) }
+        }
+    }
+}

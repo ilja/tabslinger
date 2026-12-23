@@ -74,7 +74,7 @@ test "every picked place sounds when play starts there" {
 priv fn raked_second_bar() -> core.Song { song_of([[rest(1)], [raked(beat(4, [(3, 9)]), .Down, 3), rest(4), rest(2)]]) }
 
 test "a range that ends before a raked beat plays none of its rake" {
-    let bars = [beat(4, [(3, 5)]), raked(beat(4, [(3, 5)]), .Down, 3), graced(5, .None, false)?]
+    let bars = [beat(4, [(3, 5)]), raked(beat(4, [(3, 5)]), .Down, 3), graced(5, .None, false)]
     let range = PlayRange { from: SongPos {}, to: .Some(at_quarter(0, 1)) }
     let takes = [ranged_take(one_bar([beat(4, [(2, 1)]), third.clone()]), .Some(range), 0.0, 0.7) for third in bars]
     assert takes[0] == takes[1] && takes[0] == takes[2]

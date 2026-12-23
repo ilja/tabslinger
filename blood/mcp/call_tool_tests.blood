@@ -1,5 +1,5 @@
-/// The replies to calls, and what they do to the document. `call_golden_run_tests.blood` has the
-/// long run against Rust.
+/// The replies to calls, and what they do to the document. `call_golden_run_tests.blood` has long
+/// runs of them.
 namespace mcp
 
 test "a batch of settings answers with the notes that no longer fit" {
@@ -146,7 +146,7 @@ test "a song is saved, not over another file, and opened again" {
     }
 }
 
-test "arguments that Rust cannot read are a bad request" {
+test "arguments that are no JSON are a bad request" {
     let open = sample_document()
     for arguments in ["", "{\"a\":1e999}", "{\"a\":\"\\ud800\"}"] { assert word(reads(mut open, "get_outline", arguments), "code") == "bad_request" }
 }

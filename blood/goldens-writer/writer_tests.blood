@@ -1,0 +1,50 @@
+/// The reader of the report and the writer of the lists.
+namespace goldens_writer
+
+priv const SOURCE: str = "/// About.\nnamespace core\n\npriv const A: [str; 2] = [\n    \"one\",\n    \"two\",\n]\n\npriv const B: [str; 1] = [\n    \"x\",\n]\n"
+
+priv fn entry(index: u64, count: u64, text: str) -> Entry { Entry { list: "core.A", index, count, text: text.clone() } }
+
+test "a list gets its new entries, and the rest of the file stays" {
+    let source = SOURCE.clone()
+    assert lists_in(source) == ["core.A", "core.B"]
+    assert take_over(mut source, "A", [entry(1, 2, "2\n")])? == ListChange { changed: 1 }
+    assert source == SOURCE.replace("two", "2\\n")
+    assert take_over(mut source, "A", [entry(1, 2, "two")])? == ListChange { changed: 1 }
+    assert source == SOURCE
+    assert take_over(mut source, "A", [entry(1, 2, "two")])? == ListChange {} && source == SOURCE
+}
+
+test "a list gets longer and shorter with its count" {
+    let source = SOURCE.clone()
+    assert take_over(mut source, "A", [entry(0, 3, "one"), entry(1, 3, "two"), entry(2, 3, "three")])? == ListChange { added: 1 }
+    assert source.contains("A: [str; 3]") && source.contains("    \"two\",\n    \"three\",\n]")
+    assert take_over(mut source, "A", [entry(0, 1, "one")])? == ListChange { removed: 2 }
+    assert source.contains("A: [str; 1] = [\n    \"one\",\n]\n\npriv const B")
+}
+
+test "entries that do not fit are refused" {
+    let source = SOURCE.clone()
+    let cases: Vec<Vec<Entry>> = [[entry(2, 2, "")], [entry(3, 4, "")], [entry(0, 2, ""), entry(1, 3, "")]]
+    for entries in cases { assert (try take_over(mut source, "A", entries)).is_err() }
+    assert (try take_over(mut source, "C", [entry(0, 1, "")])).is_err() && source == SOURCE
+}
+
+test "a literal reads as the text" {
+    let written = "\"a\\\"\\\\$$$$b\\n\\t\\r\\u{0}\\u{1b}\\u{7f}\\u{80}\\u{9f}\u{a0}é音\""
+    assert quoted("a\"\\$$b\n\t\r\u{0}\u{1b}\u{7f}\u{80}\u{9f}\u{a0}é音") == written
+}
+
+test "a report gives the entries, whatever they hold, and names the tests that broke" {
+    let text = "${goldens.REPORT_MARK}core.A 0 2 3\nends"
+    let output = "check.blood:30: ${goldens.REPORT_MARK}core.A 1 2 ${text.len()}\n${text}\ncheck.blood:30: ${goldens.REPORT_MARK}core.A 0 2 0\n\n"
+    let found = entries_in(output)?
+    assert found.len() == 2 && found[0].text == text && found[0].index == 1 && found[1].text == ""
+    let report = read_report("{\"choices\":[${ran("a", "Complete", "", "")},${ran("b", "Failed", "blood failure: ${goldens.DIFFERS}x", output)},${ran("c", "Failed", "blood failure: a bad input", output)}]}")?
+    assert report.tests == 3 && report.entries.len() == 2 && report.broken.len() == 1 && report.broken[0].starts_with("c: Failed, ") && report.broken[0].ends_with("a bad input")
+    assert (try entries_in("${goldens.REPORT_MARK}core.A 0 2 30\nshort")).is_err()
+}
+
+priv fn ran(name: str, stop: str, detail: str, stderr: str) -> str {
+    "{\"name\":${std.json.encode(name)},\"observation\":{\"stop\":\"${stop}\",\"detail\":${std.json.encode(detail)},\"stderr\":${std.json.encode(stderr)}}}"
+}

@@ -33,7 +33,7 @@ pub struct Timeline {
 }
 
 /// `bar_ids` names each bar of `song` across edits.
-pub fn Timeline.new(song: core.Song, move bar_ids: Vec<core.BarId>, speed: Speed) -> Timeline {
+pub fn Timeline.new(song: core.Song, move bar_ids: Vec<core.BarId>, speed: core.SpeedPercent) -> Timeline {
     let map = TimeMap.new(song, speed)
     let meters = [bar.meter for bar in song.bars]
     let clicks: Vec<Click> = Vec.with_capacity<Click>(4 * map.played.len())

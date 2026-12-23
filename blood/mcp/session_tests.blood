@@ -1,4 +1,4 @@
-/// The session against what the Rust bridge answered to the same lines.
+/// The session: what it answers to the lines of a client, as recorded and by rule.
 namespace mcp
 
 priv fn no_tools() -> Vec<ToolDef> { [ToolDef { name: "get_outline", description: "Read it.", kind: .Read, schema: "{\"type\":\"object\"}" }] }
@@ -20,11 +20,10 @@ priv fn play(script: str) -> str {
     out
 }
 
-test "every session gets the replies of the Rust bridge" {
-    assert std.json.encode(INSTRUCTIONS) == GOLDEN_INSTRUCTIONS[0]
-    for i in 0..GOLDEN_SESSIONS.len() {
-        std.test.assert_eq(GOLDEN_SESSIONS[i], play(GOLDEN_SESSIONS[i]).replace(GOLDEN_INSTRUCTIONS[0], "0"), GOLDEN_REPLIES[i])
-    }
+/// In the recorded replies a "0" stands for the instructions, which are the same in each.
+test "every session gets the replies as recorded" {
+    let instructions = std.json.encode(INSTRUCTIONS)
+    goldens.check("mcp.GOLDEN_REPLIES", [play(script).replace(instructions, "0") for script in GOLDEN_SESSIONS], GOLDEN_REPLIES)
 }
 
 priv fn started() -> Session {

@@ -1,4 +1,4 @@
-/// Tool calls against Rust: sessions of random calls, sessions of an agent and a user on songs in
+/// Tool calls as recorded: sessions of random calls, sessions of an agent and a user on songs in
 /// files, arguments that are wrong in one place, and the cursor.
 namespace mcp
 
@@ -8,7 +8,7 @@ priv fn touched_line(touched: core.Touched) -> str {
 
 priv fn bars_line(bars: HostBars) -> str { "${bars.from}..${if bars.to is .Some(to) { "${to}" } else { "-" }}" }
 
-/// The effect as the oracle writes it.
+/// The effect as a word.
 priv fn effect_line(effect: Effect) -> str {
     match effect {
         .None => "-"
@@ -17,7 +17,7 @@ priv fn effect_line(effect: Effect) -> str {
         .Host(request) => match request {
             .Stop => "stop"
             .Report => "report"
-            .Play { bars, looping, speed } => "play ${bars_line(bars)} ${std.json.encode(looping)} ${std.json.encode(speed)}"
+            .Play { bars, looping, speed } => "play ${bars_line(bars)} ${std.json.encode(looping)} ${if speed is .Some(percent) { "${percent}" } else { "null" }}"
             .Export { path, tracks, bars } => "export ${path} ${bars_line(bars)} ${std.json.encode(tracks)}"
         }
     }
@@ -26,62 +26,45 @@ priv fn effect_line(effect: Effect) -> str {
 /// Replies longer than this stand as their hash.
 priv const MAX_GOLDEN_REPLY: u64 = 700
 
-/// 64-bit FNV-1a of the line `text` with its end, as the oracle calculates it.
-@overflow(wrap)
-priv fn line_hash(text: str) -> str {
-    let hash: u64 = 0xcbf2_9ce4_8422_2325
-    let bytes: [u8] = text
-    for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x0100_0000_01b3 }
-    std.text.fmt_hex_u64((hash ^ 10) * 0x0100_0000_01b3, 16)
-}
-
-/// The reply as the oracle writes it.
+/// The reply as the recorded lines have it.
 priv fn reply_line(reply: ToolReply) -> str {
-    let result = if reply.result.len() > MAX_GOLDEN_REPLY { "#${line_hash(reply.result)}" } else { reply.result.clone() }
+    let result = if reply.result.len() > MAX_GOLDEN_REPLY { "#${goldens.line_hash(reply.result)}" } else { reply.result.clone() }
     "${reply.is_error}\t${effect_line(reply.effect)}\t${result}"
 }
 
-/// Runs the call of `line`; empty when the reply is that of Rust, else both.
-priv fn other_reply(mut open: core.OpenDocument, line: str) -> str needs { std.sys.Fs } {
-    let part = line.split("\t")
-    let reply = call_tool(mut open, part[0] == "true", part[1], part[2])
-    let got = reply_line(reply)
-    let expected = "${part[3]}\t${part[4]}\t${part[5]}"
-    if got == expected { return "" }
-    "${part[1]} ${part[2]}\ngives ${got}\nnot   ${expected}\nin full ${reply.result}\n"
+/// The line of a call with the reply it gets now.
+priv fn call_again(mut open: core.OpenDocument, recorded: str) -> str needs { std.sys.Fs } {
+    let part = recorded.split("\t")
+    "${part[0]}\t${part[1]}\t${part[2]}\t${reply_line(call_tool(mut open, part[0] == "true", part[1], part[2]))}"
 }
 
-priv fn check_sessions(first: u64) needs { std.test.Asserts } {
+/// Sessions that each of the tests below runs, so that they run side by side.
+priv const SESSIONS_AT_ONCE: u64 = 30
+
+priv fn check_sessions(from: u64) needs { std.test.Asserts } {
+    let now: Vec<str> = []
     provide { std.sys.Fs.Empty } {
-        for i in 0..GOLDEN_CALLS.len() / 3 {
-            let index = first + 3 * i
+        for index in from..from + SESSIONS_AT_ONCE {
             let open = core.OpenDocument.new(if index % 2 == 0 { core.sample_song() } else { core.technique_song() })
-            for line in GOLDEN_CALLS[index].split("\n") {
-                let other = other_reply(mut open, line)
-                if other != "" {
-                    std.test.fail_msg("session ${index}: ${other}")
-                    break
-                }
-            }
+            now.push(std.text.join([call_again(mut open, line) for line in GOLDEN_CALLS[index].split("\n")], "\n"))
         }
     }
+    goldens.check_part("mcp.GOLDEN_CALLS", from, now, GOLDEN_CALLS)
 }
 
-// Three tests, so that they run side by side.
-test "random calls get the replies of Rust, from session 0" { check_sessions(0) }
-test "random calls get the replies of Rust, from session 1" { check_sessions(1) }
-test "random calls get the replies of Rust, from session 2" { check_sessions(2) }
+test "random calls get the replies as recorded, from session 0" { check_sessions(0) }
+test "random calls get the replies as recorded, from session 30" { check_sessions(30) }
+test "random calls get the replies as recorded, from session 60" { check_sessions(60) }
 
-test "wrong arguments get the replies of Rust" {
-    let wrong: Vec<str> = []
+test "wrong arguments get the replies as recorded" {
+    let now: Vec<str> = []
     provide { std.sys.Fs.Empty } {
         for line in GOLDEN_WRONG_ARGUMENTS {
             let open = sample_document()
-            let other = other_reply(mut open, line)
-            if other != "" { wrong.push(other) }
+            now.push(call_again(mut open, line))
         }
     }
-    assert std.text.join(wrong, "\n") == ""
+    goldens.check("mcp.GOLDEN_WRONG_ARGUMENTS", now, GOLDEN_WRONG_ARGUMENTS)
 }
 
 priv const USER_KEYS: [(str, core.EditorKey); 17] = [
@@ -90,7 +73,7 @@ priv const USER_KEYS: [(str, core.EditorKey); 17] = [
     ("ExtendRight", .ExtendRight), ("ExtendLeft", .ExtendLeft), ("SelectAll", .SelectAll), ("InsertBarBefore", .InsertBarBefore)
 ]
 
-/// Presses the key as Rust writes it: "ok" or why not.
+/// Presses the key of that word: "ok" or why not.
 priv fn press_word(mut open: core.OpenDocument, word: str) -> str {
     let key = core.EditorKey.DeleteBar
     for known in USER_KEYS { if known.0 == word { key = known.1 } }
@@ -100,16 +83,18 @@ priv fn press_word(mut open: core.OpenDocument, word: str) -> str {
     } catch { error => "${error}" }
 }
 
-test "the cursor and the selection read as in Rust" {
+test "the cursor and the selection read as recorded" {
+    let now: Vec<str> = []
     for line in GOLDEN_CURSORS {
-        let part = line.split("\t")
+        let keys = line.split("\t")[0].clone()
         let open = sample_document()
-        if part[0] != "" { for word in part[0].split(" ") { let _ = press_word(mut open, word) } }
-        assert reads(mut open, "get_cursor", "{}").result == part[1]
+        if !keys.is_empty() { for word in keys.split(" ") { let _ = press_word(mut open, word) } }
+        now.push("${keys}\t${reads(mut open, "get_cursor", "{}").result}")
     }
+    goldens.check("mcp.GOLDEN_CURSORS", now, GOLDEN_CURSORS)
 }
 
-/// The cursor, the selection and the document, as the oracle writes them.
+/// The cursor, the selection and the document.
 priv fn shared_state(open: core.OpenDocument) -> str {
     let cursor = open.session().cursor()
     let selection = if open.session().selection() is .Some(selection) {
@@ -120,7 +105,7 @@ priv fn shared_state(open: core.OpenDocument) -> str {
     "${cursor.track} ${cursor.bar} ${cursor.voice} ${cursor.pos} ${cursor.string}|${selection}|${open.id()} ${open.is_dirty()} ${path}"
 }
 
-/// The files that the oracle finds before each session.
+/// The files that each session finds.
 priv fn write_shared_files() needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/songs/folder.tabslinger")?
     std.sys.write_text("/songs/old.tabslinger", core.encode_song(core.technique_song()))?
@@ -134,72 +119,42 @@ priv fn write_shared_files() needs { std.sys.Fs } fails { std.sys.IoError } {
 priv fn shared_files() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = []
     for entry in std.sys.Fs.list("/songs")? {
-        let text = try { line_hash(std.sys.Fs.read_text("/songs/${entry.name}")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => "-" }
+        let text = try { goldens.line_hash(std.sys.Fs.read_text("/songs/${entry.name}")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => "-" }
         files.push("${entry.name} ${text}")
     }
     files.sort()
     std.text.join(files, "|")
 }
 
-/// The reply without what is wrong with a file that is no JSON: the words differ from those of serde.
-priv fn without_json_words(reply: str) -> str {
-    let words = "The file is not a TabSlinger document: "
-    let at = reply.find(words) catch { NotFound => return reply.clone() }
-    let end = reply.find_from("\",\"ok\"", at) catch { NotFound => return reply.clone() }
-    "${reply[0..at + words.len()]}~${reply[end..reply.len()]}"
-}
-
-priv fn bars_of(open: core.OpenDocument) -> Vec<Option<core.BarId>> { [open.document().bar_id(bar) for bar in 0..open.document().song().bars.len()] }
-
-/// The one exception to Rust, by choice: when an agent, undo or redo adds or takes bars, the cursor and
-/// the selection stay with their bars, and in Rust with the numbers of those. After such a step this
-/// puts them where `golden`, a `shared_state`, has them: the rest is compared, and so are the steps after.
-priv fn stand_as_in_rust(mut open: core.OpenDocument, golden: str) {
-    let parts = golden.split("|")
-    let at = parts[0].split(" ")
-    let cursor = core.Cursor { track: word_number(at[0]), bar: word_number(at[1]), voice: word_number(at[2]), pos: core.Fraction.parse(at[3]) ?? core.ZERO, string: word_number(at[4]).to_u8() }
-    if parts[1] == "-" { return open.edit_session({ mut session => session.set_cursor(cursor) }) }
-    let ends = parts[1].split(" ")
-    let from = core.Cursor { bar: word_number(ends[0]), pos: core.Fraction.parse(ends[1]) ?? core.ZERO, ..cursor }
-    let to = core.Cursor { bar: word_number(ends[2]), pos: core.Fraction.parse(ends[3]) ?? core.ZERO, ..cursor }
-    // The cursor is on one of the ends.
-    let anchor = if from == cursor { to } else { from }
-    open.edit_session({ mut session => session.select_range(anchor, cursor) })
-}
-
-priv fn word_number(word: str) -> u64 { std.num.parse_u64(word) ?? 0 }
-
-/// Runs one session and says where it first comes out otherwise.
-priv fn check_shared_session(index: u64) needs { std.test.Asserts } fails { std.sys.IoError } {
+/// The session `recorded` with the results it gives now: a line for each call or key, and the files at the end.
+priv fn shared_session_again(recorded: str) -> str fails { std.sys.IoError } {
+    let lines: Vec<str> = []
     provide { std.sys.MemFs } {
         write_shared_files()?
         let open = sample_document()
-        for line in GOLDEN_SHARED_SESSIONS[index].split("\n") {
+        for line in recorded.split("\n") {
             let part = line.split("\t")
-            let bars = bars_of(open)
-            let state = part[part.len() - 1]
-            let by_choice = if part[0] == "key" { part[1] is "Undo" | "Redo" } else { part[0] != "end" }
-            let got = match part[0] {
-                "end" => "end\t${shared_files()?}\t${line_hash(core.encode_song(open.document().song()))}"
+            lines.push(match part[0] {
+                "end" => "end\t${shared_files()?}\t${goldens.line_hash(core.encode_song(open.document().song()))}"
                 "key" => {
                     let done = press_word(mut open, part[1])
-                    if by_choice && bars_of(open) != bars { stand_as_in_rust(mut open, state) }
                     "key\t${part[1]}\t${done}\t${shared_state(open)}"
                 }
                 _ => {
-                    let reply = without_json_words(reply_line(call_tool(mut open, part[0] == "true", part[1], part[2])))
-                    if by_choice && bars_of(open) != bars { stand_as_in_rust(mut open, state) }
-                    "${part[0]}\t${part[1]}\t${part[2]}\t${reply}\t${shared_state(open)}"
+                    let call = call_again(mut open, line)
+                    "${call}\t${shared_state(open)}"
                 }
-            }
-            if got != line {
-                std.test.fail_msg("session ${index}:\ngives ${got}\nnot   ${line}")
-                return
-            }
+            })
         }
     }
+    std.text.join(lines, "\n")
 }
 
-test "an agent and a user on songs in files get on as in Rust, part 1" { for index in 0..30u64 { check_shared_session(index)? } }
-test "an agent and a user on songs in files get on as in Rust, part 2" { for index in 30..60u64 { check_shared_session(index)? } }
-test "an agent and a user on songs in files get on as in Rust, part 3" { for index in 60..90u64 { check_shared_session(index)? } }
+priv fn check_shared_sessions(from: u64) needs { std.test.Asserts } fails { std.sys.IoError } {
+    let now = [shared_session_again(GOLDEN_SHARED_SESSIONS[index])? for index in from..from + SESSIONS_AT_ONCE]
+    goldens.check_part("mcp.GOLDEN_SHARED_SESSIONS", from, now, GOLDEN_SHARED_SESSIONS)
+}
+
+test "an agent and a user on songs in files get on as recorded, from session 0" { check_shared_sessions(0)? }
+test "an agent and a user on songs in files get on as recorded, from session 30" { check_shared_sessions(30)? }
+test "an agent and a user on songs in files get on as recorded, from session 60" { check_shared_sessions(60)? }

@@ -36,7 +36,7 @@ pub fn GraceDraft.open(move targets: LensTargets) -> Option<GraceDraft> {
     let on_beat = shown.beat.marks.grace_on_beat
     let written = !slots.is_empty()
     if !written {
-        let .Some(string) = StringNumber.new(targets.cursor_string()) else { return .None }
+        let .Some(string) = StringNumber.check(targets.cursor_string()) else { return .None }
         slots.push(GraceSlot { string })
     }
     .Some(GraceDraft { targets, written, slots, on_beat })
@@ -55,7 +55,7 @@ pub fn GraceDraft.current(d: GraceDraft) -> GraceSlot { d.slots[d.selected] }
 /// Move to slot `index` and to `string`, as a press on a cell does.
 pub fn GraceDraft.select(mut d: GraceDraft, index: u64, string: u8) {
     if index >= d.slots.len() { return }
-    let .Some(number) = StringNumber.new(string) else { return }
+    let .Some(number) = StringNumber.check(string) else { return }
     d.selected = index
     d.slots[index].string = number
     d.typing = false
@@ -163,8 +163,8 @@ fn GraceDraft.press(mut d: GraceDraft, key: LensKey) -> bool {
     match key {
         .Left | .BackTab => d.left()
         .Right | .Tab => d.right()
-        .Up => d.select(d.selected, d.current().string.value() - 1)
-        .Down => d.select(d.selected, d.current().string.value() + 1)
+        .Up => d.select(d.selected, d.current().string - 1)
+        .Down => d.select(d.selected, d.current().string + 1)
         .Delete => d.delete_slot()
         .Char(typed) => return d.press_char(typed)
         .ShiftLeft | .ShiftRight => return false

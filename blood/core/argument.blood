@@ -1,5 +1,5 @@
-/// Arguments of commands as JSON. They read by the rules and in the words of Rust's serde: names,
-/// defaults, unknown fields and refusals are what agents already get from the Rust app.
+/// Arguments of commands as JSON. Agents know the rules and the words, so both stay: names, defaults,
+/// unknown fields and refusals are those of the first version, which read them with serde of Rust.
 namespace core
 
 /// A value in the arguments of a command. `@derive(Argument)` writes it for a struct, for an enum
@@ -45,7 +45,7 @@ pub struct ArgumentAttrs {
     deny_unknown: bool = false
     /// On an enum: the member that names the variant.
     tag: str = ""
-    /// On such an enum inside of other arguments: serde also takes the variant's number for its
+    /// On such an enum inside of other arguments, which also takes the variant's number for its
     /// name, and a list for the object.
     nested: bool = false
 }
@@ -260,14 +260,14 @@ priv fn described(n: std.json.Value) -> str {
     }
 }
 
-/// True for a number serde keeps as an integer.
+/// True for a number that is kept as an integer.
 priv fn is_whole(number: str) -> bool {
     if number.starts_with("-") { return parse_signed(number).is_some() && number != "-0" }
     let _ = std.num.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => return false }
     true
 }
 
-/// A float as Rust writes it: "1.5", "1000.0".
+/// A float with a decimal point: "1.5", "1000.0".
 priv fn decimal(number: str) -> str {
     let value = std.num.parse_f64(number) catch { std.Malformed { .. } => return number.clone() }
     let text = std.json.encode(value)
@@ -288,7 +288,7 @@ priv fn is_escaped(c: u32) -> bool {
     low % 2 == 1
 }
 
-/// `text` in quotes with the escapes of Rust's `{:?}`.
+/// `text` in quotes, with escapes for what is not seen.
 pub fn debug_text(text: str) -> str {
     let out = "\""
     for c in text.chars() {
@@ -427,46 +427,43 @@ impl Argument for Tuning {
 }
 
 /// Reads a number that a type bounds further: first as the number, then by the type.
-priv fn read_small<T: std.Json>(n: std.json.Value) -> T from {} fails { std.json.Bad } {
-    let _ = Argument.read<u8>(n)?
-    read_own<T>(n)?
-}
+priv fn read_small<T: Bounded>(n: std.json.Value) -> T from {} fails { std.json.Bad } { bounded<T>(Argument.read<u8>(n)?, 0)? }
 
 impl Argument for Volume {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<Volume>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
 }
 
 impl Argument for PlayCount {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<PlayCount>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
 }
 
 impl Argument for RakeStrings {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<RakeStrings>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
-    fn left_out() -> Self fails { std.json.Bad } { RakeStrings {} }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
+    fn left_out() -> Self fails { std.json.Bad } { DEFAULT_RAKE_STRINGS }
 }
 
 impl Argument for BarreFret {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<BarreFret>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
 }
 
 impl Argument for StringNumber {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<StringNumber>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
 }
 
 impl Argument for FretNumber {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<FretNumber>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
 }
 
 impl Argument for Touch {
     fn read(n: std.json.Value) -> Self fails { std.json.Bad } { read_small<Touch>(n)? }
-    fn write(x: Self, mut w: JsonWriter) { w.raw("${x}") }
-    fn left_out() -> Self fails { std.json.Bad } { Touch {} }
+    fn write(x: Self, mut w: JsonWriter) { w.raw("${x.to_u64()}") }
+    fn left_out() -> Self fails { std.json.Bad } { OCTAVE_TOUCH }
 }
 
 impl Argument for Endings {

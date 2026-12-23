@@ -1,9 +1,9 @@
-/// Page breaks against Rust, for songs without bars, with a few and with many.
+/// Page breaks, for songs without bars, with a few and with many.
 namespace score_pdf
 
 priv fn bits_shown(at: pdf.At) -> str { "${at.x.to_bits()} ${at.y.to_bits()}" }
 
-/// What the oracle takes for the breaks, each on both papers.
+/// The songs of `GOLDEN_BREAKS`, each on both papers.
 priv fn songs_with_breaks() -> Vec<core.Song> {
     let empty = core.sample_song()
     empty.bars.clear()
@@ -11,20 +11,18 @@ priv fn songs_with_breaks() -> Vec<core.Song> {
     [move empty, core.sample_song(), core.technique_song(), core.long_sample_song(120)]
 }
 
-test "songs break into pages as in Rust" {
-    let songs = songs_with_breaks()
-    let seen: u64 = 0
+test "songs break into pages as recorded" {
+    let now: Vec<str> = []
     provide { std.tasks.PoolTasks } {
-        for song in songs {
+        for song in songs_with_breaks() {
             for paper in PAPERS {
                 let sheets = Sheets.lay_out(song, 0, paper)
                 let pages = [std.text.join(["${r.system} ${bits_shown(r.at)} ${r.space.to_bits()}" for r in rows], ",") for rows in sheets.pages]
-                assert "${bits_shown(sheets.header_at)}|${std.text.join(pages, ";")}" == GOLDEN_BREAKS[seen]
-                seen += 1
+                now.push("${bits_shown(sheets.header_at)}|${std.text.join(pages, ";")}")
             }
         }
     }
-    assert seen == GOLDEN_BREAKS.len()
+    goldens.check("score_pdf.GOLDEN_BREAKS", now, GOLDEN_BREAKS)
 }
 
 test "every system is whole on one page in the song's order" {
