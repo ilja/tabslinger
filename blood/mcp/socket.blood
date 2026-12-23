@@ -44,8 +44,8 @@ impl std.Show for SocketError {
 }
 
 /// The socket both sides use. `TABSLINGER_MCP_SOCKET` (must be absolute) wins; otherwise macOS
-/// `$$HOME/Library/Application Support/dev.ilja.tabslinger/mcp/mcp.sock`, and elsewhere
-/// `$$HOME/.local/state/dev.ilja.tabslinger/mcp/mcp.sock`. Only `HOME` counts, because an MCP
+/// `$$HOME/Library/Application Support/<APP_ID>/mcp/mcp.sock`, and elsewhere
+/// `$$HOME/.local/state/<APP_ID>/mcp/mcp.sock`. Only `HOME` counts, because an MCP
 /// host may start the bridge without the desktop session's other variables.
 pub fn socket_path() -> str needs { std.sys.Env } fails { SocketError } {
     if std.os.target() is .Windows { fail .Unavailable }
@@ -61,7 +61,7 @@ fn resolve_socket_path(path: Option<str>, home: Option<str>) -> str fails { Sock
     // `std.path.join` is a host effect to this compiler, which keeps the tests of the bridge out of
     // its fibers.
     let slash = if base.ends_with("/") { "" } else { "/" }
-    "${base}${slash}${data}/dev.ilja.tabslinger/mcp/mcp.sock"
+    "${base}${slash}${data}/${APP_ID}/mcp/mcp.sock"
 }
 
 /// A listening socket and its file, which `close` removes. Its `listener` answers the agents.
