@@ -108,7 +108,7 @@ fn has_pair(runs: [PairRun], pair: u64) -> bool {
     next < runs.len && runs[next].from <= pair
 }
 
-/// `a / b` as a float: the exact quotient, rounded once.
+/// `a / b` as a float: that of its lowest terms, which may need 128 bits.
 fn quotient(a: core.Fraction, b: core.Fraction) -> f64 {
     if a.num <= 0 || b.num <= 0 { return a.to_f64() / b.to_f64() }
     // Cancelled crosswise the products are in lowest terms.

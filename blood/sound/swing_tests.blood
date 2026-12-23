@@ -1,0 +1,117 @@
+/// Swing changes when the off-beats sound, not what is written.
+namespace sound
+
+/// Seconds of a quarter at 120 bpm.
+const QUARTER: f64 = 0.5
+const THIRD: f64 = QUARTER / 3.0
+const SIXTH: f64 = QUARTER / 6.0
+
+fn swung(move song: core.Song, swing: core.Swing) -> core.Song {
+    for bar in mut song.bars { bar.swing = swing }
+    song
+}
+
+fn metered(move song: core.Song, numerator: u8, denominator: u8) -> core.Song {
+    for bar in mut song.bars { bar.meter = core.TimeSignature.new(numerator, denominator) ?? core.COMMON_TIME }
+    song
+}
+
+fn notes(denominator: u64, count: u64) -> Vec<core.Beat> requires denominator > 0 { [beat(denominator, [(1, 0)]) for _ in 0..count] }
+
+fn starts(song: core.Song) -> Vec<f64> { pick_times(play(song)) }
+
+test "a swung off-beat sounds at two thirds of its pair" {
+    assert all_near(starts(swung(one_bar(notes(8, 4)), .Eighths)), [0.0, 2.0 * THIRD, 3.0 * THIRD, 5.0 * THIRD])
+    assert all_near(starts(swung(one_bar(notes(16, 4)), .Sixteenths)), [0.0, 2.0 * SIXTH, 3.0 * SIXTH, 5.0 * SIXTH])
+    assert all_near(starts(one_bar(notes(8, 4))), [0.0, 0.25, 0.5, 0.75])
+}
+
+test "shorter notes scale inside the swung halves" {
+    // Four sixteenths under swung eighths: the first half is stretched, the second squeezed.
+    assert all_near(starts(swung(one_bar(notes(16, 4)), .Eighths)), [0.0, THIRD, 2.0 * THIRD, 2.5 * THIRD])
+}
+
+test "a beat across two pairs starts and ends at the swung places" {
+    let song = swung(one_bar([rest(8), beat(4, [(1, 0)]), beat(8, [(2, 0)])]), .Eighths)
+    assert all_near(starts(song), [2.0 * THIRD, 5.0 * THIRD])
+}
+
+test "a pair with a tuplet is played as written in that voice only" {
+    let beats = [triplet(8, [(1, 0)]) for _ in 0..3]
+    for note in move notes(8, 2) { beats.push(move note) }
+    let song = one_bar(move beats)
+    song.tracks[0].bars[0].voices.push(core.Voice { beats: [beat(8, [(6, 0)]) for _ in 0..4] })
+    let events = play(swung(move song, .Eighths))
+    let times = pick_times(events)
+    let strings = pick_strings(events)
+    let high = [times[i] for i in 0..times.len() if strings[i] == 1]
+    let low = [times[i] for i in 0..times.len() if strings[i] == 6]
+    assert all_near(high, [0.0, THIRD, 2.0 * THIRD, QUARTER, QUARTER + 2.0 * THIRD])
+    assert all_near(low, [0.0, 2.0 * THIRD, QUARTER, QUARTER + 2.0 * THIRD])
+}
+
+test "compound meters do not swing the note they group in threes" {
+    let straight = starts(metered(one_bar(notes(8, 6)), 6, 8))
+    assert all_near(starts(swung(metered(one_bar(notes(8, 6)), 6, 8), .Eighths)), straight)
+    let sixteenths = swung(metered(one_bar(notes(16, 4)), 6, 8), .Sixteenths)
+    assert all_near(starts(sixteenths), [0.0, 2.0 * SIXTH, 3.0 * SIXTH, 5.0 * SIXTH])
+}
+
+test "a lone last eighth of an odd meter is straight" {
+    let song = swung(metered(one_bar(notes(8, 5)), 5, 8), .Eighths)
+    assert all_near(starts(song), [0.0, 2.0 * THIRD, 3.0 * THIRD, 5.0 * THIRD, 2.0 * QUARTER])
+}
+
+test "places lead back from swung times" {
+    let map = TimeMap.new(swung(one_bar(notes(8, 4)), .Eighths), Speed.new(0.5) ?? Speed {})
+    let time = QUARTER * 2.0 * 2.0 / 3.0
+    assert near(map.seconds(0, core.Fraction.new(1, 8)), time)
+    let .Some(place) = map.at(time) else { return assert false }
+    assert near(place.pos, 0.125) && near(map.seconds_within(0, place.pos), time)
+}
+
+test "a fermata on a swung off-beat holds its swung length" {
+    let beats = notes(8, 2)
+    beats[1].marks.fermata = true
+    let map = TimeMap.new(swung(one_bar(move beats), .Eighths), Speed {})
+    assert near(map.seconds(0, core.Fraction.new(1, 4)), 2.0 * THIRD + THIRD * 1.75)
+}
+
+test "play from an off-beat starts with that note" {
+    let song = swung(one_bar(notes(8, 4)), .Eighths)
+    let from = SongPos { bar: 0, pos: core.Fraction.new(1, 8) }
+    assert all_near(pick_times(schedule(song, 0, ScheduleOptions { from })), [0.0, THIRD, 3.0 * THIRD])
+}
+
+test "a tuplet voice keeps its note at the place play starts" {
+    let song = swung(one_bar([triplet(8, [(1, 0)]) for _ in 0..3]), .Eighths)
+    let from = SongPos { bar: 0, pos: core.Fraction.new(1, 12) }
+    assert picks(schedule(song, 0, ScheduleOptions { from })).len() == 2
+}
+
+test "tremolo picking keeps its number of strokes" {
+    let beats = notes(8, 2)
+    for beat in mut beats { beat.marks.tremolo = .Some(.ThirtySecond) }
+    assert picks(play(swung(one_bar(move beats), .Eighths))).len() == 8
+}
+
+test "swing holds from its bar" {
+    let song = song_of([notes(8, 2), notes(8, 2)])
+    song.bars[1].swing = .Eighths
+    assert all_near(starts(song), [0.0, 0.25, 2.0, 2.0 + 2.0 * THIRD])
+}
+
+test "a quotient is that of its lowest terms, whatever their size" {
+    assert quotient(core.Fraction.new(1, 3), core.Fraction.new(1, 9)) == 3.0
+    assert quotient(core.Fraction.new(-1, 3), core.Fraction.new(2, 3)) == -0.5
+    // 3^39 / 5^27 over 1 / 899: the numerator needs 75 bits.
+    let big = quotient(core.Fraction { num: 4_052_555_153_018_976_267, den: 7_450_580_596_923_828_125 }, core.Fraction { num: 1, den: 899 })
+    assert big == 488.98834596437655
+    for shift in 0..64u64 {
+        let n = std.u64.Wide { hi: 1u64 << shift, lo: 0 }
+        assert wide_f64(n) == std.f64.pow(2.0, (64 + shift).to_f64())
+    }
+    // Half way between two floats, and a little more.
+    assert wide_f64(std.u64.Wide { hi: 1, lo: 1u64 << 11 }) == std.f64.pow(2.0, 64.0)
+    assert wide_f64(std.u64.Wide { hi: 1, lo: (1u64 << 11) + 1 }) > std.f64.pow(2.0, 64.0)
+}

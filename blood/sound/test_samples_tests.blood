@@ -1,0 +1,45 @@
+/// What the tests measure on rendered samples: 44.1 kHz, one side.
+namespace sound
+
+const RATE: u32 = 44_100
+
+fn frames_in(seconds: f64) -> u64 { (seconds * RATE.to_f64()).round().to_u64() }
+
+fn left_side(frames: [f32]) -> Vec<f32> { [frames[2 * i] for i in 0..frames.len / 2] }
+
+fn loudest(samples: [f32]) -> f64 {
+    let most: f32 = 0.0
+    for x in samples { most = most.max(x.abs()) }
+    most.to_f64()
+}
+
+fn part_of(samples: [f32], from: f64, to: f64) -> [f32] { samples[std.num.min(frames_in(from), samples.len)..std.num.min(frames_in(to), samples.len)] }
+
+fn loudest_within(samples: [f32], from: f64, to: f64) -> f64 { loudest(part_of(samples, from, to)) }
+
+/// The largest step from one sample to the next.
+fn steepest(samples: [f32]) -> f64 {
+    let most: f32 = 0.0
+    for i in 1..samples.len { most = most.max((samples[i] - samples[i - 1]).abs()) }
+    most.to_f64()
+}
+
+/// How much of the sound lies high: the strength of its slope against its own, which grows with
+/// the frequency.
+fn brightness(samples: [f32], from: f64, to: f64) -> f64 {
+    let part = part_of(samples, from, to)
+    let (slope, level): (f64, f64) = (0.0, 0.0)
+    for i in 1..part.len {
+        let step = (part[i] - part[i - 1]).to_f64()
+        slope += step * step
+        level += part[i].to_f64() * part[i].to_f64()
+    }
+    (slope / level).sqrt()
+}
+
+/// The largest difference between two takes of the same length.
+fn furthest_apart(a: [f32], b: [f32]) -> f64 {
+    let most: f32 = if a.len == b.len { 0.0 } else { std.f32.INFINITY }
+    for i in 0..std.num.min(a.len, b.len) { most = most.max((a[i] - b[i]).abs()) }
+    most.to_f64()
+}
