@@ -14,9 +14,9 @@ pub enum Popup {
     Commands
 }
 
-/// The track whose name is being typed in the picker.
-@derive(Copy, Eq)
-priv struct Renaming { document: core.DocumentId, track: core.TrackId }
+/// The track whose name is being typed in the picker, and the name it had.
+@derive(Eq)
+priv struct Renaming { document: core.DocumentId, track: core.TrackId, before: str }
 
 /// Shows `popup` over the frame, unless a dialog holds the window.
 pub fn AppState.show_popup(mut s: AppState, popup: Popup) {

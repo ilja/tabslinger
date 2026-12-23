@@ -22,6 +22,9 @@ fn AppState.end_lens(mut s: AppState, how: LensClose) -> Option<str> {
     if refused is .Some(error) { .Some("$error") } else { .None }
 }
 
+/// Keeps the open lens true to the song, or closes it and says why.
+fn AppState.follow_lens(mut s: AppState) { if s.lens.follow(mut s.open) is .Some(lost) { s.report_until_a_key(lost) } }
+
 /// Leaves the lens where nothing can show an error at once, as for a press beside it: the error
 /// stays until a key.
 pub fn AppState.leave_lens_or_report(mut s: AppState) {

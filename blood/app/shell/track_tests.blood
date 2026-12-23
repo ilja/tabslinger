@@ -256,3 +256,37 @@ test "the badge and the flash of an agent's edit go away" {
         assert b.r.state.marks.badge_until is .Some(_) && b.r.state.score.flash.is_empty()
     }
 }
+
+/// One call of an agent on the open song, with the revision of now.
+fn Bench.agent_does(mut b: Bench, tool: str, more: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    let guard = "\"document\":\"${b.r.state.open.id()}\",\"expected_revision\":${b.r.state.open.document().revision()}"
+    let reply = b.r.state.agent_call(mcp.Request { tool: tool.clone(), arguments: "{$guard$more}" })
+    assert !reply.is_error
+    b.redraw()
+}
+
+test "a name nobody typed does not take back the one an agent gave" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = Bench.of(AppState.blank())
+        b.run("rename-track")
+        b.agent_does("set_track", ",\"track\":1,\"name\":\"Lead\"")
+        b.key("↩")
+        assert b.track_names() == ["Lead"] && b.r.state.open.document().revision() == 1
+    }
+}
+
+test "a name whose track an agent takes away is dropped with a message" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let deleted = Bench.of(AppState.blank())
+        deleted.run("add-track")
+        deleted.run("rename-track")
+        deleted.type_text("Dub")
+        deleted.agent_does("delete_track", ",\"track\":2")
+        assert deleted.r.state.renaming is .None && deleted.shows("The new name was dropped: its track is gone.")
+        let replaced = Bench.of(AppState.blank())
+        replaced.run("rename-track")
+        replaced.type_text("Dub")
+        replaced.agent_does("new_document", "")
+        assert replaced.shows("The new name was dropped") && replaced.track_names() == ["Guitar"]
+    }
+}

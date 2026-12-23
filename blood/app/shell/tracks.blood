@@ -21,20 +21,26 @@ fn AppState.rename_track(mut s: AppState, index: u64, mut tx: Tx) {
     s.track_name.set(name)
     s.show_popup(.Tracks)
     if s.popup != .Some(.Tracks) { return }
-    if s.open.document().track_id(index) is .Some(track) { s.renaming = .Some(Renaming { document: s.open.id(), track }) }
+    if s.open.document().track_id(index) is .Some(track) { s.renaming = .Some(Renaming { document: s.open.id(), track, before: name }) }
     s.track_name.select_all()
     tx.ask(.Focus { id: rename_field_id(index) })
 }
 
-/// Takes the typed name. An empty or unchanged name leaves the track as it is.
-fn AppState.commit_rename(mut s: AppState) {
+/// Drops a name that is being typed when an agent took its track away or opened another song.
+fn AppState.follow_rename(mut s: AppState) {
     let .Some(renaming) = s.renaming else { return }
+    if renaming.document == s.open.id() && s.open.document().track_index(renaming.track) is .Some(_) { return }
     s.renaming = .None
-    // The track is gone, or another song is open: the name is for neither.
-    if renaming.document != s.open.id() { return }
+    s.report_until_a_key("The new name was dropped: its track is gone.")
+}
+
+/// Takes the typed name. An empty or untouched name leaves the track as it is, also when an agent
+/// renamed it meanwhile.
+fn AppState.commit_rename(mut s: AppState) {
+    let .Some(renaming) = std.mem.replace(mut s.renaming, .None) else { return }
     let .Some(index) = s.open.document().track_index(renaming.track) else { return }
     let name = s.track_name.value.trim()
-    if name.is_empty() || s.song().tracks[index].name == name { return }
+    if name.is_empty() || name == renaming.before || s.song().tracks[index].name == name { return }
     let _ = s.edit_tracks("Rename track", .SetTrack(core.SetTrack { track: track_number(index), name: .Some(name) }))
 }
 
