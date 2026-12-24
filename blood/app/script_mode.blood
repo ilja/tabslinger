@@ -73,7 +73,7 @@ priv fn play_script(move state: State, found: Resources, options: Options) -> u8
         std.sys.IoError { .. } | std.Malformed { .. } => return refuse("cannot read ${options.script}")
     }
     let steps = parse_script(text) catch { ScriptError { line } => return refuse("line $line of ${options.script} is no step") }
-    let .Some(opened) = Offscreen.open(move state, found, options.size, options.retina) else { return refuse("no window offscreen") }
+    let .Some(opened) = Offscreen.open(move state, found, options.size.points, options.is_retina()) else { return refuse("no window offscreen") }
     let o = move opened
     defer o.close()
     o.rest()

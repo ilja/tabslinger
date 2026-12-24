@@ -1,11 +1,20 @@
 /// The command line.
 namespace app
 
+priv fn refusal_of(args: [str]) -> str { try { read_options(args)?; "" } catch { usage => usage.message.clone() } }
+
 test "a song and the flags of Finder open the window, and an unknown flag does not" {
-    let opened = read_options(["-psn_0_12345", "/songs/a.tabslinger"])
-    assert opened.file == .Some("/songs/a.tabslinger") && opened.fault == "" && !opened.is_offscreen()
-    assert read_options(["--snap-everything", "/tmp"]).fault == "there is no flag --snap-everything"
-    assert read_options(["--snap"]).fault == "--snap needs a value"
-    let taken = read_options(["--snap", "/tmp/a.png", "--scale", "1"])
-    assert taken.snap == "/tmp/a.png" && !taken.retina && taken.is_offscreen()
+    let opened = read_options(["-psn_0_12345", "/songs/a.tabslinger"])?
+    assert opened.file == .Some("/songs/a.tabslinger") && !opened.is_offscreen() && opened.is_retina()
+    assert read_options([])?.file is .None && read_options(["-psn_0_1"])?.file is .None
+    assert refusal_of(["--snap-everything", "/tmp"]).contains("--snap-everything")
+    let taken = read_options(["--snap", "/tmp/a.png", "--scale", "1", "--size", "960x600"])?
+    assert taken.snap == "/tmp/a.png" && !taken.is_retina() && taken.is_offscreen() && taken.size.points == MIN_WINDOW_SIZE
+}
+
+test "a flag without its value, a wrong value and a second song are refused" {
+    assert refusal_of(["--snap"]).contains("--snap")
+    assert refusal_of(["--size", "10x10"]).contains("WxH, such as 1440x900")
+    assert refusal_of(["--scale", "3"]).contains("--scale")
+    assert refusal_of(["a.tsr", "b.tsr"]).contains("b.tsr")
 }

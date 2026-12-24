@@ -355,17 +355,6 @@ test "save as answers the question, and the waiting action continues" {
     }
 }
 
-test "the launch file is the first argument that is not a flag" {
-    let named: [str; 3] = ["-psn_0_1", "song.tabslinger", "other"]
-    assert read_options(named).file == .Some("song.tabslinger")
-    assert read_options(named[0..1]).file is .None
-    let snap: [str; 6] = ["--snap", "a.png", "--scale", "1", "--size", "960x600"]
-    let o = read_options(snap)
-    assert o.is_offscreen() && o.snap == "a.png" && !o.retina && o.size == MIN_WINDOW_SIZE
-    let half: [str; 1] = ["--snap"]
-    assert read_options(half).fault == "--snap needs a value"
-}
-
 test "a script is read line by line, and its first bad line is named" {
     let steps = parse_script("# a remark\ndown 10 20\n\nkey ⇧⌘Z\nrun zoom-in\nframes 3\nsnap end")?
     assert steps.len() == 5

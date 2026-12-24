@@ -17,68 +17,65 @@
 /// such an app for agents until it is killed, on the socket that TABSLINGER_MCP_SOCKET names.
 namespace app
 
+/// TabSlinger, a guitar tablature editor. `tabslinger mcp` connects an agent to the running app.
+@derive(cli.Command)
+@cli.Command(name: "tabslinger")
 struct Options {
+    @cli.Command(value_name: "PNG", help: "Take a picture of the scene, without a window")
     snap: str = ""
+    @cli.Command(value_name: "DIR", help: "Take pictures of all scenes, without a window")
     snap_all: str = ""
+    @cli.Command(value_name: "FILE", help: "Replay input from a file, without a window")
     script: str = ""
+    @cli.Command(value_name: "PREFIX", help: "How the names of the script's pictures start")
     out: str = "frame"
+    @cli.Command(value_name: "NAME", help: "What the picture, script or measurement shows")
     scene: str = "sample"
+    @cli.Command(help: "Pixels per point")
+    scale: Scale = .Two
+    @cli.Command(value_name: "WxH", help: "The size of the window in points")
+    size: PictureSize = PictureSize { points: WINDOW_SIZE }
+    @cli.Command(help: "Time the frames")
     measure: bool = false
+    @cli.Command(help: "Time the sound, at volume zero")
     measure_sound: bool = false
+    @cli.Command(help: "Run for agents without a window")
     serve: bool = false
-    bridge: bool = false
+    @cli.Command(help: "List the scenes")
     list_scenes: bool = false
+    @cli.Command(help: "Print the version")
     version: bool = false
-    retina: bool = true
-    size: ui.Size = WINDOW_SIZE
+    @cli.Command(positional: true, value_name: "FILE", help: "The song to open")
     file: Option<str> = .None
-    fault: str = ""
+}
+
+@derive(Copy, Eq, cli.Value)
+priv enum Scale {
+    @cli.Value(name: "1")
+    One
+    @cli.Value(name: "2")
+    Two
+}
+
+@derive(Copy, Eq)
+priv struct PictureSize { points: ui.Size }
+
+impl cli.Value for PictureSize {
+    fn kind() -> cli.Kind { .One }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        let points = parse_size(texts[0]) ?? fail cli.ValueError { text: texts[0].clone(), expected: "WxH, such as 1440x900" }
+        PictureSize { points }
+    }
+    fn choices() -> Vec<str> { [] }
 }
 
 fn Options.is_offscreen(o: Options) -> bool { o.measure || o.serve || !o.snap.is_empty() || !o.snap_all.is_empty() || !o.script.is_empty() }
 
-priv fn read_options(args: [str]) -> Options {
-    let o = Options {}
-    let at: u64 = 0
-    if args.len() == 1 && args[0] == "mcp" { return Options { bridge: true } }
-    while at < args.len() {
-        let name = args[at].clone()
-        at += 1
-        match name {
-            "--measure" => { o.measure = true }
-            "--measure-sound" => { o.measure_sound = true }
-            "--serve" => { o.serve = true }
-            "--list-scenes" => { o.list_scenes = true }
-            "--version" => { o.version = true }
-            "--snap" | "--snap-all" | "--script" | "--out" | "--scene" | "--scale" | "--size" => {
-                if at >= args.len() {
-                    o.fault = "$name needs a value"
-                    return o
-                }
-                o.take(name, args[at])
-                at += 1
-            }
-            // The first argument that is not a flag is the song. Finder adds flags of its own, with one dash.
-            // One of ours that is misspelt, or newer than this program, must not open a window.
-            _ => if name.starts_with("--") {
-                o.fault = "there is no flag $name"
-                return o
-            } else { if !name.starts_with("-") && o.file is .None { o.file = .Some(name) } }
-        }
-    }
-    o
-}
+fn Options.is_retina(o: Options) -> bool { o.scale == .Two }
 
-fn Options.take(mut o: Options, name: str, value: str) {
-    match name {
-        "--snap" => { o.snap = value.clone() }
-        "--snap-all" => { o.snap_all = value.clone() }
-        "--script" => { o.script = value.clone() }
-        "--out" => { o.out = value.clone() }
-        "--scene" => { o.scene = value.clone() }
-        "--scale" => { if value == "1" || value == "2" { o.retina = value == "2" } else { o.fault = "--scale is 1 or 2" } }
-        _ => { if parse_size(value) is .Some(size) { o.size = size } else { o.fault = "--size is WxH, such as 1440x900" } }
-    }
+/// Finder adds flags of its own, with one dash.
+priv fn read_options(args: [str]) -> Options fails { cli.Usage } {
+    cli.parse<Options>([arg.clone() for arg in args if arg.starts_with("--") || arg == "-h" || !arg.starts_with("-")])?
 }
 
 priv fn parse_size(text: str) -> Option<ui.Size> {
@@ -97,12 +94,12 @@ bundle AppHost = {
 }
 
 priv fn run() -> u8 needs { AppHost } {
-    let options = read_options(std.os.args())
-    if !options.fault.is_empty() { return refuse(options.fault) }
-    if options.bridge {
+    let args = std.os.args()
+    if args == ["mcp"] {
         std.sys.Process.ignore_sigpipe()
         return mcp.run_bridge()
     }
+    let options = read_options(args) catch { usage => return cli.report(usage) }
     if options.list_scenes { return say(std.text.join(scene_names(), "\n")) }
     if options.measure_sound { return measure_sound() }
     let resources = find_resources()
@@ -123,15 +120,15 @@ priv fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
 
 priv fn run_offscreen(options: Options, found: Resources) -> u8 needs { AppHost } {
     if !options.snap_all.is_empty() {
-        return if snap_all(found, options.size, options.retina, options.snap_all) { 0 } else { refuse("not every scene has a picture in ${options.snap_all}") }
+        return if snap_all(found, options.size.points, options.is_retina(), options.snap_all) { 0 } else { refuse("not every scene has a picture in ${options.snap_all}") }
     }
     let .Some(named) = scene_state(options.scene) else { return refuse("no scene ${options.scene}; --list-scenes names them") }
     let state = move named
     state.program = ProgramInfo.read(found)
-    if options.serve { return serve_offscreen(move state, found, options.size) }
-    if options.measure { return measure(move state, found, options.size) }
+    if options.serve { return serve_offscreen(move state, found, options.size.points) }
+    if options.measure { return measure(move state, found, options.size.points) }
     if !options.script.is_empty() { return play_script(move state, found, options) }
-    if snap(move state, found, options.size, options.retina, options.snap) { 0 } else { refuse("no picture at ${options.snap}") }
+    if snap(move state, found, options.size.points, options.is_retina(), options.snap) { 0 } else { refuse("no picture at ${options.snap}") }
 }
 
 /// Runs the event loop of the app in a window that never shows.
