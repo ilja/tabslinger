@@ -74,6 +74,9 @@ pub fn Endings.numbers(e: Endings) -> Vec<u8> {
     [n for n in 1..=8u8 if e.bits & (1u8 << (n - 1)) != 0]
 }
 
+/// True when play number `pass` goes through these endings.
+pub fn Endings.has(e: Endings, pass: u64) -> bool { pass <= 8 && (e.bits.to_u64() << 1) & (1u64 << pass) != 0 }
+
 pub fn Endings.is_empty(e: Endings) -> bool { e.bits == 0 }
 
 impl std.Json for Endings {

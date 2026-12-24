@@ -20,7 +20,7 @@ pub struct CountIn {
 
 /// A bar by its id: where it is in the song, and when it is played first.
 @derive(Copy)
-priv struct KnownBar { id: u64, bar: u64, first_played: Option<u64> }
+priv struct KnownBar { id: core.BarId, bar: u64, first_played: Option<u64> }
 
 pub struct Timeline {
     priv map: TimeMap
@@ -50,7 +50,7 @@ pub fn Timeline.new(song: core.Song, move bar_ids: Vec<core.BarId>, speed: core.
         first_played[map.played[played].bar] = .Some(played)
     }
     let known = [
-        KnownBar { id: bar_ids[bar].id, bar, first_played: first_played[bar] } for bar in 0..std.num.min(bar_ids.len(), song.bars.len())
+        KnownBar { id: bar_ids[bar], bar, first_played: first_played[bar] } for bar in 0..std.num.min(bar_ids.len(), song.bars.len())
     ]
     known.sort_by_key({ bar => bar.id })
     Timeline { map, bar_ids, meters, clicks, known }
@@ -74,8 +74,8 @@ pub fn Timeline.count_in(t: Timeline, seconds: f64) -> Option<CountIn> {
 pub fn Timeline.seconds_of(t: Timeline, pos: SongPos) -> f64 { t.map.span(pos, .None).0 }
 
 priv fn Timeline.known_bar(t: Timeline, id: core.BarId) -> Option<KnownBar> {
-    let place = t.known.view_of().partition_point({ bar => bar.id < id.id })
-    if place < t.known.len() && t.known[place].id == id.id { .Some(t.known[place]) } else { .None }
+    let place = t.known.view_of().partition_point({ bar => bar.id < id })
+    if place < t.known.len() && t.known[place].id == id { .Some(t.known[place]) } else { .None }
 }
 
 /// The time in `new` of the written place that sounds at `seconds` in `old`, on the same pass of

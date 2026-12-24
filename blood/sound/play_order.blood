@@ -54,7 +54,7 @@ pub fn play_order(song: core.Song) -> Vec<PlayedBar> {
         } else if jumped.is_some() {
             !ending_waits(bars, index + 1, last_number(bars[index].ending))
         } else {
-            has_number(bars[index].ending, passage.pass)
+            bars[index].ending.has(passage.pass)
         }
         if !plays {
             passage.closed = passage.closed || bars[index].repeat_end.is_some()
@@ -98,12 +98,10 @@ priv fn jump_from(bars: [core.MasterBar], index: u64) -> Option<(u64, core.Until
     .Some((segno, until))
 }
 
-priv fn has_number(ending: core.Endings, pass: u64) -> bool { pass <= 8 && (ending.bits.to_u64() << 1) & (1u64 << pass) != 0 }
-
 /// The highest ending number; 0 without any.
 priv fn last_number(ending: core.Endings) -> u64 {
     let last: u64 = 0
-    for number in 1..=8u64 { if has_number(ending, number) { last = number } }
+    for number in 1..=8u64 { if ending.has(number) { last = number } }
     last
 }
 
