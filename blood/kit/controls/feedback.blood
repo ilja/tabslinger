@@ -1,4 +1,4 @@
-/// What the window says without being asked: tooltips, toasts, the line for errors, progress and
+/// What the window says without being asked: tooltips, the line for errors, progress and
 /// the sign that an agent edits.
 namespace kit
 
@@ -103,41 +103,6 @@ pub fn help_tip<Msg>(mut v: ui.View<Msg>, key: str, state: HelpState, k: Kit) {
         })
         v.row("card", ui.Box { w: .Fixed { pt: at.w }, h: .Hug, style: card }) { mut v =>
             text_line(mut v, "text", state.text, words, ink, .Fill)
-        }
-    }
-}
-
-priv const TOAST_WIDTH: f32 = 360.0
-
-fn Kit.tone(k: Kit, tone: ui.kit.ToastTone) -> StateColors {
-    match tone {
-        .Info => k.c.info
-        .Success => k.c.success
-        .Warning => k.c.warning
-        .Error => k.c.danger
-    }
-}
-
-/// The messages of `ui.kit`'s queue at the lower right corner. A press on one dismisses it. Draw
-/// them last, in a stack that fills the window.
-pub fn toasts<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, items: [ui.kit.ToastItem], k: Kit, dismiss: u64 -> Msg) {
-    if items.is_empty() { return }
-    v.col(key, ui.Box { w: .Fill, h: .Fill, gap: SPACE_8, align: .End, justify: .End, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(SPACE_16) }) }) { mut v =>
-        for i in 0..items.len() {
-            let colors = k.tone(items[i].tone)
-            let card = v.style(k.raised(ui.Style {
-                overlay: true, blocks_input: false, bg: .Some(colors.bg), radius: RADIUS_MD, border_w: 1.0
-                border: .Some(colors.border), pad: ui.Insets.xy(SPACE_12, SPACE_8)
-            }, SHADOW_FLOATING, 1.0))
-            v.row_ix(items[i].id, ui.Box { w: .Fixed { pt: TOAST_WIDTH }, h: .Hug, gap: SPACE_8, style: card }) { mut v =>
-                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_4 }) { mut v =>
-                    paragraph(mut v, "title", items[i].title, TYPE_UI_MEDIUM, colors.fg)
-                    if !items[i].detail.is_empty() { paragraph(mut v, "detail", items[i].detail, TYPE_TEXT_XSMALL, k.c.text_base) }
-                }
-                if items[i].dismissible {
-                    icon_button(mut v, "dismiss", "Dismiss", .Close, ButtonSpec { variant: .Ghost, size: .Small }, k.standing_on(colors.bg), dismiss(items[i].id))
-                }
-            }
         }
     }
 }

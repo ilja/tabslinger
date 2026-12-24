@@ -37,7 +37,6 @@ struct App {
     help: kit.HelpState
     tunings: Vec<ui.kit.MenuEntry>
     actions: Vec<ui.kit.MenuEntry>
-    toasts: Vec<ui.kit.ToastItem>
 }
 
 priv fn field_with(text: str) -> ui.TextField {
@@ -64,10 +63,6 @@ fn App.new(scene: Scene, theme: view kit.NamedTheme) -> App {
             action("New", "⌘N", false, false), action("Open…", "⌘O", false, false), ui.kit.MenuEntry.Separator,
             action("Save", "⌘S", true, false), action("Delete", "⌫", false, true),
         ]
-        toasts: [
-            ui.kit.ToastItem { id: 1, tone: .Success, title: "Song exported", detail: "Night Signal.pdf", ttl_ms: 0, dismissible: true },
-            ui.kit.ToastItem { id: 2, tone: .Error, title: "Could not start the sound", detail: "", ttl_ms: 0, dismissible: true },
-        ]
     }
 }
 
@@ -88,7 +83,6 @@ priv const VARIANTS: [kit.ButtonVariant; 6] = [.Neutral, .Contrast, .Outline, .G
 priv const VARIANT_NAMES: [str; 6] = ["Neutral", "Contrast", "Outline", "Ghost", "Ghost muted", "Danger"]
 priv const APPEARANCES: [str; 3] = ["Light", "Dark", "System"]
 priv const SOUNDS: [str; 2] = ["Clean", "Distorted"]
-priv const PAGES: [str; 3] = ["Song", "Tracks", "Agents"]
 
 priv fn controls(app: App, mut v: ui.View<Msg>) {
     let k = app.k
@@ -117,7 +111,6 @@ priv fn controls(app: App, mut v: ui.View<Msg>) {
             kit.segments(mut v, "appearance", "Appearance", APPEARANCES, .Some(1), kit.SegmentsSpec {}, k) { _i => .Nothing }
             kit.segments(mut v, "none", "Sound", SOUNDS, .None, kit.SegmentsSpec {}, k) { _i => .Nothing }
             kit.segments(mut v, "off", "Sound", SOUNDS, .Some(0), kit.SegmentsSpec { state: .Disabled }, k) { _i => .Nothing }
-            kit.tabs(mut v, "tabs", "Pages", PAGES, 0, k) { _i => .Nothing }
         }
         v.row("fields", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16 }) { mut v => fields(app, mut v) }
         v.row("frame", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12, align: .Center }) { mut v => frame_parts(app, mut v) }
@@ -133,9 +126,6 @@ priv fn toggles(k: kit.Kit, i: u64, mut v: ui.View<Msg>) {
         kit.text_line(mut v, "state", STATE_NAMES[i], kit.TYPE_UI, k.c.text_muted, .Fixed { pt: 68.0 })
         kit.switch(mut v, "off", "Off", false, spec, k, .Nothing)
         kit.switch(mut v, "on", "On", true, spec, k, .Nothing)
-        kit.checkbox(mut v, "unchecked", "Unchecked", false, spec, k, .Nothing)
-        kit.checkbox(mut v, "checked", "Checked", true, spec, k, .Nothing)
-        kit.radio_group(mut v, "radio", "Sound", SOUNDS, 0, spec, k) { _i => .Nothing }
         kit.slider(mut v, "slider", "Volume", 60.0, "60%", kit.SliderSpec { state: STATES[i] }, k) { _c => .Nothing }
     }
 }
@@ -212,10 +202,8 @@ priv fn floating(app: App, mut v: ui.View<Msg>) {
         let on = k.on_dialog()
         kit.text_line(mut v, "title", "Bend", kit.TYPE_UI_MEDIUM, k.c.text_base, .Fill)
         kit.slider(mut v, "amount", "Amount", 30.0, "30", kit.SliderSpec { width: 274.0 }, on) { _c => .Nothing }
-        kit.checkbox(mut v, "release", "Release", true, kit.ToggleSpec {}, on, .Nothing)
     }
     kit.help_tip(mut v, "help", app.help, k)
-    kit.toasts(mut v, "toasts", app.toasts, k) { _id => .Nothing }
 }
 
 priv fn song_settings(app: App, mut v: ui.View<Msg>) {

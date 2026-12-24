@@ -3,12 +3,11 @@
 namespace kit
 
 @derive(Copy, Eq)
-pub enum Glyph { Check, CheckSmall, ChevronDown, ChevronUp, Close, Plus, Minus, Search }
+pub enum Glyph { CheckSmall, ChevronDown, ChevronUp, Close, Plus, Minus, Search }
 
 @derive(Copy)
 priv struct Segment { x0: f32, y0: f32, x1: f32, y1: f32 }
 
-priv const CHECK: [Segment; 2] = [Segment { x0: 4.0, y0: 9.572, x1: 6.703, y1: 11.802 }, Segment { x0: 6.703, y0: 11.802, x1: 12.0, y1: 4.667 }]
 priv const CHECK_SMALL: [Segment; 2] = [Segment { x0: 3.536, y0: 8.179, x1: 6.393, y1: 11.75 }, Segment { x0: 6.393, y0: 11.75, x1: 12.464, y1: 4.25 }]
 priv const CHEVRON_DOWN: [Segment; 2] = [Segment { x0: 5.0, y0: 6.5, x1: 8.0, y1: 9.5 }, Segment { x0: 8.0, y0: 9.5, x1: 11.0, y1: 6.5 }]
 priv const CHEVRON_UP: [Segment; 2] = [Segment { x0: 5.0, y0: 9.5, x1: 8.0, y1: 6.5 }, Segment { x0: 8.0, y0: 6.5, x1: 11.0, y1: 9.5 }]
@@ -42,8 +41,6 @@ priv fn draw_glyph<Msg>(mut v: ui.View<Msg>, key: str, glyph: Glyph, size: f32, 
         v.decorative()
         let scale = size / 16.0
         match glyph {
-            // The check mark of a box is drawn on a 12-unit grid, 1.5 wide.
-            .Check => stroke_segments(mut v, CHECK, scale, 2.0, ink)
             .CheckSmall => stroke_segments(mut v, CHECK_SMALL, scale, 1.0, ink)
             .ChevronDown => stroke_segments(mut v, CHEVRON_DOWN, scale, 1.0, ink)
             .ChevronUp => stroke_segments(mut v, CHEVRON_UP, scale, 1.0, ink)

@@ -1,4 +1,4 @@
-/// The segmented control, and tabs, which are segments over a page.
+/// The segmented control.
 namespace kit
 
 priv const SEGMENTS_HEIGHT: f32 = 28.0
@@ -49,7 +49,7 @@ pub fn segments<Msg: std.Clone>(
     let total = segments_width(mut v, labels, spec.width)
     let share = total / labels.len().to_f32()
     v.stack(key, ui.Box.fixed(total, SEGMENTS_HEIGHT)) { mut v =>
-        let action = chooser_keys(mut v, label, labels, selected, disabled, .Row, pick)
+        let action = chooser_keys(mut v, label, labels, selected, disabled, pick)
         let groove = v.style(ui.Style {
             bg: .Some(c.layer_01), radius: RADIUS_MD, border_w: HAIRLINE, border: .Some(k.over(c.border_base, c.layer_01))
         })
@@ -86,9 +86,4 @@ pub fn segments<Msg: std.Clone>(
             }
         }
     }
-}
-
-/// Tabs: segments as wide as their labels, each of which shows a page.
-pub fn tabs<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, pages: [str], shown: u64, k: Kit, pick: u64 -> Msg) {
-    segments(mut v, key, label, pages, .Some(shown), SegmentsSpec { width: .Fit }, k, pick)
 }

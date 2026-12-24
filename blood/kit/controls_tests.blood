@@ -92,13 +92,12 @@ priv fn draw_buttons(a: App, mut v: ui.View<Msg>) {
 priv fn draw_toggles(a: App, mut v: ui.View<Msg>) {
     let spec = ToggleSpec { state: a.state() }
     switch(mut v, "keys", "String keys", true, spec, a.k, press("keys"))
-    checkbox(mut v, "release", "Release", false, spec, a.k, press("release"))
+    switch(mut v, "release", "Release", false, spec, a.k, press("release"))
     slider(mut v, "volume", "Volume", a.value, "half", SliderSpec { state: a.state(), width: 118.0 }, a.k) { change => .Slid { change } }
 }
 
 priv fn draw_choices(a: App, mut v: ui.View<Msg>) {
     segments(mut v, "theme", "Appearance", OPTIONS, .Some(a.picked), SegmentsSpec { state: a.state(), width: .Points { pt: 300.0 } }, a.k) { index => .Picked { index } }
-    radio_group(mut v, "radio", "Sound", OPTIONS, a.picked, ToggleSpec { state: a.state() }, a.k) { index => .Picked { index } }
 }
 
 priv fn draw_fields(a: App, mut v: ui.View<Msg>) {
@@ -121,7 +120,7 @@ priv fn draw_scroll(a: App, mut v: ui.View<Msg>) {
 priv fn draw_dialog(a: App, mut v: ui.View<Msg>) {
     let on = a.k.on_dialog()
     dialog(mut v, "ask", "Save changes?", "They are lost.", DialogSpec {}, a.k, press("cancel"), .Some(press("save")), { mut v =>
-        checkbox(mut v, "always", "Always", false, ToggleSpec {}, on, press("always"))
+        switch(mut v, "always", "Always", false, ToggleSpec {}, on, press("always"))
     }) { mut v =>
         button(mut v, "cancel", "Cancel", ButtonSpec {}, on, press("cancel"))
         button(mut v, "save", "Save", ButtonSpec { variant: .Contrast }, on, press("save"))
@@ -240,7 +239,7 @@ test "a stepper sends its steps, and none past its end" {
     assert b.app.log == ["down", "reset"]
 }
 
-test "a switch and a checkbox answer over their whole row and tell their state" {
+test "a switch answers over its whole row and tells its state" {
     let b = Bench.open(.Toggles)
     b.click_on(page().child("keys").child("action"))
     b.click_on(page().child("release").child("look").child("label"))
@@ -268,7 +267,7 @@ test "a slider follows the pointer, and the keys go by steps to its ends" {
     assert b.scene.a11y.speak(action).contains("half")
 }
 
-test "segments and radio buttons are one stop each, chosen by arrows or by a press" {
+test "segments are one stop, chosen by arrows or by a press" {
     let b = Bench.open(.Choices)
     let theme = page().child("theme").child("action")
     b.key(.Tab)
@@ -278,13 +277,10 @@ test "segments and radio buttons are one stop each, chosen by arrows or by a pre
     b.app.log.clear()
     let .Some(r) = b.scene.rect_of(theme) else { assert false; return }
     for x in [10.0f32, 150.0, 299.0] { b.click(r.x + x, r.y + 14.0) }
-    let .Some(radio) = b.scene.rect_of(page().child("radio").child("action")) else { assert false; return }
-    // Rows of 20 with 12 between them.
-    for y in [10.0f32, 42.0, 74.0] { b.click(radio.x + 8.0, radio.y + y) }
-    assert b.app.log == ["0", "1", "2", "0", "1", "2"]
+    assert b.app.log == ["0", "1", "2"]
     assert b.scene.a11y.speak(theme).contains("System")
     let fresh = Bench.open(.Choices)
-    assert fresh.tab_stops().len() == 2
+    assert fresh.tab_stops().len() == 1
 }
 
 test "a text input takes text, shows its placeholder only while empty, and its message" {

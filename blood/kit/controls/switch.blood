@@ -1,4 +1,4 @@
-/// Switches, checkboxes and radio buttons.
+/// Switches.
 namespace kit
 
 @derive(Copy)
@@ -13,37 +13,8 @@ priv const SWITCH_KNOB_W: f32 = 21.0
 priv const SWITCH_KNOB_H: f32 = 14.0
 priv const SWITCH_INSET: f32 = 1.0
 
-/// A row that is one button: what `body` draws is only its look. The button's id is
-/// `key/action`; `body` gets it, for the shape that shows the focus.
-@inline
-priv fn toggle_row<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    label: str,
-    checked: bool,
-    disabled: bool,
-    gap: f32,
-    move msg: Msg,
-    body: (mut ui.View<Msg>, ui.Id) -> (),
-) {
-    v.stack(key, ui.Box.hug()) { mut v =>
-        let action = v.scope_id().child("action")
-        v.row("look", ui.Box { w: .Hug, h: .Hug, gap, align: .Center }) { mut v =>
-            v.decorative()
-            body(mut v, action)
-        }
-        let clear = v.style(clear_style())
-        if disabled {
-            let _ = move msg
-            v.row("action", ui.Box { w: .Fill, h: .Fill, style: clear }) { mut v => v.describe(ui.DISABLED, label) }
-        } else {
-            v.button_box("action", label, .Fill, .Fill, clear, move msg)
-            v.describe_switch(checked)
-        }
-    }
-}
-
-/// A switch with its label before it.
+/// A switch with its label before it, which is one button over its whole row. The id of the button is
+/// `key/action`.
 pub fn switch<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, spec: ToggleSpec, k: Kit, move msg: Msg) {
     let c = k.c
     let disabled = spec.state == .Disabled
@@ -53,109 +24,34 @@ pub fn switch<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, checked
     let top = if spec.state == .Hover { k.over(overlay, track) } else { track }
     let sheen = faded(WHITE, if checked { 0.1 } else { 0.2 })
     let knob = if checked { c.knob_on } else { c.knob }
-    toggle_row(mut v, key, label, checked, disabled, SPACE_8, move msg) { mut v, action =>
-        if !spec.hide_label { text_line(mut v, "label", label, TYPE_SMALL.with_line(16.0), c.text_faint, .Hug) }
-        let x = if checked { SWITCH_W - SWITCH_INSET - SWITCH_KNOB_W } else { SWITCH_INSET }
-        let track_style = v.style(ui.Style {
-            corners: .Capsule
-            gradient: .Some(ui.Gradient { from: k.dim(top, strength), to: k.dim(k.over(sheen, top), strength), vertical: true })
-            pad: ui.Insets { left: x, top: SWITCH_INSET, right: 0.0, bottom: 0.0 }
-            focus_for: action
-        })
-        v.row("track", ui.Box { w: .Fixed { pt: SWITCH_W }, h: .Fixed { pt: SWITCH_H }, style: track_style }) { mut v =>
-            let shape = ui.Style {
-                corners: .Capsule
-                gradient: .Some(ui.Gradient { from: k.dim(c.depth_top, strength), to: k.dim(knob, strength), vertical: true })
-                transition: .Curve(ui.motion.SNAP.enter)
-            }
-            v.rect("knob", ui.Box { w: .Fixed { pt: SWITCH_KNOB_W }, h: .Fixed { pt: SWITCH_KNOB_H }, style: v.style(k.raised(shape, SHADOW_KNOB, strength)) })
-        }
-    }
-}
-
-priv const CHECK_BOX: f32 = 16.0
-priv const CHECK_MARK: f32 = 10.0
-priv const CHECK_GAP: f32 = 12.0
-priv const CHECK_LINE: f32 = 24.0
-
-/// A checkbox with its label after it.
-pub fn checkbox<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, spec: ToggleSpec, k: Kit, move msg: Msg) {
-    let c = k.c
-    let disabled = spec.state == .Disabled
-    let hover = k.shown(c.surface_hover)
-    let rest = if checked { c.surface_weak } else { ui.Color.clear() }
-    let fill = if disabled { c.surface_disabled } else if spec.state == .Hover { hover } else { rest }
-    let edge = if checked { c.std_border } else { k.shown(c.border_weak) }
-    let border = if disabled { c.border_disabled } else if spec.state == .Hover { c.border_hover } else { edge }
-    let live = spec.state == .Rest
-    toggle_row(mut v, key, label, checked, disabled, CHECK_GAP, move msg) { mut v, action =>
-        let box = v.style(ui.Style {
-            bg: .Some(fill)
-            hover_bg: if live { .Some(hover) } else { .None }
-            border_w: 1.0
-            border: .Some(border)
-            radius: RADIUS_SM
-            inherit_hover: live
-            focus_for: action
-        })
-        v.row("box", ui.Box { w: .Fixed { pt: CHECK_BOX }, h: .Fixed { pt: CHECK_BOX }, style: box, align: .Center, justify: .Center }) { mut v =>
-            if checked { draw_glyph(mut v, "mark", .Check, CHECK_MARK, c.std_icon) }
-        }
-        if !spec.hide_label { text_line(mut v, "label", label, TYPE_TEXT_SMALL.with_line(CHECK_LINE), c.std_text, .Hug) }
-    }
-}
-
-priv const RADIO_SIZE: f32 = 16.0
-priv const RADIO_DOT: f32 = 6.0
-priv const RADIO_ROW: f32 = 20.0
-priv const RADIO_GAP: f32 = 12.0
-
-/// Radio buttons under each other. The group is one stop for Tab: the arrows choose.
-pub fn radio_group<Msg: std.Clone>(
-    mut v: ui.View<Msg>,
-    key: str,
-    label: str,
-    options: [str],
-    selected: u64,
-    spec: ToggleSpec,
-    k: Kit,
-    pick: u64 -> Msg,
-) {
-    let disabled = spec.state == .Disabled
     v.stack(key, ui.Box.hug()) { mut v =>
-        let action = chooser_keys(mut v, label, options, .Some(selected), disabled, .Column { row: RADIO_ROW, gap: RADIO_GAP }, pick)
-        v.col("options", ui.Box { w: .Hug, h: .Hug, gap: RADIO_GAP }) { mut v =>
+        let action = v.scope_id().child("action")
+        v.row("look", ui.Box { w: .Hug, h: .Hug, gap: SPACE_8, align: .Center }) { mut v =>
             v.decorative()
-            for i in 0..options.len() { radio_look(mut v, i, options[i], i == selected, spec, action, k) }
-        }
-    }
-}
-
-priv fn radio_look<Msg>(mut v: ui.View<Msg>, index: u64, label: str, selected: bool, spec: ToggleSpec, action: ui.Id, k: Kit) {
-    let c = k.c
-    let disabled = spec.state == .Disabled
-    let strength = if disabled { DISABLED_STRENGTH } else { 1.0f32 }
-    let hover = k.over(c.hover, c.bg_base)
-    let base = if selected { c.bg_accent } else if spec.state == .Hover { hover } else { c.bg_base }
-    v.row_ix(index, ui.Box { w: .Hug, h: .Fixed { pt: RADIO_ROW }, gap: SPACE_8, align: .Center }) { mut v =>
-        let shape = ui.Style {
-            corners: .Circle
-            bg: .Some(k.dim(base, strength))
-            border_w: HAIRLINE
-            border: .Some(k.dim(k.shown(c.border_strong), strength))
-            focus_for: if selected { action } else { ui.NO_KEY }
-        }
-        let lit = ui.Gradient { from: k.dim(k.over(faded(WHITE, 0.2), base), strength), to: k.dim(base, strength), vertical: true }
-        let ring = v.style(ui.Style { gradient: if selected { .Some(lit) } else { .None }, ..shape })
-        v.row("ring", ui.Box { w: .Fixed { pt: RADIO_SIZE }, h: .Fixed { pt: RADIO_SIZE }, style: ring, align: .Center, justify: .Center }) { mut v =>
-            if selected {
-                let dot = v.style(ui.Style {
-                    corners: .Circle
-                    gradient: .Some(ui.Gradient { from: k.dim(c.depth_top, strength), to: k.dim(c.knob_on, strength), vertical: true })
-                })
-                v.rect("dot", ui.Box { w: .Fixed { pt: RADIO_DOT }, h: .Fixed { pt: RADIO_DOT }, style: dot })
+            if !spec.hide_label { text_line(mut v, "label", label, TYPE_SMALL.with_line(16.0), c.text_faint, .Hug) }
+            let x = if checked { SWITCH_W - SWITCH_INSET - SWITCH_KNOB_W } else { SWITCH_INSET }
+            let track_style = v.style(ui.Style {
+                corners: .Capsule
+                gradient: .Some(ui.Gradient { from: k.dim(top, strength), to: k.dim(k.over(sheen, top), strength), vertical: true })
+                pad: ui.Insets { left: x, top: SWITCH_INSET, right: 0.0, bottom: 0.0 }
+                focus_for: action
+            })
+            v.row("track", ui.Box { w: .Fixed { pt: SWITCH_W }, h: .Fixed { pt: SWITCH_H }, style: track_style }) { mut v =>
+                let shape = ui.Style {
+                    corners: .Capsule
+                    gradient: .Some(ui.Gradient { from: k.dim(c.depth_top, strength), to: k.dim(knob, strength), vertical: true })
+                    transition: .Curve(ui.motion.SNAP.enter)
+                }
+                v.rect("knob", ui.Box { w: .Fixed { pt: SWITCH_KNOB_W }, h: .Fixed { pt: SWITCH_KNOB_H }, style: v.style(k.raised(shape, SHADOW_KNOB, strength)) })
             }
         }
-        text_line(mut v, "label", label, TYPE_UI, if disabled { c.text_muted } else { c.text_base }, .Hug)
+        let clear = v.style(clear_style())
+        if disabled {
+            let _ = move msg
+            v.row("action", ui.Box { w: .Fill, h: .Fill, style: clear }) { mut v => v.describe(ui.DISABLED, label) }
+        } else {
+            v.button_box("action", label, .Fill, .Fill, clear, move msg)
+            v.describe_switch(checked)
+        }
     }
 }

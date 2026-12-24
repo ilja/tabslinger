@@ -1,23 +1,10 @@
-/// One choice out of a few that show at once: what segments, tabs and radio buttons share.
+/// One choice out of a few that show at once, beside each other in equal parts, as in segments.
 ///
 /// A chooser is one stop for Tab: one clear button over all choices. On it the
 /// arrows, Home and End choose, Enter or Space takes the next, and a press takes the choice under
 /// the pointer. `ui` makes every part that can be clicked a stop for Tab, so the choices
 /// themselves are only drawn; they do not light up under the pointer.
 namespace kit
-
-/// How the choices lie: beside each other in equal parts, or under each other with a gap.
-@derive(Copy)
-enum ChoiceLayout { Row, Column { row: f32, gap: f32 } }
-
-/// The choice at a point of the chooser.
-fn ChoiceLayout.at(l: ChoiceLayout, count: u64, e: ui.DragEvent) -> u64 {
-    let part = match l {
-        .Row => e.ratio_x() * count.to_f32()
-        .Column { row, gap } => ui.nonneg_f32(e.y - e.rect.y) / (row + gap)
-    }
-    std.num.min<u64>(part.to_u64(), count - 1)
-}
 
 /// The button of the chooser, in its open stack. Its id is for the shape that shows the focus.
 priv fn chooser_keys<Msg: std.Clone>(
@@ -26,7 +13,6 @@ priv fn chooser_keys<Msg: std.Clone>(
     options: [str],
     selected: Option<u64>,
     disabled: bool,
-    layout: ChoiceLayout,
     pick: u64 -> Msg,
 ) -> ui.Id {
     let action = v.scope_id().child("action")
@@ -41,7 +27,7 @@ priv fn chooser_keys<Msg: std.Clone>(
     let before = if selected is .None || at == 0 || at > last { last } else { at - 1 }
     v.button_box("action", label, .Fill, .Fill, clear, pick(next))
     if at <= last && selected is .Some(_) { v.describe(0, options[at]) }
-    v.on_drag { e => if e.kind is .Start { .Some(pick(layout.at(last + 1, e))) } else { .None } }
+    v.on_drag { e => if e.kind is .Start { .Some(pick(std.num.min((e.ratio_x() * options.len().to_f32()).to_u64(), last))) } else { .None } }
     v.on_key(.Right, ui.Mods {}, pick(next))
     v.on_key(.Down, ui.Mods {}, pick(next))
     v.on_key(.Left, ui.Mods {}, pick(before))
