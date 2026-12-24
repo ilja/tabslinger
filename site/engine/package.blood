@@ -1,0 +1,14 @@
+/// TabSlinger for the browser: the editor, the engraver, the agents' tools and the sound of the app,
+/// behind functions that JavaScript can call. `site/build.sh` puts it beside the packages of the app.
+Package {
+    name: "web"
+    caps: [.Scheduler]
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "engrave", caps: [.Scheduler] }
+        Dep { name: "mcp", allow_ffi: true }
+        Dep { name: "sound", caps: [.Scheduler], allow_ffi: true }
+        Dep { name: "instrument", caps: [.Scheduler], allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["web_*"] }
+}

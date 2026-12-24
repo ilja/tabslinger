@@ -1,0 +1,111 @@
+/// The sound of a page: the app's own engine, rendered block by block in an audio worklet.
+namespace web
+
+priv struct PlayerCell { player: Vec<Player> }
+
+priv struct Player { mixer: Vec<instrument.Mixer>, guitar: Vec<instrument.Guitar>, rate: u32, listening: Option<instrument.AmpSound> }
+
+priv fn sound_of(code: i32) -> Option<instrument.AmpSound> { if code < 0 { .None } else if code == 1 { .Some(.Distorted) } else { .Some(.Clean) } }
+
+@export("web_player_new")
+pub fn web_player_new(sample_rate: u32) -> u64 {
+    let cell: Vec<Player> = Vec.with_capacity<Player>(1)
+    cell.push(Player { mixer: [], guitar: [], rate: sample_rate, listening: .None })
+    match std.hot.try_box_new_shared(PlayerCell { player: move cell }) { .Ok(raw) => raw, .Err(_) => 0 }
+}
+
+/// Makes a song ready. Returns its length in seconds, or 0 when it is no song. With `goes_on` an edited
+/// song takes over from the sounding one: the strings, amps and room ring on.
+@export("web_player_load")
+pub fn web_player_load(h: u64, json: [u8], goes_on: bool) -> f64 {
+    let song = try { core.decode_song(std.text.from_utf8_slice(json)?)? } catch { _ => return 0.0 }
+    let map = sound.TimeMap.new(song, core.FULL_SPEED)
+    let parts: Vec<instrument.MixTrack> = []
+    for i in 0..song.tracks.len() {
+        let mix = song.tracks[i].mix
+        parts.push(instrument.MixTrack {
+            events: sound.schedule(song, i, sound.ScheduleOptions {})
+            sound: if mix.sound is .Distorted { .Distorted } else { .Clean }
+            double_take: mix.double_take
+            volume: mix.volume.to_u64()
+            mute: mix.muted
+            solo: mix.solo
+        })
+    }
+    std.hot.with_box_mut<PlayerCell, ()>(h) { mut cell =>
+        let mixer = instrument.Mixer.new(parts, 7, cell.player[0].rate)
+        mixer.set_listening(cell.player[0].listening)
+        if goes_on && !cell.player[0].mixer.is_empty() {
+            let seconds = cell.player[0].mixer[0].position()
+            mixer.take_over(mut cell.player[0].mixer[0], [0i32], seconds)
+        }
+        cell.player[0].mixer = [move mixer]
+    }
+    map.total()
+}
+
+@export("web_player_restart")
+pub fn web_player_restart(h: u64, seconds: f64) {
+    std.hot.with_box_mut<PlayerCell, ()>(h) { mut cell => if !cell.player[0].mixer.is_empty() { cell.player[0].mixer[0].restart(seconds) } }
+}
+
+/// -1 as written, 0 clean, 1 distorted.
+@export("web_player_listen")
+pub fn web_player_listen(h: u64, code: i32) {
+    std.hot.with_box_mut<PlayerCell, ()>(h) { mut cell =>
+        cell.player[0].listening = sound_of(code)
+        if !cell.player[0].mixer.is_empty() { cell.player[0].mixer[0].set_listening(sound_of(code)) }
+    }
+}
+
+/// Seconds of the next sample.
+@export("web_player_position")
+pub fn web_player_position(h: u64) -> f64 {
+    std.hot.with_box_mut<PlayerCell, f64>(h) { mut cell => if cell.player[0].mixer.is_empty() { 0.0 } else { cell.player[0].mixer[0].position() } }
+}
+
+/// Whether the last note has rung out.
+@export("web_player_is_finished")
+pub fn web_player_is_finished(h: u64) -> bool {
+    std.hot.with_box_mut<PlayerCell, bool>(h) { mut cell => cell.player[0].mixer.is_empty() || cell.player[0].mixer[0].is_finished() }
+}
+
+@export("web_player_render")
+pub fn web_player_render(h: u64, mut out: [f32]) {
+    let cell = std.hot.box_take<PlayerCell>(h)
+    if !cell.player[0].mixer.is_empty() { cell.player[0].mixer[0].render(mut out) }
+    std.hot.box_put<PlayerCell>(h, move cell)
+}
+
+/// Makes the loose guitar, which the strings of the page play.
+@export("web_guitar_new")
+pub fn web_guitar_new(h: u64, code: i32) {
+    std.hot.with_box_mut<PlayerCell, ()>(h) { mut cell =>
+        cell.player[0].guitar = [instrument.Guitar.new(sound_of(code) ?? .Clean, instrument.GuitarOptions {}, cell.player[0].rate)]
+    }
+}
+
+/// Picks a string, from 0 for the highest, at a MIDI pitch.
+@export("web_guitar_pick")
+pub fn web_guitar_pick(h: u64, string: u32, pitch: f64, velocity: f64, mute: f64) {
+    std.hot.with_box_mut<PlayerCell, ()>(h) { mut cell =>
+        if cell.player[0].guitar.is_empty() || string > 5 { return }
+        cell.player[0].guitar[0].play(string.to_u64(), .Pick(instrument.Pick { pitch, velocity, mute, style: .Pick, dead: false, harmonic: .None }))
+    }
+}
+
+/// Bends a sounding string by `semitones` from its picked pitch.
+@export("web_guitar_bend")
+pub fn web_guitar_bend(h: u64, string: u32, semitones: f64, over: f64) {
+    std.hot.with_box_mut<PlayerCell, ()>(h) { mut cell =>
+        if cell.player[0].guitar.is_empty() || string > 5 { return }
+        cell.player[0].guitar[0].play(string.to_u64(), .Bend { semitones, over })
+    }
+}
+
+@export("web_guitar_render")
+pub fn web_guitar_render(h: u64, mut out: [f32]) {
+    let cell = std.hot.box_take<PlayerCell>(h)
+    if !cell.player[0].guitar.is_empty() { cell.player[0].guitar[0].render(mut out) }
+    std.hot.box_put<PlayerCell>(h, move cell)
+}

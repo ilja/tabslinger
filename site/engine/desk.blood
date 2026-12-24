@@ -1,0 +1,217 @@
+/// An open song with its cursor and its page. Text goes to JavaScript through `out`.
+namespace web
+
+struct Desk {
+    open: core.OpenDocument
+    engraver: engrave.Engraver
+    layout: engrave.ScoreLayout
+    options: engrave.LayoutOptions
+    /// The answer to the last call.
+    out: str
+}
+
+/// A handle keeps its value in one heap cell, so that using it moves a pointer only.
+priv struct DeskCell { desk: Vec<Desk> }
+
+/// Opens a song file. 0 when it is not one.
+@export("web_desk_new")
+pub fn web_desk_new(json: [u8], page_width: f64, header_height: f64) -> u64 {
+    let options = engrave.LayoutOptions { page_width, header_height, margin: 1.0, system_gap: 1.5, bottom_margin: 0.5 }
+    if !options.is_valid() { return 0 }
+    let song = try { core.decode_song(std.text.from_utf8_slice(json)?)? } catch { _ => return 0 }
+    let engraver = engrave.Engraver.new()
+    let layout = engraver.engrave_here(song, 0, options, [])
+    let cell: Vec<Desk> = Vec.with_capacity<Desk>(1)
+    cell.push(Desk { open: core.OpenDocument.new(move song), engraver, layout, options, out: "" })
+    match std.hot.try_box_new_shared(DeskCell { desk: move cell }) { .Ok(raw) => raw, .Err(_) => 0 }
+}
+
+@export("web_desk_free")
+pub fn web_desk_free(h: u64) -> bool { std.hot.try_box_drop<DeskCell>(h) }
+
+fn Desk.engrave_again(mut d: Desk) {
+    let previous = std.mem.replace(mut d.layout.systems, [])
+    d.layout = d.engraver.engrave_here(d.open.document().song(), 0, d.options, move previous)
+}
+
+@export("web_desk_page_width")
+pub fn web_desk_page_width(h: u64, page_width: f64) {
+    std.hot.with_box_mut<DeskCell, ()>(h) { mut cell => cell.desk[0].turn_to_width(page_width) }
+}
+
+fn Desk.turn_to_width(mut d: Desk, page_width: f64) {
+    d.options.page_width = page_width.max(40.0)
+    d.layout.systems = []
+    d.engraver = engrave.Engraver.new()
+    d.engrave_again()
+}
+
+/// How many bytes the answer to the last call has.
+@export("web_desk_out_len")
+pub fn web_desk_out_len(h: u64) -> u32 { std.hot.with_box_mut<DeskCell, u32>(h) { mut cell => cell.desk[0].out.len().to_u32() } }
+
+@export("web_desk_out")
+pub fn web_desk_out(h: u64, mut into: [u8]) {
+    let cell = std.hot.box_take<DeskCell>(h)
+    let text: view str = cell.desk[0].out
+    for i in 0..std.num.min(into.len(), text.len()) { into[i] = text.byte(i) }
+    std.hot.box_put<DeskCell>(h, move cell)
+}
+
+/// The song as the app saves it.
+@export("web_desk_song")
+pub fn web_desk_song(h: u64) {
+    std.hot.with_box_mut<DeskCell, ()>(h) { mut cell => cell.desk[0].out = core.encode_song(cell.desk[0].open.document().song()) }
+}
+
+priv const TOGGLES: [core.Toggle; 19] = [
+    .HammerPull, .Vibrato, .Trill, .Attack(.Tap), .Attack(.Slap), .Attack(.Pop), .PalmMute, .LetRing, .Dead, .Ghost,
+    .Accent, .Staccato, .TremoloPicking, .Strum, .Hairpin, .Fermata, .PickStroke, .AlternatePicking, .Dead,
+]
+
+/// `kind` counts the keys in the order below; `value` is a digit, a note length or a toggle.
+priv fn key_of(kind: u32, value: u32) -> Option<core.EditorKey> {
+    match kind {
+        0 => if value < 10 { .Some(.Digit(value.to_u8())) } else { .None }
+        1 => .Some(.Left)
+        2 => .Some(.Right)
+        3 => .Some(.Up)
+        4 => .Some(.Down)
+        5 => if value >= 1 && value <= 8 { .Some(.NoteLength(value.to_u8())) } else { .None }
+        6 => .Some(.Halve)
+        7 => .Some(.Double)
+        8 => .Some(.Dot)
+        9 => .Some(.Tie)
+        10 => .Some(.Rest)
+        11 => .Some(.Delete)
+        12 => .Some(.Pad)
+        13 => .Some(.Undo)
+        14 => .Some(.Redo)
+        15 => if value.to_u64() < TOGGLES.len() { .Some(.Toggle(TOGGLES[value.to_u64()])) } else { .None }
+        16 => .Some(.InsertBarAfter)
+        _ => .None
+    }
+}
+
+/// Presses a key. 0 when it does nothing here, 1 for an edit, 2 when only the cursor moved, and 3 when
+/// the song refuses it; the reason is then the answer.
+@export("web_desk_press")
+pub fn web_desk_press(h: u64, kind: u32, value: u32) -> u32 {
+    let .Some(key) = key_of(kind, value) else { return 0 }
+    std.hot.with_box_mut<DeskCell, u32>(h) { mut cell => cell.desk[0].press(key) }
+}
+
+fn Desk.press(mut d: Desk, key: core.EditorKey) -> u32 {
+    d.out = ""
+    let done = try { d.open.edit_session({ mut session => session.press(key)? })? } catch { error => {
+        d.out = "${error}"
+        return 3
+    } }
+    match done {
+        .Edited(_) => {
+            d.engrave_again()
+            1
+        }
+        .Cursor => 2
+        .Nothing | .OpenLens { .. } => 0
+    }
+}
+
+/// Puts the cursor on the beat and string nearest to a point of a system, in staff spaces.
+@export("web_desk_point")
+pub fn web_desk_point(h: u64, system: u32, x: f64, y: f64) -> bool {
+    std.hot.with_box_mut<DeskCell, bool>(h) { mut cell => cell.desk[0].point(system, x, y) }
+}
+
+fn Desk.point(mut d: Desk, system: u32, x: f64, y: f64) -> bool {
+    let index = system.to_u64()
+    if index >= d.layout.systems.len() { return false }
+    let .Some(hit) = engrave.hit_test_system(d.layout.systems[index], engrave.Point { x, y }, 0) else { return false }
+    let cursor = d.open.session().cursor_at(hit.bar, hit.beat, hit.string)
+    d.open.edit_session({ mut session => session.set_cursor(cursor) })
+    true
+}
+
+/// Runs a tool as an agent does. The reply is the answer; false when the app refuses the call.
+@export("web_desk_call")
+pub fn web_desk_call(h: u64, name: [u8], arguments: [u8]) -> bool {
+    let tool = std.text.from_utf8_slice(name) catch { _ => return false }
+    let text = std.text.from_utf8_slice(arguments) catch { _ => return false }
+    std.hot.with_box_mut<DeskCell, bool>(h) { mut cell => cell.desk[0].call(tool, text) }
+}
+
+fn Desk.call(mut d: Desk, tool: str, text: str) -> bool {
+    let reply = provide { std.sys.MemFs } { mcp.call_tool(mut d.open, true, tool, text) }
+    d.out = reply.result.clone()
+    d.engrave_again()
+    !reply.is_error
+}
+
+priv fn put(mut out: str, value: f64) {
+    out.push(" ")
+    std.text.push_f64_ties_even(mut out, value, 3)
+}
+
+priv fn put_box(mut out: str, name: str, b: engrave.Bounds) {
+    out.push(name)
+    for value in [b.at.x, b.at.y, b.width, b.height] { put(mut out, value) }
+    out.push("\n")
+}
+
+/// The page as lines of text: `dump_layout`, then the staves of each system, the cursor, and the time
+/// of every beat in the order it is played.
+@export("web_desk_page")
+pub fn web_desk_page(h: u64) {
+    std.hot.with_box_mut<DeskCell, ()>(h) { mut cell => cell.desk[0].write_page() }
+}
+
+fn Desk.write_page(mut d: Desk) {
+    let song: view core.Song = d.open.document().song()
+    let out = engrave.dump_layout(d.layout)
+    for system in d.layout.systems {
+        out.push("frame")
+        for value in [system.frame.staff_top, system.frame.tab_top, system.frame.tab_bottom(), system.frame.body] { put(mut out, value) }
+        out.push("\n")
+    }
+    let address = d.open.session().cursor_address()
+    if d.layout.locate_cursor(address) is .Some(place) {
+        out.push("cursor ${place.system} ${address.bar} ${address.beat} ${d.open.session().cursor().string}\n")
+        put_box(mut out, "cursor-column", place.column)
+        put_box(mut out, "cursor-fret", place.fret_box)
+    }
+    put_times(mut out, song, d.layout)
+    d.out = move out
+}
+
+/// "time SECONDS SYSTEM X BAR BEAT" for the beats of the first voice, and "end SECONDS".
+priv fn put_times(mut out: str, song: core.Song, layout: engrave.ScoreLayout) {
+    let map = sound.TimeMap.new(song, core.FULL_SPEED)
+    let played: u64 = 0
+    let seconds = 0.0
+    while seconds < map.total() - 1e-9 {
+        let .Some(place) = map.at(seconds + 1e-9) else { break }
+        let pos = core.ZERO
+        let voice: view core.Voice = song.tracks[0].bars[place.bar].voices[0]
+        if layout.system_of_bar(place.bar) is .Some(index) {
+            for beat in 0..voice.beats.len() {
+                let at = map.seconds(place.played, pos)
+                pos = pos.add(voice.beats[beat].duration.length())
+                for column in layout.systems[index].columns {
+                    if column.bar != place.bar || column.voice != 0 || column.beat != beat { continue }
+                    out.push("time")
+                    put(mut out, at)
+                    out.push(" ${index}")
+                    put(mut out, column.x)
+                    out.push(" ${place.bar} ${beat}\n")
+                }
+            }
+        }
+        let next = map.seconds(place.played, song.bars[place.bar].meter.length())
+        if next <= seconds { break }
+        seconds = next
+        played += 1
+    }
+    out.push("end")
+    put(mut out, map.total())
+    out.push("\n")
+}
