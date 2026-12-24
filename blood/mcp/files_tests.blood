@@ -33,7 +33,7 @@ test "a write that fails says why and leaves no temp file" {
         let text = try { write_atomic("/songs/a.tabslinger", "x")?; "" } catch { e => "$e" }
         assert text.contains("(os error ")
         assert std.sys.Fs.list("/songs")?.len() == 1
-        assert (try { write_atomic("/", "x")?; "" } catch { e => "$e" }) == "path has no directory"
+        assert (try { write_atomic("/", "x")?; "" } catch { e => "$e" }) == "Is a directory (os error 21)"
     }
 }
 

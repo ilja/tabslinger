@@ -95,23 +95,17 @@ pub fn read_document(path: str) -> str needs { std.sys.Fs } fails { FileError } 
 
 pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
 
-/// Write `<dir>/.<name>.tmp-<pid>`, sync, rename over `path`, sync the folder. The temp file is removed on error.
+/// Puts `contents` in the place of the file `path`. When this fails, `path` holds what it held before.
 pub fn write_atomic(path: str, contents: [u8]) needs { std.sys.Fs } fails { FileError } {
-    let dir = std.path.parent(path) ?? fail .Refused("path has no directory")
-    let name = std.path.file_name(path) ?? fail .Refused("path has no file name")
-    let (pid, _) = std.sys.Fs.temp_seed(name)
-    let temp = std.path.join(dir, ".${name}.tmp-${pid}")
     try {
-        write_synced(temp, contents)?
-        std.sys.Fs.rename(temp, path)?
-    } catch {
-        std.sys.IoError { kind, path: named } => {
-            // It may not have been made at all.
-            if (try std.sys.Fs.remove(temp)) is .Err(_) {}
-            fail .Io(std.sys.IoError { kind, path: named })
-        }
-    }
-    keep_names(dir)
+        let file = std.sys.AtomicFile.create(path, 0o644)?
+        file.write_all(contents) catch { error => {
+            file.abort()
+            fail error
+        } }
+        // Once `path` has its new contents, a folder that could not be flushed is no failed write.
+        if (try file.commit_durable_staged(.Stable)) is .Err(error) && !error.is_published() { fail error.into_io_error() }
+    } catch { std.sys.IoError { kind, path: named } => fail .Io(std.sys.IoError { kind, path: named }) }
 }
 
 /// Makes a rename in `dir` outlast a power loss. The file has its name by now, and network drives refuse
