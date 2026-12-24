@@ -20,74 +20,48 @@ fn ThemeFile.either(t: ThemeFile, first: str, second: str) -> Option<ui.Color> {
 }
 
 /// The text of the last member called `name`, when it is one.
-priv fn text_member(object: JsonValue, name: str) -> Option<view str> {
-    if object.member(name) is .Some(v) { v.text() } else { .None }
+priv fn text_member(object: std.json.Value, name: str) -> Option<view str> {
+    if object.get_view(name) is .Some(v) { v.as_str_view() } else { .None }
 }
 
 /// True for the last of the members with the name of member `i`: the others do not count.
-priv fn is_last(members: Vec<JsonMember>, i: u64) -> bool {
-    for k in i + 1..members.len() { if members[k].name == members[i].name { return false } }
+priv fn is_last(names: buf<str>, i: u64) -> bool {
+    for k in i + 1..names.len() { if names.get(k) == names.get(i) { return false } }
     true
 }
 
 /// The palette and the tokens of `section`, "light" or "dark". A token is a hex colour or the name
 /// of a palette entry; an entry of the palette is a token too.
-fn ThemeFile.read(file: JsonValue, section: str) -> ThemeFile fails { ThemeError } {
+fn ThemeFile.read(file: std.json.Value, section: str) -> ThemeFile fails { ThemeError } {
     let theme = ThemeFile {}
-    if file.member(section) is .Some(.Object { members }) {
-        for i in 0..members.len() {
-            let .Some(text) = members[i].value.text() else { continue }
-            if !is_last(members, i) { continue }
-            let color = token_color(file, members[i].name, text)?
-            theme.colors.push(NamedColor { name: members[i].name.clone(), color })
+    if file.get_view(section) is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            let .Some(text) = values.get(i).as_str_view() else { continue }
+            if !is_last(keys, i) { continue }
+            let color = token_color(file, keys.get(i), text)?
+            theme.colors.push(NamedColor { name: keys.get(i).clone(), color })
         }
     }
-    if file.member("palette") is .Some(.Object { members }) {
-        for i in 0..members.len() {
-            let .Some(text) = members[i].value.text() else { continue }
-            if !is_last(members, i) { continue }
+    if file.get_view("palette") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            let .Some(text) = values.get(i).as_str_view() else { continue }
+            if !is_last(keys, i) { continue }
             if hex_color(text) is .Some(color) {
-                theme.colors.push(NamedColor { name: members[i].name.clone(), color })
+                theme.colors.push(NamedColor { name: keys.get(i).clone(), color })
             }
         }
     }
     theme
 }
 
-priv fn token_color(file: JsonValue, token: str, text: str) -> ui.Color fails { ThemeError } {
+priv fn token_color(file: std.json.Value, token: str, text: str) -> ui.Color fails { ThemeError } {
     if hex_color(text) is .Some(color) { return color }
-    let entry: Option<view str> = if file.member("palette") is .Some(palette) { text_member(palette, text) } else { .None }
+    let entry: Option<str> = if file.get_view("palette") is .Some(palette) && palette.get_view(text) is .Some(value) { value.as_str() } else { .None }
     let .Some(named) = entry else {
-        fail ThemeError { message: "theme: unknown colour ${quoted(text)} (token $token)" }
+        fail ThemeError { message: "theme: unknown colour ${std.text.fmt_quoted(text)} (token $token)" }
     }
     let .Some(color) = hex_color(named) else {
-        fail ThemeError { message: "theme: bad hex ${quoted(named)} for ${quoted(text)} (token $token)" }
+        fail ThemeError { message: "theme: bad hex ${std.text.fmt_quoted(named)} for ${std.text.fmt_quoted(text)} (token $token)" }
     }
     color
-}
-
-/// `text` between quotes for a message, with its quotes, backslashes and control characters escaped.
-priv fn quoted(text: str) -> str {
-    let out: str = "\""
-    for c in text.chars() {
-        match c {
-            '"' => out.push("\\\"")
-            '\\' => out.push("\\\\")
-            '\n' => out.push("\\n")
-            '\r' => out.push("\\r")
-            '\t' => out.push("\\t")
-            0 => out.push("\\0")
-            _ => if c < 32 || (c >= 127 && c < 160) { out.push("\\u{${hex(c)}}") } else { out.push_char(c) }
-        }
-    }
-    out.push("\"")
-    out
-}
-
-priv fn hex(value: u32) -> str {
-    let digits: str = "0123456789abcdef"
-    let out: str = ""
-    if value >= 16 { out.push(digits[(value / 16).to_u64()..(value / 16).to_u64() + 1]) }
-    out.push(digits[(value % 16).to_u64()..(value % 16).to_u64() + 1])
-    out
 }

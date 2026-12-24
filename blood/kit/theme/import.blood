@@ -58,38 +58,7 @@ priv fn read_theme_file(source: str) -> str needs { std.sys.Fs } fails { ThemeEr
         fail ThemeError { message: "Theme file $source exceeds the 1 MiB size limit" }
     }
     bytes.to_str() catch {
-        std.Malformed { .. } => fail ThemeError { message: "Theme file $source is not valid UTF-8: ${utf8_fault(bytes.view_of())}" }
-    }
-}
-
-/// What is said of the first bytes that are no character.
-priv fn utf8_fault(b: [u8]) -> str {
-    let at: u64 = 0
-    loop {
-        let lead = byte_at(b, at)
-        let length: u64 = if lead < 0x80 { 1 } else if lead >= 0xc2 && lead <= 0xdf { 2 }
-            else if lead >= 0xe0 && lead <= 0xef { 3 } else if lead >= 0xf0 && lead <= 0xf4 { 4 } else { 0 }
-        let good: u64 = 1
-        while good < length && at + good < b.len() && continues_scalar(lead, good, b[at + good]) { good += 1 }
-        if good != length || at >= b.len() {
-            if length > 1 && at + good >= b.len() { return "incomplete utf-8 byte sequence from index $at" }
-            return "invalid utf-8 sequence of $good bytes from index $at"
-        }
-        at += good
-    }
-}
-
-/// Whether `c` can be byte `index` of a character that starts with `lead`. The second byte of
-/// some leads has a narrower range: it keeps out surrogates and overlong forms.
-priv fn continues_scalar(lead: u8, index: u64, c: u8) -> bool {
-    if c < 0x80 || c > 0xbf { return false }
-    if index > 1 { return true }
-    match lead {
-        0xe0u8 => c >= 0xa0
-        0xedu8 => c <= 0x9f
-        0xf0u8 => c >= 0x90
-        0xf4u8 => c <= 0x8f
-        _ => true
+        std.Malformed { at } => fail ThemeError { message: "Theme file $source is not valid UTF-8 at byte $at" }
     }
 }
 

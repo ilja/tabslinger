@@ -100,22 +100,20 @@ priv fn Palette.with_surfaces_of(c: Palette, card: ui.Color, dark: bool) -> Pale
 /// A file with `light` and `dark` sections yields two themes whose names end in " Light" and
 /// " Dark". A family holds at most 64 variants.
 pub fn parse_rune_theme_json(source: str, is_user: bool) -> Vec<NamedTheme> fails { ThemeError } {
-    let file = read_json(source) catch {
-        JsonFault { what, at } => {
-            let at_fault = JsonFault { what: what.clone(), at }
-            fail ThemeError { message: "Invalid theme JSON: ${at_fault.in_words(source)}" }
-        }
-    }
+    let file = std.json.Value.parse(source) catch { error => {
+        let at = error.location(source)
+        fail ThemeError { message: "Invalid theme JSON at line ${at.line}, column ${at.column}: expected ${error.expected}" }
+    } }
     let themes: Vec<NamedTheme> = []
-    let .Some(variants) = file.member("themes") else {
+    let .Some(variants) = file.get_view("themes") else {
         read_variant(file, .None, is_user, mut themes)?
         return themes
     }
     let .List { items } = variants else { fail ThemeError { message: NO_THEMES } }
-    if items.is_empty() { fail ThemeError { message: NO_THEMES } }
+    if items.len() == 0 { fail ThemeError { message: NO_THEMES } }
     if items.len() > MAX_THEME_VARIANTS { fail too_many_variants() }
-    for variant in items {
-        read_variant(variant, text_member(file, "family"), is_user, mut themes)?
+    for i in 0..items.len() {
+        read_variant(items.get(i), text_member(file, "family"), is_user, mut themes)?
         if themes.len() > MAX_THEME_VARIANTS { fail too_many_variants() }
     }
     themes
@@ -127,19 +125,19 @@ priv fn too_many_variants() -> ThemeError {
     ThemeError { message: "Theme family exceeds maximum of $MAX_THEME_VARIANTS variants" }
 }
 
-priv fn read_variant(value: JsonValue, family: Option<view str>, is_user: bool, mut themes: Vec<NamedTheme>) fails { ThemeError } {
+priv fn read_variant(value: std.json.Value, family: Option<view str>, is_user: bool, mut themes: Vec<NamedTheme>) fails { ThemeError } {
     if !(value is .Object { .. }) { fail ThemeError { message: "Theme entry must be a JSON object" } }
     let base: str = if text_member(value, "name") is .Some(name) { name.to_owned() } else { "theme" }
-    if value.member("palette") is .Some(palette) && !palette.is_null() {
-        let .Object { members } = palette else {
-            fail ThemeError { message: "Theme ${quoted(base)}: palette must be a JSON object" }
+    if value.get_view("palette") is .Some(palette) && !palette.is_null() {
+        let .Object { .. } = palette else {
+            fail ThemeError { message: "Theme ${std.text.fmt_quoted(base)}: palette must be a JSON object" }
         }
-        check_color_map(members, base, "palette")?
+        check_color_map(palette, base, "palette")?
     }
     let light = has_section(value, base, "light")?
     let dark = has_section(value, base, "dark")?
     if !light && !dark {
-        fail ThemeError { message: "Theme ${quoted(base)} requires a light or dark object section" }
+        fail ThemeError { message: "Theme ${std.text.fmt_quoted(base)} requires a light or dark object section" }
     }
     let of_family: str = (text_member(value, "family") ?? family ?? base).to_owned()
     let both = light && dark
@@ -148,13 +146,13 @@ priv fn read_variant(value: JsonValue, family: Option<view str>, is_user: bool, 
 }
 
 /// One of the two appearances; `both` says that the file has the other one too.
-priv fn read_appearance(value: JsonValue, base: str, family: str, appearance: ThemeAppearance, both: bool, is_user: bool) -> NamedTheme fails { ThemeError } {
+priv fn read_appearance(value: std.json.Value, base: str, family: str, appearance: ThemeAppearance, both: bool, is_user: bool) -> NamedTheme fails { ThemeError } {
     let dark = appearance == .Dark
     let name = if both { "${without_suffix(base)}${if dark { " Dark" } else { " Light" }}" } else { base.clone() }
     let colors = try {
         ThemeColors.from_theme(ThemeFile.read(value, if dark { "dark" } else { "light" })?, dark)?
     } catch {
-        ThemeError { message } => fail ThemeError { message: "Theme ${quoted(name)}: $message" }
+        ThemeError { message } => fail ThemeError { message: "Theme ${std.text.fmt_quoted(name)}: $message" }
     }
     NamedTheme { name: move name, family: family.clone(), appearance, is_user, colors }
 }
@@ -167,24 +165,25 @@ priv fn without_suffix(name: str) -> str {
     name.clone()
 }
 
-priv fn has_section(value: JsonValue, theme: str, section: str) -> bool fails { ThemeError } {
-    let .Some(entry) = value.member(section) else { return false }
+priv fn has_section(value: std.json.Value, theme: str, section: str) -> bool fails { ThemeError } {
+    let .Some(entry) = value.get_view(section) else { return false }
     if entry.is_null() { return false }
-    let .Object { members } = entry else {
-        fail ThemeError { message: "Theme ${quoted(theme)}: $section section must be a JSON object" }
+    let .Object { .. } = entry else {
+        fail ThemeError { message: "Theme ${std.text.fmt_quoted(theme)}: $section section must be a JSON object" }
     }
-    check_color_map(members, theme, section)?
+    check_color_map(entry, theme, section)?
     true
 }
 
 /// A colour in hex has to be one; other text names a palette entry and is looked up later.
-priv fn check_color_map(members: Vec<JsonMember>, theme: str, section: str) fails { ThemeError } {
-    for m in members {
-        let .Some(text) = m.value.text() else {
-            fail ThemeError { message: "Theme ${quoted(theme)}: $section.${m.name} must be a color string" }
+priv fn check_color_map(map: std.json.Value, theme: str, section: str) fails { ThemeError } {
+    let .Object { keys, values } = map else { return }
+    for i in 0..keys.len() {
+        let .Some(text) = values.get(i).as_str() else {
+            fail ThemeError { message: "Theme ${std.text.fmt_quoted(theme)}: $section.${keys.get(i)} must be a color string" }
         }
         if text.starts_with("#") && hex_color(text) is .None {
-            fail ThemeError { message: "Theme ${quoted(theme)}: invalid hex color ${quoted(text)} for $section.${m.name}" }
+            fail ThemeError { message: "Theme ${std.text.fmt_quoted(theme)}: invalid hex color ${std.text.fmt_quoted(text)} for $section.${keys.get(i)}" }
         }
     }
 }

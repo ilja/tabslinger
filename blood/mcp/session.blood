@@ -455,29 +455,11 @@ priv fn wrong_type(value: std.json.Value, expected: str) -> str {
         .Null => "null"
         .Bool(on) => "boolean `${on}`"
         .Number(number) => if is_integer(number.text) { "integer `${number.text}`" } else { "floating point `${value_text(value)}`" }
-        .Str(text) => "string ${quoted(text)}"
+        .Str(text) => "string ${std.text.fmt_quoted(text)}"
         .List(_) => "sequence"
         .Object { .. } => "map"
     }
     "invalid type: ${found}, expected ${expected}"
-}
-
-/// `text` in quotes, with escapes for what is not seen.
-priv fn quoted(text: str) -> str {
-    let out = "\""
-    for c in text.chars() {
-        match c {
-            '"' => out.push("\\\"")
-            '\\' => out.push("\\\\")
-            '\n' => out.push("\\n")
-            '\r' => out.push("\\r")
-            '\t' => out.push("\\t")
-            0 => out.push("\\0")
-            _ => if is_control(c) { out.push("\\u{${std.text.fmt_hex_u64(c.to_u64(), 0)}}") } else { std.text.push_char(mut out, c) }
-        }
-    }
-    out.push("\"")
-    out
 }
 
 /// Reads a line as it came from the stream.

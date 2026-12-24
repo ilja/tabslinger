@@ -6,8 +6,7 @@ priv fn hex_of(c: ui.Color) -> str {
     let out: str = "#"
     let alpha = std.f32.round(c.a * 255.0).to_u8()
     for b in [ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha] {
-        if b < 16 { out.push("0") }
-        out.push(hex(b.to_u32()))
+        out.push(std.text.fmt_hex_u64(b.to_u64(), 2))
     }
     out
 }
