@@ -28,6 +28,16 @@ function startSwitches(sound, stage) {
   switches.forEach((button) => button.addEventListener('click', () => (sound.on ? sound.unplug() : stage.play())));
 }
 
+function startVolume(sound) {
+  const slider = find('#volume');
+  const follow = () => {
+    slider.style.setProperty('--share', slider.value / slider.max);
+    sound.setVolume(slider.valueAsNumber);
+  };
+  slider.addEventListener('input', follow);
+  follow();
+}
+
 function startPaper(engine) {
   const host = find('#paper-score');
   const score = new Score(host, { pointsPerSpace: 5.6, label: 'Night Signal, as it is printed' });
@@ -58,6 +68,7 @@ async function start() {
   await document.fonts.ready;
 
   startSwitches(sound, startOpening(find('#strings'), engine, sound));
+  startVolume(sound);
   startStrip(find('.strip'), [opening, barsOf(nightSignal, 0, 4), lead, techniques, cleanToRiff, duet, nightSignal, lastChord]);
   startEditor(find('#write'), engine, sound);
   startBend(find('#bend'), engine, sound);

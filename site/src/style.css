@@ -88,12 +88,23 @@ kbd { font: 400 0.75rem / 1 var(--mono); color: var(--soft); border: 1px solid v
 
 /* The strip: the page as the app shows a song from far away. */
 .top {
-  position: sticky; inset-block-start: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: clamp(0.75rem, 2vw, 2rem); align-items: center;
+  position: sticky; inset-block-start: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: clamp(0.75rem, 2vw, 2rem); align-items: center;
   block-size: var(--top); padding-inline: var(--gutter); background: color-mix(in oklch, var(--night) 88%, transparent); backdrop-filter: blur(14px); border-block-end: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; text-decoration: none; }
 .brand img { flex: none; }
 .top .button { min-block-size: 2.4rem; padding-inline: 0.9rem; font-size: 0.9375rem; }
+/* The volume slider of the app's transport. */
+.volume { display: flex; align-items: center; gap: 0.6rem; font-size: 0.8125rem; color: var(--soft); }
+.volume input {
+  --share: 0.8;
+  appearance: none; inline-size: 5.5rem; block-size: 2.4rem; margin: 0; background: none; cursor: pointer;
+}
+.volume input::-webkit-slider-runnable-track { block-size: 4px; border-radius: 2px; background: linear-gradient(to right, var(--live) calc(var(--share) * 100%), var(--line) 0); }
+.volume input::-moz-range-track { block-size: 4px; border-radius: 2px; background: linear-gradient(to right, var(--live) calc(var(--share) * 100%), var(--line) 0); }
+.volume input::-webkit-slider-thumb { appearance: none; inline-size: 1rem; block-size: 1rem; margin-block-start: calc(2px - 0.5rem); border-radius: 50%; background: var(--ink); }
+.volume input::-moz-range-thumb { inline-size: 1rem; block-size: 1rem; border: 0; border-radius: 50%; background: var(--ink); }
+.volume input:active { filter: brightness(0.9); }
 .strip { position: relative; display: flex; max-inline-size: 58rem; inline-size: 100%; justify-self: center; block-size: 2.9rem; }
 .strip a { flex: 1; display: grid; grid-template-rows: 1fr 1.15rem; padding-block: 0.15rem; border-inline-start: 1px solid var(--line); text-decoration: none; font: 400 0.75rem / 1.5 var(--sans); color: var(--soft); overflow: clip; }
 .strip a:last-of-type { border-inline-end: 1px solid var(--line); }
@@ -248,13 +259,15 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.
 
 @media (max-width: 62rem) {
   .intro-words, .agent, .print { grid-template-columns: minmax(0, 1fr); }
+  .volume span { position: absolute; clip-path: inset(50%); }
   .strip span { font-size: 0; }
   .strip b { font-size: 0.75rem; }
   .print .sheet { order: 2; }
 }
 @media (max-width: 38rem) {
   .brand span { display: none; }
-  .top { gap: 0.75rem; }
+  .top { gap: 0.6rem; }
+  .volume input { inline-size: 3.5rem; }
   .strip span { padding-inline: 0.2rem; text-align: center; }
   .top .jack { display: none; }
   .tools kbd { display: none; }

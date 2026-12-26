@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { Desk, KEY, instantiate } from './src/engine.js';
 import * as songs from './src/songs.js';
+import { gainOf } from './src/sound.js';
 
 const engine = instantiate(new WebAssembly.Module(readFileSync(new URL('dist/engine.wasm', import.meta.url))));
 const { opening, nightSignal, nightSignalInFull, lead, cleanToRiff, duet, lastChord, techniques } = songs;
@@ -13,6 +14,10 @@ test.each(Object.entries({ opening, nightSignal, nightSignalInFull, lead, cleanT
   expect(checked.errors).toEqual([]);
   expect(checked.dangling_techniques).toEqual([]);
   expect(desk.page().systems.length).toBeGreaterThan(0);
+});
+
+test('the volume follows the curve of the app, from silence to full', () => {
+  expect([0, 50, 100].map(gainOf)).toEqual([0, 0.25, 1]);
 });
 
 test('the undo of an agent leaves the edit of the user', () => {

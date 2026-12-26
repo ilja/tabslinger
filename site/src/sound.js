@@ -1,6 +1,11 @@
 // What the page asks of the audio thread. One song sounds at a time; whoever starts one hears when it
 // ends or gives way to another.
 const encoder = new TextEncoder();
+const FULL_VOLUME = 100;
+const VOLUME_SECONDS = 0.02;
+
+/** The gain at a volume from 0 to 100, on the curve of the app. */
+export const gainOf = (volume) => (volume / FULL_VOLUME) ** 2;
 
 export class Sound extends EventTarget {
   #wasm;
@@ -9,6 +14,8 @@ export class Sound extends EventTarget {
   #node;
   #token = 0;
   #current = null;
+  #gain;
+  #volume = FULL_VOLUME;
 
   constructor(wasm, workletUrl) {
     super();
@@ -47,7 +54,9 @@ export class Sound extends EventTarget {
     });
     this.#node.port.onmessage = ({ data }) => this.#hear(data);
     this.analyser = new AnalyserNode(this.context, { fftSize: 2048, smoothingTimeConstant: 0 });
-    this.#node.connect(this.analyser).connect(this.context.destination);
+    this.#gain = new GainNode(this.context, { gain: gainOf(this.#volume) });
+    // After the analyser, so that the wave on the page keeps its size.
+    this.#node.connect(this.analyser).connect(this.#gain).connect(this.context.destination);
   }
 
   #hear({ token, seconds, time, ended }) {
@@ -86,6 +95,12 @@ export class Sound extends EventTarget {
     if (!this.#current?.mark || token !== this.#current.token) return null;
     const { seconds, time } = this.#current.mark;
     return Math.max(0, seconds + this.context.currentTime - time - (this.context.outputLatency || 0));
+  }
+
+  /** From 0 to 100, for all that sounds. */
+  setVolume(volume) {
+    this.#volume = volume;
+    this.#gain?.gain.setTargetAtTime(gainOf(volume), this.context.currentTime, VOLUME_SECONDS);
   }
 
   /** Every song plays clean (0) or distorted (1) whatever is written, or as written (-1). */
