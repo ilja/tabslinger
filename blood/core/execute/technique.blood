@@ -173,7 +173,7 @@ priv fn put_beat_technique(mut marks: BeatMarks, technique: Technique) {
         }
         // These belong to a note.
         .Legato | .SlideOut { .. } | .SlideIn { .. } | .Vibrato { .. } | .PalmMute | .LetRing | .Ghost | .Staccato
-            | .Accent { .. } | .Attack { .. } | .Trill { .. } | .Harmonic { .. } | .Bend { .. } | .PickScrape { .. } | .LeftFinger { .. } | .RightFinger { .. } => {}
+            | .Accent { .. } | .Attack { .. } | .Trill { .. } | .Harmonic { .. } | .Bend { .. } | .PickScrape { .. } | .LeftFinger { .. } | .RightFinger { .. } | .StringNumber => {}
     }
 }
 
@@ -191,7 +191,7 @@ priv fn take_beat_technique(mut marks: BeatMarks, kind: TechniqueKind) {
         .Rake => { marks.rake = .None }
         .Arpeggio => { marks.arpeggio = .None }
         .Legato | .SlideOut | .SlideIn | .Vibrato | .PalmMute | .LetRing | .Ghost | .Staccato
-            | .Accent | .Attack | .Trill | .Harmonic | .Bend | .PickScrape | .LeftFinger | .RightFinger => {}
+            | .Accent | .Attack | .Trill | .Harmonic | .Bend | .PickScrape | .LeftFinger | .RightFinger | .StringNumber => {}
     }
 }
 
@@ -240,6 +240,7 @@ priv fn put_note_technique(mut marks: NoteMarks, technique: Technique) {
         .Bend(points) => { marks.bend = .Some(points) }
         .LeftFinger(finger) => { marks.left_finger = .Some(finger) }
         .RightFinger(finger) => { marks.right_finger = .Some(finger) }
+        .StringNumber => { marks.string_number = true }
         // The beat techniques leave the notes alone.
         .Whammy(_) | .Grace { .. } | .TremoloPicking(_) | .Strum(_) | .Rasgueado(_) | .PickStroke(_) | .Rake { .. } | .Arpeggio { .. } => {}
     }
@@ -263,6 +264,7 @@ priv fn take_note_technique(mut marks: NoteMarks, kind: TechniqueKind) {
         .PickScrape => { marks.pick_scrape = .None }
         .LeftFinger => { marks.left_finger = .None }
         .RightFinger => { marks.right_finger = .None }
+        .StringNumber => { marks.string_number = false }
         .Whammy | .Grace | .TremoloPicking | .Strum | .Rasgueado | .PickStroke | .Rake | .Arpeggio => {}
     }
 }

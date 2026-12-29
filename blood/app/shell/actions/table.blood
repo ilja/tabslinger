@@ -2,7 +2,7 @@
 /// in `Action.on`.
 namespace app
 
-pub const ACTIONS: [Action; 127] = [
+pub const ACTIONS: [Action; 131] = [
     Action { id: "file-new", label: "New", group: .File, keys: "⌘N", in_menu: true, run: .Call(.NewSong) },
     Action { id: "file-open", label: "Open…", group: .File, keys: "⌘O", in_menu: true, run: .Call(.OpenSong) },
     Action { id: "file-save", label: "Save", group: .File, keys: "⌘S", in_menu: true, run: .Call(.Save) },
@@ -36,6 +36,7 @@ pub const ACTIONS: [Action; 127] = [
     Action { id: "insert-time", label: "Insert Time", group: .Bar, run: .Key(.InsertTime) },
     Action { id: "delete-time", label: "Delete Time", group: .Bar, run: .Key(.DeleteTime) },
     Action { id: "bar-settings", label: "Bar Settings…", group: .Bar, run: .Call(.BarSettings) },
+    Action { id: "double-barline", label: "Double Barline", group: .Bar, run: .Course(.DoubleBarline) },
     Action { id: "swing-straight", label: "Swing: straight", group: .Swing, run: .Course(.Swing(.Straight)) },
     Action { id: "swing-eighths", label: "Swing: eighths", group: .Swing, run: .Course(.Swing(.Eighths)) },
     Action { id: "swing-sixteenths", label: "Swing: sixteenths", group: .Swing, run: .Course(.Swing(.Sixteenths)) },
@@ -93,11 +94,14 @@ pub const ACTIONS: [Action; 127] = [
     Action { id: "Wah…", label: "Wah…", group: .Controls, keys: "⇧W", rule: .Technique, run: .Key(.Lens(.Wah)) },
     Action { id: "Left 1 2 3 4", label: "Left 1 2 3 4", group: .Fingering, keys: "F", rule: .Technique, run: .Key(.Lens(.LeftFinger)) },
     Action { id: "Right p i m a", label: "Right p i m a", group: .Fingering, keys: "⇧F", rule: .Technique, run: .Key(.Lens(.RightFinger)) },
+    Action { id: "String number", label: "String number", group: .Fingering, rule: .Technique, run: .Key(.Toggle(.StringNumber)) },
     Action { id: "Dynamic…", label: "Dynamic…", group: .Marks, keys: "D", rule: .Technique, run: .Key(.Lens(.Dynamic)) },
     Action { id: "Sound…", label: "Sound…", group: .Marks, keys: "C", rule: .Technique, run: .Key(.Lens(.Sound)) },
     Action { id: "Octave…", label: "Octave…", group: .Marks, keys: "⇧O", rule: .Technique, run: .Key(.Lens(.Octave)) },
     Action { id: "Hairpin", label: "Hairpin", group: .Marks, keys: "<", rule: .Technique, run: .Key(.Toggle(.Hairpin)) },
     Action { id: "Fermata", label: "Fermata", group: .Marks, keys: "M", rule: .Technique, run: .Key(.Toggle(.Fermata)) },
+    Action { id: "Tempo ramp", label: "Tempo ramp", group: .Marks, rule: .Technique, run: .Key(.Toggle(.TempoRamp)) },
+    Action { id: "Phrase slur", label: "Phrase slur", group: .Marks, rule: .Technique, run: .Key(.Toggle(.Slur)) },
     Action { id: "Chord name…", label: "Chord name…", group: .Marks, rule: .Technique, run: .Key(.Lens(.ChordName)) },
     Action { id: "Text…", label: "Text…", group: .Marks, rule: .Technique, run: .Key(.Lens(.Text)) },
     Action { id: "voice-1", label: "Voice 1", group: .Voice, keys: "⌃⌥1", in_menu: true, rule: .VoicesOn, run: .Key(.Voice(1)) },

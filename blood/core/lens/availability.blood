@@ -4,7 +4,7 @@ namespace core
 /// Why a technique key does nothing here.
 @derive(Copy, Eq, Hash)
 pub enum TechniqueBlock {
-    NoNote, NoBeat, Silent, NoChord, NotWound, NoRakeRoom, NoNextNote
+    NoNote, NoBeat, Silent, NoChord, NotWound, NoRakeRoom, NoNextNote, NeedTwoBeats
     DeadHammer, DeadVibrato, DeadTrill, DeadBend, DeadHarmonic
 }
 
@@ -18,6 +18,7 @@ impl std.Show for TechniqueBlock {
             .NotWound => "A pick scrape is on strings 4, 5 or 6"
             .NoRakeRoom => "No string beside the note to rake"
             .NoNextNote => "No next note on this string"
+            .NeedTwoBeats => "A phrase slur needs at least two beats"
             .DeadHammer => "A dead note takes no hammer-on"
             .DeadVibrato => "A dead note takes no vibrato"
             .DeadTrill => "A dead note takes no trill"
@@ -67,6 +68,14 @@ priv fn toggle_status(toggle: Toggle, targets: LensTargets) -> TechniqueStatus {
         .Hairpin => beat_status(targets, { beat => beat.marks.hairpin.is_some() })
         .Fermata => beat_status(targets, { beat => beat.marks.fermata })
         .PickStroke | .AlternatePicking => playing_status(targets, { beat => beat.marks.pick_stroke.is_some() })
+        .StringNumber => note_status(targets, { marks => marks.string_number })
+        .TempoRamp => beat_status(targets, { beat => beat.marks.tempo_ramp.is_some() })
+        .Slur => {
+            let status = playing_status(targets, { beat => beat.marks.slur })
+            let playable: u64 = 0
+            for target in targets.beats { if !target.beat.is_rest() { playable += 1 } }
+            status.or_blocked(playable >= 2, .NeedTwoBeats)
+        }
     }
 }
 

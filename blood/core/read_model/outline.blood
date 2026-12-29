@@ -18,6 +18,7 @@ pub struct OutlineView {
     /// Where the swing feel changes; bar 1 only when it is not straight.
     @std.Json(omit_empty: true) swing_changes: Vec<SwingChange> = []
     @std.Json(omit_empty: true) signs: Vec<BarSign> = []
+    @std.Json(omit_empty: true) double_barlines: Vec<u32> = []
 }
 
 @derive(Eq, std.Json)
@@ -68,6 +69,7 @@ pub fn outline(song: Song) -> OutlineView {
         if (if i == 0 { Swing.Straight } else { before.swing }) != master.swing { out.swing_changes.push(SwingChange { bar, swing: master.swing }) }
         if master.start_sign is .Some(sign) { out.signs.push(BarSign { bar, sign: sign.sign() }) }
         if master.end_sign is .Some(sign) { out.signs.push(BarSign { bar, sign: sign.sign() }) }
+        if master.double_barline { out.double_barlines.push(bar) }
     }
     out
 }

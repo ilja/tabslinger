@@ -37,7 +37,7 @@ priv fn SettingsForm.entries_height(f: SettingsForm, asks_to_keep: bool) -> f32 
     match f.of {
         .Song { .. } => std.f32.max(6.0 * next - kit.SPACE_12, f.track_height(asks_to_keep))
         .Track { .. } => f.track_height(asks_to_keep)
-        .Bar { .. } => std.f32.max(HEADING_HEIGHT + 5.0 * next, HEADING_HEIGHT + SWITCH_HEIGHT + kit.SPACE_12 + (if f.repeat_end { 5.0 } else { 4.0 }) * next)
+        .Bar { .. } => std.f32.max(HEADING_HEIGHT + 5.0 * next, HEADING_HEIGHT + 2.0 * (SWITCH_HEIGHT + kit.SPACE_12) + (if f.repeat_end { 5.0 } else { 4.0 }) * next)
     }
 }
 
@@ -226,6 +226,7 @@ priv fn draw_bar_course(f: SettingsForm, k: kit.Kit, mut v: ui.View<Msg>) {
         switch_entry("Repeat start", f.repeat_start, .RepeatStart, k, mut v)
         switch_entry("Repeat end", f.repeat_end, .RepeatEnd, k, mut v)
     }
+    switch_entry("Double barline", f.double_barline, .DoubleBarline, k, mut v)
     if f.repeat_end { typed_entry(f, .Times, "", k, mut v) }
     typed_entry(f, .Ending, "1, 2", k, mut v)
     typed_entry(f, .EndingLastBar, "", k, mut v)

@@ -103,9 +103,11 @@ test "repeats and endings go into their commands" {
     let before = BarDraft.of(sample_song(), 2)
     let draft = before.clone()
     draft.repeats = RepeatDraft { start: true, end: true, times: "3", ending: "1, 2", ending_last_bar: "4" }
+    draft.double_barline = true
     assert draft.commands(before, 3)? == [
         Command.SetRepeat(SetRepeat { bar: 3, start: .Some(true), end: .Some(.Some(true)), count: .Some(3) })
         .SetEnding(SetEnding { bar: 3, last_bar: .Some(4), numbers: Endings.new([1, 2]) ?? Endings {} })
+        .SetDoubleBarline(SetDoubleBarline { bar: 3, enabled: true })
     ]
 }
 

@@ -176,6 +176,7 @@ priv fn read_master_bar(mut p: std.json.Pull) -> MasterBar fails { std.json.Bad 
             "section" => bar.section = p.decode()?
             "repeat_start" => bar.repeat_start = p.read_bool()?
             "repeat_end" => bar.repeat_end = p.decode()?
+            "double_barline" => bar.double_barline = p.read_bool()?
             "ending" => bar.ending = p.decode()?
             "swing" => bar.swing = p.decode()?
             "start_sign" => bar.start_sign = p.decode()?
@@ -361,6 +362,7 @@ priv fn write_master_bar(mut w: std.json.Writer, bar: MasterBar) {
     if bar.section is .Some(name) { w.field_str("section", name) }
     write_flag(mut w, "repeat_start", bar.repeat_start)
     if bar.repeat_end is .Some(count) { w.field("repeat_end", count) }
+    write_flag(mut w, "double_barline", bar.double_barline)
     if !bar.ending.is_empty() { w.field("ending", bar.ending) }
     if bar.swing != .Straight { w.field("swing", bar.swing) }
     if bar.start_sign is .Some(sign) { w.field("start_sign", sign) }

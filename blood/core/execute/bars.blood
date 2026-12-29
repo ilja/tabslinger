@@ -12,7 +12,7 @@ priv fn execute_insert_bars(mut song: Song, mut patch: Patch, command: InsertBar
     }
     // The new bars carry on like the bar before them, or the bar after at the start.
     let model = MasterBar {
-        section: .None, repeat_start: false, repeat_end: .None, ending: Endings {}, start_sign: .None, end_sign: .None
+        section: .None, repeat_start: false, repeat_end: .None, double_barline: false, ending: Endings {}, start_sign: .None, end_sign: .None
         ..song.bars[(bar - 1).saturating_sub(1)].clone()
     }
     patch.insert_bars(mut song, bar - 1, count, model)

@@ -18,10 +18,17 @@ pub struct Place {
     pos: f64
 }
 
-/// A place in a bar where the pace changes: the sounding position, and its seconds from the
-/// start of the bar.
+/// Default speed factors for `rit.` and `accel.` when the next bar does not change tempo in that
+/// direction.
+priv const RIT_FACTOR: f64 = 0.70
+priv const ACCEL_FACTOR: f64 = 1.30
+/// Piecewise segments across one tempo-ramp span, for a smooth curve.
+priv const RAMP_STEPS: u64 = 8
+
+/// A place in a bar where the pace changes: the sounding position (in whole notes), and its seconds
+/// from the start of the bar.
 @derive(Copy)
-priv struct PacePoint { pos: core.Fraction, at: f64 }
+priv struct PacePoint { pos: f64, at: f64 }
 
 /// The time inside one written bar, the same each time it is played.
 @derive(Copy)
@@ -39,6 +46,8 @@ priv struct BarShape {
 /// The played bars of a song with their times. It is the same for every track.
 pub struct TimeMap {
     priv shapes: Vec<BarShape>
+    /// Whether each bar has any gradual tempo ramp (`rit.` or `accel.`).
+    priv bar_ramps: Vec<bool>
     /// The pace points of all bars, one bar after the other.
     priv points: Vec<PacePoint>
     priv played: Vec<PlayedBar>
@@ -51,12 +60,14 @@ pub fn TimeMap.new(song: core.Song, speed: core.SpeedPercent) -> TimeMap {
     let played = play_order(song)
     let map = TimeMap {
         shapes: Vec.with_capacity<BarShape>(song.bars.len())
+        bar_ramps: Vec.with_capacity<bool>(song.bars.len())
         points: Vec.with_capacity<PacePoint>(2 * song.bars.len())
         starts: Vec.with_capacity<f64>(played.len() + 1)
         played
     }
-    let held: Vec<HeldTime> = []
-    for bar in 0..song.bars.len() { map.add_bar(song, bar, speed, mut held) }
+    let ramp_slices = song_ramp_slices(song)
+    let held: Vec<HeldSpan> = []
+    for bar in 0..song.bars.len() { map.add_bar(song, bar, speed, mut held, ramp_slices[bar]) }
     let at: f64 = if map.played.is_empty() { 0.0 } else {
         let first = map.played[0].bar
         lead_in_seconds(song, first, core.ZERO, map.shapes[first].whole)
@@ -73,62 +84,200 @@ pub fn TimeMap.new(song: core.Song, speed: core.SpeedPercent) -> TimeMap {
 @derive(Copy)
 priv struct HeldTime { from: core.Fraction, to: core.Fraction }
 
-/// Bar `index`: as long as its meter or its longest voice, held under fermatas. `held` is room to
-/// work in.
-fn TimeMap.add_bar(mut m: TimeMap, song: core.Song, index: u64, speed: core.SpeedPercent, mut held: Vec<HeldTime>) {
+/// A beat under a fermata, in sounding whole-note coordinates.
+@derive(Copy)
+priv struct HeldSpan { from: f64, to: f64 }
+
+/// A span of beats under a gradual tempo ramp (`rit.` or `accel.`).
+@derive(Copy)
+priv struct RampTime { from: f64, to: f64, kind: core.TempoRamp }
+
+/// One bar's slice of a (possibly multi-bar) gradual tempo ramp.
+@derive(Copy)
+priv struct RampSlice {
+    from: f64
+    to: f64
+    start_bpm: f64
+    target_bpm: f64
+    /// Musical whole-note distance already elapsed before `from` in earlier bars of this ramp.
+    offset: f64
+    /// Total musical whole-note length of the entire ramp across all bars it spans.
+    total_len: f64
+}
+
+/// Computes each bar's length and merged tempo-ramp spans, then links abutting ramps of the same
+/// kind across barlines into continuous multi-bar curves.
+priv fn song_ramp_slices(song: core.Song) -> Vec<Vec<RampSlice>> {
+    let bars = song.bars.len()
+    let lengths: Vec<f64> = Vec.with_capacity<f64>(bars)
+    let per_bar: Vec<Vec<RampTime>> = Vec.with_capacity<Vec<RampTime>>(bars)
+    for index in 0..bars {
+        let master: view core.MasterBar = song.bars[index]
+        let length = master.meter.length()
+        let raw_ramps: Vec<(core.Fraction, core.Fraction, core.TempoRamp)> = []
+        for track in song.tracks {
+            for voice in track.bars[index].voices {
+                let pos = core.ZERO
+                for beat in voice.beats {
+                    let end = pos.add(beat.duration.length())
+                    if beat.marks.tempo_ramp is .Some(kind) { raw_ramps.push((pos, end, kind)) }
+                    pos = end
+                }
+                length = length.max(pos)
+            }
+        }
+        let swing = SwingGrid.of(master.swing, master.meter, length)
+        let ramps: Vec<RampTime> = Vec.with_capacity<RampTime>(raw_ramps.len())
+        for (from, to, kind) in raw_ramps {
+            let (a, b) = if swing is .Some(grid) { (grid.sounding(from).to_f64(), grid.sounding(to).to_f64()) } else { (from.to_f64(), to.to_f64()) }
+            ramps.push(RampTime { from: a, to: b, kind })
+        }
+        lengths.push(length.to_f64())
+        per_bar.push(merge_ramps(mut ramps))
+    }
+    let out: Vec<Vec<RampSlice>> = [Vec<RampSlice>.new() for _ in 0..bars]
+    for bar in 0..bars {
+        for s_idx in 0..per_bar[bar].len() {
+            let span = per_bar[bar][s_idx]
+            // Skip spans that continue a ramp already processed from an earlier bar.
+            let continues = bar > 0 && span.from <= 1e-9 && song.bars[bar].tempo_bpm == song.bars[bar - 1].tempo_bpm
+                && !per_bar[bar - 1].is_empty()
+                && per_bar[bar - 1][per_bar[bar - 1].len() - 1].kind == span.kind
+                && per_bar[bar - 1][per_bar[bar - 1].len() - 1].to >= lengths[bar - 1] - 1e-9
+            if continues { continue }
+            let start_bpm = song.bars[bar].tempo_bpm.to_f64()
+            let chain: Vec<(u64, RampTime)> = [(bar, span)]
+            let cur_bar = bar
+            let cur_span = span
+            while cur_span.to >= lengths[cur_bar] - 1e-9 && cur_bar + 1 < bars
+                && song.bars[cur_bar + 1].tempo_bpm == song.bars[bar].tempo_bpm
+                && !per_bar[cur_bar + 1].is_empty()
+                && per_bar[cur_bar + 1][0].kind == span.kind
+                && per_bar[cur_bar + 1][0].from <= 1e-9
+            {
+                cur_bar += 1
+                cur_span = per_bar[cur_bar][0]
+                chain.push((cur_bar, cur_span))
+            }
+            let total_len: f64 = 0.0
+            for (_, piece) in chain { total_len += piece.to - piece.from }
+            if total_len <= 1e-12 { continue }
+            let next_bpm: Option<u16> = if cur_bar + 1 < bars { .Some(song.bars[cur_bar + 1].tempo_bpm) } else { .None }
+            let target_bpm = ramp_target_bpm(span.kind, start_bpm, next_bpm)
+            let offset: f64 = 0.0
+            for (b_idx, piece) in chain {
+                out[b_idx].push(RampSlice { from: piece.from, to: piece.to, start_bpm, target_bpm, offset, total_len })
+                offset += piece.to - piece.from
+            }
+        }
+    }
+    out
+}
+
+/// Bar `index`: as long as its meter or its longest voice, held under fermatas and curved under
+/// tempo ramps. `held` is room to work in.
+fn TimeMap.add_bar(mut m: TimeMap, song: core.Song, index: u64, speed: core.SpeedPercent, mut held: Vec<HeldSpan>, ramps: [RampSlice]) {
     let master: view core.MasterBar = song.bars[index]
     let whole = 240.0 / master.tempo_bpm.to_f64() / (speed.to_f64() / 100.0)
     let length = master.meter.length()
     held.clear()
+    let raw_held: Vec<(core.Fraction, core.Fraction)> = []
     for track in song.tracks {
         for voice in track.bars[index].voices {
             let pos = core.ZERO
             for beat in voice.beats {
                 let end = pos.add(beat.duration.length())
-                if beat.marks.fermata { held.push(HeldTime { from: pos, to: end }) }
+                if beat.marks.fermata { raw_held.push((pos, end)) }
                 pos = end
             }
             length = length.max(pos)
         }
     }
     let swing = SwingGrid.of(master.swing, master.meter, length)
-    if swing is .Some(grid) { for beat in mut held { beat = HeldTime { from: grid.sounding(beat.from), to: grid.sounding(beat.to) } } }
+    for (from, to) in raw_held {
+        let (a, b) = if swing is .Some(grid) { (grid.sounding(from).to_f64(), grid.sounding(to).to_f64()) } else { (from.to_f64(), to.to_f64()) }
+        held.push(HeldSpan { from: a, to: b })
+    }
 
     let first = m.points.len()
-    m.points.push(PacePoint { pos: core.ZERO, at: 0.0 })
-    if held.is_empty() { m.add_pace(length, whole, false) } else { m.add_held(length, whole, mut held) }
+    m.points.push(PacePoint { pos: 0.0, at: 0.0 })
+    let len = length.to_f64()
+    if held.is_empty() && ramps.len() == 0 {
+        m.add_pace(len, whole, 1.0)
+    } else {
+        m.add_paced(len, whole, master.tempo_bpm, mut held, ramps)
+    }
     m.shapes.push(BarShape { length, whole, first, end: m.points.len(), swing })
+    m.bar_ramps.push(ramps.len() > 0)
 }
 
-/// Goes on to `pos` at the pace of the bar, or slower under a fermata.
-priv fn TimeMap.add_pace(mut m: TimeMap, pos: core.Fraction, whole: f64, fermata: bool) {
+/// Goes on to `pos` at `whole * stretch` seconds per whole note.
+priv fn TimeMap.add_pace(mut m: TimeMap, pos: f64, whole: f64, stretch: f64) {
     let before = m.points[m.points.len() - 1]
-    let stretch = if fermata { FERMATA_STRETCH } else { 1.0 }
-    m.points.push(PacePoint { pos, at: before.at + pos.sub(before.pos).to_f64() * whole * stretch })
+    m.points.push(PacePoint { pos, at: before.at + (pos - before.pos) * whole * stretch })
 }
 
-/// The points of a bar with fermatas: at every place where one starts or ends, in any voice.
+/// Merges overlapping or abutting ramps of the same kind into continuous spans.
+priv fn merge_ramps(mut ramps: Vec<RampTime>) -> Vec<RampTime> {
+    ramps.sort_by_key({ r => r.from })
+    let merged: Vec<RampTime> = []
+    for ramp in ramps {
+        let count = merged.len()
+        if count > 0 && merged[count - 1].kind == ramp.kind && ramp.from <= merged[count - 1].to + 1e-9 {
+            merged[count - 1].to = std.f64.max(merged[count - 1].to, ramp.to)
+        } else {
+            merged.push(ramp)
+        }
+    }
+    merged
+}
+
+/// Target BPM at the end of a ramp starting at `start_bpm`.
+priv fn ramp_target_bpm(kind: core.TempoRamp, start_bpm: f64, next_bpm: Option<u16>) -> f64 {
+    if next_bpm is .Some(next) {
+        let target = next.to_f64()
+        if (kind == .Rit && target < start_bpm) || (kind == .Accel && target > start_bpm) { return target }
+    }
+    let scaled = start_bpm * (if kind == .Rit { RIT_FACTOR } else { ACCEL_FACTOR })
+    scaled.clamp(core.MIN_TEMPO.to_f64(), core.MAX_TEMPO.to_f64())
+}
+
+/// The points of a bar with fermatas and/or gradual tempo ramps.
 @cold
-priv fn TimeMap.add_held(mut m: TimeMap, length: core.Fraction, whole: f64, mut held: Vec<HeldTime>) {
-    let edges: Vec<core.Fraction> = Vec.with_capacity<core.Fraction>(2 * held.len() + 1)
+priv fn TimeMap.add_paced(mut m: TimeMap, length: f64, whole: f64, tempo_bpm: u16, mut held: Vec<HeldSpan>, ramps: [RampSlice]) {
+    let edges: Vec<f64> = Vec.with_capacity<f64>(2 * held.len() + (RAMP_STEPS + 1) * ramps.len() + 1)
     for beat in held {
         edges.push(beat.from)
         edges.push(beat.to)
     }
-    edges.push(length)
-    edges.sort_unstable()
-    held.sort_by { a, b => std.Ord.cmp(a.from, b.from) }
-    let next: u64 = 0
-    // How far the fermatas that have begun reach.
-    let reach = core.ZERO
-    let from = core.ZERO
-    for edge in edges {
-        if edge <= from { continue }
-        while next < held.len() && held[next].from <= from {
-            reach = reach.max(held[next].to)
-            next += 1
+    for slice in ramps {
+        for step in 0..=RAMP_STEPS {
+            edges.push(slice.from + (slice.to - slice.from) * (step.to_f64() / RAMP_STEPS.to_f64()))
         }
-        m.add_pace(edge, whole, reach >= edge)
+    }
+    edges.push(length)
+    edges.sort_by_key({ edge => edge })
+    let bar_bpm = tempo_bpm.to_f64()
+    let from: f64 = 0.0
+    for edge in edges {
+        if edge <= from + 1e-12 { continue }
+        let mid = (from + edge) / 2.0
+        let stretch: f64 = 1.0
+        for beat in held {
+            if beat.from <= mid && mid <= beat.to {
+                stretch *= FERMATA_STRETCH
+                break
+            }
+        }
+        for slice in ramps {
+            if slice.from <= mid && mid <= slice.to && slice.total_len > 0.0 {
+                let t = (slice.offset + (mid - slice.from)) / slice.total_len
+                let bpm = slice.start_bpm + (slice.target_bpm - slice.start_bpm) * t
+                stretch *= bar_bpm / bpm
+                break
+            }
+        }
+        m.add_pace(edge, whole, stretch)
         from = edge
     }
 }
@@ -148,26 +297,26 @@ priv fn TimeMap.pace_after(m: TimeMap, s: BarShape, is_before: PacePoint -> bool
 /// Seconds from the bar start to the written position `pos`, held to the bar.
 fn TimeMap.seconds_at(m: TimeMap, s: BarShape, pos: core.Fraction) -> f64 {
     let sounding = if s.swing is .Some(grid) { grid.sounding(pos) } else { pos }
-    let held = sounding.max(core.ZERO).min(s.length)
+    let held = sounding.max(core.ZERO).min(s.length).to_f64()
     let next = if s.end - s.first == 2 { s.first + 1 } else { m.pace_after(s) { point => point.pos < held } }
     let (from, to) = (m.points[next - 1], m.points[next])
-    from.at + (to.at - from.at) * (held.sub(from.pos).to_f64() / to.pos.sub(from.pos).to_f64())
+    from.at + (to.at - from.at) * ((held - from.pos) / (to.pos - from.pos))
 }
 
 /// `TimeMap.seconds_at` for a position between two written ones.
 priv fn TimeMap.seconds_at_f64(m: TimeMap, s: BarShape, pos: f64) -> f64 {
     let held = pos.clamp(0.0, s.length.to_f64())
     let sounding = if s.swing is .Some(grid) { grid.sounding_f64(held) } else { held }
-    let next = m.pace_after(s) { point => point.pos.to_f64() < sounding }
+    let next = m.pace_after(s) { point => point.pos < sounding }
     let (from, to) = (m.points[next - 1], m.points[next])
-    from.at + (to.at - from.at) * ((sounding - from.pos.to_f64()) / to.pos.sub(from.pos).to_f64())
+    from.at + (to.at - from.at) * ((sounding - from.pos) / (to.pos - from.pos))
 }
 
 /// The written position that sounds `seconds` after the bar start.
 priv fn TimeMap.pos_at(m: TimeMap, s: BarShape, seconds: f64) -> f64 {
     let next = m.pace_after(s) { point => point.at <= seconds }
     let (from, to) = (m.points[next - 1], m.points[next])
-    let pos = from.pos.to_f64() + to.pos.sub(from.pos).to_f64() * ((seconds - from.at) / (to.at - from.at))
+    let pos = from.pos + (to.pos - from.pos) * ((seconds - from.at) / (to.at - from.at))
     if s.swing is .Some(grid) { grid.written_f64(pos) } else { pos }
 }
 
@@ -229,11 +378,11 @@ fn TimeMap.resolve(m: TimeMap, from: SongPos) -> Option<(u64, core.Fraction)> {
 
 /// The times of one voice in one played bar. They differ from the bar's where the voice plays a
 /// swung pair as written, and meet them again at both ends of the pair.
-struct VoiceTimes { shape: BarShape, start: f64, as_written: Vec<PairRun> = [] }
+struct VoiceTimes { shape: BarShape, start: f64, has_ramps: bool, as_written: Vec<PairRun> = [] }
 
 /// The times of the beats of `voice` in played bar `played`.
 fn TimeMap.voice_times(m: TimeMap, played: u64, voice: core.Voice) -> VoiceTimes {
-    let times = VoiceTimes { shape: m.shape(played), start: m.starts[played] }
+    let times = VoiceTimes { shape: m.shape(played), start: m.starts[played], has_ramps: m.bar_ramps[m.played[played].bar] }
     if times.shape.swing is .Some(grid) { times.as_written = grid.tuplet_pairs(voice) }
     times
 }
@@ -255,10 +404,17 @@ fn VoiceTimes.seconds(t: VoiceTimes, map: TimeMap, pos: core.Fraction) -> f64 {
     t.start + map.seconds_at(t.shape, pos)
 }
 
-/// How much longer than written the beat from `from` to `to` sounds.
-fn VoiceTimes.stretch(t: VoiceTimes, from: core.Fraction, to: core.Fraction) -> f64 {
-    let .Some(grid) = t.shape.swing else { return 1.0 }
-    quotient(t.sounding(grid, to).sub(t.sounding(grid, from)), to.sub(from))
+/// How much longer than written the beat from `from` to `to` sounds, including swing and gradual
+/// tempo ramps (while keeping fermata holds stretching tremolo counts as before).
+fn VoiceTimes.stretch(t: VoiceTimes, map: TimeMap, from: core.Fraction, to: core.Fraction) -> f64 {
+    if !t.has_ramps {
+        let .Some(grid) = t.shape.swing else { return 1.0 }
+        return quotient(t.sounding(grid, to).sub(t.sounding(grid, from)), to.sub(from))
+    }
+    let base = to.sub(from).to_f64() * t.shape.whole
+    if base <= 0.0 { return 1.0 }
+    let actual = t.seconds(map, to) - t.seconds(map, from)
+    if actual > 0.0 { actual / base } else { 1.0 }
 }
 
 fn VoiceTimes.sounding(t: VoiceTimes, grid: SwingGrid, pos: core.Fraction) -> core.Fraction {

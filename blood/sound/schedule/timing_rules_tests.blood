@@ -70,6 +70,11 @@ test "a rasgueado plays the strokes of its pattern within the beat" {
 test "tremolo picking repeats the note at its speed" {
     let note = marked(beat(4, [(1, 0)])) { mut marks => marks.tremolo = .Some(.Sixteenth) }
     assert all_near(pick_times(play(one_bar([move note]))), [0.0, 0.125, 0.25, 0.375])
+    let ramped = marked(beat(4, [(1, 0)])) { mut marks =>
+        marks.tremolo = .Some(.Sixteenth)
+        marks.tempo_ramp = .Some(.Rit)
+    }
+    assert pick_times(play(one_bar([move ramped]))).len() == 4
 }
 
 priv fn ringing(string: u8, fret: u8) -> core.Beat { with(beat(8, [(string, fret)])) { mut marks => marks.let_ring = true } }

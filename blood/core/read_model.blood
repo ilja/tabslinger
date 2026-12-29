@@ -106,6 +106,7 @@ priv fn write_bar_view(mut w: std.json.Writer, bar: BarView) {
     if bar.master.section is .Some(name) { w.field_str("section", name) }
     write_flag(mut w, "repeat_start", bar.master.repeat_start)
     if bar.master.repeat_end is .Some(count) { w.field("repeat_end", count) }
+    write_flag(mut w, "double_barline", bar.master.double_barline)
     if !bar.master.ending.is_empty() { w.field("ending", bar.master.ending) }
     if bar.swing is .Some(swing) { w.field("swing", swing) }
     if bar.master.start_sign is .Some(sign) { w.field("start_sign", sign) }
@@ -177,6 +178,7 @@ priv fn write_note_marks(mut w: std.json.Writer, m: NoteMarks) {
     w.field_opt("pick_scrape", m.pick_scrape)
     w.field_opt("left_finger", m.left_finger)
     w.field_opt("right_finger", m.right_finger)
+    write_flag(mut w, "string_number", m.string_number)
 }
 
 /// The marks as members of the object that is being written.
@@ -202,4 +204,7 @@ priv fn write_beat_marks(mut w: std.json.Writer, m: BeatMarks) {
     write_flag(mut w, "swell_joined", m.swell_joined)
     w.field_opt("wah", m.wah)
     w.field_opt("sound", m.sound)
+    w.field_opt("tempo_ramp", m.tempo_ramp)
+    write_flag(mut w, "slur", m.slur)
+    write_flag(mut w, "slur_joined", m.slur_joined)
 }

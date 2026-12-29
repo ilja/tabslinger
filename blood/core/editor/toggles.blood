@@ -37,6 +37,12 @@ pub enum Toggle {
     PickStroke
     /// Shift+I: down on the beat and up between, or off when the beats already have that.
     AlternatePicking
+    /// Circled string number (`①`–`⑥`) on the notation staff.
+    StringNumber
+    /// Gradual tempo ramp: rit., accel., off.
+    TempoRamp
+    /// Expressive phrase slur over selected beats (may span different strings).
+    Slur
 }
 
 /// A panel next to the note, for techniques with settings.
@@ -119,6 +125,9 @@ fn EditorSession.press_toggle(mut s: EditorSession, toggle: Toggle) -> KeyEffect
         .Fermata => s.apply_commands("Fermata", s.fermata_toggle())?
         .PickStroke => s.apply_commands("Pick stroke", s.pick_stroke_cycle())?
         .AlternatePicking => s.apply_commands("Alternate picking", s.alternate_picking())?
+        .StringNumber => s.apply_commands("String number", s.flag_toggle(.StringNumber, { marks => marks.string_number }))?
+        .TempoRamp => s.apply_commands("Tempo ramp", s.tempo_ramp_cycle())?
+        .Slur => s.apply_commands("Phrase slur", s.slur_toggle())?
     }
 }
 

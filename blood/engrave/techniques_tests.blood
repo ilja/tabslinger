@@ -125,6 +125,42 @@ test "words over the staff stack below the bar number" {
     assert boxes_of(layout, .Rasgueado)[0].at.y >= header.bottom()
 }
 
+test "circled string numbers draw above the staff in string order" {
+    let chord = beat_with(4, [
+        marked_note(2, 12, core.NoteMarks { string_number: true })
+        marked_note(3, 12, core.NoteMarks { string_number: true })
+        marked_note(4, 12, core.NoteMarks { string_number: true })
+    ])
+    let layout = one_bar([move chord, single(4, 1, 0)])
+    assert boxes_of(layout, .StringNumber).len() == 1
+    let glyphs = glyphs_between(layout.systems[0].items, 0xE834, 0xE839)
+    assert [g.codepoint for g in glyphs] == [0xE835u32, 0xE836, 0xE837]
+    assert glyphs[0].at.x < glyphs[1].at.x && glyphs[1].at.x < glyphs[2].at.x
+}
+
+test "ritardando and accelerando draw above the staff with a dashed line across a run" {
+    let rit = core.BeatMarks { tempo_ramp: .Some(.Rit) }
+    let accel = core.BeatMarks { tempo_ramp: .Some(.Accel) }
+    let layout = one_bar([
+        with_marks(single(4, 3, 5), rit.clone()), with_marks(single(4, 3, 7), rit.clone())
+        with_marks(single(4, 2, 5), accel.clone()), with_marks(single(4, 2, 7), accel.clone())
+    ])
+    assert boxes_of(layout, .TempoRamp).len() == 2
+    assert words_of(layout, [TextRole.Italic]) == ["rit.", "accel."]
+}
+
+test "cross-string phrase slurs draw on the staff without tab H/P arcs and keep adjacent slurs separate" {
+    let start_slur = core.BeatMarks { slur: true, slur_joined: false }
+    let cont_slur = core.BeatMarks { slur: true, slur_joined: true }
+    let system = one_bar([
+        with_marks(single(4, 2, 5), start_slur.clone()), with_marks(single(4, 3, 7), cont_slur.clone())
+        with_marks(single(4, 1, 5), start_slur.clone()), with_marks(single(4, 4, 7), cont_slur.clone())
+    ]).systems[0].clone()
+    let staff_slurs = [p.clone() for p in polygons_of(system.items) if p[0].y < system.frame.staff_bottom() + 2.0]
+    let tab_arcs = [p.clone() for p in polygons_of(system.items) if p[0].y >= system.frame.tab_top - 2.0]
+    assert staff_slurs.len() == 2 && tab_arcs.is_empty()
+}
+
 test "sound marks stand clear of a crowd and show once for two voices" {
     let beats: Vec<core.Beat> = []
     for i in 0..4u64 {

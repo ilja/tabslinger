@@ -11,6 +11,7 @@ priv const WORDS_START: f64 = 0.6
 
 priv fn draw_over_staff(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
     if beat.data.marks.fermata { ink.marks.push(fermata_mark(system, beat)) }
+    draw_string_numbers(system, beat, mut ink)
     if beat.data.marks.text is .Some(text) { ink.marks.push(line_of_words(system, beat, .Text, text.as_str(), .Italic, BEAT_TEXT_SIZE)) }
     if beat.data.marks.chord_name is .Some(name) {
         ink.marks.push(line_of_words(system, beat, .ChordName, name.as_str(), .Chord, CHORD_NAME_SIZE))
@@ -45,4 +46,21 @@ priv fn fermata_mark(system: System, beat: PlacedBeat) -> Mark {
     beat.mark(.Fermata, left, left + sign.width, sign.height, .Glyph(PlacedGlyph {
         x: left - sign.at.x, above: sign.at.y, more: sign.height, codepoint: FERMATA, address: .Some(beat.address())
     }))
+}
+
+/// Circled string numbers (`①`–`⑥`) above the staff for notes that carry `string_number`.
+priv fn draw_string_numbers(system: System, beat: PlacedBeat, mut ink: TechniqueInk) {
+    let row = StringNumberRow { left: 0.0, address: beat.address() }
+    let order = beat.order()
+    for i in 0..order.count {
+        let note = beat.note(order, i)
+        if !note.marks.string_number { continue }
+        row.strings[row.count] = note.string
+        row.count += 1
+    }
+    if row.count == 0 { return }
+    let width = row.count.to_f64() * STRING_NUMBER_WIDTH + (row.count - 1).to_f64() * STRING_NUMBER_GAP
+    let left = system.fit(beat.x - width / 2.0, width)
+    row.left = left
+    ink.marks.push(beat.mark(.StringNumber, left, left + width, STRING_NUMBER_HEIGHT, .StringNumbers(row)))
 }

@@ -54,6 +54,7 @@ priv fn add_note_names(note: Note, next_fret: Option<Fret>, mut names: Vec<str>)
     if m.right_finger is .Some(finger) {
         names.push(match finger { .P => "right hand p", .I => "right hand i", .M => "right hand m", .A => "right hand a", .C => "right hand c" })
     }
+    if m.string_number { names.push("string ${note.string}") }
 }
 
 priv fn way(direction: Strum) -> str { match direction { .Down => "down", .Up => "up" } }
@@ -88,4 +89,6 @@ priv fn add_beat_names(m: BeatMarks, mut names: Vec<str>) {
     }
     if m.wah is .Some(wah) { names.push(match wah { .Open => "wah open", .Closed => "wah closed", .Off => "wah off" }) }
     if m.sound is .Some(sound) { names.push(match sound { .Clean => "clean sound", .Distorted => "distorted sound" }) }
+    if m.tempo_ramp is .Some(ramp) { names.push(match ramp { .Rit => "rit.", .Accel => "accel." }) }
+    if m.slur { names.push("phrase slur") }
 }

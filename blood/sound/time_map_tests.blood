@@ -42,3 +42,42 @@ test "a place past the played bars is the end" {
     let huge = core.Fraction { num: std.i64.MAX, den: 3 }
     assert map.seconds(0, huge) == map.total() && map.seconds(0, huge.neg()) == 0.0
 }
+
+test "ritardando slows down smoothly and accelerando speeds up smoothly" {
+    let rit_beats = [marked(beat(4, [(1, 0)]), { mut marks => marks.tempo_ramp = .Some(.Rit) }) for _ in 0..4u64]
+    let rit_map = TimeMap.new(one_bar(move rit_beats), 100)
+    let d0 = rit_map.seconds(0, quarter_of(1)) - rit_map.seconds(0, quarter_of(0))
+    let d1 = rit_map.seconds(0, quarter_of(2)) - rit_map.seconds(0, quarter_of(1))
+    let d2 = rit_map.seconds(0, quarter_of(3)) - rit_map.seconds(0, quarter_of(2))
+    let d3 = rit_map.total() - rit_map.seconds(0, quarter_of(3))
+    assert d0 > 0.5 && d1 > d0 && d2 > d1 && d3 > d2
+    // Round-trip from time back to position stays accurate inside the curve.
+    let t = rit_map.seconds(0, quarter_of(2))
+    let .Some(at) = rit_map.at(t) else { return assert false }
+    assert near(at.pos, 0.5)
+
+    let accel_beats = [marked(beat(4, [(1, 0)]), { mut marks => marks.tempo_ramp = .Some(.Accel) }) for _ in 0..4u64]
+    let accel_map = TimeMap.new(one_bar(move accel_beats), 100)
+    let a0 = accel_map.seconds(0, quarter_of(1)) - accel_map.seconds(0, quarter_of(0))
+    let a3 = accel_map.total() - accel_map.seconds(0, quarter_of(3))
+    assert a0 < 0.5 && a3 < a0 && accel_map.total() < 2.0
+
+    // When the next bar sets a slower tempo, rit. ramps toward that target tempo.
+    let two = song_of([[marked(beat(4, [(1, 0)]), { mut marks => marks.tempo_ramp = .Some(.Rit) }) for _ in 0..4u64], []])
+    two.bars[0].tempo_bpm = 120
+    two.bars[1].tempo_bpm = 60
+    let two_map = TimeMap.new(two, 100)
+    // Stronger deceleration to 60 bpm takes longer than default 0.7x (84 bpm).
+    assert two_map.seconds(1, core.ZERO) > rit_map.total()
+
+    // A two-bar ritardando decelerates continuously across the barline without restarting.
+    let multi = song_of([
+        [marked(beat(4, [(1, 0)]), { mut marks => marks.tempo_ramp = .Some(.Rit) }) for _ in 0..4u64]
+        [marked(beat(4, [(1, 0)]), { mut marks => marks.tempo_ramp = .Some(.Rit) }) for _ in 0..4u64]
+    ])
+    let multi_map = TimeMap.new(multi, 100)
+    let bar0_last = multi_map.seconds(1, core.ZERO) - multi_map.seconds(0, quarter_of(3))
+    let bar1_first = multi_map.seconds(1, quarter_of(1)) - multi_map.seconds(1, core.ZERO)
+    let bar1_last = multi_map.total() - multi_map.seconds(1, quarter_of(3))
+    assert bar1_first > bar0_last && bar1_last > bar1_first
+}

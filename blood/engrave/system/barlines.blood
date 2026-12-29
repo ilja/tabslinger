@@ -19,6 +19,8 @@ priv fn emit_closing(
     if plays.is_some() || starts {
         // The thick line reaches no further right than a thin barline would.
         layers.add_repeat(repeat_barline(end_x - THICK_SHIFT, RepeatSides { ends: plays.is_some(), starts }, last_beat))
+    } else if input.masters[bar].double_barline {
+        push_double_barline(end_x, last_beat, mut layers.barlines)
     } else {
         push_closing_barline(end_x, last_beat, mut layers.barlines)
     }

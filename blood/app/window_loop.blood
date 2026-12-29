@@ -129,7 +129,8 @@ priv fn ask_open(title: str, prompt: str, extensions: Vec<str>) -> Chosen needs 
 }
 
 priv fn ask_save(title: str, prompt: str, name: str) -> Chosen needs { ui.desktop.Host } {
-    let options = ui.desktop.SaveFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), default_name: .Some(name.clone()), allowed_extensions: [mcp.SONG_EXTENSION] }
+    let default = save_panel_name(name, mcp.SONG_EXTENSION, Platform.current())
+    let options = ui.desktop.SaveFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), default_name: .Some(move default), allowed_extensions: [mcp.SONG_EXTENSION] }
     let file = ui.desktop.save_file(options) catch { error => return panel_failure(error) }
     if file is .Some(chosen) { .File(chosen.clone()) } else { .Cancelled }
 }

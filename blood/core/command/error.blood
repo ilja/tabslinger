@@ -32,6 +32,7 @@ pub enum CommandError {
     RestBeat { bar: u32, pos: Fraction }
     NoRakeString { bar: u32, pos: Fraction, direction: Strum }
     RangeNotAllowed
+    SlurNeedsRange
     SignTaken { bar: u32, held: Sign, at: SignPlace }
     NotNextNote { bar: u32, pos: Fraction, string: u8 }
     InvalidRange
@@ -77,6 +78,7 @@ impl std.Show for CommandError {
             .RestBeat { bar, pos } => "The beat at bar ${bar} pos ${pos} is a rest; it plays nothing."
             .NoRakeString { bar, pos, direction } => "No string lies beside the note at bar ${bar} pos ${pos} to rake ${if direction == .Down { "down from" } else { "up from" }}."
             .RangeNotAllowed => "This technique does not take a range of beats."
+            .SlurNeedsRange => "A phrase slur needs at least two beats; pass to."
             .SignTaken { bar, held, at } => "Bar ${bar} already has ${held} at its ${at.word()}; a bar takes one sign there. Clear it first."
             .NotNextNote { bar, pos, string } => "The next note on string ${string} is not at bar ${bar} pos ${pos}."
             .InvalidRange => "The range ends before it starts."
@@ -124,6 +126,7 @@ pub fn CommandError.code(e: CommandError) -> str {
         .RestBeat { .. } => "rest_beat"
         .NoRakeString { .. } => "no_rake_string"
         .RangeNotAllowed => "range_not_allowed"
+        .SlurNeedsRange => "slur_needs_range"
         .SignTaken { .. } => "sign_taken"
         .NotNextNote { .. } => "not_next_note"
         .InvalidTime(_) => "invalid_time"

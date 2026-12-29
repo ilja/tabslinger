@@ -12,8 +12,10 @@ pub enum MarkClass {
     Fermata
     TupletAbove
     Trill
+    StringNumber
     OttavaAbove
     Text
+    TempoRamp
     ChordName
     Rasgueado
     PlayCount
@@ -58,7 +60,7 @@ pub enum MarkClass {
 
 fn MarkClass.zone(c: MarkClass) -> Zone {
     match c {
-        .Fermata | .TupletAbove | .Trill | .OttavaAbove | .Text | .ChordName | .BarLine | .Course | .Rasgueado
+        .Fermata | .TupletAbove | .Trill | .StringNumber | .OttavaAbove | .Text | .TempoRamp | .ChordName | .BarLine | .Course | .Rasgueado
             | .PlayCount | .Ending | .Grace | .Articulation | .Parentheses | .LeftFinger | .Tremolo => .AboveStaff
         .TupletBelow | .OttavaBelow | .Dynamic => .BelowStaff
         .PickStroke | .Attack | .Harmonic | .Bend | .Whammy | .Swell | .Wah | .Vibrato | .LetRing | .PalmMute

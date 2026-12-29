@@ -145,7 +145,11 @@ priv fn prepare_changed(input: PageInput, sections: [Option<SectionMark>], index
     let prepared = prepare_bar(bar, master.meter, input.page.tuning, master.key)
     let spacing = space_bar(bar, master.meter, bar_prefix(input.masters, index), prepared)
     if master.repeat_start { spacing.repeat_start = REPEAT_START_ROOM }
-    if master.repeat_end.is_some() { spacing.repeat_end = REPEAT_END_ROOM }
+    if master.repeat_end.is_some() {
+        spacing.repeat_end = REPEAT_END_ROOM
+    } else if master.double_barline {
+        spacing.repeat_end = DOUBLE_BARLINE_ROOM
+    }
     spacing.widen_to(header_room(index, prepared, input.masters, sections[index]))
     spacing.widen_to(course_room(input.masters, index))
     BarWork {

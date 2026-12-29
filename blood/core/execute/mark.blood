@@ -45,6 +45,11 @@ priv fn put_mark(mut marks: BeatMarks, mark: Mark, is_later: bool) {
         }
         .Wah(pedal) => { marks.wah = .Some(pedal) }
         .Sound(sound) => { marks.sound = .Some(sound) }
+        .TempoRamp(direction) => { marks.tempo_ramp = .Some(direction) }
+        .Slur => {
+            marks.slur = true
+            marks.slur_joined = is_later
+        }
     }
 }
 
@@ -63,6 +68,11 @@ priv fn take_mark(mut marks: BeatMarks, kind: MarkKind) {
         }
         .Wah => { marks.wah = .None }
         .Sound => { marks.sound = .None }
+        .TempoRamp => { marks.tempo_ramp = .None }
+        .Slur => {
+            marks.slur = false
+            marks.slur_joined = false
+        }
     }
 }
 
@@ -70,8 +80,9 @@ priv fn take_mark(mut marks: BeatMarks, kind: MarkKind) {
 priv fn change_marks(mut song: Song, mut patch: Patch, at: BeatPosition, to: Option<RangeEnd>, change: MarkChange) -> Applied fails { CommandError } {
     let target = resolve_beat(song, at)?
     let kind = change.kind()
-    if to.is_some() && !(kind is .Hairpin | .Barre | .Octave | .Swell) { fail .RangeNotAllowed }
+    if to.is_some() && !(kind is .Hairpin | .Barre | .Octave | .Swell | .TempoRamp | .Slur) { fail .RangeNotAllowed }
     let beats = range_beats(song, target, to)?
+    if change is .Put(.Slur) && beats.len() < 2 { fail .SlurNeedsRange }
     for i in 0..beats.len() {
         let place = beats[i]
         patch.save_bar(song, target.track, place.bar)
@@ -80,9 +91,28 @@ priv fn change_marks(mut song: Song, mut patch: Patch, at: BeatPosition, to: Opt
             .Take(taken) => take_mark(mut song.tracks[target.track].bars[place.bar].voices[target.voice].beats[place.beat].marks, taken)
         }
         if kind is .Sound | .Wah { settle_held(mut song.tracks[target.track].bars[place.bar], target.voice, place.beat, kind) }
-        if kind is .Barre | .Octave | .Swell { settle_staff_sign(mut song.tracks[target.track].bars[place.bar], target.voice, place.beat, kind) }
+        if kind is .Barre | .Octave | .Swell | .TempoRamp { settle_staff_sign(mut song.tracks[target.track].bars[place.bar], target.voice, place.beat, kind) }
     }
+    if kind == .Slur && !beats.is_empty() { unjoin_following_slur(mut song, mut patch, target.track, target.voice, beats[beats.len() - 1]) }
     Applied {}
+}
+
+/// If the beat immediately after `after` in the same voice is joined to a preceding slur, unjoin
+/// it so clearing or replacing earlier beats never merges two separate slurs.
+priv fn unjoin_following_slur(mut song: Song, mut patch: Patch, track: u64, voice: u64, after: BeatPlace) {
+    let bars: view Vec<Bar> = song.tracks[track].bars
+    let next_bar = after.bar
+    let next_beat = after.beat + 1
+    if voice >= bars[next_bar].voices.len() { return }
+    if next_beat >= bars[next_bar].voices[voice].beats.len() {
+        next_bar += 1
+        next_beat = 0
+        if next_bar >= bars.len() || voice >= bars[next_bar].voices.len() || bars[next_bar].voices[voice].beats.is_empty() { return }
+    }
+    if song.tracks[track].bars[next_bar].voices[voice].beats[next_beat].marks.slur_joined {
+        patch.save_bar(song, track, next_bar)
+        song.tracks[track].bars[next_bar].voices[voice].beats[next_beat].marks.slur_joined = false
+    }
 }
 
 /// The other voices give up a sound or wah mark at the same instant that no longer says what
@@ -120,6 +150,7 @@ priv fn settle_staff_sign(mut bar: Bar, voice: u64, beat: u64, kind: MarkKind) {
                 if kind == .Barre && bar.voices[other].beats[i].marks.barre != kept.barre { bar.voices[other].beats[i].marks.barre = .None }
                 if kind == .Swell && bar.voices[other].beats[i].marks.swell != kept.swell { bar.voices[other].beats[i].marks.swell = .None }
                 if kind == .Octave && bar.voices[other].beats[i].marks.octave != kept.octave { bar.voices[other].beats[i].marks.octave = .None }
+                if kind == .TempoRamp && bar.voices[other].beats[i].marks.tempo_ramp != kept.tempo_ramp { bar.voices[other].beats[i].marks.tempo_ramp = .None }
             }
             from = next
         }
@@ -141,6 +172,13 @@ priv fn execute_set_repeat(mut song: Song, mut patch: Patch, command: SetRepeat)
         return Applied {}
     }
     song.bars[bar].repeat_end = .Some(command.count ?? song.bars[bar].repeat_end ?? TWICE)
+    Applied {}
+}
+
+priv fn execute_set_double_barline(mut song: Song, mut patch: Patch, command: SetDoubleBarline) -> Applied fails { CommandError } {
+    let bar = bar_index(song, command.bar)?
+    patch.save_master(song, bar)
+    song.bars[bar].double_barline = command.enabled
     Applied {}
 }
 

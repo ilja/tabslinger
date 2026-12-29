@@ -104,6 +104,45 @@ test "mark, repeat and ending tools print on beats and bars" {
     assert bar_lines(mut open, 8)[0] == PLAIN_LAST_BAR
 }
 
+test "double barline tool works singly, in batch, in outline and bars, and undoes" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_double_barline", r#""bar":2,"enabled":true"#)
+    let batch_reply = edits(mut open, "batch", r#""steps":[{"tool":"set_double_barline","bar":4,"enabled":true}]"#)
+    let rev = std.num.parse_u64(member(batch_reply, "revision")) ?? 0
+    let text = word(reads(mut open, "get_bars", r#"{"first_bar":1,"last_bar":4}"#), "text")
+    assert text.contains("bar 2 double-barline") && text.contains("bar 4 double-barline")
+    let json = member(reads(mut open, "get_bars", r#"{"first_bar":2,"last_bar":4,"format":"json"}"#), "bars")
+    assert json.contains(r#""double_barline":true"#)
+    let outline = reads(mut open, "get_outline", "{}")
+    assert member(outline, "double_barlines") == "[2,4]"
+    let _ = edits(mut open, "undo", "\"revision\":${rev}")
+    assert member(reads(mut open, "get_outline", "{}"), "double_barlines") == "[2]"
+    let _ = edits(mut open, "redo", "\"revision\":${rev}")
+    assert member(reads(mut open, "get_outline", "{}"), "double_barlines") == "[2,4]"
+    let _ = edits(mut open, "set_double_barline", r#""bar":2,"enabled":false"#)
+    let _ = edits(mut open, "set_double_barline", r#""bar":4,"enabled":false"#)
+    assert member(reads(mut open, "get_outline", "{}"), "double_barlines") == ""
+    assert refused_code(mut open, "set_double_barline", r#""bar":99,"enabled":true"#) == "no_bar"
+}
+
+test "string numbers, tempo ramps and cross-string phrase slurs are set, read and cleared" {
+    let open = plain_document()
+    let _ = edits(mut open, "set_technique", r#""bar":1,"pos":"0","string":5,"technique":{"type":"string_number"}"#)
+    let _ = edits(mut open, "set_mark", r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"mark":{"type":"tempo_ramp","direction":"rit"}"#)
+    let _ = edits(mut open, "set_mark", r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"mark":{"type":"slur"}"#)
+    let lines = bar_lines(mut open, 1)
+    assert lines[0].contains("5:9{string-number}") && lines[0].contains("beat{rit.; slur}")
+    assert lines[1].contains("beat{rit.; slur joined}")
+    let json = member(reads(mut open, "get_bars", r#"{"first_bar":1,"last_bar":1,"format":"json"}"#), "bars")
+    assert json.contains(r#""string_number":true"#) && json.contains(r#""tempo_ramp":"rit""#)
+    assert json.contains(r#""slur":true"#) && json.contains(r#""slur_joined":true"#)
+    let _ = edits(mut open, "clear_technique", r#""bar":1,"pos":"0","string":5,"type":"string_number""#)
+    let _ = edits(mut open, "clear_mark", r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"type":"tempo_ramp""#)
+    let _ = edits(mut open, "clear_mark", r#""bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"type":"slur""#)
+    let cleared = std.text.join(bar_lines(mut open, 1), "\n")
+    assert !cleared.contains("string-number") && !cleared.contains("rit.") && !cleared.contains("slur")
+}
+
 test "a sound mark is set, read as text and JSON, and cleared" {
     let open = plain_document()
     let _ = edits(mut open, "set_mark", r#""bar":8,"pos":"0","mark":{"type":"sound","sound":"distorted"}"#)

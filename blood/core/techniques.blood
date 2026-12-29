@@ -88,6 +88,8 @@ pub struct NoteMarks {
     pick_scrape: Option<Strum> = .None
     left_finger: Option<LeftFinger> = .None
     right_finger: Option<RightFinger> = .None
+    /// Show the circled string number (`①`–`⑥`) for this note on the notation staff.
+    string_number: bool = false
 }
 
 /// `NoteMarks` as JSON writes it.
@@ -110,6 +112,7 @@ priv struct NoteMarksJson {
     @std.Json(omit_empty: true) pick_scrape: Option<Strum> = .None
     @std.Json(omit_empty: true) left_finger: Option<LeftFinger> = .None
     @std.Json(omit_empty: true) right_finger: Option<RightFinger> = .None
+    @std.Json(omit_empty: true) string_number: Option<bool> = .None
 }
 
 impl std.Json for NoteMarks {
@@ -131,6 +134,7 @@ impl std.Json for NoteMarks {
             pick_scrape: m.pick_scrape
             left_finger: m.left_finger
             right_finger: m.right_finger
+            string_number: json_flag(m.string_number)
         }, mut out, mut at)
     }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
@@ -164,6 +168,7 @@ priv fn read_note_marks(mut p: std.json.Pull) -> NoteMarks fails { std.json.Bad 
             "pick_scrape" => marks.pick_scrape = p.decode()?
             "left_finger" => marks.left_finger = p.decode()?
             "right_finger" => marks.right_finger = p.decode()?
+            "string_number" => marks.string_number = p.read_bool()?
             _ => fail unknown_field(p, key)
         }
     }

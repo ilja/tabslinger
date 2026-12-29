@@ -81,6 +81,12 @@ pub struct BeatMarks {
     wah: Option<Wah> = .None
     /// The track's sound from this beat on.
     sound: Option<TrackSound> = .None
+    /// A gradual tempo ramp (rit. or accel.) over this beat and its neighbours.
+    tempo_ramp: Option<TempoRamp> = .None
+    /// A phrase slur over this beat (may span notes on different strings).
+    slur: bool = false
+    /// Continues the phrase slur of the beat before, so adjacent slurs stay distinct.
+    slur_joined: bool = false
 }
 
 /// `BeatMarks` as JSON writes it.
@@ -107,6 +113,9 @@ priv struct BeatMarksJson {
     @std.Json(omit_empty: true) swell_joined: Option<bool> = .None
     @std.Json(omit_empty: true) wah: Option<Wah> = .None
     @std.Json(omit_empty: true) sound: Option<TrackSound> = .None
+    @std.Json(omit_empty: true) tempo_ramp: Option<TempoRamp> = .None
+    @std.Json(omit_empty: true) slur: Option<bool> = .None
+    @std.Json(omit_empty: true) slur_joined: Option<bool> = .None
 }
 
 impl std.Json for BeatMarks {
@@ -132,6 +141,9 @@ impl std.Json for BeatMarks {
             swell_joined: json_flag(m.swell_joined)
             wah: m.wah
             sound: m.sound
+            tempo_ramp: m.tempo_ramp
+            slur: json_flag(m.slur)
+            slur_joined: json_flag(m.slur_joined)
         }, mut out, mut at)
     }
     fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
@@ -169,6 +181,9 @@ priv fn read_beat_marks(mut p: std.json.Pull) -> BeatMarks fails { std.json.Bad 
             "swell_joined" => marks.swell_joined = p.read_bool()?
             "wah" => marks.wah = p.decode()?
             "sound" => marks.sound = p.decode()?
+            "tempo_ramp" => marks.tempo_ramp = p.decode()?
+            "slur" => marks.slur = p.read_bool()?
+            "slur_joined" => marks.slur_joined = p.read_bool()?
             _ => fail unknown_field(p, key)
         }
     }
@@ -177,7 +192,10 @@ priv fn read_beat_marks(mut p: std.json.Pull) -> BeatMarks fails { std.json.Bad 
 
 /// The marks that go on every piece of a beat split across beats.
 pub fn BeatMarks.sustained(m: BeatMarks) -> BeatMarks {
-    BeatMarks { hairpin: m.hairpin, swell: m.swell, swell_joined: m.swell.is_some(), barre: m.barre, octave: m.octave }
+    BeatMarks {
+        hairpin: m.hairpin, swell: m.swell, swell_joined: m.swell.is_some(), barre: m.barre, octave: m.octave
+        tempo_ramp: m.tempo_ramp, slur: m.slur, slur_joined: m.slur
+    }
 }
 
 /// Takes from `over` the barre, octave sign and swell that are not set here: a beat written
@@ -189,6 +207,7 @@ pub fn BeatMarks.take_staff_signs(mut m: BeatMarks, over: BeatMarks) {
         m.swell = over.swell
         m.swell_joined = over.swell_joined
     }
+    if m.tempo_ramp.is_none() { m.tempo_ramp = over.tempo_ramp }
 }
 
 /// The pick stroke that counts: none beside a rasgueado or the opposite strum, which a file can
@@ -213,5 +232,6 @@ pub fn BeatMarks.without_playing(m: BeatMarks) -> BeatMarks {
         sound: m.sound
         barre: m.barre
         octave: m.octave
+        tempo_ramp: m.tempo_ramp
     }
 }

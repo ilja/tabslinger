@@ -59,6 +59,8 @@ pub enum Technique {
     }
     LeftFinger { finger: LeftFinger }
     RightFinger { finger: RightFinger }
+    /// Circled string number (`①`–`⑥`) shown on the notation staff.
+    StringNumber
 }
 
 /// A technique without its settings, as clear_technique names it.
@@ -67,7 +69,7 @@ pub enum Technique {
 pub enum TechniqueKind {
     Legato, SlideOut, SlideIn, Vibrato, PalmMute, LetRing, Ghost, Staccato, Accent, Attack, Trill, Harmonic
     Bend, Whammy, Grace, TremoloPicking, Strum, Rasgueado, PickStroke, Rake, Arpeggio, PickScrape
-    LeftFinger, RightFinger
+    LeftFinger, RightFinger, StringNumber
 }
 
 /// True for the techniques of a whole beat, which take no string.
@@ -78,7 +80,7 @@ pub fn TechniqueKind.is_beat(k: TechniqueKind) -> bool {
 /// True for the techniques a command may put on every beat of a range.
 pub fn TechniqueKind.takes_range(k: TechniqueKind) -> bool {
     k is .PalmMute | .LetRing | .Vibrato | .Staccato | .Accent | .Ghost | .Strum | .TremoloPicking | .PickStroke | .Rake
-        | .Arpeggio
+        | .Arpeggio | .StringNumber
 }
 
 pub fn Technique.kind(t: Technique) -> TechniqueKind {
@@ -107,6 +109,7 @@ pub fn Technique.kind(t: Technique) -> TechniqueKind {
         .PickScrape(_) => .PickScrape
         .LeftFinger(_) => .LeftFinger
         .RightFinger(_) => .RightFinger
+        .StringNumber => .StringNumber
     }
 }
 

@@ -26,12 +26,16 @@ pub enum Mark {
     /// The track's amp from this beat on, "clean" or "distorted", until the next such mark.
     /// It holds for every voice.
     Sound { sound: TrackSound }
+    /// A gradual tempo ramp over beats: "rit" (ritardando) or "accel" (accelerando).
+    TempoRamp { direction: TempoRamp }
+    /// An expressive phrase slur over beats (may span notes across different strings).
+    Slur
 }
 
 /// A mark without its value, as clear_mark names it.
 @derive(Copy, Eq, std.Json, Argument, schema.JsonSchema, schema.Limits)
 @std.Json(rename_all: "snake_case")
-pub enum MarkKind { Dynamic, Hairpin, Fermata, ChordName, Text, Barre, Octave, Swell, Wah, Sound }
+pub enum MarkKind { Dynamic, Hairpin, Fermata, ChordName, Text, Barre, Octave, Swell, Wah, Sound, TempoRamp, Slur }
 
 pub fn Mark.kind(m: Mark) -> MarkKind {
     match m {
@@ -45,6 +49,8 @@ pub fn Mark.kind(m: Mark) -> MarkKind {
         .Swell(_) => .Swell
         .Wah(_) => .Wah
         .Sound(_) => .Sound
+        .TempoRamp(_) => .TempoRamp
+        .Slur => .Slur
     }
 }
 
@@ -59,7 +65,7 @@ impl std.Json for Mark {
 @derive(Eq, Argument, schema.JsonSchema, schema.Limits)
 pub struct SetMark {
     @Argument(flatten: true) @std.Json(flatten: true) at: BeatPosition
-    /// Every beat up to this one; only for a hairpin, barre, octave, swell or sound.
+    /// Every beat up to this one; only for a hairpin, barre, octave, swell, sound, tempo_ramp or slur.
     @Argument(omit: true) @std.Json(omit_empty: true) to: Option<RangeEnd> = .None
     mark: Mark
 }
@@ -83,6 +89,15 @@ pub struct SetRepeat {
     @Argument(omit: true, nullable: true) @std.Json(omit_empty: true) end: Option<Option<bool>> = .None
     /// How often the passage is played; sets the end sign. Default 2.
     @Argument(omit: true) @std.Json(omit_empty: true) count: Option<PlayCount> = .None
+}
+
+/// Put or remove a thin double barline at the end of a bar.
+@derive(Copy, Eq, Argument, schema.JsonSchema, schema.Limits)
+pub struct SetDoubleBarline {
+    /// Bar number, from 1.
+    bar: u32
+    /// True puts a thin double barline at the end of the bar; false removes it.
+    enabled: bool
 }
 
 /// Put ending numbers over bars `bar ..= last_bar`; no numbers removes them.

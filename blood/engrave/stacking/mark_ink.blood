@@ -5,6 +5,7 @@ enum MarkInk {
     Nothing
     Words(PlacedWords)
     Glyph(PlacedGlyph)
+    StringNumbers(StringNumberRow)
     Dashed(DashedWords)
     Fingers(FingerColumn)
     Trill(TrillLine)
@@ -27,6 +28,7 @@ fn MarkInk.paint(move ink: MarkInk, edge: f64, mut out: Vec<DrawItem>) {
         .Nothing => {}
         .Words(words) => out.push((move words).item(edge))
         .Glyph(glyph) => out.push(glyph.item(edge))
+        .StringNumbers(row) => row.paint(edge, mut out)
         .Dashed(words) => (move words).paint(edge, mut out)
         .Fingers(column) => column.paint(edge, mut out)
         .Trill(line) => line.paint(edge, mut out)
@@ -56,6 +58,30 @@ struct PlacedGlyph { x: f64, above: f64 = 0.0, more: f64 = 0.0, codepoint: u32, 
 
 fn PlacedGlyph.item(g: PlacedGlyph, edge: f64) -> DrawItem {
     .Glyph { origin: Point { x: g.x, y: edge - g.above - g.more }, codepoint: g.codepoint, em: g.em, address: g.address }
+}
+
+/// SMuFL `guitarString0` (0xE833); `guitarString1`..`guitarString6` follow at +1..+6.
+priv const GUITAR_STRING_ZERO: u32 = 0xE833
+priv const STRING_NUMBER_EM: f64 = 3.0
+priv const STRING_NUMBER_WIDTH: f64 = 2.16 * STRING_NUMBER_EM / EM
+priv const STRING_NUMBER_HEIGHT: f64 = 2.156 * STRING_NUMBER_EM / EM
+priv const STRING_NUMBER_GAP: f64 = 0.25
+
+/// Circled string numbers (`①`–`⑥`) in a horizontal row above the staff.
+@derive(Copy)
+struct StringNumberRow { left: f64, count: u64 = 0, strings: [u8; 6] = [0; 6], address: ItemAddress }
+
+fn StringNumberRow.paint(r: StringNumberRow, edge: f64, mut out: Vec<DrawItem>) {
+    let step = STRING_NUMBER_WIDTH + STRING_NUMBER_GAP
+    for i in 0..r.count {
+        let string = r.strings[i]
+        out.push(.Glyph {
+            origin: Point { x: r.left + i.to_f64() * step, y: edge }
+            codepoint: GUITAR_STRING_ZERO + string.to_u32()
+            em: STRING_NUMBER_EM
+            address: .Some(r.address.on(string))
+        })
+    }
 }
 
 priv const MARK_LINE_THICKNESS: f64 = 0.13

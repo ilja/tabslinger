@@ -212,6 +212,21 @@ test "repeats and endings set in bar settings are one undo step" {
     }
 }
 
+test "double barline toggles from the Bar menu action and from Bar Settings" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
+        let b = sample_bench()
+        assert !b.r.state.bar_course().double_barline
+        b.run("double-barline")
+        assert b.r.state.bar_course().double_barline && b.r.state.song().bars[0].double_barline
+        b.run("double-barline")
+        assert !b.r.state.bar_course().double_barline && !b.r.state.song().bars[0].double_barline
+        b.run("bar-settings")
+        b.click_entry("right/Double barline", "switch")
+        b.key("↩")
+        assert !b.is_open() && b.r.state.song().bars[0].double_barline
+    }
+}
+
 /// Opens a list and takes the row `downs` further down.
 priv fn Bench.choose_row(mut b: Bench, entry: str, downs: u64) needs { BenchHost } {
     b.click_entry(entry, "select")
@@ -281,7 +296,7 @@ test "tab goes through the settings in the order in which they stand" {
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, ui.desktop.Host.Memory } {
         let track = ["Track name", "Instrument", "Tuning", "Capo", "Starting sound", "Double take", "Volume", "Cancel", "OK", "Close"]
         let song = ["Title", "Subtitle", "Artist", "Tempo", "Key", "Time signature"]
-        let bar = ["Tempo", "Key", "Time signature", "Swing", "Section name", "Repeat start", "Repeat end", "Ending numbers", "Ending's last bar", "At the start", "At the end", "Cancel", "OK", "Close"]
+        let bar = ["Tempo", "Key", "Time signature", "Swing", "Section name", "Repeat start", "Repeat end", "Double barline", "Ending numbers", "Ending's last bar", "At the start", "At the end", "Cancel", "OK", "Close"]
         let whole: Vec<str> = [name.clone() for name in song]
         for name in track { whole.push(name.clone()) }
         check_tab_round("song-settings", whole)?

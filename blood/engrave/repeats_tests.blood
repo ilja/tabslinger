@@ -33,6 +33,40 @@ test "an end and a start share one thick line" {
     assert repeat_dots(layout) == 8
 }
 
+test "a thin double barline draws two thin lines across both staves and keeps bar spans" {
+    let song = repeated_song(3)
+    song.bars[0].double_barline = true
+    song.bars[2].double_barline = true
+    let layout = laid_out(song)
+    let items: [DrawItem] = layout.systems[0].items
+    let spans = bar_spans(layout.systems[0])
+    assert spans.len() == 3 && spans[0].right == spans[1].left && spans[1].right == spans[2].left
+    // No thick barline (distinct from repeat / final barlines).
+    assert lines_of(items, .Barline).filter({ line => line.thickness != BAR_THICKNESS }).is_empty()
+    // Two inner thin lines on bar 0 and two on the final bar (one per staff each).
+    let inner = lines_of(items, .Repeat)
+    assert inner.len() == 4
+    for line in inner { assert line.thickness == BAR_THICKNESS }
+    assert close(inner[0].from.x, spans[0].right - DOUBLE_BARLINE_OFFSET)
+    assert close(inner[1].from.x, spans[0].right - DOUBLE_BARLINE_OFFSET)
+    assert close(inner[2].from.x, spans[2].right - DOUBLE_BARLINE_OFFSET)
+    assert close(inner[3].from.x, spans[2].right - DOUBLE_BARLINE_OFFSET)
+    assert repeat_dots(layout) == 0
+}
+
+test "a repeat sign takes precedence over a double barline on the same bar" {
+    let song = repeated_song(3)
+    song.bars[0].double_barline = true
+    song.bars[0].repeat_end = .Some(2)
+    song.bars[1].double_barline = true
+    song.bars[2].repeat_start = true
+    let layout = laid_out(song)
+    let items: [DrawItem] = layout.systems[0].items
+    // Both bar 0 (repeat end) and bar 1->2 (joined repeat start) draw repeat barlines with a thick line.
+    assert lines_of(items, .Barline).filter({ line => line.thickness == THICK_BARLINE }).len() == 4
+    assert repeat_dots(layout) == 8
+}
+
 test "a passage played more than twice says how often" {
     let song = repeated_song(1)
     song.bars[0].repeat_end = .Some(4)

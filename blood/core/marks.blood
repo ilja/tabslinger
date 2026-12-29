@@ -11,6 +11,11 @@ pub enum Dynamic { Ppp, Pp, P, Mp, Mf, F, Ff, Fff }
 @std.Json(rename_all: "lowercase")
 pub enum Hairpin { Crescendo, Diminuendo }
 
+/// A gradual tempo change over beats: ritardando or accelerando.
+@derive(Copy, Eq, Hash, std.Json, Argument, schema.JsonSchema, schema.Limits)
+@std.Json(rename_all: "lowercase")
+pub enum TempoRamp { Rit, Accel }
+
 pub const MAX_MARK_CHARS: u64 = 64
 
 /// A chord name or a free text above a beat: trimmed, 1 to 64 characters.

@@ -107,6 +107,30 @@ test "codes tell a newer version from no document" {
     assert code_of("{}") == "not_a_document" && code_of("not json") == "not_a_document"
 }
 
+test "a double barline round-trips through the file format and is omitted when false" {
+    let song = new_document_song()
+    assert !encode_song(song).contains("double_barline")
+    song.bars[1].double_barline = true
+    let encoded = encode_song(song)
+    assert encoded.contains("\"double_barline\": true")
+    let decoded = decode_song(encoded)?
+    assert decoded == song && decoded.bars[1].double_barline && !decoded.bars[0].double_barline
+}
+
+test "string numbers, tempo ramps and phrase slurs round-trip through the file format" {
+    let song = plain_sample_song()
+    song.tracks[0].bars[0].voices[0].beats[0].notes[0].marks.string_number = true
+    song.tracks[0].bars[0].voices[0].beats[0].marks.tempo_ramp = .Some(.Rit)
+    song.tracks[0].bars[0].voices[0].beats[0].marks.slur = true
+    song.tracks[0].bars[0].voices[0].beats[1].marks.slur = true
+    song.tracks[0].bars[0].voices[0].beats[1].marks.slur_joined = true
+    let encoded = encode_song(song)
+    assert encoded.contains("\"string_number\": true") && encoded.contains("\"tempo_ramp\": \"rit\"")
+    assert encoded.contains("\"slur\": true") && encoded.contains("\"slur_joined\": true")
+    let decoded = decode_song(encoded)?
+    assert decoded == song
+}
+
 test "looks_like_document checks the numeric version field" {
     assert looks_like_document("{\"format_version\":7}") && looks_like_document("{\"format_version\":1,\"x\":[]}")
     for text in ["{}", "hello", "[]", "{\"format_version\":\"1\"}", "{\"format_version\":1", ""] { assert !looks_like_document(text) }

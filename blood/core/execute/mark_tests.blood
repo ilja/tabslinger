@@ -77,6 +77,45 @@ test "repeat signs and endings go on their bars and off again" {
     assert run(mut song, r#"{"tool":"set_ending","bar":5,"last_bar":4,"numbers":[1]}"#) == "invalid_bar_range"
 }
 
+test "a double barline goes on a bar, stays off new bars, and undoes cleanly" {
+    let doc = Document.new(plain_sample_song())
+    let _ = doc.apply(.User, "Double barline", .SetDoubleBarline(SetDoubleBarline { bar: 2, enabled: true }))?
+    assert doc.song().bars[1].double_barline && !doc.song().bars[0].double_barline
+    let _ = doc.apply(.User, "Insert bar", .InsertBars(InsertBars { bar: 3, count: 1 }))?
+    assert doc.song().bars[1].double_barline && !doc.song().bars[2].double_barline
+    let _ = doc.undo()?
+    assert doc.song().bars.len() == 8 && doc.song().bars[1].double_barline
+    let _ = doc.undo()?
+    assert !doc.song().bars[1].double_barline
+    let _ = doc.redo()?
+    assert doc.song().bars[1].double_barline
+    let _ = doc.apply(.User, "Clear double barline", .SetDoubleBarline(SetDoubleBarline { bar: 2, enabled: false }))?
+    assert !doc.song().bars[1].double_barline
+    let song = plain_sample_song()
+    assert run(mut song, r#"{"tool":"set_double_barline","bar":9,"enabled":true}"#) == "no_bar"
+    assert run(mut song, r#"{"tool":"set_double_barline","bar":0,"enabled":true}"#) == "no_bar"
+}
+
+test "slurs require a range, unjoin following beats on partial edits, and tempo ramps settle across voices" {
+    let song = plain_sample_song()
+    // A single-beat slur is refused.
+    assert run(mut song, r#"{"tool":"set_mark","bar":1,"pos":"0","mark":{"type":"slur"}}"#) == "slur_needs_range"
+    // Set a 4-beat slur, clear beats 1-2, then set a new slur on beats 1-2: beat 3 stays unjoined.
+    assert run(mut song, r#"{"tool":"set_mark","bar":1,"pos":"0","to":{"bar":1,"pos":"3/8"},"mark":{"type":"slur"}}"#) == ""
+    assert song.tracks[0].bars[0].voices[0].beats[2].marks.slur_joined
+    assert run(mut song, r#"{"tool":"clear_mark","bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"type":"slur"}"#) == ""
+    assert !song.tracks[0].bars[0].voices[0].beats[2].marks.slur_joined && song.tracks[0].bars[0].voices[0].beats[2].marks.slur
+    assert run(mut song, r#"{"tool":"set_mark","bar":1,"pos":"0","to":{"bar":1,"pos":"1/8"},"mark":{"type":"slur"}}"#) == ""
+    assert !song.tracks[0].bars[0].voices[0].beats[2].marks.slur_joined
+
+    // Conflicting tempo ramps in two voices settle to the latest mark.
+    let multi = two_voices(1)
+    assert run(mut multi, r#"{"tool":"set_mark","bar":1,"voice":1,"pos":"0","mark":{"type":"tempo_ramp","direction":"rit"}}"#) == ""
+    assert run(mut multi, r#"{"tool":"set_mark","bar":1,"voice":2,"pos":"0","mark":{"type":"tempo_ramp","direction":"accel"}}"#) == ""
+    assert multi.tracks[0].bars[0].voices[0].beats[0].marks.tempo_ramp.is_none()
+    assert multi.tracks[0].bars[0].voices[1].beats[0].marks.tempo_ramp == .Some(.Accel)
+}
+
 test "repeats, endings and texts check their values as they are read" {
     assert refusal_of(r#"{"tool":"set_repeat","bar":1,"count":1}"#) == "1 is out of range; use 2 to 16"
     assert refusal_of(r#"{"tool":"set_ending","bar":1,"numbers":[9]}"#) == "ending numbers are 1 to 8"

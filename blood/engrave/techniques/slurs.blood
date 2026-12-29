@@ -22,7 +22,10 @@ priv fn draw_slurs(system: System, links: [Link], mut ink: TechniqueInk) {
         let touches = system.range.contains(link.from.bar) || system.range.contains(link.to.bar)
         if link.voice == system.voice && link.kind.is_slurred() && touches { slurred.push(link) }
     }
-    if slurred.is_empty() { return }
+    if slurred.is_empty() {
+        draw_phrase_slurs(system, mut ink)
+        return
+    }
     slurred.sort_by { a, b => sources_in_order(a.from, b.from) }
     for i in 0..slurred.len() {
         let link = slurred[i]
@@ -36,6 +39,7 @@ priv fn draw_slurs(system: System, links: [Link], mut ink: TechniqueInk) {
         draw_staff_slur(system, slurred[start..i], mut ink)
         start = i
     }
+    draw_phrase_slurs(system, mut ink)
 }
 
 /// By string, then by time.
@@ -218,4 +222,83 @@ priv fn stem_tip(system: System, beat: PlacedBeat) -> Option<Point> {
 priv fn stem_side(beat: PlacedBeat, head_centre: f64) -> Direction {
     if beat.prepared.stem_x() is .Some(x) { if beat.x + x > head_centre { return .Up } }
     .Down
+}
+
+/// Cross-string phrase slurs on the notation staff, from beat-level `slur` marks.
+priv fn draw_phrase_slurs(system: System, mut ink: TechniqueInk) {
+    let i: u64 = 0
+    while i < system.beats.len() {
+        if !system.beats[i].data.marks.slur {
+            i += 1
+            continue
+        }
+        let first = i
+        i += 1
+        while i < system.beats.len() && system.beats[i].data.marks.slur && system.beats[i].data.marks.slur_joined && system.follows(i) {
+            i += 1
+        }
+        let last = i - 1
+        let from_before = first == 0 && system.beats[0].bar == system.range.start && system.beats[0].beat == 0
+            && system.beats[0].data.marks.slur_joined
+            && (if system.beat_before() is .Some(before) { before.marks.slur } else { false })
+        let goes_on = last + 1 == system.beats.len() && system.beats[last].bar + 1 == system.range.end
+            && system.is_last_of_its_bar(system.beats[last])
+            && (if system.beat_after() is .Some(after) { after.marks.slur && after.marks.slur_joined } else { false })
+        if last > first || from_before || goes_on {
+            draw_phrase_slur_run(system, first, last, from_before, goes_on, mut ink)
+        }
+    }
+}
+
+priv fn phrase_slur_head(system: System, beat: PlacedBeat, side: f64) -> Option<SlurHead> {
+    let .Some(outer) = outer_head(beat.prepared, side) else { return .None }
+    let .Some(head) = beat.prepared.head(outer.string) else { return .None }
+    let x = beat.x + head.pen_x + head.glyph.width() / 2.0
+    let tip = stem_tip(system, beat)
+    .Some(SlurHead { x, y: head.y, stem: stem_side(beat, x), stem_x: if tip is .Some(at) { .Some(at.x) } else { .None }, beat: beat.prepared })
+}
+
+priv fn draw_phrase_slur_run(system: System, first: u64, last: u64, from_before: bool, goes_on: bool, mut ink: TechniqueInk) {
+    let all_up = true
+    let has_head = false
+    for idx in first..=last {
+        let beat = system.beats[idx]
+        if outer_head(beat.prepared, 1.0) is .Some(outer) {
+            has_head = true
+            all_up = all_up && stem_side(beat, beat.x + outer.x) == .Up
+        }
+    }
+    if !has_head { return }
+    let side = if system.beats[first].prepared.side is .Some(own) { own.q() } else if all_up { 1.0 } else { -1.0 }
+    let start_head: Option<SlurHead> = .None
+    let stop_head: Option<SlurHead> = .None
+    let start_beat = system.beats[first]
+    let stop_beat = system.beats[last]
+    for idx in first..=last {
+        if phrase_slur_head(system, system.beats[idx], side) is .Some(head) {
+            if start_head.is_none() {
+                start_head = .Some(head)
+                start_beat = system.beats[idx]
+            }
+            stop_head = .Some(head)
+            stop_beat = system.beats[idx]
+        }
+    }
+    let .Some(start) = start_head else { return }
+    let .Some(stop) = stop_head else { return }
+    let from = Point { x: start.x - SLUR_STUB, y: start.past(side) }
+    if !from_before {
+        from.x = start.x + 0.2
+        if start.stem_in_the_way(side) is .Some(stem) { from.x = std.f64.max(stem + SLUR_STEM_GAP, from.x) }
+    }
+    let to = Point { x: std.f64.min(stop.x + SLUR_STUB, system.right), y: stop.past(side) }
+    if !goes_on {
+        to.x = stop.x - 0.2
+        if stop.stem_in_the_way(side) is .Some(stem) { to.x = std.f64.min(stem - SLUR_STEM_GAP, to.x) }
+    }
+    let first_note = NoteAt { bar: start_beat.bar, beat: start_beat.beat, string: 1, fret: .Muted }
+    let last_note = NoteAt { bar: stop_beat.bar, beat: stop_beat.beat, string: 1, fret: .Muted }
+    let span = std.f64.max(to.x - from.x, 0.1)
+    let bulge = std.f64.max(bulge_past(system, first_note, last_note, from, to, side), std.f64.clamp(0.3 * span.sqrt(), 0.6, 1.6))
+    ink.staff.push(.Polygon { points: tapered(from, to, -side * bulge, 0.1, 0.22), address: .Some(start_beat.address()) })
 }

@@ -182,6 +182,7 @@ pub struct BarDraft {
     values: BarValues
     section: str
     repeats: RepeatDraft
+    double_barline: bool = false
     swing: Swing
     start_sign: Option<StartSign>
     end_sign: Option<EndSign>
@@ -192,7 +193,7 @@ pub fn BarDraft.of(song: Song, index: u64) -> BarDraft {
     let bar = song.bars[index]
     BarDraft {
         values: BarValues.of(song, index), section: if bar.section is .Some(name) { name.clone() } else { "" }
-        repeats: RepeatDraft.of(song, index), swing: bar.swing, start_sign: bar.start_sign, end_sign: bar.end_sign
+        repeats: RepeatDraft.of(song, index), double_barline: bar.double_barline, swing: bar.swing, start_sign: bar.start_sign, end_sign: bar.end_sign
     }
 }
 
@@ -204,6 +205,7 @@ pub fn BarDraft.commands(d: BarDraft, before: BarDraft, bar: u32) -> Vec<Command
         commands.push(.SetSection(SetSection { bar, name: if section.is_empty() { .None } else { .Some(section.to_owned()) } }))
     }
     commands.append_move(d.repeats.commands(before.repeats, bar)?)
+    if d.double_barline != before.double_barline { commands.push(.SetDoubleBarline(SetDoubleBarline { bar, enabled: d.double_barline })) }
     if d.swing != before.swing { commands.push(.SetSwing(SetSwing { bar, swing: d.swing })) }
     if d.start_sign != before.start_sign {
         if before.start_sign.is_some() { commands.push(.ClearSign(ClearSign { bar, at: .Some(.Start) })) }

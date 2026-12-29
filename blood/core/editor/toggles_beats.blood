@@ -68,6 +68,27 @@ fn EditorSession.fermata_toggle(s: EditorSession) -> Vec<Command> {
     [.SetMark(SetMark { at: place.at, mark: .Fermata }) for place in beats]
 }
 
+fn EditorSession.tempo_ramp_cycle(s: EditorSession) -> Vec<Command> {
+    let beats = s.markable_beats(true)
+    match shared_value(beats, { place => s.beat_of(place.address).marks.tempo_ramp }) {
+        .Some(.Some(.Rit)) => [.SetMark(SetMark { at: place.at, mark: .TempoRamp(.Accel) }) for place in beats]
+        .Some(.Some(.Accel)) => [.ClearMark(ClearMark { at: place.at, kind: .TempoRamp }) for place in beats]
+        _ => [.SetMark(SetMark { at: place.at, mark: .TempoRamp(.Rit) }) for place in beats]
+    }
+}
+
+fn EditorSession.slur_toggle(s: EditorSession) -> Vec<Command> {
+    let beats = s.markable_beats(false)
+    if beats.is_empty() { return [] }
+    let all = true
+    for place in beats { if !s.beat_of(place.address).marks.slur { all = false } }
+    let last = beats[beats.len() - 1].at
+    let to: Option<RangeEnd> = if beats.len() > 1 { .Some(RangeEnd { bar: last.bar, pos: last.pos }) } else { .None }
+    if all { return [.ClearMark(ClearMark { at: beats[0].at, to, kind: .Slur })] }
+    if beats.len() < 2 { return [] }
+    [.SetMark(SetMark { at: beats[0].at, to, mark: .Slur })]
+}
+
 priv fn mark_beats(beats: [KeyBeat], technique: Technique) -> Vec<Command> {
     [.SetTechnique(SetTechnique { at: place.at, technique: technique.clone() }) for place in beats]
 }

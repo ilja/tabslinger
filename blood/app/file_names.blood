@@ -20,6 +20,18 @@ priv fn renewed_name(name: str) -> str {
     if name.len() > old.len() && name.ends_with(old) { "${name[0..name.len() - old.len()]}.${mcp.SONG_EXTENSION}" } else { name.clone() }
 }
 
+/// The default name given to a save panel that enforces `extension`. On macOS `NSSavePanel` appends
+/// a custom extension such as `.tsr` to `nameFieldStringValue` itself, so passing `Dee.tsr` yields
+/// `Dee.tsr.tsr`.
+fn save_panel_name(name: str, extension: str, platform: Platform) -> str {
+    let suffix = ".$extension"
+    if platform == .Mac && name.len() > suffix.len() && name.ends_with(suffix) {
+        name[0..name.len() - suffix.len()].clone()
+    } else {
+        name.clone()
+    }
+}
+
 priv fn unused_recovery_path(dir: str, name: str) -> str needs { std.sys.Fs } {
     let path = std.path.join(dir, "$name (recovered).${mcp.SONG_EXTENSION}")
     let number: u64 = 1

@@ -31,6 +31,12 @@ priv fn draw_ranges(system: System, mut ink: TechniqueInk) {
     draw_swells(system, .Both, mut ink)
     draw_hairpins(system, .Crescendo, mut ink)
     draw_hairpins(system, .Diminuendo, mut ink)
+    for run in runs(system, { beat => beat.marks.tempo_ramp == .Some(.Rit) }) {
+        ink.marks.push(dashed_run(system, run, .TempoRamp, "rit.", .Italic))
+    }
+    for run in runs(system, { beat => beat.marks.tempo_ramp == .Some(.Accel) }) {
+        ink.marks.push(dashed_run(system, run, .TempoRamp, "accel.", .Italic))
+    }
 }
 
 priv fn has_vibrato(beat: core.Beat, width: core.Vibrato) -> bool { beat.notes.any({ note => note.marks.vibrato == .Some(width) }) }
@@ -60,7 +66,7 @@ priv fn runs(system: System, marked: view core.Beat -> bool) -> Vec<Run> {
     runs
 }
 
-priv fn System.is_last_of_its_bar(s: System, beat: PlacedBeat) -> bool { beat.beat + 1 == s.beat_count(beat.bar) }
+fn System.is_last_of_its_bar(s: System, beat: PlacedBeat) -> bool { beat.beat + 1 == s.beat_count(beat.bar) }
 
 /// True when beat `index` comes right after the one before it, with no empty bar between.
 fn System.follows(s: System, index: u64) -> bool requires index > 0 {

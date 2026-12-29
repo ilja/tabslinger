@@ -95,7 +95,7 @@ priv fn voice_strikes(track: core.Track, voice: u64, map: TimeMap, span: Span, l
                 start: if times.as_written.is_empty() { in_bar } else { times.seconds(map, written) }
                 end: times.seconds(map, pos).min(span.end)
                 whole: times.shape.whole
-                stretch: times.stretch(written, pos)
+                stretch: times.stretch(map, written, pos)
                 velocity: loudness.velocity(bar, written)
             }
             if data.beats[beat].marks.rake.is_some() {

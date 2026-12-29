@@ -52,6 +52,7 @@ priv fn push_bar_line(mut text: str, bar: BarView) {
     if bar.tempo_bpm is .Some(tempo) { text.push(" tempo ${tempo}") }
     if bar.master.repeat_start { text.push(" repeat-start") }
     if bar.master.repeat_end is .Some(count) { text.push(" repeat-end x${count}") }
+    if bar.master.double_barline { text.push(" double-barline") }
     if !bar.master.ending.is_empty() { text.push(" ending ${std.text.join(["${n}" for n in bar.master.ending.numbers()], ",")}") }
     if bar.swing is .Some(swing) { text.push(" swing ${swing.name()}") }
     if bar.master.start_sign is .Some(sign) { text.push(" sign ${sign.sign().name()}") }
@@ -144,6 +145,8 @@ priv fn beat_mark_words(m: BeatMarks) -> Vec<str> {
     if m.swell is .Some(shape) { words.push("swell ${word(shape)}${if m.swell_joined { " joined" } else { "" }}") }
     if m.wah is .Some(pedal) { words.push("wah ${word(pedal)}") }
     if m.sound is .Some(sound) { words.push("sound ${word(sound)}") }
+    if m.tempo_ramp is .Some(ramp) { words.push(match ramp { .Rit => "rit.", .Accel => "accel." }) }
+    if m.slur { words.push(if m.slur_joined { "slur joined" } else { "slur" }) }
     if m.chord_name is .Some(name) { words.push("chord ${debug_text(name.as_str())}") }
     if m.text is .Some(text) { words.push("text ${debug_text(text.as_str())}") }
     words
@@ -178,5 +181,6 @@ priv fn note_mark_words(m: NoteMarks) -> Vec<str> {
         words.push("lh ${match finger { .Thumb => "T", .Index => "1", .Middle => "2", .Ring => "3", .Little => "4" }}")
     }
     if m.right_finger is .Some(finger) { words.push("rh ${word(finger)}") }
+    if m.string_number { words.push("string-number") }
     words
 }

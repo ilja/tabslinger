@@ -62,7 +62,7 @@ pub enum Picker { Key, Meter, Tuning, StartSign, EndSign }
 pub enum FormSegments { Swing, Sound, Keep }
 
 @derive(Copy, Eq)
-pub enum FormSwitch { RepeatStart, RepeatEnd, DoubleTake }
+pub enum FormSwitch { RepeatStart, RepeatEnd, DoubleBarline, DoubleTake }
 
 /// What the settings are of, with the values the dialog opened with: OK sends what differs from them.
 pub enum SettingsOf {
@@ -87,6 +87,7 @@ pub struct SettingsForm {
     end_sign: Option<core.EndSign> = .None
     repeat_start: bool = false
     repeat_end: bool = false
+    double_barline: bool = false
     /// The place in `core.TUNING_PRESETS`; none while the tuning is typed.
     preset: Option<u64> = .None
     keep: core.KeepOnRetune = .Frets
@@ -181,6 +182,7 @@ pub fn SettingsForm.from_bar(document: u64, doc: core.Document, index: u64) -> O
     f.set_text(.Section, before.section)
     f.set_bar_values(before.values)
     f.set_repeats(before.repeats)
+    f.double_barline = before.double_barline
     f.swing = before.swing
     f.start_sign = before.start_sign
     f.end_sign = before.end_sign
@@ -217,7 +219,10 @@ priv fn SettingsForm.repeat_draft(f: SettingsForm) -> core.RepeatDraft {
 }
 
 priv fn SettingsForm.bar_draft(f: SettingsForm) -> core.BarDraft {
-    core.BarDraft { values: f.bar_values(), section: f.text(.Section), repeats: f.repeat_draft(), swing: f.swing, start_sign: f.start_sign, end_sign: f.end_sign }
+    core.BarDraft {
+        values: f.bar_values(), section: f.text(.Section), repeats: f.repeat_draft(), double_barline: f.double_barline
+        swing: f.swing, start_sign: f.start_sign, end_sign: f.end_sign
+    }
 }
 
 /// The label of the undo step.
@@ -459,6 +464,7 @@ fn SettingsForm.flip(mut f: SettingsForm, which: FormSwitch) {
     match which {
         .RepeatStart => f.repeat_start = !f.repeat_start
         .RepeatEnd => f.repeat_end = !f.repeat_end
+        .DoubleBarline => f.double_barline = !f.double_barline
         .DoubleTake => f.double_take = !f.double_take
     }
 }

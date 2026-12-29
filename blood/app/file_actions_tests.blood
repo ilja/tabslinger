@@ -378,3 +378,11 @@ test "a new song is saved as .tsr, and an older .tabslinger song keeps its file"
         assert (b.r.state.open.path() ?? "") == "/songs/new.tsr" && mcp.exists("/songs/old.tabslinger")
     }
 }
+
+test "the macOS save panel gets the stem without .tsr so it does not double the extension" {
+    assert save_panel_name("Dee.tsr", "tsr", .Mac) == "Dee"
+    assert save_panel_name("My.Song.tsr", "tsr", .Mac) == "My.Song"
+    assert save_panel_name(".tsr", "tsr", .Mac) == ".tsr"
+    assert save_panel_name("Dee.tsr", "tsr", .Linux) == "Dee.tsr"
+    assert save_panel_name("Dee.tsr", "tsr", .Windows) == "Dee.tsr"
+}

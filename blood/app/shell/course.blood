@@ -7,11 +7,13 @@ pub enum CourseMark {
     Swing(core.Swing)
     /// A sign the bar has is taken off again.
     Sign(core.Sign)
+    /// A thin double barline at the end of the bar; toggles on or off.
+    DoubleBarline
 }
 
 /// The marks of one bar, as the menu checks them.
 @derive(Copy, Eq)
-pub struct BarCourse { swing: core.Swing = .Straight, start_sign: Option<core.StartSign> = .None, end_sign: Option<core.EndSign> = .None }
+pub struct BarCourse { swing: core.Swing = .Straight, start_sign: Option<core.StartSign> = .None, end_sign: Option<core.EndSign> = .None, double_barline: bool = false }
 
 pub fn BarCourse.holds(b: BarCourse, mark: CourseMark) -> bool {
     match mark {
@@ -20,6 +22,7 @@ pub fn BarCourse.holds(b: BarCourse, mark: CourseMark) -> bool {
             .Start(at) => b.start_sign == .Some(at)
             .End(at) => b.end_sign == .Some(at)
         }
+        .DoubleBarline => b.double_barline
     }
 }
 
@@ -27,7 +30,10 @@ pub fn State.bar_course(s: State) -> BarCourse {
     let song: view core.Song = s.song()
     let bar = s.open.session().cursor().bar
     if bar >= song.bars.len() { return BarCourse {} }
-    BarCourse { swing: song.bars[bar].swing, start_sign: song.bars[bar].start_sign, end_sign: song.bars[bar].end_sign }
+    BarCourse {
+        swing: song.bars[bar].swing, start_sign: song.bars[bar].start_sign, end_sign: song.bars[bar].end_sign
+        double_barline: song.bars[bar].double_barline
+    }
 }
 
 /// Puts `mark` on the cursor's bar as one undo step; a refusal shows in the status bar.
@@ -40,6 +46,7 @@ pub fn State.mark_course(mut s: State, mark: CourseMark) {
         } else {
             .SetSign(core.SetSign { bar, sign })
         }
+        .DoubleBarline => .SetDoubleBarline(core.SetDoubleBarline { bar, enabled: !s.bar_course().double_barline })
     }
     let _ = try { s.open.edit_session({ mut session => session.edit_document({ mut d => d.apply(.User, "Bar settings", command)? })? })? } catch {
         error => {

@@ -42,6 +42,15 @@ priv fn push_closing_barline(x: f64, address: Option<ItemAddress>, mut out: Vec<
     out.push(barline(x, TOP, BOTTOM, address))
 }
 
+/// A thin double barline that closes a bar: two thin lines on each staff. The rightmost line
+/// carries `.Barline` so `bar_spans` finds the bar's end once; the inner line carries `.Repeat`.
+priv fn push_double_barline(x: f64, address: Option<ItemAddress>, mut out: Vec<DrawItem>) {
+    let inner = x - DOUBLE_BARLINE_OFFSET
+    out.push(.Line { from: Point { x: inner, y: T }, to: Point { x: inner, y: STAFF_BOTTOM }, role: .Repeat, thickness: BAR_THICKNESS, address })
+    out.push(.Line { from: Point { x: inner, y: TOP }, to: Point { x: inner, y: BOTTOM }, role: .Repeat, thickness: BAR_THICKNESS, address })
+    push_closing_barline(x, address, mut out)
+}
+
 priv fn guitar_clef(left: f64) -> DrawItem {
     .Glyph { origin: Point { x: left + GUITAR_CLEF_LEFT_PAD, y: GUITAR_CLEF_BASELINE }, codepoint: G_CLEF_8VB, em: EM, address: .None }
 }

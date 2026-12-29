@@ -9,7 +9,7 @@ priv struct GlyphBox {
     edges: [f64; 4]
 }
 
-priv const GLYPH_BOXES: [GlyphBox; 94] = [
+priv const GLYPH_BOXES: [GlyphBox; 100] = [
     GlyphBox { codepoint: 0xE047, edges: [0.016, -3.036, 2.2, 0.108] }, // segno
     GlyphBox { codepoint: 0xE048, edges: [-0.016, -3.592, 3.82, 0.632] }, // coda
     GlyphBox { codepoint: 0xE052, edges: [0.0, -4.392, 2.684, 3.512] }, // gClef8vb
@@ -92,6 +92,12 @@ priv const GLYPH_BOXES: [GlyphBox; 94] = [
     GlyphBox { codepoint: 0xE887, edges: [0.12, -1.488, 1.332, 0.016] }, // tuplet7
     GlyphBox { codepoint: 0xE888, edges: [0.04, -1.5, 1.292, 0.032] }, // tuplet8
     GlyphBox { codepoint: 0xE889, edges: [0.04, -1.5, 1.256, 0.032] }, // tuplet9
+    GlyphBox { codepoint: 0xE834, edges: [0.0, -2.156, 2.16, 0.0] }, // guitarString1
+    GlyphBox { codepoint: 0xE835, edges: [0.0, -2.156, 2.16, 0.0] }, // guitarString2
+    GlyphBox { codepoint: 0xE836, edges: [0.0, -2.156, 2.16, 0.0] }, // guitarString3
+    GlyphBox { codepoint: 0xE837, edges: [0.004, -2.156, 2.164, 0.0] }, // guitarString4
+    GlyphBox { codepoint: 0xE838, edges: [0.0, -2.156, 2.16, 0.0] }, // guitarString5
+    GlyphBox { codepoint: 0xE839, edges: [0.0, -2.156, 2.16, 0.0] }, // guitarString6
     GlyphBox { codepoint: 0xE88A, edges: [0.04, -1.072, 0.484, -0.232] }, // tupletColon
     GlyphBox { codepoint: 0xEAA4, edges: [-0.144, -0.836, 1.08, -0.392] }, // wiggleTrill
     GlyphBox { codepoint: 0xEAB2, edges: [-0.056, -0.476, 0.668, 0.0] }, // guitarVibratoStroke
@@ -114,7 +120,7 @@ priv const GLYPH_PLACES: [u8; 3296] = glyph_places()
 
 priv fn glyph_places() -> [u8; 3296] {
     let places: [u8; 3296] = [0; 3296]
-    for i in 0..94u64 { places[(GLYPH_BOXES[i].codepoint - FIRST_GLYPH).to_u64()] = (i + 1).to_u8() }
+    for i in 0..100u64 { places[(GLYPH_BOXES[i].codepoint - FIRST_GLYPH).to_u64()] = (i + 1).to_u8() }
     places
 }
 
