@@ -97,6 +97,7 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
         # Stub scripts that release.sh invokes
         for rel, body in (
             ("blood/goldens.sh", 'echo "goldens $*" >> "$TEST_LOG"'),
+            ("blood/pictures.sh", 'echo "pictures $*" >> "$TEST_LOG"'),
             ("blood/check.sh", 'echo "check $*" >> "$TEST_LOG"'),
             ("blood/packaging/package.sh", 'echo "package $*" >> "$TEST_LOG"\nmkdir -p target/package/TabSlinger.app/Contents/Resources\ntouch target/package/TabSlinger.app/Contents/Info.plist target/package/TabSlinger.app/Contents/Resources/AppIcon.icns'),
             ("blood/packaging/dmg.sh", 'echo "dmg $*" >> "$TEST_LOG"\nmkdir -p target/package\nprintf "dmg" > "target/package/TabSlinger-mac-arm64.dmg"\necho "$PWD/target/package/TabSlinger-mac-arm64.dmg"'),

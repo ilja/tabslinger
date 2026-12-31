@@ -71,6 +71,7 @@ open(path, "w", encoding="utf-8").write(updated)
 PY
 
 "$workspace/goldens.sh"
+"$workspace/pictures.sh" --approve about
 "$workspace/check.sh"
 if [ "${TABSLINGER_SKIP_PACKAGING_TESTS:-0}" != "1" ]; then
   python3 -m unittest discover -s blood/packaging/tests
