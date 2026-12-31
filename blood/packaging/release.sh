@@ -87,3 +87,4 @@ fi
 git tag -a "$tag" -m "Release $tag"
 git push origin master "$tag"
 gh release create "$tag" "$dmg" --title "TabSlinger $version" --generate-notes
+"$packaging/update-homebrew-tap.sh" "$version" "$dmg"

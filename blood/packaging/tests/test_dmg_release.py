@@ -20,7 +20,7 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
             'namespace mcp\npub const APP_ID: str = "dev.ilja.tabslinger"\npub const APP_VERSION: str = "0.1.0"\n'
         )
         src_pkg = Path(__file__).resolve().parents[1]
-        for script in ("dmg.sh", "dmg_background.py", "dmg_settings.py", "release.sh", "deploy-site.sh"):
+        for script in ("dmg.sh", "dmg_background.py", "dmg_settings.py", "release.sh", "deploy-site.sh", "update-homebrew-tap.sh"):
             candidate = src_pkg / script
             if candidate.exists():
                 shutil.copy(candidate, self.packaging / script)
@@ -106,15 +106,28 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
             p.write_text(f"#!/bin/sh\nset -eu\n{body}\n")
             p.chmod(0o755)
 
+        tap = self.root / "homebrew-tap.git"
+        subprocess.run(["git", "init", "--bare", str(tap)], check=True, capture_output=True)
+        tap_seed = self.root / "tap-seed"
+        subprocess.run(["git", "clone", str(tap), str(tap_seed)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tap_seed, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=tap_seed, check=True)
+        (tap_seed / "README.md").write_text("# Tap\n")
+        subprocess.run(["git", "add", "."], cwd=tap_seed, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=tap_seed, check=True, capture_output=True)
+        subprocess.run(["git", "push", "-u", "origin", "HEAD"], cwd=tap_seed, check=True, capture_output=True)
+
         self.write_stub("gh", 'echo "gh $*" >> "$TEST_LOG"')
-        (self.root / ".gitignore").write_text("target/\nbin/\ncalls.log\norigin.git/\n")
+        (self.root / ".gitignore").write_text("target/\nbin/\ncalls.log\norigin.git/\nhomebrew-tap.git/\ntap-seed/\n")
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=self.root, check=True, capture_output=True)
         subprocess.run(["git", "push", "-u", "origin", "master"], cwd=self.root, check=True, capture_output=True)
 
         result = subprocess.run(
             ["sh", "blood/packaging/release.sh", "0.2.0"],
-            cwd=self.root, env=self.env(TABSLINGER_SKIP_PACKAGING_TESTS="1"), capture_output=True, text=True,
+            cwd=self.root,
+            env=self.env(TABSLINGER_SKIP_PACKAGING_TESTS="1", TABSLINGER_HOMEBREW_TAP_REPO=str(tap)),
+            capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('pub const APP_VERSION: str = "0.2.0"', (self.mcp / "app_identity.blood").read_text())
@@ -127,6 +140,12 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
         self.assertIn("TabSlinger-mac-arm64.dmg", calls)
         tags = subprocess.run(["git", "tag"], cwd=self.root, capture_output=True, text=True, check=True).stdout
         self.assertIn("v0.2.0", tags)
+        cask = subprocess.run(
+            ["git", "--git-dir", str(tap), "show", "HEAD:Casks/tabslinger.rb"],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertIn('version "0.2.0"', cask)
+        self.assertIn("TabSlinger-mac-arm64.dmg", cask)
 
     def test_deploy_site_pushes_index_and_nojekyll_to_gh_pages(self):
         origin = self.root / "origin.git"
