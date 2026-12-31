@@ -1,0 +1,13 @@
+/// WebAssembly has no fused multiply-add, and doing one in software costs more than all the rest of
+/// the sound. `site/build-engine.sh` puts these in its place; the last bit of a sample may differ.
+namespace instrument
+
+priv trait MulAdd { fn mul_add(x: Self, y: Self, z: Self) -> Self }
+
+impl MulAdd for f64 {
+    @inline(always)
+    fn mul_add(x: Self, y: Self, z: Self) -> Self { x * y + z }
+}
+
+@inline(always)
+priv fn pair_mul_add(x: simd<f64, 2>, y: simd<f64, 2>, z: simd<f64, 2>) -> simd<f64, 2> { x * y + z }

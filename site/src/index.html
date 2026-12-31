@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TabSlinger: tablature with strings attached</title>
+<meta name="description" content="A guitar tab editor. Transcribe riffs and solos yourself, collaborate with an AI agent over MCP, and loop sections at your own tempo to learn them on your guitar.">
+<meta name="theme-color" content="#1a1c3b">
+<link rel="icon" type="image/svg+xml" href="{{logo}}">
+<style>{{fonts}}{{css}}</style>
+</head>
+<body>
+<a class="skip" href="#write">Skip to the editor</a>
+
+<header class="top">
+  <a class="brand" href="#intro"><img src="{{logo}}" alt="" width="34" height="34"> <span>TabSlinger</span></a>
+  <nav class="strip" aria-label="Sections of this page">
+    <a href="#intro"><span><b>A</b> Intro</span></a>
+    <a href="#write"><span><b>B</b> Write</span></a>
+    <a href="#agent"><span><b>C</b> Agent</span></a>
+    <a href="#sound"><span><b>D</b> Practise</span></a>
+    <a href="#techniques"><span><b>E</b> Techniques</span></a>
+    <a href="#print"><span><b>F</b> Export</span></a>
+    <a href="#coda"><span><b>G</b> Coda</span></a>
+    <i data-head=""></i>
+  </nav>
+  <div class="top-actions">
+    <label class="volume" aria-label="Volume"><input id="volume" type="range" min="0" max="100" value="80"></label>
+    <button class="icon-button speaker" type="button" data-plug="" aria-pressed="false" aria-label="Turn sound on" title="Turn sound on">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H2v6h4l5 4V5Z"/>
+        <path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>
+        <path class="muted" d="m22 9-6 6M16 9l6 6"/>
+      </svg>
+    </button>
+    <a class="icon-button" href="{{repo}}" aria-label="GitHub" title="GitHub">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z"/>
+      </svg>
+    </a>
+    <a class="button live" href="#coda">Download</a>
+  </div>
+</header>
+
+<main>
+  <section id="intro" class="intro">
+    <div class="intro-words">
+      <h1>Tablature with strings attached</h1>
+      <div class="intro-side">
+        <p>TabSlinger is a guitar tab editor. Transcribe riffs and solos yourself, let an AI agent transcribe alongside you, and loop sections at your own tempo to practise on your guitar.</p>
+        <div class="row">
+          <button class="button live speaker" type="button" data-plug="" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5 6 9H2v6h4l5 4V5Z"/>
+              <path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>
+              <path class="muted" d="m22 9-6 6M16 9l6 6"/>
+            </svg>
+            <span data-word="">Sound on</span>
+          </button>
+          <a class="button" href="#coda">Download for Mac</a>
+        </div>
+      </div>
+    </div>
+    <canvas id="strings" role="img" aria-label="A tab that streams past a playhead on six strings you can strum"></canvas>
+    <p class="hint">Strum it. Turn sound on to hear the strings.</p>
+  </section>
+
+  <section id="write" class="write">
+    <header class="split">
+      <h2><span class="mark"><b>B</b> <i>Write</i></span>Transcribe at keyboard speed</h2>
+      <p>The real editor runs right here in the page. Click a string and type frets, or use the keys below. Standard notation stays in sync above the tab. Get a bar’s rhythm wrong and it flags what is missing, without ever getting in your way.</p>
+    </header>
+    <div class="editor">
+      <div class="tools" role="toolbar" aria-label="Editing keys">
+        <button class="key play" type="button" data-command="play" aria-pressed="false"><span data-word="">Play</span><kbd>Space</kbd></button>
+        <div class="group" aria-label="Fret">
+          <button class="key" type="button" data-command="digit" data-value="5">5</button>
+          <button class="key" type="button" data-command="digit" data-value="7">7</button>
+          <button class="key" type="button" data-command="digit" data-value="9">9</button>
+        </div>
+        <div class="group" aria-label="Note length">
+          <button class="key note-length" type="button" data-command="length" data-value="2" aria-label="Half note"><span>&#xE1D3;</span></button>
+          <button class="key note-length" type="button" data-command="length" data-value="3" aria-label="Quarter note"><span>&#xE1D5;</span></button>
+          <button class="key note-length" type="button" data-command="length" data-value="4" aria-label="Eighth note"><span>&#xE1D7;</span></button>
+          <button class="key note-length" type="button" data-command="length" data-value="5" aria-label="Sixteenth note"><span>&#xE1D9;</span></button>
+        </div>
+        <div class="group" aria-label="Techniques">
+          <button class="key" type="button" data-command="bend">Bend<kbd>B</kbd></button>
+          <button class="key" type="button" data-command="mark" data-value="H">Hammer<kbd>H</kbd></button>
+          <button class="key" type="button" data-command="mark" data-value="V">Vibrato<kbd>V</kbd></button>
+          <button class="key" type="button" data-command="mark" data-value="P">Palm mute<kbd>P</kbd></button>
+          <button class="key" type="button" data-command="mark" data-value="L">Let ring<kbd>L</kbd></button>
+          <button class="key" type="button" data-command="mark" data-value="X">Dead<kbd>X</kbd></button>
+        </div>
+        <div class="group" aria-label="Bar and history">
+          <button class="key" type="button" data-command="pad">Pad bar<kbd>⇧Space</kbd></button>
+          <button class="key" type="button" data-command="undo">Undo<kbd>⌘Z</kbd></button>
+        </div>
+      </div>
+      <div class="page" data-score="" tabindex="0" role="application" aria-label="Tab editor. Arrow keys move, digits write frets, Space plays."></div>
+      <div class="status"><span data-place=""></span><span data-note="" role="status"></span><span data-pace="">runs on the app’s own code</span></div>
+    </div>
+  </section>
+
+  <section id="agent" class="agent">
+    <div class="agent-words">
+      <h2><span class="mark"><b>C</b> <i>Agent</i></span>Let an agent transcribe with you</h2>
+      <p>Connect Claude Code, Codex or any MCP client. It gets 49 tools to read, write and refine the tab you have open while you watch. You can both edit at once. Its undo takes back its own steps, never yours.</p>
+      <ol class="log" data-log="" aria-label="The session"></ol>
+      <div class="row">
+        <button class="button" type="button" data-again="">Run it again</button>
+        <button class="button" type="button" data-play="" aria-pressed="false"><span data-word="">Play</span></button>
+      </div>
+    </div>
+    <div class="agent-score">
+      <div class="page" data-score=""></div>
+      <p>Every reply here comes from the app’s real tools. Agents connect over a private local socket. No network ports, and nothing leaves your machine.</p>
+    </div>
+  </section>
+
+  <section id="sound" class="sound">
+    <header class="split">
+      <h2><span class="mark"><b>D</b> <i>Practise</i></span>Loop a section. Set the tempo.</h2>
+      <p>Play any tab back so you can learn it on your own guitar. Loop the tricky bars, slow the tempo down until it sits under your fingers, and switch between clean and distorted tones while it runs.</p>
+    </header>
+    <canvas role="img" aria-label="A riff that streams over six strings, with the wave of its sound"></canvas>
+    <div class="loop-strip-wrap">
+      <div class="loop-strip" data-loop-strip="" aria-label="Loop region across bars 1 to 6. Drag the blue handles to change the loop."></div>
+    </div>
+    <div class="row amp">
+      <button class="button live" type="button" data-play="" aria-pressed="false"><span data-word="">Play</span></button>
+      <fieldset>
+        <legend>Region</legend>
+        <label><input type="radio" name="region" value="0-6" checked><span>All</span></label>
+        <label><input type="radio" name="region" value="0-2"><span>Bars 1–2</span></label>
+        <label><input type="radio" name="region" value="2-6"><span>Bars 3–6</span></label>
+      </fieldset>
+      <fieldset>
+        <legend>Tempo</legend>
+        <label><input type="radio" name="tempo" value="0.6"><span>60%</span></label>
+        <label><input type="radio" name="tempo" value="0.8"><span>80%</span></label>
+        <label><input type="radio" name="tempo" value="1" checked><span>100%</span></label>
+      </fieldset>
+      <fieldset>
+        <legend>Tone</legend>
+        <label><input type="radio" name="listening" value="-1" checked><span>As written</span></label>
+        <label><input type="radio" name="listening" value="0"><span>Clean</span></label>
+        <label><input type="radio" name="listening" value="1"><span>Distorted</span></label>
+      </fieldset>
+    </div>
+  </section>
+
+  <section id="techniques" class="techniques">
+    <h2><span class="mark"><b>E</b> <i>Techniques</i></span>If a hand can play it, you can tab it</h2>
+    <p>Six kinds of harmonic. Six slides. Eighteen rasgueado patterns. Rakes, scrapes, swells and wah. Every technique shows on the tab and plays back cleanly. Click a bar to hear it.</p>
+    <ul class="index" data-index=""></ul>
+    <div class="page" data-score=""></div>
+
+    <div id="bend" class="bend bend-feature">
+      <div class="bend-words">
+        <h3><span class="kicker">Highlighted technique</span>Draw the bend</h3>
+        <p>Press B on any fret and drag the curve to exact pitch and timing, down to quarter tones. The tab arrow redraws as you pull, and the string follows your hand.</p>
+        <div class="row presets" aria-label="Start from">
+          <button class="key" type="button" data-preset="full">Full</button>
+          <button class="key" type="button" data-preset="half">Half</button>
+          <button class="key" type="button" data-preset="release">Bend + release</button>
+          <button class="key" type="button" data-preset="pre">Pre-bend</button>
+          <button class="key" type="button" data-preset="prerelease">Pre-bend + release</button>
+        </div>
+        <div class="page" data-score=""></div>
+        <button class="button" type="button" data-play="" aria-pressed="false"><span data-word="">Play</span></button>
+      </div>
+      <figure class="lens">
+        <figcaption><b>Bend</b> <span>string 2 · fret 10</span> <output data-tone=""></output></figcaption>
+        <svg data-curve="" role="group" aria-label="Bend curve"></svg>
+      </figure>
+    </div>
+  </section>
+
+  <section id="print" class="print">
+    <div class="sheet">
+      <header><h3>Night Signal</h3><p>Lead guitar transcription</p><dl><dt>Tempo</dt><dd>96</dd><dt>Key</dt><dd>E minor</dd><dt>Tuning</dt><dd>E A D G B E</dd></dl></header>
+      <div id="paper-score"></div>
+    </div>
+    <div class="fine">
+      <h2><span class="mark"><b>F</b> <i>Export</i></span>Built for real transcriptions</h2>
+      <dl>
+        <div><dt>PDF and WAV export</dt><dd>Export clean tab sheets as PDF, or render the track to WAV.</dd></div>
+        <div><dt>Exact timing</dt><dd>Every beat position is an exact fraction. A triplet inside a quintuplet still lands on the beat.</dd></div>
+        <div><dt>Playability checks</dt><dd>Stack fret 1 on fret 12 and it flags the stretch: twelve frets where a hand covers about five.</dd></div>
+        <div><dt>Any tuning, up to four voices</dt><dd>Set custom tunings and capos per track. Extra voices stay out of the way until you need them.</dd></div>
+        <div><dt>Plain JSON files</dt><dd>Every tab is saved as versioned JSON. Diff it, search it and keep your transcriptions in Git.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="coda" class="coda">
+    <h2><span class="mark"><b>G</b> <i>Coda</i></span>Your turn</h2>
+    <div class="download-card">
+      <div class="download-main">
+        <a class="button live big" href="{{download}}">Download for Mac</a>
+        <p class="download-meta">Apple silicon, macOS 15 or later.</p>
+      </div>
+      <div class="first-open">
+        <h3>Open the DMG the first time</h3>
+        <p>Apple has not checked this app yet, so your Mac blocks a direct download once.</p>
+        <ol>
+          <li>Open the DMG and drag TabSlinger to <strong>Applications</strong>.</li>
+          <li>Open TabSlinger. Your Mac will say it cannot be opened. Close that message.</li>
+          <li>Go to <strong>System Settings</strong>, <strong>Privacy &amp; Security</strong>, and scroll down.</li>
+          <li>Click <strong>Open Anyway</strong> beside TabSlinger.</li>
+        </ol>
+      </div>
+      <div class="brew-divider">or install with Homebrew</div>
+      <div class="brew">
+        <div class="brew-cmd">
+          <code data-copy-text="">brew install --cask ilja/tap/tabslinger</code>
+          <button class="key brew-copy" type="button" data-copy="">Copy</button>
+        </div>
+        <p class="brew-note">Removes the macOS quarantine warning automatically.</p>
+      </div>
+      <p class="download-foot">Source and releases on <a href="{{repo}}">GitHub</a>.</p>
+    </div>
+    <img class="window" src="{{app}}" width="2880" height="1800" alt="The TabSlinger window: guitar tab with the bend editor open under a note and the technique palette beside it" loading="lazy">
+    <button id="last-chord" class="chord" type="button" aria-label="Play the last chord"></button>
+  </section>
+</main>
+
+<footer>
+  <span>TabSlinger is written in <a href="https://blood-lang.org">Blood</a> with ❤️</span>
+  <span><a href="{{repo}}">GitHub</a> · Music fonts: Bravura and Edwin.</span>
+</footer>
+
+<script type="text/plain" id="worklet">{{worklet}}</script>
+<script type="text/plain" id="engine">{{engine}}</script>
+<script type="module">{{script}}</script>
+</body>
+</html>
