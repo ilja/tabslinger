@@ -16,6 +16,12 @@ test.each(Object.entries({ opening, nightSignal, nightSignalInFull, lead, cleanT
   expect(desk.page().systems.length).toBeGreaterThan(0);
 });
 
+test('atTempo scales every bar tempo without mutating the source song', () => {
+  const slower = songs.atTempo(cleanToRiff, 0.75);
+  expect(slower.bars.map(({ tempo_bpm }) => tempo_bpm)).toEqual(cleanToRiff.bars.map(({ tempo_bpm }) => Math.round(tempo_bpm * 0.75)));
+  expect(cleanToRiff.bars[0].tempo_bpm).toBe(108);
+});
+
 test('the volume follows the curve of the app, from silence to full', () => {
   expect([0, 50, 100].map(gainOf)).toEqual([0, 0.25, 1]);
 });

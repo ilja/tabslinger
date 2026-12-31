@@ -69,7 +69,7 @@ async function start() {
 
   startSwitches(sound, startOpening(find('#strings'), engine, sound));
   startVolume(sound);
-  startStrip(find('.strip'), [opening, barsOf(nightSignal, 0, 4), lead, techniques, cleanToRiff, duet, nightSignal, lastChord]);
+  startStrip(find('.strip'), [opening, barsOf(nightSignal, 0, 4), duet, cleanToRiff, lead, techniques, nightSignal, lastChord]);
   startEditor(find('#write'), engine, sound);
   startBend(find('#bend'), engine, sound);
   startTechniques(find('#techniques'), engine, sound);

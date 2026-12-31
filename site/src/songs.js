@@ -38,6 +38,10 @@ export function repeated(source, times) {
   return { ...source, bars: again(source.bars), tracks: source.tracks.map((track) => ({ ...track, bars: again(track.bars) })) };
 }
 
+export function atTempo(source, factor) {
+  return { ...source, bars: source.bars.map((bar) => ({ ...bar, tempo_bpm: Math.round(bar.tempo_bpm * factor) })) };
+}
+
 const ring = { let_ring: true };
 const muted = { palm_mute: true };
 const eighths = (frets, marks) => frets.split(' ').map((note) => beat('1/8', note, marks));
