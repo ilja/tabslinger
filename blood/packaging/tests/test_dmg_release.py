@@ -20,7 +20,7 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
             'namespace mcp\npub const APP_ID: str = "dev.ilja.tabslinger"\npub const APP_VERSION: str = "0.1.0"\n'
         )
         src_pkg = Path(__file__).resolve().parents[1]
-        for script in ("dmg.sh", "dmg_background.py", "dmg_settings.py", "release.sh"):
+        for script in ("dmg.sh", "dmg_background.py", "dmg_settings.py", "release.sh", "deploy-site.sh"):
             candidate = src_pkg / script
             if candidate.exists():
                 shutil.copy(candidate, self.packaging / script)
@@ -127,6 +127,31 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
         self.assertIn("TabSlinger-mac-arm64.dmg", calls)
         tags = subprocess.run(["git", "tag"], cwd=self.root, capture_output=True, text=True, check=True).stdout
         self.assertIn("v0.2.0", tags)
+
+    def test_deploy_site_pushes_index_and_nojekyll_to_gh_pages(self):
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-b", "master"], cwd=self.root, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], cwd=self.root, check=True)
+
+        site = self.root / "site"
+        (site / "dist").mkdir(parents=True)
+        (site / "build.mjs").write_text("// stub\n")
+        (site / "dist/engine.wasm").write_bytes(b"wasm")
+        self.write_stub("bun", 'mkdir -p dist\nprintf "<html>ok</html>" > dist/index.html')
+
+        result = subprocess.run(
+            ["sh", "blood/packaging/deploy-site.sh"],
+            cwd=self.root, env=self.env(), capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = subprocess.run(
+            ["git", "--git-dir", str(origin), "ls-tree", "--name-only", "gh-pages"],
+            capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        self.assertEqual(sorted(files), [".nojekyll", "index.html"])
 
 
 if __name__ == "__main__":

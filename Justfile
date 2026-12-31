@@ -23,6 +23,9 @@ dmg:
 release VERSION:
     blood/packaging/release.sh {{VERSION}}
 
+deploy-site:
+    blood/packaging/deploy-site.sh
+
 install:
     blood/packaging/install.sh
 
