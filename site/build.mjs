@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const REPO = 'https://github.com/ilja/tabslinger';
-const DOWNLOAD = `${REPO}/releases/latest`;
+const DOWNLOAD = `${REPO}/releases/latest/download/TabSlinger-mac-arm64.dmg`;
 const FACES = [
   ['Edwin', 400, 'normal', 'edwin-Roman'], ['Edwin', 700, 'normal', 'edwin-Bold'], ['Edwin', 400, 'italic', 'edwin-Italic'], ['Edwin', 700, 'italic', 'edwin-BdIta'],
   ['Inter', 400, 'normal', 'inter-Regular'], ['Inter', 600, 'normal', 'inter-SemiBold'], ['Plex Mono', 400, 'normal', 'plexmono'], ['Bravura', 400, 'normal', 'bravura'],
