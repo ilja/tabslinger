@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds a styled macOS DMG in target/package/TabSlinger-<version>-arm64.dmg.
+# Builds a styled macOS DMG in target/package/TabSlinger-mac-arm64.dmg.
 #
 #     blood/packaging/dmg.sh [--existing]
 #
@@ -56,7 +56,7 @@ uvx --from pillow python3 "$packaging/dmg_background.py" \
 
 tiffutil -cathidpicheck "$work/bg-1x.png" "$work/bg-2x.png" -out "$work/bg.tiff"
 
-dmg="$output/TabSlinger-$version-arm64.dmg"
+dmg="$output/TabSlinger-mac-arm64.dmg"
 rm -f "$dmg"
 
 uvx dmgbuild \

@@ -68,7 +68,7 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
             cwd=self.root, env=self.env(), capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        dmg = self.root / "target/package/TabSlinger-0.1.0-arm64.dmg"
+        dmg = self.root / "target/package/TabSlinger-mac-arm64.dmg"
         self.assertTrue(dmg.exists())
         self.assertIn(str(dmg), result.stdout)
         calls = self.log.read_text()
@@ -99,7 +99,7 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
             ("blood/goldens.sh", 'echo "goldens $*" >> "$TEST_LOG"'),
             ("blood/check.sh", 'echo "check $*" >> "$TEST_LOG"'),
             ("blood/packaging/package.sh", 'echo "package $*" >> "$TEST_LOG"\nmkdir -p target/package/TabSlinger.app/Contents/Resources\ntouch target/package/TabSlinger.app/Contents/Info.plist target/package/TabSlinger.app/Contents/Resources/AppIcon.icns'),
-            ("blood/packaging/dmg.sh", 'echo "dmg $*" >> "$TEST_LOG"\nver=$(sed -n \'s/^pub const APP_VERSION: str = "\\(.*\\)"$/\\1/p\' blood/mcp/app_identity.blood)\nmkdir -p target/package\nprintf "dmg" > "target/package/TabSlinger-$ver-arm64.dmg"\necho "$PWD/target/package/TabSlinger-$ver-arm64.dmg"'),
+            ("blood/packaging/dmg.sh", 'echo "dmg $*" >> "$TEST_LOG"\nmkdir -p target/package\nprintf "dmg" > "target/package/TabSlinger-mac-arm64.dmg"\necho "$PWD/target/package/TabSlinger-mac-arm64.dmg"'),
         ):
             p = self.root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -124,7 +124,7 @@ class MacOSDmgAndReleaseTests(unittest.TestCase):
         self.assertIn("package --release", calls)
         self.assertIn("dmg --existing", calls)
         self.assertIn("gh release create v0.2.0", calls)
-        self.assertIn("TabSlinger-0.2.0-arm64.dmg", calls)
+        self.assertIn("TabSlinger-mac-arm64.dmg", calls)
         tags = subprocess.run(["git", "tag"], cwd=self.root, capture_output=True, text=True, check=True).stdout
         self.assertIn("v0.2.0", tags)
 
