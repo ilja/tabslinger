@@ -322,7 +322,7 @@ fn EndTable.do_it(mut t: EndTable, act: EndAct, mut tx: Tx) needs { std.sys.Fs, 
         }
         .Type => {
             t.s.press_key(.Lens(.Text))
-            let change = ui.FieldChange { operation: .Commit, selection: ui.FieldSelection { anchor: 0, caret: t.s.lens.field.value.len() }, text: "R${t.s.open.document().revision()}" }
+            let change = ui.FieldChange { operation: .Commit, selection: ui.doc.Selection { anchor: 0, caret: t.s.lens.field.value.len() }, text: "R${t.s.open.document().revision()}" }
             let _ = t.s.lens.field.apply_change(change)
             t.s.update(.Lens { by: .Typed { change } }, mut tx)
         }
@@ -357,7 +357,7 @@ fn EndTable.do_it(mut t: EndTable, act: EndAct, mut tx: Tx) needs { std.sys.Fs, 
 fn EndTable.type_entry(mut t: EndTable, entry: Entry, text: str) {
     let .Settings(form) = t.s.dialog else { return t.drift = "no settings" }
     let caret = form.text(entry).len()
-    t.s.type_in_dialog(entry, ui.FieldChange { operation: .Commit, selection: ui.FieldSelection { anchor: 0, caret }, text: text.clone() })
+    t.s.type_in_dialog(entry, ui.FieldChange { operation: .Commit, selection: ui.doc.Selection { anchor: 0, caret }, text: text.clone() })
 }
 
 /// Writes nothing on a full disk.

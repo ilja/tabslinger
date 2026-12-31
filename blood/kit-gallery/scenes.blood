@@ -209,6 +209,7 @@ priv fn floating(app: App, mut v: ui.View<Msg>) {
 priv fn song_settings(app: App, mut v: ui.View<Msg>) {
     let k = app.k
     let on = k.on_dialog()
+    let on_footer = k.on_dialog()
     kit.dialog(mut v, "song", "Song Settings", "", kit.DialogSpec { width: 720.0 }, k, .Nothing, .Some(.Nothing), { mut v =>
         v.row("columns", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_16 }) { mut v =>
             v.col("song", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_12 }) { mut v =>
@@ -235,7 +236,7 @@ priv fn song_settings(app: App, mut v: ui.View<Msg>) {
             }
         }
     }) { mut v =>
-        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, .Nothing)
-        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, .Nothing)
+        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on_footer, .Nothing)
+        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on_footer, .Nothing)
     }
 }

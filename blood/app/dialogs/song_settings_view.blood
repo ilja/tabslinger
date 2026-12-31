@@ -83,6 +83,8 @@ fn SettingsForm.first_entry(f: SettingsForm) -> Entry {
 priv fn draw_settings_form(s: State, f: SettingsForm, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
+    let on_footer = k.on_dialog()
+    let error_ink = k.c.danger.fg
     let asks_to_keep = f.asks_what_to_keep(s.song())
     let width = f.width()
     let inner = width - 2.0 * kit.SPACE_16
@@ -107,14 +109,14 @@ priv fn draw_settings_form(s: State, f: SettingsForm, mut v: ui.View<Msg>) {
             }
             if !f.error.is_empty() {
                 v.row("message", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(kit.SPACE_16, kit.SPACE_12) }) { mut v =>
-                    kit.wrapped_text(mut v, "error", f.error, kit.TYPE_UI, k.c.danger.fg, inner)
+                    kit.wrapped_text(mut v, "error", f.error, kit.TYPE_UI, error_ink, inner)
                 }
             }
         }
         kit.on_scroll(mut v, f.scroll, size, content) { by => in_dialog(.ScrollForm { by }) }
     }) { mut v =>
-        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on, in_dialog(.Close))
-        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, in_dialog(.Accept))
+        kit.button(mut v, "cancel", "Cancel", kit.ButtonSpec {}, on_footer, in_dialog(.Close))
+        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on_footer, in_dialog(.Accept))
     }
     // The open list draws above the dialog.
     if f.popup.menu.open {

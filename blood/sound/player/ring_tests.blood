@@ -6,11 +6,59 @@ namespace sound
 @derive(Copy, Eq, Hash)
 priv enum RingStep { LookForRoom, Fill, SayFilled, LookForItem, Empty, SayEmptied }
 
+/// A small release-acquire weak-memory model for exploring every value a thread may legally read.
+@derive(Eq, Hash)
+priv struct WeakWrite { val: u64, view: Vec<u32> }
+
+@derive(Eq, Hash)
+priv struct WeakMem {
+    hist: Vec<Vec<WeakWrite>>
+    view: Vec<Vec<u32>>
+}
+
+priv fn WeakMem.new(num_actors: u16, num_addrs: u16) -> WeakMem {
+    let zero: Vec<u32> = Vec.filled(num_addrs.to_u64(), 0u32)
+    let hist: Vec<Vec<WeakWrite>> = []
+    for _ in 0..num_addrs.to_u64() { hist.push([WeakWrite { val: 0, view: zero.clone() }]) }
+    let view: Vec<Vec<u32>> = []
+    for _ in 0..num_actors.to_u64() { view.push(zero.clone()) }
+    WeakMem { hist, view }
+}
+
+priv fn WeakMem.write(mut m: WeakMem, actor: u16, addr: u16, val: u64, ord: std.sync.Ordering) {
+    let a = actor.to_u64()
+    let x = addr.to_u64()
+    let next_ver = m.hist[x].len().to_u32()
+    m.view[a][x] = next_ver
+    let published = if ord is .Release | .AcqRel | .SeqCst { m.view[a].clone() } else { Vec.filled(m.hist.len(), 0u32) }
+    m.hist[x].push(WeakWrite { val, view: published })
+}
+
+priv fn WeakMem.read_versions(m: WeakMem, actor: u16, addr: u16, _ord: std.sync.Ordering) -> Vec<u32> {
+    let a = actor.to_u64()
+    let x = addr.to_u64()
+    let out: Vec<u32> = []
+    for ver in m.view[a][x]..m.hist[x].len().to_u32() { out.push(ver) }
+    out
+}
+
+priv fn WeakMem.apply_read(mut m: WeakMem, actor: u16, addr: u16, ver: u32, ord: std.sync.Ordering) -> u64 {
+    let a = actor.to_u64()
+    let x = addr.to_u64()
+    if ver > m.view[a][x] { m.view[a][x] = ver }
+    if ord is .Acquire | .AcqRel | .SeqCst {
+        for i in 0..m.hist.len() {
+            if m.hist[x][ver.to_u64()].view[i] > m.view[a][i] { m.view[a][i] = m.hist[x][ver.to_u64()].view[i] }
+        }
+    }
+    m.hist[x][ver.to_u64()].val
+}
+
 /// A ring of two slots as the memory of two threads sees it: each side reads the count of the other
 /// as it was published, or an older one. The counts and the slots are addresses.
 @derive(Eq, Hash)
 priv struct RingState {
-    memory: verify.WeakMem
+    memory: WeakMem
     putter: RingStep = .LookForRoom
     taker: RingStep = .LookForItem
     /// Items put and taken, as each side counts them.
@@ -39,7 +87,7 @@ priv struct RingModel { publish: std.sync.Ordering }
 priv fn slot_address(count: u64) -> u16 { FIRST_SLOT + (count % SLOTS).to_u16() }
 
 impl verify.Model<RingState, RingAction> for RingModel {
-    fn init(_m: Self, mut out: Vec<RingState>) { out.push(RingState { memory: verify.WeakMem.new(2, 4) }) }
+    fn init(_m: Self, mut out: Vec<RingState>) { out.push(RingState { memory: WeakMem.new(2, 4) }) }
     fn actions(_m: Self, s: RingState, mut out: Vec<RingAction>) {
         for putter in [true, false] {
             let looks = if putter { s.putter == .LookForRoom } else { s.taker == .LookForItem }

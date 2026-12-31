@@ -114,7 +114,7 @@ fn SharedTable.start_over(mut t: SharedTable) {
 
 /// What typing "Mine" over the selected text of a field sends.
 priv fn typed_mine(field: ui.TextField) -> ui.FieldChange {
-    ui.FieldChange { operation: .Commit, selection: ui.FieldSelection { anchor: 0, caret: field.value.len() }, text: "Mine" }
+    ui.FieldChange { operation: .Commit, selection: ui.doc.Selection { anchor: 0, caret: field.value.len() }, text: "Mine" }
 }
 
 priv fn form_entry(of: SettingsOf) -> Entry { match of { .Song { .. } => .Title, .Track { .. } => .TrackName, .Bar { .. } => .Section } }

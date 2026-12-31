@@ -44,7 +44,7 @@ priv fn draw_voice_switch(s: State, compact: bool, k: kit.Kit, chrome: kit.Chrom
 priv fn voice_part(s: State, voice: u64, voices: VoiceSwitch, k: kit.Kit, chrome: kit.ChromeColors, mut v: ui.View<Msg>) {
     let open = v.hover_within(v.scope_id().child(VOICE_IDS[voice]))
     v.row(VOICE_IDS[voice], ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
-        let width = v.spring("mix-width", if open { 2.0 * VOICE_MIX_BUTTON } else { 0.0 }, ui.motion.SWIFT)
+        let width = v.spring("mix-width", if open { 2.0 * VOICE_MIX_BUTTON } else { 0.0 }, motion.SWIFT)
         v.row("mix", ui.Box { w: points(width), h: points(VOICE_BUTTON), align: .Center, style: v.style(ui.Style { clip_children: true, pad: ui.Insets.zero() }) }) { mut v =>
             if width > 0.0 {
                 mix_button(s, mut v, "mute", "Mute voice ${voice + 1}", "M", voices.mix.is_muted(voice), k, chrome, .Voice { voice, ask: .Mute })

@@ -217,6 +217,7 @@ test "the song lasts its musical length, and a position and its time lead to eac
         let map = TimeMap.new(song, 100)
         let lead_in = map.seconds(0, core.ZERO)
         let good = (map.total() - lead_in - musical_seconds(song)).abs() < 1e-6
+        if map.played.is_empty() { return good }
         let played = t.pick(map.played.len())
         let pos = song.bars[map.played[played].bar].meter.length().mul(core.Fraction.new(t.pick(64).to_i64(), 64))
         let .Some(place) = map.at(map.seconds(played, pos)) else { return false }

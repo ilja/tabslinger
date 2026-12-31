@@ -47,7 +47,7 @@ priv fn key_press(cap: str, platform: Platform) -> Option<KeyPress> {
 priv fn bind_shortcuts(s: State, mut v: ui.View<Msg>) {
     if Platform.current() == .Mac || s.has_dialog() { return }
     for i in 0..ACTIONS.len() {
-        let action: view Action = ACTIONS[i]
+        let action = ACTIONS[i]
         if !action.in_menu || action.run is .Key(_) { continue }
         if ACTION_KEYS[i] is .Some(press) { v.key(press.key, press.mods, .Run { action: i }) }
     }

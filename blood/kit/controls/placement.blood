@@ -3,25 +3,34 @@ namespace kit
 
 /// Room between a floating thing and the edge of the window.
 priv const FLOAT_MARGIN: f32 = 8.0
-priv const POINT: f32 = 64.0
 
-priv fn pt64(points: f32) -> i64 { std.f32.round(points * POINT).to_i64() }
-
-priv fn pt_rect(r: ui.Rect) -> ui.PtRect { ui.PtRect.new(pt64(r.x), pt64(r.y), pt64(r.w), pt64(r.h)) }
+/// Side of an anchor a floating box prefers.
+@derive(Copy, Eq)
+pub enum Placement { Top, TopStart, TopEnd, Bottom, BottomStart, BottomEnd }
 
 /// Where a box of `size` goes: beside `anchor` on the side of `placement`, on the other side when
 /// there is no room, moved along the anchor to stay in the window, and no higher than the room.
-pub fn placed(anchor: ui.Rect, size: ui.Size, window: ui.Size, placement: ui.Placement, gap: f32) -> ui.Rect {
+pub fn placed(anchor: ui.Rect, size: ui.Size, window: ui.Size, placement: Placement, gap: f32) -> ui.Rect {
     // A control pressed through a screen reader does not say where it is.
     let known = anchor.w > 0.0 && anchor.h > 0.0
     let at = if known { anchor } else { ui.Rect.new((window.w - size.w) * 0.5, window.h * 0.25, size.w, 0.0) }
-    let spec = ui.AnchorSpec {
-        anchor: pt_rect(at), offset_main: pt64(gap), offset_cross: 0, margin: pt64(FLOAT_MARGIN), placement, flip: true, shift: true
+    let max_w = std.f32.max(window.w - 2.0 * FLOAT_MARGIN, 0.0)
+    let w = std.f32.min(size.w, max_w)
+    let room_below = std.f32.max(window.h - FLOAT_MARGIN - (at.y + at.h + gap), 0.0)
+    let room_above = std.f32.max(at.y - gap - FLOAT_MARGIN, 0.0)
+    let prefers_top = placement is .Top | .TopStart | .TopEnd
+    let on_top = if prefers_top {
+        size.h <= room_above || room_above >= room_below
+    } else {
+        size.h > room_below && room_above > room_below
     }
-    let view = ui.PtRect.new(0, 0, pt64(window.w), pt64(window.h))
-    let first = ui.resolve_anchor(spec, pt64(size.w), pt64(size.h), view)
-    let w = std.num.min<i64>(pt64(size.w), first.available_w)
-    let h = std.num.min<i64>(pt64(size.h), first.available_h)
-    let found = ui.resolve_anchor(ui.AnchorSpec { placement: first.placement, flip: false, ..spec }, w, h, view)
-    ui.Rect.new(found.x.to_f32() / POINT, found.y.to_f32() / POINT, w.to_f32() / POINT, h.to_f32() / POINT)
+    let h = std.f32.min(size.h, if on_top { room_above } else { room_below })
+    let y = if on_top { at.y - gap - h } else { at.y + at.h + gap }
+    let raw_x = match placement {
+        .TopStart | .BottomStart => at.x
+        .TopEnd | .BottomEnd => at.x + at.w - w
+        .Top | .Bottom => at.x + (at.w - w) * 0.5
+    }
+    let x = std.num.clamp(raw_x, FLOAT_MARGIN, std.f32.max(FLOAT_MARGIN, window.w - FLOAT_MARGIN - w))
+    ui.Rect.new(x, y, w, h)
 }
