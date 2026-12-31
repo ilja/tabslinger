@@ -21,7 +21,7 @@ const parts = {
   logo: dataUrl('src/logo.svg', 'image/svg+xml'),
   app: dataUrl('src/app.webp', 'image/webp'),
   fonts: FACES.map(([family, weight, style, file]) => `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};font-display:block;src:url(${dataUrl(`src/fonts/${file}.woff2`, 'font/woff2')}) format("woff2")}`).join(''),
-  css: readFileSync(here('src/style.css'), 'utf8'),
+  css: readFileSync(here('src/style.css'), 'utf8').replace('{{pick}}', dataUrl('src/pick-cursor.png', 'image/png')),
   download: DOWNLOAD,
   worklet: await bundle('src/worklet.js'),
   engine: gzipSync(readFileSync(here('dist/engine.wasm')), { level: 9 }).toString('base64'),

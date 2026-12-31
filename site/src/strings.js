@@ -62,8 +62,8 @@ class StringRow {
 
 /** A tab that streams past a playhead, on strings that can be strummed. */
 export class StringStage {
-  constructor(canvas, { sound, notes, length, bars, clock, chordAt, headAt = 0.36, pixelsPerSecond = 190, trace = null }) {
-    Object.assign(this, { canvas, sound, notes, length, bars, clock, chordAt, headAt, pixelsPerSecond, trace });
+  constructor(canvas, { sound, notes, length, bars, clock, chordAt, headAt = 0.36, pixelsPerSecond = 190, trace = null, loopMark = false }) {
+    Object.assign(this, { canvas, sound, notes, length, bars, clock, chordAt, headAt, pixelsPerSecond, trace, loopMark });
     this.context = canvas.getContext('2d');
     this.rows = GAUGES.map((_, i) => new StringRow(i));
     this.lit = new Map();
@@ -214,13 +214,16 @@ export class StringStage {
   }
 
   paintBars(c) {
-    c.strokeStyle = 'rgb(203 188 247 / .28)';
-    c.lineWidth = 1.5;
-    for (const at of this.bars) {
-      for (const x of this.places(at)) {
+    const top = this.rowY(0);
+    const bottom = this.rowY(5);
+    for (let i = 0; i < this.bars.length; i++) {
+      const seam = this.loopMark && i === 0;
+      c.strokeStyle = seam ? 'rgb(94 179 246 / .85)' : 'rgb(203 188 247 / .28)';
+      c.lineWidth = seam ? 2.5 : 1.5;
+      for (const x of this.places(this.bars[i])) {
         c.beginPath();
-        c.moveTo(x - 24, this.rowY(0));
-        c.lineTo(x - 24, this.rowY(5));
+        c.moveTo(x - 24, seam ? top - this.gap * 0.45 : top);
+        c.lineTo(x - 24, seam ? bottom + this.gap * 0.45 : bottom);
         c.stroke();
       }
     }

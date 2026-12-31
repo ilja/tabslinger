@@ -11,6 +11,7 @@
   --mint: oklch(0.88 0.09 183);
   --live: oklch(0.755 0.168 58);
   --live-ink: oklch(0.2 0.04 60);
+  --loop: oklch(0.72 0.14 235);
   --paper: oklch(0.975 0.014 92);
   --paper-ink: oklch(0.24 0.02 70);
   --paper-soft: oklch(0.45 0.025 70);
@@ -167,8 +168,11 @@ kbd { font: 400 0.75rem / 1 var(--mono); color: var(--soft); border: 1px solid v
 .status [data-note] { color: var(--live); }
 .status [data-pace] { color: var(--mint); font-variant-numeric: tabular-nums; }
 
-/* C: the bend */
+/* Bend highlight inside Techniques */
 .bend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 2.5rem clamp(2rem, 6vw, 6rem); align-items: center; }
+.bend-feature { margin-block-start: clamp(3rem, 6vw, 5rem); padding-block-start: clamp(3rem, 6vw, 5rem); border-block-start: 1px solid var(--line); }
+.bend-feature h3 { font: 700 clamp(1.85rem, 1.25rem + 2.2vw, 3.2rem) / 1.04 var(--serif); letter-spacing: -0.025em; }
+.kicker { display: block; margin-block-end: 0.65rem; font: 600 0.8125rem / 1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--live); }
 .bend-words { display: grid; gap: 1.5rem; justify-items: start; }
 .bend .score { --ground: var(--night); }
 .bend .page { inline-size: 100%; max-inline-size: 25rem; }
@@ -207,9 +211,26 @@ kbd { font: 400 0.75rem / 1 var(--mono); color: var(--soft); border: 1px solid v
 .sound { position: relative; isolation: isolate; padding: var(--section) 0; margin-block-start: calc(var(--section) / 2); }
 .sound::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; background: radial-gradient(ellipse 75% 62% at 36% 62%, oklch(0.5 0.17 40), oklch(0.34 0.12 25 / 0.75) 45%, transparent 72%); }
 .sound[data-amp="hot"]::before { opacity: 1; }
-.sound .split, .amp { padding-inline: var(--gutter); }
-.sound canvas { inline-size: 100%; block-size: clamp(18rem, 48vh, 30rem); margin-block: 2rem 1.5rem; touch-action: pan-y; }
-:is(.intro, .sound) canvas { cursor: crosshair; }
+.sound .split, .amp, .loop-strip-wrap { padding-inline: var(--gutter); }
+.sound canvas { inline-size: 100%; block-size: clamp(14rem, 35vh, 22rem); margin-block: 1.5rem 1.25rem; touch-action: pan-y; }
+:is(.intro, .sound) canvas { cursor: url("{{pick}}") 11 30, crosshair; }
+.loop-strip-wrap { margin-block-end: 1.5rem; }
+.loop-strip { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); block-size: 3.25rem; border: 1px solid var(--line); border-radius: 0.45rem; background: color-mix(in oklch, var(--panel) 82%, transparent); user-select: none; -webkit-user-select: none; touch-action: none; }
+.loop-bar { position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: 0.25rem 0.4rem 0.2rem; border-inline-start: 1px solid var(--line); overflow: clip; }
+.loop-bar:first-child { border-inline-start: 0; }
+.loop-bar-head { display: flex; align-items: center; gap: 0.35rem; font: 400 0.6875rem / 1.2 var(--mono); color: var(--soft); }
+.loop-bar-head b { font-family: var(--sans); font-weight: 600; color: var(--loop); }
+.loop-ticks { inline-size: 100%; block-size: 1.35rem; }
+.loop-ticks path { stroke: var(--lilac); stroke-width: 2.2; vector-effect: non-scaling-stroke; opacity: 0.55; }
+.loop-bar.in-loop .loop-ticks path { stroke: var(--loop); opacity: 1; }
+.loop-window { position: absolute; inset-block: 2px; border: 2px solid var(--loop); border-radius: 4px; background: color-mix(in oklch, var(--loop) 16%, transparent); pointer-events: none; transition: inset-inline-start 0.14s var(--ease), inline-size 0.14s var(--ease); }
+.loop-strip.dragging .loop-window { transition: none; }
+.loop-grip { position: absolute; inset-block: 50%; translate: -50% -50%; inline-size: 8px; block-size: 24px; padding: 0; border: 0; border-radius: 3px; background: var(--loop); cursor: ew-resize; pointer-events: auto; }
+.loop-grip[data-grip="start"] { inset-inline-start: 0; }
+.loop-grip[data-grip="end"] { inset-inline-start: 100%; }
+.loop-grip::after { content: ""; position: absolute; inset: -10px -12px; }
+.loop-head { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 2px; background: var(--live); pointer-events: none; }
+.loop-head::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: -4px; border: 5px solid transparent; border-block-start-color: var(--live); }
 fieldset { display: flex; border: 1px solid var(--line); border-radius: 0.6rem; overflow: clip; }
 legend { position: absolute; clip-path: inset(50%); }
 fieldset label { cursor: pointer; }
