@@ -22,7 +22,11 @@ function startSwitches(sound, stage) {
   const switches = document.querySelectorAll('[data-plug]');
   const show = () => switches.forEach((button) => {
     button.setAttribute('aria-pressed', sound.on);
-    button.querySelector('[data-word]').textContent = sound.on ? 'Unplug' : 'Plug in';
+    const label = sound.on ? 'Mute' : 'Turn sound on';
+    if (button.hasAttribute('aria-label')) button.setAttribute('aria-label', label);
+    if (button.hasAttribute('title')) button.setAttribute('title', label);
+    const word = button.querySelector('[data-word]');
+    if (word) word.textContent = sound.on ? 'Mute' : 'Sound on';
   });
   sound.addEventListener('turn', show);
   switches.forEach((button) => button.addEventListener('click', () => (sound.on ? sound.unplug() : stage.play())));

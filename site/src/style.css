@@ -71,8 +71,15 @@ section { padding: var(--section) var(--gutter) 0; }
 }
 .button.live { background: var(--live); border-color: transparent; color: var(--live-ink); }
 .button.big { min-block-size: 3.6rem; padding-inline: 2rem; font-size: 1.2rem; }
-.jack { inline-size: 1.15em; block-size: 1.15em; flex: none; border: 0.2em solid currentColor; border-radius: 50%; background: radial-gradient(currentColor 0 22%, transparent 26%); }
-[aria-pressed="true"] .jack { background: currentColor; }
+.icon-button {
+  display: inline-grid; place-items: center; inline-size: 2.4rem; block-size: 2.4rem; padding: 0;
+  border: 1px solid var(--line); border-radius: 0.55rem; background: color-mix(in oklch, var(--panel) 70%, transparent);
+  color: var(--ink); text-decoration: none; cursor: pointer;
+}
+.speaker .waves { display: none; }
+.speaker[aria-pressed="true"] .waves { display: inline; }
+.speaker[aria-pressed="true"] .muted { display: none; }
+.icon-button.speaker[aria-pressed="true"] { border-color: color-mix(in oklch, var(--live) 55%, transparent); color: var(--live); }
 .key {
   display: inline-flex; align-items: center; gap: 0.5rem; min-block-size: 2.4rem; padding: 0 0.75rem; cursor: pointer;
   border: 1px solid var(--line); border-radius: 0.45rem; background: color-mix(in oklch, var(--lilac) 8%, transparent); font: 400 0.9375rem / 1 var(--sans); white-space: nowrap;
@@ -81,25 +88,26 @@ kbd { font: 400 0.75rem / 1 var(--mono); color: var(--soft); border: 1px solid v
 .note-length { inline-size: 2.4rem; justify-content: center; padding: 0; }
 .note-length span { font: 400 1.35rem / 1 "Bravura"; translate: 0 0.36em; }
 @media (hover: hover) and (pointer: fine) {
-  .button:hover { background: color-mix(in oklch, var(--panel), var(--lilac) 18%); }
+  .button:hover, .icon-button:hover { background: color-mix(in oklch, var(--panel), var(--lilac) 18%); }
   .button.live:hover { background: color-mix(in oklch, var(--live), white 18%); }
   .key:hover { background: color-mix(in oklch, var(--lilac) 20%, transparent); }
 }
-.button:active, .key:active { translate: 0 1px; filter: brightness(0.9); }
+.button:active, .icon-button:active, .key:active { translate: 0 1px; filter: brightness(0.9); }
 
 /* The strip: the page as the app shows a song from far away. */
 .top {
-  position: sticky; inset-block-start: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: clamp(0.75rem, 2vw, 2rem); align-items: center;
+  position: sticky; inset-block-start: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: clamp(0.75rem, 2vw, 1.5rem); align-items: center;
   block-size: var(--top); padding-inline: var(--gutter); background: color-mix(in oklch, var(--night) 88%, transparent); backdrop-filter: blur(14px); border-block-end: 1px solid var(--line);
 }
+.top-actions { display: flex; align-items: center; gap: 0.5rem; }
 .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; text-decoration: none; }
 .brand img { flex: none; }
 .top .button { min-block-size: 2.4rem; padding-inline: 0.9rem; font-size: 0.9375rem; }
 /* The volume slider of the app's transport. */
-.volume { display: flex; align-items: center; gap: 0.6rem; font-size: 0.8125rem; color: var(--soft); }
+.volume { display: flex; align-items: center; }
 .volume input {
   --share: 0.8;
-  appearance: none; inline-size: 5.5rem; block-size: 2.4rem; margin: 0; background: none; cursor: pointer;
+  appearance: none; inline-size: 4.75rem; block-size: 2.4rem; margin: 0; background: none; cursor: pointer;
 }
 .volume input::-webkit-slider-runnable-track { block-size: 4px; border-radius: 2px; background: linear-gradient(to right, var(--live) calc(var(--share) * 100%), var(--line) 0); }
 .volume input::-moz-range-track { block-size: 4px; border-radius: 2px; background: linear-gradient(to right, var(--live) calc(var(--share) * 100%), var(--line) 0); }
@@ -295,10 +303,11 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.
 }
 @media (max-width: 38rem) {
   .brand span { display: none; }
-  .top { gap: 0.6rem; }
-  .volume input { inline-size: 3.5rem; }
+  .top { gap: 0.5rem; }
+  .volume { display: none; }
+  .top-actions { gap: 0.35rem; }
+  .top .button { padding-inline: 0.7rem; font-size: 0.875rem; }
   .strip span { padding-inline: 0.2rem; text-align: center; }
-  .top .jack { display: none; }
   .tools kbd { display: none; }
   /* The widest bar would make all the others too small to read. */
   .techniques .page { overflow-x: auto; }
