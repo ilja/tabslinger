@@ -24,12 +24,33 @@ function song({ title, tempo, key = { fifths: 1, mode: 'minor' }, sections = {},
   };
 }
 
-/** Bars `from` up to `to` of a song, as a song. */
+/** The last `sound` mark active before bar `from` on `track`. */
+function soundBefore(track, from) {
+  let active = null;
+  for (let i = 0; i < from; i++) {
+    for (const beat of track.bars[i]?.voices?.[0]?.beats ?? []) {
+      if (beat.marks?.sound) active = beat.marks.sound;
+    }
+  }
+  return active;
+}
+
+/** Bars `from` up to `to` of a song, as a song. Carries the active sound mark so loops reset cleanly. */
 export function barsOf(source, from, to) {
   return {
     ...source,
     bars: source.bars.slice(from, to),
-    tracks: source.tracks.map((track) => ({ ...track, bars: track.bars.slice(from, to) })),
+    tracks: source.tracks.map((track) => {
+      const bars = track.bars.slice(from, to);
+      const inherited = soundBefore(track, from);
+      const first = bars[0]?.voices?.[0]?.beats?.[0];
+      if (!inherited || !first || first.marks?.sound) return { ...track, bars };
+      const [firstBar, ...restBars] = bars;
+      const [firstVoice, ...restVoices] = firstBar.voices;
+      const [firstBeat, ...restBeats] = firstVoice.beats;
+      const patched = { ...firstBar, voices: [{ ...firstVoice, beats: [{ ...firstBeat, marks: { ...firstBeat.marks, sound: inherited } }, ...restBeats] }, ...restVoices] };
+      return { ...track, bars: [patched, ...restBars] };
+    }),
   };
 }
 

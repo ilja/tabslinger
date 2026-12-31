@@ -16,6 +16,15 @@ test.each(Object.entries({ opening, nightSignal, nightSignalInFull, lead, cleanT
   expect(desk.page().systems.length).toBeGreaterThan(0);
 });
 
+test('barsOf carries the active sound mark into the first beat so loops reset cleanly', () => {
+  const middle = songs.barsOf(cleanToRiff, 1, 3);
+  expect(middle.tracks[0].bars[0].voices[0].beats[0].marks?.sound).toBe('clean');
+  expect(middle.tracks[0].bars[1].voices[0].beats[0].marks?.sound).toBe('distorted');
+  const tail = songs.barsOf(cleanToRiff, 3, 6);
+  expect(tail.tracks[0].bars[0].voices[0].beats[0].marks?.sound).toBe('distorted');
+  expect(cleanToRiff.tracks[0].bars[1].voices[0].beats[0].marks?.sound).toBeUndefined();
+});
+
 test('atTempo scales every bar tempo without mutating the source song', () => {
   const slower = songs.atTempo(cleanToRiff, 0.75);
   expect(slower.bars.map(({ tempo_bpm }) => tempo_bpm)).toEqual(cleanToRiff.bars.map(({ tempo_bpm }) => Math.round(tempo_bpm * 0.75)));

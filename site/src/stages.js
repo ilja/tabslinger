@@ -124,7 +124,7 @@ export function startAmp(root, engine, sound) {
   };
   let current = buildSong();
   let stream = streamOf(engine, current.song);
-  let riffAt = current.from >= 2 ? 0 : current.to <= 2 ? Infinity : stream.bars[2];
+  let riffAt = current.from >= 2 ? 0 : current.to <= 2 ? Infinity : stream.bars[2 - current.from];
   const clock = new StreamClock(sound, stream.length);
   const paint = paintWave(sound);
   const powerChord = () => [7, 8, 9, 9, 7, 0];
@@ -162,7 +162,7 @@ export function startAmp(root, engine, sound) {
     paintStrip();
     current = buildSong();
     stream = streamOf(engine, current.song);
-    riffAt = current.from >= 2 ? 0 : current.to <= 2 ? Infinity : stream.bars[2];
+    riffAt = current.from >= 2 ? 0 : current.to <= 2 ? Infinity : stream.bars[2 - current.from];
     Object.assign(stage, { notes: stream.notes, bars: stream.bars, length: stream.length, last: null });
     stage.lit.clear();
     clock.setLength(stream.length);
