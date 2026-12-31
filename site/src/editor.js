@@ -72,7 +72,7 @@ export function startEditor(root, engine, sound) {
     note.textContent = done === 'refused' ? refusal || desk.answer() : '';
     show();
     if (done !== 'edited') return;
-    pace.textContent = `edited and engraved in ${took.toFixed(took < 1 ? 2 : 1)} ms`;
+    pace.textContent = `updated in ${took.toFixed(took < 1 ? 2 : 1)} ms`;
     player.swap(desk.song());
     if (command === KEY.digit || command === KEY.toggle || command === 'bend') hearNote();
   }

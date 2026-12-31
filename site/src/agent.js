@@ -83,7 +83,7 @@ export function startAgent(root, engine, sound) {
     desk.press(KEY.digit, 1);
     desk.press(KEY.digit, 0);
     show();
-    say('You', 'change the first note to fret 10');
+    say('You', 'Changed the first note to fret 10.');
     await pause(1500);
     if (isOver()) return;
     const undone = call('undo', { revision: written.revision });
