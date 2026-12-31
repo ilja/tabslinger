@@ -17,6 +17,12 @@ bundle:
 bundle-debug:
     blood/packaging/package.sh --debug
 
+dmg:
+    blood/packaging/dmg.sh
+
+release VERSION:
+    blood/packaging/release.sh {{VERSION}}
+
 install:
     blood/packaging/install.sh
 
