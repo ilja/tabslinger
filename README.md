@@ -41,3 +41,7 @@ just install
 ```
 
 This builds TabSlinger and installs it in `/Applications`. Run `just` to see the other recipes (`just qa`, `just dmg`, `just deploy-site`).
+
+## Licence
+
+[MIT](LICENSE)
