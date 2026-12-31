@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -67,8 +68,12 @@ class PackageTests(unittest.TestCase):
         (binaries / "blood").chmod(0o755)
         self.log = self.root / "compiler.log"
         self.bundle = self.root / "target/package/TabSlinger.app"
+        identity = (self.root / "blood/mcp/app_identity.blood").read_text()
+        self.app_version = re.search(r'^pub const APP_VERSION: str = "([^"]+)"$', identity, re.M).group(1)
 
-    def package(self, *flags, version="0.1.0", trace="nothing"):
+    def package(self, *flags, version=None, trace="nothing"):
+        if version is None:
+            version = self.app_version
         source = self.root / "program.c"
         source.write_text(PROGRAM.replace("VERSION", version).replace("TRACE", trace))
         environment = dict(os.environ, PATH=f"{self.root / 'bin'}:{os.environ['PATH']}", IBToolNeverDeque="1",
@@ -102,7 +107,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(info["CFBundleDisplayName"], "TabSlinger")
         self.assertEqual(info["CFBundleName"], "TabSlinger")
         self.assertEqual(info["CFBundleIdentifier"], "dev.ilja.tabslinger")
-        self.assertEqual(info["CFBundleShortVersionString"], "0.1.0")
+        self.assertEqual(info["CFBundleShortVersionString"], self.app_version)
         self.assertEqual(info["LSMinimumSystemVersion"], "15.0")
         # `--version` and the About box read the commit from the file; there is no repository here.
         self.assertEqual(info["TabSlingerCommit"], "unknown")

@@ -39,6 +39,7 @@ pub fn State.update(mut s: State, move msg: Msg, mut tx: Tx) needs { std.sys.Fs,
         .CancelName => s.renaming = .None
         .ShowPopup { popup } => if s.popup == .Some(popup) { s.close_popup() } else { s.show_popup(popup) }
         .ClosePopup => s.close_popup()
+        .OpenUrl { url } => tx.ask(.OpenUrl { url })
         .ScrollPopup { by } | .ScrollTracks { by } => s.popup_scroll.update(by, s.popup_view())
         .GoToWarning { index } => s.go_to_warning(index)
         .AnswerUnsaved { answer } => s.answer_unsaved(answer, mut tx)

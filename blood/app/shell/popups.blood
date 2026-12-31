@@ -3,25 +3,36 @@ namespace app
 
 /// The version of the app.
 pub const VERSION: str = mcp.APP_VERSION
+priv const GITHUB_URL: str = "https://github.com/ilja/tabslinger"
+priv const GITHUB_LABEL: str = "github.com/ilja/tabslinger"
 
 priv const ABOUT_WIDTH: f32 = 360.0
 priv const WARNINGS_WIDTH: f32 = 440.0
 priv const WARNINGS_HEIGHT: f32 = 280.0
 priv const WARNING_LINE: f32 = 15.0
 
-/// The About box: the logo, the app's version and the commit it was built from.
+/// The About box: the logo, the app's version, the commit it was built from, and the repository link.
 priv fn draw_about(s: State, mut v: ui.View<Msg>) {
     let k = s.appearance.kit()
     let on = k.on_dialog()
+    let on_footer = k.on_dialog()
+    let link_ink = s.appearance.chrome().link
     kit.dialog(mut v, "about", "About TabSlinger", "", kit.DialogSpec { width: ABOUT_WIDTH, alert: true }, k, .ClosePopup, .Some(.ClosePopup), { mut v =>
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_4, align: .Center }) { mut v =>
             draw_logo(mut v, "logo", s.measures.large_logo, 96.0)
             v.spacer("gap", points(1.0), points(kit.SPACE_8))
             kit.frame_text(mut v, "name", "TabSlinger", 20.0, 700, k.c.text_base)
             kit.frame_text(mut v, "version", "Version ${version_text(s.program.commit)}", 13.0, 400, k.c.text_muted)
+            v.spacer("link-gap", points(1.0), points(kit.SPACE_4))
+            let link_w = kit.frame_text_width(mut v, GITHUB_LABEL, 12.5, 500) + 2.0 * kit.SPACE_8
+            kit.bar_button(mut v, "github", GITHUB_URL, kit.BarButtonSpec { w: points(link_w), h: 24.0, radius: 6.0 }, on, .OpenUrl { url: GITHUB_URL }) { mut v =>
+                v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    kit.frame_text(mut v, "label", GITHUB_LABEL, 12.5, 500, link_ink)
+                }
+            }
         }
     }) { mut v =>
-        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on, .ClosePopup)
+        kit.button(mut v, "ok", "OK", kit.ButtonSpec { variant: .Contrast }, on_footer, .ClosePopup)
     }
 }
 

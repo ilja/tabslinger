@@ -100,6 +100,7 @@ fn Running.handle(mut r: Running, move msg: Msg) needs { std.sys.Fs, std.tasks.T
                 let delay = asked.delay()
                 r.outbox.push(.After { delay_ns: delay.ns.to_u64(), msg: .Help { msg: move asked } })
             }
+            .OpenUrl { url } => ui.desktop.open_url(url) catch { error => r.state.show_file_error("open", url, std.text.show(error)) }
         }
     }
     // A press on the frame leaves the keys with the song.
