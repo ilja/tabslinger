@@ -42,6 +42,22 @@ function startVolume(sound) {
   follow();
 }
 
+function startCopy() {
+  document.querySelectorAll('[data-copy]').forEach((button) => {
+    let reset;
+    button.addEventListener('click', async () => {
+      const text = button.closest('.brew-cmd')?.querySelector('[data-copy-text]')?.textContent?.trim();
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+        clearTimeout(reset);
+        reset = setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+      } catch {}
+    });
+  });
+}
+
 function startPaper(engine) {
   const host = find('#paper-score');
   const score = new Score(host, { pointsPerSpace: 5.6, label: 'Night Signal, as it is printed' });
@@ -80,6 +96,7 @@ async function start() {
   startAmp(find('#sound'), engine, sound);
   startAgent(find('#agent'), engine, sound);
   startPaper(engine);
+  startCopy();
   startLastChord(engine, sound);
   document.documentElement.dataset.ready = '';
 }
