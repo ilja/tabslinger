@@ -2,7 +2,8 @@
 import { gzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const DOWNLOAD = 'https://github.com/ilja/tabslinger/releases/latest';
+const REPO = 'https://github.com/ilja/tabslinger';
+const DOWNLOAD = `${REPO}/releases/latest`;
 const FACES = [
   ['Edwin', 400, 'normal', 'edwin-Roman'], ['Edwin', 700, 'normal', 'edwin-Bold'], ['Edwin', 400, 'italic', 'edwin-Italic'], ['Edwin', 700, 'italic', 'edwin-BdIta'],
   ['Inter', 400, 'normal', 'inter-Regular'], ['Inter', 600, 'normal', 'inter-SemiBold'], ['Plex Mono', 400, 'normal', 'plexmono'], ['Bravura', 400, 'normal', 'bravura'],
@@ -23,6 +24,7 @@ const parts = {
   fonts: FACES.map(([family, weight, style, file]) => `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};font-display:block;src:url(${dataUrl(`src/fonts/${file}.woff2`, 'font/woff2')}) format("woff2")}`).join(''),
   css: readFileSync(here('src/style.css'), 'utf8'),
   download: DOWNLOAD,
+  repo: REPO,
   worklet: await bundle('src/worklet.js'),
   engine: gzipSync(readFileSync(here('dist/engine.wasm')), { level: 9 }).toString('base64'),
   script: await bundle('src/main.js'),
