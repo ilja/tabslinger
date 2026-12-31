@@ -5,7 +5,8 @@ import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE_W, BASE_H = 640, 370
+# Finder window is 640x400 including the ~28pt titlebar, leaving ~640x372 content area.
+BASE_W, BASE_H = 640, 372
 
 
 def load_font(candidates, size):
@@ -17,42 +18,42 @@ def load_font(candidates, size):
 
 def render(version, fonts_dir, scale):
     w, h = BASE_W * scale, BASE_H * scale
-    img = Image.new("RGBA", (w, h), (23, 25, 49, 255))
+    img = Image.new("RGBA", (w, h), (246, 244, 238, 255))
     px = img.load()
 
-    # Vertical dusk->night gradient plus soft lilac (left) and teal (right) glows.
+    # Warm paper gradient with subtle lilac (left) and mint-teal (right) tints.
     for y in range(h):
         ty = y / max(1, h - 1)
-        br = 33 * (1 - ty) + 23 * ty
-        bg = 31 * (1 - ty) + 25 * ty
-        bb = 66 * (1 - ty) + 49 * ty
+        br = 250 * (1 - ty) + 239 * ty
+        bg = 248 * (1 - ty) + 237 * ty
+        bb = 244 * (1 - ty) + 245 * ty
         for x in range(w):
             tx = x / max(1, w - 1)
-            dl = math.hypot((tx - 0.27) / 0.34, (ty - 0.54) / 0.42)
-            dr = math.hypot((tx - 0.74) / 0.32, (ty - 0.54) / 0.40)
-            gl = max(0.0, 1.0 - dl) ** 2 * 0.20
-            gr = max(0.0, 1.0 - dr) ** 2 * 0.16
-            r = min(255, int(br + (143 - br) * gl + (79 - br) * gr))
-            g = min(255, int(bg + (124 - bg) * gl + (169 - bg) * gr))
-            b = min(255, int(bb + (201 - bb) * gl + (166 - bb) * gr))
+            dl = math.hypot((tx - 0.27) / 0.36, (ty - 0.48) / 0.42)
+            dr = math.hypot((tx - 0.74) / 0.34, (ty - 0.48) / 0.40)
+            gl = max(0.0, 1.0 - dl) ** 2 * 0.14
+            gr = max(0.0, 1.0 - dr) ** 2 * 0.12
+            r = max(0, min(255, int(br + (143 - br) * gl + (79 - br) * gr)))
+            g = max(0, min(255, int(bg + (124 - bg) * gl + (169 - bg) * gr)))
+            b = max(0, min(255, int(bb + (201 - bb) * gl + (166 - bb) * gr)))
             px[x, y] = (r, g, b, 255)
 
-    # Six horizontal guitar strings with subtle lilac->mint gradient.
+    # Six horizontal guitar strings centred behind the icons (above the labels).
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
     strings = [
-        (114, 1.0),
-        (142, 1.2),
-        (170, 1.5),
-        (198, 1.9),
-        (226, 2.3),
-        (254, 2.8),
+        (118, 1.0),
+        (138, 1.2),
+        (158, 1.5),
+        (178, 1.9),
+        (198, 2.3),
+        (218, 2.7),
     ]
     stops = [
-        (0.00, (143, 124, 201, 42)),
-        (0.38, (203, 188, 247, 88)),
-        (0.70, (159, 234, 219, 72)),
-        (1.00, (79, 169, 166, 36)),
+        (0.00, (112, 98, 168, 42)),
+        (0.38, (112, 98, 168, 92)),
+        (0.70, (66, 146, 142, 82)),
+        (1.00, (66, 146, 142, 38)),
     ]
 
     def interp(t):
@@ -72,16 +73,15 @@ def render(version, fonts_dir, scale):
             col = interp(x / max(1, w - 1))
             od.line([(x, y), (min(w, x + step), y)], fill=col, width=width)
 
-    # Orange drag arrow in the centre (x=284..356, y=184).
-    arrow_y = 184 * scale
+    # TabSlinger orange drag arrow in the centre, aligned with icons (y=168).
+    arrow_y = 168 * scale
     x0, x1 = 286 * scale, 354 * scale
     head = 11 * scale
     aw = max(2, int(round(3.5 * scale)))
-    orange = (245, 146, 31, 255)
+    orange = (232, 130, 18, 255)
     od.line([(x0, arrow_y), (x1, arrow_y)], fill=orange, width=aw)
     od.line([(x1 - head, arrow_y - head), (x1, arrow_y)], fill=orange, width=aw)
     od.line([(x1 - head, arrow_y + head), (x1, arrow_y)], fill=orange, width=aw)
-    # Round caps at endpoints.
     r_cap = aw // 2
     for cx, cy in ((x0, arrow_y), (x1, arrow_y), (x1 - head, arrow_y - head), (x1 - head, arrow_y + head)):
         od.ellipse([(cx - r_cap, cy - r_cap), (cx + r_cap, cy + r_cap)], fill=orange)
@@ -94,7 +94,7 @@ def render(version, fonts_dir, scale):
             "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
             fonts_dir / "Inter-SemiBold.ttf",
         ],
-        20 * scale,
+        21 * scale,
     )
     ver_font = load_font([fonts_dir / "IBMPlexMono-Regular.ttf"], 11 * scale)
     hint_font = load_font([fonts_dir / "Inter-Regular.ttf"], 12 * scale)
@@ -106,14 +106,14 @@ def render(version, fonts_dir, scale):
     vw, vh = vb[2] - vb[0], vb[3] - vb[1]
     gap = 8 * scale
     start_x = (w - (tw + gap + vw)) / 2
-    title_y = 26 * scale
-    draw.text((start_x, title_y), title, font=title_font, fill=(242, 239, 252, 235))
-    draw.text((start_x + tw + gap, title_y + th - vh - 1 * scale), version, font=ver_font, fill=(203, 188, 247, 175))
+    title_y = 28 * scale
+    draw.text((start_x, title_y), title, font=title_font, fill=(28, 30, 56, 245))
+    draw.text((start_x + tw + gap, title_y + th - vh - 1 * scale), version, font=ver_font, fill=(102, 98, 132, 220))
 
     hint = "Drag TabSlinger into Applications to install"
     hb = draw.textbbox((0, 0), hint, font=hint_font)
     hw = hb[2] - hb[0]
-    draw.text(((w - hw) / 2, (BASE_H - 36) * scale), hint, font=hint_font, fill=(203, 188, 247, 198))
+    draw.text(((w - hw) / 2, 316 * scale), hint, font=hint_font, fill=(88, 86, 114, 230))
 
     return img.convert("RGB")
 
